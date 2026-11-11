@@ -19,6 +19,7 @@ export interface McpStopped {
   readonly ownedServer: "not-created" | "closed" | "unverified";
   readonly descendants: "not-created" | "unverified";
   readonly forced: boolean;
+  readonly termination: "not-created" | "graceful" | "forced" | "unexpected" | "unverified";
 }
 export interface McpQuit {
   readonly state: "owned-server-closed" | "blocked";
@@ -72,6 +73,7 @@ const unstarted = (): McpStopped =>
     ownedServer: "not-created",
     descendants: "not-created",
     forced: false,
+    termination: "not-created",
   });
 
 /** Reserve an OS-selected loopback port. Authentication and retained-child checks still reject an occupation race. */
@@ -114,9 +116,11 @@ export class OwnedMcpRuntime {
   readonly #stopMs: number;
   readonly #forceMs: number;
   #generation: Generation | null = null;
+  #lastStopped: McpStopped | null = null;
   #starting = false;
   #checking = false;
   #quitting: Promise<McpQuit> | null = null;
+  #quitRequested = false;
   constructor(options: Options) {
     this.#options = { ...options, profile: Object.freeze({ ...options.profile }) };
     this.#startupMs = options.startupMs ?? 15_000;
@@ -189,7 +193,7 @@ export class OwnedMcpRuntime {
     this.#event({ event: "mcp.runtime.start", phase: "start", generation: this.#generation?.id ?? null });
     let generation: Generation | null = null;
     try {
-      if (this.#starting || this.#generation || this.#quitting || process.platform === "win32")
+      if (this.#starting || this.#generation || this.#quitRequested || process.platform === "win32")
         throw new McpRuntimeError();
       this.#starting = true;
       const executable = this.#executable();
@@ -384,7 +388,7 @@ export class OwnedMcpRuntime {
     let reserved = false;
     this.#event({ event: "mcp.runtime.check", phase: "start", generation: generation?.id ?? null });
     try {
-      if (!generation || this.#starting || this.#checking || generation.stopping || this.#quitting)
+      if (!generation || this.#starting || this.#checking || generation.stopping || this.#quitRequested)
         throw new McpRuntimeError();
       this.#checking = reserved = true;
       const ready = await this.#check(generation);
@@ -449,9 +453,21 @@ export class OwnedMcpRuntime {
         ownedServer: !generation.child && transportClosed ? "not-created" : transportClosed ? "closed" : "unverified",
         descendants: "unverified",
         forced: generation.forced,
+        termination: !generation.child
+          ? "not-created"
+          : !closed
+            ? "unverified"
+            : generation.forced
+              ? "forced"
+              : generation.child.signalCode === "SIGINT" ||
+                  generation.child.exitCode === 0 ||
+                  generation.child.exitCode === 130
+                ? "graceful"
+                : "unexpected",
       });
       if (transportClosed) {
         generation.token = "";
+        this.#lastStopped = stopped;
         if (this.#generation === generation) this.#generation = null;
       }
       return stopped;
@@ -463,6 +479,7 @@ export class OwnedMcpRuntime {
           ownedServer: "unverified",
           descendants: "unverified",
           forced: generation.forced,
+          termination: "unverified",
         } satisfies McpStopped),
       )
       .finally(() => {
@@ -473,7 +490,7 @@ export class OwnedMcpRuntime {
   stop(): Promise<McpStopped> {
     const generation = this.#generation;
     this.#event({ event: "mcp.runtime.stop", phase: "start", generation: generation?.id ?? null });
-    return (generation ? this.#stop(generation) : Promise.resolve(unstarted())).then((result) => {
+    return (generation ? this.#stop(generation) : Promise.resolve(this.#lastStopped ?? unstarted())).then((result) => {
       this.#event({
         event: "mcp.runtime.stop",
         phase: "outcome",
@@ -485,12 +502,17 @@ export class OwnedMcpRuntime {
   }
   quit(): Promise<McpQuit> {
     if (this.#quitting) return this.#quitting;
+    this.#quitRequested = true;
     this.#event({ event: "mcp.runtime.quit", phase: "start", generation: this.#generation?.id ?? null });
-    this.#quitting = this.stop().then((stop) => {
-      const state = stop.state === "stopped" ? "owned-server-closed" : "blocked";
-      this.#event({ event: "mcp.runtime.quit", phase: "outcome", outcome: state, generation: stop.generation });
-      return Object.freeze({ state, stop });
-    });
+    this.#quitting = this.stop()
+      .then((stop) => {
+        const state = stop.state === "stopped" ? "owned-server-closed" : "blocked";
+        this.#event({ event: "mcp.runtime.quit", phase: "outcome", outcome: state, generation: stop.generation });
+        return Object.freeze({ state, stop });
+      })
+      .finally(() => {
+        this.#quitting = null;
+      });
     return this.#quitting;
   }
 }
@@ -503,9 +525,10 @@ export function ownedMcpActions(
 ): { start: () => Promise<McpReady | null>; check: () => Promise<McpReady>; stop: () => Promise<McpStopped | null> } {
   let pending = false;
   const action = async <T>(kind: "start" | "check" | "stop", execute: () => Promise<T>): Promise<T | null> => {
-    if (pending || !authorize()) throw new McpRuntimeError();
+    if (pending) throw new McpRuntimeError();
     pending = true;
     try {
+      if (!authorize()) throw new McpRuntimeError();
       if (kind !== "check" && !(await confirm(kind))) return null;
       if (!authorize()) throw new McpRuntimeError();
       const result = await execute();

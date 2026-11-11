@@ -35,7 +35,8 @@ unverified descendants. Stop joins the actual child and its stdio, then requires
 exact loopback port before reporting that the owned server is closed and permitting a new generation. A timeout,
 still-open endpoint or uncertain child retains the generation and blocks restart. Only a live retained child
 handle receives bounded signals; remembered numeric PIDs and process groups are never signalled. Forced stop is
-reported explicitly. Quit reports owned-server closure separately from remaining descendant uncertainty.
+reported explicitly, as is unexpected termination. Repeated stop and Quit retain prior descendant uncertainty.
+An uncertain Quit can retry cleanup, while its terminal request prevents any new launch.
 
 This private controller is not enabled by the native main/preload or packaged runtime. Its future native adapter
 accepts no renderer-provided executable, profile, endpoint, port or token. Existing stdio project configuration

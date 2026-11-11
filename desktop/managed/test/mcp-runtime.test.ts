@@ -156,6 +156,7 @@ test("authenticated own-generation readiness, check, scoped stop and restart use
   const stopped = await f.runtime.stop();
   assert.equal(stopped.ownedServer, "closed");
   assert.equal(stopped.descendants, "unverified");
+  assert.deepEqual(await f.runtime.stop(), stopped, "repeated stop must preserve prior descendant uncertainty");
   const second = await f.runtime.start();
   assert.notEqual(second.generation, first.generation);
   const tokens = f.commands.filter((command) => command.args.includes("mcp-token"));
@@ -229,6 +230,7 @@ test("bounded forced stop remains explicit; unresponsive owned child prevents re
   await f.runtime.start();
   const forced = await f.runtime.stop();
   assert.equal(forced.forced, true);
+  assert.equal(forced.termination, "forced");
   assert.equal(forced.ownedServer, "closed");
   assert.deepEqual(f.signals, ["SIGINT", "SIGKILL"]);
   await f.runtime.start();
@@ -237,6 +239,37 @@ test("bounded forced stop remains explicit; unresponsive owned child prevents re
   await assert.rejects(f.runtime.start(), McpRuntimeError);
   close(f.children.at(-1) as ChildProcess);
   await f.runtime.stop();
+});
+
+test("unexpected leader exit remains visible in repeated stop and quit despite owned endpoint closure", async (t) => {
+  const f = fixture(t);
+  await f.runtime.start();
+  const child = f.children[0];
+  assert(child);
+  Object.assign(child, { exitCode: 17, signalCode: null });
+  child.emit("exit", 17, null);
+  child.emit("close", 17, null);
+  const stopped = await f.runtime.stop();
+  assert.equal(stopped.ownedServer, "closed");
+  assert.equal(stopped.termination, "unexpected");
+  assert.equal((await f.runtime.quit()).stop.termination, "unexpected");
+  assert.equal((await f.runtime.stop()).descendants, "unverified");
+  assert.deepEqual(f.signals, []);
+});
+
+test("uncertain Quit can retry cleanup but its terminal request never permits a new launch", async (t) => {
+  const f = fixture(t);
+  f.controls.ignoreInt = f.controls.ignoreKill = true;
+  await f.runtime.start();
+  const first = f.runtime.quit();
+  assert.equal(first, f.runtime.quit());
+  assert.equal((await first).state, "blocked");
+  f.controls.ignoreInt = f.controls.ignoreKill = false;
+  const after = await f.runtime.quit();
+  assert.equal(after.state, "owned-server-closed");
+  assert.equal(after.stop.descendants, "unverified");
+  await assert.rejects(f.runtime.start(), McpRuntimeError);
+  assert.equal(f.children.length, 1);
 });
 
 test("stop/check/start races are single flight and a late handshake cannot clear or ready a later generation", async (t) => {
@@ -276,6 +309,17 @@ test("native authority/cancellation exposes typed state and accepts no renderer 
   authorized = false;
   await assert.rejects(actions.start(), McpRuntimeError);
   assert.equal(f.children.length, 1);
+  const failingGuard = ownedMcpActions(
+    f.runtime,
+    () => {
+      throw new Error("fictional sensitive guard diagnostic");
+    },
+    async () => true,
+  );
+  await assert.rejects(
+    failingGuard.start(),
+    (error: unknown) => error instanceof McpRuntimeError && !error.message.includes("sensitive"),
+  );
 });
 
 test("authority revoked during authenticated check stops the owned child without returning readiness", async (t) => {
@@ -343,7 +387,10 @@ test("structured start/check/stop/quit events pair outcomes and exclude credenti
   await f.runtime.check();
   await f.runtime.stop();
   await assert.rejects(f.runtime.check(), McpRuntimeError);
-  await f.runtime.quit();
+  const quit = await f.runtime.quit();
+  assert.equal(quit.stop.descendants, "unverified", "Quit must retain uncertainty after an earlier completed stop");
+  assert.equal(quit.stop.ownedServer, "closed");
+  assert.notEqual(quit.stop.generation, null);
   for (const kind of ["start", "check", "stop", "quit"]) {
     const events = f.events.filter((event) => event.event === `mcp.runtime.${kind}`);
     assert.equal(
