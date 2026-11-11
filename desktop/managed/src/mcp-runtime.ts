@@ -1,5 +1,6 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { isAbsolute, join } from "node:path";
 import { openProfile, type Profile } from "./profile.js";
@@ -50,6 +51,7 @@ interface Options {
 }
 interface Generation {
   readonly id: string;
+  readonly directory: string;
   readonly executable: string;
   readonly environment: Record<string, string>;
   readonly abort: AbortController;
@@ -158,6 +160,7 @@ export class OwnedMcpRuntime {
           [...args],
           {
             env: generation.environment,
+            cwd: generation.directory,
             timeout: 10_000,
             maxBuffer: 8192,
             encoding: "utf8",
@@ -202,12 +205,15 @@ export class OwnedMcpRuntime {
         name: `mcp-${randomUUID().replaceAll("-", "").slice(0, 24)}`,
         channel: "development",
       });
+      // Stop nearest-project discovery here, without inheriting caller or parent configuration.
+      writeFileSync(join(profile.directory, "hz.toml"), "", { flag: "wx", mode: 0o600 });
       let preparedDone: () => void = () => {};
       const prepared = new Promise<void>((resolve) => {
         preparedDone = resolve;
       });
       generation = {
         id: profile.id,
+        directory: profile.directory,
         executable,
         environment: {
           PATH: "/usr/bin:/bin",
@@ -219,6 +225,8 @@ export class OwnedMcpRuntime {
           HZ_LOG_DIR: join(profile.directory, "logs"),
           HZ_PLUGINS_ENABLED: "false",
           HZ_AUTO_UPDATE: "false",
+          HZ_UPDATE_CHECK: "false",
+          XDG_CONFIG_DIRS: join(profile.directory, "site"),
         },
         abort: new AbortController(),
         commands: new Set(),
@@ -287,6 +295,7 @@ export class OwnedMcpRuntime {
           ],
           {
             env: generation.environment,
+            cwd: generation.directory,
             shell: false,
             detached: false,
             windowsHide: true,
@@ -532,7 +541,13 @@ export function ownedMcpActions(
       if (kind !== "check" && !(await confirm(kind))) return null;
       if (!authorize()) throw new McpRuntimeError();
       const result = await execute();
-      if (!authorize()) {
+      let authorized = false;
+      try {
+        authorized = authorize();
+      } catch {
+        /* A throwing final guard also revokes authority. */
+      }
+      if (!authorized) {
         await runtime.stop();
         throw new McpRuntimeError();
       }

@@ -38,6 +38,13 @@ handle receives bounded signals; remembered numeric PIDs and process groups are 
 reported explicitly, as is unexpected termination. Repeated stop and Quit retain prior descendant uncertainty.
 An uncertain Quit can retry cleanup, while its terminal request prevents any new launch.
 
+Every command runs in the owned generation directory, with an exclusive empty nearest `hz.toml`. Private
+`HZ_CONFIG_HOME` and `XDG_CONFIG_DIRS` select user and site configuration inside that generation, using the locked
+SDK's supported macOS/Linux XDG behavior. Caller configuration and machine site configuration are not authority for
+this mode. Both automatic updates and update checks are explicitly off. The isolated CLI fixture audits all actual
+configuration paths, forbids public network attempts and release-source refreshes, and runs under poisoned caller
+configuration. Older SDK/configuration implementations without this site-scope behavior remain unqualified.
+
 This private controller is not enabled by the native main/preload or packaged runtime. Its future native adapter
 accepts no renderer-provided executable, profile, endpoint, port or token. Existing stdio project configuration
 does not connect a client to this separate authenticated HTTP mode. Native UI integration, endpoint/auth-bound

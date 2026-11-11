@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, type ExecFileOptions, execFile, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -33,7 +33,12 @@ function fixture(t: test.TestContext) {
   const children: ChildProcess[] = [],
     signals: NodeJS.Signals[] = [],
     events: McpRuntimeEvent[] = [];
-  const commands: { args: readonly string[]; environment: NodeJS.ProcessEnv | undefined; input: string }[] = [];
+  const commands: {
+    args: readonly string[];
+    environment: NodeJS.ProcessEnv | undefined;
+    cwd: unknown;
+    input: string;
+  }[] = [];
   let tokenCount = 0;
   const controls = {
     closed: true,
@@ -76,6 +81,7 @@ function fixture(t: test.TestContext) {
         "8123",
       ]);
       assert.equal(options.shell, false);
+      assert.equal(options.cwd, options.env?.HOME);
       if (controls.noServer) throw new Error("fictional launch diagnostic");
       const child = childFixture();
       children.push(child);
@@ -103,7 +109,7 @@ function fixture(t: test.TestContext) {
       assert.equal(file, "/fictional/fixed-hz");
       assert.equal(options.shell, false);
       const child = childFixture();
-      const call = { args, environment: options.env, input: "" };
+      const call = { args, environment: options.env, cwd: options.cwd, input: "" };
       commands.push(call);
       child.stdin?.on("data", (data: Buffer) => {
         call.input += data.toString();
@@ -177,6 +183,10 @@ test("authenticated own-generation readiness, check, scoped stop and restart use
       "--json",
     ]);
     assert.equal(token.environment?.HZ_PLUGINS_ENABLED, "false");
+    assert.equal(token.environment?.HZ_UPDATE_CHECK, "false");
+    assert.equal(token.cwd, token.environment?.HOME);
+    assert.equal(token.environment?.XDG_CONFIG_DIRS, join(String(token.environment?.HOME), "site"));
+    assert.equal(readFileSync(join(String(token.cwd), "hz.toml"), "utf8"), "");
     assert(token.environment?.HOME?.startsWith(f.root));
     assert.equal(token.input, "");
   }
@@ -338,6 +348,29 @@ test("authority revoked during authenticated check stops the owned child without
   assert.equal(f.children.length, 1);
   assert.equal((await f.runtime.stop()).state, "stopped");
 });
+
+for (const kind of ["start", "check"] as const) {
+  test(`throwing final native guard after ${kind} stops the owned child and sanitizes its diagnostic`, async (t) => {
+    const f = fixture(t);
+    if (kind === "check") await f.runtime.start();
+    let guards = 0;
+    const actions = ownedMcpActions(
+      f.runtime,
+      () => {
+        if (++guards === 3) throw new Error("fictional sensitive final guard");
+        return true;
+      },
+      async () => true,
+    );
+    await assert.rejects(
+      actions[kind](),
+      (error: unknown) => error instanceof McpRuntimeError && !error.message.includes("sensitive"),
+    );
+    assert.equal(guards, 3);
+    assert.deepEqual(f.signals, ["SIGINT"], "the failing final guard must clean up before rejecting");
+    assert.equal((await f.runtime.quit()).stop.ownedServer, "closed");
+  });
+}
 
 test("pending native consent is single flight and changed authority cannot mint a credential or launch", async (t) => {
   const f = fixture(t);
@@ -523,4 +556,53 @@ test("this source does not activate a native renderer, package or global client 
       /mcp-runtime|mcp-http-start|mcp-http-stop|startMcpHttp|stopMcpHttp/,
     );
   }
+});
+
+test("actual Core remains private and update-off under polluted caller, site and explicit configuration", {
+  timeout: 25_000,
+}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "hz-mcp-isolation-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const caller = join(root, "caller"),
+    site = join(root, "caller-site"),
+    home = join(root, "caller-home");
+  for (const directory of [caller, site, home]) mkdirSync(directory, { mode: 0o700 });
+  writeFileSync(join(caller, "hz.toml"), "invalid fictional caller config = [");
+  mkdirSync(join(site, "hz"));
+  writeFileSync(join(site, "hz/config.toml"), "invalid fictional site config = [");
+  const executable = join(root, "guarded-fixture-hz");
+  writeFileSync(
+    executable,
+    `#!${resolve("../../.venv/bin/python")}\n${readFileSync("../../tests/fixtures/mcp_runtime_cli.py", "utf8")}`,
+    { mode: 0o700 },
+  );
+  const driver = resolve("test/mcp-runtime-isolation.mjs");
+  const output = await new Promise<string>((resolve, reject) => {
+    execFile(
+      process.execPath,
+      [driver, root, executable],
+      {
+        cwd: caller,
+        env: {
+          PATH: "/usr/bin:/bin",
+          HOME: home,
+          HZ_UPDATE_CHECK: "true",
+          XDG_CONFIG_DIRS: site,
+          HZ_CONFIG: join(caller, "hz.toml"),
+        },
+        encoding: "utf8",
+        timeout: 20_000,
+      },
+      (error, stdout) => {
+        if (error) reject(error);
+        else resolve(stdout);
+      },
+    );
+  });
+  const result: unknown = JSON.parse(output);
+  assert(result && typeof result === "object" && "audits" in result && Number(result.audits) >= 4);
+  assert.deepEqual(
+    { ...result, audits: 4 },
+    { audits: 4, private: true, updates: 0, external: 0, ready: true, stopped: true },
+  );
 });
