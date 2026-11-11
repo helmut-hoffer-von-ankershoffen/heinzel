@@ -26,3 +26,18 @@ The shared Python lifecycle authority remains the only transition writer. No act
 background scheduler, login item, notification or audio permission is added here. Fixtures use temporary profiles
 and an offline HTTP worker. Native source packaging, signed bootstrap/catalog inputs, real app/core/plugin updates,
 full uninstall and macOS/Linux application lifecycle remain separate release gates.
+
+`OwnedMcpRuntime` starts the fixed trusted Core CLI in a new private, plugin-free profile per generation. It mints
+a separate read-only bearer and requires an actual authenticated MCP initialize/tools exchange after its retained
+child reports its listener. Credentials stay in the native parent and are passed to the existing check command
+only on stdin. Typed start/check receipts distinguish protocol readiness, retained-child ownership and remaining
+unverified descendants. Stop joins the actual child and its stdio, then requires an explicit refusal from the
+exact loopback port before reporting that the owned server is closed and permitting a new generation. A timeout,
+still-open endpoint or uncertain child retains the generation and blocks restart. Only a live retained child
+handle receives bounded signals; remembered numeric PIDs and process groups are never signalled. Forced stop is
+reported explicitly. Quit reports owned-server closure separately from remaining descendant uncertainty.
+
+This private controller is not enabled by the native main/preload or packaged runtime. Its future native adapter
+accepts no renderer-provided executable, profile, endpoint, port or token. Existing stdio project configuration
+does not connect a client to this separate authenticated HTTP mode. Native UI integration, endpoint/auth-bound
+client configuration, actual clients/weather/tool use and packaged acceptance remain separate requirements.
