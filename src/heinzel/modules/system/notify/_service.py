@@ -10,6 +10,7 @@ interrupts you or where notices are kept.
 
 __lazy_modules__ = [
     "heinzel.modules.system.notify",
+    "heinzel.modules.system.notify._app_health",
     "heinzel.modules.system.notify._channels",
     "heinzel.modules.system.notify._macos",
     "heinzel.modules.system.notify._models",
@@ -50,6 +51,7 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat
 from heinzel.modules.system.notify import _chat, _resolve
 from heinzel.modules.system.notify import _policy as policy
+from heinzel.modules.system.notify._app_health import app_checks
 from heinzel.modules.system.notify._channels import (
     SHOWN,
     DaemonState,
@@ -58,7 +60,7 @@ from heinzel.modules.system.notify._channels import (
     pops_up,
     web_channel,
 )
-from heinzel.modules.system.notify._macos import QUARANTINE, STALE_AFTER, NotifierApp
+from heinzel.modules.system.notify._macos import NotifierApp
 from heinzel.modules.system.notify._models import (
     Cleaned,
     Delivered,
@@ -71,7 +73,7 @@ from heinzel.modules.system.notify._models import (
     SelfChatUse,
     Tested,
 )
-from heinzel.modules.system.notify._native import ALLOW, DENIED_DETAIL, DENIED_FIX, HEINZEL, ICON_CACHE, Native, native
+from heinzel.modules.system.notify._native import ALLOW, HEINZEL, ICON_CACHE, Native, native
 from heinzel.modules.system.notify._store import INTEGRITY_LEGACY, Store, recover
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
@@ -961,72 +963,8 @@ class NotifyService(Notifications):
                 )
             )
         if settings.native and notifier.name == HEINZEL and notifier.app is not None:
-            checks.extend(_app_checks(notifier.app))
+            checks.extend(app_checks(notifier.app))
         return checks
-
-
-def _app_checks(app: NotifierApp) -> list[Check]:
-    """Heinzel Notifier: installed and current, not quarantined, allowed by macOS."""
-    installed = app.inspect()  # doctor reads; installing is what a notification or setup does
-    if installed.state == "missing":
-        return [
-            Check(
-                name="heinzel notifier",
-                status=Status.UP,
-                detail=installed.detail,
-                fix="hz system notify install installs it now and sends a test",
-            )
-        ]
-    if installed.state == "outdated":
-        checks = [
-            Check(
-                name="heinzel notifier",
-                status=Status.DEGRADED,
-                detail=f"{app.path}: {installed.detail}; the next notification replaces it",
-                fix="hz system notify install",
-            )
-        ]
-    else:
-        checks = [Check(name="heinzel notifier", status=Status.UP, detail=f"{app.path} ({installed.state})")]
-    leftover = [instance for instance in app.instances() if instance.stale]
-    if leftover:
-        checks.append(
-            Check(
-                name="heinzel notifier processes",
-                status=Status.DEGRADED,
-                detail=f"{len(leftover)} Heinzel Notifier process(es) have run for over {STALE_AFTER // 60} minutes, "
-                "though each should end within a minute; an older build left them running",
-                fix="hz system notify clean",
-            )
-        )
-    else:
-        checks.append(Check(name="heinzel notifier processes", status=Status.UP, detail="none left running"))
-    if app.quarantined():
-        checks.append(
-            Check(
-                name="heinzel notifier quarantine",
-                status=Status.DEGRADED,
-                detail="the app carries macOS's quarantine flag, so Gatekeeper may stop it; hz installs it without one",
-                fix=f'xattr -d {QUARANTINE} "{app.path}"',
-            )
-        )
-    status = app.status()
-    if status == "denied":
-        checks.append(
-            Check(name="heinzel notifier permission", status=Status.DEGRADED, detail=DENIED_DETAIL, fix=DENIED_FIX)
-        )
-    elif status == "not-determined":
-        checks.append(
-            Check(
-                name="heinzel notifier permission",
-                status=Status.UP,
-                detail="macOS hasn't asked yet; it asks with the first notification",
-                fix="hz system notify install",
-            )
-        )
-    else:
-        checks.append(Check(name="heinzel notifier permission", status=Status.UP, detail=status))
-    return checks
 
 
 def event_route(notice: Notice) -> str:

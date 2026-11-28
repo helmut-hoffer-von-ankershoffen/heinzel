@@ -96,10 +96,13 @@ from heinzel.modules.system.plugin._models import (
 )
 from heinzel.modules.system.plugin._needs import MAX_NEED_DEPTH, NEEDS_FILE
 from heinzel.modules.system.plugin._needs import NeedsMemory as _NeedsMemory
+from heinzel.modules.system.plugin._needs import also as _also
 from heinzel.modules.system.plugin._needs import bind_detail as _bind_detail
+from heinzel.modules.system.plugin._needs import names as _names
 from heinzel.modules.system.plugin._needs import need_label as _need_label
 from heinzel.modules.system.plugin._needs import need_name as _need_name
 from heinzel.modules.system.plugin._needs import need_step as _need_step
+from heinzel.modules.system.plugin._needs import repair_message as _repair_message
 from heinzel.modules.system.plugin._needs import require_trusted_need as _require_trusted_need
 from heinzel.modules.system.plugin._needs import satisfies as _satisfies
 from heinzel.modules.system.plugin._needs import step_of as _step
@@ -2388,10 +2391,6 @@ class PluginService:
         ]
 
 
-def _names(items: Sequence[str]) -> str:
-    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
-
-
 def _siblings_of(candidate: PluginCandidate) -> list[PluginNeed]:
     """The plugins of the candidate's own repository installed in the same run, pinned to its commit (`with_it`)."""
     return [need for need in candidate.needs if need.with_it]
@@ -2528,37 +2527,6 @@ def _offered(
             )
         )
     return offered
-
-
-def _also(candidate: PluginCandidate, needs: Sequence[PluginNeed]) -> str:
-    """The sentence shown before an add starts: which plugins come with it, and which it offers."""
-    name = candidate.distribution or candidate.spec
-    parts: list[str] = []
-    if coming := [n.distribution for n in needs if n.required and n.state in {"install", "update"}]:
-        them = "it" if len(coming) == 1 else "them"
-        parts.append(f"{name} also needs {_names(coming)}; installing {them} too.")
-    if recommended := [n.distribution for n in needs if not n.required and n.state == "install"]:
-        parts.append(
-            f"It recommends {_names(recommended)}; installing {'it' if len(recommended) == 1 else 'them'} too."
-        )
-    if offered := [n for n in needs if n.state == "offered"]:
-        adds = "; ".join(f"hz system plugin add {n.install}" for n in offered)
-        parts.append(f"It recommends {_names([n.distribution for n in offered])}, not installed: {adds}.")
-    return " ".join(parts)
-
-
-def _repair_message(results: Sequence[PluginNeed]) -> str:
-    done = [n for n in results if n.state in {"installed", "updated"}]
-    failed = [n for n in results if n.state == "failed"]
-    parts: list[str] = []
-    if done:
-        by = _names(sorted({n.needed_by for n in done}))
-        parts.append(
-            f"Installed {_names([n.distribution for n in done])}, which {by} needs; sign in where System health says."
-        )
-    if failed:
-        parts.append(f"Couldn't install {_names([n.distribution for n in failed])}: {failed[0].detail}")
-    return " ".join(parts) or "Every installed plugin has the plugins it requires."
 
 
 def _bare_candidate(plugin: PluginInfo) -> dict[str, object]:

@@ -149,3 +149,38 @@ class NeedsMemory:
                 json.dumps({"requires": self._requires, "tried": sorted(self._tried)}, indent=2), encoding="utf-8"
             )
             temporary.replace(self._path)
+
+
+def names(items: Sequence[str]) -> str:
+    """`a`, `a and b`, `a, b and c`."""
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def also(candidate: PluginCandidate, needs: Sequence[PluginNeed]) -> str:
+    """The sentence shown before an add starts: which plugins come with it, and which it offers."""
+    name = candidate.distribution or candidate.spec
+    parts: list[str] = []
+    if coming := [n.distribution for n in needs if n.required and n.state in {"install", "update"}]:
+        them = "it" if len(coming) == 1 else "them"
+        parts.append(f"{name} also needs {names(coming)}; installing {them} too.")
+    if recommended := [n.distribution for n in needs if not n.required and n.state == "install"]:
+        parts.append(f"It recommends {names(recommended)}; installing {'it' if len(recommended) == 1 else 'them'} too.")
+    if offered := [n for n in needs if n.state == "offered"]:
+        adds = "; ".join(f"hz system plugin add {n.install}" for n in offered)
+        parts.append(f"It recommends {names([n.distribution for n in offered])}, not installed: {adds}.")
+    return " ".join(parts)
+
+
+def repair_message(results: Sequence[PluginNeed]) -> str:
+    """What a repair did, for a person: the plugins it installed and for whom, or the first one it couldn't."""
+    done = [n for n in results if n.state in {"installed", "updated"}]
+    failed = [n for n in results if n.state == "failed"]
+    parts: list[str] = []
+    if done:
+        by = names(sorted({n.needed_by for n in done}))
+        parts.append(
+            f"Installed {names([n.distribution for n in done])}, which {by} needs; sign in where System health says."
+        )
+    if failed:
+        parts.append(f"Couldn't install {names([n.distribution for n in failed])}: {failed[0].detail}")
+    return " ".join(parts) or "Every installed plugin has the plugins it requires."

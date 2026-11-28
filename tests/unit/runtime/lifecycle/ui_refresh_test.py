@@ -11,7 +11,8 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.system.lifecycle._adapter_launchd import LaunchdWebCommands
 from heinzel.modules.system.lifecycle._adapter_systemd import SystemdWebCommands
-from heinzel.modules.system.lifecycle._service import LABEL, READY_SECONDS, UNIT, WebRestart, WebService, WebStatus
+from heinzel.modules.system.lifecycle._service import LABEL, READY_SECONDS, UNIT, WebService
+from heinzel.modules.system.lifecycle._web_models import WebRestart, WebStatus
 from heinzel.modules.ui import _web_head_refresh
 
 pytestmark = pytest.mark.unit

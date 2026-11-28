@@ -6,6 +6,8 @@ person can enter, opened read-only there and deleted after the read, so a runnin
 changed. Listing sites reads only hosts and attributes; values are read for the chosen sites only.
 """
 
+__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._sites"]
+
 import json
 import re
 import shutil
