@@ -4,6 +4,7 @@ The plan, its schedule and its state file live in the update context (`heinzel.m
 serves them, hands them the client context's guarded state folder and refreshes the desktop app, which is a head's.
 """
 
+import json
 import logging
 import logging.handlers
 import os
@@ -16,6 +17,7 @@ from subprocess import SubprocessError
 from typing import Any, ClassVar, override
 
 from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import PlainTextResponse
 
 from heinzel import HeinzelError
 from heinzel.heads._stream import WORK
@@ -46,6 +48,9 @@ STATE_FILES = StateFiles(private_directory, open_updater_file)
 AUTO_UPDATE_LOG = "auto-update.log"
 LOG_BYTES = 1024 * 1024
 LOG_FILES = 3
+LOG_TAIL_LINES = 200
+LOG_TAIL_BYTES = 64 * 1024
+"""The Logs dialog shows at most this many of the newest lines, and never more than this many bytes."""
 _LOGGERS = ("heinzel.heads.web._auto_update", "heinzel.web.auto_update")
 """Where the plan, its release checks and its structured events log."""
 
@@ -72,6 +77,46 @@ def log_to_file(folder: Path) -> logging.Handler:
     return handler
 
 
+def _readable(line: str) -> str:
+    """One JSON log line as `at level event key=value ...`; any other line as it is."""
+    try:
+        fields = json.loads(line)
+    except ValueError:
+        return line
+    if not isinstance(fields, dict):
+        return line
+    head = [str(fields.pop(key, "")) for key in ("at", "level", "event")]
+    fields.pop("logger", None)
+    rest = [f"{key}={value}" for key, value in fields.items()]
+    return " ".join(part for part in [*head, *rest] if part)
+
+
+def log_tail(folder: Path) -> str:
+    """The newest lines of `folder/auto-update.log`, readable; empty before the first line is written.
+
+    Raises:
+        HTTPException: 409 when the log is not a private regular file (a link is never followed).
+    """
+    try:
+        with private_directory(folder) as directory:
+            descriptor = open_updater_file(directory, AUTO_UPDATE_LOG, os.O_RDONLY)
+            with os.fdopen(descriptor, "rb") as file:
+                size = os.fstat(file.fileno()).st_size
+                file.seek(max(0, size - 4 * LOG_TAIL_BYTES))
+                raw = file.read(4 * LOG_TAIL_BYTES)
+    except FileNotFoundError:
+        return ""
+    except (OSError, HeinzelError) as exc:
+        raise HTTPException(status_code=409, detail="The update log can't be read.") from exc
+    lines = raw.decode("utf-8", errors="replace").splitlines()
+    if size > len(raw):
+        lines = lines[1:]  # the first line was cut by the window
+    shown = [_readable(line) for line in lines if line.strip()][-LOG_TAIL_LINES:]
+    while shown and len("\n".join(shown).encode()) + 1 > LOG_TAIL_BYTES:
+        shown.pop(0)
+    return "".join(f"{line}\n" for line in shown)
+
+
 class AutoUpdater(Schedule):
     """The update plan of one `hz ui serve` server, on the client context's guarded state folder."""
 
@@ -87,6 +132,7 @@ class AutoUpdater(Schedule):
         except (OSError, HeinzelError) as exc:
             log_event(log, "update.auto.log_file", level=logging.WARNING, outcome="error", error=str(exc))
         super().__init__(kernel, **kwargs)
+        self.log_folder = folder
 
     def _refresh_desktop(self) -> None:
         """Bring an already installed desktop shell up to this running stable Core."""
@@ -112,7 +158,7 @@ AUTO_UPDATE_PATH = "/auto-update"
 
 
 def add_auto_update(app: FastAPI, updater: AutoUpdater | None) -> None:
-    """`GET /auto-update`, `POST /auto-update/postpone` and `POST /auto-update/dismiss` behind the web head's token."""
+    """`GET /auto-update` and `/auto-update/log`, `POST /auto-update/postpone` and `/dismiss` behind the token."""
 
     def require() -> AutoUpdater:
         if updater is None:
@@ -135,6 +181,11 @@ def add_auto_update(app: FastAPI, updater: AutoUpdater | None) -> None:
     def check_now(response: Response) -> AutoUpdateStatus:
         response.headers["Cache-Control"] = "no-store"
         return require().recheck()
+
+    @app.get(f"{AUTO_UPDATE_PATH}/log", tags=["web"], responses=refused, response_class=PlainTextResponse)
+    def update_log(response: Response) -> str:
+        response.headers["Cache-Control"] = "no-store"
+        return log_tail(require().log_folder)
 
     @app.post(f"{AUTO_UPDATE_PATH}/dismiss", tags=["web"], responses=refused)
     def dismiss_message(response: Response) -> AutoUpdateStatus:

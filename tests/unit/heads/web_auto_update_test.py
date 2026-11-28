@@ -441,6 +441,45 @@ def test_the_endpoints_are_behind_the_token_and_share_one_plan(make_kernel, tmp_
     assert client.get("/api/auto-update", headers=AUTH).json()["postponements"] == 1
 
 
+def test_the_logs_route_shows_the_updater_log_tail_behind_the_token(make_kernel, tmp_path):
+    settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache")
+    kernel = make_kernel(builtins=True, settings_=settings)
+    app = web.build(kernel, port=8000, token=TOKEN, static=None, restart=lambda: None)
+    client = TestClient(app, base_url="http://127.0.0.1:8000")
+    path = tmp_path / "state" / "web" / routes.AUTO_UPDATE_LOG
+    old = {"at": "2026-11-28T10:00:00+00:00", "level": "INFO", "logger": "x", "event": "old"}
+    rows = [json.dumps(old)] * 5000
+    rows.append(json.dumps({**old, "level": "WARNING", "event": "update.auto.failed", "reason": "uv failed"}))
+    rows.append("not json")
+    path.write_text("\n".join(rows) + "\n")
+    assert client.get("/api/auto-update/log").status_code == 401
+    answer = client.get("/api/auto-update/log", headers=AUTH)
+    assert answer.status_code == 200
+    assert answer.headers["Cache-Control"] == "no-store"
+    assert answer.headers["content-type"].startswith("text/plain")
+    lines = answer.text.splitlines()
+    assert lines[-2:] == ["2026-11-28T10:00:00+00:00 WARNING update.auto.failed reason=uv failed", "not json"]
+    assert len(lines) == routes.LOG_TAIL_LINES
+    assert len(answer.content) <= routes.LOG_TAIL_BYTES
+
+
+def test_the_logs_route_says_so_when_there_is_no_log_and_never_follows_a_link(make_kernel, tmp_path):
+    settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache")
+    kernel = make_kernel(builtins=True, settings_=settings)
+    app = web.build(kernel, port=8000, token=TOKEN, static=None, restart=lambda: None)
+    client = TestClient(app, base_url="http://127.0.0.1:8000")
+    path = tmp_path / "state" / "web" / routes.AUTO_UPDATE_LOG
+    path.unlink(missing_ok=True)
+    empty = client.get("/api/auto-update/log", headers=AUTH)
+    assert (empty.status_code, empty.text) == (200, "")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("do not show\n")
+    path.symlink_to(secret)
+    refused = client.get("/api/auto-update/log", headers=AUTH)
+    assert refused.status_code == 409
+    assert "do not show" not in refused.text
+
+
 def test_automatic_updates_are_on_by_default_for_new_and_existing_installations():
     assert Settings().auto_update is True
     assert Settings.model_fields["auto_update"].title == "Automatic updates"

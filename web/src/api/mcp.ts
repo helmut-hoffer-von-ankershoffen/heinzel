@@ -2,6 +2,7 @@
 // head offers them; only this signed-in app reaches them.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, problem } from "./client";
+import { keys } from "./keys";
 import { token } from "./token";
 
 export type McpToken = {
@@ -16,7 +17,8 @@ export type McpState = { enabled: boolean; tokens: McpToken[] };
 /** A new token: the secret is in this answer only, and never again. */
 export type McpMade = McpToken & { token: string };
 
-export const mcpKey = ["_web", "mcp"] as const;
+/** @deprecated use keys */
+export const mcpKey = keys._web.mcp;
 const PATH = `${window.location.origin}/api/_web/mcp`;
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -32,13 +34,14 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
-export const useMcp = () => useQuery({ queryKey: mcpKey, queryFn: () => call<McpState>(""), refetchInterval: 5000 });
+export const useMcp = () =>
+  useQuery({ queryKey: keys._web.mcp, queryFn: () => call<McpState>(""), refetchInterval: 5000 });
 
 export function useSwitchMcp() {
   const client = useQueryClient();
   return useMutation<McpState, ApiError, boolean>({
     mutationFn: (enabled) => call<McpState>("", { method: "PUT", body: JSON.stringify({ enabled }) }),
-    onSuccess: (state) => client.setQueryData(mcpKey, state),
+    onSuccess: (state) => client.setQueryData(keys._web.mcp, state),
   });
 }
 
@@ -46,7 +49,7 @@ export function useMakeMcpToken() {
   const client = useQueryClient();
   return useMutation<McpMade, ApiError, { actor: string; scope: "read" | "write" }>({
     mutationFn: (body) => call<McpMade>("/tokens", { method: "POST", body: JSON.stringify(body) }),
-    onSuccess: () => client.invalidateQueries({ queryKey: mcpKey }),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys._web.mcp }),
   });
 }
 
@@ -54,18 +57,19 @@ export function useRevokeMcpToken() {
   const client = useQueryClient();
   return useMutation<unknown, ApiError, string>({
     mutationFn: (id) => call(`/tokens/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    onSuccess: () => client.invalidateQueries({ queryKey: mcpKey }),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys._web.mcp }),
   });
 }
 
 /** What one agent changed, from `hz system write list`: the line under a token. */
 export type AgentActivity = { caller: string; ran: number; ran_today: number; refused: number; last: string | null };
-export const writesKey = ["system", "write", "list"] as const;
+/** @deprecated use keys */
+export const writesKey = keys.system.write.list;
 
 /** `hz system write list`: a line per agent. Read with the tokens, so a token's changes show beside it. */
 export const useAgentWrites = () =>
   useQuery({
-    queryKey: writesKey,
+    queryKey: keys.system.write.list,
     queryFn: async () => {
       const response = await globalThis.fetch(
         new Request(`${window.location.origin}/api/system/write/list?limit=1`, {
@@ -89,3 +93,43 @@ export const activityOf = (lines: AgentActivity[] | undefined, id: string): Agen
 /** The line that connects Claude Code; the token is the one just made, or a placeholder to fill in. */
 export const claudeAddLine = (origin: string, secret = "<token>") =>
   `claude mcp add --transport http hz ${origin}/mcp --header "Authorization: Bearer ${secret}"`;
+
+/** hz in a coding tool's own configuration, at user level (ADR 0171): never the file's other contents. */
+export type HarnessClient = "claude" | "codex" | "cursor";
+export type HarnessState = {
+  client: HarnessClient;
+  scope: "user";
+  path: string;
+  configuration?: "missing" | "matching" | "conflicting";
+  error?: string;
+};
+/** What an install would change; `confirm` binds the write to exactly this file state. */
+export type HarnessChange = {
+  client: HarnessClient;
+  path: string;
+  action: "create" | "add" | "none";
+  server: string;
+  entry: { command: string; args: string[] };
+  confirm: string;
+};
+
+export const useHarnesses = () =>
+  useQuery({
+    queryKey: keys._web.mcpHarness,
+    queryFn: () => call<{ clients: HarnessState[] }>("/harness"),
+    retry: false,
+  });
+
+export function useHarnessPlan() {
+  return useMutation<HarnessChange, ApiError, HarnessClient>({
+    mutationFn: (client) => call<HarnessChange>("/harness/plan", { method: "POST", body: JSON.stringify({ client }) }),
+  });
+}
+
+export function useHarnessChange(action: "install" | "uninstall") {
+  const client = useQueryClient();
+  return useMutation<HarnessState, ApiError, { client: HarnessClient; confirm?: string }>({
+    mutationFn: (body) => call<HarnessState>(`/harness/${action}`, { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys._web.mcpHarness }),
+  });
+}

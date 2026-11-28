@@ -15,12 +15,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from heinzel.modules.heinzel._contracts import Contract
-from heinzel.modules.heinzel._models import (
+from heinzel.modules.heinzel._models import Input
+from heinzel.modules.heinzel._results import (
     ContractGraph,
     Diagnostic,
     GraphEdge,
     GraphNode,
-    Input,
     Severity,
     Step,
     Unmaintained,

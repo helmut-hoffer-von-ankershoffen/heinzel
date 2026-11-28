@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.heads.mcp import _harness_check as harness
-from heinzel.heads.mcp._standard_project import StandardClient, install_project
+from heinzel.heads import _harness_check as harness
+from heinzel.heads._harness_project import StandardClient, install_project
 from heinzel.kernel import HeinzelError
 from heinzel.testing.transports import CliHarness
 

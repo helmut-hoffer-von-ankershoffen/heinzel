@@ -4,31 +4,18 @@ import { isLocalServer } from "@/lib/browser";
 import { type Phase, parsePhase } from "@/lib/operationRun";
 import { splash, unreachableError } from "@/splash/store";
 import { ApiError, api, authorityMiddleware, unwrap } from "./client";
+import { keys } from "./keys";
 import type { components } from "./schema";
 import { stream } from "./stream";
 
-export const keys = {
-  doctor: ["system", "doctor"],
-  config: ["system", "config", "show"],
-  profile: ["org", "show"],
-  team: ["team", "show"],
-  contracts: ["heinzel", "list"],
-  graph: ["heinzel", "graph"],
-  contract: (name: string) => ["heinzel", "show", name],
-  playbooks: ["heinzel", "playbooks"],
-  discover: ["heinzel", "discover"],
-  jobs: ["system", "daemon", "jobs"],
-  expert: ["system", "expert"],
-  level: (sessionId: string) => ["heinzel", "level", sessionId],
-} as const;
-
-export const useDoctor = () => useQuery({ queryKey: keys.doctor, queryFn: () => unwrap(api.GET("/system/doctor")) });
+export const useDoctor = () =>
+  useQuery({ queryKey: keys.system.doctor, queryFn: () => unwrap(api.GET("/system/doctor")) });
 export const useConfig = () =>
-  useQuery({ queryKey: keys.config, queryFn: () => unwrap(api.GET("/system/config/show")) });
+  useQuery({ queryKey: keys.system.config.show, queryFn: () => unwrap(api.GET("/system/config/show")) });
 /** `hz heinzel sessions`: your durable Heinzels, newest first; the chat's header and default Heinzel read it. */
 export const useHeinzelSessions = (enabled = true, pollMs: number | false = false) =>
   useQuery({
-    queryKey: ["heinzel", "sessions"],
+    queryKey: keys.heinzel.sessions,
     queryFn: () => unwrap(api.GET("/heinzel/sessions")),
     enabled,
     retry: false,
@@ -37,7 +24,7 @@ export const useHeinzelSessions = (enabled = true, pollMs: number | false = fals
 /** `hz heinzel level`: a Heinzel's level, AI provider and exact model, and what a turn would run on now (ADR 0158). */
 export const useHeinzelLevel = (sessionId: string) =>
   useQuery({
-    queryKey: keys.level(sessionId),
+    queryKey: keys.heinzel.level(sessionId),
     queryFn: () => unwrap(api.GET("/heinzel/level", { params: { query: { session_id: sessionId } } })),
     retry: false,
   });
@@ -62,9 +49,9 @@ export const useSetHeinzelLevel = (sessionId: string) => {
           },
         }),
       ),
-    onSuccess: (view) => client.setQueryData(keys.level(sessionId), view),
+    onSuccess: (view) => client.setQueryData(keys.heinzel.level(sessionId), view),
     // A refused save (the profile moved on) is read again so the next try carries the new revision.
-    onError: () => client.invalidateQueries({ queryKey: keys.level(sessionId) }),
+    onError: () => client.invalidateQueries({ queryKey: keys.heinzel.level(sessionId) }),
   });
 };
 /** Whether the Heinzelmännchen play along: `hz system config set playful false` (Settings → General) turns them off. */
@@ -73,31 +60,33 @@ export function usePlayful(): boolean {
   const value = config.data?.settings.find((s) => s.section === "hz" && s.key === "playful")?.value;
   return config.data !== undefined && value !== false;
 }
-export const useProfile = () => useQuery({ queryKey: keys.profile, queryFn: () => unwrap(api.GET("/org/show")) });
+export const useProfile = () => useQuery({ queryKey: keys.org.show, queryFn: () => unwrap(api.GET("/org/show")) });
 export const useTeam = (enabled = true) =>
-  useQuery({ queryKey: keys.team, queryFn: () => unwrap(api.GET("/team/show")), enabled });
+  useQuery({ queryKey: keys.team.show, queryFn: () => unwrap(api.GET("/team/show")), enabled });
 /** `hz heinzel list`: your Heinzelmännchen, one per contract; the sidebar and search read the same list. */
 export const useHeinzelmaennchen = () =>
-  useQuery({ queryKey: keys.contracts, queryFn: () => unwrap(api.GET("/heinzel/list")) });
+  useQuery({ queryKey: keys.heinzel.list, queryFn: () => unwrap(api.GET("/heinzel/list")) });
 export const useContracts = () =>
-  useQuery({ queryKey: keys.contracts, queryFn: () => unwrap(api.GET("/heinzel/list")) });
-export const useGraph = () => useQuery({ queryKey: keys.graph, queryFn: () => unwrap(api.GET("/heinzel/graph")) });
+  useQuery({ queryKey: keys.heinzel.list, queryFn: () => unwrap(api.GET("/heinzel/list")) });
+export const useGraph = () =>
+  useQuery({ queryKey: keys.heinzel.graph, queryFn: () => unwrap(api.GET("/heinzel/graph")) });
 export const useContract = (name: string) =>
   useQuery({
-    queryKey: keys.contract(name),
+    queryKey: keys.heinzel.show(name),
     queryFn: () => unwrap(api.GET("/heinzel/show", { params: { query: { name } } })),
   });
 export const usePlaybooks = () =>
-  useQuery({ queryKey: keys.playbooks, queryFn: () => unwrap(api.GET("/heinzel/playbooks")) });
+  useQuery({ queryKey: keys.heinzel.playbooks, queryFn: () => unwrap(api.GET("/heinzel/playbooks")) });
 /** Discovery reads your systems through bound capabilities; it runs when asked, not on every visit. */
 export const useDiscover = (enabled: boolean) =>
-  useQuery({ queryKey: keys.discover, queryFn: () => unwrap(api.GET("/heinzel/discover")), enabled });
-export const useJobs = () => useQuery({ queryKey: keys.jobs, queryFn: () => unwrap(api.GET("/system/daemon/jobs")) });
+  useQuery({ queryKey: keys.heinzel.discover, queryFn: () => unwrap(api.GET("/heinzel/discover")), enabled });
+export const useJobs = () =>
+  useQuery({ queryKey: keys.system.daemon.jobs, queryFn: () => unwrap(api.GET("/system/daemon/jobs")) });
 
 /** Installed providers own their settings and sidebar entries; an absent provider contributes no navigation. */
 export const useNavigation = () =>
   useQuery({
-    queryKey: ["ui", "navigation"],
+    queryKey: keys.ui.navigation,
     queryFn: () => unwrap(api.GET("/system/ui/navigation")),
     refetchOnWindowFocus: true,
   });
@@ -109,7 +98,7 @@ export const useNavigation = () =>
  */
 export const useExpert = (cachedOnly = false) =>
   useQuery({
-    queryKey: keys.expert,
+    queryKey: keys.system.expert,
     queryFn: () => unwrap(api.GET("/system/expert")),
     ...(cachedOnly ? { enabled: false } : {}),
   });
@@ -119,8 +108,8 @@ export const useSetExpert = () => {
   return useMutation({
     mutationFn: (on: boolean) => unwrap(on ? api.POST("/system/expert/on") : api.POST("/system/expert/off")),
     onSuccess: (mode) => {
-      client.setQueryData(keys.expert, mode);
-      void client.invalidateQueries({ queryKey: keys.config });
+      client.setQueryData(keys.system.expert, mode);
+      void client.invalidateQueries({ queryKey: keys.system.config.show });
     },
   });
 };
@@ -156,8 +145,8 @@ export const useSetSetting = () => {
           ),
     onSettled: async (_data, _error, variables) => {
       await Promise.all([
-        client.invalidateQueries({ queryKey: keys.config }),
-        ...(variables.key.startsWith("org.") ? [client.invalidateQueries({ queryKey: keys.profile })] : []),
+        client.invalidateQueries({ queryKey: keys.system.config.show }),
+        ...(variables.key.startsWith("org.") ? [client.invalidateQueries({ queryKey: keys.org.show })] : []),
       ]);
     },
   });
@@ -173,7 +162,7 @@ export const useRevealConfig = () =>
 /** `hz system changelog`: this version's changelog as Markdown, or with `newer` what newer releases bring. */
 export const useChangelog = (newer: boolean) =>
   useQuery({
-    queryKey: ["system", "changelog", newer],
+    queryKey: keys.system.changelog(newer),
     queryFn: () => unwrap(api.GET("/system/changelog", { params: { query: { newer } } })),
     staleTime: 60 * 60 * 1000,
   });
@@ -181,30 +170,30 @@ export const useChangelog = (newer: boolean) =>
 /** `hz system changelog released`: the publication time or the date recorded in the changelog. */
 export const useReleased = (version: string) =>
   useQuery({
-    queryKey: ["system", "changelog", "released", version],
+    queryKey: keys.system.released(version),
     queryFn: () => unwrap(api.GET("/system/changelog/released")),
     staleTime: 60 * 60 * 1000,
   });
 
 export const useWorkspaceVersion = (enabled: boolean) =>
   useQuery({
-    queryKey: ["workspace-version"],
+    queryKey: keys["workspace-version"],
     queryFn: () => unwrap(api.GET("/workspace-version")),
     enabled,
     retry: false,
   });
 
 export const useInfo = () =>
-  useQuery({ queryKey: ["system", "info"], queryFn: () => unwrap(api.GET("/system/info")), staleTime: 10 * 60 * 1000 });
+  useQuery({ queryKey: keys.system.info, queryFn: () => unwrap(api.GET("/system/info")), staleTime: 10 * 60 * 1000 });
 
 /** `hz system theme list`: every theme the plugins offer, the selected one first in effect (ADR 0044). */
 export const useThemes = () =>
-  useQuery({ queryKey: ["system", "theme", "list"], queryFn: () => unwrap(api.GET("/system/theme/list")) });
+  useQuery({ queryKey: keys.system.theme.list, queryFn: () => unwrap(api.GET("/system/theme/list")) });
 
 /** `hz system theme signals`: the daypart and the weather the theme's variants follow, asked again every minute. */
 export const useThemeSignals = () =>
   useQuery({
-    queryKey: ["system", "theme", "signals"],
+    queryKey: keys.system.theme.signals,
     queryFn: () => unwrap(api.GET("/system/theme/signals")),
     refetchInterval: (query) => (query.state.data?.refresh ?? 60) * 1000,
   });
@@ -214,20 +203,20 @@ export const useSetTheme = () => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (name: string) => unwrap(api.POST("/system/theme/use", { params: { query: { name } } })),
-    onSettled: () => client.invalidateQueries({ queryKey: ["system", "theme", "list"] }),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.system.theme.list }),
   });
 };
 
 /** `hz ai access list`: every AI access option, its status and the one in use (ADR 0057). */
 export const useAiAccess = () =>
-  useQuery({ queryKey: ["ai", "access", "list"], queryFn: () => unwrap(api.GET("/ai/access/list")) });
+  useQuery({ queryKey: keys.ai.access.list, queryFn: () => unwrap(api.GET("/ai/access/list")) });
 
 /** `hz ai access use <name>`: the one choice, like the theme; it binds the runner the option names too. */
 export const useSetAiAccess = () => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (name: string) => unwrap(api.POST("/ai/access/use", { params: { query: { name } } })),
-    onSettled: () => client.invalidateQueries({ queryKey: ["ai", "access", "list"] }),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.ai.access.list }),
   });
 };
 
@@ -236,7 +225,7 @@ export const useTestAiAccess = () => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (name: string) => unwrap(api.POST("/ai/access/test", { params: { query: { name } } })),
-    onSettled: () => client.invalidateQueries({ queryKey: ["ai", "access", "list"] }),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.ai.access.list }),
   });
 };
 /** `hz ai access test --all --name <name>`: one tiny request per model of a plugin, only when asked; the ones that don't
@@ -249,19 +238,19 @@ export const useTestAllAiModels = (onStep: (step: string) => void) => {
       stream<components["schemas"]["AccessTestReport"]>("/ai/access/test", { name, all: true }, (event) => {
         if (event.event === "task" && typeof event.data.text === "string") onStep(event.data.text);
       }),
-    onSettled: () => client.invalidateQueries({ queryKey: ["ai", "access", "list"] }),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.ai.access.list }),
   });
 };
 /** Whether a Model API key is kept in the credentials store; never the key. */
 export const useAiKey = () =>
-  useQuery({ queryKey: ["ai", "access", "key"], queryFn: () => unwrap(api.GET("/ai/access/key")) });
+  useQuery({ queryKey: keys.ai.access.key, queryFn: () => unwrap(api.GET("/ai/access/key")) });
 
 /** Keep the typed Model API key in the credentials store: a strict JSON body, never a query or URL. */
 export const useSetAiKey = () => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (value: string) => unwrap(api.POST("/ai/access/set-key", { body: { value } })),
-    onSettled: () => client.invalidateQueries({ queryKey: ["ai", "access"] }),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.ai.access.all }),
   });
 };
 
@@ -270,14 +259,14 @@ export const useRemoveAiKey = () => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => unwrap(api.POST("/ai/access/remove-key")),
-    onSettled: () => client.invalidateQueries({ queryKey: ["ai", "access"] }),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.ai.access.all }),
   });
 };
 
 /** `hz system notify list`: the latest notices, newest first as the store keeps them (ADR 0043). */
 export const useNotices = () =>
   useQuery({
-    queryKey: ["system", "notify", "list"],
+    queryKey: keys.system.notify.list,
     queryFn: () => unwrap(api.GET("/system/notify/list", { params: { query: { limit: 200 } } })),
     refetchInterval: 30_000,
   });
@@ -288,7 +277,7 @@ export const useTestNotice = () => {
   return useMutation({
     // A remote browser tests its own notifications, not the server's desktop.
     mutationFn: () => unwrap(api.POST("/system/notify/test", { params: { query: { native: isLocalServer() } } })),
-    onSettled: () => client.invalidateQueries({ queryKey: ["system", "notify", "list"] }),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.system.notify.list }),
   });
 };
 
@@ -298,12 +287,12 @@ export const useOpenNotificationSettings = () =>
 
 /** `hz system capability list`: which adapter serves which capability (`[capabilities]`), for the Connectors page. */
 export const useCapabilities = () =>
-  useQuery({ queryKey: ["system", "capability", "list"], queryFn: () => unwrap(api.GET("/system/capability/list")) });
+  useQuery({ queryKey: keys.system.capability.list, queryFn: () => unwrap(api.GET("/system/capability/list")) });
 
 /** Offline connector sign-in status from the connector's own checks. */
 export const useConnectorReport = (enabled: boolean) =>
   useQuery({
-    queryKey: ["system", "connector", "list"],
+    queryKey: keys.system.connector.list,
     queryFn: ({ signal }) => unwrap(api.GET("/system/connector/list", { signal })),
     enabled,
   });
@@ -316,7 +305,7 @@ export const signInFlowMissing = (error: unknown): boolean => error instanceof A
 /** `hz system connector flow`: a running sign-in, polled every second and a half until it ends. */
 export const useSignInFlow = (flow: string | null, epoch: number) =>
   useQuery({
-    queryKey: ["system", "connector", "flow", flow, epoch],
+    queryKey: keys.system.connector.flow(flow, epoch),
     queryFn: ({ signal }) =>
       unwrap(
         api.GET("/system/connector/flow", {
@@ -336,13 +325,13 @@ export const useSignInFlow = (flow: string | null, epoch: number) =>
 /** `hz system plugin list` and `search`: what's installed, and what can be. */
 export const usePlugins = () =>
   useQuery({
-    queryKey: ["system", "plugin", "list"],
+    queryKey: keys.system.plugin.list,
     queryFn: ({ signal }) => unwrap(api.GET("/system/plugin/list", { params: { query: { fresh: true } }, signal })),
   });
 /** Plugins changed on this machine since this server started, however they changed (the CLI, another window). */
 export const usePluginsPending = () =>
   useQuery({
-    queryKey: ["system", "plugin", "pending"],
+    queryKey: keys.system.plugin.pending,
     queryFn: ({ signal }) => unwrap(api.GET("/system/plugin/pending", { signal })),
     // In-process on the server, so cheap; still no poll of a hidden page (the default), a slow one while it is shown,
     // and a check when the window gets focus or becomes visible again.
@@ -354,7 +343,7 @@ export const usePluginsPending = () =>
   });
 export const usePluginSearch = (text: string) =>
   useQuery({
-    queryKey: ["system", "plugin", "search", text],
+    queryKey: keys.system.plugin.search.text(text),
     queryFn: ({ signal }) =>
       unwrap(api.GET("/system/plugin/search", { params: { query: { text: text || undefined } }, signal })),
     // The server keeps its answer for a minute too; within it a tab switch shows the kept list, then revalidates.
@@ -367,13 +356,13 @@ export const useRefreshPluginSearch = () => {
   return useMutation({
     mutationFn: (text: string) =>
       unwrap(api.GET("/system/plugin/search", { params: { query: { text: text || undefined, refresh: true } } })),
-    onSuccess: (found, text) => client.setQueryData(["system", "plugin", "search", text], found),
+    onSuccess: (found, text) => client.setQueryData(keys.system.plugin.search.text(text), found),
   });
 };
 /** Fetch inert public media for an opened plugin gallery. */
 export const usePluginShowcase = (spec: string) =>
   useQuery({
-    queryKey: ["system", "plugin", "showcase", spec],
+    queryKey: keys.system.plugin.showcase(spec),
     queryFn: ({ signal }) => unwrap(api.GET("/system/plugin/showcase", { params: { query: { spec } }, signal })),
     staleTime: 5 * 60 * 1000,
     retry: false,
@@ -388,7 +377,7 @@ export const usePluginPreview = () =>
 /** Poll only while a confirmed install is active; the server receipt is authoritative across reloads. */
 export const usePluginOperation = (operationId: string | null) =>
   useQuery({
-    queryKey: ["system", "plugin", "operation", operationId],
+    queryKey: keys.system.plugin.operation(operationId),
     queryFn: ({ signal }) =>
       unwrap(api.GET("/system/plugin/operation", { params: { query: { operation_id: operationId ?? "" } }, signal })),
     enabled: Boolean(operationId),
@@ -406,13 +395,14 @@ export type PluginChangeRequest = (
   | { disable: string }
 ) & { signal?: AbortSignal; onProgress?: (text: string) => void; onPhase?: (phase: Phase) => void };
 
-export const pluginChangeKey = ["system", "plugin", "change"] as const;
+/** @deprecated use keys */
+export const pluginChangeKey = keys.system.plugin.change;
 
 /** `hz system plugin add --confirm|remove|enable|disable`: changes what code runs, so the UI asks first (ADR 0047). */
 export const useChangePlugin = () => {
   const client = useQueryClient();
   return useMutation({
-    mutationKey: pluginChangeKey,
+    mutationKey: keys.system.plugin.change,
     mutationFn: (variables: PluginChangeRequest) => {
       if ("add" in variables) {
         // The requirement the preview answered, pinned to what was shown, so the dialog's version is the one installed.
@@ -457,7 +447,7 @@ export const useChangePlugin = () => {
     },
     onSuccess: async (answer) => {
       if (answer.operation_id && answer.candidate) {
-        client.setQueryData(["system", "plugin", "operation", answer.operation_id], {
+        client.setQueryData(keys.system.plugin.operation(answer.operation_id), {
           operation_id: answer.operation_id,
           status: answer.done ? "completed" : "unknown",
           candidate: answer.candidate,
@@ -466,11 +456,11 @@ export const useChangePlugin = () => {
       }
       if (!answer.done) return;
       // A query started before the installation must not replace its authoritative after-state.
-      await client.cancelQueries({ queryKey: ["system", "plugin"] });
-      client.setQueryData(["system", "plugin", "list"], answer.plugins);
+      await client.cancelQueries({ queryKey: keys.system.plugin.all });
+      client.setQueryData(keys.system.plugin.list, answer.plugins);
       const installed = new Set(answer.plugins.map((plugin) => pluginIdentity(plugin.distribution)));
       client.setQueriesData<components["schemas"]["PluginSearch"]>(
-        { queryKey: ["system", "plugin", "search"] },
+        { queryKey: keys.system.plugin.search.all },
         (current) =>
           current
             ? {
@@ -482,14 +472,14 @@ export const useChangePlugin = () => {
               }
             : current,
       );
-      void client.invalidateQueries({ queryKey: ["system", "plugin"] });
-      void client.invalidateQueries({ queryKey: ["ui"] });
+      void client.invalidateQueries({ queryKey: keys.system.plugin.all });
+      void client.invalidateQueries({ queryKey: keys.ui.all });
     },
     onError: (_error, variables) => {
       // A lost response is uncertain; reconcile reads without replaying an installation.
-      void client.invalidateQueries({ queryKey: ["system", "plugin"] });
+      void client.invalidateQueries({ queryKey: keys.system.plugin.all });
       if ("add" in variables && variables.operationId)
-        void client.invalidateQueries({ queryKey: ["system", "plugin", "operation", variables.operationId] });
+        void client.invalidateQueries({ queryKey: keys.system.plugin.operation(variables.operationId) });
     },
   });
 };
