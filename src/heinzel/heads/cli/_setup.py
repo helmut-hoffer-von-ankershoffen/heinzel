@@ -742,29 +742,34 @@ class SetupCommands:
         elif presets is not None:
             chosen = Prompter()  # nobody to ask: every keyed question needs its answer in the file
         else:
-            self._refuse(plan)
+            self._refuse(plan, as_json=as_json)
         if presets is not None:
             chosen.presets = presets
         return chosen
 
-    def _refuse(self, plan: list[tuple[ModuleRecord, SetupLet]]) -> NoReturn:
+    def _refuse(self, plan: list[tuple[ModuleRecord, SetupLet]], *, as_json: bool) -> NoReturn:
         """Say that setup needs a terminal or an answers file, and the commands that configure the same.
+
+        With `--json`, stdout holds the same as JSON: the modules whose steps wait and the commands.
 
         Raises:
             typer.Exit: Always, with 1.
         """
-        lines = [f"  {command}" for record, _ in plan for command in equivalent_commands(self.kernel, record)]
-        self.err_console.print(
-            message(
-                "Error:",
-                "setup asks questions and needs a terminal on standard input and output, or the answers in a file "
-                "(`hz setup --answers answers.toml`). Without either, configure with:",
-            ),
-            highlight=False,
-            soft_wrap=True,
+        commands = [command for record, _ in plan for command in equivalent_commands(self.kernel, record)]
+        needs = (
+            "setup asks questions and needs a terminal on standard input and output, or the answers in a file "
+            "(`hz setup --answers answers.toml`)"
         )
-        listing = terminal_safe("\n".join(lines)) or "  (nothing to configure)"
-        self.err_console.print(Text(listing), highlight=False, soft_wrap=True)
+        if as_json:
+            pending = list(dict.fromkeys(record.qualname for record, _ in plan))
+            refusal = {"error": "needs-terminal", "message": f"{needs}.", "pending": pending, "commands": commands}
+            typer.echo(json.dumps(refusal, indent=2))
+            raise typer.Exit(code=1)
+        text = f"{needs}. Without either, configure with:" if commands else f"{needs}."
+        self.err_console.print(message("Error:", text), highlight=False, soft_wrap=True)
+        if commands:
+            listing = terminal_safe("\n".join(f"  {command}" for command in commands))
+            self.err_console.print(Text(listing), highlight=False, soft_wrap=True)
         raise typer.Exit(code=1)
 
     def _doctor(self, *, show: bool = True) -> tuple[int, str] | None:

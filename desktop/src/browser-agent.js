@@ -473,7 +473,7 @@ export function createBrowserAgent({ tabs, window, loadMs = 15000, sizeMs = 3000
     let page = pages.get(guest);
     if (page) return page;
     page = { refs: new Map(), nodes: new Map(), named: new Map(), next: 1, document: 1, sized: null, unsized: false, sent: false, attempt: 0, primed: false,
-      pressing: false, went: null };
+      pressing: false, went: null, clearing: null };
     pages.set(guest, page);
     // The person looks at the tab: it has its real size again at once, whether or not the agent calls again.
     guest.onShown = (shown) => { if (shown) void unsize(guest); };
@@ -560,15 +560,23 @@ export function createBrowserAgent({ tabs, window, loadMs = 15000, sizeMs = 3000
     if (state.attempt === attempt) state.sized = { width, height };
   };
   /** Take the override away: always, once one was ever sent on this session. A clear with nothing set does no harm. */
-  async function unsize(guest) {
+  function unsize(guest) {
     const state = pageOf(guest);
-    state.attempt += 1;
+    // One clear at a time: a second reason to clear while one is on its way waits for that one.
+    if (state.clearing) return state.clearing;
+    const attempt = ++state.attempt;
     state.sized = null;
-    if (!state.sent || !guest.agent || !guest.view.webContents.debugger.isAttached()) return;
-    state.sent = false;
+    if (!state.sent || !guest.agent || !guest.view.webContents.debugger.isAttached()) return Promise.resolve();
     let timer;
     const late = new Promise((resolve) => { timer = setTimeout(resolve, sizeMs); timer.unref?.(); });
-    try { await Promise.race([quiet(() => cdp(guest.agent.id, guest, "Emulation.clearDeviceMetricsOverride")), late]); } finally { clearTimeout(timer); }
+    state.clearing = Promise.race([quiet(() => cdp(guest.agent.id, guest, "Emulation.clearDeviceMetricsOverride")).then((answer) => answer !== null), late])
+      .then((cleared) => {
+        // Forgotten only once the clear was answered, and only if no new override went out meanwhile. A clear that
+        // failed or got no answer is sent again the next time the tab is shown, taken over, handed back or closed.
+        if (cleared === true && state.attempt === attempt) state.sent = false;
+      }, () => {})
+      .finally(() => { clearTimeout(timer); state.clearing = null; });
+    return state.clearing;
   }
   /**
    * Give a hidden tab its viewport if that can be done, within `sizeMs`. Never before the tab's first page: a guest

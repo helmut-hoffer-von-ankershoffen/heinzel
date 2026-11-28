@@ -110,6 +110,12 @@ export function useDurableDraft(sessionId: string) {
   const stateRef = useRef(state);
   const [storageError, setStorageError] = useState(initial.error);
   const [recoveryBlocked, setRecoveryBlocked] = useState(initial.error);
+  // The person can't edit the composer for a lasting reason (a retired Heinzel, a chat that didn't load): its text
+  // no longer holds the reload; the update preparation still saves it.
+  const locked = useRef(false);
+  const setLocked = useCallback((value: boolean) => {
+    locked.current = value;
+  }, []);
 
   const update = useCallback(
     (patch: Partial<DurableComposerState>): boolean => {
@@ -168,15 +174,17 @@ export function useDurableDraft(sessionId: string) {
     [key, recoveryBlocked, sessionId, storageError],
   );
 
-  // Unsent text or a message still on its way holds off the reload an automatic update needs.
+  // Unsent text the person can still edit, or a message still on its way, holds off the reload an automatic update needs.
   useEffect(
     () =>
       registerReloadHold(() => {
         const current = stateRef.current;
-        return current.text.trim() !== "" || current.pending !== null || current.agentPending !== null;
+        return (
+          (!locked.current && current.text.trim() !== "") || current.pending !== null || current.agentPending !== null
+        );
       }),
     [],
   );
 
-  return { state, update, storageError, recoveryBlocked, resolveRecovery };
+  return { state, update, storageError, recoveryBlocked, resolveRecovery, setLocked };
 }

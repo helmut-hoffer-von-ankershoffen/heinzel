@@ -205,6 +205,7 @@ function DurableSessionView({
     storageError,
     recoveryBlocked,
     resolveRecovery,
+    setLocked: lockDraft,
   } = useDurableDraft(sessionId);
   const { text, pending, agentPending, checkInRequest } = composer;
   const [error, setError] = useState(false);
@@ -942,6 +943,9 @@ function DurableSessionView({
   const composerDisabled =
     busy || pending !== null || agentPending !== null || !query.data || recoveryBlocked || !!query.data.queue_head;
   useComposerFocus(composerInput, !composerDisabled);
+  // A retired Heinzel or a chat that didn't load: its leftover text can't be edited, so it doesn't hold an update.
+  const draftLocked = query.data?.state === "retired" || (query.isError && !query.data);
+  useEffect(() => lockDraft(draftLocked), [draftLocked, lockDraft]);
 
   return (
     <div className="relative flex h-full flex-col">
