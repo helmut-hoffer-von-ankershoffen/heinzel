@@ -345,5 +345,11 @@ import Foundation
         let saved = try JSONEncoder().encode(first)
         let restored = try JSONDecoder().decode(AppBuildObservation.self, from: saved)
         precondition(restored == first)
+        precondition(AppBuildObservation.bridgeMember(nil, observation: first) == "")
+        let member = AppBuildObservation.bridgeMember(original, observation: first)
+        let stamp = ISO8601DateFormatter().string(from: now)
+        precondition(member == #"appBuild: Object.freeze({"build":"28","observedSince":"\#(stamp)","version":"0.9.50"}),"#, member)
+        precondition(AppBuildObservation.bridgeMember(next, observation: first).contains(#""observedSince":null"#))
+        print("PASS: the web version pane receives the app build and when it was first seen")
     }
 }

@@ -38,6 +38,8 @@ struct WorkspaceView: WebRepresentable {
     var promptComposer: NativePromptComposer?
     var widgetRefreshRevision = 0
     var versionRefreshRevision = 0
+    /// The `heinzelDesktop.appBuild` member (``AppBuildObservation/bridgeMember(_:observation:)``), read at page creation.
+    var appBuildMember = ""
     var ready: () -> Void
     var reportHostName: (String) -> Void = { _ in
         // Hosts without a hostname display do not need this update.
@@ -163,7 +165,7 @@ struct WorkspaceView: WebRepresentable {
                 const browser = request => window.webkit.messageHandlers.heinzelBrowser.postMessage(request);
                 const notices = request => window.webkit.messageHandlers.heinzelNotices.postMessage(request);
                 Object.defineProperty(window, "heinzelDesktop", {
-                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, album, workspaceAudio: false, \(audioMember) })
+                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, album, workspaceAudio: false, \(appBuildMember) \(audioMember) })
                 });
             })();
             """,

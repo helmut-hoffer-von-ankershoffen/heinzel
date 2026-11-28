@@ -66,6 +66,17 @@ struct AppBuildObservation: Codable, Equatable {
         if let previous, previous.build == build, previous.observedSince <= now { return previous }
         return Self(build: build, observedSince: now)
     }
+
+    /// The `appBuild` member of the page's `heinzelDesktop` bridge, so the web version pane can show this app's
+    /// version, build and when this device first ran that build (its install or update); empty without a build.
+    static func bridgeMember(_ build: Build?, observation: Self?) -> String {
+        guard let build else { return "" }
+        let since = observation.flatMap { $0.build == build ? ISO8601DateFormatter().string(from: $0.observedSince) : nil }
+        let value: [String: Any] = ["version": build.version, "build": build.number, "observedSince": since ?? NSNull()]
+        guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes])
+        else { return "" }
+        return "appBuild: Object.freeze(\(String(decoding: data, as: UTF8.self))),"
+    }
 }
 
 struct WorkspaceVersionObservation: Codable, Equatable {

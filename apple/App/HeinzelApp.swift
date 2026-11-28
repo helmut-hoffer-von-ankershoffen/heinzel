@@ -1607,6 +1607,9 @@ struct ConnectionView: View {
         let endpoint = page.endpoint
         let revision = page.id
         let scope = widgetNoticeScope
+        let appBuild = AppBuildObservation.bridgeMember(
+            heinzelAppBuild, observation: try? JSONDecoder().decode(AppBuildObservation.self, from: appBuildObservation)
+        )
         return WorkspaceView(endpoint: endpoint, isObscured: obscured,
                       registerPage: { pageSessions.register($0, page: revision) },
                       reportsWidgetActivity: mayRefreshWidgetActivity && !obscured,
@@ -1644,7 +1647,7 @@ struct ConnectionView: View {
             self.endpoint == endpoint && loadRevision == revision && !choosingWorkspace && !showingColdStart
             #endif
         }, chatRequest: requestedChat, promptComposer: promptComposer, widgetRefreshRevision: widgetRefreshRevision,
-        versionRefreshRevision: versionRefreshRevision, ready: {
+        versionRefreshRevision: versionRefreshRevision, appBuildMember: appBuild, ready: {
             if pendingSwitch?.page.id == revision { finishPendingSwitch(revision, issue: nil); return }
             guard self.endpoint == endpoint, loadRevision == revision, remoteRecovery == nil else { return }
             #if os(macOS)
