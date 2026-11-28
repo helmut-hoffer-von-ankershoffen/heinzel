@@ -98,15 +98,30 @@ function isKeysEntry(node: ts.Expression): boolean {
   return Array.isArray(resolve(node));
 }
 
+/** Whether a declaration binds `name`, also inside a destructuring pattern. */
+function binds(name: ts.BindingName, text: string): boolean {
+  if (ts.isIdentifier(name)) return name.text === text;
+  return name.elements.some((element) => !ts.isOmittedExpression(element) && binds(element.name, text));
+}
+
+/** Whether `name` is a parameter of an enclosing function, and no nearer block declares a local of that name. */
 function isParameterOfEnclosingFunction(name: ts.Identifier): boolean {
   for (let at: ts.Node | undefined = name.parent; at; at = at.parent) {
-    if (ts.isFunctionLike(at) && at.parameters.some((parameter) => parameter.name.getText() === name.text)) return true;
+    if (ts.isFunctionLike(at)) return at.parameters.some((parameter) => binds(parameter.name, name.text));
+    if (ts.isCatchClause(at) && at.variableDeclaration && binds(at.variableDeclaration.name, name.text)) return false;
+    const statements = ts.isBlock(at) || ts.isSourceFile(at) || ts.isCaseClause(at) ? at.statements : [];
+    const local = statements.some(
+      (statement) =>
+        ts.isVariableStatement(statement) &&
+        statement.declarationList.declarations.some((declaration) => binds(declaration.name, name.text)),
+    );
+    if (local) return false;
   }
   return false;
 }
 
-/** Whether the file reads `keys` from `@/api/keys` (or `./keys` under api/) and binds that name nowhere else. */
-function importsKeys(file: ts.SourceFile, inApi: boolean): boolean {
+/** How the file binds `keys`: read from `@/api/keys` (or `./keys` under api/) only, not at all, or (also) otherwise. */
+function importsKeys(file: ts.SourceFile, inApi: boolean): "imported" | "missing" | "shadowed" {
   let imported = false;
   let shadowed = false;
   const visit = (node: ts.Node) => {
@@ -136,57 +151,174 @@ function importsKeys(file: ts.SourceFile, inApi: boolean): boolean {
     ts.forEachChild(node, visit);
   };
   visit(file);
-  return imported && !shadowed;
+  return shadowed ? "shadowed" : imported ? "imported" : "missing";
 }
 
-/** A property's name as written, also when quoted or computed from a string (`["queryKey"]`); "" otherwise. */
-function propertyName(name: ts.PropertyName): string {
-  if (ts.isComputedPropertyName(name)) return literalText(name.expression);
-  return ts.isIdentifier(name) || ts.isPrivateIdentifier(name) ? name.text : literalText(name);
+/** The expression under parentheses, `as`, `satisfies`, `!` and the comma operator's left operands. */
+function unwrap(node: ts.Expression): ts.Expression {
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isTypeAssertionExpression(node)
+  )
+    return unwrap(node.expression);
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.CommaToken) return unwrap(node.right);
+  return node;
 }
 
-function literalText(node: ts.Node): string {
-  if (ts.isParenthesizedExpression(node)) return literalText(node.expression);
-  return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : "";
+/** The strings an expression can stand for: a literal, a `+` of such, or a `const` of one in the file. */
+function texts(node: ts.Expression, file: ts.SourceFile, depth = 0): string[] {
+  const bare = unwrap(node);
+  if (depth > 8) return [];
+  if (ts.isStringLiteral(bare) || ts.isNoSubstitutionTemplateLiteral(bare)) return [bare.text];
+  if (ts.isBinaryExpression(bare) && bare.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const right = texts(bare.right, file, depth + 1);
+    return texts(bare.left, file, depth + 1).flatMap((left) => right.map((text) => left + text));
+  }
+  if (!ts.isIdentifier(bare)) return [];
+  const found: string[] = [];
+  const visit = (at: ts.Node) => {
+    if (
+      ts.isVariableDeclaration(at) &&
+      ts.isIdentifier(at.name) &&
+      at.name.text === bare.text &&
+      at.initializer &&
+      (ts.getCombinedNodeFlags(at) & ts.NodeFlags.Const) !== 0
+    )
+      found.push(...texts(at.initializer, file, depth + 1));
+    ts.forEachChild(at, visit);
+  };
+  visit(file);
+  return found;
 }
 
-/** The key property an assignment writes, as in `options.queryKey = ...` or `options["queryKey"] = ...`. */
-function assignedKey(node: ts.BinaryExpression): boolean {
-  const kind = node.operatorToken.kind;
-  if (kind < ts.SyntaxKind.FirstAssignment || kind > ts.SyntaxKind.LastAssignment) return false;
-  const target = node.left;
-  if (ts.isPropertyAccessExpression(target)) return KEY_PROPERTIES.has(target.name.text);
-  return ts.isElementAccessExpression(target) && KEY_PROPERTIES.has(literalText(target.argumentExpression));
+const isKeyName = (node: ts.Expression, file: ts.SourceFile) => texts(node, file).some((t) => KEY_PROPERTIES.has(t));
+
+/** Whether a property's name, as written, quoted or computed (`["queryKey"]`, `[K]`, `["query" + "Key"]`), is a key. */
+function isKeyProperty(name: ts.PropertyName, file: ts.SourceFile): boolean {
+  if (ts.isComputedPropertyName(name)) return isKeyName(name.expression, file);
+  if (ts.isIdentifier(name) || ts.isPrivateIdentifier(name)) return KEY_PROPERTIES.has(name.text);
+  return ts.isStringLiteral(name) && KEY_PROPERTIES.has(name.text);
 }
+
+/** The member a reference names: `f`, `o.f`, `o["f"]` or `o[F]` with a constant `F`. */
+function memberNames(node: ts.Expression, file: ts.SourceFile): string[] {
+  const bare = unwrap(node);
+  if (ts.isIdentifier(bare)) return [bare.text];
+  if (ts.isPropertyAccessExpression(bare)) return [bare.name.text];
+  return ts.isElementAccessExpression(bare) ? texts(bare.argumentExpression, file) : [];
+}
+
+/** Whether a reference writes a key property: `o.queryKey`, `o["queryKey"]` or `o[K]` with a constant `K`. */
+function isKeyTarget(node: ts.Expression, file: ts.SourceFile): boolean {
+  const bare = unwrap(node);
+  return (
+    (ts.isPropertyAccessExpression(bare) || ts.isElementAccessExpression(bare)) &&
+    memberNames(bare, file).some((name) => KEY_PROPERTIES.has(name))
+  );
+}
+
+/** The references a destructuring assignment writes to: `[o.queryKey] = ...`, `({ a: o.queryKey } = ...)`. */
+function patternTargets(node: ts.Expression): ts.Expression[] {
+  const bare = unwrap(node);
+  const target = (element: ts.Expression): ts.Expression[] => {
+    const inner = ts.isSpreadElement(element) ? element.expression : element;
+    const plain =
+      ts.isBinaryExpression(inner) && inner.operatorToken.kind === ts.SyntaxKind.EqualsToken ? inner.left : inner;
+    return ts.isArrayLiteralExpression(unwrap(plain)) || ts.isObjectLiteralExpression(unwrap(plain))
+      ? patternTargets(plain)
+      : [plain];
+  };
+  if (ts.isArrayLiteralExpression(bare)) return bare.elements.flatMap(target);
+  if (!ts.isObjectLiteralExpression(bare)) return [];
+  return bare.properties.flatMap((property) =>
+    ts.isPropertyAssignment(property)
+      ? target(property.initializer)
+      : ts.isSpreadAssignment(property)
+        ? target(property.expression)
+        : [],
+  );
+}
+
+const isAssignment = (node: ts.BinaryExpression) =>
+  node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+
+/** The key a cache call passes, also through `.call`, `.apply` or `(0, f)`; undefined for any other call. */
+function cacheKeyArgument(node: ts.CallExpression, file: ts.SourceFile): ts.Expression | undefined {
+  let callee = unwrap(node.expression);
+  let args: readonly ts.Expression[] = node.arguments;
+  const via = ts.isPropertyAccessExpression(callee) ? callee.name.text : "";
+  if (via === "call" || via === "apply") {
+    const inner = (callee as ts.PropertyAccessExpression).expression;
+    if (memberNames(inner, file).some((name) => KEY_FIRST_ARGUMENT.has(name))) {
+      callee = unwrap(inner);
+      const list = args[1];
+      if (via === "call") args = args.slice(1);
+      else if (list && ts.isArrayLiteralExpression(list)) args = list.elements;
+      else return list ?? node; // a key list that cannot be read here
+    }
+  }
+  if (!memberNames(callee, file).some((name) => KEY_FIRST_ARGUMENT.has(name))) return undefined;
+  const first = args[0];
+  return first && !ts.isObjectLiteralExpression(unwrap(first)) ? first : undefined;
+}
+
+type Reflected = { value: ts.Expression; always: boolean };
+
+/** A key written by reflection: `Object.defineProperty(o, "queryKey", d)` (never allowed) or `Reflect.set(o, K, v)`. */
+function reflectedKey(node: ts.CallExpression, file: ts.SourceFile): Reflected | undefined {
+  const callee = unwrap(node.expression);
+  if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression)) return undefined;
+  const call = `${callee.expression.text}.${callee.name.text}`;
+  const [, name, value] = node.arguments;
+  if (!name || !value || !isKeyName(name, file)) return undefined;
+  if (call === "Reflect.set") return { value, always: false };
+  if (call === "Object.defineProperty" || call === "Reflect.defineProperty") return { value, always: true };
+  return undefined;
+}
+
+const SHADOWED = " (keys is bound again in this file, so no key here counts as read from api/keys)";
 
 /** Every key written somewhere other than `keys`, as `path:line`. */
 function violations(path: string, text: string): string[] {
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const inApi = path.startsWith("api/");
-  const fromKeys = importsKeys(file, inApi);
+  const binding = importsKeys(file, inApi);
   // Under api/ a parameter may carry a key in: a helper's callers are then not checked here (no such helper today).
-  const allowed = (node: ts.Expression) =>
-    (fromKeys && isKeysEntry(node)) || (inApi && ts.isIdentifier(node) && isParameterOfEnclosingFunction(node));
+  const allowed = (node: ts.Expression) => {
+    const bare = unwrap(node);
+    return (
+      (binding === "imported" && isKeysEntry(bare)) ||
+      (inApi && ts.isIdentifier(bare) && isParameterOfEnclosingFunction(bare))
+    );
+  };
   const found: string[] = [];
+  const suffix = binding === "shadowed" ? SHADOWED : "";
   const report = (node: ts.Node) =>
-    found.push(`${path}:${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}`);
-  const visit = (node: ts.Node) => {
-    if (ts.isPropertyAssignment(node) && KEY_PROPERTIES.has(propertyName(node.name))) {
+    found.push(`${path}:${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}${suffix}`);
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAssignment(node) && isKeyProperty(node.name, file)) {
       if (!allowed(node.initializer)) report(node.initializer);
     } else if (ts.isShorthandPropertyAssignment(node) && KEY_PROPERTIES.has(node.name.text)) {
       if (!allowed(node.name)) report(node);
-    } else if (ts.isBinaryExpression(node) && assignedKey(node)) {
-      if (!allowed(node.right)) report(node.right);
-    } else if (ts.isCallExpression(node) && node.arguments.length > 0) {
-      const callee = node.expression;
-      const name = ts.isPropertyAccessExpression(callee)
-        ? callee.name.text
-        : ts.isIdentifier(callee)
-          ? callee.text
-          : "";
-      const first = node.arguments[0];
-      if (KEY_FIRST_ARGUMENT.has(name) && first && !ts.isObjectLiteralExpression(first) && !allowed(first))
-        report(first);
+    } else if (ts.isGetAccessor(node) && isKeyProperty(node.name, file)) {
+      report(node); // a getter hides the key it returns
+    } else if (ts.isBinaryExpression(node) && isAssignment(node)) {
+      const left = unwrap(node.left);
+      if (ts.isArrayLiteralExpression(left) || ts.isObjectLiteralExpression(left)) {
+        // A destructuring assignment: its pattern only reads, except where it writes into a key property.
+        for (const target of patternTargets(left)) if (isKeyTarget(target, file)) report(target);
+        visit(node.right);
+        return;
+      }
+      if (isKeyTarget(left, file) && !allowed(node.right)) report(node.right);
+    } else if (ts.isCallExpression(node)) {
+      const key = cacheKeyArgument(node, file);
+      if (key && !allowed(key)) report(key);
+      const reflected = reflectedKey(node, file);
+      if (reflected && (reflected.always || !allowed(reflected.value))) report(reflected.value);
     }
     ts.forEachChild(node, visit);
   };
@@ -253,6 +385,19 @@ describe("query keys standard", () => {
     ],
     ["keys shadowed by a namespace", `${IMPORT} namespace keys {} useQuery({ queryKey: keys.ui.status });`],
     ["keys shadowed by an import alias", `${IMPORT} import keys = other.keys; useQuery({ queryKey: keys.ui.status });`],
+    ["a computed name from a constant", "const K = 'queryKey'; useQuery({ [K]: ['a'] });"],
+    ["a computed name by concatenation", "useQuery({ ['query' + 'Key']: ['a'] });"],
+    ["an element assignment by a constant", "const K = 'queryKey'; const o = {}; o[K] = ['a']; useQuery(o);"],
+    ["a getter key", "useQuery({ get queryKey() { return ['a']; } });"],
+    ["a cache call by element access", "client['setQueryData'](['a'], 1);"],
+    ["a cache call through .call", "client.setQueryData.call(client, ['a'], 1);"],
+    ["a cache call through .apply", "client.setQueryData.apply(client, [['a'], 1]);"],
+    ["a cache call through .apply with a list", "client.setQueryData.apply(client, args);"],
+    ["a cache call through a comma", "(0, client.setQueryData)(['a'], 1);"],
+    ["a key defined as a property", "const o = {}; Object.defineProperty(o, 'queryKey', { value: ['a'] });"],
+    ["a key set by Reflect", "const o = {}; Reflect.set(o, 'queryKey', ['a']); useQuery(o);"],
+    ["a key written by array destructuring", "const o = {}; [o.queryKey] = [['a']]; useQuery(o);"],
+    ["a key written by object destructuring", "const o = {}; ({ a: o.mutationKey } = x); useMutation(o);"],
   ])("reports %s", (_name, text) => {
     expect(violations("layout/Example.tsx", text)).toHaveLength(1);
   });
@@ -271,12 +416,36 @@ describe("query keys standard", () => {
     ["an assigned key from keys", "layout/Example.tsx", `${IMPORT} const o = {}; o.queryKey = keys.ui.status;`],
     ["an assignment to another property", "layout/Example.tsx", "const o = {}; o.queryFn = ['a'];"],
     ["a comparison with a key property", "layout/Example.tsx", "if (o.queryKey === ['a']) f();"],
+    ["a parenthesized key", "layout/Example.tsx", `${IMPORT} useQuery({ queryKey: (keys.ui.status) });`],
+    [
+      "a key that satisfies a type",
+      "layout/Example.tsx",
+      `${IMPORT} useQuery({ queryKey: keys.ui.status satisfies readonly unknown[] });`,
+    ],
+    ["a destructuring read of a key", "layout/Example.tsx", "let queryKey; ({ queryKey } = query.options);"],
+    ["a renamed destructuring read", "layout/Example.tsx", "let k; ({ queryKey: k } = query.options);"],
+    ["a Reflect.set of a key from keys", "layout/Example.tsx", `${IMPORT} Reflect.set(o, "queryKey", keys.ui.status);`],
+    [
+      "a cache call through .call with a key from keys",
+      "layout/Example.tsx",
+      `${IMPORT} client.setQueryData.call(client, keys.ui.all, 1);`,
+    ],
   ])("accepts %s", (_name, path, text) => {
     expect(violations(path, text)).toEqual([]);
   });
 
   it("does not accept a parameter as a key outside api/", () => {
     expect(violations("layout/Example.tsx", "const read = (key: Key) => useQuery({ queryKey: key });")).toHaveLength(1);
+  });
+
+  it("does not accept a parameter under api/ that a nearer local shadows", () => {
+    const text = "function f(key) { { const key = ['a']; useQuery({ queryKey: key }); } }";
+    expect(violations("api/example.ts", text)).toHaveLength(1);
+  });
+
+  it("says that a second keys binding fails every site of the file", () => {
+    const text = `${IMPORT} function g(o) { const keys = Object.keys(o); return keys; } useQuery({ queryKey: keys.ui.status });`;
+    expect(violations("layout/Example.tsx", text)).toEqual([`layout/Example.tsx:1${SHADOWED}`]);
   });
 
   it("does not accept ./keys outside api/", () => {
@@ -290,7 +459,7 @@ describe("query keys standard", () => {
 
   it("lists every file that still writes its own keys, and only those", () => {
     const found = failing();
-    expect([...found.keys()].filter((path) => !(path in NOT_CONVERTED))).toEqual([]);
+    expect([...found].filter(([path]) => !(path in NOT_CONVERTED))).toEqual([]);
     expect(Object.keys(NOT_CONVERTED).filter((path) => !found.has(path))).toEqual([]);
   });
 
