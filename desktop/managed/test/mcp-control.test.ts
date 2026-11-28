@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolve_ } from "node:path";
 import test from "node:test";
 import { McpControl, McpControlError, parseRequest } from "../src/mcp-control.js";
 import type { McpReady, McpStopped } from "../src/mcp-runtime.js";
@@ -203,4 +203,36 @@ test("a loose, linked or foreign folder is refused", async (t) => {
   mkdirSync(join(file, "mcp-owner", "control.sock"), { recursive: true, mode: 0o700 });
   chmodSync(join(file, "mcp-owner"), 0o700);
   await assert.rejects(new McpControl(fakeRuntime().runtime, file).listen(), McpControlError);
+});
+
+test("the real Core client asks this socket and shows only the receipt", { timeout: 30_000 }, async (t) => {
+  const root = folder(t);
+  const { runtime, calls } = fakeRuntime();
+  const control = new McpControl(runtime, root);
+  await control.listen();
+  t.after(() => control.close());
+  const client = [
+    "import sys",
+    "from heinzel.heads import _mcp_owner as owner",
+    "from heinzel.kernel import Settings",
+    "settings = Settings(features=frozenset({'managed_mcp'}))",
+    "print(owner.ask(sys.argv[1], settings).model_dump_json(exclude_none=True))",
+  ].join("\n");
+  const ask = (op: string) =>
+    new Promise<Record<string, unknown>>((resolve, reject) => {
+      execFile(
+        resolve_("../../.venv/bin/python"),
+        ["-I", "-c", client, op],
+        { env: { PATH: "/usr/bin:/bin", HOME: root, HZ_CONFIG_HOME: root }, encoding: "utf8", timeout: 20_000 },
+        (error, stdout) => (error ? reject(error) : resolve(JSON.parse(stdout) as Record<string, unknown>)),
+      );
+    });
+  const started = await ask("start");
+  assert.deepEqual(started, { op: "start", state: "ready", receipt: { ...ready() } });
+  assert.doesNotMatch(JSON.stringify(started), /hzmcp_|token/);
+  assert.equal((await ask("check")).state, "ready");
+  const stop = await ask("stop");
+  assert.equal(stop.state, "stopped");
+  assert.equal((stop.receipt as McpStopped).descendants, "unverified");
+  assert.deepEqual(calls, ["start", "check", "stop"]);
 });
