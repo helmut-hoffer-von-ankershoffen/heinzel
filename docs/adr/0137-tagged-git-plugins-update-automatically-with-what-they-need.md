@@ -84,3 +84,11 @@ tags no releases, or whose releases can't be asked, stays and the plan says why.
 Without agreement (a script,
 `--json`, the REST API without `yes`) pins stay as before, and `--keep-pins` keeps them on purpose. The update shows
 its plan first (`--preview` shows only that) and can bring an installed desktop app along with `hz app install`.
+
+**Amendment, 28 Nov: a tagged release is as old as its published GitHub Release.** Git dates are set by whoever
+makes the commit or the tag, so a backdated commit aged at once. A tagged release now counts from the
+`published_at` of its GitHub Release (`/releases/tags/<distribution>/v<version>`), never earlier than its commit or,
+for an annotated tag, the tag. A tag without a published Release (none, or a draft) is not announced, and the Updates
+status says so in `plugins_held`; an update run by hand still offers it once a person agrees. A recorded commit must
+be exactly 40 hexadecimal characters (a trailing newline is refused). This supersedes "by the later of its commit date
+and the tag's date" above, and the consequence about lightweight tags.
