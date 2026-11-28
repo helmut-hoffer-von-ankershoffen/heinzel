@@ -114,3 +114,15 @@ def test_a_hold_before_acceptance_or_at_the_verdict_never_spends_acceptance():
     wait = int(gate["run"].split("--wait ", 1)[1].split()[0])
     assert tail["verdict"]["timeout-minutes"] * 60 > wait
     assert "release-record.json" in str(tail["verdict"]["steps"])
+
+
+def test_plugins_hear_of_an_accepted_release_without_risking_it():
+    verdict = yaml.safe_load((WORKFLOWS / "release-tail.yml").read_text(encoding="utf-8"))["jobs"]["verdict"]
+    steps = verdict["steps"]
+    marker = next(index for index, step in enumerate(steps) if step.get("id") == "verdict")
+    tell = next(index for index, step in enumerate(steps) if "notify-plugins" in str(step.get("run", "")))
+    assert marker < tell
+    step = steps[tell]
+    assert step["continue-on-error"] is True
+    assert "steps.verdict.outcome == 'success'" in step["if"]
+    assert "secrets.RELEASE_TOKEN" in step["env"]["RELEASE_TOKEN"]

@@ -53,10 +53,12 @@ STAGES = frozenset(
         "rerun",
         "control",
         "hold",
+        "plugins",
     }
 )
 STATES = frozenset({"pending", "success", "failure"})
 SHA = re.compile(r"[0-9a-f]{40}")
+REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
 DESCRIPTION = 140  # GitHub's limit for a status description
 
 
@@ -455,6 +457,86 @@ def execute(ops: list[tuple[Any, ...]], *, version: str, env: Mapping[str, str])
     return done
 
 
+PLUGINS = "helmut-hoffer-von-ankershoffen/heinzel-plugins"
+DIGEST = re.compile(r"[0-9a-f]{64}")
+
+
+def core_released_payload(version: str, wheel_url: str, wheel_sha256: str) -> dict[str, Any]:
+    """The `core-released` repository_dispatch body the plugins' gallery-refresh.yml reads.
+
+    Raises:
+        ControlError: An input is not the accepted release's exact identity.
+    """
+    tag = f"v{version}"
+    if (
+        not VERSION.fullmatch(version)
+        or not DIGEST.fullmatch(wheel_sha256)
+        or not wheel_url.startswith(f"https://github.com/{REPOSITORY}/releases/download/{tag}/")
+        or not wheel_url.endswith(".whl")
+    ):
+        msg = "core-released needs X.Y.Z, the release's own wheel URL and its SHA-256"
+        raise ControlError(msg)
+    return {
+        "event_type": "core-released",
+        "client_payload": {"version": version, "tag": tag, "wheel_url": wheel_url, "wheel_sha256": wheel_sha256},
+    }
+
+
+def notify_plugins(  # noqa: PLR0913 - the runner and poster are injected for tests
+    version: str,
+    wheel_url: str,
+    wheel_sha256: str,
+    *,
+    env: Mapping[str, str],
+    send: Callable[[dict[str, Any], str], None] | None = None,
+    post: Callable[[str, str], None] | None = None,
+) -> str:
+    """Tell the plugins repository an accepted Core release exists; never fails the release.
+
+    Returns the line for the log. A missing token or a failed dispatch is logged and posted as `release/plugins`
+    failure, so the operator sees it and can dispatch the plugins' gallery-refresh.yml by hand.
+
+    Raises:
+        ControlError: Never to the caller: every refusal becomes the failure line.
+    """
+    token = env.get("RELEASE_TOKEN", "")
+
+    def dispatch(body: dict[str, Any], key: str) -> None:
+        done = subprocess.run(  # noqa: S603
+            ["gh", "api", "--method", "POST", f"repos/{PLUGINS}/dispatches", "--input", "-"],  # noqa: S607
+            input=json.dumps(body),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+            env=dict(os.environ, GH_TOKEN=key),
+        )
+        if done.returncode:
+            msg = f"dispatch failed: {done.stderr.strip()[-200:]}"
+            raise ControlError(msg)
+
+    def send_with_token(body: dict[str, Any]) -> None:
+        if not token:
+            msg = "RELEASE_TOKEN is missing (Contents: write on heinzel-plugins)"
+            raise ControlError(msg)
+        (send or dispatch)(body, token)
+
+    try:
+        send_with_token(core_released_payload(version, wheel_url, wheel_sha256))
+    except ControlError as exc:
+        line = f"plugins not told of v{version}: {exc}"
+        state = "failure"
+    else:
+        line = f"plugins told: core-released v{version}"
+        state = "success"
+    if post is not None:
+        try:
+            post(state, line)
+        except (ControlError, KeyError) as exc:
+            line += f" (status not posted: {exc})"
+    return line
+
+
 def gate_command(stage: str, commit: str, wait: float, env: Mapping[str, str]) -> int:
     """The gate step of a workflow job."""
     repository = env.get("GITHUB_REPOSITORY", "")
@@ -494,6 +576,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     status.add_argument("--commit", required=True)
     status.add_argument("--description", required=True)
     status.add_argument("--record", default="", help="a notary record whose submission id and status join the text")
+    tell = sub.add_parser("notify-plugins", help="send core-released to the plugins repository; never fails")
+    tell.add_argument("--version", required=True)
+    tell.add_argument("--wheel-url", required=True)
+    tell.add_argument("--wheel-sha256", required=True)
+    tell.add_argument("--commit", default="", help="the release commit: post release/plugins there")
     act = sub.add_parser("control")
     act.add_argument("action", choices=sorted(ACTIONS))
     act.add_argument("--version", required=True)
@@ -504,6 +591,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "gate":
             return gate_command(args.stage, args.commit, args.wait, os.environ)
+        if args.command == "notify-plugins":
+            commit = args.commit
+
+            def post(state: str, text: str) -> None:
+                if SHA.fullmatch(commit):
+                    post_status("plugins", state, commit, text, env=os.environ)
+
+            print(notify_plugins(args.version, args.wheel_url, args.wheel_sha256, env=os.environ, post=post))
+            return 0
         if args.command == "control":
             env = os.environ
             actor = env.get("GITHUB_ACTOR", "")
