@@ -537,23 +537,8 @@ TurnTool = ChatTool | FoundTool
 
 
 def _pre_parsed(arguments: dict[str, Any], model: type[BaseModel]) -> dict[str, Any]:
-    """Parse a list or object an agent sent as a JSON string, as the MCP SDK does, so both paths read it alike.
-
-    Decided on the model's field, as the SDK does, so `Annotated[str, Field(...)]` counts as a string and keeps its
-    value; never to a bare string or number either: `"5"` stays as it came.
-    """
-    parsed = dict(arguments)
-    for name, value in arguments.items():
-        field = model.model_fields.get(name)
-        if field is None or not isinstance(value, str) or field.annotation is str:
-            continue
-        try:
-            decoded = json.loads(value)
-        except (ValueError, RecursionError):
-            continue
-        if not isinstance(decoded, str | int | float):
-            parsed[name] = decoded
-    return parsed
+    """Parse a list or object an agent sent as a JSON string, as the MCP SDK does (`_tool_presentation.pre_parsed`)."""
+    return _tool_presentation.pre_parsed(arguments, model.model_fields, loads=json.loads)
 
 
 def _relayed(answer: Mapping[str, Any]) -> object:

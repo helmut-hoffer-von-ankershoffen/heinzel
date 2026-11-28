@@ -20,3 +20,14 @@ def summary_table(results: list["StepResult"], *, table_type: type[Table], text_
             kind = "tools"
         table.add_row(text_type(result.module), kind, result.outcome.value, text_type(result.detail))
     return table
+
+
+def step_json(result: "StepResult") -> dict[str, object]:
+    """One step's outcome as `hz setup --json` prints it."""
+    return {
+        "module": result.module,
+        "required": result.required,
+        "outcome": result.outcome.value,
+        "detail": result.detail,
+        "prerequisites": result.prerequisites,
+    }

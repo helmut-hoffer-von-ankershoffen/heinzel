@@ -5,7 +5,6 @@ import fcntl
 import json
 import os
 import platform
-import plistlib
 import shutil
 import stat
 import struct
@@ -17,7 +16,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile, mkdtemp
-from typing import Literal, cast
+from typing import Literal
 from xml.parsers.expat import ExpatError
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -26,6 +25,7 @@ from heinzel import HeinzelError
 from heinzel.heads import _desktop_messages as say
 from heinzel.heads import _desktop_widget as widget
 from heinzel.heads._desktop_archive import BUNDLE_NAME, extract_bundle
+from heinzel.heads._desktop_bundle import check_bundle
 from heinzel.heads._desktop_lifecycle import QUIT_SECONDS, bundle_in_use, is_open, quit_app
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_release import VERSION, DesktopFlavor, fetch_archive
@@ -69,11 +69,6 @@ _MSG_JOURNAL_KEPT = say.MSG_JOURNAL_KEPT
 _RENAME_SWAP = 0x00000002
 _RENAME_EXCL = 0x00000004
 _MAX_METADATA_BYTES = 4096
-_MAX_PLIST_BYTES = 64 * 1024
-_MACH_HEADER = struct.Struct("<8I")
-_MACH_64 = 0xFEEDFACF
-_CPU_ARM64 = 0x0100000C
-_MACH_EXECUTE = 2
 _BUNDLE_ID = "org.heinzelmaennchen.desktop"
 _BUNDLE_EXECUTABLE = "Heinzelmaennchen"
 NEW_INSTALL_FLAVOR = DesktopFlavor.NATIVE
@@ -527,31 +522,9 @@ def _verify_bundle(bundle: Path, version: str, flavor: DesktopFlavor = DesktopFl
     bundle_id, executable_name = (
         (NATIVE_ID, EXECUTABLES["native"]) if flavor == DesktopFlavor.NATIVE else (_BUNDLE_ID, _BUNDLE_EXECUTABLE)
     )
-    contents = bundle / "Contents"
-    metadata = contents / "Info.plist"
-    executable = contents / "MacOS" / executable_name
     problem = "The verified archive does not contain the expected Apple silicon desktop bundle."
     try:
-        info = metadata.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_size > _MAX_PLIST_BYTES:
-            raise DesktopInstallationError(problem, say.bad_archive())
-        identity = plistlib.loads(metadata.read_bytes())
-        if not isinstance(identity, dict):
-            raise DesktopInstallationError(problem, say.bad_archive())
-        values = cast("dict[str, object]", identity)
-        if (
-            values.get("CFBundleIdentifier"),
-            values.get("CFBundleExecutable"),
-            values.get("CFBundleShortVersionString"),
-        ) != (bundle_id, executable_name, version):
-            raise DesktopInstallationError(problem, say.bad_archive())
-        mode = executable.lstat().st_mode
-        if not stat.S_ISREG(mode) or not mode & stat.S_IXUSR:
-            raise DesktopInstallationError(problem, say.bad_archive())
-        with executable.open("rb") as file:
-            magic, cpu, _, kind, *_ = _MACH_HEADER.unpack(file.read(_MACH_HEADER.size))
-        if (magic, cpu, kind) != (_MACH_64, _CPU_ARM64, _MACH_EXECUTE):
-            raise DesktopInstallationError(problem, say.bad_archive())
+        check_bundle(bundle, version, bundle_id, executable_name)
     except (OSError, ValueError, ExpatError, struct.error) as exc:
         raise DesktopInstallationError(problem, say.bad_archive()) from exc
 

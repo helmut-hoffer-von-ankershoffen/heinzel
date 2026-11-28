@@ -54,6 +54,7 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._logging import get_logger, log_event, step
 from heinzel.modules.system._github import GITHUB_API, RateLimitedError
+from heinzel.modules.system.plugin import _documents
 from heinzel.modules.system.plugin._feed import feed_showcase, load_feed, raw_image_size, raw_text, soundscape_hints
 from heinzel.modules.system.plugin._models import (
     Action,
@@ -107,6 +108,7 @@ from heinzel.modules.system.plugin._sources import (
     siblings_from_github,
 )
 
+_dicts, _toml, _table = _documents.dicts, _documents.toml, _documents.table
 log = get_logger("plugin")
 
 TEMPLATE = "gh:helmut-hoffer-von-ankershoffen/heinzel"
@@ -2329,29 +2331,6 @@ def _require_git_distribution(source: str, distribution: str | None) -> None:
 def _raise_missing_result() -> None:
     msg = "The plugin operation finished without a stored result."
     raise HeinzelError(msg)
-
-
-def _dicts(value: object) -> list[dict[str, object]]:
-    """The objects in a free-form JSON or TOML list; anything else yields none."""
-    if not isinstance(value, list):
-        return []
-    return [cast("dict[str, object]", item) for item in cast("list[object]", value) if isinstance(item, dict)]
-
-
-def _toml(text: str | None) -> dict[str, object]:
-    """A TOML document as a table; empty if it is absent or invalid."""
-    if text is None:
-        return {}
-    try:
-        return tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
-        return {}
-
-
-def _table(document: dict[str, object], key: str) -> dict[str, object]:
-    """The table under `key`; empty if there is none."""
-    value = document.get(key)
-    return cast("dict[str, object]", value) if isinstance(value, dict) else {}
 
 
 def _catalog_entry_is_plain(name: str, path: str, _summary: str) -> bool:
