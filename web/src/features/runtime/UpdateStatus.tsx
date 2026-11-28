@@ -347,19 +347,18 @@ export function UpdateStatus() {
         // The lead is what the pane is for: finish a pending update, else install one; checking again is an icon.
         <>
           {recovery === "verify" && (
-            <PaneAction icon={RotateCcw} primary disabled={busy} onClick={() => void run(true)}>
+            <PaneAction icon={RotateCcw} disabled={busy} onClick={() => void run(true)}>
               {t("updates.verify")}
             </PaneAction>
           )}
           {canLoad && (
-            <PaneAction icon={RotateCcw} primary onClick={() => void run(false, installedCore)}>
+            <PaneAction icon={RotateCcw} onClick={() => void run(false, installedCore)}>
               {t("updates.loadInstalled", { version: installedCore })}
             </PaneAction>
           )}
           {canUpdateDesktop && (
             <PaneAction
               icon={manualRestart ? RotateCcw : Download}
-              primary={view.count === 0}
               onClick={() => {
                 countdown.cancel();
                 runDesktopUpdate(false);
@@ -369,7 +368,7 @@ export function UpdateStatus() {
             </PaneAction>
           )}
           {canUpdate && (
-            <PaneAction icon={Download} primary={view.count > 0} disabled={preview.isPending} onClick={install}>
+            <PaneAction icon={Download} disabled={preview.isPending} onClick={install}>
               {view.count > 1
                 ? t("updates.allAction")
                 : view.count === 1
@@ -392,47 +391,50 @@ export function UpdateStatus() {
       }
     >
       <div className="space-y-2 px-1.5 pb-1.5">
-        {installedCore && status && (
-          <div>
-            <p role="status">
-              {busy
-                ? t("updates.loadingInstalled", { version: installedCore })
-                : t("updates.installedNotLoaded", { version: installedCore, running: status.current })}
-            </p>
-            {loadWaits && !busy && <p className="text-xs text-muted-foreground">{t("updates.loadInstalledLater")}</p>}
-          </div>
-        )}
-        {view.rows.map((row) => (
-          <div key={row.id} className="flex items-start gap-2">
-            {row.busy && <LoaderCircle aria-hidden className="mt-0.5 size-3.5 shrink-0 animate-spin" />}
-            <div className="min-w-0">
-              <p role={row.alert ? "alert" : "status"} className={row.tone === "bad" ? "text-bad" : undefined}>
-                {row.text}
+        {/* One live region for the pane: a check result is announced once, not once per line. */}
+        <div role="status" className="space-y-2">
+          {installedCore && status && (
+            <div>
+              <p>
+                {busy
+                  ? t("updates.loadingInstalled", { version: installedCore })
+                  : t("updates.installedNotLoaded", { version: installedCore, running: status.current })}
               </p>
-              {row.detail && <p className="text-xs text-muted-foreground">{row.detail}</p>}
-              {row.unpin && <PluginUnpin name={row.unpin} />}
+              {loadWaits && !busy && <p className="text-xs text-muted-foreground">{t("updates.loadInstalledLater")}</p>}
             </div>
-          </div>
-        ))}
-        {desktop && status && (
-          <div>
-            <p role="status" className="text-bad">
-              {desktopUpdate.isSuccess
-                ? t("updates.desktopStarted")
-                : t("updates.desktopBehind", { app: desktop.version ?? "", version: status.current })}
-            </p>
-            {!desktopUpdate.isSuccess && (
-              <p className="text-xs text-muted-foreground">
-                {t(manualRestart ? "updates.desktopRestartManual" : "updates.desktopHow")}
+          )}
+          {view.rows.map((row) => (
+            <div key={row.id} className="flex items-start gap-2">
+              {row.busy && <LoaderCircle aria-hidden className="mt-0.5 size-3.5 shrink-0 animate-spin" />}
+              <div className="min-w-0">
+                <p role={row.alert ? "alert" : undefined} className={row.tone === "bad" ? "text-bad" : undefined}>
+                  {row.text}
+                </p>
+                {row.detail && <p className="text-xs text-muted-foreground">{row.detail}</p>}
+                {row.unpin && <PluginUnpin name={row.unpin} />}
+              </div>
+            </div>
+          ))}
+          {desktop && status && (
+            <div>
+              <p className="text-bad">
+                {desktopUpdate.isSuccess
+                  ? t("updates.desktopStarted")
+                  : t("updates.desktopBehind", { app: desktop.version ?? "", version: status.current })}
               </p>
-            )}
-            {desktopUpdate.error && (
-              <p role="alert" className="text-bad">
-                {desktopUpdate.error.message}
-              </p>
-            )}
-          </div>
-        )}
+              {!desktopUpdate.isSuccess && (
+                <p className="text-xs text-muted-foreground">
+                  {t(manualRestart ? "updates.desktopRestartManual" : "updates.desktopHow")}
+                </p>
+              )}
+              {desktopUpdate.error && (
+                <p role="alert" className="text-bad">
+                  {desktopUpdate.error.message}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
         {canUpdate && (
           <details
             open={previewOpen}

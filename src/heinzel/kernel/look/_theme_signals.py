@@ -1,4 +1,8 @@
-"""Published theme-signal names and the kernel registration let (ADR 0060)."""
+"""Published theme-signal names and the kernel registration let (ADR 0060).
+
+`SignalLet` lives in `heinzel.spec._look_lets` and the signal vocabulary in `heinzel.services.look._theme_signals`; both
+keep this module as their `__module__`.
+"""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -26,6 +30,8 @@ from heinzel.services.look._theme_signals import (
 )
 from heinzel.services.look._theme_signals import DAYPARTS as _SERVICE_DAYPARTS
 from heinzel.services.look._theme_signals import WEATHERS as _SERVICE_WEATHERS
+from heinzel.spec import _look_lets
+from heinzel.spec._published import keep_patch_points
 
 # Keep the names previously exposed by this module, including explicit private attributes above.
 __all__ = [
@@ -64,8 +70,8 @@ __all__ = [
 
 DAYPARTS: tuple[Daypart, ...] = _SERVICE_DAYPARTS
 WEATHERS: tuple[Weather, ...] = _SERVICE_WEATHERS
-MIN_EVERY = timedelta(minutes=1)
-MAX_EVERY = timedelta(days=1)
+MIN_EVERY = _look_lets.MIN_EVERY
+MAX_EVERY = _look_lets.MAX_EVERY
 _DAWN = DAWN
 _DUSK_AFTER = DUSK_AFTER
 _DUSK_BEFORE = DUSK_BEFORE
@@ -73,23 +79,10 @@ _EVENING = EVENING
 _MORNING_UNTIL = MORNING_UNTIL
 _NIGHT_FROM = NIGHT_FROM
 _at = at_local_time
+SignalLet = _look_lets.SignalLet
 
+# The interval bounds `SignalLet` reads when it runs, so a patch here reaches the leaf that reads them. Unannotated:
+# the module's published annotations are only the signal vocabulary.
+_PATCH_POINTS = {name: ((_look_lets, name),) for name in ("MAX_EVERY", "MIN_EVERY")}
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SignalLet(Let):
-    """A read-only operation of a module that publishes `ThemeSignals` (`@module.signals`); read by `system.theme`."""
-
-    func: Callable[..., Any]
-    """The operation's function; called with the kernel's injection, returning `ThemeSignals`."""
-    every: timedelta
-    """How long its values hold: `system.theme` calls it at most once per interval."""
-
-    def __post_init__(self) -> None:
-        """Refuse an interval under a minute or over a day.
-
-        Raises:
-            ValueError: If `every` is out of range.
-        """
-        if not MIN_EVERY <= self.every <= MAX_EVERY:
-            msg = f"Signals {self.name!r} refresh every 1m to 1d, not {self.every}"
-            raise ValueError(msg)
+keep_patch_points(__name__)

@@ -299,7 +299,7 @@ describe("Desktop menu actions", () => {
     await waitFor(() => expect(document.querySelector("footer")).not.toBeNull());
     act(() => requestMenuAction("daemon"));
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
-    expect(within(dialog).getByRole("heading", { name: /daemon/i })).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: /background service/i })).toBeInTheDocument();
     await userEvent.setup().keyboard("{Escape}");
     act(() => requestMenuAction("doctor"));
     expect(await screen.findByRole("heading", { name: /doctor/i })).toBeInTheDocument();

@@ -92,6 +92,10 @@ export function SchemaValue({ id, label, schema, control = controlFor(schema), v
           ))}
         </select>
       );
+    case "values":
+      return <ValuesChoice {...{ id, label, control, value, disabled, onChange }} />;
+    case "object":
+      return <ObjectValue {...{ label, control, value, disabled, onChange }} />;
     case "number":
       return (
         <Draft
@@ -253,6 +257,117 @@ type DraftProps = {
   min?: number;
   max?: number;
 };
+
+/** The select's value for "Other…": no listed name can be it. */
+const OTHER = "\u0000other";
+
+/** Listed names by their labels; with `free`, "Other…" opens a field for a name not listed (z348). */
+function ValuesChoice({
+  id,
+  label,
+  control,
+  value,
+  disabled,
+  onChange,
+}: Omit<Props, "schema" | "control"> & { control: Extract<Control, { kind: "values" }> }) {
+  const current = value === undefined || value === null ? "" : String(value);
+  const listed = current === "" || control.values.includes(current);
+  const [other, setOther] = useState(!listed);
+  useEffect(() => {
+    if (!listed) setOther(true);
+  }, [listed]);
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
+      <select
+        id={id}
+        aria-label={id ? undefined : label}
+        value={other && control.free ? OTHER : current}
+        disabled={disabled}
+        onChange={(event) => {
+          if (event.target.value === OTHER) {
+            setOther(true);
+            return;
+          }
+          setOther(false);
+          onChange(event.target.value);
+        }}
+        className={cn(selectField, "max-sm:w-full")}
+      >
+        {current === "" && <option value="">{t("settings.notSet")}</option>}
+        {!listed && !control.free && <option value={current}>{current}</option>}
+        {control.values.map((name) => (
+          <option key={name} value={name}>
+            {control.labels[name] ?? name}
+          </option>
+        ))}
+        {control.free && <option value={OTHER}>{t("settings.other")}</option>}
+      </select>
+      {other && control.free && (
+        <Draft
+          label={t("settings.otherName", { what: label })}
+          value={listed ? "" : current}
+          disabled={disabled}
+          onCommit={(text) => text.trim() && onChange(text.trim())}
+          className={cn(field, "w-48 max-sm:w-full")}
+        />
+      )}
+    </span>
+  );
+}
+
+/** A nested model: one control per property, indented on a wide screen and stacked on a phone; the whole object is
+ *  handed back, so the row saves it as one inline table (z348). */
+function ObjectValue({
+  label,
+  control,
+  value,
+  disabled,
+  onChange,
+}: Omit<Props, "schema" | "control" | "id"> & { control: Extract<Control, { kind: "object" }> }) {
+  const object = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const set = (key: string, next: unknown) => onChange({ ...object, [key]: next });
+  return (
+    <fieldset aria-label={label} className="space-y-2 border-l border-border pl-4 max-sm:pl-0 max-sm:border-l-0">
+      {control.properties.map(([key, schema]) => {
+        const name = unwrap(schema)?.title ?? key;
+        const inner = controlFor(schema);
+        const current = object[key];
+        return (
+          <div key={key} className="flex flex-wrap items-center gap-x-4 gap-y-1 max-sm:flex-col max-sm:items-stretch">
+            <span className="min-w-32 text-sm">{name}</span>
+            {inner.kind === "switch" ? (
+              <input
+                type="checkbox"
+                aria-label={name}
+                checked={current === true}
+                disabled={disabled}
+                onChange={(event) => set(key, event.target.checked)}
+                className="size-4"
+              />
+            ) : inner.kind === "text" || inner.kind === "secret" ? (
+              <Draft
+                label={name}
+                value={current === undefined || current === null ? "" : String(current)}
+                disabled={disabled || inner.kind === "secret"}
+                onCommit={(text) => set(key, text)}
+                className={cn(field, "w-60 max-md:w-40 max-sm:w-full")}
+              />
+            ) : (
+              <SchemaValue
+                label={name}
+                schema={schema}
+                control={inner}
+                value={current}
+                disabled={disabled}
+                onChange={(next) => set(key, next)}
+              />
+            )}
+          </div>
+        );
+      })}
+    </fieldset>
+  );
+}
 
 /** A field edited in place and saved when left or on Enter; it shows the value again whenever that changes. */
 function Draft({ id, label, value, disabled, onCommit, className, type = "text", step, min, max }: DraftProps) {

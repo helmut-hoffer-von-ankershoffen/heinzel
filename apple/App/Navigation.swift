@@ -21,6 +21,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private let ready: () -> Void
     private let reportHostName: (String) -> Void
     private let reportBackendVersion: (WorkspaceVersionObservation) -> Void
+    var reportWidgetBackendUnsupported: (Bool) -> Void
     private let versionRefresh = WorkspaceVersionRefresh()
     private var lookedUpHostName = false
     weak var workspace: WKWebView?
@@ -258,6 +259,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     init(endpoint: Endpoint, isSelected: @escaping () -> Bool, requiresVerification: @escaping () -> Bool, ready: @escaping () -> Void, reportHostName: @escaping (String) -> Void,
          reportBackendVersion: @escaping (WorkspaceVersionObservation) -> Void,
+         reportWidgetBackendUnsupported: @escaping (Bool) -> Void = { _ in },
          reportError: @escaping (WorkspaceProblem) -> Void, isWidgetWorkspaceCurrent: @escaping () -> Bool,
          isMenuWorkspaceCurrent: @escaping () -> Bool, selectedWorkspaceName: @escaping () -> String?,
          openWorkspaceChooser: @escaping () -> Bool = { false },
@@ -270,6 +272,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         self.ready = ready
         self.reportHostName = reportHostName
         self.reportBackendVersion = reportBackendVersion
+        self.reportWidgetBackendUnsupported = reportWidgetBackendUnsupported
         self.reportError = reportError
         self.isWidgetWorkspaceCurrent = isWidgetWorkspaceCurrent
         self.isMenuWorkspaceCurrent = isMenuWorkspaceCurrent
@@ -357,6 +360,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 guard let expected = active ?? ActivityCatalog.activate(url: store.catalogURL, endpoint: endpoint.origin.absoluteString) else { return }
                 result = await coordinator.begin(expected: expected, in: view, endpoint: endpoint.origin, fingerprint: fingerprint, isCurrent: current)
             }
+            guard current() else { return }
+            if case .backendUnsupported = result { reportWidgetBackendUnsupported(true) }
+            if case .installed = result { reportWidgetBackendUnsupported(false) }
             if case .identityMismatch(let clear) = result {
                 if clear.revoked { ActivityWidgetData.didInvalidate(); ActivityWidgetData.reload() }
                 if !clear.stale && !clear.complete { NotificationCenter.default.post(name: ActivityWidgetData.clearFailed, object: nil) }
@@ -872,7 +878,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     func close(_ view: WKWebView) {
         NotificationCenter.default.removeObserver(self, name: SoundscapePlayback.dockRequested, object: nil)
         NotificationCenter.default.removeObserver(self, name: SoundscapePlayback.widgetPlaybackRequested, object: nil)
-        if workspace === view { workspace = nil }
+        if workspace === view { reportWidgetBackendUnsupported(false); workspace = nil }
         documentRevision &+= 1
         versionRefresh.cancel()
         enrollmentTask?.cancel()
@@ -907,6 +913,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard webView === workspace, let navigation else { return }
+        reportWidgetBackendUnsupported(false)
         currentNavigation = navigation
         documentRevision &+= 1
         versionRefresh.cancel()
@@ -1089,6 +1096,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === workspace else { return }
+        reportWidgetBackendUnsupported(false)
         documentRevision &+= 1
         versionRefresh.cancel()
         currentNavigation = nil

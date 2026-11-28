@@ -8,7 +8,7 @@ from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
 from heinzel import Check, CurrentUser, HeinzelError, Kernel, Module, Prompter
-from heinzel.kernel import DaemonInstallationLifecycle, Installation
+from heinzel.kernel import DaemonInstallationLifecycle, Installation, WebHeadRefresh
 from heinzel.modules.system.plugin._models import (
     AvailablePlugin,
     CoreExtra,
@@ -73,7 +73,8 @@ module.settings(PluginSettings)
 
 def _plugin_service(kernel: Kernel, installation: Installation, settings: PluginSettings) -> PluginService:
     lifecycle = kernel.resolve(DaemonInstallationLifecycle) if kernel.provides(DaemonInstallationLifecycle) else None
-    return PluginService(kernel, installation, settings, lifecycle=lifecycle)
+    web = kernel.resolve(WebHeadRefresh) if kernel.provides(WebHeadRefresh) else None
+    return PluginService(kernel, installation, settings, lifecycle=lifecycle, web=web)
 
 
 module.service(PluginService, _plugin_service)
@@ -83,6 +84,45 @@ module.service(PluginService, _plugin_service)
 # MCP over HTTP, which whatever reaches their port could call (ADR 0019, 0039, 0047).
 CHANGES = frozenset({"cli", "mcp-stdio", "web"})
 Distribution = Annotated[str, Field(description="Distribution name, as `hz system plugin list` shows it.")]
+Restart = Annotated[
+    bool | None,
+    Field(
+        description="The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; "
+        "`--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply."
+    ),
+]
+
+
+def _from_cli(user: CurrentUser) -> bool:
+    """Whether the CLI authenticated this call; the web app and agents never restart hz ui through a plugin change."""
+    try:
+        return user.context().authentication == "cli"
+    except HeinzelError:
+        return False
+
+
+def _refuse_restart(user: CurrentUser) -> None:
+    """Refuse `restart` from anything but the CLI, before anything is installed.
+
+    Raises:
+        HeinzelError: If the call did not come from the CLI.
+    """
+    if not _from_cli(user):
+        msg = "--restart works only from the CLI; in the app, use Restart and apply."
+        raise HeinzelError(msg)
+
+
+def _then_restart(
+    service: PluginService, prompter: Prompter, user: CurrentUser, change: PluginChange, *, restart: bool | None
+) -> PluginChange:
+    """After a confirmed change that needs it: restart hz ui when asked, or ask at the terminal (CLI only)."""
+    if restart is False or not change.done or not change.restart_required or not _from_cli(user):
+        return change
+    if restart is None and not (
+        prompter.interactive and prompter.confirm("Restart hz ui now to load it?", default=True)
+    ):
+        return change
+    return change.model_copy(update={"restart": service.restart_web()})
 
 
 @module.operation(name="list", render=render_list)
@@ -130,6 +170,7 @@ def showcase(
 def add(  # noqa: PLR0913, PLR0917 - one parameter per option of the operation
     service: PluginService,
     prompter: Prompter,
+    user: CurrentUser,
     spec: Annotated[
         str,
         Field(
@@ -169,23 +210,30 @@ def add(  # noqa: PLR0913, PLR0917 - one parameter per option of the operation
             "always kept, and `hz system plugin unbind <module>` undoes them."
         ),
     ] = True,
+    restart: Restart = None,
 ) -> PluginChange:
     """Show what a plugin would install, then add it with `--confirm`; adding it again replaces it.
 
     Without `confirm` it only reads PyPI or GitHub and answers what `requirement` would be installed, pinned to the
     release or commit it read; the answer includes a receipt that can confirm exactly that candidate once. Existing
     callers may still confirm by spec. Running servers (`hz ui serve`, MCP) see the plugin after a restart
-    (`restart_required`).
+    (`restart_required`); from the CLI, `restart` (or yes at the terminal) restarts hz ui right after.
+
+    Raises:
+        HeinzelError: If `restart` comes from anything but the CLI; nothing is installed then.
     """
+    if restart:
+        _refuse_restart(user)
     change = service.add(spec, confirm=confirm, operation_id=operation_id, with_recommended=with_recommended, bind=bind)
     if confirm or not prompter.interactive or change.candidate is None:
-        return change
+        return _then_restart(service, prompter, user, change, restart=restart)
     # A person at a terminal sees the preview and answers, instead of retyping the command with --confirm.
     prompter.show(render_change(change))
     candidate = change.candidate
     name = f"{candidate.distribution or spec} {candidate.version or ''}".strip()
     if prompter.confirm(f"Install {name} now?", default=False):
-        return service.add(spec, confirm=True, operation_id=change.operation_id, bind=bind)
+        done = service.add(spec, confirm=True, operation_id=change.operation_id, bind=bind)
+        return _then_restart(service, prompter, user, done, restart=restart)
     return change.model_copy(update={"previewed": True})
 
 
@@ -282,10 +330,19 @@ def operation(
 @module.operation(read_only=False, heads={"cli"}, render=render_change)  # a path on this machine, typed at it
 def develop(
     service: PluginService,
+    prompter: Prompter,
+    user: CurrentUser,
     path: Annotated[Path, Field(description="The plugin's checkout, e.g. `.` in a repository scaffolded by `new`.")],
+    restart: Restart = None,
 ) -> PluginChange:
-    """Add the plugin in a directory on this machine, to try a plugin you are writing."""
-    return service.develop(path)
+    """Add the plugin in a directory on this machine, to try a plugin you are writing.
+
+    Raises:
+        HeinzelError: If `restart` comes from anything but the CLI; nothing is added then.
+    """
+    if restart:
+        _refuse_restart(user)
+    return _then_restart(service, prompter, user, service.develop(path), restart=restart)
 
 
 @module.operation(read_only=False, heads=CHANGES, render=render_change, agents="approve")
@@ -359,7 +416,8 @@ def search(
         str,
         Field(
             description="Words that name or describe the plugin, e.g. `calendar`; sent to GitHub's search. "
-            "All plugins if omitted."
+            "All plugins if omitted.",
+            json_schema_extra={"positional": True},  # `hz system plugin search acme`; `--text acme` still works
         ),
     ] = "",
     refresh: Annotated[

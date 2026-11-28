@@ -74,7 +74,8 @@ These are the rules a reviewer applies to every setting. The mechanical ones are
 | `examples=` | `Field` | The first example is the placeholder of an empty field. |
 | `Literal[...]` / `enum` | type | A choice. |
 | `x-labels` | `json_schema_extra` | What each choice is called: `{"DEBUG": "Everything, for debugging"}`. |
-| `x-options` | `json_schema_extra` | Choices the app looks up: `{"source": "modules"}` (installed modules), `{"source": "adapters", "capability": ...}`. |
+| `x-options` | `json_schema_extra` | Choices the app looks up: `{"source": "modules"}` (installed modules), `{"source": "adapters", "capability": ...}`; or names the field lists itself, `{"source": "values", "values": [...], "labels": {...}, "free": true}`, a select whose "Other…" opens a field for a name not listed (older apps show text). |
+| nested model | type | A model with properties is a group of its own controls, saved as one inline table; a dict of objects stays JSON text. |
 | `format: iana-timezone` | `json_schema_extra` or a type | A searchable time zone picker. |
 | `format: path` | `Path` | A path with Show in Finder. |
 | `format: duration` | `json_schema_extra` | A number and a unit, stored as `90m`, `36h` or `2d`. |

@@ -27,10 +27,12 @@ def require(condition: bool, message: str) -> None:
         raise PrivacyError(message)
 
 
-# Every host a visitor's browser may contact besides the site itself, with the reason. The list is empty on purpose:
-# a page view requests only this site (docs/privacy.md says so). To add a host, name it here with the reason AND in
-# docs/privacy.md, or the check fails.
-THIRD_PARTY_HOSTS: dict[str, str] = {}
+# Every host a visitor's browser may contact besides the site itself, with the reason. To add a host, name it here
+# with the reason AND in docs/privacy.md, or the check fails; mkdocs.yml's privacy plugin must leave it to the browser.
+THIRD_PARTY_HOSTS: dict[str, str] = {
+    "img.shields.io": "the homepage's live license, OpenSSF, CodeQL and quality gate badges (owner decision 6rnr)",
+    "sonarcloud.io": "the homepage's live security rating badge (owner decision 6rnr)",
+}
 LOADED_ATTRIBUTES = {
     ("img", "src"),
     ("img", "srcset"),

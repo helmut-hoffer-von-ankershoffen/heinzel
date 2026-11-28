@@ -51,7 +51,7 @@ try {
   if (await pageTab.isVisible().catch(() => false)) await pageTab.click();
 
   // Not installed: the pane says what installing does, and Install is an operation, not a terminal command.
-  let pane = await openFooter(/^Daemon not installed/);
+  let pane = await openFooter(/^Background service not installed/);
   await pane.getByText("Keeps your Heinzelmännchen working while the app is closed").waitFor();
   await pane.getByRole("button", { name: "Install" }).click();
   const dialog = page.getByRole("dialog", { name: "Keep my Heinzelmännchen working while the app is closed." });
@@ -93,16 +93,16 @@ try {
     await dialog.getByRole("button", { name: "Done" }).click();
 
     // The footer follows the real state: starting, with the first check named, and no restart advice.
-    pane = await openFooter(/^Daemon starting/);
+    pane = await openFooter(/^Background service starting/);
     await pane.getByText("Waiting for its first check").waitFor();
-    assert.equal(await pane.getByRole("button", { name: "Restart daemon" }).count(), 0);
+    assert.equal(await pane.getByRole("button", { name: "Restart background service" }).count(), 0);
     assert.doesNotMatch((await pane.textContent()) ?? "", /restart|Unit records|unknown/i);
     await pane.getByRole("button", { name: "Uninstall" }).click();
     const removal = page.getByRole("dialog", { name: "Stop the background service?" });
     await removal.getByRole("button", { name: "Uninstall" }).click();
     await removal.getByText("Removed. Nothing starts at login any more.").waitFor();
     await removal.getByRole("button", { name: "Done" }).click();
-    await openFooter(/^Daemon not installed/);
+    await openFooter(/^Background service not installed/);
     assert.deepEqual(terminalRequests, []);
     console.log(JSON.stringify({ session }));
   }

@@ -1,4 +1,10 @@
-"""Compatibility declarations for soundscapes (ADR 0058, ADR 0166)."""
+"""Compatibility declarations for soundscapes (ADR 0058, ADR 0166).
+
+The soundscape models and audio checks live in `heinzel.services.look._soundscapes` and `SoundscapeLet` in
+`heinzel.services.look._soundscape_let`; every class and function keeps this module as its `__module__`. The audio
+checks read their limit and reader on this module when they run, and setting a name `SoundscapeLet` reads here (a
+test's `monkeypatch`) still reaches it.
+"""
 
 import hashlib
 import sys
@@ -9,6 +15,7 @@ from typing import cast
 from pydantic import ValidationError
 
 from heinzel.kernel._lets import Let
+from heinzel.services.look import _soundscape_let
 from heinzel.services.look import _soundscapes as _sound_service
 from heinzel.services.look._soundscapes import (
     _ID3,
@@ -80,77 +87,30 @@ from heinzel.services.look._soundscapes import (
     tomllib,
     urlsplit,
 )
+from heinzel.spec._published import PatchPoints, keep_patch_points
 
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SoundscapeLet(Let):
-    """A soundscape a module offers (`module.soundscape`), named after it; consumed by `system.sound`."""
-
-    soundscape: Soundscape
-    directory: Path | None = None
-    """The directory of the soundscape's file, which its audio files are relative to; None for one built in Python."""
-
-    def __post_init__(self) -> None:
-        """Check the soundscape again, so one built with `model_construct` can't skip the checks, and its files.
-
-        Raises:
-            ValueError: If the soundscape isn't valid, is called `off`, the let isn't named after it, or an audio
-                file doesn't pass the checks of `read_audio`, or all of them are larger than 8 MB.
-        """
-        try:
-            soundscape = Soundscape.model_validate(self.soundscape.model_dump())
-        except ValidationError as exc:
-            msg = f"Soundscape {self.soundscape.name!r} isn't valid: {problems_of(exc)}"
-            raise ValueError(msg) from exc
-        if soundscape.name == OFF:
-            msg = f"No plugin can offer a soundscape named {OFF!r}: that is no sound"
-            raise ValueError(msg)
-        if self.name != soundscape.name:
-            msg = f"A soundscape let is named after its soundscape: {soundscape.name!r}, not {self.name!r}"
-            raise ValueError(msg)
-        assets = soundscape.assets()
-        if assets and self.directory is None:
-            msg = f"Soundscape {soundscape.name!r} ships audio files, so it comes from a soundscape file"
-            raise ValueError(msg)
-        total = sum(len(read_audio(self.directory, asset)[0]) for asset in assets.values()) if self.directory else 0
-        if total > MAX_SOUNDSCAPE_BYTES:
-            msg = f"Soundscape {soundscape.name!r} ships more than {MAX_SOUNDSCAPE_BYTES // 1024 // 1024} MB of audio"
-            raise ValueError(msg)
-        object.__setattr__(self, "soundscape", soundscape)
-
-    def asset(self, part: str) -> tuple[bytes, str, str]:
-        """The content, media type and extension of asset `part` (`layer-0`, `earcon-draft`), checked as it is read.
-
-        Raises:
-            ValueError: If there is no such asset, or its file no longer passes the checks of `read_audio`.
-        """
-        asset = self.soundscape.assets().get(part)
-        if asset is None or self.directory is None:
-            msg = f"Soundscape {self.soundscape.name!r} has no {part!r}"
-            raise ValueError(msg)
-        content, media_type = read_audio(self.directory, asset)
-        return content, media_type, asset.file.rpartition(".")[2]
-
-    def asset_url(self, part: str) -> str:
-        """Where the web head serves asset `part`, with a version of its content, so a changed file is a new URL.
-
-        Raises:
-            ValueError: If there is no such asset, or its file no longer passes the checks of `read_audio`.
-        """
-        content, _, extension = self.asset(part)
-        version = hashlib.sha256(content).hexdigest()[:16]
-        return f"{SOUND_ROUTE}/{self.soundscape.name}/{part}.{extension}?v={version}"
-
-
-def read_regular_file(path: Path, limit: int, where: str) -> bytes:
-    """Read through the historical reader patchpoint."""
-    return _read_regular(path, limit, where)
-
+SoundscapeLet = _soundscape_let.SoundscapeLet
+read_regular_file = _sound_service.read_regular_file
 
 _sound_service.initialize_asset_source(cast("_sound_service.SoundAssetSource", sys.modules[__name__]))
 
 # Preserve names historically available through star imports.
 
+
+# The globals `SoundscapeLet` and the file reader read when they run, so a patch here reaches the leaf that reads it.
+_PATCH_POINTS: PatchPoints = {
+    name: ((_soundscape_let, name),)
+    for name in (
+        "MAX_SOUNDSCAPE_BYTES",
+        "OFF",
+        "SOUND_ROUTE",
+        "Soundscape",
+        "ValidationError",
+        "hashlib",
+        "problems_of",
+        "read_audio",
+    )
+} | {"_read_regular": ((_sound_service, "_read_regular"),)}
 
 # Explicit historical re-exports.
 __all__ = [
@@ -232,3 +192,5 @@ __all__ = [
     "tomllib",
     "urlsplit",
 ]
+
+keep_patch_points(__name__)

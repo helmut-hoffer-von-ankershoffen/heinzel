@@ -156,22 +156,31 @@ export function CalendarSummary({
 }
 
 /**
+ * The calendar write actions this build has (Decline, Extend, running late). None yet: a permission is asked only
+ * where a feature needs it, so the pane asks for calendar permissions only once one exists.
+ */
+export const CALENDAR_WRITE_ACTIONS: readonly string[] = [];
+
+/**
  * The pane's one action row: Join (when the meeting has a link), Open calendar, which closes the pane it sits in,
- * and the consent link while the connector may not change the calendar. No calendar write operation exists yet, so
- * no Decline, Extend or running-late button: a button that does nothing is never drawn.
+ * and the consent link when this build has a calendar write action and the connector is read-only. No calendar
+ * write operation exists yet, so no Decline, Extend or running-late button: a button that does nothing is never drawn.
  */
 export function calendarActions({
   active,
   upcoming,
   onOpen,
   full,
-  writable = false,
+  writable,
+  writeActions = CALENDAR_WRITE_ACTIONS,
 }: {
   active: SummaryEvent | null;
   upcoming: SummaryEvent | null;
   onOpen: () => void;
   full: boolean;
-  writable?: boolean;
+  /** From `hz org agenda`: true when the connector declares write, false when read-only, null when unknown. */
+  writable?: boolean | null;
+  writeActions?: readonly string[];
 }) {
   const meeting = active ?? upcoming;
   const join = full ? conferenceLink(meeting?.conference_url) : null;
@@ -186,7 +195,7 @@ export function calendarActions({
       <PaneAction key="open" icon={PanelRight} onClick={onOpen} leaves>
         Open calendar
       </PaneAction>
-      {full && !writable && (
+      {full && writeActions.length > 0 && writable === false && (
         <PaneAction key="allow" icon={ShieldCheck} to={`?settings=${CONNECTORS}&calendarIntent=write`}>
           {t("calendar.writeAction")}
         </PaneAction>

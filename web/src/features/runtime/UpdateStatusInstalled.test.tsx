@@ -9,7 +9,7 @@ import { renderAt } from "@/test/renderApp";
 vi.mock("@/features/runtime/updates/controller", async (load) => ({
   ...(await load<typeof import("@/features/runtime/updates/controller")>()),
   startUpdate: vi.fn(async () => "Verified"),
-  loadInstalledCore: vi.fn(async () => "Heinzel 0.2.0 is running."),
+  loadInstalledCore: vi.fn(async () => "Heinzelmännchen 0.2.0 is running."),
 }));
 beforeEach(() => {
   vi.mocked(startUpdate).mockClear();
@@ -45,11 +45,11 @@ it("waits while work is open and offers loading it by hand instead of a refused 
   renderAt("/");
   const icon = await screen.findByRole("button", { name: /Updates available/ });
   await userEvent.setup().click(icon);
-  expect(await screen.findByText("Heinzel 0.2.0 is installed; the app runs 0.1.0")).toBeInTheDocument();
+  expect(await screen.findByText("0.2.0 is installed; the app still runs 0.1.0")).toBeInTheDocument();
   expect(screen.getByText("It restarts by itself once nothing is open or running here.")).toBeInTheDocument();
   expect(loadInstalledCore).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Update now" })).not.toBeInTheDocument();
-  await userEvent.setup().click(screen.getByRole("button", { name: "Load Heinzel 0.2.0" }));
+  await userEvent.setup().click(screen.getByRole("button", { name: "Load Heinzelmännchen 0.2.0" }));
   expect(loadInstalledCore).toHaveBeenCalledTimes(1);
   expect(startUpdate).not.toHaveBeenCalled();
 });
@@ -72,7 +72,7 @@ it("does not restart on its own while the server is busy, but loading by hand st
   await userEvent.setup().click(await screen.findByRole("button", { name: /Updates available/ }));
   expect(await screen.findByText("It restarts by itself once nothing is open or running here.")).toBeInTheDocument();
   expect(loadInstalledCore).not.toHaveBeenCalled();
-  await userEvent.setup().click(screen.getByRole("button", { name: "Load Heinzel 0.2.0" }));
+  await userEvent.setup().click(screen.getByRole("button", { name: "Load Heinzelmännchen 0.2.0" }));
   expect(loadInstalledCore).toHaveBeenCalledTimes(1);
 });
 

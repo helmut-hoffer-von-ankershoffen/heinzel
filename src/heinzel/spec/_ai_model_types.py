@@ -27,11 +27,12 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from heinzel.spec._agent_models import Effort
+from heinzel.spec._config import ModuleSettings
 from heinzel.spec._errors import HeinzelError
 
 if TYPE_CHECKING:
@@ -245,3 +246,18 @@ DETAIL_LIMIT = 300
 
 KEPT_FIELDS = frozenset({"id", "level", "available", "tools"})
 """What hz keeps of a good list across a restart: ids and what picking a model needs, never titles or descriptions."""
+
+
+class PluginModelChoice(ModuleSettings):
+    """The plugin model hz runs and its effort, as `[ai.access]` says: read by hz's engine before each turn.
+
+    The `ai.access` module declares these fields for Settings and documentation; this reader is the kernel's own, so
+    the engine doesn't depend on that module (ADR 0159).
+    """
+
+    __module__ = _PUBLISHED_MODULE
+
+    plugin_model: str | None = Field(default=None, pattern=MODEL_ID_PATTERN)
+    plugin_effort: Effort | None = None
+
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"plugin_model", "plugin_effort"})

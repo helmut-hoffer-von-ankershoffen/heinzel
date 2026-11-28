@@ -276,7 +276,11 @@ export function ModuleHeader({
           )}
         </p>
       </div>
-      {plugin && <RepositoryLine url={plugin.source_url ?? plugin.homepage} />}
+      {plugin ? (
+        <RepositoryLine url={plugin.source_url ?? plugin.homepage} />
+      ) : (
+        !provider && <RepositoryLine url={CORE} />
+      )}
     </div>
   );
 }

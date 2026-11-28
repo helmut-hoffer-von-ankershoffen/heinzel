@@ -61,6 +61,7 @@ from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _process_birth
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._abandoned_mutation import host_boot, mutation_record
+from heinzel.modules.system.daemon._alarming import alarming_jobs
 from heinzel.modules.system.daemon._handover_files import (
     handover_absolute_path as _handover_absolute_path,
 )
@@ -138,6 +139,7 @@ from heinzel.modules.system.daemon._runtime import (
     within,
     write_private,
 )
+from heinzel.modules.system.daemon._unit_plan import UnitPlan as _UnitPlan
 from heinzel.modules.system.daemon._units import (
     LABEL,
     LOGIN_ITEM_HINT,
@@ -146,12 +148,6 @@ from heinzel.modules.system.daemon._units import (
     PLATFORMS,
     SYSTEMD_NAME,
     check_interval,
-    launchd_plist,
-    plist_path,
-    systemd_paths,
-    systemd_resident_timer,
-    systemd_service,
-    systemd_timer,
 )
 
 if TYPE_CHECKING:
@@ -200,15 +196,6 @@ def _platform_boot_identity(platform: str, runner: Runner, linux_path: Path = LI
         return None
 
 
-def _failed_once_after_success(ledger: Ledger, job: str) -> bool:
-    """Whether the job's newest run failed and the run before it worked; skipped slots don't count as runs."""
-    try:
-        ran = [receipt for receipt in ledger.chain(job) if receipt.disposition is not Disposition.SKIPPED]
-    except HeinzelError:
-        return False
-    return len(ran) > 1 and ran[-1].disposition is Disposition.FAILED and ran[-2].disposition is Disposition.RENDERED
-
-
 _HOLDERS = {"tick": "the background service's current run of its jobs", "other": "an update or another Heinzel change"}
 """Plain words for who holds the lifecycle lock, by the stable token the log records."""
 
@@ -221,7 +208,7 @@ def _budget(seconds: float) -> str:
     return f"{seconds:g} s" if seconds < _SECONDS_SHOWN_BELOW else f"{round(seconds / 60)} min"
 
 
-class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
+class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPlan):
     """Installs, inspects and pauses the daemon, and runs ticks."""
 
     def __init__(  # noqa: PLR0913, PLR0917 - the seams tests replace, all defaulted
@@ -594,30 +581,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
                 write_private(path, content, shared_dir=True)
             expected[path] = content.encode()
 
-    def _install_commands(self, previous: ManagerState, wanted: ManagerState, mode: str = "tick") -> list[list[str]]:
-        if self._platform == "darwin":
-            return [
-                *([["/bin/launchctl", "bootout", f"gui/{self._uid()}/{LABEL}"]] if previous.registered else []),
-                *(
-                    [["/bin/launchctl", "bootstrap", f"gui/{self._uid()}", str(plist_path(self.unit_dir))]]
-                    if wanted.registered
-                    else []
-                ),
-            ]
-        timer = f"{SYSTEMD_NAME}.timer"
-        service = f"{SYSTEMD_NAME}.service"
-        return [
-            ["/usr/bin/systemctl", "--user", "daemon-reload"],
-            ["/usr/bin/systemctl", "--user", "enable" if wanted.enabled else "disable", timer],
-            ["/usr/bin/systemctl", "--user", "restart" if wanted.active else "stop", timer],
-            # The resident supervisor drains on the restart's SIGTERM and starts again with the new definition.
-            *(
-                [["/usr/bin/systemctl", "--user", "restart" if wanted.active else "stop", service]]
-                if mode == "resident"
-                else []
-            ),
-        ]
-
     def _load_and_verify(
         self, phases: Phases, commands: list[list[str]], executable: Path, wanted: ManagerState
     ) -> None:
@@ -982,6 +945,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             last_tick_interval_minutes=tick_interval,
             jobs=len(jobs),
             failing=[job.job for job in jobs if job.problem or job.last_disposition is Disposition.FAILED],
+            alarming=alarming_jobs(jobs, Ledger(self.receipts_dir), self._clock(), self._zone),
             version=version,
             installed_version=installed_version,
             installed_at=self._state_timestamp(recorded, "installed_at") if installed else None,
@@ -1117,7 +1081,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
                     fix="See `hz system daemon logs`; `hz heinzel check` lists problems in contracts",
                 )
             )
-        failing = self._failing_for_doctor()
+        failing = alarming_jobs(self.jobs(), Ledger(self.receipts_dir), self._clock(), self._zone)
         if failing:
             checks.append(
                 Check(
@@ -1128,22 +1092,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
                 )
             )
         return checks
-
-    def _failing_for_doctor(self) -> list[str]:
-        """Jobs the doctor reports: one failed run right after a good one is a hiccup, not yet a problem.
-
-        `status().failing` still names every job whose last run failed. The doctor, and the notice it raises, wait
-        for the second failed run in a row, so one unreachable feed doesn't degrade the whole installation.
-        """
-        ledger = Ledger(self.receipts_dir)
-        failing: list[str] = []
-        for job in self.jobs():
-            if job.problem is None and job.last_disposition is not Disposition.FAILED:
-                continue
-            if job.problem is None and _failed_once_after_success(ledger, job.job):
-                continue
-            failing.append(job.job)
-        return failing
 
     def jobs(self) -> list[JobInfo]:
         """Every job the kernel knows, with its schedule, next slot and last run; a damaged ledger is a problem."""
@@ -1758,35 +1706,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             msg = f"`uv tool dir --bin` failed: {result.stderr.strip()}"
             raise HeinzelError(msg)
         return Path(result.stdout.strip()) / "hz"
-
-    def _unit_paths(self) -> list[Path]:
-        if self._platform == "darwin":
-            return [plist_path(self.unit_dir)]
-        if self._platform == "linux":
-            return list(systemd_paths(self.unit_dir))
-        msg = f"The daemon supports macOS (launchd) and Linux (systemd), not {self._platform}."
-        raise HeinzelError(msg)
-
-    def _wanted_mode(self) -> str:
-        """The mode a restart or update installs: what was chosen, else the setting (a 0.9.58 or older install)."""
-        recorded = self._read_state("install.json").get("mode")
-        return str(recorded) if recorded in MODES else self._daemon.mode
-
-    def _mode(self) -> str:
-        """How the installed service runs: `resident` when the install record says so, else `tick` (ADR 0169)."""
-        return "resident" if self._read_state("install.json").get("mode") == "resident" else "tick"
-
-    def _unit_files(self, executable: Path, minutes: int, mode: str | None = None) -> dict[Path, str]:
-        paths = self._unit_paths()
-        resident = (mode or self._mode()) == "resident"
-        if self._platform == "darwin":
-            return {
-                paths[0]: launchd_plist(executable, minutes, self.log_path.parent, self._profile, resident=resident)
-            }
-        return {
-            paths[0]: systemd_service(executable, self._profile, resident=resident),
-            paths[1]: systemd_resident_timer() if resident else systemd_timer(minutes),
-        }
 
     def _command(self, executable: str, *args: str) -> list[str]:
         """A command with its executable resolved on PATH.

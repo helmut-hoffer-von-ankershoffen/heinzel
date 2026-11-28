@@ -183,7 +183,7 @@ describe("About dialog", () => {
     const text = detailsText(info as never, { version: "0.9.29", path: "/Applications/H.app" });
     expect(text).toContain("hz 1.2.3\n");
     expect(text).toContain("installation uv tool (installed 2026-11-08T05:31:00Z)");
-    expect(text).toContain("daemon running 1.2.3");
+    expect(text).toContain("background service running 1.2.3");
     expect(text).toContain("desktop Electron app 0.9.29 /Applications/H.app");
     expect(text).toContain("client Browser");
     expect(text).toContain("plugin heinzel-b 0.4.0 git");

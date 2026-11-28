@@ -159,3 +159,6 @@ __all__ = [
 def read_bundle_file(root: Path, name: str) -> bytes:
     """Read through the historical reader patchpoint."""
     return _read(root, name)
+
+
+read_bundle_file.__module__ = "heinzel.kernel.look._views"

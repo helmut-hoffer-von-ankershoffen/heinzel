@@ -73,7 +73,7 @@ export function DurableHeinzelStatus() {
             </PaneAction>
           ) : !query.isPending && !sessions?.length ? (
             // The page's draft asks for a name and a look first; nothing exists until it is saved.
-            <PaneAction icon={Plus} primary to={createDraftPath(params)}>
+            <PaneAction icon={Plus} to={createDraftPath(params)}>
               {t("durable.create")}
             </PaneAction>
           ) : null}

@@ -43,7 +43,7 @@ def _until(condition, scheduler: Scheduler, seconds: float) -> None:
     while not condition():
         assert time.monotonic() < deadline, "the condition did not hold in time"
         scheduler.step()
-        time.sleep(0.1)
+        time.sleep(scaled(0.1))
 
 
 @pytest.fixture
@@ -81,7 +81,7 @@ def test_a_crash_and_a_hang_leave_the_resident_task_running_and_a_timeout_kills_
     assert states["example:hang"].last_error == "killed: ran longer than 0:00:01"
     deadline = time.monotonic() + scaled(10)
     while _alive(grandchild) and time.monotonic() < deadline:
-        time.sleep(0.05)
+        time.sleep(scaled(0.05))
     assert not _alive(grandchild)
     resident = scheduler.running["org:resident"]
     assert len(resident) == 1
@@ -106,6 +106,6 @@ def test_the_spawner_runs_run_job_with_the_slot(tmp_path):
     child = ProcessSpawner(command=(sys.executable, str(script)))("example:job", slot)
     deadline = time.monotonic() + scaled(10)
     while child.poll() is None and time.monotonic() < deadline:
-        time.sleep(0.05)
+        time.sleep(scaled(0.05))
     assert child.poll() == 0
     assert target.read_text() == "system daemon run-job example:job --slot 2026-10-05T10:01:00+00:00"

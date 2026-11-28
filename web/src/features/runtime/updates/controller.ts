@@ -354,7 +354,7 @@ export async function loadInstalledCore(
   if (!installed.trim()) throw new Error("The installed version is unknown; inspect the installation.");
   const before = await bounded((signal) => transport.lifecycle.read(signal), signal, 4_000);
   if (!before.restartable) throw new Error("This server cannot restart itself; quit Heinzel and open it again.");
-  if (before.version === installed) return `Heinzel ${installed} is running.`;
+  if (before.version === installed) return `Heinzelmännchen ${installed} is running.`;
   preserveUpdateWork();
   const result: SchemaUpdateResult = {
     updated: true,
@@ -365,7 +365,7 @@ export async function loadInstalledCore(
     previewed: false,
     next: [],
     plugins: [],
-    message: `Heinzel ${installed} is running.`,
+    message: `Heinzelmännchen ${installed} is running.`,
   };
   const steps = new UpdateSteps(onSteps);
   try {

@@ -84,6 +84,9 @@ describe("a view's form", () => {
     expect(call.command).toContain(`--short '${"B".repeat(LONG_FORM_VALUE)}'`);
     expect(call.command.length).toBeLessThan(LONG_FORM_VALUE + 400);
     expect(viewSDK.features).toContain("form-long-values");
+    expect(viewSDK.features).toContain("settings-diagnostics");
+    expect(viewSDK.features).toContain("open-link");
+    expect(viewSDK.openLink).toBeTypeOf("function");
   });
   it("asks first and fails when the person cancels", async () => {
     const pending = confirmOperation(formCall(report, { text: "x" }));

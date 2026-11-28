@@ -190,3 +190,7 @@ data.
   read-only block, so nothing is sent that cannot be read first. A view can so send a file as text (a screenshot
   with a report, base64) without filling the dialog. The view SDK names what it can do beyond the first ABI 1 release in
   `sdk.features`; `form-long-values` is this, and a view offers a file only where it finds it.
+
+- Amendment, 2026-11-28: `hz system ui restore` runs on the web head too, as `POST /system/ui/restore`. The app
+  still lists every hidden widget by name; its Restore all now brings them back in one write instead of one `show`
+  per widget, so it can't stop half done. Restoring one widget still goes through `show`.

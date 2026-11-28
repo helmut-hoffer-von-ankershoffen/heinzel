@@ -3257,7 +3257,10 @@ export interface paths {
          *     Without `confirm` it only reads PyPI or GitHub and answers what `requirement` would be installed, pinned to the
          *     release or commit it read; the answer includes a receipt that can confirm exactly that candidate once. Existing
          *     callers may still confirm by spec. Running servers (`hz ui serve`, MCP) see the plugin after a restart
-         *     (`restart_required`).
+         *     (`restart_required`); from the CLI, `restart` (or yes at the terminal) restarts hz ui right after.
+         *
+         *     Raises:
+         *         HeinzelError: If `restart` comes from anything but the CLI; nothing is installed then.
          */
         post: operations["system_plugin_add"];
         delete?: never;
@@ -4448,6 +4451,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/ui/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring back every contribution you hid from a slot, such as the widgets hidden from Today.
+         * @description Bring back every contribution you hid from a slot, such as the widgets hidden from Today.
+         *
+         *     Hiding only takes a card off the screen: the module behind it keeps running, and its widget comes back here.
+         *
+         *     Raises:
+         *         HeinzelError: If the user file's table isn't valid; nothing is overwritten.
+         */
+        post: operations["system_ui_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/ui/show": {
         parameters: {
             query?: never;
@@ -5274,6 +5302,11 @@ export interface components {
              * @description Your IANA time zone when known.
              */
             timezone?: string | null;
+            /**
+             * Writable
+             * @description Whether the bound calendar adapter declares write: true when it does, false when it is read-only; none when no usable calendar is bound. Says nothing about the granted sign-in scope.
+             */
+            writable?: boolean | null;
         };
         /**
          * AgentResult
@@ -7908,6 +7941,11 @@ export interface components {
          * @description Whether the daemon is installed, loaded and healthy.
          */
         DaemonStatus: {
+            /**
+             * Alarming
+             * @description The failing jobs the doctor and the tray report: two failed runs in a row, a failed first run, or one failure older than two of the job's periods; one failure right after a good run is not yet a problem.
+             */
+            alarming?: string[];
             /**
              * Executable
              * @description The shim the unit runs, as installed.
@@ -11774,6 +11812,8 @@ export interface components {
              * @default false
              */
             previewed: boolean;
+            /** @description The CLI only (`--restart`, or yes at the terminal's question): how restarting hz ui went; none when it was not restarted. */
+            restart?: components["schemas"]["HeadRefresh"] | null;
             /**
              * Restart Required
              * @description Whether a running `hz ui serve` or MCP server must restart to load the change; the web app restarts its server with `POST /api/restart`. Every new `hz` command sees it at once.
@@ -15997,6 +16037,11 @@ export interface components {
              * @description The team repository's URL.
              */
             repository: string | null;
+            /**
+             * Short Name Effective
+             * @description The compact team label to show: `team.short_name` when set, else the suggestion from `team.name` (initials, or the first 8 characters of one word); none without either.
+             */
+            short_name_effective?: string | null;
         };
         /**
          * TemplateView
@@ -23991,6 +24036,8 @@ export interface operations {
                 with_recommended?: boolean;
                 /** @description After installing, set the connector bindings its playbooks recommend; a binding you set is always kept, and `hz system plugin unbind <module>` undoes them. */
                 bind?: boolean;
+                /** @description The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply. */
+                restart?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -25730,6 +25777,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NavEntry"][];
+                };
+            };
+        };
+    };
+    system_ui_restore: {
+        parameters: {
+            query?: {
+                /** @description Where to bring hidden items back: `today` (default), `footer`, `sidebar` or `header`. */
+                slot?: "footer" | "sidebar" | "header" | "today";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributionInfo"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

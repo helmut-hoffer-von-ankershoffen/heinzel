@@ -78,3 +78,31 @@ def test_complete_resident_channel_module_is_retained(monkeypatch: pytest.Monkey
     monkeypatch.setitem(sys.modules, spec.name, module)
     spec.loader.exec_module(module)
     assert sys.modules[spec.name] is _channels
+
+
+@pytest.mark.parametrize("name", ["CompiledJobs", "JobInactive"])
+def test_moved_job_types_keep_their_published_path_and_pickle(name: str) -> None:
+    import heinzel
+
+    moved = getattr(job_service, name)
+    assert getattr(_jobs, name) is moved is getattr(heinzel, name)
+    assert (moved.__module__, moved.__qualname__) == ("heinzel.kernel._jobs", name)
+    assert pickle.loads(pickle.dumps(moved)) is moved  # noqa: S301 - locally serialized class
+    value = moved(reason="off") if name == "JobInactive" else moved(jobs=())
+    assert pickle.loads(pickle.dumps(value)) == value  # noqa: S301 - locally serialized value
+
+
+def test_a_resident_published_job_module_keeps_its_classes(monkeypatch: pytest.MonkeyPatch) -> None:
+    resident = ModuleType("heinzel.kernel._jobs")
+    resident.CompiledJobs = _jobs.CompiledJobs
+    resident.JobInactive = type("JobInactive", (), {})
+    monkeypatch.setitem(sys.modules, resident.__name__, resident)
+    spec = importlib.util.spec_from_file_location("_jobs_handover_fixture", job_service.__file__)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    assert module.CompiledJobs is _jobs.CompiledJobs
+    assert module.JobInactive is resident.JobInactive
+    assert module.JobLet is _jobs.JobLet

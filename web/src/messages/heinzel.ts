@@ -160,7 +160,7 @@ export const heinzel = {
   "durable.placeholder": "Message {name}",
   "durable.empty": "Say hello to {name}.",
   "durable.thinking": "{name} is thinking…",
-  "durable.speaker.daemon": "Daemon",
+  "durable.speaker.daemon": "Background service",
   "durable.speaker.tool": "Tool activity",
   "durable.toolEvent": "A tool event was recorded.",
   "durable.status.sending": "Sending…",
@@ -188,17 +188,17 @@ export const heinzel = {
   "durable.scheduleStatus": "Status",
   "durable.scheduleCadence": "Cadence",
   "durable.daemonAbsent":
-    "The schedule is saved, but no background daemon is installed, so check-ins are dormant. Installing it changes what starts when you sign in; confirm that change in Settings.",
-  "durable.daemonPaused": "The schedule is saved, but the background daemon is paused, so check-ins are dormant.",
+    "The schedule is saved, but the background service is not installed, so check-ins are dormant. Installing it changes what starts when you sign in; confirm that change in Settings.",
+  "durable.daemonPaused": "The schedule is saved, but the background service is paused, so check-ins are dormant.",
   "durable.daemonCadence":
-    "The daemon cadence is unknown or slower than five minutes. Check-ins need a tick every five minutes; use `hz system daemon install --interval 5m` to set that cadence.",
+    "The background service's cadence is unknown or slower than five minutes. Check-ins need a tick every five minutes; use `hz system daemon install --interval 5m` to set that cadence.",
   "durable.daemonVersionNeedsCheck":
-    "The daemon is not verified running the installed Heinzel version. Restart it in Settings and wait for a service-managed tick before relying on check-ins.",
+    "The background service is not verified running the installed Heinzel version. Restart it in Settings and wait for a service-managed tick before relying on check-ins.",
   "durable.daemonNeedsCheck":
-    "The schedule is saved, but the daemon has not reported a recent valid tick or has failing jobs. Check daemon status and logs before relying on check-ins.",
+    "The schedule is saved, but the background service has not reported a recent valid tick or has failing jobs. Check its status and logs before relying on check-ins.",
   "durable.daemonStatusUnavailable":
-    "The schedule is saved, but the background daemon status could not be verified. Check it before relying on check-ins.",
-  "durable.daemonSettings": "Open daemon settings",
+    "The schedule is saved, but the background service status could not be verified. Check it before relying on check-ins.",
+  "durable.daemonSettings": "Open background service settings",
   "durable.schedulePropose": "Propose check-in schedule",
   "durable.schedulePrepare": "Prepare schedule review",
   "durable.scheduleIntentPrepared":

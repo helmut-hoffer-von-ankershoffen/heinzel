@@ -54,6 +54,19 @@ class CapturedIntegration(Protocol):
     def files(self) -> tuple[CapturedFile, ...]: ...
 
 
+class CapturedScope(Protocol):
+    """An owner namespace that stdlib-only recovery rescans, supplied by the host ownership boundary."""
+
+    @property
+    def directory(self) -> Path: ...
+
+    @property
+    def file_prefix(self) -> str: ...
+
+    @property
+    def manager_prefix(self) -> str: ...
+
+
 def integration_records(integrations: tuple[CapturedIntegration, ...]) -> list[dict[str, object]]:
     """Encode captured facts in historical field order without filesystem access.
 

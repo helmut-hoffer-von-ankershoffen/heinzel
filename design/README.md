@@ -119,7 +119,8 @@ checked in review like the brand rules:
 8. **A date is said once:** group headers carry dates, rows carry times.
 
 The audit in [research/design-action-audit.md](../research/design-action-audit.md) measures, per screen, how much of
-the viewport is content at 1440x900 and 390x844.
+the viewport is content at 1440x900 and 390x844. The per-screen findings for rules 1, 3 and 4 and touch targets are in
+[research/content-audit.md](../research/content-audit.md) (`web/e2e/layout-audit.mjs`).
 
 ## Actions
 
@@ -132,17 +133,21 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
    title text. Switches and checkboxes are content and stay beside the text they change.
 2. **The first action leads.** It shows icon and words. Every other action is icon-only; its words are the tooltip and
    the accessible name. Authors order actions: lead first, then navigation, then commands, destructive last.
-3. **One line of icons, the lead never an icon when it fits alone.** When the row has no room for the lead's words
-   beside the icons, the lead takes a full-width line of its own above them; the icons keep their line and their 44px
-   targets. Only a lead too wide even alone draws as an icon. Measured before paint and again on every resize, so a
-   row that grows gets its one line back. Words never truncate.
+3. **One line, no full line for the lead (2026-11-28).** When the row has no room for the lead's words beside the
+   icons, the lead shrinks to its icon too, with its words as tooltip and accessible name; every action keeps its
+   44px target and the row stays one line. Measured before paint and again on every resize, so a row that grows gets
+   the lead's words back. Words never truncate.
 4. **Dialogs answer a question**, so their row is right-aligned and every action keeps its words: Cancel (outline)
-   first, the committing action (filled) last, red when it destroys something. Inline confirmations follow the same
+   first, the committing action (solid ink) last, red when it destroys something. Inline confirmations follow the same
    order. A destructive action anywhere else is a red icon that opens such a dialog.
 5. **One look.** Buttons are 32px high, with a 44px minimum target on touch-capable devices and at phone viewport sizes.
    Icon-only buttons are as wide as high, with 16px icons and 6px gaps.
-   Content actions are outlined; the one `primary` per container is filled; chrome and list-row actions are ghost.
-   A disabled action is the same button dimmed. Pages put at most two outlined icon+words actions in their header.
+   Content actions are outlined, chrome and list-row actions are ghost; the lead stands out by its words, never by a
+   fill. The only filled action is the committing action of a dialog or inline confirmation: solid ink
+   (`color-foreground` on `color-background`, `PaneAction primary` in a `words="all"` row), red when it destroys.
+   `color-primary` is never an action's fill: rust always means a state (the chosen segment or chip, a switch that
+   is on, a count that wants attention, progress). A disabled action is the same button dimmed. Pages put at most two
+   outlined icon+words actions in their header.
 6. **No links as actions.** A text link exists only inside running text (see Links below). `to=` navigates inside
    the app (a real link styled as a button), `href=` opens outside it in a new tab.
 7. **Exception:** the version pane (about card and release notes are prose), marked `freeform` with its reason.
@@ -161,8 +166,8 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
 
 | Container | Good |
 |---|---|
-| Heinzelmännchen pane, empty | "No persisted Heinzels yet."; divider; [+ Create a personal Heinzel] (primary) [💬] |
-| Calendar pane | Now and next meeting; divider; [🎥 Join] [📅 Open calendar] [🛡 Allow changes] until the connector may write, then [Decline] [Extend] [Running late] instead of Allow |
+| Heinzelmännchen pane, empty | "No persisted Heinzels yet."; divider; [+ Create a personal Heinzel] [💬] |
+| Calendar pane | Now and next meeting; divider; [🎥 Join] [📅 Open calendar]. [🛡 Calendar permissions] only once a calendar write action exists and the connector is read-only (`writable: false`); none exists yet |
 | Calendar side pane | Day-grouped agenda, dates in sticky day headers, times in rows; divider; [📅 Today] [‹] [›] [🔧] |
 | System health pane | Check summary; divider; [🩺 Open Doctor] [⟳] |
 | Updates pane | Status lines, automatic-updates switch; divider; [⬇ Update now] [⟳] |
