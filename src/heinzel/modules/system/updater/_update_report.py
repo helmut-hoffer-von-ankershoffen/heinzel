@@ -3,6 +3,11 @@
 `UpdateInstall` builds on it (`_update_install`).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system.updater._update_rules",
+]
+
 import json
 import shlex
 from collections.abc import Mapping

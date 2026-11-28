@@ -10,6 +10,11 @@ the daemon status through the kernel. The web head serves it (`heinzel.heads.web
 guarded state folder of the client context (`StateFiles`), which this context does not import.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.updater._schedule_plan",
+    "heinzel.modules.system.updater._schedule_state",
+]
+
 import contextlib
 import json
 import logging

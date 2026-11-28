@@ -58,6 +58,11 @@ struct BrowserClearProbe {
             return
         }
         let endpoint = Endpoint("https://workspace.example.com")!
+        // The Mac pane presents the matching desktop Chrome, with no WebKit Safari or app token (2ydlu).
+        let agent = BrowserIdentity.guestUserAgent ?? ""
+        precondition(agent == "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/"
+                     + "\(BrowserIdentity.chromeMajor).0.0.0 Safari/537.36", agent)
+        precondition(!agent.contains("Heinzel") && !agent.contains("Version/") && !agent.contains("Electron"))
         func target(_ value: String, revision: Int = 1, ready: Bool = true) -> IntegratedBrowser.ExternalTarget? {
             IntegratedBrowser.externalTarget(url: URL(string: value), revision: revision, ready: ready, endpoint: endpoint)
         }

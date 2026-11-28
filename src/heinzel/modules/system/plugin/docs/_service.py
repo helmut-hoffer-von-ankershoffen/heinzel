@@ -4,6 +4,12 @@ Nothing here parses source. Modules, lets and the exposure rule come from the ke
 comes from the plugin service; the scenes come from `docs/scenes.toml` when the plugin declares them.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.plugin._models",
+    "heinzel.modules.system.plugin._service",
+    "heinzel.modules.system.plugin.docs._models",
+]
+
 import inspect
 import json
 import re

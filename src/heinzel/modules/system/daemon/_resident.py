@@ -6,6 +6,13 @@ work in progress. Started by launchd or systemd it also completes a pending upda
 tick did, once per process. SIGTERM drains: no new runs, running children get a minute, then are killed.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._jobs",
+    "heinzel.modules.system.daemon._ledger",
+    "heinzel.modules.system.daemon._models",
+    "heinzel.modules.system.daemon._runtime",
+]
+
 import contextlib
 import hashlib
 import io
@@ -469,8 +476,8 @@ class ResidentView:
     """What the resident supervisor's heartbeat says, for `status`."""
 
     supervisor: Supervisor | None = None
-    tasks: list[TaskInfo] = field(default_factory=list[TaskInfo])
-    keeping: list[Keeping] = field(default_factory=list[Keeping])
+    tasks: list[TaskInfo] = field(default_factory=lambda: cast("list[TaskInfo]", []))
+    keeping: list[Keeping] = field(default_factory=lambda: cast("list[Keeping]", []))
     overdue: list[str] = field(default_factory=list[str])
 
 

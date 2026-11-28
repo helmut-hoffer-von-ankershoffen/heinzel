@@ -4,6 +4,12 @@ This adapter is not registered or exposed. Pricing snapshots are not contractual
 provider conformance, trusted grants and all billing classes require independent verification before product use.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._budget_reservation",
+    "heinzel.modules.heinzel._session_protocol",
+    "heinzel.modules.heinzel._turn_authority_fence",
+]
+
 from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal

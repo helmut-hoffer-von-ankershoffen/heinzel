@@ -1,5 +1,13 @@
 """The system module: what is installed and how it is configured."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system._tools",
+    "heinzel.modules.system.config._service",
+    "heinzel.modules.system.updater._adapter_state",
+    "heinzel.modules.system.updater._announced",
+]
+
 import os
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal

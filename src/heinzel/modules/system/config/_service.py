@@ -1,5 +1,11 @@
 """Service of the config submodule."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.config._models",
+    "heinzel.modules.system.config._reveal",
+    "heinzel.modules.system.config._schema",
+]
+
 import fcntl
 import os
 import shlex

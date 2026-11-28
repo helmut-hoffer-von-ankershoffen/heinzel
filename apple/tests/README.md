@@ -77,3 +77,13 @@ printf 'import Foundation\nenum ActivityWidgetData { static func sharedCatalogUR
 xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 6 -D HEINZEL_APP_INTENTS -target arm64-apple-ios18.0-simulator apple/Shared/AlbumLibrary.swift apple/Shared/SoundscapePlayback.swift apple/tests/NowPlayingArtworkTests.swift apple/.build/GroupURL.swift -o apple/.build/now-playing-artwork-tests
 xcrun simctl spawn booted apple/.build/now-playing-artwork-tests
 ```
+
+## Start directory pull to refresh
+
+The iOS start directory must refresh when pulled anywhere on the page, also while its rows fit or are empty.
+Build the probe for the iOS Simulator and run it in a booted simulator:
+
+```sh
+xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 6 -target arm64-apple-ios18.0-simulator apple/App/WorkspaceInformationSurface.swift apple/tests/WorkspaceStartRefreshTests.swift -o apple/.build/workspace-start-refresh-tests
+xcrun simctl spawn booted apple/.build/workspace-start-refresh-tests
+```

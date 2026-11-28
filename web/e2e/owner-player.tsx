@@ -1,0 +1,129 @@
+// Mount the real app routes (Shell, sidebar, footer sound button and album player) with a synthetic native album host
+// and locally answered API calls. Only the host boundary (`heinzelDesktop.album`) and the network are made up.
+import { createRoot } from "react-dom/client";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { routes } from "../src/App";
+import { Providers, queryClient } from "../src/app/providers";
+import { shell } from "../src/test/fixtures";
+import "../src/index.css";
+
+type Snapshot = Record<string, unknown> & { media: Record<string, unknown> & { selectedTrackID: string | null } };
+const tracks = [
+  { id: "berlin-morning", title: "Berlin Morning" },
+  { id: "paris-afternoon-to-evening", title: "Paris Interlude: Afternoon to Evening Along the Seine" },
+  { id: "paris-evening-to-night", title: "Paris Interlude: Evening to Night" },
+];
+const state: Snapshot = {
+  phase: "ready",
+  verified: 3,
+  total: 3,
+  verifiedBytes: 800,
+  totalBytes: 800,
+  error: null,
+  title: "Berlin Morning",
+  active: true,
+  playing: true,
+  advancing: true,
+  muted: false,
+  volume: 0.8,
+  effectiveGain: 0.8,
+  repeatMode: "Album",
+  positionSeconds: 42,
+  durationSeconds: 180,
+  media: { albumID: "electric", selectedTrackID: "berlin-morning", tracks, extendedVideo: null },
+};
+const host = window as unknown as {
+  albumCalls: unknown[];
+  albumState: Snapshot;
+  heinzelDesktop: unknown;
+};
+host.albumCalls = [];
+host.albumState = state;
+host.heinzelDesktop = {
+  clientFlavor: "native",
+  clientOS: "macOS",
+  album: async (action: string, options?: { trackID?: string; seconds?: number; gain?: number }) => {
+    host.albumCalls.push([action, options ?? null]);
+    if (action === "select" && options?.trackID) {
+      const track = tracks.find((each) => each.id === options.trackID);
+      Object.assign(state, { title: track?.title ?? "", positionSeconds: 0, playing: true, active: true });
+      state.media = { ...state.media, selectedTrackID: options.trackID };
+    }
+    if (action === "toggle") state.playing = !state.playing;
+    if (action === "pausePlayback" || action === "releasePlayback")
+      Object.assign(state, { playing: false, active: false });
+    if (action === "volume" && typeof options?.gain === "number") state.volume = options.gain;
+    return structuredClone(state);
+  },
+};
+
+// The stream is the configured soundscape (the album plays over it), so picking it needs no page reload for its CSP.
+const sound = {
+  selected: "fm",
+  effective: "fm",
+  volume: 50,
+  follow_theme: false,
+  mute_in_meetings: false,
+  duck_while_typing: false,
+  signals: {},
+  soundscapes: [
+    {
+      name: "off",
+      title: "Off",
+      kind: "off",
+      module: null,
+      plugin: null,
+      selected: false,
+      effective: false,
+      fade_seconds: 0,
+    },
+    {
+      name: "fm",
+      title: "Example FM",
+      kind: "stream",
+      module: "system.sound",
+      plugin: "heinzel",
+      selected: true,
+      effective: true,
+      fade_seconds: 0,
+      stream: {
+        provider: "youtube",
+        video: "aaaaaaaaaaa",
+        frame_origin: "https://www.youtube-nocookie.com",
+        embed_url: "https://www.youtube-nocookie.com/embed/aaaaaaaaaaa",
+        watch_url: "https://www.youtube.com/watch?v=aaaaaaaaaaa",
+      },
+    },
+  ],
+};
+// Picking a soundscape answers like `hz system sound use NAME`: the choice moves to it.
+const use = (url: URL) => {
+  const name = url.searchParams.get("name") ?? "off";
+  sound.selected = name;
+  sound.effective = name;
+  for (const each of sound.soundscapes)
+    Object.assign(each, { selected: each.name === name, effective: each.name === name });
+  return sound;
+};
+const answers: Record<string, unknown> = { ...shell, "/api/system/sound/list": sound };
+const realFetch = window.fetch.bind(window);
+window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  if (url.origin !== location.origin || !url.pathname.startsWith("/api/")) return realFetch(input, init);
+  const answer = url.pathname.startsWith("/api/system/sound/use") ? use(url) : answers[url.pathname];
+  return answer === undefined
+    ? Response.json({ error: `no answer for ${url.pathname}` }, { status: 404 })
+    : Response.json(answer);
+};
+
+sessionStorage.setItem("hz.token", "fixture-session");
+localStorage.setItem("hz.sound.player", JSON.stringify({ docked: false, x: 420, y: 120, width: null }));
+const router = createMemoryRouter(routes, { initialEntries: ["/"] });
+const root = document.getElementById("root");
+if (!root) throw new Error("Missing fixture root");
+createRoot(root).render(
+  <Providers client={queryClient()}>
+    <RouterProvider router={router} />
+  </Providers>,
+);

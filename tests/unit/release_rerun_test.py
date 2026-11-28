@@ -1,0 +1,265 @@
+"""One automatic failed-jobs rerun of a release candidate, only when every failure is a KNOWN flake (ADR 0172)."""
+
+import datetime as dt
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+ROOT = Path(__file__).resolve().parents[2]
+TODAY = dt.date(2026, 11, 28)
+RUN = 4242
+
+
+@pytest.fixture
+def rerun(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import release_rerun
+
+    return release_rerun
+
+
+REGISTRY = """
+[[known]]
+match = "Unit tests (macos-latest, *)"
+signature = "README budget .* exceeded"
+bead = "omr0c"
+added = 2026-11-27
+until = 2026-12-04
+note = "slow CLI start"
+
+[[known]]
+match = "Supervisor recovery"
+signature = "recovery deadline missed"
+bead = "c8g0o"
+added = 2026-11-26
+until = 2026-12-02
+"""
+
+
+def _run(**changes):
+    run = {
+        "id": RUN,
+        "path": ".github/workflows/ci.yml",
+        "head_branch": "release/v0.9.59",
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "failure",
+    }
+    run.update(changes)
+    return run
+
+
+def _job(number, name, conclusion="success"):
+    return {"id": number, "name": name, "conclusion": conclusion, "run_attempt": 1, "run_id": RUN}
+
+
+LOGS = {
+    1: "... README budget of 12 s exceeded (14.1 s) ...",
+    2: "AssertionError: unexpected 500 from the server",
+    3: "error: recovery deadline missed after 30 s",
+}
+
+
+def _decide(rerun, jobs, run=None, registry=REGISTRY):
+    seen = []
+
+    def log_of(job):
+        seen.append(job)
+        return LOGS[job]
+
+    entries = rerun.load_registry(registry, TODAY)
+    return rerun.decide(run or _run(), jobs, entries, log_of), seen
+
+
+def test_reruns_when_every_failure_is_known(rerun):
+    jobs = [
+        _job(1, "Unit tests (macos-latest, 3.15)", "failure"),
+        _job(3, "Supervisor recovery", "timed_out"),
+        _job(4, "Lint"),
+        _job(5, "CI OK", "failure"),
+    ]
+    decision, seen = _decide(rerun, jobs)
+    assert decision.rerun
+    assert decision.known == {"Unit tests (macos-latest, 3.15)": "omr0c", "Supervisor recovery": "c8g0o"}
+    assert "KNOWN(omr0c)" in decision.reason
+    assert sorted(seen) == [1, 3]
+
+
+@pytest.mark.parametrize(
+    ("jobs", "reason"),
+    [
+        ([_job(1, "Unit tests (macos-latest, 3.15)", "failure"), _job(2, "End-to-end web-2", "failure")], "UNKNOWN"),
+        ([_job(2, "Unit tests (macos-latest, 3.15)", "failure")], "UNKNOWN"),  # right job, other failure
+        ([_job(1, "Unit tests (ubuntu-24.04, 3.15)", "failure")], "UNKNOWN"),  # the log matches, the job does not
+        ([_job(5, "CI OK", "failure")], "no failed job besides the aggregate"),
+        ([_job(1, "Release candidate source", "failure")], "never rerun automatically"),
+        ([_job(1, "Quarantine registry", "failure")], "never rerun automatically"),
+    ],
+)
+def test_keeps_the_run_red_for_a_person(rerun, jobs, reason):
+    decision, _ = _decide(rerun, jobs)
+    assert not decision.rerun
+    assert reason in decision.reason
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"run_attempt": 2}, "only attempt 1"),
+        ({"head_branch": "main"}, "not a release candidate"),
+        ({"head_branch": "release/vnext"}, "not a release candidate"),
+        ({"path": ".github/workflows/acceptance.yml"}, "not a release candidate"),
+        ({"conclusion": "cancelled"}, "not a failure"),
+        ({"status": "in_progress", "conclusion": None}, "not a failure"),
+    ],
+)
+def test_only_a_failed_first_attempt_of_a_release_candidate(rerun, changes, reason):
+    decision, seen = _decide(rerun, [_job(1, "Unit tests (macos-latest, 3.15)", "failure")], _run(**changes))
+    assert not decision.rerun
+    assert reason in decision.reason
+    assert not seen
+
+
+def test_foreign_job_inventory_is_refused(rerun):
+    job = _job(1, "Unit tests (macos-latest, 3.15)", "failure") | {"run_attempt": 2}
+    decision, _ = _decide(rerun, [job])
+    assert "not attempt 1" in decision.reason
+
+
+def test_an_expired_entry_matches_nothing(rerun):
+    late = REGISTRY.replace("until = 2026-12-04", "until = 2026-11-27")
+    decision, _ = _decide(rerun, [_job(1, "Unit tests (macos-latest, 3.15)", "failure")], registry=late)
+    assert not decision.rerun
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "problem"),
+    [
+        ('bead = "omr0c"', 'bead = "Not a bead!"', "bead"),
+        ("until = 2026-12-04", "until = 2026-12-25", "within 7 days"),
+        ("added = 2026-11-27", "added = 2026-11-29", "future"),
+        ('signature = "README budget .* exceeded"', 'signature = "("', "no regular expression"),
+        ('signature = "README budget .* exceeded"', 'signature = ""', "signature"),
+        ('note = "slow CLI start"', 'owner = "x"', "nothing but note"),
+        ("added = 2026-11-27", 'added = "2026-11-27"', "TOML date"),
+    ],
+)
+def test_a_malformed_registry_refuses_every_rerun(rerun, old, new, problem):
+    with pytest.raises(rerun.RegistryError, match=problem):
+        rerun.load_registry(REGISTRY.replace(old, new, 1), TODAY)
+
+
+def test_the_committed_registry_is_valid(rerun):
+    rerun.load_registry(rerun.REGISTRY.read_text(encoding="utf-8"), TODAY)
+
+
+def test_one_automatic_rerun_leaves_the_publishers_last_attempt_to_a_person(rerun):
+    assert rerun.AUTO_ATTEMPTS == 1
+    assert rerun._candidate_attempts() in {1, 3}  # 1: a publisher that predates reruns (#1007)
+
+
+@pytest.mark.parametrize("limit", [1, 2])
+def test_no_automatic_rerun_when_the_publisher_would_refuse_or_run_out(rerun, monkeypatch, limit):
+    monkeypatch.setattr(rerun, "_candidate_attempts", lambda: limit)
+    fake = FakeGitHub(_run(), [_job(1, "Unit tests (macos-latest, 3.15)", "failure")])
+    with pytest.raises(RuntimeError, match="last attempt"):
+        rerun.run_decision(RUN, apply=True, today=TODAY, get=fake)
+    assert fake.posts == []
+
+
+class FakeGitHub:
+    def __init__(self, run, jobs):
+        self.run, self.jobs, self.posts = run, jobs, []
+
+    def __call__(self, path, method="GET", raw=False):
+        if method == "POST":
+            self.posts.append(path)
+            return {}
+        if path == f"actions/runs/{RUN}":
+            return self.run
+        if path.startswith(f"actions/runs/{RUN}/attempts/1/jobs"):
+            page = int(path.rsplit("page=", 1)[1])
+            return {"total_count": len(self.jobs), "jobs": self.jobs if page == 1 else []}
+        if path.startswith("actions/jobs/"):
+            return LOGS[int(path.split("/")[2])]
+        raise AssertionError(path)
+
+
+@pytest.mark.parametrize("apply", [True, False])
+def test_apply_posts_one_rerun_of_failed_jobs(rerun, monkeypatch, tmp_path, apply):
+    registry = tmp_path / "known-flakes.toml"
+    registry.write_text(REGISTRY)
+    monkeypatch.setattr(rerun, "REGISTRY", registry)
+    monkeypatch.setattr(rerun, "_candidate_attempts", lambda: 3)
+    fake = FakeGitHub(_run(), [_job(1, "Unit tests (macos-latest, 3.15)", "failure"), _job(4, "Lint")])
+    decision = rerun.run_decision(RUN, apply=apply, today=TODAY, get=fake)
+    assert decision.rerun
+    assert fake.posts == ([f"actions/runs/{RUN}/rerun-failed-jobs"] if apply else [])
+
+
+def test_unknown_failure_posts_nothing(rerun, monkeypatch, tmp_path):
+    registry = tmp_path / "known-flakes.toml"
+    registry.write_text(REGISTRY)
+    monkeypatch.setattr(rerun, "REGISTRY", registry)
+    monkeypatch.setattr(rerun, "_candidate_attempts", lambda: 3)
+    fake = FakeGitHub(_run(), [_job(2, "End-to-end web-2", "failure")])
+    assert not rerun.run_decision(RUN, apply=True, today=TODAY, get=fake).rerun
+    assert fake.posts == []
+
+
+def test_incomplete_inventory_is_an_error(rerun):
+    def get(path, method="GET", raw=False):
+        return {"total_count": 3, "jobs": [_job(1, "Lint")] if path.endswith("page=1") else []}
+
+    with pytest.raises(RuntimeError, match="incomplete"):
+        rerun.attempt_jobs(get, RUN)
+
+
+NODE_REGISTRY = REGISTRY.replace(
+    'note = "slow CLI start"', 'note = "slow CLI start"\ntests = ["tests/e2e/docs_test.py::test_readme_instructions"]'
+)
+
+
+@pytest.mark.parametrize(
+    ("log", "registry", "rerun_expected"),
+    [
+        (
+            "README budget of 12 s exceeded\nFAILED tests/e2e/docs_test.py::test_readme_instructions - Assert",
+            NODE_REGISTRY,
+            True,
+        ),
+        (
+            (
+                "README budget of 12 s exceeded\nFAILED tests/e2e/docs_test.py::test_readme_instructions - x\n"
+                "FAILED tests/unit/kernel_test.py::test_new_bug - AssertionError"
+            ),
+            NODE_REGISTRY,
+            False,
+        ),
+        (
+            "README budget of 12 s exceeded\nFAILED tests/e2e/docs_test.py::test_readme_instructions - x",
+            REGISTRY,
+            False,
+        ),
+        (
+            (
+                "README budget of 12 s exceeded\n"
+                "2026-11-28T10:00:00Z ERROR tests/e2e/docs_test.py::test_readme_instructions"
+            ),
+            NODE_REGISTRY,
+            True,
+        ),
+    ],
+)
+def test_failing_test_nodes_must_all_be_listed(rerun, log, registry, rerun_expected):
+    entries = rerun.load_registry(registry, TODAY)
+    jobs = [_job(1, "Unit tests (macos-latest, 3.15)", "failure")]
+    decision = rerun.decide(_run(), jobs, entries, lambda job: log)
+    assert decision.rerun is rerun_expected
+
+
+def test_tests_must_be_node_ids(rerun):
+    broken = REGISTRY.replace('note = "slow CLI start"', 'tests = ["readme"]')
+    with pytest.raises(rerun.RegistryError, match="node ids"):
+        rerun.load_registry(broken, TODAY)

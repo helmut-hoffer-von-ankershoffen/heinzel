@@ -1,5 +1,9 @@
 """Generated documentation stays inside regular directories and never edits a linked or custom file."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.plugin.docs._render",
+]
+
 import fcntl
 import os
 import stat

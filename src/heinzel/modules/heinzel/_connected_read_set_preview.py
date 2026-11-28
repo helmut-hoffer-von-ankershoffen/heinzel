@@ -1,5 +1,9 @@
 """Internal schema preview for an exact approved read set; no tool registration or dispatch."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._connected_read_set_approvals",
+]
+
 from pydantic import JsonValue
 
 from heinzel import HeinzelError, SessionWriter

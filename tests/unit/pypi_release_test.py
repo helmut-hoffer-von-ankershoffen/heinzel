@@ -597,6 +597,11 @@ def test_developer_id_signer_waits_for_reviewed_source_and_authorized_artifacts(
     assert swift["steps"][1]["run"] == guard
     assert swift["steps"][-2]["env"]["HEINZEL_MAC_CERTIFICATE_B64"] == "${{ secrets.HEINZEL_MAC_CERTIFICATE_B64 }}"
     assert swift["steps"][-2]["run"] == "make desktop-swift-sign-release"
+    # iCloud sign-in follows the provisioning profiles, never a hard-coded off (apwe2).
+    signing = swift["steps"][-2]["env"]
+    assert "HEINZEL_ICLOUD_SIGN_IN" not in signing
+    for name in ("HEINZEL_MAC_APP_PROFILE_B64", "HEINZEL_MAC_WIDGET_PROFILE_B64"):
+        assert signing[name] == "${{ secrets." + name + " }}"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="the release asset binding recipe runs on Linux")

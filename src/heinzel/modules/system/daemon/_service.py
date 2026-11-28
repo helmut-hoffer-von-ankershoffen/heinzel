@@ -7,6 +7,20 @@ The service reads only user-scope configuration (site and user files and the env
 `hz.toml`), so the unit, the receipts and the logs are the same wherever `hz` runs, and a repository can't move them.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon",
+    "heinzel.modules.system.daemon._abandoned_mutation",
+    "heinzel.modules.system.daemon._alarming",
+    "heinzel.modules.system.daemon._handover_files",
+    "heinzel.modules.system.daemon._jobs",
+    "heinzel.modules.system.daemon._ledger",
+    "heinzel.modules.system.daemon._manager_commands",
+    "heinzel.modules.system.daemon._models",
+    "heinzel.modules.system.daemon._mutation_scope",
+    "heinzel.modules.system.daemon._ownership",
+    "heinzel.modules.system.daemon._units",
+]
+
 import json
 import logging
 import os

@@ -1,0 +1,48 @@
+name: Release candidate rerun
+
+# One automatic failed-jobs rerun of a release PR's CI run (ADR 0172, scripts/release_rerun.py): only when attempt 1
+# failed and every failed job matches an in-date KNOWN flake of .github/known-flakes.toml by job name and log
+# signature. Attempt 2 leaves the publisher's last attempt (MAX_ATTEMPTS = 3) to a person; an UNKNOWN failure stays red.
+# It runs the default branch's reviewed script and reads only the run's job metadata and logs: no code of the run
+# is checked out or executed.
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] reads job metadata and logs only; runs main's reviewed script
+    workflows: [CI]
+    types: [completed]
+    branches: ["release/v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-rerun-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Rerun known-flake failures of the release candidate once
+    if: >-
+      github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' &&
+      github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write # rerun the failed jobs of the candidate run
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false
+      - name: Hold gate
+        env:
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+        run: python3 -I scripts/release_control.py gate rerun
+      - name: Decide from the registry and the failed jobs' logs, and rerun only known flakes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_rerun.py decide --run "$RUN" --apply

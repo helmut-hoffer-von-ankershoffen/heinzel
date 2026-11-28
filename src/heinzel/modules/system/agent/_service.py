@@ -1,5 +1,9 @@
 """Service of the agent module."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.agent._models",
+]
+
 import shutil
 from importlib.resources import as_file, files
 from pathlib import Path

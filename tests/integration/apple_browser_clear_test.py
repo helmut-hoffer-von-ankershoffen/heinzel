@@ -35,7 +35,7 @@ def browser_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
             f"{platform.machine()}-apple-macosx15.0",
             *(
                 str(app / f"{name}.swift")
-                for name in ("Endpoint", "BrowserNetwork", "NavigationIdentity", "IntegratedBrowser")
+                for name in ("Endpoint", "BrowserNetwork", "NavigationIdentity", "BrowserIdentity", "IntegratedBrowser")
             ),
             str(ROOT / "tests/fixtures/apple-browser-clear.swift"),
             "-o",

@@ -9,6 +9,11 @@ clock; the monotonic clock measures how long a child has run. A wall clock that 
 one means the machine slept; that is logged, and missed slots follow the task's `catch_up` like after a tick.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon",
+    "heinzel.modules.system.daemon._runtime",
+]
+
 import contextlib
 import json
 import logging

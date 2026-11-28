@@ -1,5 +1,10 @@
 """How the CLI head presents plugin results."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.plugin._models",
+    "heinzel.modules.system.plugin._setup_models",
+]
+
 from rich.console import Group, RenderableType
 from rich.markup import escape
 from rich.table import Table

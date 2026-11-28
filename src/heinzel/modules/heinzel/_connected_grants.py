@@ -1,5 +1,12 @@
 """Internal exact connected-read grants; no head operation, model tool, or issuer is registered here."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._capability_review",
+    "heinzel.modules.heinzel._session_bodies",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._source_suggestions",
+]
+
 import copy
 import json
 import secrets

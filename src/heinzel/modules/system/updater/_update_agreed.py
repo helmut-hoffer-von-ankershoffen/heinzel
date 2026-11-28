@@ -7,6 +7,11 @@ does), so its `>=` floors keep following releases. If the metadata names another
 put back from its copy and the person is asked to look at the plan again.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._update_rules",
+]
+
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path

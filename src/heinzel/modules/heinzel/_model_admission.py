@@ -4,6 +4,11 @@ This is not registered as a product operation or a human approval boundary. Call
 state. Dollar-capped policies are refused until a hard pre-request cost ceiling can be enforced.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._engine",
+    "heinzel.modules.heinzel._session_protocol",
+]
+
 from typing import Any, Protocol, cast
 
 from pydantic_ai.models import Model

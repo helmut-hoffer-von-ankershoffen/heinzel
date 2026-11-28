@@ -4,6 +4,14 @@
 which tests replace.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._plugin_releases",
+    "heinzel.modules.system.updater._schedule_kernel",
+    "heinzel.modules.system.updater._schedule_plan",
+    "heinzel.modules.system.updater._schedule_policy",
+]
+
 import logging
 from collections.abc import Callable
 from contextlib import AbstractContextManager

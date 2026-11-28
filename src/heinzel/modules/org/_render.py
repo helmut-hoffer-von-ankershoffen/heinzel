@@ -1,5 +1,10 @@
 """How `hz org show` and `hz org agenda` look in a terminal."""
 
+__lazy_modules__ = [
+    "heinzel.modules.org._agenda",
+    "heinzel.modules.org._models",
+]
+
 from datetime import datetime
 
 from rich.console import Group, RenderableType

@@ -1,5 +1,10 @@
 """Keep the authenticated web workspace available through the user's own service manager."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.lifecycle._runtime",
+    "heinzel.modules.system.lifecycle._strays",
+]
+
 from pathlib import Path
 from typing import Annotated
 

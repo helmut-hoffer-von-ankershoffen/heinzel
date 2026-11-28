@@ -1,5 +1,11 @@
 """Owner-bound notification drafts; proposing never sends or authorizes future delivery."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._session_bodies",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._session_models",
+]
+
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field

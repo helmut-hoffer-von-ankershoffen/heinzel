@@ -5,6 +5,10 @@ from them. They implement the 0.2 subset of ADR 0021: keys the ADR names but 0.2
 message saying so, never silently ignored.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._input_cursor",
+]
+
 import inspect
 import re
 from datetime import datetime, timedelta

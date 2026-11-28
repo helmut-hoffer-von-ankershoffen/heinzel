@@ -13,6 +13,14 @@ names are checked before they name a file or a branch, nothing is read or writte
 git command runs hardened (`_repo.git`), so a hostile repository can't point hz at a file outside its checkout.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.team",
+    "heinzel.modules.team._checkout_files",
+    "heinzel.modules.team._models",
+    "heinzel.modules.team._repo",
+    "heinzel.modules.team._roster",
+]
+
 import hashlib
 import shlex
 import shutil

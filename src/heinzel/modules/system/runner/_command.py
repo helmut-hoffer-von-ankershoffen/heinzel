@@ -8,6 +8,11 @@ text or JSON. The environment is an allowlist. The runner enforces the timeout; 
 `{max_usd}`.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.runner._claude",
+    "heinzel.modules.system.runner._models",
+]
+
 import json
 import os
 import shutil

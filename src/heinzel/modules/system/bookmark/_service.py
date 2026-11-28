@@ -4,6 +4,10 @@ The tree is owner data (`<data_dir>/bookmark/bookmarks.json`), never in the desk
 browsing data keeps it. A removed entry stays restorable until newer removals push it out.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.bookmark._models",
+]
+
 import base64
 import binascii
 import contextlib

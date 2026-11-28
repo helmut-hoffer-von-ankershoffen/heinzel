@@ -17821,6 +17821,16 @@ export interface components {
          */
         WorkspaceInstalledVersion: {
             /**
+             * Channel
+             * @description The update channel this installation follows; null if unknown.
+             */
+            channel?: ("stable" | "edge" | "main") | null;
+            /**
+             * Source
+             * @description Where the uv tool receipt installs Core from, without its ref; null if unknown.
+             */
+            source?: ("pypi" | "release" | "edge" | "url" | "git" | "local") | null;
+            /**
              * Updated At
              * @description Unknown unless an installation event is verified.
              */

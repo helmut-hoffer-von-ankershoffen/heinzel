@@ -5,6 +5,10 @@ too), so every change holds an exclusive lock and replaces the file at once; a c
 Notices name contracts and what failed, so the directory is 0700 and the files 0600.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.notify._models",
+]
+
 import fcntl
 import hashlib
 import json
