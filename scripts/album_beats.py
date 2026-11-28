@@ -115,6 +115,7 @@ def decode(path: Path) -> array[int]:
         [ffmpeg, "-v", "error", "-i", str(path), "-filter_complex", graph, "-map", "[out]", "-f", "s16le", "-"],
         check=True,
         capture_output=True,
+        timeout=600,  # a ten-minute track decodes in seconds
     ).stdout
     samples: array[int] = array("h")
     samples.frombytes(raw[: len(raw) // 4 * 4])
