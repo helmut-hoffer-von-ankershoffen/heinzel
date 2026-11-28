@@ -1,6 +1,9 @@
 """Workspace version observations distinguish loaded, installed and historical daemon code."""
 
+import threading
+import time
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from ipaddress import IPv4Address
 from types import SimpleNamespace
 
@@ -10,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from heinzel import HeinzelError, __version__
 from heinzel.heads import web
+from heinzel.heads.web import _workspace_version as route
 from heinzel.heads.web._workspace_version import _backend_ip
 from heinzel.modules.system.client import _workspace_version as subject
 
@@ -184,7 +188,8 @@ def test_installed_version_is_inspected_each_time_and_never_inferred_from_server
     assert result.updated_at is None
 
 
-def test_workspace_version_is_authenticated_and_never_cached(make_kernel, monkeypatch):
+def test_workspace_version_is_authenticated_and_refreshes_installed_facts(make_kernel, monkeypatch):
+    monkeypatch.setattr(route, "SlowWorkspaceFacts", partial(subject.SlowWorkspaceFacts, ttl=0))
     current = ["0.9.49"]
     monkeypatch.setattr(subject, "_installed", lambda _kernel: subject.WorkspaceInstalledVersion(version=current[0]))
     monkeypatch.setattr(subject, "_daemon", lambda _kernel, _now: subject.WorkspaceDaemonVersion())
@@ -205,8 +210,10 @@ def test_workspace_version_is_authenticated_and_never_cached(make_kernel, monkey
     assert result["daemon"]["running_version"] is None
     assert result["daemon"]["status_observed_at"] is None
     current[0] = "0.9.50"
-    refreshed = client.get("/api/workspace-version", headers={"Authorization": f"Bearer {token}"})
-    assert refreshed.json()["installed"]["version"] == "0.9.50"
+    refreshed = _until(
+        lambda: client.get("/api/workspace-version", headers={"Authorization": f"Bearer {token}"}),
+        lambda reply: reply.json()["installed"]["version"] == "0.9.50",
+    )
     assert refreshed.json()["web"]["observed_since"] == result["web"]["observed_since"]
     assert refreshed.json()["web"]["running_since"] == result["web"]["running_since"]
 
@@ -340,3 +347,77 @@ def test_unreadable_receipt_or_settings_leave_source_and_channel_unknown():
 
     result = subject._installed(SimpleNamespace(resolve=lambda _type: Installation()))
     assert (result.version, result.source, result.channel) == ("0.9.58", None, None)
+
+
+def _until(read, done, *, seconds=5.0):
+    deadline = time.monotonic() + seconds
+    while True:
+        value = read()
+        if done(value) or time.monotonic() >= deadline:
+            return value
+        time.sleep(0.02)
+
+
+def test_slow_daemon_status_never_holds_the_version_request(make_kernel, monkeypatch):
+    """A 0.9.57 host spent seconds in launchctl inside the request; the iPhone gave up after 5 s (jg2t5)."""
+    release = threading.Event()
+    calls = []
+
+    def slow_daemon(_kernel, now):
+        calls.append(now)
+        release.wait(30)
+        return subject.WorkspaceDaemonVersion(loaded=True, status_observed_at=now)
+
+    monkeypatch.setattr(subject, "_installed", lambda _kernel: subject.WorkspaceInstalledVersion(version="0.9.57"))
+    monkeypatch.setattr(subject, "_daemon", slow_daemon)
+    token = "t" * 43
+    app = web.build(make_kernel(builtins=True), port=8000, token=token, static=None)
+    client = TestClient(app, base_url="http://127.0.0.1:8000")
+    headers = {"Authorization": f"Bearer {token}"}
+    try:
+        started = time.monotonic()
+        first = client.get("/api/workspace-version", headers=headers)
+        first_seconds = time.monotonic() - started
+        assert first.status_code == 200
+        assert first_seconds < 2, f"the first answer took {first_seconds:.1f} s"
+        assert first.json()["web"]["version"] == __version__
+        assert first.json()["daemon"]["loaded"] is None
+        assert first.json()["installed"]["version"] is None
+
+        started = time.monotonic()
+        second = client.get("/api/workspace-version", headers=headers)
+        assert time.monotonic() - started < 0.5
+        assert second.json()["web"]["version"] == __version__
+        assert len(calls) == 1, "a refresh already running is never started twice"
+    finally:
+        release.set()
+    filled = _until(
+        lambda: client.get("/api/workspace-version", headers=headers),
+        lambda reply: reply.json()["daemon"]["loaded"] is True,
+    )
+    assert filled.json()["installed"]["version"] == "0.9.57"
+    assert len(calls) == 1, "a fresh result is served without checking again"
+
+
+def test_slow_facts_keep_the_last_result_when_a_refresh_fails():
+    clock = [0.0]
+    answers = [subject.WorkspaceInstalledVersion(version="0.9.57")]
+
+    def installed(_kernel):
+        if not answers:
+            message = "receipt unreadable"
+            raise RuntimeError(message)
+        return answers.pop()
+
+    facts = subject.SlowWorkspaceFacts(object(), ttl=10, first_wait=5, clock=lambda: clock[0])
+    original = subject._installed, subject._daemon
+    subject._installed = installed
+    subject._daemon = lambda _kernel, _now: subject.WorkspaceDaemonVersion()
+    try:
+        assert facts.read()[0].version == "0.9.57"
+        clock[0] = 11
+        assert facts.read()[0].version == "0.9.57"
+        assert _until(lambda: facts._refresh, lambda pending: pending is None) is None
+        assert facts.read()[0].version == "0.9.57"
+    finally:
+        subject._installed, subject._daemon = original
