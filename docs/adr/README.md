@@ -155,6 +155,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0168](0168-tagged-plugins-install-their-attested-release-wheel.md) Tagged plugins install their attested release wheel | proposed · 28 Nov<br>planned |  |
 | [0169](0169-the-background-service-is-a-resident-scheduler.md) The background service is a resident scheduler | accepted · 28 Nov<br>partial |  |
 | [0170](0170-native-actions-and-chat-links-contract-v1.md) Native actions and chat links share one versioned contract, and text they carry is sent at once | accepted · 28 Nov<br>partial |  |
+| [0172](0172-releases-run-end-to-end-in-ci.md) Releases run end to end in CI | proposed · 28 Nov<br>partial |  |
 
 </div>
 <!-- adr-index:end -->
