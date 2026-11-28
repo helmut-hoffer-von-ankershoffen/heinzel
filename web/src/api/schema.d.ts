@@ -3711,6 +3711,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/plugin/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add back the plugins the history records that the environment lacks, as after a rebuilt tool environment.
+         * @description Add back the plugins the history records that the environment lacks, as after a rebuilt tool environment.
+         *
+         *     `uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to
+         *     it. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one
+         *     run, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. It never signs
+         *     in. Running servers load them after a restart.
+         */
+        post: operations["system_plugin_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/plugin/search": {
         parameters: {
             query?: never;
@@ -12670,6 +12695,37 @@ export interface components {
             restart_required: boolean;
         };
         /**
+         * PluginRestore
+         * @description The recorded plugins missing from the environment and, once confirmed, that they were added back.
+         */
+        PluginRestore: {
+            /**
+             * Done
+             * @description Whether they were added back; false for a preview, which only shows them.
+             */
+            done: boolean;
+            /**
+             * Message
+             * @description One line: what is missing, what was added back, or that nothing is missing.
+             */
+            message: string;
+            /**
+             * Missing
+             * @description Each recorded plugin that is not installed, in history order.
+             */
+            missing: components["schemas"]["RecordedPlugin"][];
+            /**
+             * Next
+             * @description The command that confirms, for a preview.
+             */
+            next?: string[];
+            /**
+             * Restart Required
+             * @description Whether a running server must restart to load what was added.
+             */
+            restart_required: boolean;
+        };
+        /**
          * PluginScreenshot
          * @description An owning public project's immutable raster screenshot.
          */
@@ -13505,6 +13561,22 @@ export interface components {
             layer: string;
             /** @description The value offered: the most specific layer's. */
             value: components["schemas"]["JsonValue"];
+        };
+        /**
+         * RecordedPlugin
+         * @description A plugin the history records as added and not removed since, with the requirement a restore adds it with.
+         */
+        RecordedPlugin: {
+            /**
+             * Distribution
+             * @description Distribution name, e.g. heinzel-clock.
+             */
+            distribution: string;
+            /**
+             * Requirement
+             * @description What a restore installs: the recorded requirement, an exact index pin as a floor (`>=`) so it follows releases again, a git spec at its recorded commit.
+             */
+            requirement: string;
         };
         /**
          * Recording
@@ -19286,6 +19358,7 @@ export type SchemaPluginPending = components['schemas']['PluginPending'];
 export type SchemaPluginPendingChange = components['schemas']['PluginPendingChange'];
 export type SchemaPluginPlan = components['schemas']['PluginPlan'];
 export type SchemaPluginRepair = components['schemas']['PluginRepair'];
+export type SchemaPluginRestore = components['schemas']['PluginRestore'];
 export type SchemaPluginScreenshot = components['schemas']['PluginScreenshot'];
 export type SchemaPluginSearch = components['schemas']['PluginSearch'];
 export type SchemaPluginShowcase = components['schemas']['PluginShowcase'];
@@ -19311,6 +19384,7 @@ export type SchemaReadSetSelection = components['schemas']['ReadSetSelection'];
 export type SchemaReadSetTerms = components['schemas']['ReadSetTerms'];
 export type SchemaRecipientPreview = components['schemas']['RecipientPreview'];
 export type SchemaRecommendationView = components['schemas']['RecommendationView'];
+export type SchemaRecordedPlugin = components['schemas']['RecordedPlugin'];
 export type SchemaRecording = components['schemas']['Recording'];
 export type SchemaReferenceBlock = components['schemas']['ReferenceBlock'];
 export type SchemaReleaseCheck = components['schemas']['ReleaseCheck'];
@@ -24998,6 +25072,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginRepair"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_plugin_restore: {
+        parameters: {
+            query?: {
+                /** @description Add them back. Without it, only show which recorded plugins are missing. */
+                confirm?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginRestore"];
                 };
             };
             /** @description Validation Error */

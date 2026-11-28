@@ -32,7 +32,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
-from heinzel import HeinzelError, Kernel, NoticeKind, Notifications, Progress, ResolveWhen, __version__
+from heinzel import Check, HeinzelError, Kernel, NoticeKind, Notifications, Progress, ResolveWhen, Status, __version__
 from heinzel._phases import Phases
 from heinzel.kernel import (
     CORE_DISTRIBUTION,
@@ -71,10 +71,12 @@ from heinzel.modules.system.plugin._models import (
     PluginPending,
     PluginPendingChange,
     PluginRepair,
+    PluginRestore,
     PluginSearch,
     PluginSettings,
     PluginShowcase,
     PluginUnpin,
+    RecordedPlugin,
     Source,
     plugin_kinds,
 )
@@ -138,6 +140,8 @@ KEPT_NEEDS = frozenset({"installed", "updated", "present"})
 """States of a needed plugin that is installed after the add: its playbook's bindings are set too."""
 """Seconds to wait for GitHub before searching without it."""
 HISTORY = "plugins.jsonl"
+RESTORE = "hz system plugin restore"
+"""The command that adds back the recorded plugins the environment lacks (25i3)."""
 
 
 def distributions_in_spec(spec: str) -> set[str]:
@@ -435,6 +439,137 @@ class PluginService:
             with contextlib.suppress(ValueError):  # a torn or hand-edited line costs that line, not the history
                 events.append(PluginEvent.model_validate_json(line))
         return events
+
+    # The recorded set: what the history says is installed, read back after a rebuilt environment dropped it (25i3).
+
+    def recorded(self) -> dict[str, str] | None:
+        """The history folded into `{distribution: requirement}`: the last add wins and a remove deletes the entry.
+
+        None when there is no history or a line of it can't be parsed: nothing is guessed then.
+        """
+        path = self._history_path()
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else None
+        except (OSError, UnicodeError):
+            return None
+        if lines is None:
+            return None
+        found: dict[str, str] = {}
+        for line in filter(str.strip, lines):
+            try:
+                event = PluginEvent.model_validate_json(line)
+            except ValueError:
+                return None
+            if event.distribution is None:
+                continue
+            name = str(canonicalize_name(event.distribution))
+            if event.action == "remove":
+                found.pop(name, None)
+            elif event.action in {"add", "unpin"} and event.requirement:
+                found[name] = event.requirement
+            elif event.action == "develop" and event.requirement:
+                found[name] = f"{name} @ {Path(event.requirement).as_uri()}"
+        return found
+
+    def _missing(self, recorded: Mapping[str, str]) -> list[RecordedPlugin]:
+        """Each recorded plugin the environment doesn't have, with the requirement a restore adds it with."""
+        present = self._present()
+        return [
+            RecordedPlugin(distribution=name, requirement=_as_floor(requirement))
+            for name, requirement in recorded.items()
+            if name not in present
+        ]
+
+    def _present(self) -> set[str]:
+        """The plugins in the environment: the uv receipt's, or the loaded ones outside a uv tool."""
+        requirements = self._installation.requirements()
+        if requirements is None:
+            return {str(canonicalize_name(p.distribution)) for p in self.installed()}
+        present: set[str] = set()
+        for item in requirements[1:]:
+            with contextlib.suppress(InvalidRequirement):
+                present.add(str(canonicalize_name(Requirement(item).name)))
+        return present
+
+    def missing_check(self) -> Check:
+        """Health: every plugin the history records is in the environment; else each one and the fix."""
+        name = "recorded plugins"
+        recorded = self.recorded()
+        if recorded is None:
+            detail = (
+                "the plugin history can't be read, so nothing is compared"
+                if self._history_path().is_file()
+                else "no plugin history, so nothing is compared"
+            )
+            return Check(name=name, status=Status.UP, detail=detail)
+        if not (missing := self._missing(recorded)):
+            return Check(name=name, status=Status.UP, detail="every recorded plugin is installed")
+        names = ", ".join(p.distribution for p in missing)
+        verb = "is" if len(missing) == 1 else "are"
+        return Check(
+            name=name,
+            status=Status.DEGRADED,
+            detail=f"{names} {verb} recorded but not installed",
+            fix=f"Run `{RESTORE}`",
+            cause="Plugins dropped from the environment",
+        )
+
+    def restore(self, *, confirm: bool = False) -> PluginRestore:
+        """Show the recorded plugins the environment lacks; with `confirm`, add them all back in one add run.
+
+        Each goes in as `RecordedPlugin.requirement` says, through the same package change, checks and record as
+        `add`. It never signs in anywhere (ADR 0047: preview first, then confirm).
+
+        Raises:
+            HeinzelError: If the history can't be read, another plugin change runs, or installing fails.
+        """
+        recorded = self.recorded()
+        if recorded is None:
+            msg = "The plugin history is missing or can't be read, so there is nothing to restore from."
+            raise HeinzelError(msg)
+        missing = self._missing(recorded)
+        if not missing:
+            return PluginRestore(
+                missing=[], done=confirm, restart_required=False, message="Every recorded plugin is installed."
+            )
+        names = ", ".join(p.distribution for p in missing)
+        if not confirm:
+            return PluginRestore(
+                missing=missing,
+                done=False,
+                restart_required=False,
+                next=[f"{RESTORE} --confirm"],
+                message=f"Recorded but not installed: {names}.",
+            )
+        with (
+            step(log, "plugin.restore.run", operation="restore", plugins=[p.distribution for p in missing]),
+            self._mutation() as mutation,
+            self._receipts.installing(),
+            self._exclusive(),
+        ):
+            *also, last = [p.requirement for p in missing]
+            generation = self._run_package_change(
+                self.add_command(last, also),
+                "Failed to restore the recorded plugins.",
+                f"Restoring {names}",
+                self._git_environment(),
+                context=(mutation, ()),
+                adding=last,
+                alongside=frozenset(p.distribution for p in missing[:-1]),
+            )
+            now = self._versions_now()
+            if absent := [p.distribution for p in missing if p.distribution not in now]:
+                msg = f"uv finished, but {', '.join(absent)} is not present after the restore."
+                raise HeinzelError(msg)
+            self._verify_candidate_generation(mutation)
+            for plugin in missing:
+                self._record(
+                    "add", plugin.distribution, requirement=plugin.requirement, version=now[plugin.distribution]
+                )
+            self._remember_package_change(generation)
+        return PluginRestore(
+            missing=missing, done=True, restart_required=True, message=f"Added back {names}; restart to load them."
+        )
 
     # Adding.
 
@@ -2693,3 +2828,22 @@ class _NeedsMemory:
                 json.dumps({"requires": self._requires, "tried": sorted(self._tried)}, indent=2), encoding="utf-8"
             )
             temporary.replace(self._path)
+
+
+def _as_floor(requirement: str) -> str:
+    """An exact index pin (`name==1.2`) as a floor (`name>=1.2`), so a restored plugin follows releases again.
+
+    Everything else stays as recorded: a git spec at its commit, a range, a path.
+    """
+    try:
+        parsed = Requirement(requirement)
+    except InvalidRequirement:
+        return requirement
+    specifiers = list(parsed.specifier)
+    if parsed.url is not None or parsed.marker is not None or len(specifiers) != 1:
+        return requirement
+    only = specifiers[0]
+    if only.operator != "==" or only.version.endswith(".*"):
+        return requirement
+    extras = f"[{','.join(sorted(parsed.extras))}]" if parsed.extras else ""
+    return f"{parsed.name}{extras}>={only.version}"
