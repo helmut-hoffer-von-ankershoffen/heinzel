@@ -485,3 +485,74 @@ def test_another_failing_check_still_blocks_without_the_gate(monkeypatch):
     pull = _pull()
     pull["statusCheckRollup"].append({"name": "CodeQL", "status": "COMPLETED", "conclusion": "FAILURE"})
     assert ship.merge_blocker(ship.without_advisory_gates(pull, "o/r")) == "checks failed: CodeQL"
+
+
+def test_heavy_commands_queue_through_sm_gate_run(monkeypatch):
+    monkeypatch.setattr(ship.shutil, "which", lambda name: "/bin/sm" if name == "sm" else None)
+    argv = ship.gate(["make", "pr"], timeout=600, max_wait=300)
+    assert argv == ["/bin/sm", "gate", "run", "--timeout", "600", "--max-wait", "300", "--", "make", "pr"]
+
+
+def test_without_sm_heavy_commands_run_directly(monkeypatch):
+    monkeypatch.setattr(ship.shutil, "which", lambda _: None)
+    monkeypatch.delenv("HZ_REQUIRE_GATE", raising=False)
+    assert ship.gate(["make", "pr"], timeout=600, max_wait=300) == ["make", "pr"]
+
+
+def test_a_host_that_requires_the_gate_refuses_to_run_unqueued(monkeypatch, capsys):
+    monkeypatch.setattr(ship.shutil, "which", lambda _: None)
+    monkeypatch.setenv("HZ_REQUIRE_GATE", "1")
+    with pytest.raises(SystemExit) as stopped:
+        ship.gate(["make", "pr"], timeout=600, max_wait=300)
+    assert stopped.value.code == 3
+    assert "sm" in json.loads(capsys.readouterr().out.splitlines()[0])["msg"]
+
+
+@pytest.mark.parametrize("case", [(0, 4, True), (2, 3, False), (1, 1, False)])
+def test_the_orchestrator_queues_a_pull_request_that_is_not_ready_with_sm_head_ship(
+    monkeypatch, tmp_path, capsys, case
+):
+    answer, code, ok = case
+    sent = merger(monkeypatch, tmp_path, pull(mergeStateStatus="BEHIND"), SMALL, orchestrator=True)
+    calls = []
+
+    def fake_run(argv, **_):
+        if argv[0] == "git":
+            return 0, ""
+        calls.append(argv)
+        return answer, "queued #7"
+
+    monkeypatch.setattr(ship, "run", fake_run)
+    monkeypatch.setattr(ship.shutil, "which", lambda name: "/bin/sm" if name == "sm" else None)
+    with pytest.raises(SystemExit) as stopped:
+        merge()
+    assert stopped.value.code == code
+    assert calls == [["/bin/sm", "head", "ship", "7"]]
+    assert sent == []
+    out = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert out["ok"] is ok
+    assert "merged" not in out["msg"]
+
+
+def test_the_orchestrator_without_sm_stops_instead_of_merging(monkeypatch, tmp_path, capsys):
+    sent = merger(monkeypatch, tmp_path, pull(mergeStateStatus="BEHIND"), SMALL, orchestrator=True)
+    monkeypatch.setattr(ship.shutil, "which", lambda _: None)
+    with pytest.raises(SystemExit) as stopped:
+        merge()
+    assert stopped.value.code == 3
+    assert sent == []
+
+
+def test_a_waiting_job_names_the_queue_from_sm_gate_status(monkeypatch):
+    monkeypatch.setattr(ship.shutil, "which", lambda name: "/bin/sm" if name == "sm" else None)
+    calls = []
+
+    def fake_run(argv, **_):
+        calls.append(argv)
+        return 0, "heavy slots in use 3/3, workers per gate 9\n  start bar: open"
+
+    monkeypatch.setattr(ship, "run", fake_run)
+    assert ship.gate_queue() == "heavy slots in use 3/3, workers per gate 9"
+    assert calls == [["/bin/sm", "gate", "status"]]
+    monkeypatch.setattr(ship.shutil, "which", lambda _: None)
+    assert ship.gate_queue() == ""

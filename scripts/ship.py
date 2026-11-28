@@ -11,10 +11,10 @@ running these stages in order. Whether a change is small is decided here, by pat
     start SLUG        new worktree and branch from origin/main
     classify          lane of the current change: low (go on) or escalate (stop); --files PATH... asks before editing
     check             scoped checks for the changed files only
-    pr "TITLE"        commit, push through hz-gate, open the pull request labelled `risk: low`, auto-merge off
+    pr "TITLE"        commit, push through `sm gate run`, open the pull request labelled `risk: low`, auto-merge off
     wait              wait for the pull request's checks; update the branch when behind
     verify            after the orchestrator merged: the Docs run succeeded and the page shows the new text
-    merge PR          orchestrator only (SHIP_ORCHESTRATOR=1): re-classify the pull request, then hz-merge-train
+    merge PR          orchestrator only (SHIP_ORCHESTRATOR=1): re-classify the pull request, then `sm head ship`
     status            where this change is, and the next command
     escalate "WHY"    stop and hand over
 
@@ -180,9 +180,25 @@ def root() -> Path:
     return _ROOT[0]
 
 
-def gate(argv: list[str]) -> list[str]:
-    """Heavy commands queue host-wide behind hz-gate."""
-    return ["hz-gate", *argv] if shutil.which("hz-gate") else argv
+def gate(argv: list[str], *, timeout: int, max_wait: int) -> list[str]:
+    """Heavy commands queue host-wide through `sm gate run`; run them directly only where the host has no sm."""
+    sm = shutil.which("sm")
+    if sm:
+        return [sm, "gate", "run", "--timeout", str(timeout), "--max-wait", str(max_wait), "--", *argv]
+    if os.environ.get("HZ_REQUIRE_GATE") == "1":
+        msg = "HZ_REQUIRE_GATE=1 but `sm` is not on PATH, so heavy commands would run unqueued."
+        emit(ok=False, stage="gate", stop=True, msg=msg, next="stop")
+        sys.exit(3)
+    return argv
+
+
+def gate_queue() -> str:
+    """One line on the host's run queue from `sm gate status`, or nothing where the host has no sm."""
+    sm = shutil.which("sm")
+    if not sm:
+        return ""
+    code, out = run([sm, "gate", "status"], timeout=30)
+    return out.splitlines()[0][:100] if code == 0 and out else ""
 
 
 def state_dir() -> Path:
@@ -654,8 +670,9 @@ def stage_check() -> None:
             fail_step(name, out)
         done.append(name)
     heavy = web_steps(changes)
-    if heavy:  # one place in the hz-gate queue for all of them
-        code, out = run(gate(["uv", "run", "--quiet", "--script", "scripts/steps.py", *heavy]), cwd=top, timeout=3000)
+    if heavy:  # one place in the host's run queue for all of them
+        steps = ["uv", "run", "--quiet", "--script", "scripts/steps.py", *heavy]
+        code, out = run(gate(steps, timeout=1800, max_wait=1170), cwd=top, timeout=3000)
         if code != 0:
             failed = next((ln.split()[1] for ln in out.splitlines() if ln.startswith("✗")), "web")
             fail_step(failed, out)
@@ -766,7 +783,7 @@ def label_and_unarm(number: int, url: str, state: dict[str, object]) -> None:
 
 
 def stage_pr(args: argparse.Namespace) -> None:
-    """Commit, push through hz-gate, open the pull request and make sure auto-merge is off."""
+    """Commit, push through `sm gate run`, open the pull request and make sure auto-merge is off."""
     refuse_if_stopped("pr")
     problem = title_problem(args.title)
     if problem:
@@ -798,7 +815,8 @@ def stage_pr(args: argparse.Namespace) -> None:
     path = write_body(args.body or args.title)
     command = ["make", "--no-print-directory", "pr", f"TITLE={args.title}", f"BODY_FILE={path}"]
     env = {"NO_PREFLIGHT": "1", "DRAFT": "1"}
-    code, out = run(gate(command), cwd=root(), timeout=4 * 3600, env=env)  # the hz-gate queue may be long
+    queued = gate(command, timeout=2 * 3600, max_wait=2 * 3600 - 60)  # the host's run queue may be long
+    code, out = run(queued, cwd=root(), timeout=4 * 3600, env=env)
     url = next((m[0] for m in re.finditer(r"https://github\.com/\S+/pull/\d+", out)), None)
     if code != 0 or not url:
         hint = "Read detail. A hook or test you did not cause, or a refused push: escalate. Else fix what it names"
@@ -1088,22 +1106,34 @@ def merge_blocker(data: dict[str, Any]) -> str:
     return ""
 
 
-def train_merge(repo: str, number: int) -> None:
-    """Orchestrator: hand a pull request that is not ready yet to the merge train, which waits and updates it."""
-    train = shutil.which("hz-merge-train") or str(Path.home() / ".local/bin/hz-merge-train")
-    _, out = run([train, repo, str(number)], timeout=3000)
-    merged = "merged at" in out
-    last = out.splitlines()[-1] if out else "hz-merge-train printed nothing."
-    nxt = f"{RUN} verify --pr {number}" if merged else "Read the message; the train never forces a merge."
-    emit(ok=merged, stage="merge", msg=last, next=nxt)
-    sys.exit(0 if merged else 1)
+NEEDS_REVIEW = 2  # `sm head ship`: the guard wants an independent review first
+
+
+def queue_merge(number: int) -> NoReturn:
+    """Orchestrator: queue a not-yet-ready pull request with `sm head ship`; the queue updates, waits, merges."""
+    sm = shutil.which("sm")
+    if not sm:
+        msg = f"`sm` is not on PATH, so #{number} cannot be queued for merge."
+        emit(ok=False, stage="merge", stop=True, msg=msg, next="stop")
+        sys.exit(3)
+    code, out = run([sm, "head", "ship", str(number)], timeout=600)
+    last = out.splitlines()[-1] if out else "sm head ship printed nothing."
+    if code == 0:
+        msg = f"Queued #{number} for merge: {last}"
+        emit(ok=True, stage="merge", pending=True, msg=msg, next=f"{RUN} verify --pr {number} once it merged")
+        sys.exit(4)
+    if code == NEEDS_REVIEW:
+        emit(ok=False, stage="merge", stop=True, msg=f"Needs an independent review: {last}", next="stop")
+        sys.exit(3)
+    emit(ok=False, stage="merge", msg=f"The merge queue refused #{number}: {last}", next="Read the message.")
+    sys.exit(1)
 
 
 def stage_merge(args: argparse.Namespace) -> None:
     """Merge a low-lane pull request, without the orchestrator, once it is green at its exact head.
 
     The labelled pull request is re-classified from GitHub's own data at that head, so the label alone never merges
-    anything. Anything not low, or not ready, is not merged here: the orchestrator uses `hz-merge-train`.
+    anything. Anything not low, or not ready, is not merged here: the orchestrator queues it with `sm head ship`.
     """
     repo, number = slug_repo(), args.pr
     data = read_pull(repo, number)
@@ -1126,7 +1156,7 @@ def stage_merge(args: argparse.Namespace) -> None:
         sys.exit(3)
     blocker = merge_blocker(data)
     if blocker and ORCHESTRATOR:
-        train_merge(repo, number)
+        queue_merge(number)
     if blocker:
         emit(ok=True, stage="merge", pending=True, msg=f"Not ready: {blocker}.", next=f"{RUN} wait --pr {number}")
         sys.exit(4)
@@ -1224,13 +1254,12 @@ def relay(name: str, argv: list[str], budget: int, *, gated: bool = True) -> Non
     while not result.exists() and time.monotonic() < deadline:
         time.sleep(1)
     if not result.exists():
-        holder = Path.home().joinpath(".cache", "hz-gate.lock")
-        queue = holder.read_text("utf-8").strip()[:100] if gated and holder.exists() else ""
+        queue = gate_queue() if gated else ""
         emit(
             ok=True,
             stage=name,
             pending=True,
-            msg=f"{name} is still running." + (f" Queued behind hz-gate: {queue}" if queue else ""),
+            msg=f"{name} is still running." + (f" Run queue: {queue}" if queue else ""),
             next=f"Run the same command again: {RUN} {shlex.join(sys.argv[1:])}",
         )
         sys.exit(4)
@@ -1270,13 +1299,13 @@ STAGES = {
     ),
     "check": ("Scoped checks for exactly the files you changed. Fixes whitespace and formatting itself.", "check"),
     "pr": (
-        "Commit, push through hz-gate and open the pull request (risk: low, auto-merge off).",
+        "Commit, push through `sm gate run` and open the pull request (risk: low, auto-merge off).",
         'pr "docs(docs): fix a typo" --body "why"',
     ),
     "wait": ("Wait for the pull request's checks; merges main in when behind.", "wait"),
     "verify": ("After the orchestrator merged: the Docs run is green and the live page shows your text.", "verify"),
     "merge": (
-        "Orchestrator only (SHIP_ORCHESTRATOR=1): re-classify the pull request, then hz-merge-train.",
+        "Orchestrator only (SHIP_ORCHESTRATOR=1): re-classify the pull request, then `sm head ship`.",
         "merge 123",
     ),
     "status": ("Where this change is, and the next command.", "status"),
