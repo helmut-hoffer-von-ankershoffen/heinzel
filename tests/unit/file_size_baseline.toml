@@ -7,7 +7,6 @@
 "src/heinzel/kernel/_kernel.py" = 1023
 "src/heinzel/kernel/_module.py" = 1014
 "src/heinzel/kernel/_source_loading.py" = 912
-"src/heinzel/kernel/install/_installation.py" = 1096
 "src/heinzel/modules/heinzel/_connected_grants.py" = 974
 "src/heinzel/modules/heinzel/_models.py" = 855
 "src/heinzel/modules/heinzel/_service.py" = 1778

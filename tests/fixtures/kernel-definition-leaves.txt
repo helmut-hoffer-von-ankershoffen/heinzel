@@ -51,7 +51,6 @@ src/heinzel/kernel/ai/_features.py
 src/heinzel/kernel/ai/_playbooks.py
 src/heinzel/kernel/ai/_skills.py
 src/heinzel/kernel/install/_host_maintenance.py
-src/heinzel/kernel/install/_installation.py
 src/heinzel/kernel/install/_installation_mutations.py
 src/heinzel/kernel/look/_contributions.py
 src/heinzel/kernel/look/_soundscapes.py
