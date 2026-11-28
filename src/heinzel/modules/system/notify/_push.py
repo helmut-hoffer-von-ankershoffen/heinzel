@@ -27,15 +27,19 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from http import HTTPStatus
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from cryptography.hazmat.primitives import hpke
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 from pydantic import BaseModel, Field, ValidationError
 
-from heinzel import HeinzelError, Notice, NoticeKind
+from heinzel import Config, HeinzelError, Notice, NoticeKind, Settings
+from heinzel.kernel import KERNEL_SECTION, feature_enabled
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import SelfChatLedger
+
+if TYPE_CHECKING:
+    from heinzel.modules.system.notify._models import NotifySettings
 
 _EVENTS = get_logger("system.notify")
 
@@ -496,3 +500,29 @@ class Pusher:
             self._drop(device)
             log_event(_EVENTS, "notify.push.gone", level=logging.INFO, platform=device.platform)
         return answer
+
+
+def status(feature: bool, settings: "NotifySettings", registered: Sequence[PushDevice]) -> PushStatus:
+    """Whether notices are pushed, which kinds, to which devices; never a token or key."""
+    kinds = {kind.value: settings.pushes(kind) for kind in NoticeKind if kind is not NoticeKind.TEST}
+    devices = [
+        PushDeviceView(device=d.device, name=d.name, platform=d.platform, registered=d.registered) for d in registered
+    ]
+    if not feature:
+        detail = NEEDS_FEATURE
+    elif not settings.push:
+        detail = "Push is off: switch it on in Settings > Notifications, then turn it on in the app on each device."
+    elif not devices:
+        detail = "No device is registered: turn on push in the Heinzel app on your iPhone, iPad or Mac."
+    else:
+        detail = f"Notices are pushed to {len(devices)} device{'s' if len(devices) != 1 else ''}."
+    return PushStatus(feature=feature, on=settings.push, kinds=kinds, devices=devices, detail=detail)
+
+
+def user_feature() -> bool:
+    """Whether the person's own files switch `push_notices` on; a project's hz.toml can't. Off when unreadable."""
+    try:
+        settings = Config.load(Path.home()).settings(Settings, KERNEL_SECTION)
+    except (HeinzelError, OSError, ValueError):
+        return False
+    return feature_enabled(settings, FEATURE)
