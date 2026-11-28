@@ -144,13 +144,16 @@ def test_checks_run_directly_with_the_same_runtime_limit_without_an_absolute_gat
     assert kwargs["timeout"] == 300
 
 
+CHECK_TIMEOUT = 300  # an argument the refusal never reaches, not a wait of this test
+
+
 def test_a_host_that_requires_the_gate_refuses_to_run_checks_unqueued(monkeypatch, gate_calls, capsys):
     _, calls = gate_calls
     monkeypatch.setattr(scoped.shutil, "which", lambda _: None)
     monkeypatch.setenv("HZ_REQUIRE_GATE", "1")
 
     with pytest.raises(SystemExit) as stopped:
-        scoped.run_check(["make", "check-fast"], timeout=300)
+        scoped.run_check(["make", "check-fast"], timeout=CHECK_TIMEOUT)
 
     assert stopped.value.code == 2
     assert calls == []

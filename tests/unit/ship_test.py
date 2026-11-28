@@ -498,23 +498,27 @@ def test_another_failing_check_still_blocks_without_the_gate(monkeypatch):
     assert ship.merge_blocker(ship.without_advisory_gates(pull, "o/r")) == "checks failed: CodeQL"
 
 
+# Argument values passed through to `sm gate run`, not waits of this test.
+GATE_TIMEOUT, GATE_MAX_WAIT = 600, 300
+
+
 def test_heavy_commands_queue_through_sm_gate_run(monkeypatch):
     monkeypatch.setattr(ship.shutil, "which", lambda name: "/bin/sm" if name == "sm" else None)
-    argv = ship.gate(["make", "pr"], timeout=600, max_wait=300)
+    argv = ship.gate(["make", "pr"], timeout=GATE_TIMEOUT, max_wait=GATE_MAX_WAIT)
     assert argv == ["/bin/sm", "gate", "run", "--timeout", "600", "--max-wait", "300", "--", "make", "pr"]
 
 
 def test_without_sm_heavy_commands_run_directly(monkeypatch):
     monkeypatch.setattr(ship.shutil, "which", lambda _: None)
     monkeypatch.delenv("HZ_REQUIRE_GATE", raising=False)
-    assert ship.gate(["make", "pr"], timeout=600, max_wait=300) == ["make", "pr"]
+    assert ship.gate(["make", "pr"], timeout=GATE_TIMEOUT, max_wait=GATE_MAX_WAIT) == ["make", "pr"]
 
 
 def test_a_host_that_requires_the_gate_refuses_to_run_unqueued(monkeypatch, capsys):
     monkeypatch.setattr(ship.shutil, "which", lambda _: None)
     monkeypatch.setenv("HZ_REQUIRE_GATE", "1")
     with pytest.raises(SystemExit) as stopped:
-        ship.gate(["make", "pr"], timeout=600, max_wait=300)
+        ship.gate(["make", "pr"], timeout=GATE_TIMEOUT, max_wait=GATE_MAX_WAIT)
     assert stopped.value.code == 3
     assert "sm" in json.loads(capsys.readouterr().out.splitlines()[0])["msg"]
 
