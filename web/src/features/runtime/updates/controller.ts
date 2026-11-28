@@ -405,7 +405,7 @@ async function reloadVerifiedUpdate(
 ): Promise<string> {
   steps?.mark("frontend", "running");
   const frontend = await bounded((signal) => transport.frontend(signal), signal, 4_000);
-  if (frontend.version !== running.version) throw new Error("The frontend belongs to a different backend version.");
+  if (frontend.version !== running.version) throw new Error("The frontend belongs to a different workspace version.");
   onPhase("Checking frontend assets…");
   await bounded((signal) => transport.assets(frontend, signal, false), signal, 30_000);
   await bounded(() => transport.clean(), signal, 15_000);
