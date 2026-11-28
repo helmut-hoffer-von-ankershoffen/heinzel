@@ -85,8 +85,8 @@ it("fails with the server's words and keeps no receipt when the plan changed and
     lifecycle: { read: vi.fn(async () => ({ restartable: true })) },
     install,
   } as unknown as UpdateTransport;
-  await expect(startUpdate(signal(), vi.fn(), transport, vi.fn(), { plan: "t1" })).rejects.toThrow(
-    "The plan changed since it was shown",
-  );
+  const refused = startUpdate(signal(), vi.fn(), transport, vi.fn(), { plan: "t1" });
+  await expect(refused).rejects.toThrow("The plan changed since it was shown");
+  await expect(refused).rejects.toMatchObject({ plan: { token: "t2" } });
   expect(pendingUpdate()).toBeNull();
 });
