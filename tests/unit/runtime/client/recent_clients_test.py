@@ -74,7 +74,9 @@ def test_labelled_route_uses_authenticated_identity_and_excludes_polling(make_ke
     device, credential = devices.pair("Example workstation")
     token = "t" * 43
     client = TestClient(
-        web.build(make_kernel(builtins=True), port=8000, token=token, static=None, devices=devices),
+        # No built-in modules: the authenticated probe below asks for the OpenAPI document, and a document of every
+        # built-in operation cost seconds to build on a loaded machine, past this test's budget.
+        web.build(make_kernel(), port=8000, token=token, static=None, devices=devices),
         base_url="http://127.0.0.1:8000",
     )
     session = {"Authorization": f"Bearer {token}"}
