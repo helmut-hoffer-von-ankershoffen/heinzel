@@ -1,0 +1,97 @@
+"""Chrome's password from the macOS login Keychain, through the Security framework (ADR 0172).
+
+`SecItemCopyMatching` asks for the generic password "Chrome Safe Storage" (account "Chrome"). hz is not on that
+item's access list, so macOS asks the person first, in its own dialog, naming the app that asks; Deny ends the import
+with nothing read. The password is returned as a `bytearray` the caller wipes; it is never stored, logged or cached,
+and asked for again on every import. No other process (`security`) and no shell is involved.
+"""
+
+import ctypes
+from typing import Final
+
+from heinzel.kernel import HeinzelError
+
+SERVICE: Final = "Chrome Safe Storage"
+ACCOUNT: Final = "Chrome"
+_UTF8: Final = 0x08000100
+_NOT_FOUND: Final = -25300
+_CANCELLED: Final = -128
+_DENIED: Final = (-25293, -25308, -60005, -25315)
+_SECURITY: Final = "/System/Library/Frameworks/Security.framework/Security"
+_FOUNDATION: Final = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+
+
+class KeychainRefusedError(HeinzelError):
+    """The person said no to macOS's question, or Chrome's password is not in this Mac's Keychain."""
+
+
+def chrome_password() -> bytearray:
+    """Ask macOS for Chrome's Safe Storage password; macOS shows its own prompt to the person.
+
+    Raises:
+        KeychainRefusedError: If the person denied or cancelled, or Chrome never stored a password here.
+        OSError: If this system has no Keychain (any system but macOS).
+    """
+    security = ctypes.CDLL(_SECURITY)
+    foundation = ctypes.CDLL(_FOUNDATION)
+    pointer = ctypes.c_void_p
+    foundation.CFStringCreateWithCString.restype = pointer
+    foundation.CFStringCreateWithCString.argtypes = [pointer, ctypes.c_char_p, ctypes.c_uint32]
+    foundation.CFDictionaryCreate.restype = pointer
+    foundation.CFDictionaryCreate.argtypes = [pointer, pointer, pointer, ctypes.c_long, pointer, pointer]
+    foundation.CFDataGetLength.restype = ctypes.c_long
+    foundation.CFDataGetLength.argtypes = [pointer]
+    foundation.CFDataGetBytePtr.restype = pointer
+    foundation.CFDataGetBytePtr.argtypes = [pointer]
+    foundation.CFRelease.argtypes = [pointer]
+    security.SecItemCopyMatching.restype = ctypes.c_int32
+    security.SecItemCopyMatching.argtypes = [pointer, ctypes.POINTER(pointer)]
+
+    def constant(library: ctypes.CDLL, name: str) -> int | None:
+        return pointer.in_dll(library, name).value
+
+    service = foundation.CFStringCreateWithCString(None, SERVICE.encode(), _UTF8)
+    account = foundation.CFStringCreateWithCString(None, ACCOUNT.encode(), _UTF8)
+    try:
+        pairs = [
+            (constant(security, "kSecClass"), constant(security, "kSecClassGenericPassword")),
+            (constant(security, "kSecAttrService"), service),
+            (constant(security, "kSecAttrAccount"), account),
+            (constant(security, "kSecReturnData"), constant(foundation, "kCFBooleanTrue")),
+            (constant(security, "kSecMatchLimit"), constant(security, "kSecMatchLimitOne")),
+        ]
+        keys = (pointer * len(pairs))(*(key for key, _ in pairs))
+        values = (pointer * len(pairs))(*(value for _, value in pairs))
+        query = foundation.CFDictionaryCreate(
+            None,
+            keys,
+            values,
+            len(pairs),
+            ctypes.addressof(pointer.in_dll(foundation, "kCFTypeDictionaryKeyCallBacks")),
+            ctypes.addressof(pointer.in_dll(foundation, "kCFTypeDictionaryValueCallBacks")),
+        )
+        try:
+            found = pointer()
+            status = security.SecItemCopyMatching(query, ctypes.byref(found))
+        finally:
+            foundation.CFRelease(query)
+    finally:
+        foundation.CFRelease(service)
+        foundation.CFRelease(account)
+    if status != 0 or not found.value:
+        raise KeychainRefusedError(_refusal(status))
+    try:
+        length = foundation.CFDataGetLength(found)
+        data = foundation.CFDataGetBytePtr(found)
+        password = bytearray(ctypes.string_at(data, length))  # the CFData is released, never written to
+    finally:
+        foundation.CFRelease(found)
+    return password
+
+
+def _refusal(status: int) -> str:
+    if status == _NOT_FOUND:
+        return "Chrome keeps no Safe Storage password in this Mac's Keychain; open Chrome once, then try again."
+    if status == _CANCELLED or status in _DENIED:
+        return "macOS did not allow reading Chrome's Safe Storage password, so nothing was imported."
+    return f"macOS could not read Chrome's Safe Storage password (status {status}), so nothing was imported."
