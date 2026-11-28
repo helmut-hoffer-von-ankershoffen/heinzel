@@ -21,7 +21,6 @@ pytestmark = pytest.mark.unit
 
 PAIRS = [
     ("heinzel.kernel._exposure", "heinzel.spec._head_exposure"),
-    ("heinzel.kernel._exposure", "heinzel.spec._login_exposure"),
     ("heinzel.kernel._bindings", "heinzel.spec._capability_bindings"),
     ("heinzel.kernel._bindings", "heinzel.services.core._capability_routing"),
     ("heinzel.kernel._bindings", "heinzel.services.core._capabilities"),

@@ -5,7 +5,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from heinzel import Exposure, Module
+from heinzel import Module
 from heinzel.heads import _kit, api
 
 pytestmark = pytest.mark.integration
@@ -14,7 +14,7 @@ pytestmark = pytest.mark.integration
 def notes() -> Module:
     module = Module("notes", "Test-only operations.")
 
-    @module.operation(exposure=Exposure.READ_ONLY)
+    @module.operation
     def title() -> str:
         """Show a title."""
         return "Weekly"
@@ -39,7 +39,8 @@ def test_local_requests_work(app, base):
     assert client.get("/notes/title", headers={"Origin": base}).json() == "Weekly"
 
 
-def test_an_unauthenticated_write_is_refused_and_never_runs(make_kernel):
+def test_without_a_credential_writes_run_and_are_in_the_schema(make_kernel):
+    """Owner decision 2026-11-28: a REST server without login runs every operation it exposes, writes included."""
     ran = []
     module = Module("notes", "Test-only operations.")
 
@@ -52,72 +53,9 @@ def test_an_unauthenticated_write_is_refused_and_never_runs(make_kernel):
     client = TestClient(
         api.build(make_kernel(builtins=True, notes=module), port=8000), base_url="http://localhost:8000"
     )
-    response = client.post("/notes/touch")
-    assert response.status_code == 403
-    assert "--private" in response.json()["error"]
-    assert ran == []
-
-
-def test_a_read_that_does_not_declare_its_exposure_is_closed_without_a_credential(make_kernel):
-    """The closed default (bfd7): `read_only=True` is every operation's default, so it never opens one by itself."""
-    ran = []
-    module = Module("notes", "Test-only operations.")
-
-    @module.operation
-    def peek() -> str:
-        """Read something."""
-        ran.append(True)
-        return "peeked"
-
-    client = TestClient(
-        api.build(make_kernel(builtins=True, notes=module), port=8000), base_url="http://localhost:8000"
-    )
-    response = client.get("/notes/peek")
-    assert response.status_code == 403
-    assert "--private" in response.json()["error"]
-    assert ran == []
-    assert "/notes/peek" not in client.get("/openapi.json").json()["paths"]
-
-
-def test_the_rest_head_reads_the_exposure_rule_at_the_published_path_at_call_time(monkeypatch, make_kernel):
-    from heinzel.kernel import _exposure
-
-    module = Module("notes", "Test-only operations.")
-
-    @module.operation
-    def peek() -> str:
-        """Read something."""
-        return "peeked"
-
-    monkeypatch.setattr(_exposure, "without_login", lambda operation: Exposure.READ_ONLY)
-    client = TestClient(api.build(make_kernel(notes=module)), base_url="http://localhost")
-    assert client.get("/notes/peek").json() == "peeked"
-
-
-def test_the_audited_reads_the_public_head_runs(make_kernel):
-    """Exactly the built-in operations declared `Exposure.READ_ONLY` run without a credential (shrink-only)."""
-    from pathlib import Path
-
-    from heinzel.heads._exposure import exposed
-    from heinzel.kernel._exposure import without_login
-
-    items = exposed(make_kernel(builtins=True), "api")
-    opened = sorted(item.name for item in items if without_login(item.operation) is Exposure.READ_ONLY)
-    audit = Path(__file__).parents[1] / "fixtures" / "public-api-reads.txt"
-    listed = [line for line in audit.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
-    assert opened == listed, "an operation opened to callers without a login: review it, then list it"
-    client = TestClient(api.build(make_kernel(builtins=True)), base_url="http://localhost")
-    paths = {route.path: route for route in client.app.routes}  # type: ignore[attr-defined]
-    for item in items:
-        refused = paths["/" + "/".join(item.path)].endpoint.__name__ == f"{item.name}_refused"
-        assert refused is (item.name not in listed), item.name
-
-
-def test_a_public_read_still_answers_and_writes_stay_out_of_the_schema(app):
-    client = TestClient(app, base_url="http://localhost:8000")
-    assert client.get("/notes/title").json() == "Weekly"
-    assert "/notes/title" in client.get("/openapi.json").json()["paths"]
-    assert "/notes/touch" not in client.get("/openapi.json").json()["paths"]
+    assert "/notes/touch" in client.get("/openapi.json").json()["paths"]
+    assert client.post("/notes/touch").json() == "touched"
+    assert ran == [True]
 
 
 def test_with_a_private_credential_a_write_runs(make_kernel, tmp_path):
@@ -134,23 +72,6 @@ def test_with_a_private_credential_a_write_runs(make_kernel, tmp_path):
     assert client.post("/notes/touch").status_code == 401
     headers = {"Authorization": f"Bearer {credential.secret}"}
     assert client.post("/notes/touch", headers=headers).json() == "touched"
-
-
-def test_the_audited_writes_the_public_head_refuses(make_kernel):
-    """Every non-private write of the built-in modules, refused without a credential (bfd7 audit, shrink-only)."""
-    from pathlib import Path
-
-    from heinzel.heads._exposure import exposed
-
-    writes = sorted(item.name for item in exposed(make_kernel(builtins=True), "api") if not item.operation.read_only)
-    audit = Path(__file__).parents[1] / "fixtures" / "public-api-writes.txt"
-    listed = [line for line in audit.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
-    assert writes == listed, "a new non-private write: give it a private head or heads that leave out api"
-    client = TestClient(api.build(make_kernel(builtins=True)), base_url="http://localhost")
-    paths = {route.path: route for route in client.app.routes}  # type: ignore[attr-defined]
-    for item in exposed(make_kernel(builtins=True), "api"):
-        if not item.operation.read_only:
-            assert paths["/" + "/".join(item.path)].endpoint.__name__ == f"{item.name}_refused"
 
 
 def test_a_configured_host_works(app):
@@ -206,7 +127,7 @@ def test_spending_and_unattended_operations_are_not_rest_endpoints(make_kernel):
     assert client.post("/heinzel/wake", params={"name": "x"}).status_code == 404
     assert client.post("/workflow/run", params={"name": "x"}).status_code == 404
     assert client.get("/heinzel/list").status_code == 404  # the module's HTTP API is the web app's (ADR 0051)
-    assert client.get("/system/info").status_code == 403  # an endpoint, closed without a credential (ADR 0176)
+    assert client.get("/system/info").status_code == 200
 
 
 def test_the_split_of_host_headers():
@@ -222,7 +143,7 @@ def test_serve_passes_its_port(monkeypatch, make_kernel):
     served = {}
     monkeypatch.setattr(uvicorn, "run", lambda app, host, port: served.update(app=app, host=host, port=port))
     api.serve("127.0.0.1", 8123)
-    assert TestClient(served["app"], base_url="http://localhost:8123").get("/openapi.json").status_code == 200
+    assert TestClient(served["app"], base_url="http://localhost:8123").get("/system/doctor").status_code in {200, 503}
     assert TestClient(served["app"], base_url="http://localhost:8000").get("/system/doctor").status_code == 403
     assert (served["host"], served["port"]) == ("127.0.0.1", 8123)
 

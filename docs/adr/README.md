@@ -158,7 +158,6 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0171](0171-hz-installs-itself-into-coding-harnesses.md) hz installs itself into coding harnesses, at user level by default | accepted · 28 Nov<br>partial |  |
 | [0172](0172-releases-run-end-to-end-in-ci.md) Releases run end to end in CI | proposed · 28 Nov<br>partial |  |
 | [0174](0174-built-in-module-implementations-load-on-first-use.md) Built-in module implementations load on first use | accepted · 28 Nov<br>built |  |
-| [0176](0176-operations-are-closed-to-callers-without-a-login-by-default.md) Operations are closed to callers without a login unless they declare `exposure` | proposed · 28 Nov<br>built |  |
 
 </div>
 <!-- adr-index:end -->

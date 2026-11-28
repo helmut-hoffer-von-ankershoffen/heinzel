@@ -12,7 +12,7 @@ from heinzel.kernel import Config, CurrentUser, HeinzelError, Installation, Kern
 from heinzel.kernel._bindings import CAPABILITIES_SECTION, CapabilitySettings, CapabilityView
 from heinzel.kernel._compose import ServiceSet
 from heinzel.kernel._config import KERNEL_SECTION, ModuleSettings
-from heinzel.kernel._exposure import Exposed, Exposure, command_words, exposed, without_login
+from heinzel.kernel._exposure import Exposed, command_words, exposed
 from heinzel.kernel._head_view import HeadKernel
 from heinzel.kernel._layers import LayerStack
 from heinzel.kernel._lets import JobLet, Let, OperationLet, ServiceLet, SettingsLet
@@ -437,11 +437,9 @@ def _http(head: Literal["api", "web"], kernel: HeadKernel, item: Exposed, argume
     else:
         from heinzel.heads.api import build as api  # noqa: PLC0415 - local in-process API only
 
-        # Without a credential the REST head runs only reads opened to it (bfd7); the rest goes with a bearer.
-        token = None if without_login(item.operation) is Exposure.READ_ONLY else uuid4().hex
-        app = api(kernel, token=token)
+        app = api(kernel)
         path = "/" + "/".join(item.path)
-        headers = {} if token is None else {"Authorization": f"Bearer {token}"}
+        headers = {}
     method = item.operation.http_method
     request_body = item.operation.private and method == "POST"
     with TestClient(app, base_url="http://localhost") as client:

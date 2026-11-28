@@ -16,7 +16,6 @@ from heinzel import (
     ConfigEditor,
     CredentialLet,
     Credentials,
-    Exposure,
     ManualInstall,
     Module,
     ModuleSettings,
@@ -47,7 +46,7 @@ def greet() -> Module:
     module = Module("greet", "Greets.")
     module.settings(GreetSettings)
 
-    @module.operation(exposure=Exposure.READ_ONLY)
+    @module.operation
     def hello(settings: GreetSettings) -> str:
         """Greet the world."""
         return f"{settings.greeting}, world!"

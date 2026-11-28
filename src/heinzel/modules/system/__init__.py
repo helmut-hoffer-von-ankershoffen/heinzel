@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import Exposure, Homebrew, Kernel, ManualInstall, Module, Progress, __version__
+from heinzel import Homebrew, Kernel, ManualInstall, Module, Progress, __version__
 from heinzel.kernel import (
     KERNEL_SECTION,
     CoreMetadataVerifier,
@@ -187,7 +187,7 @@ def tools(
     return ToolReference(format=output, count=len(entries), text=render_tools_text(entries, output, head))
 
 
-@module.operation(render=render_release, exposure=Exposure.READ_ONLY)
+@module.operation(render=render_release)
 def release(service: SystemService, installation: Installation) -> ReleaseCheck:
     """Ask where Heinzelmännchen was installed from for its latest release, and whether to update.
 

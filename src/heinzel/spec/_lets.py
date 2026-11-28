@@ -28,7 +28,6 @@ from heinzel.spec._agent_write_policy import AGENT_WRITES, AgentWrites, ByArgume
 from heinzel.spec._basic_lets import Let, published_let
 from heinzel.spec._capability_types import CAPABILITIES, MODES, NO_ADAPTER, Mode, Requirement
 from heinzel.spec._config import ModuleSettings
-from heinzel.spec._login_exposure import Exposure
 
 _PUBLISHED_MODULE = "heinzel.kernel._lets"
 _HOOKS_MODULE = "heinzel.kernel._spec"
@@ -167,9 +166,6 @@ class OperationLet(Let):
     As strict as everything the operation can trigger. Write operations only."""
     request_body_limit: int | None = None
     """Maximum JSON request bytes on a private operation's HTTP routes. Opts its normal route into POST."""
-    exposure: Exposure = Exposure.CLOSED
-    """What a head without a login (REST without a credential) does with it (bfd7): `CLOSED`, the default, answers
-    403 and never runs it; `READ_ONLY` runs it, and only a read that isn't private may declare that."""
 
     @property
     def http_method(self) -> Literal["GET", "POST"]:
@@ -181,9 +177,7 @@ class OperationLet(Let):
 
         Raises:
             ValueError: If a read-only operation requires a `write` mode or carries an `agents` marker, the marker
-                or the audience is unknown, a publish operation is optional, a request body limit is invalid, or a
-                write or private operation declares that it runs without a login.
-            TypeError: If `exposure` isn't an `Exposure`.
+                or the audience is unknown, a publish operation is optional, or a request body limit is invalid.
         """
         if self.read_only and (writes := [str(r) for r in self.requires if "write" in r.modes]):
             msg = (
@@ -211,12 +205,6 @@ class OperationLet(Let):
             raise ValueError(msg)
         if self.request_body_limit is not None and (not self.private or self.request_body_limit <= 0):
             msg = f"Operation {self.name!r} needs a private operation and a positive request body limit."
-            raise ValueError(msg)
-        if not isinstance(cast("object", self.exposure), Exposure):
-            msg = f"Operation {self.name!r} has exposure={self.exposure!r}; use an Exposure"
-            raise TypeError(msg)
-        if self.exposure is Exposure.READ_ONLY and (not self.read_only or self.private):
-            msg = f"Operation {self.name!r} can't run without a login: only a read that isn't private may"
             raise ValueError(msg)
 
     def signature(self) -> inspect.Signature:

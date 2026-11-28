@@ -268,7 +268,6 @@ from heinzel.kernel import (
     plain_addresses,
     redact_emails,
 )
-from heinzel.kernel._exposure import Exposure
 
 __all__ = [
     "AI_MODELS_INTERFACE",
@@ -360,7 +359,6 @@ __all__ = [
     "EventCancellation",
     "EventChange",
     "EventDraft",
-    "Exposure",
     "FreeBusy",
     "Gathered",
     "Grant",

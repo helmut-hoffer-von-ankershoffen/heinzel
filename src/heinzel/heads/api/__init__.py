@@ -2,16 +2,14 @@
 
 Read-only operations default to `GET` and the others to `POST`. Private operations may opt into a bounded JSON body
 and `POST` even for reads. A `HeinzelError` becomes `400 {"error": ...}`. An operation whose exit code would be
-non-zero answers `503`, so `GET /system/doctor` doubles as a health probe on a server with a credential
-(`--private`): the doctor shows paths and settings, so a server without one refuses it.
+non-zero answers `503`, so `GET /system/doctor` doubles as a health probe.
 
 The default server has no authentication, so it answers only requests that name a loopback host (or one listed in
 `[hz] api_allowed_hosts`) on its own port, and refuses requests from another origin with `403`: a web page in your
 browser can reach `127.0.0.1` too, directly or through DNS rebinding, and must not be able to call operations.
-Without a credential it also runs only the reads that declare `exposure=Exposure.READ_ONLY` (the audited list is
-`tests/fixtures/public-api-reads.txt`): every other operation, writes and undeclared reads alike, keeps its path but
-answers `403` without running, and `serve` refuses a non-loopback `--host` or any `api_allowed_hosts` name, since a
-proxy such as Tailscale Serve forwards those (bfd7).
+Without a credential it runs every operation it exposes, writes and deletes included (owner decision 2026-11-28),
+and `serve` refuses a non-loopback `--host` or any `api_allowed_hosts` name, since a proxy such as Tailscale Serve
+forwards those (bfd7).
 Operations that spend money or act unattended (`hz heinzel wake`, `hz system daemon tick`) aren't exposed here.
 
 The web head (`hz ui serve`) mounts the same endpoints with `head="web"` and a per-session `token`:

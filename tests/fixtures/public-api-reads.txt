@@ -1,7 +1,0 @@
-# bfd7 audit: built-in operations that run on the REST head without a credential (exposure=Exposure.READ_ONLY).
-# Every other operation is closed there by default: it answers 403 and never runs. Shrink-only: close one by
-# dropping its exposure; opening a new one needs review.
-# Only reads that reveal no settings, credentials, paths, logs or personal data: release and change log facts.
-system_changelog
-system_changelog_released
-system_release

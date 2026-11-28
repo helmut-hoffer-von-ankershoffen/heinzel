@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from mcp import Client
 from pydantic import BaseModel, Field
 
-from heinzel import Check, Exposure, HeinzelError, Module, ModuleRecord, Status
+from heinzel import Check, HeinzelError, Module, ModuleRecord, Status
 from heinzel.heads import api, mcp
 from heinzel.kernel import Kernel, Origin
 from heinzel.ports import ProcessRunner
@@ -29,7 +29,7 @@ class Greeting(BaseModel):
 def example() -> Module:
     module = Module("example", "An example.")
 
-    @module.operation(exposure=Exposure.READ_ONLY)
+    @module.operation
     def greet(name: Annotated[str, Field(description="Who to greet.", min_length=1)] = "world") -> Greeting:
         """Greet someone."""
         return Greeting(text=f"Hello, {name}!")
@@ -152,9 +152,7 @@ def test_rest_endpoints(kernel):
     client = TestClient(api.build(kernel), base_url="http://localhost")
     assert client.get("/example/fail").status_code == 405  # state-changing operations are POST
 
-    assert client.get("/system/doctor").status_code == 403  # closed without a credential (ADR 0176)
-    private = TestClient(api.build(kernel, token="t"), base_url="http://localhost")
-    doctor = private.get("/system/doctor", headers={"Authorization": "Bearer t"})
+    doctor = client.get("/system/doctor")
     assert doctor.status_code == 503  # the example module's check is down
     assert doctor.json()["status"] == "down"
 
