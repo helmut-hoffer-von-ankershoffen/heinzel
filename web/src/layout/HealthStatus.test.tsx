@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
 import { doctor } from "@/test/fixtures";
-import { expectPane } from "@/test/pane";
+import { expectPane, expectReadmeRow } from "@/test/pane";
 import { expectAccessible, mockApi } from "@/test/render";
 import { HealthStatus } from "./HealthStatus";
 
@@ -22,6 +22,12 @@ function show(report: unknown = doctor) {
   };
 }
 describe("footer system health", () => {
+  it("matches its README row: check summary; divider; [Open Doctor] [refresh] (43q.3)", async () => {
+    show();
+    fireEvent.focus(await screen.findByRole("button", { name: "System health, warning" }));
+    expectReadmeRow(screen.getByRole("region"), "Open Doctor", ["Refresh health checks"]);
+  });
+
   it("spins for the scheduled 30-second refresh without a click", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
