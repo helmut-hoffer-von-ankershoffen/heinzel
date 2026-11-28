@@ -6,11 +6,14 @@ the leaf's own code reads the moved names at the kernel path at call time, and a
 process that holds the published module serves that resident namespace instead of defining a class again.
 """
 
+import ast
 import importlib
 import inspect
 import pickle
 import sys
+from pathlib import Path
 from types import ModuleType
+from typing import cast
 
 import pytest
 
@@ -19,17 +22,23 @@ pytestmark = pytest.mark.unit
 PAIRS = [
     ("heinzel.kernel._exposure", "heinzel.spec._head_exposure"),
     ("heinzel.kernel._exposure", "heinzel.spec._login_exposure"),
+    ("heinzel.kernel._bindings", "heinzel.spec._capability_bindings"),
+    ("heinzel.kernel._bindings", "heinzel.services.core._capability_routing"),
+    ("heinzel.kernel._bindings", "heinzel.services.core._capabilities"),
 ]
+
+
+def _defined(module: ModuleType) -> set[str]:
+    """The classes and functions the module's own file defines at its top level (not imported, not dunders)."""
+    tree = ast.parse(Path(cast("str", module.__file__)).read_text(encoding="utf-8"))
+    kinds = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+    return {node.name for node in tree.body if isinstance(node, kinds)}
 
 
 def _moved(home: ModuleType, published: str) -> dict[str, object]:
     """The classes and functions the moved module defines itself, by name."""
     return {
-        name: value
-        for name, value in vars(home).items()
-        if (inspect.isclass(value) or inspect.isfunction(value))
-        and getattr(value, "__module__", None) == published
-        and inspect.getsourcefile(value) == home.__file__
+        name: vars(home)[name] for name in _defined(home) if getattr(vars(home)[name], "__module__", None) == published
     }
 
 
@@ -53,9 +62,11 @@ def test_the_published_leaf_still_defines_only_what_needs_the_kernel(published):
     homes = [importlib.import_module(home) for path, home in PAIRS if path == published]
     assert kernel not in homes
     moved = {name for home in homes for name in _moved(home, published)}
+    own = _defined(kernel)
     for name, value in vars(kernel).items():
-        if (inspect.isclass(value) or inspect.isfunction(value)) and value.__module__ == published:
-            assert (inspect.getsourcefile(value) == kernel.__file__) != (name in moved), name
+        definition = inspect.isclass(value) or inspect.isfunction(value)
+        if definition and value.__module__ == published and not name.startswith("__"):
+            assert (name in own) != (name in moved), name
 
 
 @pytest.mark.parametrize(("published", "home"), PAIRS)
@@ -101,3 +112,24 @@ def test_the_kernel_entry_still_names_the_moved_objects():
 
     for name in ("ServedTool", "ServedTools", "command_words", "restricts", "MCP_HTTP", "MCP_STDIO"):
         assert getattr(heinzel.kernel, name) is getattr(_head_exposure, name), name
+
+
+def test_a_patch_at_the_bindings_path_reaches_every_leaf_that_reads_the_name(monkeypatch):
+    from heinzel.kernel import _bindings
+    from heinzel.services.core import _capabilities, _capability_routing
+
+    monkeypatch.setattr(_bindings, "_SHOWN", 3)
+    assert (_capability_routing._SHOWN, _capabilities._SHOWN) == (3, 3)
+    monkeypatch.setattr(_bindings, "_wrap", marker := object())
+    assert _capability_routing._wrap is marker
+    assert _capabilities._wrap is marker
+    monkeypatch.undo()
+    assert _capabilities._SHOWN == _capability_routing._SHOWN == 80
+
+
+def test_the_bindings_path_keeps_every_historical_name():
+    from heinzel.kernel import _bindings
+
+    for name in _bindings._HISTORICAL:
+        leaf = _bindings._PATCH_POINTS[name][0][0]
+        assert getattr(_bindings, name) is vars(leaf)[name], name
