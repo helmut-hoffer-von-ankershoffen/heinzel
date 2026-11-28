@@ -227,21 +227,34 @@ export function AboutDialog() {
               <p className="text-xs text-muted-foreground">{t("status.tagline")}</p>
             </div>
           </header>
-          {application && (
+          {(application || installed) && (
             <>
               <h3 className="mt-4 mb-1 font-medium">{t("about.application")}</h3>
-              <dl>
-                <Row label={t("about.type")}>{application.type}</Row>
-                {application.version && <Row label={t("about.version")}>{application.version}</Row>}
-                {application.path && <Row label={t("about.location")}>{application.path}</Row>}
-                {application.os && <Row label={t("about.operatingSystem")}>{application.os}</Row>}
+              <dl data-hz-about-section="application">
+                {application ? (
+                  <>
+                    <Row label={t("about.type")}>{application.type}</Row>
+                    {application.version && <Row label={t("about.version")}>{application.version}</Row>}
+                    {application.path && <Row label={t("about.location")}>{application.path}</Row>}
+                    {application.os && <Row label={t("about.operatingSystem")}>{application.os}</Row>}
+                  </>
+                ) : (
+                  <Row label={t("about.client")}>{t("about.browser")}</Row>
+                )}
+                {/* The desktop app installed with this workspace is an application, not part of the hz side. */}
+                {installed && (
+                  <Row label={t("about.desktop")}>
+                    {installed.name}
+                    <span className="block text-xs text-muted-foreground">{installed.path}</span>
+                  </Row>
+                )}
               </dl>
-              <h3 className="mt-4 mb-1 font-medium">{t("about.workspace")}</h3>
             </>
           )}
+          {data && <h3 className="mt-4 mb-1 font-medium">{t("about.workspace")}</h3>}
           {data ? (
             <>
-              <dl className="mt-4">
+              <dl data-hz-about-section="workspace">
                 <Row label={t("about.version")}>
                   hz {answeringVersion}
                   {data.installed && (
@@ -253,13 +266,7 @@ export function AboutDialog() {
                 {installedCore && installedCore.toLowerCase() !== "unknown" && installedCore !== answeringVersion && (
                   <Row label={t("about.installedVersion")}>{installedCore}</Row>
                 )}
-                {installed && (
-                  <Row label={t("about.desktop")}>
-                    {installed.name}
-                    <span className="block text-xs text-muted-foreground">{installed.path}</span>
-                  </Row>
-                )}
-                {!application && <Row label={t("about.client")}>{t("about.browser")}</Row>}
+                {!application && !installed && <Row label={t("about.client")}>{t("about.browser")}</Row>}
                 <Row label={t("about.daemon")}>{t("about.daemonRunning", { version: data.version })}</Row>
                 <Row label={t("about.python")}>{data.python_version}</Row>
                 <Row label={t("about.platform")}>{data.platform}</Row>
