@@ -3818,6 +3818,27 @@ Module `system.plugin`. Changes state. Result: `PluginRepair {needs: list[Plugin
 }
 ```
 
+## `system_plugin_restore`
+
+Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.
+
+Module `system.plugin`. Changes state. Result: `PluginRestore {missing: list[RecordedPlugin], done: boolean, restart_required: boolean, next: list[string], message: string}`.
+
+```json
+{
+  "properties": {
+    "confirm": {
+      "default": false,
+      "description": "Add them back. Without it, only show which recorded plugins are missing.",
+      "title": "Confirm",
+      "type": "boolean"
+    }
+  },
+  "title": "system_plugin_restoreArguments",
+  "type": "object"
+}
+```
+
 ## `system_plugin_pending`
 
 List plugins changed on this machine since this server started: what a restart would load.

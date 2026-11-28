@@ -22,6 +22,7 @@ from heinzel.heads import api, cli, mcp
 from heinzel.heads._exposure import API_PRIVATE, MCP_HTTP, exposed
 from heinzel.heads.api._auth import ApiBearer
 from heinzel.modules.system.plugin._service import PluginService
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -37,7 +38,7 @@ def private_module(barrier=None):
         """Return only this call's trusted identity."""
         before = user.context()
         if hold:
-            barrier.wait(timeout=3)
+            barrier.wait(timeout=scaled(3))
         after = user.context()
         assert before == after
         return {"owner": after.principal.id, "credential": after.credential_id, "auth": after.authentication}
@@ -275,14 +276,14 @@ def test_an_owner_is_stable_private_and_shared_across_processes(tmp_path):
             for process in processes:
                 process.stdin.write("\n")
                 process.stdin.flush()
-            owners = [process.communicate(timeout=4)[0].strip() for process in processes]
+            owners = [process.communicate(timeout=scaled(4))[0].strip() for process in processes]
             assert all(process.returncode == 0 for process in processes)
             assert owners == [CurrentUser(directory).owner().id] * 3
         finally:
             for process in processes:
                 if process.poll() is None:
                     process.kill()
-                process.wait(timeout=4)
+                process.wait(timeout=scaled(4))
         assert directory.stat().st_mode & 0o777 == 0o700
         assert (directory / "owner-v1").stat().st_mode & 0o777 == 0o600
         assert (directory / "owner.lock").stat().st_mode & 0o777 == 0o600

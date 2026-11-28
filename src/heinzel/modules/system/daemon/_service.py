@@ -402,7 +402,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
     ) -> Installed:
         """Install under the lifecycle writer lock, or report a concurrent change.
 
-        `mode` is `resident` (one supervisor, ADR 0167) or `tick` (a timer every `interval`, ADR 0020); by default
+        `mode` is `resident` (one supervisor, ADR 0169) or `tick` (a timer every `interval`, ADR 0020); by default
         the `mode` setting.
 
         Raises:
@@ -1773,7 +1773,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
         return str(recorded) if recorded in MODES else self._daemon.mode
 
     def _mode(self) -> str:
-        """How the installed service runs: `resident` when the install record says so, else `tick` (ADR 0167)."""
+        """How the installed service runs: `resident` when the install record says so, else `tick` (ADR 0169)."""
         return "resident" if self._read_state("install.json").get("mode") == "resident" else "tick"
 
     def _unit_files(self, executable: Path, minutes: int, mode: str | None = None) -> dict[Path, str]:

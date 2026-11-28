@@ -12,6 +12,7 @@ from heinzel import CurrentUser
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from heinzel.testing import scaled
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 from tests.integration.chat_test import AUTH, web_client
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude
@@ -74,7 +75,7 @@ run(sessionID, requestID, 'Hello', {headers: {}}, fetch)
     def run(request_id, lose_reply=""):
         args = [body, f"http://127.0.0.1:{server.server_port}", session, request_id, lose_reply]
         return subprocess.run(
-            ["node", "-e", script, json.dumps(args)], check=True, capture_output=True, text=True, timeout=30
+            ["node", "-e", script, json.dumps(args)], check=True, capture_output=True, text=True, timeout=scaled(30)
         ).stdout.strip()
 
     try:

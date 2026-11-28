@@ -1,4 +1,4 @@
-"""The resident background service on DaemonService: `serve` supervises, `run-job` is one child's run (ADR 0167).
+"""The resident background service on DaemonService: `serve` supervises, `run-job` is one child's run (ADR 0169).
 
 `serve` runs the scheduler loop. It holds `supervisor.lock` for its whole life, so one supervisor runs per profile,
 and `tick.lock` while any child runs, so the quiescence checks of updates and installs (ADR 0116, 0117) still see
@@ -181,7 +181,7 @@ class ResidentService:
                 scheduler.resume(job)
             (self.state_dir / RESUME_REQUESTS).unlink(missing_ok=True)
 
-    # Migration from the tick (ADR 0167) ------------------------------------------------------------------------------
+    # Migration from the tick (ADR 0169) ------------------------------------------------------------------------------
 
     def task_running(self, task: str) -> bool:
         """Whether a live resident supervisor runs `task` now, from its heartbeat."""

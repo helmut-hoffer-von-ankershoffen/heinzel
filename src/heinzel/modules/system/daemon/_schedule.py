@@ -110,7 +110,7 @@ def next_slot(schedule: str, now: datetime, zone: tzinfo) -> datetime:
 
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-"""Interval slots lie on a fixed grid from here, so every process computes the same slots (ADR 0167)."""
+"""Interval slots lie on a fixed grid from here, so every process computes the same slots (ADR 0169)."""
 
 
 def grid_slots(

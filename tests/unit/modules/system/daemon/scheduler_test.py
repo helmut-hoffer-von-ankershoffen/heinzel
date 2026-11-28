@@ -1,4 +1,4 @@
-"""The resident scheduler with a fake wall clock, a fake monotonic clock and fake children (ADR 0167)."""
+"""The resident scheduler with a fake wall clock, a fake monotonic clock and fake children (ADR 0169)."""
 
 import json
 from datetime import UTC, datetime, timedelta

@@ -235,11 +235,11 @@ class QuiescenceChecks:
         return state
 
     def _arguments(self) -> tuple[str, ...]:
-        """What the installed unit runs: the resident supervisor or the tick (ADR 0167)."""
+        """What the installed unit runs: the resident supervisor or the tick (ADR 0169)."""
         return SERVE if self._read_state("install.json").get("mode") == "resident" else TICK
 
     def _loaded_arguments(self) -> tuple[tuple[str, ...], ...]:
-        """What a loaded job of this label and profile may run: either mode's command (ADR 0167).
+        """What a loaded job of this label and profile may run: either mode's command (ADR 0169).
 
         A switch between the tick and the resident service replaces the files before the manager reloads them, so the
         loaded job still runs the other mode's command meanwhile. Path, program, profile and the owned files decide.

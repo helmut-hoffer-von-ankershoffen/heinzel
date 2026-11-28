@@ -101,7 +101,7 @@ def agenda(calendar: Calendar, view: CapabilityView, settings: OrgSettings) -> A
 
 
 # The separate login worker of ADR 0126, kept for the tick mode: with the resident background service reminders are its
-# task, so the web app offers turning on the background service instead (ADR 0167).
+# task, so the web app offers turning on the background service instead (ADR 0169).
 @module.operation(name="calendar-reminders-install", read_only=False, heads={"cli"})
 def calendar_reminders_install(
     confirm: Annotated[
@@ -173,7 +173,7 @@ def calendar_reminders_status(notifications: Notifications, kernel: Kernel) -> C
     )
 
 
-# Reminders as a task of the resident background service (ADR 0167): it runs 0126's worker cycle under the same
+# Reminders as a task of the resident background service (ADR 0169): it runs 0126's worker cycle under the same
 # consent and maintenance locks, and retires the separate worker unit for this profile when that is unchanged.
 @module.job(resident=True, name="calendar-reminders", requires=["calendar:read"])
 def calendar_reminders(kernel: Kernel, notifications: Notifications, view: CapabilityView) -> JobInactive | None:

@@ -1,4 +1,4 @@
-"""The resident unit (ADR 0167): unit bytes, opt-in install, handover and status, with a fake service manager.
+"""The resident unit (ADR 0169): unit bytes, opt-in install, handover and status, with a fake service manager.
 
 Nothing here touches launchd, systemd or the real home: the service manager is `tests.fixtures.daemon_manager`, every
 directory is the test's own.
@@ -60,7 +60,7 @@ def test_the_resident_systemd_units_restart_always_and_drain_on_stop():
         "[Unit]\n"
         "Description=Heinzelmännchen background service\n"
         "Documentation=https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/"
-        "0167-the-background-service-is-a-resident-scheduler.md\n"
+        "0169-the-background-service-is-a-resident-scheduler.md\n"
         "\n"
         "[Service]\n"
         "Type=simple\n"

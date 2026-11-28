@@ -2646,288 +2646,6 @@
         "title": "CapabilityUse",
         "type": "object"
       },
-      "CapturedWriteActivityItem": {
-        "description": "One saved write draft or verified provider acknowledgement, without replacement text.",
-        "properties": {
-          "account": {
-            "description": "Account recorded in the reviewed draft.",
-            "title": "Account",
-            "type": "string"
-          },
-          "at": {
-            "description": "Time of the latest recorded activity.",
-            "format": "date-time",
-            "title": "At",
-            "type": "string"
-          },
-          "provider": {
-            "description": "Host-selected provider recorded with the draft.",
-            "title": "Provider",
-            "type": "string"
-          },
-          "reference": {
-            "description": "Exact artifact reference recorded in the reviewed draft.",
-            "title": "Reference",
-            "type": "string"
-          },
-          "request_id": {
-            "description": "Owner-scoped draft identity.",
-            "title": "Request Id",
-            "type": "string"
-          },
-          "revision": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Provider-reported acknowledgement revision, if any.",
-            "title": "Revision"
-          },
-          "seq": {
-            "description": "Latest recorded activity position.",
-            "exclusiveMinimum": 0.0,
-            "title": "Seq",
-            "type": "integer"
-          },
-          "source": {
-            "description": "Source identity recorded in the reviewed draft.",
-            "title": "Source",
-            "type": "string"
-          },
-          "status": {
-            "description": "Verified local attempt disposition.",
-            "enum": [
-              "draft",
-              "discarded",
-              "uncertain",
-              "acknowledged"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "request_id",
-          "seq",
-          "at",
-          "provider",
-          "account",
-          "source",
-          "reference",
-          "status",
-          "revision"
-        ],
-        "title": "CapturedWriteActivityItem",
-        "type": "object"
-      },
-      "CapturedWriteActivityPage": {
-        "description": "A bounded owner-private page of verified captured-write activity.",
-        "properties": {
-          "items": {
-            "description": "Latest verified activity, newest first.",
-            "items": {
-              "$ref": "#/components/schemas/CapturedWriteActivityItem"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_before": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Exclusive activity sequence for the next page, if available.",
-            "title": "Next Before"
-          },
-          "session_id": {
-            "description": "The owner-scoped conversation.",
-            "title": "Session Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "session_id",
-          "items",
-          "next_before"
-        ],
-        "title": "CapturedWriteActivityPage",
-        "type": "object"
-      },
-      "CapturedWriteProposal": {
-        "additionalProperties": false,
-        "description": "Untrusted inert target terms; owner and provider binding are selected by the host.",
-        "properties": {
-          "account": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Account",
-            "type": "string"
-          },
-          "base_revision": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Base Revision",
-            "type": "string"
-          },
-          "content": {
-            "format": "password",
-            "title": "Content",
-            "type": "string",
-            "writeOnly": true
-          },
-          "operation": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Operation",
-            "type": "string"
-          },
-          "reference": {
-            "maxLength": 2048,
-            "minLength": 1,
-            "title": "Reference",
-            "type": "string"
-          },
-          "request_id": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-            "title": "Request Id",
-            "type": "string"
-          },
-          "section": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Section",
-            "type": "string"
-          },
-          "session_id": {
-            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-            "title": "Session Id",
-            "type": "string"
-          },
-          "source": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Source",
-            "type": "string"
-          },
-          "write_scope": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Write Scope",
-            "type": "string"
-          }
-        },
-        "required": [
-          "session_id",
-          "request_id",
-          "account",
-          "source",
-          "reference",
-          "operation",
-          "section",
-          "base_revision",
-          "write_scope",
-          "content"
-        ],
-        "title": "CapturedWriteProposal",
-        "type": "object"
-      },
-      "CapturedWriteReceipt": {
-        "description": "Host-recorded provider acknowledgement of one exact attempt; not a later read observation.",
-        "properties": {
-          "account": {
-            "description": "Account recorded in the reviewed draft.",
-            "title": "Account",
-            "type": "string"
-          },
-          "base_revision": {
-            "description": "Revision reviewed before the attempt.",
-            "title": "Base Revision",
-            "type": "string"
-          },
-          "provider": {
-            "description": "Host-selected provider recorded with the draft.",
-            "title": "Provider",
-            "type": "string"
-          },
-          "reference": {
-            "description": "Exact artifact reference recorded in the reviewed draft.",
-            "title": "Reference",
-            "type": "string"
-          },
-          "request_id": {
-            "description": "Owner-scoped identity of the confirmed write draft.",
-            "title": "Request Id",
-            "type": "string"
-          },
-          "revision": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Revision returned by the provider acknowledgement, if any.",
-            "title": "Revision"
-          },
-          "source": {
-            "description": "Source identity recorded in the reviewed draft.",
-            "title": "Source",
-            "type": "string"
-          }
-        },
-        "required": [
-          "request_id",
-          "provider",
-          "account",
-          "source",
-          "reference",
-          "base_revision"
-        ],
-        "title": "CapturedWriteReceipt",
-        "type": "object"
-      },
-      "CapturedWriteStatus": {
-        "description": "Owner-private state without draft content or an invented success.",
-        "properties": {
-          "receipt": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CapturedWriteReceipt"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Recorded provider acknowledgement, not a later artifact verification, if present."
-          },
-          "status": {
-            "description": "Local state; a draft does not grant a write.",
-            "enum": [
-              "draft",
-              "discarded",
-              "uncertain",
-              "acknowledged"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "status"
-        ],
-        "title": "CapturedWriteStatus",
-        "type": "object"
-      },
       "CardWidget": {
         "additionalProperties": false,
         "description": "A card: a title, a short body and up to three buttons.",
@@ -3139,244 +2857,6 @@
           "detail"
         ],
         "title": "Channel",
-        "type": "object"
-      },
-      "ChannelApprovalRequest": {
-        "additionalProperties": false,
-        "description": "One decision for the owner, bound to exact arguments by digest and limited in time.",
-        "properties": {
-          "action": {
-            "description": "What would happen, in a few plain words.",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Action",
-            "type": "string"
-          },
-          "arguments_sha256": {
-            "description": "Digest of the exact arguments.",
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Arguments Sha256",
-            "type": "string"
-          },
-          "expires_at": {
-            "description": "After this, a reply is ignored and the request must be re-issued.",
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "helper": {
-            "description": "The helper asking.",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Helper",
-            "type": "string"
-          },
-          "link": {
-            "anyOf": [
-              {
-                "maxLength": 2048,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Where to read the full draft, when it lives elsewhere.",
-            "title": "Link"
-          },
-          "preview": {
-            "description": "The exact draft or terms to be approved, as plain text.",
-            "maxLength": 4000,
-            "title": "Preview",
-            "type": "string"
-          },
-          "request_id": {
-            "description": "Stable identity of this pending approval.",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Request Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "request_id",
-          "helper",
-          "action",
-          "preview",
-          "arguments_sha256",
-          "expires_at"
-        ],
-        "title": "ChannelApprovalRequest",
-        "type": "object"
-      },
-      "ChannelDeliveryTerms": {
-        "additionalProperties": false,
-        "description": "An inert exact per-item transport proposal, including the full preview and linked owner.",
-        "properties": {
-          "actor": {
-            "anyOf": [
-              {
-                "maxLength": 256,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The exact linked owner actor, when approval replies are supported.",
-            "title": "Actor"
-          },
-          "approval": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ChannelApprovalRequest"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The exact bounded human approval request, when applicable."
-          },
-          "binding_id": {
-            "description": "Digest identifying the captured transport source.",
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Binding Id",
-            "type": "string"
-          },
-          "channel": {
-            "description": "The selected registered channel name.",
-            "pattern": "^[a-z][a-z0-9-]{0,63}$",
-            "title": "Channel",
-            "type": "string"
-          },
-          "kind": {
-            "description": "Whether this proposal posts a notice or requests approval.",
-            "enum": [
-              "notice",
-              "approval"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "notice": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ChannelNotice"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The complete proposed notice, when applicable."
-          },
-          "owner": {
-            "description": "The authenticated installation owner's private identity.",
-            "title": "Owner",
-            "type": "string"
-          },
-          "request_id": {
-            "description": "Stable identity for this exact request; reuse only for an unchanged retry.",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-            "title": "Request Id",
-            "type": "string"
-          },
-          "session_id": {
-            "description": "The owning durable personal chat identity.",
-            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-            "title": "Session Id",
-            "type": "string"
-          },
-          "target": {
-            "$ref": "#/components/schemas/ChannelTarget",
-            "description": "The exact observed provider account, resource, revision and scope."
-          },
-          "write_request": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The linked captured-write request, when applicable.",
-            "title": "Write Request"
-          },
-          "write_review": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The complete exact captured-write review, when applicable.",
-            "title": "Write Review"
-          }
-        },
-        "required": [
-          "session_id",
-          "request_id",
-          "owner",
-          "channel",
-          "kind",
-          "binding_id",
-          "target"
-        ],
-        "title": "ChannelDeliveryTerms",
-        "type": "object"
-      },
-      "ChannelNotice": {
-        "additionalProperties": false,
-        "description": "One notice for the owner; `key` is stable across retries, so a channel can send it at most once.",
-        "properties": {
-          "body": {
-            "description": "Plain text; helper-written, may repeat untrusted source text.",
-            "maxLength": 500,
-            "title": "Body",
-            "type": "string"
-          },
-          "helper": {
-            "description": "The helper's name, shown as the sender.",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Helper",
-            "type": "string"
-          },
-          "key": {
-            "description": "Stable idempotency key for this notice.",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Key",
-            "type": "string"
-          },
-          "route": {
-            "description": "Path in the web app that opens this helper's chat, such as /heinzel?chat=hz-…",
-            "maxLength": 2048,
-            "title": "Route",
-            "type": "string"
-          },
-          "title": {
-            "description": "Short headline.",
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "helper",
-          "title",
-          "body",
-          "route"
-        ],
-        "title": "ChannelNotice",
         "type": "object"
       },
       "ChannelReport": {
@@ -13803,6 +13283,50 @@
         "title": "PluginRepair",
         "type": "object"
       },
+      "PluginRestore": {
+        "description": "The recorded plugins missing from the environment and, once confirmed, that they were added back.",
+        "properties": {
+          "done": {
+            "description": "Whether they were added back; false for a preview, which only shows them.",
+            "title": "Done",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "One line: what is missing, what was added back, or that nothing is missing.",
+            "title": "Message",
+            "type": "string"
+          },
+          "missing": {
+            "description": "Each recorded plugin that is not installed, in history order.",
+            "items": {
+              "$ref": "#/components/schemas/RecordedPlugin"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "next": {
+            "description": "The command that confirms, for a preview.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Next",
+            "type": "array"
+          },
+          "restart_required": {
+            "description": "Whether a running server must restart to load what was added.",
+            "title": "Restart Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "missing",
+          "done",
+          "restart_required",
+          "message"
+        ],
+        "title": "PluginRestore",
+        "type": "object"
+      },
       "PluginScreenshot": {
         "description": "An owning public project's immutable raster screenshot.",
         "properties": {
@@ -15117,6 +14641,27 @@
           "command"
         ],
         "title": "RecommendationView",
+        "type": "object"
+      },
+      "RecordedPlugin": {
+        "description": "A plugin the history records as added and not removed since, with the requirement a restore adds it with.",
+        "properties": {
+          "distribution": {
+            "description": "Distribution name, e.g. heinzel-clock.",
+            "title": "Distribution",
+            "type": "string"
+          },
+          "requirement": {
+            "description": "What a restore installs: the recorded requirement, an exact index pin as a floor (`>=`) so it follows releases again, a git spec at its recorded commit.",
+            "title": "Requirement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "distribution",
+          "requirement"
+        ],
+        "title": "RecordedPlugin",
         "type": "object"
       },
       "Recording": {
@@ -23643,97 +23188,6 @@
         "title": "heinzel_chat_Input",
         "type": "object"
       },
-      "heinzel_deliver_channel_item_Input": {
-        "additionalProperties": false,
-        "properties": {
-          "approval_proof": {
-            "minLength": 1,
-            "title": "Approval Proof",
-            "type": "string"
-          },
-          "request_id": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-            "title": "Request Id",
-            "type": "string"
-          },
-          "review": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "title": "Review",
-            "type": "object"
-          },
-          "session_id": {
-            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-            "title": "Session Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "session_id",
-          "request_id",
-          "review",
-          "approval_proof"
-        ],
-        "title": "heinzel_deliver_channel_item_Input",
-        "type": "object"
-      },
-      "heinzel_discard_captured_write_Input": {
-        "additionalProperties": false,
-        "properties": {
-          "request_id": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-            "title": "Request Id",
-            "type": "string"
-          },
-          "session_id": {
-            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-            "title": "Session Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "session_id",
-          "request_id"
-        ],
-        "title": "heinzel_discard_captured_write_Input",
-        "type": "object"
-      },
-      "heinzel_execute_captured_write_Input": {
-        "additionalProperties": false,
-        "properties": {
-          "approval_proof": {
-            "minLength": 1,
-            "title": "Approval Proof",
-            "type": "string"
-          },
-          "request_id": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-            "title": "Request Id",
-            "type": "string"
-          },
-          "review": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "title": "Review",
-            "type": "object"
-          },
-          "session_id": {
-            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-            "title": "Session Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "session_id",
-          "request_id",
-          "review",
-          "approval_proof"
-        ],
-        "title": "heinzel_execute_captured_write_Input",
-        "type": "object"
-      },
       "heinzel_indexed_conversation_search_Input": {
         "additionalProperties": false,
         "properties": {
@@ -24038,68 +23492,6 @@
           "timeout_seconds"
         ],
         "title": "heinzel_propose_agent_schedule_Input",
-        "type": "object"
-      },
-      "heinzel_propose_captured_write_Input": {
-        "additionalProperties": false,
-        "properties": {
-          "proposal": {
-            "$ref": "#/components/schemas/CapturedWriteProposal"
-          }
-        },
-        "required": [
-          "proposal"
-        ],
-        "title": "heinzel_propose_captured_write_Input",
-        "type": "object"
-      },
-      "heinzel_propose_channel_item_Input": {
-        "additionalProperties": false,
-        "properties": {
-          "channel": {
-            "pattern": "^[a-z][a-z0-9-]{0,63}$",
-            "title": "Channel",
-            "type": "string"
-          },
-          "notice": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ChannelNotice"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "request_id": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-            "title": "Request Id",
-            "type": "string"
-          },
-          "session_id": {
-            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
-            "title": "Session Id",
-            "type": "string"
-          },
-          "write_request": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Write Request"
-          }
-        },
-        "required": [
-          "session_id",
-          "request_id",
-          "channel"
-        ],
-        "title": "heinzel_propose_channel_item_Input",
         "type": "object"
       },
       "heinzel_propose_check_in_Input": {
@@ -26199,172 +25591,6 @@
         ]
       }
     },
-    "/heinzel/captured-write-activity-page": {
-      "get": {
-        "description": "Inspect recorded write activity without contacting a provider or authorizing effects.\n\nRaises:\n    HeinzelError: If captured writes are disabled or the activity cannot be verified.",
-        "operationId": "heinzel_captured_write_activity_page",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "session_id",
-            "required": true,
-            "schema": {
-              "title": "Session Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Exclusive activity sequence before this page.",
-            "in": "query",
-            "name": "before",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Exclusive activity sequence before this page.",
-              "title": "Before"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CapturedWriteActivityPage"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Inspect recorded write activity without contacting a provider or authorizing effects.",
-        "tags": [
-          "heinzel"
-        ]
-      }
-    },
-    "/heinzel/captured-write-status": {
-      "get": {
-        "description": "Read the owner's recorded disposition without repeating a provider operation.",
-        "operationId": "heinzel_captured_write_status",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "session_id",
-            "required": true,
-            "schema": {
-              "title": "Session Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "request_id",
-            "required": true,
-            "schema": {
-              "title": "Request Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CapturedWriteStatus"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Read the owner's recorded disposition without repeating a provider operation.",
-        "tags": [
-          "heinzel"
-        ]
-      }
-    },
-    "/heinzel/channel-item-status": {
-      "get": {
-        "description": "Read the recorded posting outcome without retrying it.",
-        "operationId": "heinzel_channel_item_status",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "session_id",
-            "required": true,
-            "schema": {
-              "title": "Session Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "request_id",
-            "required": true,
-            "schema": {
-              "title": "Request Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Heinzel Channel Item Status",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Read the recorded posting outcome without retrying it.",
-        "tags": [
-          "heinzel"
-        ]
-      }
-    },
     "/heinzel/chat": {
       "post": {
         "description": "Durably queue a message for this Heinzel; acceptance is distinct from a completed model answer.",
@@ -26865,92 +26091,6 @@
         ]
       }
     },
-    "/heinzel/deliver-channel-item": {
-      "post": {
-        "description": "Post one exact human-confirmed message; posting consent does not approve the draft.",
-        "operationId": "heinzel_deliver_channel_item",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/heinzel_deliver_channel_item_Input"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Heinzel Deliver Channel Item",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Post one exact human-confirmed message; posting consent does not approve the draft.",
-        "tags": [
-          "heinzel"
-        ]
-      }
-    },
-    "/heinzel/discard-captured-write": {
-      "post": {
-        "description": "Set a draft aside without writing it.",
-        "operationId": "heinzel_discard_captured_write",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/heinzel_discard_captured_write_Input"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Heinzel Discard Captured Write",
-                  "type": "boolean"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Set a draft aside without writing it.",
-        "tags": [
-          "heinzel"
-        ]
-      }
-    },
     "/heinzel/discover": {
       "get": {
         "description": "Find candidates for each playbook's artifact types through your bound capabilities; reads only.",
@@ -26998,49 +26138,6 @@
           }
         },
         "summary": "Find candidates for each playbook's artifact types through your bound capabilities; reads only.",
-        "tags": [
-          "heinzel"
-        ]
-      }
-    },
-    "/heinzel/execute-captured-write": {
-      "post": {
-        "description": "Execute one exact confirmed conditional write or leave its outcome uncertain.",
-        "operationId": "heinzel_execute_captured_write",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/heinzel_execute_captured_write_Input"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Heinzel Execute Captured Write",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Execute one exact confirmed conditional write or leave its outcome uncertain.",
         "tags": [
           "heinzel"
         ]
@@ -27889,56 +26986,6 @@
         ]
       }
     },
-    "/heinzel/pending-captured-writes": {
-      "get": {
-        "description": "Drafts waiting for your decision, with their exact terms; reading them writes nothing.",
-        "operationId": "heinzel_pending_captured_writes",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "session_id",
-            "required": true,
-            "schema": {
-              "title": "Session Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "additionalProperties": {
-                      "$ref": "#/components/schemas/JsonValue"
-                    },
-                    "type": "object"
-                  },
-                  "title": "Response Heinzel Pending Captured Writes",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Drafts waiting for your decision, with their exact terms; reading them writes nothing.",
-        "tags": [
-          "heinzel"
-        ]
-      }
-    },
     "/heinzel/personal-artifacts": {
       "get": {
         "description": "List local principal-submitted file associations without accessing the provider.",
@@ -28210,91 +27257,6 @@
           }
         },
         "summary": "Propose scheduled turns; separate human confirmation is required to approve them.",
-        "tags": [
-          "heinzel"
-        ]
-      }
-    },
-    "/heinzel/propose-captured-write": {
-      "post": {
-        "description": "Persist a local draft without writing to a provider or granting authority.",
-        "operationId": "heinzel_propose_captured_write",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/heinzel_propose_captured_write_Input"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Heinzel Propose Captured Write",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Persist a local draft without writing to a provider or granting authority.",
-        "tags": [
-          "heinzel"
-        ]
-      }
-    },
-    "/heinzel/propose-channel-item": {
-      "post": {
-        "description": "Stage exact posting terms for separate human consent; no message is sent.",
-        "operationId": "heinzel_propose_channel_item",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/heinzel_propose_channel_item_Input"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChannelDeliveryTerms"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Stage exact posting terms for separate human consent; no message is sent.",
         "tags": [
           "heinzel"
         ]
@@ -33391,6 +32353,52 @@
         ]
       }
     },
+    "/system/plugin/restore": {
+      "post": {
+        "description": "Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.\n\n`uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to\nit. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one\nrun, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. It never signs\nin. Running servers load them after a restart.",
+        "operationId": "system_plugin_restore",
+        "parameters": [
+          {
+            "description": "Add them back. Without it, only show which recorded plugins are missing.",
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Add them back. Without it, only show which recorded plugins are missing.",
+              "title": "Confirm",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginRestore"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/system/plugin/search": {
       "get": {
         "description": "Find plugins to install: first-party ones, and community ones by querying the GitHub API.\n\nConfigured repositories are scanned for plugin projects; topic heinzel-plugin discovers external repositories.\nYour GitHub login also reads private catalogs; authenticated heads only. GH_TOKEN or GITHUB_TOKEN raises the\nrate limit. Catalog outages retain last successfully read metadata.\nPyPI has no keyword search, so it is not queried. Community\nplugins are not reviewed by the Heinzelmännchen maintainers, and every plugin runs with your rights.",
@@ -34365,118 +33373,6 @@
           }
         },
         "summary": "Stage the exact current agent schedule for human review; no schedule is approved yet.",
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/system/runner/chat/propose-captured-write": {
-      "post": {
-        "description": "Stage exact owner-private captured write terms for separate human confirmation.",
-        "operationId": "system_runner_chat_propose_captured_write",
-        "parameters": [
-          {
-            "description": "Owner-scoped personal conversation.",
-            "in": "query",
-            "name": "durable_session",
-            "required": true,
-            "schema": {
-              "description": "Owner-scoped personal conversation.",
-              "title": "Durable Session",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Identity of the captured write draft.",
-            "in": "query",
-            "name": "request_id",
-            "required": true,
-            "schema": {
-              "description": "Identity of the captured write draft.",
-              "title": "Request Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatSession"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Stage exact owner-private captured write terms for separate human confirmation.",
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/system/runner/chat/propose-channel-item": {
-      "post": {
-        "description": "Stage exact owner-private channel posting terms for separate human confirmation.",
-        "operationId": "system_runner_chat_propose_channel_item",
-        "parameters": [
-          {
-            "description": "Owner-scoped personal conversation.",
-            "in": "query",
-            "name": "durable_session",
-            "required": true,
-            "schema": {
-              "description": "Owner-scoped personal conversation.",
-              "title": "Durable Session",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Identity of the channel posting draft.",
-            "in": "query",
-            "name": "request_id",
-            "required": true,
-            "schema": {
-              "description": "Identity of the channel posting draft.",
-              "title": "Request Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatSession"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Stage exact owner-private channel posting terms for separate human confirmation.",
         "tags": [
           "system"
         ]

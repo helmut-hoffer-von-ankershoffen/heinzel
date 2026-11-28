@@ -11,13 +11,15 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.integration
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "pr.sh"
 URL = "https://github.com/example/widget/pull/7"
 # Each stub logs its arguments to $LOG/<name>; gh answers `pr list` with $PR_URL when set, as if the PR existed.
 STUBS = {
-    "hz-gate": '[ "$1" = "--timeout" ] || exit 2; shift 2; exec "$@"',
+    "sm": '[ "$1 $2" = "gate run" ] || exit 2; while [ "$1" != "--" ]; do shift; done; shift; exec "$@"',
     "uv": (
         'printf "%s\\n" "$*" >> "$LOG/uv"; '
         'case "$*" in *scripts/scoped_checks.py*) git rev-parse HEAD >> "$LOG/preflight-head";; esac'
@@ -71,7 +73,9 @@ def environment(root: Path) -> dict[str, str]:
 
 
 def run_git(env: dict[str, str], cwd: Path, *args: str) -> str:
-    done = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True, timeout=30)
+    done = subprocess.run(
+        ["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True, timeout=scaled(30)
+    )
     return done.stdout.strip()
 
 
@@ -156,7 +160,7 @@ class Repo:
             capture_output=True,
             text=True,
             check=False,
-            timeout=60,
+            timeout=scaled(60),
         )
 
     def log(self, name: str) -> list[str]:
@@ -671,7 +675,7 @@ def test_core_root_agent_scope_uses_owning_checks_including_deletions_and_untrac
         env=repo.env,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=scaled(30),
         check=False,
     )
     assert done.returncode == 0, done.stderr
@@ -691,8 +695,11 @@ def test_core_root_agent_scope_uses_owning_checks_including_deletions_and_untrac
 def test_actual_agent_stop_hook_dispatches_scoped_checks_only_in_core_hosts(repo, core_host, filename):
     # Never run a host-installed gate through the stub uv in this fixture's PATH.
     # Exercise the real hook's gated dispatch with a deterministic pass-through.
-    gate = repo.tmp / "bin/hz-gate"
-    gate.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$LOG/gate"\nexec "$@"\n')
+    gate = repo.tmp / "bin/sm"
+    gate.write_text(
+        '#!/usr/bin/env bash\n[ "$1 $2" = "gate run" ] || exit 2\nwhile [ "$1" != "--" ]; do shift; done; shift\n'
+        'printf "%s\\n" "$*" >> "$LOG/gate"\nexec "$@"\n'
+    )
     gate.chmod(0o755)
     if core_host:
         (repo.dir / "scripts").mkdir()
@@ -708,7 +715,7 @@ def test_actual_agent_stop_hook_dispatches_scoped_checks_only_in_core_hosts(repo
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
+        timeout=scaled(30),
     )
     assert done.returncode == 0, done.stderr
     if core_host:
@@ -730,7 +737,12 @@ def test_preserves_a_pushed_branch_after_merging_main(repo, conflict):
     repo.git("push", "--quiet", "origin", "main")
     repo.git("switch", "--quiet", "feat")
     merged = subprocess.run(
-        ["git", "merge", "--no-edit", "main"], cwd=repo.dir, env=repo.env, capture_output=True, check=False, timeout=30
+        ["git", "merge", "--no-edit", "main"],
+        cwd=repo.dir,
+        env=repo.env,
+        capture_output=True,
+        check=False,
+        timeout=scaled(30),
     )
     assert merged.returncode == (1 if conflict else 0)
     if conflict:
@@ -817,7 +829,7 @@ def test_scoped_preflight_rejects_untrusted_base_before_make(repo, attack):
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
+        timeout=scaled(30),
     )
     assert done.returncode == 2, done.stderr
     assert "valid commit revision" in done.stderr
@@ -839,7 +851,7 @@ def test_scoped_preflight_passes_only_canonical_commit_to_make(repo, reference):
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
+        timeout=scaled(30),
     )
     assert done.returncode == 0, done.stderr
     assert repo.log("make") == [f"preflight BASE={base}"]

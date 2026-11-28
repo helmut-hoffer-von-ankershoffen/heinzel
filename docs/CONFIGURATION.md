@@ -141,7 +141,7 @@ does not inherit it.
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `unit_dir` | `HZ_SYSTEM_DAEMON__UNIT_DIR` | platform-specific | Where installing the daemon writes its LaunchAgent on macOS, or its systemd user units on Linux. |
-| `mode` | `HZ_SYSTEM_DAEMON__MODE` | `'resident'` | resident: one background process runs every task when it is due (ADR 0167); tick: a timer starts a short run every few minutes. Applies when the service is installed, restarted or updated. Choices: resident, tick. |
+| `mode` | `HZ_SYSTEM_DAEMON__MODE` | `'resident'` | resident: one background process runs every task when it is due (ADR 0169); tick: a timer starts a short run every few minutes. Applies when the service is installed, restarted or updated. Choices: resident, tick. |
 | `max_children` | `HZ_SYSTEM_DAEMON__MAX_CHILDREN` | `4` | How many tasks the resident background service runs at once, each in its own process. |
 
 ## `[system.directory]`

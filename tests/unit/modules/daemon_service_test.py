@@ -135,7 +135,7 @@ def make(make_kernel, settings, tmp_path, bin_dir):
         service = DaemonService(
             make_kernel(**{m.name: m for m in modules}),
             settings_ or settings,
-            # These tests cover the tick (ADR 0020); the resident default has its own (ADR 0167).
+            # These tests cover the tick (ADR 0020); the resident default has its own (ADR 0169).
             DaemonSettings(unit_dir=tmp_path / "units", mode=mode),
             runner=selected_runner,
             platform=platform,
@@ -1459,7 +1459,7 @@ def test_attestation_boundary_exposes_scoped_handover_and_rejects_forged_snapsho
 
     service = make()
     # Read-only facts only: the status, whether a tick runs jobs now (automatic updates wait, ADR 0116), whether the
-    # resident service runs a task, and whether it is paused (ADR 0167).
+    # resident service runs a task, and whether it is paused (ADR 0169).
     assert [field.name for field in fields(DaemonAttestation)] == ["status", "job_running", "task_running", "paused"]
     assert _attestation(service).status().installed is False
     assert _attestation(service).job_running() is False

@@ -7,7 +7,7 @@ from typing import Annotated, Literal, cast
 from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
-from heinzel import CurrentUser, HeinzelError, Kernel, Module, Prompter
+from heinzel import Check, CurrentUser, HeinzelError, Kernel, Module, Prompter
 from heinzel.kernel import DaemonInstallationLifecycle, Installation
 from heinzel.modules.system.plugin._models import (
     AvailablePlugin,
@@ -21,6 +21,7 @@ from heinzel.modules.system.plugin._models import (
     PluginOperation,
     PluginPending,
     PluginRepair,
+    PluginRestore,
     PluginSearch,
     PluginSettings,
     PluginShowcase,
@@ -218,6 +219,29 @@ def repair(
     in: `hz system doctor` still names each plugin's sign-in step. Running servers load them after a restart.
     """
     return service.repair(automatic=automatic)
+
+
+@module.operation(read_only=False, heads=CHANGES, agents="approve")
+def restore(
+    service: PluginService,
+    confirm: Annotated[
+        bool, Field(description="Add them back. Without it, only show which recorded plugins are missing.")
+    ] = False,
+) -> PluginRestore:
+    """Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.
+
+    `uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to
+    it. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one
+    run, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. It never signs
+    in. Running servers load them after a restart.
+    """
+    return service.restore(confirm=confirm)
+
+
+@module.health
+def recorded_plugins(service: PluginService) -> list[Check]:
+    """Recorded plugins missing from the environment: each one the history records that isn't installed."""
+    return [service.missing_check()]
 
 
 @module.operation(read_only=False, heads={"cli", "web"}, render=render_unpin)

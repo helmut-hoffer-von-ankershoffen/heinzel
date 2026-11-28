@@ -1,4 +1,4 @@
-"""Reminders move into the resident background service (ADR 0167); the old unit is classified, retired or reported.
+"""Reminders move into the resident background service (ADR 0169); the old unit is classified, retired or reported.
 
 Every path is under the test's own home; no launchd or systemd command runs (uninstall is replaced).
 """

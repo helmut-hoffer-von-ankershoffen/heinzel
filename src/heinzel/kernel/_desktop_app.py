@@ -4,7 +4,6 @@ Both variants install as `Heinzelmaennchen.app` in the same folder, so the name 
 `Contents/Info.plist` does. The installer, the updater, `hz --version` and the about API all read it here.
 """
 
-import os
 import platform
 import plistlib
 import stat
@@ -13,6 +12,8 @@ from typing import Literal, cast
 from xml.parsers.expat import ExpatError
 
 from pydantic import BaseModel, Field
+
+from heinzel.services.core._desktop_isolation import desktop_isolated  # re-exported: older callers import it here
 
 type DesktopVariant = Literal["native", "electron"]
 BUNDLE_NAME = "Heinzelmaennchen.app"
@@ -76,11 +77,6 @@ def read_bundle(bundle: Path) -> DesktopApp | None:
         version=found.get("CFBundleShortVersionString"),
         executable=found.get("CFBundleExecutable"),
     )
-
-
-def desktop_isolated() -> bool:
-    """Whether this disposable session excludes the Mac's managed desktop app."""
-    return os.environ.get("HZ_DESKTOP_ISOLATED") == "1"
 
 
 def installed_desktop_app(home: Path, system: Path | None = None) -> DesktopApp | None:

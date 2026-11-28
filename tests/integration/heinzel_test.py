@@ -11,12 +11,11 @@ from pathlib import Path
 from typing import ClassVar
 
 import pytest
-from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
 from heinzel import AgentResult, Config, Issue, Kernel, Module, PullRequest, Settings, Window
-from heinzel.heads import api
 from heinzel.heads.cli import build
+from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -233,8 +232,9 @@ def test_drafts_lists_what_runs_saved_and_shows_the_latest(kernel, tmp_path):
     assert hz(kernel, "heinzel", "drafts", "--name", "other")[1]["drafts"] == []
     code, text = hz(kernel, "heinzel", "wake", "weekly-digest", json_output=False)
     assert "hzheinzeldrafts--nameme:weekly-digest" in unwrapped(text)
-    response = TestClient(api.build(kernel), base_url="http://localhost").get("/heinzel/drafts")
-    assert response.status_code == 404  # drafts hold fetched data; the CLI and MCP list them, not a local web server
+    # Drafts hold fetched data; the CLI and MCP list them, not a local web server.
+    with pytest.raises(OperationNotExposedError):
+        operate("api", kernel, "heinzel.drafts")
 
 
 def old_draft(kernel: Kernel) -> tuple[Path, Path]:
@@ -269,8 +269,9 @@ def test_prune_lists_then_deletes_expired_drafts_and_doctor_reports_them_first(k
     assert not record.exists()
     assert [d["contract"] for d in hz(kernel, "heinzel", "drafts")[1]["drafts"]] == ["me:weekly-digest"]
     assert hz(kernel, "heinzel", "prune")[1]["files"] == []
-    response = TestClient(api.build(kernel), base_url="http://localhost").post("/heinzel/prune")
-    assert response.status_code == 404  # deleting your files is not for a page that can reach a local server
+    # Deleting your files is not for a page that can reach a local server.
+    with pytest.raises(OperationNotExposedError):
+        operate("api", kernel, "heinzel.prune")
 
 
 def test_retention_zero_keeps_drafts_forever_and_says_so(make_kernel, contracts):
@@ -444,9 +445,9 @@ def test_a_name_in_both_places_needs_its_prefix_in_every_head(make_kernel, contr
     code, output = hz(kernel, "heinzel", "show", "weekly-digest")
     assert code != 0
     assert "say team:weekly-digest or me:weekly-digest" in str(output)
-    for path in ("/workflow/show", "/heinzel/show"):  # the module's HTTP API is the web app's only (ADR 0051)
-        response = TestClient(api.build(kernel), base_url="http://localhost").get(path, params={"name": "x"})
-        assert response.status_code == 404
+    for path in ("workflow.show", "heinzel.show"):  # the module's HTTP API is the web app's only (ADR 0051)
+        with pytest.raises(OperationNotExposedError):
+            operate("api", kernel, path, name="x")
     assert hz(kernel, "heinzel", "show", "team:weekly-digest")[0] == 0
 
 

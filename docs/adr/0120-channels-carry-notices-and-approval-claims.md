@@ -61,3 +61,10 @@ Chosen option: **ordinary service contracts**, because plugins can register impl
 Focused offline tests check separate posting consent, full exact preview, authenticated-head behavior, linked actor,
 request/digest/time checks, installed source continuity, stale captured-write terms, uncertainty and replay. The full
 journey still requires independent security review, released compatible SDK/plugins and real human/provider acceptance.
+
+## More Information
+
+Amended 2026-11-28: the `connected_channels` preview was deleted without shipping: the host's channel delivery and
+binding, the `consume-channel-replies` daemon job and the channel posting operations are gone. Its channel-claim parts
+are superseded by 0160, which sends hz's own notices and questions to the owner's own chat. The SDK channel contracts
+stay published; a future channel provider starts from a new ADR.

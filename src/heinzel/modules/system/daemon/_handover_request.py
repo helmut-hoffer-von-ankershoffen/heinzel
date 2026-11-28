@@ -133,7 +133,7 @@ class HandoverRequests:
         self._write_state("handover-request.json", data)
         try:
             if self._read_state("install.json").get("mode") == "resident":
-                # The supervisor drains on SIGTERM; the manager starts the new version (ADR 0167).
+                # The supervisor drains on SIGTERM; the manager starts the new version (ADR 0169).
                 self._service_manager().kickstart(
                     ManagerJob(LABEL if self._platform == "darwin" else f"{SYSTEMD_NAME}.service"), force=True
                 )

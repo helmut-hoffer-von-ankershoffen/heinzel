@@ -8,11 +8,10 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from typer.testing import CliRunner
 
-from heinzel import Config, Document, DocumentHit, Module, Settings
+from heinzel import Config, Document, DocumentHit, Kernel, Module, Settings
 from heinzel.heads import web
-from heinzel.heads.cli import build
+from heinzel.testing.heads import operate
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
 from tests.e2e.docs_test import GuardedCommand
@@ -53,10 +52,10 @@ def stores() -> Module:
     return module
 
 
-def hz(kernel: object, *args: str) -> dict:
-    result = CliRunner().invoke(build(kernel), [*args, "--json"])
-    assert result.exit_code == 0, result.output
-    return json.loads(result.output)
+def hz(kernel: Kernel, operation: str, **arguments: object) -> dict:
+    result = operate("cli", kernel, operation, **arguments)
+    assert result.status == 0, result.detail
+    return result.payload
 
 
 @pytest.mark.timeout(600)
@@ -110,8 +109,8 @@ def test_two_documents_connectors_are_switched_on_and_both_serve(make_kernel, tm
 
     # What a restart applies: a kernel on the saved configuration routes each link and asks both connectors.
     restarted = make_kernel(builtins=True, settings_=settings, config=Config.load(tmp_path / "home"), stores=stores())
-    assert hz(restarted, "document", "read", "https://docs.example.test/d/1")["source"] == "drive"
-    assert hz(restarted, "document", "read", "https://wiki.example.test/p/7")["source"] == "wiki"
-    found = hz(restarted, "document", "search", "plan")
+    assert hz(restarted, "document.read", ref="https://docs.example.test/d/1")["source"] == "drive"
+    assert hz(restarted, "document.read", ref="https://wiki.example.test/p/7")["source"] == "wiki"
+    found = hz(restarted, "document.search", query="plan")
     assert [(hit["source"], hit["title"]) for hit in found["hits"]] == [("drive", "Drive plan"), ("wiki", "Wiki plan")]
     assert found["failures"] == []

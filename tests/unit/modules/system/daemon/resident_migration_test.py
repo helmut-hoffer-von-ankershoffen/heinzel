@@ -1,4 +1,4 @@
-"""Resident by default, and the move of a 0.9.57/0.9.58 tick install to it (ADR 0167), with a fake service manager.
+"""Resident by default, and the move of a 0.9.57/0.9.58 tick install to it (ADR 0169), with a fake service manager.
 
 The unit files, the install record and the manager live in the test's own directories; `_detach` is replaced, so no
 process outlives a test and no real launchd or systemd unit is touched.

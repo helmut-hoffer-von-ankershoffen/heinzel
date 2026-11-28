@@ -26,6 +26,8 @@ from urllib.request import urlopen
 import psutil
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.e2e
 
 REPO = Path(__file__).resolve().parents[2]
@@ -214,7 +216,7 @@ class GuardedCommand:
         try:
             if not self.alive():
                 with contextlib.suppress(subprocess.TimeoutExpired):
-                    self.process.wait(timeout=1)
+                    self.process.wait(timeout=scaled(1))
                 raise RuntimeError(GUARDIAN_UNCERTAIN)
             status_error = None
             try:
@@ -224,13 +226,13 @@ class GuardedCommand:
             if status_error is None and self.ready and self.returncode is None:
                 os.killpg(self.process.pid, signal.SIGINT)
                 with contextlib.suppress(subprocess.TimeoutExpired):
-                    self.wait(10)
+                    self.wait(scaled(10))
             if not self.alive():
                 with contextlib.suppress(subprocess.TimeoutExpired):
-                    self.process.wait(timeout=1)
+                    self.process.wait(timeout=scaled(1))
                 raise RuntimeError(GUARDIAN_UNCERTAIN)
             os.killpg(self.process.pid, signal.SIGKILL)
-            self.process.wait(timeout=5)
+            self.process.wait(timeout=scaled(5))
             self.capture.pump()
             if status_error is not None:
                 raise status_error
@@ -295,7 +297,7 @@ def launch_documented_app(command, env, tmp_path, deadline, *, bootstrap_wheels)
             match = re.search(r"http://127\.0\.0\.1:\d+/", text)
             if match:
                 try:
-                    with urlopen(match[0], timeout=2) as response:  # noqa: S310 - fixed loopback origin from own app
+                    with urlopen(match[0], timeout=scaled(2)) as response:  # noqa: S310 - fixed loopback origin from own app
                         assert response.status == 200
                         assert b"<html" in response.read(1024 * 1024)
                     break

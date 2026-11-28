@@ -11,14 +11,16 @@ the user's rights and could read any credential. `get` taking only the let a mod
 
 import os
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Protocol
 
 from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._lets import Check, CredentialLet, Status
+from heinzel.services.core import _environment
+from heinzel.services.core._environment import ENVIRONMENT_PREFIX
 
-ENVIRONMENT_PREFIX = "HZ_CREDENTIAL_"
+subprocess_environment = _environment.subprocess_environment  # Historical path (moved in K2a).
 
 
 class CredentialBackend(Protocol):
@@ -45,15 +47,6 @@ class CredentialBackend(Protocol):
 def environment_variable(service: str, name: str) -> str:
     """The variable the environment backend reads: `HZ_CREDENTIAL_<SERVICE>_<NAME>`, upper case, others as `_`."""
     return ENVIRONMENT_PREFIX + re.sub(r"[^A-Z0-9]", "_", f"{service}_{name}".upper())
-
-
-def subprocess_environment(environment: Mapping[str, str] | None = None) -> dict[str, str]:
-    """The environment for a program Heinzelmännchen starts: the current one without `HZ_CREDENTIAL_*` variables.
-
-    uv, git, copier and the like never need a module's credentials, so they don't inherit them.
-    """
-    source = os.environ if environment is None else environment
-    return {key: value for key, value in source.items() if not key.startswith(ENVIRONMENT_PREFIX)}
 
 
 class EnvironmentBackend:

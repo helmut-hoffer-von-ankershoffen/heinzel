@@ -21,6 +21,7 @@ from heinzel import Config, Settings
 from heinzel.heads import install
 from heinzel.kernel import ProcessOutcome
 from heinzel.modules.system.daemon import _service as daemon
+from heinzel.testing import scaled
 from tests.e2e._candidate_wheel import CANDIDATE_VERSION, candidate_wheel
 from tests.e2e.tool_install_test import REPO, Sandbox
 
@@ -86,9 +87,11 @@ def current_candidate(tmp_path_factory):
             root / name,
             ignore=shutil.ignore_patterns("node_modules", "__pycache__", "test-results", "work", ".vite"),
         )
-    subprocess.run(["git", "init", "--quiet", root], check=True, timeout=15)
+    subprocess.run(["git", "init", "--quiet", root], check=True, timeout=scaled(15))
     subprocess.run(
-        [sys.executable, root / "scripts/build.py", "--wheel", "--out-dir", root / "dist"], check=True, timeout=300
+        [sys.executable, root / "scripts/build.py", "--wheel", "--out-dir", root / "dist"],
+        check=True,
+        timeout=scaled(300),
     )
     return candidate_wheel(root)
 
@@ -97,7 +100,7 @@ def current_candidate(tmp_path_factory):
 def published_015(tmp_path_factory):
     path = tmp_path_factory.mktemp("legacy-published-015") / "heinzel-0.9.15-py3-none-any.whl"
     url = "https://files.pythonhosted.org/packages/ed/31/331f330e2afeb9d1d0138f38f3156742ad9852957c0bb5eb08695f330622/heinzel-0.9.15-py3-none-any.whl"
-    with urlopen(url, timeout=60) as response:
+    with urlopen(url, timeout=scaled(60)) as response:
         content = response.read(8 * 1024 * 1024)
     assert hashlib.sha256(content).hexdigest() == "bbcaaf457bd9adacf469293881d9edb2c539c40d3cc3191148714238e8afd435"
     path.write_bytes(content)
@@ -107,13 +110,13 @@ def published_015(tmp_path_factory):
 @pytest.fixture(scope="module")
 def published_014(tmp_path_factory):
     path = tmp_path_factory.mktemp("legacy-published-014") / "heinzel-0.9.14-py3-none-any.whl"
-    with urlopen("https://pypi.org/pypi/heinzel/0.9.14/json", timeout=60) as response:
+    with urlopen("https://pypi.org/pypi/heinzel/0.9.14/json", timeout=scaled(60)) as response:
         metadata = json.load(response)
     artifact = next(item for item in metadata["urls"] if item["filename"] == path.name)
     expected = "9c3a0a94ebce1be6f420a79892dbfb5fe4fa225999883eb9bb4379000c2154de"
     assert artifact["digests"]["sha256"] == expected
     assert artifact["url"].startswith("https://files.pythonhosted.org/")
-    with urlopen(artifact["url"], timeout=60) as response:  # noqa: S310 - fixed primary publisher authority and independent SHA256 below
+    with urlopen(artifact["url"], timeout=scaled(60)) as response:  # noqa: S310 - fixed primary publisher authority and independent SHA256 below
         content = response.read(8 * 1024 * 1024)
     assert hashlib.sha256(content).hexdigest() == expected
     path.write_bytes(content)
@@ -253,7 +256,7 @@ def wait_for_genuine_handover(settings, root):
             and not json.loads((root / "manager.json").read_text()).get("pid")
         ):
             return
-        time.sleep(0.05)
+        time.sleep(scaled(0.05))
     message = (
         "The real published SDK child tick did not complete its handover: "
         + json.dumps(handover_evidence(settings, root), sort_keys=True)
@@ -347,7 +350,7 @@ def test_published014_auto015_handover_then_explicit_retirement_and_real015_upda
             capture_output=True,
             text=True,
             check=False,
-            timeout=240,
+            timeout=scaled(240),
         )
         (selected.root / f"proof-{len(list(selected.root.glob('proof-*')))}.json").write_text(
             json.dumps(

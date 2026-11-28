@@ -19,7 +19,7 @@ INTERVALS = (1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60)
 """Minutes that divide an hour, so slots fall at the same minutes every hour on both platforms."""
 TICK = ("system", "daemon", "tick")
 SERVE = ("system", "daemon", "serve")
-"""What the resident unit runs (ADR 0167)."""
+"""What the resident unit runs (ADR 0169)."""
 MODES = ("resident", "tick")
 STOP_SECONDS = 90
 """How long the manager waits for a draining supervisor (a minute for its children, plus margin) before SIGKILL."""
@@ -113,7 +113,7 @@ def _launchd_agent(executable: Path, minutes: int, log_dir: Path) -> dict[str, o
 
 
 def _launchd_resident(executable: Path, log_dir: Path) -> dict[str, object]:
-    """The resident supervisor: started at login, started again when it exits, drained on stop (ADR 0167)."""
+    """The resident supervisor: started at login, started again when it exits, drained on stop (ADR 0169)."""
     return {
         "Label": LABEL,
         "AssociatedBundleIdentifiers": [NOTIFIER_BUNDLE_ID],
@@ -155,7 +155,7 @@ def systemd_service(executable: Path, profile: Mapping[str, str] | None = None, 
         return (
             "[Unit]\n"
             "Description=Heinzelmännchen background service\n"
-            f"Documentation={REPOSITORY}/blob/main/docs/adr/0167-the-background-service-is-a-resident-scheduler.md\n"
+            f"Documentation={REPOSITORY}/blob/main/docs/adr/0169-the-background-service-is-a-resident-scheduler.md\n"
             "\n"
             "[Service]\n"
             "Type=simple\n"
@@ -204,7 +204,7 @@ def systemd_timer(minutes: int) -> str:
 
 
 def systemd_resident_timer() -> str:
-    """The resident service's watchdog: starts a stopped supervisor at login and every five minutes (ADR 0167)."""
+    """The resident service's watchdog: starts a stopped supervisor at login and every five minutes (ADR 0169)."""
     return (
         "[Unit]\n"
         "Description=Keep the Heinzelmännchen background service running\n"

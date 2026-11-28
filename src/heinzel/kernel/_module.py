@@ -303,7 +303,7 @@ class Module:
         idempotency: Callable[[datetime], str] | None = None,
         requires: Iterable[str] = (),
     ) -> Callable[[F], F]:
-        """Advertise a function as a job the daemon runs on a schedule (ADR 0020, 0167). Its docstring is required.
+        """Advertise a function as a job the daemon runs on a schedule (ADR 0020, 0169). Its docstring is required.
 
         The function asks for services by type, like an operation, returns its result and never prints. Give exactly
         one trigger: `schedule`, `every` or `resident`.

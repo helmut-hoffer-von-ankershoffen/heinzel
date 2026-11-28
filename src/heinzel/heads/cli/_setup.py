@@ -794,10 +794,6 @@ class SetupCommands:
 
 
 def _json(result: StepResult) -> dict[str, object]:
-    return {
-        "module": result.module,
-        "required": result.required,
-        "outcome": result.outcome.value,
-        "detail": result.detail,
-        "prerequisites": result.prerequisites,
-    }
+    from heinzel.heads.cli._setup_render import step_json  # noqa: PLC0415 - resident-safe presentation split
+
+    return step_json(result)

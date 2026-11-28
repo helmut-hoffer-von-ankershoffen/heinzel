@@ -4,20 +4,14 @@ The adapter is test-only and in memory, as the acme fixture tracker: core ships 
 """
 
 import inspect
-import json
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
-import anyio
 import pytest
-from fastapi.testclient import TestClient
-from mcp import Client
-from typer.testing import CliRunner
 
 from heinzel import Attachment, Config, HeinzelError, Issue, Kernel, Module, Tracker, Window
-from heinzel.heads import api, mcp
-from heinzel.heads.cli import build
 from heinzel.kernel import CAPABILITIES
+from heinzel.testing.heads import operate
 
 pytestmark = pytest.mark.integration
 
@@ -155,12 +149,9 @@ def kernel(make_kernel) -> Kernel:
     return make_kernel(builtins=True, acme=acme(), board=board(), config=config)
 
 
-def hz(kernel: Kernel, *args: str) -> tuple[int, object]:
-    result = CliRunner().invoke(build(kernel), [*args, "--json"])
-    try:
-        return result.exit_code, json.loads(result.output)
-    except json.JSONDecodeError:
-        return result.exit_code, result.output
+def hz(kernel: Kernel, operation: str, **arguments: object) -> tuple[int, object]:
+    result = operate("cli", kernel, operation, **arguments)
+    return result.status, result.detail if result.status else result.payload
 
 
 def test_the_acme_tracker_implements_the_whole_contract():
@@ -172,12 +163,12 @@ def test_the_acme_tracker_implements_the_whole_contract():
 
 
 def test_an_issue_round_trips_create_claim_transition_and_close_with_every_actor_recorded(kernel):
-    code, key = hz(kernel, "board", "report", "Crash on save")
+    code, key = hz(kernel, "board.report", title="Crash on save")
     assert (code, key) == (0, "ACME-1")
-    assert hz(kernel, "board", "take", "ACME-1", "builder") == (0, "in_progress")
-    assert hz(kernel, "board", "recent") == (0, ["ACME-1 in_progress builder"])
-    assert hz(kernel, "board", "work", "ACME-1", "builder") == (0, "review 4")
-    assert hz(kernel, "board", "finish", "ACME-1", "builder") == (0, "closed")
+    assert hz(kernel, "board.take", key="ACME-1", actor="builder") == (0, "in_progress")
+    assert hz(kernel, "board.recent") == (0, ["ACME-1 in_progress builder"])
+    assert hz(kernel, "board.work", key="ACME-1", actor="builder") == (0, "review 4")
+    assert hz(kernel, "board.finish", key="ACME-1", actor="builder") == (0, "closed")
 
     issue = AcmeTracker.issues["ACME-1"]
     assert (issue.reporter, issue.labels, issue.assignee) == ("mira", ["owner-ask"], "builder")
@@ -198,35 +189,29 @@ def test_an_issue_round_trips_create_claim_transition_and_close_with_every_actor
 
 
 def test_a_claim_another_actor_holds_is_refused_not_overwritten(kernel):
-    hz(kernel, "board", "report", "Crash on save")
-    assert hz(kernel, "board", "take", "ACME-1", "builder")[0] == 0
-    code, output = hz(kernel, "board", "take", "ACME-1", "reviewer")
+    hz(kernel, "board.report", title="Crash on save")
+    assert hz(kernel, "board.take", key="ACME-1", actor="builder")[0] == 0
+    code, output = hz(kernel, "board.take", key="ACME-1", actor="reviewer")
     assert code != 0
     assert "ACME-1 is claimed by builder" in str(output)
     assert AcmeTracker.issues["ACME-1"].assignee == "builder"
 
 
 def test_a_read_only_operation_never_reaches_a_tracker_write_in_any_head(kernel):
-    code, output = hz(kernel, "board", "sneak")
+    code, output = hz(kernel, "board.sneak")
     assert code != 0
     assert "board sneak can't call tracker.create, which needs write" in str(output)
-    response = TestClient(api.build(kernel), base_url="http://localhost").get("/board/sneak")
-    assert response.status_code >= 400
-    assert "needs write" in response.text
-
-    async def scenario() -> tuple[bool, str]:
-        async with Client(mcp.build(kernel)) as client:
-            result = await client.call_tool("board_sneak", {})
-            return result.is_error, repr(result.content)
-
-    is_error, content = anyio.run(scenario)
-    assert is_error
-    assert "needs write" in content
+    response = operate("api", kernel, "board.sneak")
+    assert response.status >= 400
+    assert "needs write" in response.detail
+    result = operate("mcp", kernel, "board.sneak")
+    assert result.error_kind == "mcp"
+    assert "needs write" in result.detail
     assert AcmeTracker.issues == {}
 
 
 def test_capability_list_shows_the_tracker_can_read_and_write_and_who_writes(kernel):
-    code, report = hz(kernel, "system", "capability", "list")
+    code, report = hz(kernel, "system.capability.list")
     assert code == 0
     tracker = next(c for c in report["capabilities"] if c["name"] == "tracker")
     assert (tracker["modes"], tracker["bound"]) == (["read", "write"], "acme")

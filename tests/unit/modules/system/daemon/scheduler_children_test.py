@@ -1,4 +1,4 @@
-"""The resident scheduler with real child processes: a crash or a hang stays in its child (ADR 0167)."""
+"""The resident scheduler with real child processes: a crash or a hang stays in its child (ADR 0169)."""
 
 import os
 import sys

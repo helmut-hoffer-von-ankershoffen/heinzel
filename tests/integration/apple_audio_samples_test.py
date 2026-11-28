@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [pytest.mark.integration, pytest.mark.macos_specific]
 
@@ -45,6 +47,6 @@ def test_tap_samples_deliver_and_bound_pcm(tmp_path):
             str(probe),
         ],
         check=True,
-        timeout=60,
+        timeout=scaled(60),
     )
-    subprocess.run([str(probe)], check=True, timeout=10)
+    subprocess.run([str(probe)], check=True, timeout=scaled(10))

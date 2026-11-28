@@ -1,4 +1,4 @@
-"""The resident scheduler: which task runs when, each run a child process, with caps, backoff and quarantine (ADR 0167).
+"""The resident scheduler: which task runs when, each run a child process, with caps, backoff and quarantine (ADR 0169).
 
 The supervisor never runs job code. It asks a spawner for a child per run and only watches it: a crash, a hang or a
 memory spike stays in that child. Everything here takes its clocks and its spawner as arguments, so tests drive it

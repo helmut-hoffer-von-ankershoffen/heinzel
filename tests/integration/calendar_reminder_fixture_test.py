@@ -11,6 +11,7 @@ from heinzel.kernel._calendar_reminders import cycle
 from heinzel.modules.org import agenda
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._service import _calendar_keys
+from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -159,10 +160,9 @@ def test_web_status_is_authenticated_and_reports_worker_state(make_kernel, setti
 
 
 def test_the_separate_worker_setup_is_off_the_web_and_public_heads(make_kernel, monkeypatch):
-    """Reminders are a task of the background service (ADR 0167); the app turns that on, never the 0126 worker."""
+    """Reminders are a task of the background service (ADR 0169); the app turns that on, never the 0126 worker."""
     from unittest.mock import Mock
 
-    from heinzel.heads import api
     from heinzel.modules import org
 
     kernel = make_kernel(builtins=True)
@@ -175,5 +175,5 @@ def test_the_separate_worker_setup_is_off_the_web_and_public_heads(make_kernel, 
     headers = {"Authorization": "Bearer fixture-token"}
     assert client.post(path + "?confirm=true", headers=headers).status_code == 404
     install.assert_not_called()
-    public = TestClient(api.build(kernel), base_url="http://127.0.0.1")
-    assert public.post("/org/calendar-reminders-install?confirm=true").status_code == 404
+    with pytest.raises(OperationNotExposedError):
+        operate("api", kernel, "org.calendar-reminders-install", confirm=True)

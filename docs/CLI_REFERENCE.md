@@ -357,8 +357,6 @@ $ hz chat [OPTIONS] COMMAND [ARGS]...
 * `propose-agent-contract`: Stage current agent contract terms for...
 * `propose-agent-notification`: Stage one exact notification draft for a...
 * `propose-agent-schedule-review`: Stage the exact current agent schedule for...
-* `propose-captured-write`: Stage exact owner-private captured write...
-* `propose-channel-item`: Stage exact owner-private channel posting...
 * `propose-connected-read-review`: Stage current connected-read terms for an...
 * `propose-connected-read-set-review`: Stage the current read-set review for an...
 * `propose-model-policy`: Stage the exact current model policy for...
@@ -563,48 +561,6 @@ $ hz chat propose-agent-schedule-review [OPTIONS] {durable_session} {request_id}
 
 * `durable_session <str>`: The personal agent session.  [required]
 * `request_id <str>`: The schedule proposal request id.  [required]
-
-**Options**:
-
-* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
-* `--json`: Shorthand for --format json, for scripts and agents.
-* `--help`: Show this message and exit.
-
-### `hz chat propose-captured-write`
-
-Stage exact owner-private captured write terms for separate human confirmation.
-
-**Usage**:
-
-```console
-$ hz chat propose-captured-write [OPTIONS] {durable_session} {request_id}
-```
-
-**Arguments**:
-
-* `durable_session <str>`: Owner-scoped personal conversation.  [required]
-* `request_id <str>`: Identity of the captured write draft.  [required]
-
-**Options**:
-
-* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
-* `--json`: Shorthand for --format json, for scripts and agents.
-* `--help`: Show this message and exit.
-
-### `hz chat propose-channel-item`
-
-Stage exact owner-private channel posting terms for separate human confirmation.
-
-**Usage**:
-
-```console
-$ hz chat propose-channel-item [OPTIONS] {durable_session} {request_id}
-```
-
-**Arguments**:
-
-* `durable_session <str>`: Owner-scoped personal conversation.  [required]
-* `request_id <str>`: Identity of the channel posting draft.  [required]
 
 **Options**:
 
@@ -3733,6 +3689,7 @@ $ hz system plugin [OPTIONS] COMMAND [ARGS]...
 * `pending`: (expert) List plugins changed on this...
 * `remove`: (expert) Remove a plugin.
 * `repair`: (expert) Install every plugin an installed...
+* `restore`: (expert) Add back the recorded plugins the...
 * `sdk`: (expert) Export the versioned plugin view...
 * `search`: (expert) Find plugins to install:...
 * `setup`: (expert) Set up a module&#x27;s playbook...
@@ -4072,6 +4029,23 @@ $ hz system plugin repair [OPTIONS]
 **Options**:
 
 * `--automatic / --no-automatic`: As the automatic updater asks: try each missing plugin once per version of the plugin that requires it, so a failure isn&#x27;t retried every half hour.  [default: no-automatic]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system plugin restore`
+
+(expert) Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.
+
+**Usage**:
+
+```console
+$ hz system plugin restore [OPTIONS]
+```
+
+**Options**:
+
+* `--confirm / --no-confirm`: Add them back. Without it, only show which recorded plugins are missing.  [default: no-confirm]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

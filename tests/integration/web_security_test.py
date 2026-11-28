@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from heinzel import HeinzelError, Module
 from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
+from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -234,6 +235,6 @@ def test_the_web_head_exposes_what_the_token_protects_and_never_what_spends_or_a
 def test_the_rest_head_keeps_its_set_and_its_lack_of_a_token(kernel):
     names = {item.name for item in exposed(kernel, api.HEAD)}
     assert not names & {"org_show", "heinzel_discover", "system_runner_ask", "notes_private"}
-    rest = TestClient(api.build(kernel, port=8000), base_url=BASE)
-    assert rest.get("/notes/title").json() == "Weekly"
-    assert rest.get("/notes/private").status_code == 404
+    assert operate("api", kernel, "notes.title").payload == "Weekly"
+    with pytest.raises(OperationNotExposedError):
+        operate("api", kernel, "notes.private")

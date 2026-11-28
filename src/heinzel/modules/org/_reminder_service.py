@@ -1,4 +1,4 @@
-"""Opt-in user service definitions for calendar reminders (ADR 0126), and their migration away (ADR 0167).
+"""Opt-in user service definitions for calendar reminders (ADR 0126), and their migration away (ADR 0169).
 
 With the resident background service the reminders are its task `org:calendar-reminders`; this unit then is only
 classified, retired when unchanged, and reported when it was changed outside Heinzel.
@@ -359,7 +359,7 @@ def unit_path(profile: Profile | None = None) -> Path | None:
 
 
 def retire(profile: Profile | None = None) -> str:
-    """Remove the profile's ADR 0126 unit once the resident background service runs its reminders (ADR 0167).
+    """Remove the profile's ADR 0126 unit once the resident background service runs its reminders (ADR 0169).
 
     Only an unchanged unit Heinzel wrote is removed (`removed`); a changed or unverified one is kept and its state
     returned, and `absent` means there was none. Call it only from the resident task, which proves the background

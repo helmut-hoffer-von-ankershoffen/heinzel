@@ -5,7 +5,8 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 
-def _published[T](contract: type[T]) -> type[T]:
+def published[T](contract: type[T]) -> type[T]:
+    """Keep the historical installer path as the class's home; reuse the class a resident generation holds."""
     contract.__module__ = "heinzel.kernel.install._installation"
     resident = _sys.modules.get(contract.__module__)
     if resident is None:
@@ -13,7 +14,7 @@ def _published[T](contract: type[T]) -> type[T]:
     return cast("type[T]", vars(resident).get(contract.__name__, contract))
 
 
-@_published
+@published
 @dataclass(frozen=True, slots=True)
 class ToolConstraintPolicy:
     """Opaque snapshot of the validated pre-mutation receipt constraints."""

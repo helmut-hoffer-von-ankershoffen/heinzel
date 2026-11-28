@@ -269,7 +269,7 @@ class JobLet(Let):
 
     The kernel checks the shape of the cron expression (five fields, or an alias like `@daily`) when the job is
     declared; `hz system daemon` checks the values and computes the slots, since the kernel has no cron library.
-    A job has exactly one trigger: `schedule` (cron), `every` (an interval) or `resident` (ADR 0167).
+    A job has exactly one trigger: `schedule` (cron), `every` (an interval) or `resident` (ADR 0169).
     """
 
     func: Callable[..., Any]
@@ -277,9 +277,9 @@ class JobLet(Let):
     schedule: str = ""
     """A five-field cron expression in local time, e.g. `0 9 * * MON`; empty for an interval or resident job."""
     every: timedelta | None = None
-    """Run at slots this far apart, on a fixed grid from the Unix epoch (ADR 0167)."""
+    """Run at slots this far apart, on a fixed grid from the Unix epoch (ADR 0169)."""
     resident: bool = False
-    """Keep one run going: the resident service starts it again whenever it exits (ADR 0167)."""
+    """Keep one run going: the resident service starts it again whenever it exits (ADR 0169)."""
     max_parallel: int = 1
     """How many runs of this job the resident service runs at once."""
     overlap: Literal["skip", "queue"] = "skip"
@@ -302,7 +302,7 @@ class JobLet(Let):
     """Capabilities the job asks for by type, besides its module's (ADR 0028); always read-only."""
 
     def _check_trigger(self) -> None:
-        """Refuse a job without exactly one valid trigger (ADR 0167).
+        """Refuse a job without exactly one valid trigger (ADR 0169).
 
         Raises:
             ValueError: If the trigger, its interval, `max_parallel` or `overlap` is invalid.

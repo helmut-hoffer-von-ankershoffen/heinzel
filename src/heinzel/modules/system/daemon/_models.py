@@ -32,7 +32,7 @@ class DaemonSettings(ModuleSettings):
     mode: Literal["resident", "tick"] = Field(
         default="resident",
         title="Background service",
-        description="resident: one background process runs every task when it is due (ADR 0167); tick: a timer "
+        description="resident: one background process runs every task when it is due (ADR 0169); tick: a timer "
         "starts a short run every few minutes. Applies when the service is installed, restarted or updated.",
         json_schema_extra={"x-expert": True},
     )
@@ -52,7 +52,7 @@ class Wake(StrEnum):
     SCHEDULE = "schedule"
     MANUAL = "manual"
     RESIDENT = "resident"
-    """A run of a resident job, which the resident service starts again whenever it exits (ADR 0167)."""
+    """A run of a resident job, which the resident service starts again whenever it exits (ADR 0169)."""
 
 
 class Disposition(StrEnum):

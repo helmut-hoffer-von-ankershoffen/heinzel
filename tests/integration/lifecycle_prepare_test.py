@@ -13,6 +13,7 @@ from heinzel import HeinzelError
 from heinzel.modules.system.lifecycle._authority import Request, execute
 from heinzel.modules.system.lifecycle._models import Activation, RuntimeManifest, RuntimeProof
 from heinzel.modules.system.lifecycle._store import LifecycleStore, atomic_record
+from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 
@@ -84,7 +85,7 @@ def invoke(store, candidate, expected):
         capture_output=True,
         text=True,
         check=False,
-        timeout=5,
+        timeout=scaled(5),
     )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)

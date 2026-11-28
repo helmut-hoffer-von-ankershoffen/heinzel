@@ -13,14 +13,14 @@ import inspect as inspect
 import json as json
 import logging as logging
 import platform
-import sys
+import sys as sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Annotated as Annotated
 
 import typer as typer
-from pydantic import ValidationError
+from pydantic import ValidationError as ValidationError
 from rich.console import Console
 from rich.logging import RichHandler as RichHandler
 from rich.markup import escape
@@ -39,22 +39,17 @@ from heinzel.heads.cli._branding import footer as _brand_footer
 from heinzel.heads.cli._command import command as command
 from heinzel.heads.cli._mount import Count as Count
 from heinzel.heads.cli._progress import ConsoleProgress as ConsoleProgress
-from heinzel.heads.cli._render import TerminalSafe, message, terminal_safe
+from heinzel.heads.cli._render import TerminalSafe, terminal_safe
+from heinzel.heads.cli._render import message as message
 from heinzel.heads.cli._serve import register_ui_commands as register_ui_commands
 from heinzel.heads.cli._update import print_changelog_header as print_changelog_header
 from heinzel.heads.cli._update import print_notice as print_notice
-from heinzel.heads.cli._update import start_check
-from heinzel.kernel import (
-    DaemonLifecycleWait as DaemonLifecycleWait,
-)
-from heinzel.kernel import (
-    HeinzelError,
-    Origin,
-    boot,
-)
-from heinzel.kernel import (
-    Progress as Progress,
-)
+from heinzel.heads.cli._update import start_check as start_check
+from heinzel.kernel import DaemonLifecycleWait as DaemonLifecycleWait
+from heinzel.kernel import HeinzelError as HeinzelError
+from heinzel.kernel import Origin
+from heinzel.kernel import Progress as Progress
+from heinzel.kernel import boot as boot
 from heinzel.kernel._desktop_app import desktop_app_here
 
 if TYPE_CHECKING:
@@ -165,41 +160,16 @@ def show(kernel: HeadKernel, output: Console) -> None:
     render_overview(kernel, output)
 
 
+def main_banner(kernel: HeadKernel) -> None:
+    """Resolve the historical banner hook when the entry point shows the start screen."""
+    _banner(kernel)
+
+
 def main() -> None:
     """Entry point of the `hz` executable."""
-    if sys.argv[1:3] == ["system", "uninstall"]:
-        from heinzel.heads.cli._uninstall import main as uninstall_main  # noqa: PLC0415 - parse maintenance before discovery
+    from heinzel.heads.cli import _main  # noqa: PLC0415 - entry implementation
 
-        sys.exit(uninstall_main(sys.argv[3:]))
-    try:
-        kernel = boot()
-    except (HeinzelError, ValidationError) as exc:
-        err_console.print(message("Configuration error:", str(exc)))
-        err_console.print("Check the files `hz system config show` lists and your HZ_* environment variables.")
-        sys.exit(EX_CONFIG)
-    bare = not sys.argv[1:]
-    interactive = bare and sys.stdout.isatty() and sys.stdin.isatty()
-    # Interactive status and discovery stay offline.
-    check = None if interactive or "--command-tree" in sys.argv[1:] else start_check(kernel)
-    if bare:
-        _banner(kernel)
-    if interactive:
-        show(kernel, console)  # the help opens with its own blank line, so none is added here
-        build(kernel)(args=["--help"], standalone_mode=False)
-        return
-    try:
-        # Root discovery/help/version still build the complete tree. Click parses the same UI group,
-        # including service subcommands and invalid options, for an invocation beginning with `ui`.
-        ui_only = (
-            sys.argv[1:2] == ["ui"]
-            and any(record.module.name == "ui" for record in kernel.children(None))
-            and not any(arg in {"--help", "-h", "--command-tree", "--version", "-V"} for arg in sys.argv[2:])
-        )
-        app = build(kernel, ui_only=True) if ui_only else build(kernel)
-        app()
-    finally:
-        if check is not None:
-            check.wait()
+    _main.main()
 
 
 def plugin_line(origin: Origin) -> str | None:

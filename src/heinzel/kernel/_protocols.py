@@ -21,11 +21,10 @@ recipients are participants too, so the workflow packet builder drops their addr
 
 import re
 import unicodedata as _unicodedata
-from collections.abc import Iterable
 from typing import Any as _Any
 from typing import Protocol as _Protocol
 
-from heinzel.spec import _calendar, _chat, _contacts, _documents, _mail, _meetings, _provider_text
+from heinzel.spec import _addresses, _calendar, _chat, _contacts, _documents, _mail, _meetings, _provider_text
 from heinzel.spec._code_host import CodeHost as _CodeHost
 from heinzel.spec._code_host import PullRequest as _PullRequest
 from heinzel.spec._team_graph import TeamGraph as _TeamGraph
@@ -91,39 +90,15 @@ SELF_CONTEXT_LENGTH = 60
 
 RESPONSES = ("accepted", "declined", "tentative")
 """The answers `Calendar.respond` gives an invitation."""
-_ADDRESS = re.compile(
-    r"^[^@\s<>,;:\"()\[\]\\\x00-\x1f\x7f]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}$"
-)
+_ADDRESS = _addresses.ADDRESS
 """A plain email address: no display name, nothing that could end or extend a header line."""
-MAX_ATTENDEES = 100
+MAX_ATTENDEES = _addresses.MAX_ATTENDEES
 """Most people one event or one free/busy question names."""
 MAX_TITLE = 300
 MAX_DESCRIPTION = 20_000
 
 
-def plain_addresses(values: Iterable[str], what: str = "Addresses") -> list[str]:
-    """`values` as plain, lower-case email addresses, each once, in order, blanks skipped.
-
-    Plain means nothing that could end or extend a header line: every address a draft or a free/busy question names
-    passes this, in the core and in adapters.
-
-    Raises:
-        ValueError: If one is no plain address (`ada@example.com`), or there are more than `MAX_ATTENDEES`.
-    """
-    found: list[str] = []
-    for value in values:
-        address = value.strip().lower()
-        if not address:
-            continue
-        if not _ADDRESS.fullmatch(address):
-            msg = f"{what}: {value[:100]!r} is not an email address such as ada@example.com"
-            raise ValueError(msg)
-        if address not in found:
-            found.append(address)
-    if len(found) > MAX_ATTENDEES:
-        msg = f"{what}: at most {MAX_ATTENDEES} addresses"
-        raise ValueError(msg)
-    return found
+plain_addresses = _addresses.plain_addresses
 
 
 provider_one_line = _provider_text.provider_one_line
@@ -135,13 +110,7 @@ _one_line = provider_one_line
 _bounded = provider_bounded
 
 
-def free_busy_people(people: str) -> list[str]:
-    """The addresses of `Calendar.free_busy`'s `people`: comma-separated plain addresses, checked like a draft's.
-
-    Raises:
-        ValueError: If one is no plain address, or there are more than `MAX_ATTENDEES`.
-    """
-    return plain_addresses(people.split(","), "People")
+free_busy_people = _addresses.free_busy_people
 
 
 MAIL_HEADERS = frozenset(

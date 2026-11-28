@@ -24,7 +24,7 @@ class DaemonAttestation:
     job_running: Callable[[], bool] = lambda: False
     """Whether a daemon tick is running jobs right now; automatic updates wait for it (ADR 0116)."""
     task_running: Callable[[str], bool] = lambda _task: False
-    """Whether the resident background service runs this task (`<module>:<job>`) right now (ADR 0167)."""
+    """Whether the resident background service runs this task (`<module>:<job>`) right now (ADR 0169)."""
     paused: Callable[[], bool] = lambda: False
     """Whether the background service is installed and paused."""
 

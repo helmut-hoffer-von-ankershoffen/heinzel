@@ -214,7 +214,7 @@ def tick(
     return service.tick(dry_run=dry_run, job=job)
 
 
-# Started by a manager-bound tick of a new version (ADR 0167): waits for that tick to end, then installs the resident
+# Started by a manager-bound tick of a new version (ADR 0169): waits for that tick to end, then installs the resident
 # unit through the ordinary verified install. The CLI only.
 @module.operation(read_only=False, heads={"cli"})
 def migrate(
@@ -225,7 +225,7 @@ def migrate(
     return service.migrate(after_pid)
 
 
-# What launchd or systemd runs in resident mode (ADR 0167); a person runs it with --foreground. The CLI only: it
+# What launchd or systemd runs in resident mode (ADR 0169); a person runs it with --foreground. The CLI only: it
 # supervises processes until SIGTERM.
 @module.operation(read_only=False, heads={"cli"})
 def serve(
@@ -238,7 +238,7 @@ def serve(
     return service.serve(foreground=foreground)
 
 
-# One run of one job, as the resident service's child (ADR 0167). The CLI only, like the tick.
+# One run of one job, as the resident service's child (ADR 0169). The CLI only, like the tick.
 @module.operation(name="run-job", read_only=False, exit_code=_run_exit_code, heads={"cli"})
 def run_job(
     service: DaemonService,

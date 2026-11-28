@@ -15,6 +15,7 @@ from heinzel import HeinzelError
 from heinzel.modules.system.lifecycle import _store
 from heinzel.modules.system.lifecycle._models import Activation, HighWater, RuntimeManifest, RuntimeProof
 from heinzel.modules.system.lifecycle._store import LifecycleStore
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -400,7 +401,7 @@ def test_nested_or_other_thread_attempt_does_not_steal_the_current_authority(inv
         with ThreadPoolExecutor(max_workers=1) as executor:
             future = executor.submit(store.prepare, candidate)
             with pytest.raises(HeinzelError, match="exclusive"):
-                future.result(timeout=3)
+                future.result(timeout=scaled(3))
         assert store.prepare(candidate).candidate == candidate
 
 

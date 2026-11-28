@@ -1,4 +1,4 @@
-"""`serve`, `run-job` and the new job triggers on DaemonService, with a fake clock and fake children (ADR 0167)."""
+"""`serve`, `run-job` and the new job triggers on DaemonService, with a fake clock and fake children (ADR 0169)."""
 
 import json
 from datetime import datetime, timedelta

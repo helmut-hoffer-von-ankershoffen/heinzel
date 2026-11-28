@@ -935,9 +935,12 @@ PLUGIN_REPO = "https://github.com/acme-example/heinzel-plugins"
 class TaggedPlugins(PluginReleases):
     """Tagged releases as `PyPIPluginReleases.announceable` answers: dependencies first, one line per held one."""
 
-    def __init__(self, *, tags=None, held=(), offline=False):
+    def __init__(self, *, tags=None, held=(), offline=False, needs=None):
         self.tags = {"heinzel-maps": MAPS, "heinzel-weather": WEATHER} if tags is None else tags
-        self.held, self.offline = list(held), offline
+        self.held, self.offline, self.needs = list(held), offline, needs or {}
+
+    def release_requires(self, name, release, timeout):
+        return self.needs.get(name, [])
 
     def announceable(self, timeout, old_enough):
         releases = {
@@ -962,14 +965,16 @@ def tagged_pin(name):
     return CorePin("commit", f"{name} @ git+{PLUGIN_REPO}@{'a' * 40}", ref="a" * 40, name=name, git=PLUGIN_REPO)
 
 
-def tagged_updater(make_kernel, tmp_path, plugins):
+def tagged_updater(make_kernel, tmp_path, plugins, core="9.9.9"):
     made, clock, calls, kernel = updater(make_kernel, tmp_path)
+    kernel.bind(ReleaseSource, Releases(latest=core))
     receipt = Receipt(CorePin("release", "heinzel", ref="v0.1.0", git="https://github.com/org/heinzel"), tmp_path)
     receipt.plugin_pins = lambda: [
         tagged_pin("heinzel-maps"),
         tagged_pin("heinzel-weather"),
         CorePin("ref", "heinzel-crm @ git+https://example.test/crm@main", ref="main", name="heinzel-crm"),
     ]
+    receipt.installed_versions = lambda names: {"heinzel-maps": "0.2.0", "heinzel-weather": "0.4.0"}
     kernel.bind(Installation, receipt)
     kernel.bind(PluginReleases, plugins)
     return made, clock, calls
@@ -999,17 +1004,58 @@ def test_tagged_plugins_are_announced_with_their_commits_dependencies_first_and_
     assert news["core"] == "9.9.9"  # a held plugin never holds hz
 
 
-@pytest.mark.parametrize("plugins", [TaggedPlugins(tags={"heinzel-maps": MAPS}), TaggedPlugins(offline=True)])
-def test_a_plugin_tag_that_moved_or_cant_be_asked_installs_nothing(make_kernel, tmp_path, plugins):
-    made, clock, calls = tagged_updater(make_kernel, tmp_path, plugins)
+def test_a_plugin_tag_that_moved_holds_only_that_plugin_while_hz_and_the_others_apply(make_kernel, tmp_path):
+    made, clock, calls = tagged_updater(make_kernel, tmp_path, TaggedPlugins(tags={"heinzel-maps": MAPS}))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert calls["update"] == 1
+    news = made.applied[0]
+    assert (news["core"], news["plugins"], news["plugin_commits"]) == (
+        "9.9.9",
+        {"heinzel-maps": "0.3.0"},
+        {"heinzel-maps": MAPS},
+    )
+    assert made.status().plugins_held == [
+        "heinzel-weather 0.4.1 waits: its tag names another commit than when it was announced."
+    ]
+
+
+def test_a_plugin_tag_that_cant_be_asked_holds_those_plugins_and_hz_still_applies(make_kernel, tmp_path):
+    made, clock, calls = tagged_updater(make_kernel, tmp_path, TaggedPlugins(offline=True))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert calls["update"] == 1
+    assert (made.applied[0]["core"], made.applied[0]["plugins"]) == ("9.9.9", {})
+    assert "plugin_commits" not in made.applied[0]
+    assert made.status().plugins_held == [
+        "heinzel-maps 0.3.0 waits: its tag couldn't be asked (offline).",
+        "heinzel-weather 0.4.1 waits: its tag couldn't be asked (offline).",
+    ]
+
+
+def test_a_plugin_that_needs_one_whose_tag_moved_waits_with_it(make_kernel, tmp_path):
+    plugins = TaggedPlugins(tags={"heinzel-weather": WEATHER}, needs={"heinzel-weather": ["heinzel-maps>=0.3"]})
+    made, clock, _calls = tagged_updater(make_kernel, tmp_path, plugins)
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert (made.applied[0]["core"], made.applied[0]["plugins"]) == ("9.9.9", {})
+    assert made.status().plugins_held == [
+        "heinzel-maps 0.3.0 waits: its tag names another commit than when it was announced.",
+        (
+            "heinzel-weather 0.4.1 waits for heinzel-maps: it needs heinzel-maps>=0.3, whose update to 0.3.0 can't "
+            "be installed yet."
+        ),
+    ]
+
+
+def test_a_moved_plugin_tag_with_nothing_else_to_apply_installs_nothing_and_says_so(make_kernel, tmp_path):
+    made, clock, calls = tagged_updater(make_kernel, tmp_path, TaggedPlugins(tags={}), core="1.0.0")  # hz is newest
     advance(made, clock, 5 * 60)
     advance(made, clock, 30)
     assert calls["update"] == 0
-    message = made.status().message or ""
-    if plugins.offline:
-        assert message == auto.failure_message("1.0.0")
-    else:
-        assert message.startswith("The tag of heinzel-weather 0.4.1 names another commit than when it was announced")
+    assert (made.status().message or "").startswith(
+        "The tag of heinzel-maps 0.3.0 names another commit than when it was announced"
+    )
 
 
 def test_the_plan_keeps_plugin_commits_what_it_follows_and_what_waits_across_a_restart():
