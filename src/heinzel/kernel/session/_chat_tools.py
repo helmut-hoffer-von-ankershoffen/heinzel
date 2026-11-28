@@ -476,7 +476,7 @@ class FoundTool:
         log_ = self.log or AgentWriteLog()
         salt = self._salt()
         name = self.found.name
-        audit_write(caller, module, name, jsonable, policy="propose", outcome=outcome, error=error, salt=salt)
+        guarded_audit(caller, module, name, jsonable, policy="propose", outcome=outcome, error=error, salt=salt)
         try:
             log_.record(caller, module, name, jsonable, policy="propose", outcome=outcome)
         except Exception:  # noqa: BLE001 - the record must never fail the call it describes
@@ -591,6 +591,24 @@ def write_policy(kernel: "KernelView", item: Exposed, arguments: Mapping[str, An
     return agent_writes(operation, arguments, builtin=builtin, acknowledged=allowed)
 
 
+def guarded_audit(  # noqa: PLR0913 - one flat audit line
+    caller: Caller,
+    module: str,
+    name: str,
+    arguments: Mapping[str, Any],
+    *,
+    policy: AgentWrites,
+    outcome: WriteOutcome,
+    error: str | None,
+    salt: bytes,
+) -> None:
+    """`audit_write`, but a failing audit line never makes a write that ran look failed."""
+    try:
+        audit_write(caller, module, name, arguments, policy=policy, outcome=outcome, error=error, salt=salt)
+    except Exception:  # noqa: BLE001 - the audit line must never fail or undo the write it describes
+        log_event(log, "agent.write.audit_failed", level=logging.ERROR, exc_info=True)
+
+
 def note_write(  # noqa: PLR0913 - one flat entry
     kernel: "KernelView",
     caller: Caller,
@@ -608,7 +626,7 @@ def note_write(  # noqa: PLR0913 - one flat entry
         salt = record.salt()
     except Exception:  # noqa: BLE001 - an unreadable salt must not stop the audit line
         salt = AgentWriteLog().salt()
-    audit_write(caller, module, name, arguments, policy=policy, outcome=outcome, error=error, salt=salt)
+    guarded_audit(caller, module, name, arguments, policy=policy, outcome=outcome, error=error, salt=salt)
     try:
         record.record(caller, module, name, arguments, policy=policy, outcome=outcome)
     except Exception:  # noqa: BLE001 - the record must never fail or undo the write it describes

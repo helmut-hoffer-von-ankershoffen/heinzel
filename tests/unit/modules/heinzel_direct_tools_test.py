@@ -141,6 +141,21 @@ def test_a_direct_write_runs_for_its_own_heinzel_only(kernel, ran):
     assert ran == ["pin"]
 
 
+def test_a_failing_audit_line_never_makes_a_write_that_ran_look_failed(kernel, ran, monkeypatch, caplog):
+    kernel.bind(AgentWriteLog, Allowed())
+    actions = actions_chat(kernel)
+
+    def broken(*_args, **_fields):
+        msg = "the audit log is unwritable"
+        raise OSError(msg)
+
+    monkeypatch.setattr(chat_tools_module, "audit_write", broken)
+    assert "pinned" in tool(kernel, actions, "desk_pin").call({"session_id": HEINZEL})
+    assert str(tool(kernel, actions, "desk_publish").call({"title": "Week 43"})).startswith("Not run: ")
+    assert ran == ["pin"]
+    assert "agent.write.audit_failed" in caplog.text
+
+
 def test_a_proposal_waits_in_the_actions_chat_and_runs_on_the_person_s_yes(kernel, ran):
     actions = actions_chat(kernel)
     text = tool(kernel, actions, "desk_publish").call({"title": "Week 43"})
