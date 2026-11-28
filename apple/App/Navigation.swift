@@ -266,7 +266,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private weak var noticeAlert: UIAlertController?
     #endif
     private let reportError: (WorkspaceProblem) -> Void
-    private let isWidgetWorkspaceCurrent: () -> Bool
+    var isWidgetWorkspaceCurrent: () -> Bool
     private let isMenuWorkspaceCurrent: () -> Bool
     private let openWorkspaceChooser: () -> Bool
     private let selectedWorkspaceName: () -> String?
