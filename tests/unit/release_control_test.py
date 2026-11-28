@@ -440,3 +440,81 @@ def test_the_audit_record_keeps_every_status_and_the_control_runs(status):
     assert [run["id"] for run in record["control_runs"]] == [7]
     assert record["control_runs"][0]["actor"] == "owner-login"
     assert record["table"][1] == {"stage": "tag", "state": "success", "detail": "", "url": ""}
+
+
+WHEEL_URL = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v0.9.59/heinzel-0.9.59-py3-none-any.whl"
+
+
+def test_core_released_tells_plugins_the_exact_accepted_wheel(control):
+    sent, posts = [], []
+    line = control.notify_plugins(
+        "0.9.59",
+        WHEEL_URL,
+        "a" * 64,
+        env={"RELEASE_TOKEN": "fixture-token"},
+        send=lambda body, token: sent.append((body, token)),
+        post=lambda state, text: posts.append((state, text)),
+    )
+    assert sent == [
+        (
+            {
+                "event_type": "core-released",
+                "client_payload": {
+                    "version": "0.9.59",
+                    "tag": "v0.9.59",
+                    "wheel_url": WHEEL_URL,
+                    "wheel_sha256": "a" * 64,
+                },
+            },
+            "fixture-token",
+        )
+    ]
+    assert posts == [("success", line)]
+
+
+@pytest.mark.parametrize(
+    ("env", "send", "reason"),
+    [
+        ({}, None, "RELEASE_TOKEN is missing"),
+        ({"RELEASE_TOKEN": "t"}, "broken", "dispatch failed"),
+    ],
+)
+def test_a_failed_announcement_is_posted_never_raised(control, env, send, reason):
+    def broken(body, token):
+        error = "dispatch failed: HTTP 403"
+        raise control.ControlError(error)
+
+    posts = []
+    line = control.notify_plugins(
+        "0.9.59",
+        WHEEL_URL,
+        "a" * 64,
+        env=env,
+        send=broken if send else lambda body, token: pytest.fail("sent without a token"),
+        post=lambda state, text: posts.append((state, text)),
+    )
+    assert reason in line
+    assert posts == [("failure", line)]
+
+
+@pytest.mark.parametrize(
+    ("version", "url", "digest"),
+    [
+        ("0.9", WHEEL_URL, "a" * 64),
+        ("0.9.59", WHEEL_URL.replace("heinzel/releases", "other/releases"), "a" * 64),
+        ("0.9.59", WHEEL_URL.replace("v0.9.59/", "v0.9.58/"), "a" * 64),
+        ("0.9.59", WHEEL_URL, "short"),
+    ],
+)
+def test_only_the_releases_own_wheel_is_announced(control, version, url, digest):
+    posts = []
+    line = control.notify_plugins(
+        version,
+        url,
+        digest,
+        env={"RELEASE_TOKEN": "t"},
+        send=lambda body, token: pytest.fail("sent"),
+        post=lambda *a: posts.append(a),
+    )
+    assert "not told" in line
+    assert posts[0][0] == "failure"

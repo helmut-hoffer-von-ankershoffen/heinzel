@@ -39,6 +39,7 @@ jobs:
       wheel: ${{ steps.snapshot.outputs.wheel_sha256 }}
       profile: ${{ steps.snapshot.outputs.profile_sha256 }}
       commit: ${{ steps.commit.outputs.commit }}
+      wheel_url: ${{ steps.core-published.outputs.wheel_url }}
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
@@ -289,6 +290,21 @@ jobs:
           uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py "$VERSION" \
             --record "$RUNNER_TEMP/release-record.json" > /dev/null
           gh release upload "v$VERSION" "$RUNNER_TEMP/release-record.json" -R "$GITHUB_REPOSITORY" --clobber
+      # After the marker and Latest: the plugins' gallery-refresh.yml recaptures against this Core (lesson 15). A
+      # missing token or a failed dispatch is logged and posted as release/plugins; it never fails the release.
+      - name: Tell the plugins repository that v${{ inputs.version }} is accepted (core-released)
+        if: ${{ !cancelled() && steps.verdict.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && secrets.RELEASE_TOKEN || '' }}
+          VERSION: ${{ inputs.version }}
+          WHEEL_URL: ${{ needs.publish.outputs.wheel_url }}
+          WHEEL: ${{ needs.publish.outputs.wheel }}
+          COMMIT: ${{ needs.publish.outputs.commit }}
+        run: >-
+          python3 -I scripts/release_control.py notify-plugins --version "$VERSION" --wheel-url "$WHEEL_URL"
+          --wheel-sha256 "$WHEEL" --commit "$COMMIT"
 
   close-tail:
     name: Record release/tail
