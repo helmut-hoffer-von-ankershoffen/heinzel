@@ -14,6 +14,8 @@ from pathlib import Path
 import pytest
 from coverage import CoverageData
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.integration
 REPO = Path(__file__).resolve().parents[2]
 
@@ -90,7 +92,9 @@ def test_analysis_preserves_coverage_of_instrumented_xdist_workers(tmp_path):
         "COVERAGE_PROCESS_START": str(config),
     }
     env.pop("COVERAGE_PROCESS_CONFIG", None)  # the outer suite's own measurement, if any, must not configure the probe
-    subprocess.run([sys.executable, str(probe)], cwd=tmp_path, env=env, check=True, capture_output=True, timeout=90)
+    subprocess.run(
+        [sys.executable, str(probe)], cwd=tmp_path, env=env, check=True, capture_output=True, timeout=scaled(90)
+    )
     # Read the probe's data files directly: no combine or report interpreters, and nothing measured is disturbed.
     executed: set[int] = set()
     for path in tmp_path.glob(".coverage.*"):
