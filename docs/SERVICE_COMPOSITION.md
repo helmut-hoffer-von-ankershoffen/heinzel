@@ -11,13 +11,19 @@ Secrets remain unkeyed, never preset or retained as answers, and scripted transc
 
 ## Exceptions that may only shrink
 
-- `_compose._current_user` stays lazy and reads trusted user configuration. Moving identity requires preserving
-  its home-relative state selection and proving that project configuration cannot redirect identity storage.
-- Credentials and approval remain with their existing owners. Extraction needs explicit storage and approval
-  ports with equivalent caller authority; generic host overrides must not manufacture that authority.
 - Local web runtime stays in place: origin replacement and session registration share a lock and revocation
   callback. Moving it needs concurrent registration/revocation parity, not merely endpoint model parity.
-- Installation composition remains with the installation lane; session storage retains its existing service owner.
+- `CompiledJobs` and `JobInactive` stay in `kernel/_jobs.py` until `JobLet` leaves `kernel/_lets.py` (K1d): services
+  cannot name a kernel type.
+- Session storage retains its existing service owner.
+
+Resolved in 0.9.59: `kernel/_compose.py` defines no code. It names the runtime types from their published paths and
+passes its namespace to `services/core/_composition.default_services`, so resident classes and patches on the root
+still apply. Identity (`services/core/_identity.py`) keeps its lazy, home-relative state selection, and a project
+configuration cannot redirect it (`current_user_identity_test.py`). Credentials and approval moved behind their
+storage and approval-journal ports with the same caller authority (`credentials_identity_test.py`,
+`approval_identity_test.py`); the keychain import ban covers services and spec too. Installation composition moved
+with the installation lane (`services/install/_installation.py`).
 
 Do not expand these exceptions to add new business behavior to kernel facades. The identity/parity tests check
 exports, serialized class paths, kernel-local defaults, lazy factories, instance precedence and later rebinding.

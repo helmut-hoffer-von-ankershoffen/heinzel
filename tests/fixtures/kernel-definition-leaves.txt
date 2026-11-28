@@ -9,7 +9,6 @@ src/heinzel/kernel/_calendar_sources.py
 src/heinzel/kernel/_captured_source.py
 src/heinzel/kernel/_captured_write.py
 src/heinzel/kernel/_claude_code.py
-src/heinzel/kernel/_compose.py
 src/heinzel/kernel/_connected_read.py
 src/heinzel/kernel/_daemon_attestation.py
 src/heinzel/kernel/_daemon_recovery.py
