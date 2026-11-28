@@ -63,7 +63,10 @@ PERSONAL_OPERATIONS = frozenset(
         "queue-agent-notification",
     }
 )
-"""The `heinzel` reviews a personal chat may hold; a Heinzel's actions chat may hold none of them."""
+"""The `heinzel` reviews a personal chat may hold; a Heinzel's actions chat may hold none of them.
+
+`deliver-channel-item` has no operation any more (the connected_channels preview was deleted): the name stays so a
+personal chat that still holds such an action loads, and the action stays behind the approval path, where it fails."""
 PROPOSALS = "proposals.jsonl"
 LOCK = "session.lock"
 LOCK_TRIES = 5

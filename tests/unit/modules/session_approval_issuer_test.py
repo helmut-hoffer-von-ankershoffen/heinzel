@@ -42,7 +42,6 @@ def _issuer(service, status=None):
     [
         ("publish-draft-workflow", "Draft workflow review is unavailable"),
         ("share-draft-link", "Draft workflow review is unavailable"),
-        ("deliver-channel-item", "Channel review is unavailable"),
         ("execute-captured-write", "Captured write review is unavailable"),
         ("queue-agent-notification", "Notification review is unavailable"),
         ("approve-connected-read-set", "Connected read-set review is unavailable"),
@@ -71,7 +70,6 @@ def test_malformed_approval_arguments_are_refused(service, arguments):
         ("approve-agent-schedule", "Schedule review is unavailable"),
         ("approve-connected-read", "Connected read review is unavailable"),
         ("queue-agent-notification", "Notification review is unavailable"),
-        ("deliver-channel-item", "channel posting changed"),
         ("execute-captured-write", "Captured write review is unavailable"),
     ],
 )

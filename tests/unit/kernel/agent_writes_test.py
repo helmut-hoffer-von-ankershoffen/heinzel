@@ -222,6 +222,17 @@ def core_writes(kernel):
     return [(record, op) for record, op in kernel.lets(OperationLet) if not op.read_only and record.origin.builtin]
 
 
+def test_the_deleted_channel_operations_are_gone_from_every_head(kernel):
+    names = {(record.qualname, op.name) for record, op in kernel.lets(OperationLet)}
+    gone = {
+        ("heinzel", "propose-channel-item"),
+        ("heinzel", "deliver-channel-item"),
+        ("heinzel", "channel-item-status"),
+        ("system.runner.chat", "propose-channel-item"),
+    }
+    assert names & gone == set()
+
+
 def test_every_core_write_an_agent_head_offers_has_an_explicit_marker(kernel):
     unmarked = [
         f"{record.qualname} {op.name}"
@@ -244,7 +255,6 @@ def test_the_persons_own_operations_are_never_for_agents(kernel):
         ("heinzel", "approve-model-grant"),
         ("heinzel", "accept-agent-contract"),
         ("heinzel", "execute-captured-write"),
-        ("heinzel", "deliver-channel-item"),
         ("heinzel", "publish-draft-workflow"),
         ("heinzel", "share-draft-link"),
         ("system.bookmark", "favicon"),

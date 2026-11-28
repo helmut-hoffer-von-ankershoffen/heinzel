@@ -14,15 +14,15 @@ def test_every_flag_is_off_by_default():
 
 def test_a_named_flag_is_on_and_others_stay_off(monkeypatch):
     monkeypatch.setitem(FEATURES, "other", "Another one.")
-    settings = Settings(features=frozenset({"connected_channels"}))
-    assert feature_enabled(settings, "connected_channels")
+    settings = Settings(features=frozenset({"native_audio"}))
+    assert feature_enabled(settings, "native_audio")
     assert not feature_enabled(settings, "other")
 
 
 def test_the_environment_takes_a_comma_separated_list(monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", "connected_channels, typo")
+    monkeypatch.setenv("HZ_FEATURES", "native_audio, typo")
     settings = Settings()
-    assert feature_enabled(settings, "connected_channels")
+    assert feature_enabled(settings, "native_audio")
     assert unknown_features(settings) == ["typo"]
 
 
@@ -32,7 +32,9 @@ def test_an_unregistered_name_in_code_is_a_bug():
         feature_enabled(settings, "typo")
 
 
-@pytest.mark.parametrize("retired", ["persistent_web", "sidebar_browser", "durable_agents", "connected_frontdoor"])
+@pytest.mark.parametrize(
+    "retired", ["persistent_web", "sidebar_browser", "durable_agents", "connected_frontdoor", "connected_channels"]
+)
 def test_retired_preview_setting_is_harmless_without_hiding_other_unknown_flags(retired):
     settings = Settings(features={retired, "misspelled"})
     assert retired not in FEATURES
@@ -44,3 +46,12 @@ def test_the_retired_one_chat_flag_is_harmless_without_hiding_other_unknown_flag
     settings = Settings(features={"one_chat", "persistent_web", "misspelled"})
     assert "one_chat" not in FEATURES
     assert unknown_features(settings) == ["misspelled"]
+
+
+def test_the_deleted_connected_channels_flag_switches_nothing_on():
+    """ADR 0160 sends notices and questions to the owner's own chat; the channel preview and its reply job are gone."""
+    settings = Settings(features=frozenset({"connected_channels"}))
+    assert "connected_channels" not in FEATURES
+    assert unknown_features(settings) == []
+    with pytest.raises(KeyError):
+        feature_enabled(settings, "connected_channels")
