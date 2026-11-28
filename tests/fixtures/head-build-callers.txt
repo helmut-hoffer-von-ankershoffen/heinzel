@@ -58,7 +58,6 @@ cli tests/unit/heads/mcp_standard_project_test.py
 cli tests/unit/modules/daemon_lifecycle_wait_test.py
 mcp tests/integration/chat_test.py
 mcp tests/integration/credential_test.py
-mcp tests/integration/durable_origin_test.py
 mcp tests/integration/heads_test.py
 mcp tests/integration/plugin_extensions_test.py
 mcp tests/integration/plugin_web_test.py
@@ -77,14 +76,12 @@ web tests/integration/config_reveal_test.py
 web tests/integration/contributions_test.py
 web tests/integration/daemon_web_test.py
 web tests/integration/expert_test.py
-web tests/integration/graph_test.py
 web tests/integration/mcp_endpoint_test.py
 web tests/integration/notify_stream_test.py
 web tests/integration/notify_test.py
 web tests/integration/org_agenda_test.py
 web tests/integration/plugin_extensions_test.py
 web tests/integration/plugin_web_test.py
-web tests/integration/profile_edit_test.py
 web tests/integration/runtime/client/web_devices_test.py
 web tests/integration/sound_test.py
 web tests/integration/theme_test.py

@@ -13,10 +13,9 @@ from pathlib import Path
 
 import jsonschema
 import pytest
-from fastapi.testclient import TestClient
 
 from heinzel import Config, Kernel
-from heinzel.heads import web
+from heinzel.testing.heads import OperationNotExposedError, operate
 from heinzel.testing.transports import CliHarness, RestHarness
 
 pytestmark = pytest.mark.integration
@@ -27,7 +26,6 @@ EXPECTED = FIXTURES / "weekly-report.jgf.json"
 WEB_FIXTURE = ROOT / "web" / "src" / "test" / "fixtures" / "graph.jgf.json"
 SCHEMA = json.loads((ROOT / "docs" / "schemas" / "team-graph-1.json").read_text(encoding="utf-8"))
 FRIDAY = "2026-10-23T15:00+01:00"
-TOKEN = "s3ssion-token-for-tests"
 
 
 def hz(kernel: Kernel, *args: str) -> tuple[int, dict | list | str]:
@@ -178,11 +176,11 @@ def test_the_report_commands_are_cli_and_mcp_only_and_the_graph_is_on_the_web_he
     rest = RestHarness(kernel).client()
     assert rest.get("/graph", params={"at": FRIDAY}).status_code == 404
     assert rest.post("/report/heartbeat", params={"heinzel": "x"}).status_code == 404
-    app = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url="http://127.0.0.1:8000")
-    response = app.get("/api/graph", params={"at": FRIDAY}, headers={"Authorization": f"Bearer {TOKEN}"})
-    assert response.status_code == 200, response.text
-    assert response.json() == json.loads(EXPECTED.read_text(encoding="utf-8"))
-    assert app.post("/api/report/heartbeat", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 404
+    response = operate("web", kernel, "graph", at=FRIDAY)
+    assert response.status == 200, response.detail
+    assert response.payload == json.loads(EXPECTED.read_text(encoding="utf-8"))
+    with pytest.raises(OperationNotExposedError):
+        operate("web", kernel, "report.heartbeat", heinzel="x")
 
 
 def test_the_graph_keeper_is_a_playbook_template_whose_contract_reads_the_graph(kernel):
