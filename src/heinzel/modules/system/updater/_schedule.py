@@ -192,6 +192,8 @@ class Schedule:
         self._run_update = update or self._update
         self.development = development(kernel.settings.state_dir) if callable(development) else development
         self._lock = threading.Lock()
+        # One person-asked look at a time; a press meanwhile waits for it and shares its answer.
+        self._recheck_lock = threading.Lock()
         self._stop = threading.Event()
         folder = kernel.settings.state_dir / "web"
         self._path = folder / FILENAME
@@ -731,17 +733,21 @@ class Schedule:
             )
 
     def recheck(self) -> AutoUpdateStatus:
-        """Look for news now because a person asked (the pane's retry button), at most once every ten seconds."""
-        now = self._clock()
-        if self._looked is not None and now - self._looked[0] < RECHECK_GAP:
+        """Look for news now because a person asked (the pane's retry button), at most once a minute.
+
+        Presses at the same moment share one look: the later ones wait for it and then find it too recent.
+        """
+        with self._recheck_lock:
+            now = self._clock()
+            if self._looked is not None and now - self._looked[0] < RECHECK_GAP:
+                return self.status()
+            if self.reason() is None:
+                self.check(now)
+            elif self.development is None and self._read_settings().update_check:
+                # Automatic updates can't run here, but the pane still shows when hz itself was last looked up.
+                ReleaseCache(self._kernel.settings.cache_dir).refresh(self._kernel.resolve(ReleaseSource), TIMEOUT)
+                self._looked = (now, ReleaseCache(self._kernel.settings.cache_dir).error is None, False)
             return self.status()
-        if self.reason() is None:
-            self.check(now)
-        elif self.development is None and self._read_settings().update_check:
-            # Automatic updates can't run here, but the pane still shows when hz itself was last looked up.
-            ReleaseCache(self._kernel.settings.cache_dir).refresh(self._kernel.resolve(ReleaseSource), TIMEOUT)
-            self._looked = (now, ReleaseCache(self._kernel.settings.cache_dir).error is None, False)
-        return self.status()
 
     def postpone(self) -> AutoUpdateStatus:
         """Put the update off by an hour, for every window."""

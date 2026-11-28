@@ -110,6 +110,8 @@ export const plugins = {
   "plugins.galleryFor": "Screenshot gallery: {name}",
   "plugins.fullSizeFor": "Open full size: {caption}",
   "plugins.closeScreenshot": "Close screenshot",
+  "plugins.previousScreenshot": "Previous screenshot",
+  "plugins.nextScreenshot": "Next screenshot",
   "plugins.chooseScreenshot": "Choose a screenshot",
   "plugins.privateGallery": "Private previews stay in the plugin's repository.",
   "plugins.unknownGallery": "No public GitHub preview. Open the plugin's repository.",

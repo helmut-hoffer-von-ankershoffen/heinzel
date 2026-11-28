@@ -4,6 +4,7 @@ Both variants install as `Heinzelmaennchen.app` in the same folder, so the name 
 `Contents/Info.plist` does. The installer, the updater, `hz --version` and the about API all read it here.
 """
 
+import os
 import platform
 import plistlib
 import stat
@@ -77,8 +78,15 @@ def read_bundle(bundle: Path) -> DesktopApp | None:
     )
 
 
+def desktop_isolated() -> bool:
+    """Whether this disposable session excludes the Mac's managed desktop app."""
+    return os.environ.get("HZ_DESKTOP_ISOLATED") == "1"
+
+
 def installed_desktop_app(home: Path, system: Path | None = None) -> DesktopApp | None:
     """The bundle in /Applications (or `system`), else in ~/Applications; None when neither holds one."""
+    if desktop_isolated():
+        return None
     for folder in dict.fromkeys((system or SYSTEM_APPLICATIONS, home / "Applications")):
         if (found := read_bundle(folder / BUNDLE_NAME)) is not None:
             return found

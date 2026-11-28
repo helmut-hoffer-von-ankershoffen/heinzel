@@ -20,7 +20,7 @@ from heinzel.heads._desktop_release import DesktopFlavor, platform_flavor
 from heinzel.heads.cli._progress import StepReporter
 from heinzel.heads.cli._render import message
 from heinzel.kernel import KERNEL_SECTION, Installation
-from heinzel.kernel._desktop_app import read_bundle
+from heinzel.kernel._desktop_app import desktop_isolated, read_bundle
 from heinzel.kernel._desktop_update_promise import update_on_quit_done, update_on_quit_promised
 
 if TYPE_CHECKING:
@@ -83,7 +83,7 @@ def _refresh_after_exit(kernel: "_head_view.HeadKernel", home: Path | None = Non
     It runs under automatic updates, or when an update promised the person that the app installs when quit
     (`UPDATE_ON_QUIT`); that promise is forgotten once the app is at this hz's release.
     """
-    if platform.system() != "Darwin":
+    if desktop_isolated() or platform.system() != "Darwin":
         return
     from heinzel.heads._desktop_installation import install_desktop  # noqa: PLC0415 - packaged app exit only
 
@@ -237,6 +237,8 @@ def _install_app(  # noqa: PLR0913 - the options of hz app install, shared with 
     Raises:
         typer.Exit: If the app cannot be installed now.
     """
+    if desktop_isolated():
+        _say(error, say.isolated_session())
     from heinzel.heads._desktop_installation import (  # noqa: PLC0415 - native install only
         LeftoverInstallError,
         install_desktop,
@@ -406,6 +408,8 @@ def _open_app(kernel: "_head_view.HeadKernel", output: Console, error: Console, 
         _RefusedError: Never past this function; it is told to the person and ends as an exit.
         typer.Exit: If it cannot be installed, would not open, or `open` fails.
     """
+    if desktop_isolated():
+        _say(error, say.isolated_session())
     from heinzel.heads._desktop_installation import desktop_location  # noqa: PLC0415 - native only
     from heinzel.heads._desktop_seal import inspect_bundle  # noqa: PLC0415 - native only
 

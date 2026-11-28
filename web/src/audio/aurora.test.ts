@@ -12,6 +12,7 @@ import {
   moteAlpha,
   parseColor,
   ribbonOffset,
+  SOFTWARE_MAX_PIXELS,
   sampleLevels,
   spawnMote,
   stepMotes,
@@ -79,6 +80,9 @@ describe("aurora maths", () => {
     expect(canvasSize(1000, 800, 1)).toMatchObject({ ratio: 1, width: 1000, height: 800 });
     const huge = canvasSize(5120, 2880, 2);
     expect(huge.width * huge.height).toBeLessThanOrEqual(2_430_000);
+    const memory = canvasSize(1920, 1080, 2, SOFTWARE_MAX_PIXELS);
+    expect(memory.width * memory.height).toBeLessThanOrEqual(SOFTWARE_MAX_PIXELS * 1.01);
+    expect(memory.ratio).toBeLessThan(1);
   });
 
   it("drifts sparks up, fades them and removes the finished ones", () => {

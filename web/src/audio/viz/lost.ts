@@ -8,6 +8,8 @@
 export const LOST_GRACE_MS = 1000;
 /** Replacements after which the canvases draw in memory (`willReadFrequently`), off the GPU that keeps failing. */
 export const SOFTWARE_AFTER = 2;
+/** Replacements after which a context that keeps getting lost stays lost: no endless remount loop. */
+export const MAX_REPLACEMENTS = SOFTWARE_AFTER + 2;
 
 type Lossy = { isContextLost?: () => boolean };
 

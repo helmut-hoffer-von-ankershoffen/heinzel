@@ -39,7 +39,11 @@ contextBridge.exposeInMainWorld("heinzelDesktop", Object.freeze({
 
 // Only trusted native input in this main frame lets the next external link open in the default browser.
 const activate = (event) => { if (event.isTrusted) void ipcRenderer.invoke("hz:user-activation").catch(() => {}); };
-for (const name of ["pointerdown", "keydown", "click"]) document.addEventListener(name, activate, true);
+// A key activates a link or button only as Enter or Space, and never while the person types into a field.
+const editable = (target) => typeof Element === "function" && target instanceof Element
+  && (target.isContentEditable === true || target.closest?.("input, textarea, select, [contenteditable]") != null);
+const activateKey = (event) => { if ((event.key === "Enter" || event.key === " ") && !editable(event.target)) activate(event); };
+for (const name of ["pointerdown", "keydown", "click"]) document.addEventListener(name, name === "keydown" ? activateKey : activate, true);
 document.addEventListener("pointerup", event => {
   if (event.target instanceof HTMLInputElement && event.target.hasAttribute("data-album-seek")) activate(event);
 }, true);

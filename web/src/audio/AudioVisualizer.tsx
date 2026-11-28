@@ -6,15 +6,19 @@ import {
   Mic,
   MicOff,
   MonitorSpeaker,
+  PanelLeftOpen,
+  Settings2,
   Sparkles,
   Speaker,
   Users,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { requestMenuAction } from "@/about/menu";
 import { FooterItem, type State } from "@/components/FooterItem";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import type { HeinzelLook } from "@/components/heinzel";
+import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { type Segment, SegmentedControl } from "@/components/ui/segmented";
 import { t } from "@/i18n";
@@ -29,6 +33,7 @@ import {
   FRAME_MS,
   isSettled,
   readPalette,
+  SOFTWARE_MAX_PIXELS,
   stepState,
 } from "./aurora";
 import { type CapturedAudio, captureAudio, captureMicrophone, hasDesktopAudio, systemAudioAvailable } from "./capture";
@@ -36,7 +41,7 @@ import { useOwnAudio } from "./own";
 import { Analysis, bandRanges } from "./viz/analysis";
 import { watchTheme } from "./viz/color";
 import { drawHalo } from "./viz/halo";
-import { SOFTWARE_AFTER, watchLost } from "./viz/lost";
+import { MAX_REPLACEMENTS, SOFTWARE_AFTER, watchLost } from "./viz/lost";
 import { drawRail } from "./viz/rail";
 import { STYLES, setMaster, setStyle, styleOn, useVizSettings, type VizStyle } from "./viz/settings";
 import { useVizStage } from "./viz/stage";
@@ -168,7 +173,7 @@ function microphoneProblem(error: unknown) {
 function captureProblem(error: unknown) {
   if (error instanceof DOMException && error.name === "AbortError") return "Audio sharing was cancelled.";
   if (error instanceof DOMException && error.name === "NotAllowedError")
-    return "Audio sharing was cancelled or blocked. Your browser or operating system may not offer audio for this source.";
+    return "Audio sharing was cancelled or blocked.";
   return error instanceof Error ? error.message : "Audio sharing is unavailable.";
 }
 
@@ -204,7 +209,8 @@ export function AudioVisualizer({
   const [hasSignal, setHasSignal] = useState(false);
   /**
    * Bumped when a lost canvas context does not come back: every canvas is keyed by it, so React mounts new elements
-   * with new contexts. After `SOFTWARE_AFTER` replacements they draw in memory, off the GPU that keeps failing.
+   * with new contexts. After `SOFTWARE_AFTER` replacements they draw in memory, off the GPU that keeps failing, at
+   * fewer pixels; after `MAX_REPLACEMENTS` a context that is lost again stays lost instead of remounting forever.
    */
   const [canvasGeneration, setCanvasGeneration] = useState(0);
   const software = canvasGeneration >= SOFTWARE_AFTER;
@@ -470,7 +476,7 @@ export function AudioVisualizer({
     const sizeOf = (element: HTMLCanvasElement, context: CanvasRenderingContext2D) => {
       const width = Math.max(1, element.clientWidth);
       const height = Math.max(1, element.clientHeight);
-      const next = canvasSize(width, height, window.devicePixelRatio);
+      const next = canvasSize(width, height, window.devicePixelRatio, software ? SOFTWARE_MAX_PIXELS : undefined);
       if (element.width !== next.width || element.height !== next.height) {
         element.width = next.width;
         element.height = next.height;
@@ -609,7 +615,7 @@ export function AudioVisualizer({
     };
     // Not back after the grace time (a GPU process that did not recover): replace every canvas.
     const lost = watchLost(canvases, [railContext, skyContext, ringContext, crowdContext], restored, () =>
-      setCanvasGeneration((generation) => generation + 1),
+      setCanvasGeneration((generation) => Math.min(MAX_REPLACEMENTS, generation + 1)),
     );
     document.addEventListener("visibilitychange", visibility);
     visibility();
@@ -639,6 +645,8 @@ export function AudioVisualizer({
   const offeredStyles = STYLES.filter(
     (style) => drawable && ((style !== "halo" && style !== "swarm") || stageElement !== null),
   );
+  // Why the Heinzel styles are missing, if they are: no sidebar stage (the rail), or the Heinzels do not play along.
+  const stylesHidden = !drawable ? null : stage === null ? "sidebar" : stage.playful ? null : "playful";
   const nothingShown = !offeredStyles.some((style) => settings.styles[style]);
   if (!settings.master) {
     status = "Audio visualisation is off.";
@@ -720,6 +728,17 @@ export function AudioVisualizer({
           state === "bad" ? "text-bad" : settings.master ? "text-foreground" : "text-muted-foreground"
         }`}
         popoverClassName="w-80 max-w-[calc(100vw-1rem)] p-3"
+        actions={
+          settings.master && stylesHidden === "sidebar" ? (
+            <PaneAction icon={PanelLeftOpen} leaves onClick={() => requestMenuAction("sidebar")}>
+              Open sidebar
+            </PaneAction>
+          ) : settings.master && stylesHidden === "playful" ? (
+            <PaneAction icon={Settings2} to={playfulTarget()}>
+              Turn on the Heinzels
+            </PaneAction>
+          ) : undefined
+        }
       >
         <div className="space-y-3 px-1.5 pt-2 pb-1">
           {settings.master && (
@@ -758,6 +777,16 @@ export function AudioVisualizer({
                   </div>
                 </fieldset>
               )}
+              {/* A hidden choice is never silent (owner 2026-11-14): one line says why, with its one action. */}
+              {stylesHidden && (
+                <HiddenChoice
+                  line={
+                    stylesHidden === "sidebar"
+                      ? "Halo and Swarm show with the sidebar open."
+                      : "Halo and Swarm show while the Heinzels play."
+                  }
+                />
+              )}
               {/* Off is always there; with no source this browser can take, there is nothing to choose. */}
               {sourceSegments.length > 1 && (
                 <div className="pt-3">
@@ -771,6 +800,7 @@ export function AudioVisualizer({
                   />
                 </div>
               )}
+              {!hasDesktopAudio() && <HiddenChoice line="System audio works only in the desktop app." />}
             </>
           )}
           <p className="flex items-start gap-1.5 text-sm">
@@ -906,6 +936,19 @@ export function AudioVisualizer({
       )}
     </div>
   );
+}
+
+/** Why a choice is not offered here: one plain line; its one action, if any, is in the pane's action row. */
+function HiddenChoice({ line }: { line: string }) {
+  return <p className="text-xs text-muted-foreground">{line}</p>;
+}
+
+/** Settings on the one "playful" switch, from the screen the person is on (the app's browser router). */
+function playfulTarget(): string {
+  const params = new URLSearchParams(window.location.search);
+  params.set("settings", "hz");
+  params.set("q", "hz.playful");
+  return `${window.location.pathname}?${params}${window.location.hash}`;
 }
 
 /** The one compact question, once music plays in a frame: browsers require the person's own yes. On a phone or a short

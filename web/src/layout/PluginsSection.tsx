@@ -5,6 +5,8 @@
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   Loader2,
@@ -1374,50 +1376,80 @@ function GalleryDisclosure({
   );
 }
 
+const SWIPE_PX = 40;
+
 function GalleryContents({ spec }: { spec: string }) {
   const query = usePluginShowcase(spec);
   const [selected, setSelected] = useState<number | null>(null);
+  const [preview, setPreview] = useState(0);
+  const swipeStart = useRef<number | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const open = selected !== null;
   useLayoutEffect(() => {
     const element = dialog.current;
-    if (selected === null || !element) return;
+    if (!open || !element) return;
     element.showModal();
     closeButton.current?.focus();
     return () => {
       element.close();
       trigger.current?.focus();
     };
-  }, [selected]);
+  }, [open]);
   return (
     <Loaded query={query}>
       {(gallery) => {
         const shots = gallery.screenshots ?? [];
         const shot = selected === null ? undefined : shots[selected];
+        const large = shots[preview] ?? shots[0];
+        const step = (by: number) =>
+          setSelected((current) => (current === null ? current : (current + by + shots.length) % shots.length));
+        const show = (index: number) => (event: { currentTarget: HTMLButtonElement }) => {
+          trigger.current = event.currentTarget;
+          setSelected(index);
+        };
         return (
           <div data-plugin-gallery-content className="min-w-0 space-y-3">
+            {large && (
+              <Button
+                variant="ghost"
+                data-plugin-gallery-preview
+                className="block h-auto w-full p-0"
+                aria-label={t("plugins.fullSizeFor", { caption: large.caption })}
+                onClick={show(shots.indexOf(large))}
+              >
+                <img
+                  src={large.url}
+                  alt={large.caption}
+                  referrerPolicy="no-referrer"
+                  className="max-h-72 w-full rounded-md object-contain"
+                />
+              </Button>
+            )}
             {shots.length > 0 ? (
               <ul aria-label={t("plugins.chooseScreenshot")} className="flex min-w-0 flex-wrap gap-2">
                 {shots.map((image, index) => (
                   <li key={`${image.url}-${image.caption}-${image.surface}`}>
                     <Button
                       variant="outline"
-                      className="h-auto min-h-11 flex-col items-start gap-1 p-1"
+                      className="h-auto min-h-11 w-28 flex-col items-start gap-1 p-1"
                       aria-label={t("plugins.fullSizeFor", { caption: image.caption })}
-                      onClick={(event) => {
-                        trigger.current = event.currentTarget;
-                        setSelected(index);
-                      }}
+                      aria-current={index === preview ? "true" : undefined}
+                      onMouseEnter={() => setPreview(index)}
+                      onFocus={() => setPreview(index)}
+                      onClick={show(index)}
                     >
                       <img
                         src={image.url}
-                        alt={image.caption}
+                        alt=""
                         loading="lazy"
                         referrerPolicy="no-referrer"
-                        className="h-14 w-24 rounded-sm object-contain"
+                        className="h-14 w-full rounded-sm object-contain"
                       />
-                      <span className="text-xs">{image.surface.toUpperCase()}</span>
+                      <span className="line-clamp-2 w-full whitespace-normal break-words text-left text-xs">
+                        {image.caption}
+                      </span>
                     </Button>
                   </li>
                 ))}
@@ -1433,6 +1465,19 @@ function GalleryContents({ spec }: { spec: string }) {
                 className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none flex-col gap-3 bg-background p-4 text-foreground open:flex"
                 onKeyDown={(event) => {
                   if (event.key === "Escape") event.stopPropagation();
+                  if (shots.length < 2) return;
+                  if (event.key === "ArrowLeft") step(-1);
+                  if (event.key === "ArrowRight") step(1);
+                }}
+                onTouchStart={(event) => {
+                  swipeStart.current = event.touches[0]?.clientX ?? null;
+                }}
+                onTouchEnd={(event) => {
+                  const start = swipeStart.current;
+                  const end = event.changedTouches[0]?.clientX;
+                  swipeStart.current = null;
+                  if (start === null || end === undefined || shots.length < 2) return;
+                  if (Math.abs(end - start) >= SWIPE_PX) step(end < start ? 1 : -1);
                 }}
                 onCancel={(event) => {
                   event.preventDefault();
@@ -1444,6 +1489,7 @@ function GalleryContents({ spec }: { spec: string }) {
                   variant="outline"
                   className="self-end"
                   aria-label={t("plugins.closeScreenshot")}
+                  title={t("plugins.closeScreenshot")}
                   onClick={() => setSelected(null)}
                 >
                   <X aria-hidden />
@@ -1455,6 +1501,26 @@ function GalleryContents({ spec }: { spec: string }) {
                   className="min-h-0 w-full flex-1 object-contain"
                 />
                 <p className="break-words text-center text-sm">{shot.caption}</p>
+                {shots.length > 1 && (
+                  <div className="flex justify-center gap-3 border-t border-border pt-3">
+                    <Button
+                      variant="outline"
+                      aria-label={t("plugins.previousScreenshot")}
+                      title={t("plugins.previousScreenshot")}
+                      onClick={() => step(-1)}
+                    >
+                      <ChevronLeft aria-hidden />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      aria-label={t("plugins.nextScreenshot")}
+                      title={t("plugins.nextScreenshot")}
+                      onClick={() => step(1)}
+                    >
+                      <ChevronRight aria-hidden />
+                    </Button>
+                  </div>
+                )}
               </dialog>
             )}
             {gallery.notice && <p className="text-sm text-muted-foreground">{gallery.notice}</p>}
