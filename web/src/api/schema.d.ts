@@ -5976,9 +5976,14 @@ export interface components {
             enabled: boolean;
             /**
              * Service
-             * @description The local supervisor state for the selected calendar reminder profile.
+             * @description The local supervisor state for the selected calendar reminder profile: `not installed`, `changed` (edited or replaced by a link outside Heinzel), `unverified` (written for another hz installation, or this one can't be verified), `loaded`, `running` or `unknown`.
              */
             service: string;
+            /**
+             * Unit
+             * @description This profile's service file relative to your home (`~/Library/LaunchAgents/….plist`); none where reminders are not supported.
+             */
+            unit?: string | null;
         };
         /**
          * CalendarSource

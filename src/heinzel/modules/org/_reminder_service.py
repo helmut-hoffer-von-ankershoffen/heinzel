@@ -291,17 +291,120 @@ def uninstall() -> str:
         return "Calendar reminder service stopped and removed."
 
 
-def status(profile: Profile | None = None) -> str:
-    """Report the service manager's observation without installing or changing anything."""
+CHANGED = "changed"
+"""The unit's bytes differ from what Heinzel wrote, or it is a symlink: changed outside Heinzel, never touched."""
+UNVERIFIED = "unverified"
+"""The unit is the one Heinzel wrote, but for another shim (a moved installation), or the installation is unverified."""
+
+
+def _written_executable(platform: str, content: str) -> Path | None:
+    """The executable a unit's text names, as `definition` writes it; None when it can't be read that way."""
+    try:
+        if platform == "darwin":
+            arguments = plistlib.loads(content.encode())["ProgramArguments"]
+            return Path(arguments[0]) if isinstance(arguments, list) and arguments else None
+        line = next(line for line in content.splitlines() if line.startswith("ExecStart="))
+        words = shlex.split(line.removeprefix("ExecStart=").replace("$$", "$").replace("%%", "%"))
+        return Path(words[0]) if words else None
+    except (ValueError, KeyError, StopIteration, TypeError, plistlib.InvalidFileException):
+        return None
+
+
+def _classify(platform: str, path: Path, profile: Profile) -> str | None:
+    """`changed` or `unverified` for a unit Heinzel can't vouch for; None when it is exactly the one it would write.
+
+    Reads without following links and changes nothing.
+    """
+    if path.is_symlink():
+        return CHANGED
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, encoding="utf-8") as stream:
+            info = os.fstat(stream.fileno())
+            content = stream.read()
+    except (OSError, UnicodeDecodeError):
+        return CHANGED
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+        return CHANGED
+    written = _written_executable(platform, content)
+    if written is None or content != definition(platform, written, profile):
+        return CHANGED
+    try:
+        shim = _shim()
+    except HeinzelError:
+        return UNVERIFIED
+    return None if shim == written else UNVERIFIED
+
+
+def unit_path(profile: Profile | None = None) -> str | None:
+    """This profile's unit file relative to the home directory (`~/Library/LaunchAgents/….plist`); None if unknown."""
+    try:
+        path = path_for(sys.platform, Path.home(), profile or Profile.selected())
+    except (OSError, HeinzelError):
+        return None
+    try:
+        return f"~/{path.relative_to(Path.home())}"
+    except ValueError:
+        return str(path)
+
+
+def unit_problem(profile: Profile | None = None) -> str | None:
+    """`changed` or `unverified` when the installed unit is not the one Heinzel would write now; None otherwise.
+
+    Reads the file only, never the service manager: cheap enough for the doctor.
+    """
     try:
         platform = sys.platform
         profile = profile or Profile.selected()
         path = path_for(platform, Path.home(), profile)
-        if path.is_symlink():
-            return "unknown"
-        if not path.exists():
+        if not path.exists() and not path.is_symlink():
+            return None
+        return _classify(platform, path, profile)
+    except (OSError, HeinzelError):
+        return None
+
+
+def installed(profile: Profile | None = None) -> bool:
+    """Whether this profile has a unit file (or a link in its place)."""
+    try:
+        path = path_for(sys.platform, Path.home(), profile or Profile.selected())
+    except (OSError, HeinzelError):
+        return False
+    return path.exists() or path.is_symlink()
+
+
+def manual_removal(profile: Profile | None = None) -> str:
+    """The exact commands that stop and remove this profile's unit by hand, for a unit Heinzel won't touch.
+
+    Raises:
+        HeinzelError: If this platform has no supported supervisor.
+    """
+    profile = profile or Profile.selected()
+    unit = unit_path(profile)
+    if sys.platform == "darwin":
+        stop = f"launchctl bootout gui/{os.getuid()}/{profile.label}"
+    elif sys.platform == "linux":
+        stop = f"systemctl --user disable --now {profile.unit}"
+    else:
+        msg = f"Calendar reminders do not support {sys.platform}."
+        raise HeinzelError(msg)
+    return f"`{stop}` and `rm {unit}`"
+
+
+def status(profile: Profile | None = None) -> str:
+    """Report the service manager's observation without installing or changing anything.
+
+    `not installed`, `changed` (edited or a symlink), `unverified` (another shim, or the installation can't be
+    verified), `loaded`, `running`, or `unknown` when the service manager can't say.
+    """
+    try:
+        platform = sys.platform
+        profile = profile or Profile.selected()
+        path = path_for(platform, Path.home(), profile)
+        if not path.exists() and not path.is_symlink():
             return "not installed"
-        _owned(path, definition(platform, _shim(), profile))
+        if (problem := _classify(platform, path, profile)) is not None:
+            return problem
         command = (
             ["/bin/launchctl", "print", f"gui/{os.getuid()}/{profile.label}"]
             if platform == "darwin"

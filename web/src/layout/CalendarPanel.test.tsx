@@ -402,7 +402,10 @@ const thisWeek = (events: object[], timezone = "Europe/Berlin") => ({
   fix: null,
 });
 
-function agenda(events: object[] = agendaEvents, { local = true, service = "not installed", enabled = true } = {}) {
+function agenda(
+  events: object[] = agendaEvents,
+  { local = true, service = "not installed", enabled = true, unit = "~/Library/LaunchAgents/reminders.plist" } = {},
+) {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   vi.setSystemTime(new Date(NOW));
   vi.spyOn(browser, "isLocalServer").mockReturnValue(local);
@@ -411,7 +414,7 @@ function agenda(events: object[] = agendaEvents, { local = true, service = "not 
   mockApi({
     "/api/org/calendar": (request: Request) =>
       new URL(request.url).searchParams.get("offset") === "1" ? nextWeek : thisWeek(events),
-    "/api/org/calendar-reminders-status": { enabled, service },
+    "/api/org/calendar-reminders-status": { enabled, service, unit },
   });
   const view = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -623,6 +626,29 @@ it("offers Turn on reminders as the repair when the state is unknown, without sa
   const row = screen.getByRole("group", { name: "Actions" });
   expect(row.querySelector("button, a")).toBe(within(row).getByRole("button", { name: "Turn on reminders" }));
   expect(within(row).getByRole("button", { name: "Turn off reminders on this computer" })).toBeInTheDocument();
+});
+
+it.each(["changed", "unverified"])(
+  "says a %s reminder service was changed outside Heinzel, names its file and leads with Open Doctor",
+  async (service) => {
+    agenda(agendaEvents, { service });
+    const band = await screen.findByText("Reminder service was changed outside Heinzel.");
+    expect(band.closest("p")).toHaveTextContent("~/Library/LaunchAgents/reminders.plist");
+    expect(band.closest("p")?.querySelector("a, button")).toBeNull();
+    const row = screen.getByRole("group", { name: "Actions" });
+    const doctor = within(row).getByRole("link", { name: "Open Doctor" });
+    expect(row.querySelector("button, a")).toBe(doctor);
+    expect(doctor).toHaveAttribute("href", "/doctor");
+    expect(screen.queryByRole("button", { name: "Turn on reminders" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn off reminders on this computer" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Turn them on again to repair/)).not.toBeInTheDocument();
+  },
+);
+
+it("shows a remote browser the changed line without the file's path", async () => {
+  agenda(agendaEvents, { service: "changed", local: false });
+  const band = await screen.findByText("Reminder service was changed outside Heinzel.");
+  expect(band.closest("p")).not.toHaveTextContent("LaunchAgents");
 });
 
 it("announces Now and Next in one polite status line and nowhere else", async () => {

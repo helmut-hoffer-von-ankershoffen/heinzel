@@ -388,3 +388,131 @@ def test_non_regular_owned_definition_cannot_block_recovery(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "refused"
+
+
+@pytest.fixture
+def installed_unit(tmp_path, monkeypatch):
+    """An installed, running reminder unit in a temporary home; yields (platform, path, shim) per platform."""
+
+    def make(platform):
+        shim = tmp_path / "tool" / "hz"
+        monkeypatch.setattr(supervisor, "sys", SimpleNamespace(platform=platform))
+        monkeypatch.setattr(supervisor.Path, "home", lambda: tmp_path)
+        monkeypatch.setattr(supervisor, "_shim", lambda: shim)
+        monkeypatch.setattr(supervisor, "_run", lambda cmd: subprocess.CompletedProcess(cmd, 0, "state = running", ""))
+        monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path / "profile"))
+        assert "installed" in supervisor.install()
+        return supervisor.path_for(platform, tmp_path), shim
+
+    return make
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_status_of_an_unchanged_unit_is_running(installed_unit, platform):
+    installed_unit(platform)
+    assert supervisor.status() == "running"
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_status_of_an_edited_unit_is_changed(installed_unit, platform):
+    path, _shim = installed_unit(platform)
+    path.write_text(path.read_text().replace("Nice", "Nicer"))
+    assert supervisor.status() == "changed"
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_status_of_a_unit_replaced_by_a_symlink_is_changed(installed_unit, platform, tmp_path):
+    path, _shim = installed_unit(platform)
+    target = tmp_path / "elsewhere.unit"
+    target.write_text(path.read_text())
+    path.unlink()
+    path.symlink_to(target)
+    assert supervisor.status() == "changed"
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_status_with_a_moved_shim_is_unverified(installed_unit, platform, monkeypatch, tmp_path):
+    installed_unit(platform)
+    monkeypatch.setattr(supervisor, "_shim", lambda: tmp_path / "moved" / "hz")
+    assert supervisor.status() == "unverified"
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_status_with_an_unverifiable_installation_is_unverified(installed_unit, platform, monkeypatch):
+    installed_unit(platform)
+
+    def refuse():
+        msg = "Calendar reminders require the verified standard Heinzel installation."
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(supervisor, "_shim", refuse)
+    assert supervisor.status() == "unverified"
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_status_of_a_missing_unit_is_not_installed(installed_unit, platform):
+    path, _shim = installed_unit(platform)
+    path.unlink()
+    assert supervisor.status() == "not installed"
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_unit_path_is_home_relative(installed_unit, platform, tmp_path):
+    path, _shim = installed_unit(platform)
+    assert supervisor.unit_path() == f"~/{path.relative_to(tmp_path)}"
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_doctor_names_a_changed_unit_and_the_exact_commands(installed_unit, platform):
+    from heinzel import Status
+    from heinzel.modules import org
+
+    path, _shim = installed_unit(platform)
+    path.write_text(path.read_text() + "\n")
+    [check] = org.calendar_reminders()
+    assert check.status == Status.DEGRADED
+    assert check.name == "calendar reminders"
+    unit = supervisor.unit_path()
+    assert unit is not None
+    assert unit in check.detail
+    assert "changed outside Heinzel" in check.detail
+    stop = "launchctl bootout" if platform == "darwin" else "systemctl --user disable --now"
+    assert stop in check.fix
+    assert f"rm {unit}" in check.fix
+    assert check.fix.endswith("`hz org calendar-reminders-install --confirm`.")
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_doctor_says_an_unverified_unit_runs_another_installation(installed_unit, platform, monkeypatch, tmp_path):
+    from heinzel import Status
+    from heinzel.modules import org
+
+    installed_unit(platform)
+    monkeypatch.setattr(supervisor, "_shim", lambda: tmp_path / "moved" / "hz")
+    [check] = org.calendar_reminders()
+    assert check.status == Status.DEGRADED
+    assert "can't be verified" in check.detail
+    assert "hz org calendar-reminders-install --confirm" in check.fix
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_doctor_is_up_for_an_unchanged_unit_and_silent_without_one(installed_unit, platform):
+    from heinzel import Status
+    from heinzel.modules import org
+
+    path, _shim = installed_unit(platform)
+    [check] = org.calendar_reminders()
+    assert check.status == Status.UP
+    path.unlink()
+    assert org.calendar_reminders() == []
+
+
+def test_reminder_status_names_the_unit(installed_unit):
+    from heinzel.modules import org
+
+    installed_unit("darwin")
+    notifications = SimpleNamespace(enabled=lambda _kind: True)
+    result = org.calendar_reminders_status(notifications)
+    assert result.service == "running"
+    assert result.unit == supervisor.unit_path()
+    assert result.unit.startswith("~/Library/LaunchAgents/")

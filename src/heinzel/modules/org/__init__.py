@@ -37,9 +37,17 @@ from heinzel.modules.org._agenda import (
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
+from heinzel.modules.org._reminder_service import (
+    UNVERIFIED,
+    installed,
+    lifecycle,
+    manual_removal,
+    unit_path,
+    unit_problem,
+    verify_binding,
+)
 from heinzel.modules.org._reminder_service import Profile as ReminderProfile
 from heinzel.modules.org._reminder_service import install as install_reminders
-from heinzel.modules.org._reminder_service import lifecycle, verify_binding
 from heinzel.modules.org._reminder_service import status as reminder_service_status
 from heinzel.modules.org._reminder_service import uninstall as uninstall_reminders
 from heinzel.modules.org._reminder_worker import WorkerReads
@@ -127,13 +135,54 @@ class CalendarReminderStatus(BaseModel):
     """Whether calendar reads are enabled and what the supervisor reports."""
 
     enabled: bool = Field(description="Whether this profile permits background calendar reads and reminders.")
-    service: str = Field(description="The local supervisor state for the selected calendar reminder profile.")
+    service: str = Field(
+        description="The local supervisor state for the selected calendar reminder profile: `not installed`, "
+        "`changed` (edited or replaced by a link outside Heinzel), `unverified` (written for another hz "
+        "installation, or this one can't be verified), `loaded`, `running` or `unknown`."
+    )
+    unit: str | None = Field(
+        default=None,
+        description="This profile's service file relative to your home (`~/Library/LaunchAgents/….plist`); none "
+        "where reminders are not supported.",
+    )
 
 
 @module.operation(name="calendar-reminders-status", heads={"cli", "web"})
 def calendar_reminders_status(notifications: Notifications) -> CalendarReminderStatus:
     """Show calendar reminder consent and the supervised worker's state."""
-    return CalendarReminderStatus(enabled=notifications.enabled(NoticeKind.CALENDAR), service=reminder_service_status())
+    return CalendarReminderStatus(
+        enabled=notifications.enabled(NoticeKind.CALENDAR), service=reminder_service_status(), unit=unit_path()
+    )
+
+
+REINSTALL = "`hz org calendar-reminders-install --confirm`"
+
+
+def calendar_reminders() -> list[Check]:
+    """The calendar reminder service file is the one Heinzel wrote; a changed one names its file and the way out."""
+    if not installed():
+        return []
+    problem = unit_problem()
+    if problem is None:
+        return [Check(name="calendar reminders", status=Status.UP, detail="service file unchanged")]
+    unit = unit_path()
+    detail = (
+        f"{unit} was written for another hz installation, or this one can't be verified; Heinzel leaves it alone."
+        if problem == UNVERIFIED
+        else f"{unit} was changed outside Heinzel; Heinzel leaves it alone."
+    )
+    try:
+        removal = manual_removal()
+    except HeinzelError:
+        removal = f"remove {unit}"
+    return [
+        Check(
+            name="calendar reminders",
+            status=Status.DEGRADED,
+            detail=detail,
+            fix=f"To keep reminders, stop and remove it yourself with {removal}, then run {REINSTALL}.",
+        )
+    ]
 
 
 @module.operation(name="calendar-reminder-worker", read_only=False, heads={"cli"})
@@ -197,9 +246,9 @@ module.status(source="agenda", name="meeting", order=800)(status_item)
 
 @module.health
 def profile(service: ProfileService, recommendations: SyncService) -> list[Check]:
-    """Your profile names your handle, role and time zone; and drift from what your team recommends."""
+    """Your profile, drift from what your team recommends, and a reminder service file changed outside Heinzel."""
     found = service.profile()
-    drift = recommendations.health()
+    drift = [*recommendations.health(), *calendar_reminders()]
     if not found.complete:
         return [
             Check(

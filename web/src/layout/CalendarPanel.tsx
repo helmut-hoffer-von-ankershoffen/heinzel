@@ -10,6 +10,7 @@ import {
   ExternalLink,
   type LucideIcon,
   Plug,
+  Stethoscope,
   Trash2,
   TriangleAlert,
   Video,
@@ -68,7 +69,10 @@ type Week = {
   adapter?: string | null;
   warnings?: string[];
 };
-type ReminderStatus = { enabled: boolean; service: string };
+type ReminderStatus = { enabled: boolean; service: string; unit?: string | null };
+
+/** The service file differs from what Heinzel wrote, or was written for another installation: Heinzel won't touch it. */
+const outsideHeinzel = (service: string | undefined) => service === "changed" || service === "unverified";
 type CalendarSelection = { adapter: string; excluded: string[] };
 
 function savedSelection(adapter?: string): CalendarSelection {
@@ -189,7 +193,9 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
   const today = days.find((day) => day.relation === "today");
   // Missing reminders on this computer are the one thing to do here, so turning them on leads the row in words.
   // Only while the Calendar reminders setting is on: otherwise the setting is the first step, and the band says so.
-  const setUp = !!reminders.data && reminders.data.enabled && isLocalServer() && reminders.data.service !== "running";
+  const changed = outsideHeinzel(reminders.data?.service);
+  const setUp =
+    !!reminders.data && reminders.data.enabled && isLocalServer() && reminders.data.service !== "running" && !changed;
   const workerAction = (installing: boolean) =>
     requestOperation({
       method: "POST",
@@ -312,6 +318,12 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
         )}
       </div>
       <PaneActions className="mx-3 mb-2">
+        {/* A service file changed outside Heinzel: Doctor names it and the exact commands; nothing here can fix it. */}
+        {changed && (
+          <PaneAction key="doctor" icon={Stethoscope} to="/doctor">
+            {t("health.doctor")}
+          </PaneAction>
+        )}
         {/* Reminders off: the setting is the first step, so it leads in words. */}
         {reminders.data && !reminders.data.enabled && (
           <PaneAction key="notifications" icon={Bell} to="?settings=notifications">
@@ -332,7 +344,7 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
         <PaneAction key="next" icon={ChevronRight} disabled={offset >= 52} onClick={() => setOffset(offset + 1)}>
           {t("calendar.nextWeek")}
         </PaneAction>
-        {reminders.data && isLocalServer() && reminders.data.service !== "not installed" && (
+        {reminders.data && isLocalServer() && reminders.data.service !== "not installed" && !changed && (
           <PaneAction key="remove" icon={Trash2} destructive onClick={() => workerAction(false)}>
             {t("calendar.removeWorker")}
           </PaneAction>
@@ -344,11 +356,14 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
 
 /** One line, icon plus sentence, nothing to click: the fix is Turn on reminders, leading the bottom row. */
 function ReminderBand({ reminders }: { reminders: { data?: ReminderStatus; isPending: boolean; isError: boolean } }) {
-  let line: { icon: LucideIcon; text: string } | null = null;
+  let line: { icon: LucideIcon; text: string; file?: string } | null = null;
   if (reminders.isError) line = { icon: TriangleAlert, text: t("calendar.statusUnavailable") };
   else if (reminders.data) {
-    const { enabled, service } = reminders.data;
-    if (!enabled)
+    const { enabled, service, unit } = reminders.data;
+    // The path is the local owner's to see; a remote page gets the sentence alone.
+    if (outsideHeinzel(service))
+      line = { icon: TriangleAlert, text: t("calendar.workerChanged"), file: isLocalServer() ? (unit ?? "") : "" };
+    else if (!enabled)
       line = { icon: Bell, text: t(isLocalServer() ? "calendar.turnOnInSettings" : "calendar.remindersOff") };
     else if (service === "not installed") {
       line = isLocalServer()
@@ -360,9 +375,10 @@ function ReminderBand({ reminders }: { reminders: { data?: ReminderStatus; isPen
   if (!line) return null;
   const Icon = line.icon;
   return (
-    <p className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm text-muted-foreground">
+    <p className="flex flex-wrap items-center gap-x-2 border-b border-border px-3 py-2 text-sm text-muted-foreground">
       <Icon className="size-4 shrink-0" aria-hidden="true" />
       {line.text}
+      {line.file && <code className="min-w-0 truncate font-mono text-xs">{line.file}</code>}
     </p>
   );
 }
