@@ -14,11 +14,11 @@ import uvicorn
 from fastapi.testclient import TestClient
 
 from heinzel import CurrentUser
-from heinzel.heads import web
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from heinzel.testing import scaled
+from heinzel.testing.transports import WebHarness
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 from tests.integration.chat_test import AUTH, TOKEN, web_client
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude
@@ -143,7 +143,7 @@ def test_a_reply_completes_after_the_client_goes_away(make_kernel, tmp_path):
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
     (tmp_path / "index.html").write_text("<!doctype html>", encoding="utf-8")
-    app = web.build(kernel, port=port, token=TOKEN, static=tmp_path)
+    app = WebHarness(kernel, port=port, token=TOKEN, static=tmp_path).app
     client = TestClient(app, base_url=f"http://127.0.0.1:{port}")
     server = uvicorn.Server(uvicorn.Config(app, lifespan="off", log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
