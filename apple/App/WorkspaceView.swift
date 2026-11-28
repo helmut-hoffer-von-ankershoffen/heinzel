@@ -114,7 +114,7 @@ struct WorkspaceView: WebRepresentable {
             \(localCommands)
             """
         #else
-        let chrome = "mobileWorkspace: true,"
+        let chrome = "mobileWorkspace: true, albumRelease: true,"
         #endif
         configuration.userContentController.addUserScript(WKUserScript(
             source: WorkspaceLegacyProfileMenu.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true

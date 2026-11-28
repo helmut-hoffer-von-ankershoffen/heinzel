@@ -2,6 +2,10 @@ import AVFoundation
 import ImageIO
 import Observation
 import WidgetKit
+#if os(iOS) && HEINZEL_APP_INTENTS
+import MediaPlayer
+import UIKit
+#endif
 
 /// One atomic document contains both playback selection and observed download state.
 struct SoundscapeWidgetState: Codable {
@@ -135,6 +139,10 @@ final class SoundscapePlayback {
     private var loadedURL: URL?
     private var albumEnded = false
     let player: AVQueuePlayer
+    var hasActiveSession: Bool {
+        loadedURL != nil && player.currentItem != nil && player.currentItem?.status != .failed && !albumEnded
+    }
+    var isAdvancing: Bool { isPlaying && !isResuming && player.timeControlStatus == .playing }
     var volume: Double { Double(player.volume) }
     var muted: Bool { player.isMuted || player.volume == 0 }
     var effectiveGain: Double { muted || !isPlaying ? 0 : volume }
@@ -162,7 +170,7 @@ final class SoundscapePlayback {
     private var tracks: [AlbumPlayableTrack] = []
     private(set) var selectedID: String?
     private var videoSelected: Bool
-    private var showsAlbumArtwork: Bool
+    private(set) var showsAlbumArtwork: Bool
     private var rateObservation: NSKeyValueObservation?
     private var itemObservation: NSKeyValueObservation?
     private var durationObservation: NSKeyValueObservation?
@@ -171,6 +179,13 @@ final class SoundscapePlayback {
     private var publishedDuration: Double?
     private var endObserver: NSObjectProtocol?
     private var failureObserver: NSObjectProtocol?
+    #if os(iOS) && HEINZEL_APP_INTENTS
+    private var remoteTargets: [(MPRemoteCommand, Any)] = []
+    private var lifecycleObservers: [NSObjectProtocol] = []
+    private var artworkURL: URL?
+    private var nowPlayingArtwork: MPMediaItemArtwork?
+    private var nowPlayingSession: UUID?
+    #endif
 
     // Restore only selection, never a previous process's transport availability.
     private struct Selection: Decodable {
@@ -481,6 +496,13 @@ final class SoundscapePlayback {
         setPlaying(player.rate != 0)
     }
 
+    func releasePlayback() {
+        watchGeneration = UUID()
+        restoredPosition = playbackPosition
+        clearItem()
+        setPlaying(false)
+    }
+
     func pause() { watchGeneration = UUID(); player.pause(); setPlaying(false) }
 
     private func requestDock(_ destination: DockRequest.Destination) {
@@ -660,9 +682,15 @@ final class SoundscapePlayback {
         loadedURL = nil
         videoURL = nil
         publishedDuration = nil
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        clearNowPlaying()
+        #endif
     }
 
     func publishWidgetState() {
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        updateNowPlaying()
+        #endif
         let download = library.snapshot()
         var state = SoundscapeWidgetState()
         state.title = currentTitle
@@ -678,7 +706,7 @@ final class SoundscapePlayback {
         state.duration = duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         publishedDuration = state.duration
         // Waiting/buffering must freeze the widget clock until media actually advances.
-        state.advancing = isPlaying && !isResuming && player.timeControlStatus == .playing
+        state.advancing = isAdvancing
         let saved = (try? savedTracks()) ?? []
         let queue = loadedURL == nil || player.currentItem == nil ? saved : tracks
         let index = queue.firstIndex(where: { $0.id == selectedID }) ?? 0
@@ -700,6 +728,111 @@ final class SoundscapePlayback {
         publish(state)
         NotificationCenter.default.post(name: Self.changed, object: self)
     }
+
+    /// Explicit lifecycle boundary for a host that releases its playback controller.
+    func teardown() {
+        watchGeneration = UUID()
+        clearItem()
+        isPlaying = false
+        if let positionObserver { player.removeTimeObserver(positionObserver) }
+        positionObserver = nil
+        for observer in [downloadObserver, seekObserver, endObserver, failureObserver].compactMap({ $0 }) {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        downloadObserver = nil
+        seekObserver = nil
+        endObserver = nil
+        failureObserver = nil
+        rateObservation = nil
+        timeControlObservation = nil
+        publishWidgetState()
+    }
+
+    #if os(iOS) && HEINZEL_APP_INTENTS
+    // HEINZEL_APP_INTENTS is an existing app-target condition, absent in widgets.
+    // No persisted widget state or web transport flag drives the system player.
+    private func updateNowPlaying() {
+        guard hasActiveSession, selectedID != nil else {
+            clearNowPlaying()
+            return
+        }
+        if nowPlayingSession == nil {
+            let session = UUID()
+            nowPlayingSession = session
+            installRemoteCommands(session: session)
+            for name in [UIApplication.didEnterBackgroundNotification, UIApplication.didBecomeActiveNotification] {
+                lifecycleObservers.append(NotificationCenter.default.addObserver(
+                    forName: name, object: nil, queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor [weak self] in self?.updateNowPlaying() }
+                })
+            }
+        }
+        let elapsed = playbackPosition
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: currentTitle,
+            MPMediaItemPropertyAlbumTitle: "Dreaming of Electric Snow",
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed.isFinite ? max(0, elapsed) : 0,
+            MPNowPlayingInfoPropertyPlaybackRate: isAdvancing ? Double(player.rate) : 0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0
+        ]
+        if let duration = albumDuration { info[MPMediaItemPropertyPlaybackDuration] = duration }
+        let poster = showsAlbumArtwork ? nil : library.approvedSavedPoster(for: selectedID)
+        let approved = poster ?? library.approvedSavedCover()
+        if approved != artworkURL {
+            artworkURL = approved
+            nowPlayingArtwork = nil
+            if let approved, approved.isFileURL, let image = UIImage(contentsOfFile: approved.path) {
+                nowPlayingArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            }
+        }
+        if let nowPlayingArtwork { info[MPMediaItemPropertyArtwork] = nowPlayingArtwork }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func installRemoteCommands(session: UUID) {
+        let center = MPRemoteCommandCenter.shared()
+        func bind(_ command: MPRemoteCommand, action: @escaping @MainActor (SoundscapePlayback) async throws -> Void) {
+            command.isEnabled = true
+            let target = command.addTarget { [weak self] _ in
+                guard let self else { return .commandFailed }
+                Task { @MainActor [weak self] in
+                    guard let self, self.nowPlayingSession == session, self.hasActiveSession else { return }
+                    do { try await action(self) }
+                    catch { self.fail(error.localizedDescription) }
+                }
+                return .success
+            }
+            remoteTargets.append((command, target))
+        }
+        bind(center.playCommand) { playback in
+            if playback.player.rate == 0 { try playback.startSelected() }
+        }
+        bind(center.pauseCommand) { $0.pause() }
+        bind(center.togglePlayPauseCommand) { playback in
+            if playback.player.rate != 0 { playback.pause() }
+            else { try playback.startSelected() }
+        }
+        bind(center.nextTrackCommand) { try await $0.nextApp() }
+        bind(center.previousTrackCommand) { try await $0.previousApp() }
+        bind(center.stopCommand) { $0.releasePlayback() }
+    }
+
+    private func clearNowPlaying() {
+        guard nowPlayingSession != nil else { return }
+        nowPlayingSession = nil
+        nowPlayingArtwork = nil
+        artworkURL = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        for (command, target) in remoteTargets {
+            command.removeTarget(target)
+        }
+        remoteTargets.removeAll()
+        for observer in lifecycleObservers { NotificationCenter.default.removeObserver(observer) }
+        lifecycleObservers.removeAll()
+    }
+    #endif
 
     private func failCurrentItem(_ message: String) {
         restoredPosition = playbackPosition

@@ -905,12 +905,12 @@ def test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable(envi
     check_mobile_result(section, result)
 
 
-def drive_ui_script(env, tmp_path, script):
+def drive_ui_script(env, tmp_path, script, *, engine="chromium"):
     """Run one Playwright script of web/e2e against a real `hz ui` and return its last line of JSON."""
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
     subprocess.run(
-        [*run, "exec", "playwright-core", "install", "chromium"],
+        [*run, "exec", "playwright-core", "install", engine],
         cwd=REPO,
         check=True,
         timeout=scaled(600),
@@ -971,6 +971,13 @@ def test_docked_media_stays_below_every_overlay_in_mounted_chromium(environment,
         {"width": 768, "bounded": True},
         {"width": 390, "bounded": True},
     ]
+
+
+@pytest.mark.timeout(600)
+def test_soundscape_player_visible_on_iphone_webkit(environment, tmp_path):
+    env, _recorded = environment
+    result = drive_ui_script(env, tmp_path, "phone-mounted.mjs", engine="webkit")
+    assert [case["viewport"]["width"] for case in result["evidence"] if case["passed"]] == [390, 667]
 
 
 @pytest.mark.timeout(600)

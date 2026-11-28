@@ -32,7 +32,7 @@ import {
   useSoundscapes,
 } from "./queries";
 import { StreamPlayer } from "./StreamPlayer";
-import { closeAlbum, fail, pause, resume, selectAlbum, soundState, stop, useSound } from "./store";
+import { closeAlbum, fail, finishAlbumSession, pause, resume, selectAlbum, soundState, stop, useSound } from "./store";
 
 const SUSPENDED_MS = 1500;
 
@@ -53,9 +53,12 @@ export function SoundEngine() {
   const sound = useSound();
   const album = useAlbum();
   const [showTrackPicker, setShowTrackPicker] = useState(false);
+  const hostWasActive = useRef(false);
   useEffect(() => {
     // Download state and a remembered title do not express playback intent.
-    if (album?.playing && !soundState().albumSelected) selectAlbum();
+    if ((album?.playing || album?.active) && !soundState().albumSelected) selectAlbum(album.albumArtwork ?? false);
+    if (hostWasActive.current && album?.active === false && !album.playing) finishAlbumSession();
+    hostWasActive.current = album?.active === true;
   }, [album]);
   useEffect(() => {
     const openDock = (event: Event) => {

@@ -265,10 +265,10 @@ function Popover({
 }
 
 /** The speaker button and its popover, beside the light/dark toggle; `compact` in the collapsed rail. */
-export function SoundButton({ compact = false, onPopOut }: { compact?: boolean; onPopOut?: () => void }) {
+export function SoundButton({ compact = false, closeNavigation }: { compact?: boolean; closeNavigation?: () => void }) {
   const { docked } = useDockPref();
   const slot = useDockSlot();
-  const desktop = inDesktop() || nativeAlbum();
+  const desktop = !isIOS() && (inDesktop() || nativeAlbum());
   const [options, setOptions] = useState(false);
   const list = useSoundscapes();
   const sound = useSound();
@@ -301,13 +301,20 @@ export function SoundButton({ compact = false, onPopOut }: { compact?: boolean; 
       window.removeEventListener("keydown", onKey);
     };
   }, [open]);
+  const advancing = !sound.albumSelected || (album?.advancing ?? playing);
   const audible =
+    advancing &&
     playing &&
     (!sound.albumSelected || (!album?.muted && (album?.effectiveGain ?? album?.volume ?? album?.gain ?? 1) > 0));
   const label = sound.albumSelected
-    ? `${t("sound.choose")} · ${playing ? "Playing" : "Paused"}${playing && !audible ? " · Muted" : ""}`
+    ? `${t("sound.choose")} · ${playing ? "Playing" : "Paused"}${playing && (album?.muted || (album?.volume ?? album?.gain) === 0) ? " · Muted" : ""}`
     : t("sound.choose");
   const size = compact ? "size-7" : "size-9";
+  const finishSelection = () => {
+    setOpen(false);
+    if (closeNavigation) closeNavigation();
+    else opener.current?.focus();
+  };
   const choices = list.data ? (
     <section
       ref={dialog}
@@ -315,13 +322,7 @@ export function SoundButton({ compact = false, onPopOut }: { compact?: boolean; 
       className="min-w-0 rounded-xl border border-border bg-popover p-1.5"
     >
       <PaneTitle>{t("sound.title")}</PaneTitle>
-      <SoundChoices
-        list={list.data}
-        onActivate={() => {
-          setOpen(false);
-          opener.current?.focus();
-        }}
-      />
+      <SoundChoices list={list.data} onActivate={finishSelection} />
       <Notes list={list.data} />
       <VolumeSlider list={list.data} />
       <Toggle list={list.data} field="duck_while_typing" label={t("sound.duckWhileTyping")} />
@@ -343,13 +344,7 @@ export function SoundButton({ compact = false, onPopOut }: { compact?: boolean; 
       {(!desktop || options) && open && list.data && (
         <Popover anchor={ref} side={compact ? "right" : "above"} dialog={dialog}>
           <PaneTitle>{t("sound.title")}</PaneTitle>
-          <SoundChoices
-            list={list.data}
-            onActivate={() => {
-              setOpen(false);
-              opener.current?.focus();
-            }}
-          />
+          <SoundChoices list={list.data} onActivate={finishSelection} />
           <Notes list={list.data} />
           <hr className="mx-2 my-1 border-border" />
           <VolumeSlider list={list.data} />
@@ -372,13 +367,13 @@ export function SoundButton({ compact = false, onPopOut }: { compact?: boolean; 
                   : t("sound.choose")}
               </PaneAction>
             )}
-            {onPopOut && docked && isProgramme(current) && sound.started && (
+            {closeNavigation && docked && isProgramme(current) && sound.started && (
               <PaneAction
                 key="pop-out"
                 icon={PanelLeftOpen}
                 onClick={() => {
                   setDocked(false);
-                  onPopOut();
+                  closeNavigation();
                 }}
               >
                 {t("sound.popOut")}

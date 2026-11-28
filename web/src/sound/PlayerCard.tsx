@@ -66,7 +66,8 @@ export function PlayerCard({
   const [viewport, setViewport] = useState(viewportBounds);
   useLayoutEffect(() => watchViewport(() => setViewport(viewportBounds())), []);
   const pref = useDockPref();
-  const slot = useDockSlot();
+  const registeredSlot = useDockSlot();
+  const slot = registeredSlot?.hidden ? null : registeredSlot;
   const docked = pref.docked && slot !== null;
   const compact = docked && slot?.dataset.soundCompact === "true";
   const card = useRef<HTMLElement>(null);
@@ -219,9 +220,14 @@ export function PlayerCard({
     }
   }, [chromeIntent, onClose]);
 
-  const floatingStyle = pref.x === null || pref.y === null ? { left: 12, bottom: 68 } : { left: pref.x, top: pref.y };
-  const dockedAt = at ?? { left: 0, top: 0, width: WIDTH };
   const geometry = floatingPlayerGeometry(viewport.width, pref.width ?? WIDTH);
+  const initialPosition = pref.x === null || pref.y === null;
+  const bottom = Math.min(68, viewport.height / 6);
+  const floatingStyle = initialPosition
+    ? { left: Math.min(12, viewport.width - geometry.width), bottom }
+    : { left: pref.x ?? 0, top: pref.y ?? 0 };
+  const maxHeight = initialPosition ? Math.max(1, viewport.height - bottom - HEADER) : viewport.height;
+  const dockedAt = at ?? { left: 0, top: 0, width: WIDTH };
   const narrow = geometry.width < 218;
   const subminimum = !docked && geometry.width < 200;
   useLayoutEffect(() => {
@@ -260,9 +266,9 @@ export function PlayerCard({
               width: geometry.width,
               maxWidth: geometry.width,
               borderWidth: geometry.border,
-              maxHeight: viewport.height,
+              maxHeight,
               ...(narrow ? { overflowX: "auto" as const } : {}),
-              ...(subminimum ? { maxHeight: viewport.height, overflow: "auto" } : {}),
+              ...(subminimum ? { maxHeight, overflow: "auto" } : {}),
             }
       }
       hidden={compact}

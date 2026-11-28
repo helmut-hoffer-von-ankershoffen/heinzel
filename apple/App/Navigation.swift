@@ -577,6 +577,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 case "play":
                     try await playback.playAlbum()
                     playback.chooseAlbumArtwork()
+                #if os(iOS)
+                case "releasePlayback": playback.releasePlayback()
+                #endif
                 case "pausePlayback": playback.pause()
                 case "toggle": try await playback.toggleApp()
                 case "previous": try await playback.previousApp()
@@ -606,6 +609,11 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 snapshot["media"] = library.mediaSnapshot(selectedID: playback.selectedID)
                 snapshot["positionSeconds"] = playback.playbackPosition
                 snapshot["durationSeconds"] = playback.albumDuration
+                #if os(iOS)
+                snapshot["active"] = playback.hasActiveSession
+                snapshot["advancing"] = playback.isAdvancing
+                snapshot["albumArtwork"] = playback.showsAlbumArtwork
+                #endif
                 snapshot["playing"] = playback.isPlaying
                 snapshot["volume"] = playback.volume
                 snapshot["muted"] = playback.muted

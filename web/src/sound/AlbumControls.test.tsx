@@ -1,11 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import { isIOS } from "@/lib/browser";
 import { shell } from "@/test/fixtures";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { ALBUM_TITLE, type AlbumAction, type AlbumSnapshot, nativeAlbum } from "./album";
-import { resetDock, setDocked } from "./dock";
+import { registerSlot, resetDock, setDocked } from "./dock";
 import { resetSound, resume, soundState } from "./store";
 
 const downloading: AlbumSnapshot = {
@@ -71,8 +72,54 @@ async function open() {
   const user = userEvent.setup();
   const view = renderAt("/");
   await user.click(await screen.findByRole("button", { name: /^Choose a soundscape/ }));
-  return { user, view, dialog: screen.getByRole(nativeAlbum() ? "region" : "dialog", { name: "Sound" }) };
+  return { user, view, dialog: screen.getByRole(nativeAlbum() && !isIOS() ? "region" : "dialog", { name: "Sound" }) };
 }
+it("shows an intentional iPhone album pick above the hidden phone dock and refreshes host mute", async () => {
+  vi.stubGlobal("navigator", { userAgent: "iPhone", platform: "iPhone", maxTouchPoints: 1 });
+  let status: AlbumSnapshot = { ...downloading, playing: false, active: false };
+  const album = vi.fn(async (action: AlbumAction) => {
+    if (action === "play") status = { ...status, playing: true, active: true };
+    if (action === "releasePlayback") status = { ...status, active: false, playing: false };
+    return status;
+  });
+  vi.stubGlobal("heinzelDesktop", { album, albumRelease: true });
+  const { user, dialog } = await open();
+  expect(album).not.toHaveBeenCalledWith("play");
+  const slot = document.createElement("div");
+  slot.hidden = true;
+  slot.dataset.soundCompact = "true";
+  act(() => registerSlot(slot));
+  await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
+  const card = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+  expect(card).toBeVisible();
+  expect(card).toHaveAttribute("data-dock", "floating");
+  await screen.findByRole("button", { name: /Choose a soundscape · Playing/ });
+  status = { ...status, playing: false };
+  act(() => window.dispatchEvent(new Event("pageshow")));
+  await screen.findByRole("button", { name: /Choose a soundscape · Paused/ });
+  expect(card).toBeVisible();
+  status = { ...status, playing: true, muted: true, effectiveGain: 0 };
+  act(() => window.dispatchEvent(new Event("heinzel-album-change")));
+  await screen.findByRole("button", { name: /Choose a soundscape · Playing · Muted/ });
+  await user.click(within(card).getByRole("button", { name: "Stop and close the player" }));
+  await waitFor(() => expect(card).not.toBeInTheDocument());
+  expect(album).toHaveBeenCalledWith("releasePlayback");
+  expect(status.active).toBe(false);
+  act(() => window.dispatchEvent(new Event("pageshow")));
+  expect(screen.queryByRole("region", { name: `${ALBUM_TITLE} player` })).toBeNull();
+});
+it("restores a paused native session and closes on a system Stop without sending a command", async () => {
+  let status: AlbumSnapshot = { ...downloading, playing: false, active: true };
+  const album = vi.fn(async (_action: AlbumAction) => status);
+  vi.stubGlobal("heinzelDesktop", { album, albumRelease: true });
+  await open();
+  const card = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+  status = { ...status, active: false };
+  act(() => window.dispatchEvent(new Event("heinzel-album-change")));
+  await waitFor(() => expect(card).not.toBeInTheDocument());
+  expect(album.mock.calls.every(([action]) => action === "status")).toBe(true);
+});
+
 it("uses native album state and transport in the collapsed rail without starting ordinary audio", async () => {
   let status = downloading;
   const album = vi.fn(async (action: AlbumAction) => {

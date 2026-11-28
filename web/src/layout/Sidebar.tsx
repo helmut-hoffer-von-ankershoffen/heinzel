@@ -256,7 +256,7 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
           the column, never over its neighbours. Empty (and invisible) when the player isn't docked. */}
       {!drawer && <VizStageSlot />}
       {!drawer && <div ref={registerSlot} data-sound-dock className="-mx-2 shrink-0" />}
-      <Footer onPopOut={drawer ? onToggle : undefined} />
+      <Footer closeNavigation={drawer ? onToggle : undefined} />
     </div>
   );
 }
@@ -462,7 +462,7 @@ const ROLE_SHORT: Record<string, string> = {
 };
 
 /** The account at the bottom: the line with name and role, or in the rail just the avatar; both open the same menu. */
-function Footer({ compact = false, onPopOut }: { compact?: boolean; onPopOut?: () => void }) {
+function Footer({ compact = false, closeNavigation }: { compact?: boolean; closeNavigation?: () => void }) {
   const overlayTarget = useOverlayTarget();
   const profile = useProfile();
   const me = profile.data;
@@ -610,7 +610,7 @@ function Footer({ compact = false, onPopOut }: { compact?: boolean; onPopOut?: (
           </>
         )}
       </button>
-      {!compact && <SoundButton onPopOut={onPopOut} />}
+      {!compact && <SoundButton closeNavigation={closeNavigation} />}
       {!compact && <ThemeButton />}
     </div>
   );
