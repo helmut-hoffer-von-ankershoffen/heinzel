@@ -104,12 +104,17 @@ def _source(installation: Installation) -> Literal["pypi", "release", "edge", "u
     return "edge" if pin.is_edge else _SOURCES.get(pin.kind)
 
 
+_CHANNELS: dict[str, Literal["stable", "edge", "main"]] = {"stable": "stable", "edge": "edge", "main": "main"}
+
+
 def _channel(kernel: object) -> Literal["stable", "edge", "main"] | None:
     try:
-        channel = kernel.settings.update_channel  # type: ignore[attr-defined] # every head kernel has settings
+        channel: object = getattr(
+            getattr(kernel, "settings", None), "update_channel", None
+        )  # every head kernel has settings
     except (AttributeError, HeinzelError, OSError, ValueError):
         return None
-    return channel if channel in {"stable", "edge", "main"} else None
+    return _CHANNELS.get(channel) if isinstance(channel, str) else None
 
 
 def _installed(kernel: "_kernel_view.KernelView") -> WorkspaceInstalledVersion:
