@@ -919,10 +919,7 @@ function TimelineStrip({ timeline }: { timeline: TimelineData }) {
 function GraphicRows({ rows }: { rows: NonNullable<GraphicData["rows"]> }) {
   if (!rows.length) return null;
   return (
-    <ul
-      data-graphic-rows=""
-      className="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-x-3 gap-y-2 pt-2"
-    >
+    <ul data-graphic-rows="" className="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-x-3 gap-y-2 pt-2">
       {rows.map((row) => (
         <li key={row.label} title={row.hint ?? undefined} className="flex min-w-0 flex-col gap-0.5">
           <span className="flex items-center gap-1 text-xs text-muted-foreground">

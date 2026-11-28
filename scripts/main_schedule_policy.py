@@ -65,7 +65,7 @@ def _comparison(node: ast.Compare, functions: dict[str, Any]) -> bool:
     if isinstance(left, str) and isinstance(right, str):
         left, right = left.casefold(), right.casefold()
     require(isinstance(node.ops[0], (ast.Eq, ast.NotEq)), "unsupported schedule comparison")
-    return left == right if isinstance(node.ops[0], ast.Eq) else left != right
+    return bool(left == right) if isinstance(node.ops[0], ast.Eq) else bool(left != right)
 
 
 def _evaluate(node: ast.AST, functions: dict[str, Any]) -> Any:  # noqa: ANN401 - JSON expression values
@@ -84,6 +84,30 @@ def _evaluate(node: ast.AST, functions: dict[str, Any]) -> Any:  # noqa: ANN401 
         return functions[node.func.id](*(_evaluate(arg, functions) for arg in node.args))
     message = "unsupported schedule expression node"
     raise SchedulePolicyError(message)
+
+
+def _same(left: Any, right: Any) -> bool:  # noqa: ANN401 - JSON workflow values
+    """GitHub's equality: strings compare without case."""
+    if isinstance(left, str) and isinstance(right, str):
+        return left.casefold() == right.casefold()
+    return bool(left == right)
+
+
+def _contains(search: Any, item: Any) -> bool:  # noqa: ANN401 - JSON workflow values
+    """GitHub's `contains`: a case-insensitive substring of a string, or an element of an array.
+
+    Raises:
+        SchedulePolicyError: If it searches anything else.
+    """
+    if isinstance(search, list):
+        return any(
+            element.casefold() == item.casefold()
+            if isinstance(element, str) and isinstance(item, str)
+            else element == item
+            for element in search
+        )
+    require(isinstance(search, str) and isinstance(item, str), "unsupported schedule contains operands")
+    return item.casefold() in search.casefold()
 
 
 def _validate(tree: ast.AST, functions: dict[str, Any], context: dict[str, Any]) -> None:
@@ -111,7 +135,7 @@ def _validate(tree: ast.AST, functions: dict[str, Any], context: dict[str, Any])
                 isinstance(node.func, ast.Name) and node.func.id in functions and not node.keywords,
                 "unsupported schedule call",
             )
-            if node.func.id == "ref":
+            if isinstance(node.func, ast.Name) and node.func.id == "ref":
                 require(
                     len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and node.args[0].value in context,
                     "unknown schedule reference",
@@ -176,6 +200,7 @@ def expression(source: str, context: dict[str, Any]) -> Any:  # noqa: ANN401 - J
         "fromJSON": json.loads,
         "format": _format,
         "startsWith": lambda value, prefix: value.casefold().startswith(prefix.casefold()),
+        "contains": _contains,
         "always": lambda: True,
         "cancelled": lambda: False,
         "failure": lambda: False,
