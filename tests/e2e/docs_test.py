@@ -26,6 +26,8 @@ from urllib.request import urlopen
 import psutil
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.e2e
 
 REPO = Path(__file__).resolve().parents[2]
@@ -130,6 +132,9 @@ while True:
 """
 
 
+READY_GRACE = scaled(2)  # bounded wait for the guardian's ready byte at cleanup
+
+
 class GuardedCommand:
     """Keep an owned live group leader until cleanup; command exit uses a private status pipe."""
 
@@ -219,6 +224,12 @@ class GuardedCommand:
             status_error = None
             try:
                 self.poll_command()
+                # The guardian writes its ready byte only after its child started, so a fast child can print first.
+                # Wait briefly for that byte before choosing between the interrupt and the kill.
+                deadline = time.monotonic() + READY_GRACE
+                while not self.ready and self.returncode is None and self.alive() and time.monotonic() < deadline:
+                    self.capture.pump(0.05)
+                    self.poll_command()
             except RuntimeError as error:
                 status_error = error
             if status_error is None and self.ready and self.returncode is None:
