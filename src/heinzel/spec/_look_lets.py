@@ -143,8 +143,8 @@ class WidgetLet(ContributionLet):
         """
         self._check("widget", WIDGET_REFRESH)
         _source("widget", self.name, self.source)
-        raw: object = self.replaces
-        replaces: tuple[object, ...] | None = tuple(raw) if isinstance(raw, list | tuple) else None
+        raw = cast("object", self.replaces)  # a dataclass checks no types: a plugin may pass anything
+        replaces = tuple(cast("list[object] | tuple[object, ...]", raw)) if isinstance(raw, list | tuple) else None
         if replaces is None or len(replaces) > MAX_REPLACES:
             msg = f"The widget {self.name!r}: replaces is up to {MAX_REPLACES} earlier names of this module's widgets"
             raise ValueError(msg)
