@@ -12,13 +12,16 @@ import hashlib
 import json
 import os
 import secrets
-from collections.abc import Generator, Iterator
+import time
+from collections.abc import Callable, Generator, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlsplit
 
 from heinzel import HeinzelError, Kernel
 from heinzel.kernel import clean_text
+from heinzel.modules.system.bookmark._fetch import fetch_favicon
 from heinzel.modules.system.bookmark._models import Bookmark, BookmarkList
 
 MAX_ENTRIES = 2000
@@ -29,6 +32,11 @@ MAX_REMOVED = 20
 MAX_FAVICON_BYTES = 6000
 """A favicon arrives in a request line, and a 32-pixel image fits well below this."""
 MAX_FAVICONS = 500
+FETCH_PER_CALL = 6
+"""Origins one `fetch-favicons` asks at once; the navigation asks again for the rest."""
+RETRY_AFTER = 7 * 24 * 3600
+"""A site that offered no icon is asked again after a week, not on every listing."""
+_MISS = "miss"
 _IMAGES = {
     "image/png": (b"\x89PNG\r\n\x1a\n",),
     "image/jpeg": (b"\xff\xd8\xff",),
@@ -152,6 +160,7 @@ class BookmarkService:
         """Create the service; the kernel is injected for the owner's directories."""
         self._file = kernel.settings.data_dir / "bookmark" / "bookmarks.json"
         self._icons = kernel.settings.cache_dir / "bookmark" / "favicons"
+        self._fetch: Callable[[str, int], tuple[str, bytes] | None] = fetch_favicon
 
     # --- storage ---
 
@@ -448,21 +457,71 @@ class BookmarkService:
         media, data = favicon_image(image)
         with self._locked():
             tree = self._read()
-            known = {origin_of(node["url"]) for node, _, _ in self._walk(tree["children"]) if node.get("url")}
-            if origin not in known:
+            if origin not in self._origins(tree):
                 msg = "A favicon is kept only for the origin of a bookmark, e.g. https://example.com."
                 raise HeinzelError(msg)
-            _private_dir(self._icons.parent)
-            _private_dir(self._icons)
-            stem = self._icon_stem(origin)
-            # Icons of origins without a bookmark go, so the cache follows the tree and stays bounded.
-            keep = {self._icon_stem(item) for item in known}
-            for path in self._icons.iterdir():
-                if path.stem not in keep or path.stem == stem:
-                    path.unlink(missing_ok=True)
-            if len(keep) <= MAX_FAVICONS:
-                _write_private(self._icons / f"{stem}.{_SUFFIX[media]}", data)
+            self._keep_icon(tree, origin, _SUFFIX[media], data)
             return self._view(tree)
+
+    def _origins(self, tree: Node) -> set[str]:
+        return {origin_of(node["url"]) for node, _, _ in self._walk(tree["children"]) if node.get("url")}
+
+    def _keep_icon(self, tree: Node, origin: str, suffix: str, data: bytes) -> None:
+        """Store `origin`'s icon (or its miss marker) and drop those of origins no bookmark has any more."""
+        known = self._origins(tree)
+        _private_dir(self._icons.parent)
+        _private_dir(self._icons)
+        stem = self._icon_stem(origin)
+        # Icons of origins without a bookmark go, so the cache follows the tree and stays bounded.
+        keep = {self._icon_stem(item) for item in known}
+        for path in self._icons.iterdir():
+            if path.stem not in keep or path.stem == stem:
+                path.unlink(missing_ok=True)
+        if len(keep) <= MAX_FAVICONS:
+            _write_private(self._icons / f"{stem}.{suffix}", data)
+
+    def _asked_lately(self, origin: str, now: float) -> bool:
+        try:
+            return now - (self._icons / f"{self._icon_stem(origin)}.{_MISS}").stat().st_mtime < RETRY_AFTER
+        except OSError:
+            return False
+
+    def fetch_favicons(self) -> BookmarkList:
+        """Fetch the icons of bookmarked sites that have none yet, from each site itself, a few at a time.
+
+        A site without a usable icon is remembered for a week, so it keeps its globe without being asked each time.
+        """
+        now = time.time()
+        tree = self._read()
+        missing = [
+            origin
+            for origin in sorted(self._origins(tree))
+            if not self._favicon(origin) and not self._asked_lately(origin, now)
+        ][:FETCH_PER_CALL]
+        if not missing:
+            return self._view(tree)
+        with ThreadPoolExecutor(max_workers=len(missing)) as pool:
+            found = dict(zip(missing, pool.map(self._fetch_one, missing), strict=True))
+        with self._locked():
+            tree = self._read()
+            known = self._origins(tree)
+            for origin, icon in found.items():
+                if origin not in known:
+                    continue
+                if icon is None:
+                    self._keep_icon(tree, origin, _MISS, b"")
+                else:
+                    self._keep_icon(tree, origin, _SUFFIX[icon[0]], icon[1])
+            return self._view(tree)
+
+    def _fetch_one(self, origin: str) -> tuple[str, bytes] | None:
+        try:
+            icon = self._fetch(origin, MAX_FAVICON_BYTES)
+        except Exception:  # noqa: BLE001 - one site's failure leaves its globe, never the others' icons
+            return None
+        if icon is None or icon[0] not in _IMAGES or not icon[1].startswith(_IMAGES[icon[0]]):
+            return None
+        return icon if 0 < len(icon[1]) <= MAX_FAVICON_BYTES else None
 
     @property
     def file(self) -> Path:

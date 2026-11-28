@@ -264,6 +264,7 @@ def test_the_persons_own_operations_are_never_for_agents(kernel):
         ("heinzel", "publish-draft-workflow"),
         ("heinzel", "share-draft-link"),
         ("system.bookmark", "favicon"),
+        ("system.bookmark", "fetch-favicons"),
     }
     found = {(r.qualname, op.name): declared_agent_writes(op) for r, op in core_writes(kernel)}
     assert {name: found.get(name) for name in own} == dict.fromkeys(own, frozenset({"never"}))
@@ -345,7 +346,7 @@ def test_each_head_offers_exactly_its_bookmark_operations(kernel):
     every = {"list", "add", "folder", "edit", "move", "remove", "restore"}
     assert offered("cli") == every
     assert offered("mcp") == every
-    assert offered("web") == every | {"favicon"}
+    assert offered("web") == every | {"favicon", "fetch-favicons"}
     assert offered("mcp-http") == every  # at /mcp behind a token: reads with any, writes with a write token
     assert offered("api") == set()
     session = kernel.resolve(ChatService).open(None).id

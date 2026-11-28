@@ -1232,6 +1232,21 @@ def test_desktop_title_bar_row_in_mounted_chromium_and_unchanged_browser(environ
 
 
 @pytest.mark.timeout(600)
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_sidebar_bookmark_rows_match_the_navigation_rows_on_desktop_and_phones(
+    environment, tmp_path, monkeypatch, engine
+):
+    """Bookmark rows have the navigation rows' height, gap and touch target (44 px on phones), and pass axe."""
+    env, _recorded = environment
+    monkeypatch.setenv("PLAYWRIGHT_BROWSER", engine)
+    result = drive_ui_script(env, tmp_path, "sidebar-rows.mjs", engine=engine)
+    assert result["engine"] == engine
+    assert set(result["viewports"]) == {"desktop", "phone-portrait", "phone-landscape"}
+    assert result["viewports"]["phone-portrait"]["row"] >= 44
+    assert result["viewports"]["phone-landscape"]["row"] >= 44
+
+
+@pytest.mark.timeout(600)
 def test_bookmarks_are_managed_listed_as_a_tree_and_opened_on_desktop_and_phone(environment, tmp_path):
     """Folder, add, move, drag, remove and Undo in the manager; the navigation tree by mouse, keys and touch."""
     env, _recorded = environment

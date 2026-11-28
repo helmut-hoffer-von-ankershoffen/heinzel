@@ -29546,6 +29546,28 @@
         ]
       }
     },
+    "/system/bookmark/fetch-favicons": {
+      "post": {
+        "description": "Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time.",
+        "operationId": "system_bookmark_fetch_favicons",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookmarkList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/system/bookmark/folder": {
       "post": {
         "description": "Add an empty bookmark folder.",

@@ -134,11 +134,17 @@ buttons, like the rest of the navigation.
 A favicon is the icon the page itself named (`page-favicon-updated`): the desktop reads it inside the guest partition,
 under the same public-HTTPS rule and proxy as the page, reduces it to a 32-pixel PNG and keeps it per origin for its
 tabs. For the origin of a bookmark the page hands that small image to hz, which checks it and caches it per origin in
-the cache directory. No third-party favicon service is asked; an origin without an icon shows a globe.
+the cache directory. For a bookmarked origin with no icon yet, the navigation asks hz to fetch it from the site itself
+(`fetch-favicons`, web head only, a few origins per call): hz resolves the host, connects only to public addresses,
+reads the page's named icon or `/favicon.ico` over HTTPS with no cookies or referrer, bounded in time and size, and
+keeps a small PNG, JPEG, GIF or a single image of an ICO; documentation and local names are never asked, and a site
+with no usable icon is asked again after a week. No third-party favicon service is asked and the browser requests
+nothing from the site; an origin without an icon shows a globe.
 
 Agents can read the tree and add to it: `list`, `add` and `folder` are MCP tools over stdio, and a chat proposes an
-`add` like any other write. Rename, move, remove, restore and the favicon cache are the person's (CLI and web app only),
-so no agent can propose them. The unauthenticated REST and HTTP MCP heads get none of the bookmark operations.
+`add` like any other write. Rename, move, remove, restore and the favicon cache (handing over and fetching) are the
+person's (CLI and web app only), so no agent can propose them. The unauthenticated REST and HTTP MCP heads get none of
+the bookmark operations.
 
 ### Consequences
 
