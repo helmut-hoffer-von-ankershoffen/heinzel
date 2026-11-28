@@ -60,6 +60,7 @@ function listing(selected: string): SchemaAccessList {
         setup: "model",
         detail: "no model is configured",
         fix: "hz system config set ai.access.model",
+        suggested: ["anthropic:claude-opus-5-5", "openai:gpt-5"],
       }),
       option("chatgpt", {
         title: "ChatGPT plan",
@@ -284,6 +285,26 @@ describe("AI access", () => {
     );
     expect(within(picker()).getByRole("radio", { name: /^bridge-slow/ })).toBeEnabled();
     await expectAccessible(container);
+  });
+
+  it("offers the models the server suggests, newest first, and still saves a typed one", async () => {
+    const { calls } = accessApi();
+    const user = userEvent.setup();
+    renderAt("/doctor?settings=ai");
+    await user.click(await screen.findByRole("button", { name: "Set up Model API" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set up Model API" });
+    const field = within(dialog).getByLabelText("Model");
+    expect(field).toHaveAttribute("placeholder", "anthropic:claude-opus-5-5");
+    const list = dialog.querySelector(`datalist#${CSS.escape(field.getAttribute("list") ?? "")}`);
+    expect([...(list?.querySelectorAll("option") ?? [])].map((entry) => entry.value)).toEqual([
+      "anthropic:claude-opus-5-5",
+      "openai:gpt-5",
+    ]);
+    await user.type(field, "openai:my-own-model");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await within(dialog).findByText("Saved. Restart Heinzel before testing these settings.");
+    const set = calls.find((call) => call.url.includes("/system/config/set"));
+    expect(new URL(set?.url ?? "").searchParams.get("value")).toBe("openai:my-own-model");
   });
 
   it("saves the Model API setup and waits for a restart before testing", async () => {

@@ -4320,19 +4320,21 @@ $ hz system serve [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `api`: (expert) Serve every operation as a REST...
+* `api`: (expert) Serve operations as REST...
 * `daemon`: (expert) Run the daemon&#x27;s tick in the...
 * `mcp`: (expert) Serve every operation as an MCP...
 * `mcp-check`: (expert) Authenticate and initialize a...
+* `mcp-check-project`: (expert) Say whether a harness&#x27;s MCP...
 * `mcp-install-project`: (expert) Create a new project MCP config;...
 * `mcp-start`: (expert) Serve MCP to other agents at /mcp...
 * `mcp-status`: (expert) Say whether MCP is on, where it...
 * `mcp-stop`: (expert) Stop serving MCP at /mcp; open...
 * `mcp-token`: Make, list and revoke the tokens agents...
+* `mcp-uninstall-project`: (expert) Remove a harness&#x27;s MCP config...
 
 #### `hz system serve api`
 
-(expert) Serve every operation as a REST endpoint; OpenAPI docs at /docs.
+(expert) Serve operations as REST endpoints on this computer; OpenAPI docs at /docs. Writes need --private.
 
 **Usage**:
 
@@ -4401,6 +4403,25 @@ $ hz system serve mcp-check [OPTIONS]
 
 * `--url <str>`: Loopback HTTP MCP endpoint, including /mcp.  [required]
 * `--token-stdin`: Read the bearer from standard input; the network timeout starts after input arrives.
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-check-project`
+
+(expert) Say whether a harness&#x27;s MCP config has hz: missing, matching or conflicting; reads only.
+
+Matching means this hz and the fixed stdio command. The file&#x27;s contents are never printed.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-check-project [OPTIONS]
+```
+
+**Options**:
+
+* `--client <claude|codex|cursor>`: Client whose configuration to look at.  [required]
+* `--scope <user|project>`: Your own configuration (user) or one project&#x27;s (needs --project).  [default: user]
+* `--project <path>`: Project directory other than home, with --scope project.
 * `--help`: Show this message and exit.
 
 #### `hz system serve mcp-install-project`
@@ -4538,6 +4559,25 @@ $ hz system serve mcp-token revoke [OPTIONS] {which}
 **Options**:
 
 * `--json`: Print JSON.
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-uninstall-project`
+
+(expert) Remove a harness&#x27;s MCP config only when it holds hz&#x27;s entry and nothing else.
+
+A file with other servers or settings is left as it is; the error names it.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-uninstall-project [OPTIONS]
+```
+
+**Options**:
+
+* `--client <claude|codex|cursor>`: Client whose configuration to look at.  [required]
+* `--scope <user|project>`: Your own configuration (user) or one project&#x27;s (needs --project).  [default: user]
+* `--project <path>`: Project directory other than home, with --scope project.
 * `--help`: Show this message and exit.
 
 ### `hz system skill`

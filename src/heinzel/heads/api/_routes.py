@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
 
 from anyio.lowlevel import checkpoint_if_cancelled
 from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 from pydantic import ConfigDict, create_model
 from pydantic.fields import FieldInfo
@@ -23,6 +23,11 @@ if TYPE_CHECKING:
 from heinzel.kernel.ai._agent_writes import calling
 
 UNAVAILABLE = 503
+FORBIDDEN = 403
+WRITE_REFUSAL = (
+    "Refused: this REST server has no credential, so it only reads. "
+    "Serve with `hz system serve api --private` and send its bearer to run operations that change something."
+)
 
 # FastAPI builds TypeAdapters inside temporary process-wide warning contexts.
 # Overlapping contexts can restore another thread's filters mid-construction.
@@ -144,13 +149,36 @@ def query_parameter(parameter: inspect.Parameter) -> inspect.Parameter:
     )
 
 
+def refused_write(item: Exposed) -> Callable[[], JSONResponse]:
+    """The endpoint of a write on a head without a credential: it answers 403 and never runs the operation."""
+
+    def refuse() -> JSONResponse:
+        return JSONResponse(status_code=FORBIDDEN, content={"error": WRITE_REFUSAL})
+
+    refuse.__name__ = f"{item.name}_refused"
+    return refuse
+
+
 def bind_routes(
     app: FastAPI, kernel: "_head_view.HeadKernel", items: Iterable[Exposed], *, authenticated: bool
 ) -> None:
-    """Register the selected operations and their authenticated streams."""
+    """Register the selected operations and their authenticated streams.
+
+    Without a credential only read-only operations run (bfd7): a write keeps its path but answers 403, outside the
+    schema, so any caller that reaches the port (another interface, a proxy) cannot change anything.
+    """
     from heinzel.heads import api  # noqa: PLC0415 - live historical route bindings
 
     for item in items:
+        if not authenticated and not item.operation.read_only:
+            app.router.add_api_route(
+                "/" + "/".join(item.path),
+                refused_write(item),
+                methods=[item.operation.http_method],
+                include_in_schema=False,
+                operation_id=f"{item.name}_refused",
+            )
+            continue
         with _SCHEMA_LOCK:
             # The private body model and byte limit apply equally to the normal and streaming routes.
             limit = item.operation.request_body_limit

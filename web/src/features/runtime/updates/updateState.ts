@@ -94,6 +94,16 @@ export function describe(input: Inputs): View {
     // The failure is told once, in the problem row below, not again as the plan's message.
     rows.push({ id: "message", tone: "off", text: (input.message ?? plan?.message) as string });
   if (input.problem) rows.push({ id: "problem", tone: "bad", text: input.problem, alert: true });
+  // A failure stays told after its message was read or a restart, until an update works (zeqvc).
+  const failure = plan?.last_failure;
+  const failedAt = parse(failure?.at);
+  if (failure && failedAt && !applying && !rows.some((row) => row.id === "message" || row.id === "problem"))
+    rows.push({
+      id: "last-failure",
+      tone: "off",
+      text: t("updates.lastFailed", { when: whenText(failedAt, now) }),
+      detail: failure.reason,
+    });
 
   // Heinzel itself.
   const loading = status === undefined && !input.statusFailed;

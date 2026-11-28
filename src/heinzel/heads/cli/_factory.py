@@ -136,6 +136,7 @@ def root(kernel: HeadKernel, *, plain: bool) -> tuple[typer.Typer, _Mount]:
     ) -> None:
         terminal = cli.RichHandler(console=cli.err_console, show_path=False)
         terminal.addFilter(cli.people_only(kernel.settings.log_level))
+        terminal.setLevel(kernel.settings.log_level)  # a logger lowered for its own log file stays quiet here
         cli.logging.basicConfig(level=kernel.settings.log_level, format="%(message)s", handlers=[terminal])
 
     progress = cli.ConsoleProgress(cli.err_console, playful=cli.factory_playful_allowed(kernel, cli.err_console))

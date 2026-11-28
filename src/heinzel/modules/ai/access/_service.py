@@ -218,6 +218,7 @@ class AccessService:
                 "model": status.model,
                 "core_engine": status.core_engine,
                 "unavailable_models": status.unavailable_models,
+                "suggested": status.suggested,
             }
         )
 

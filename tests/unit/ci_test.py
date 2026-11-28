@@ -352,6 +352,43 @@ def test_core_lint_does_not_export_an_empty_github_token_to_zizmor():
         assert {"GH_TOKEN", "GITHUB_TOKEN"}.isdisjoint(scope.get("env", {}))
 
 
+def test_browser_journey_runs_under_xvfb_on_the_candidate_lane_without_blocking_for_one_release():
+    """ADR 0162's in-frame press proof on a hosted Ubuntu runner: no Docker, no SYS_ADMIN, candidates only."""
+    jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["jobs"]
+    job = jobs["browser-journey"]
+    assert job["permissions"] == {"contents": "read"}
+    assert job["runs-on"] == "ubuntu-24.04"
+    assert "needs.changes.outputs.full_release == 'true'" in job["if"]
+    assert "browser-journey" not in jobs["ci-ok"]["needs"]  # non-blocking for one release, then required
+    assert "continue-on-error" not in job
+    runs = [step["run"] for step in job["steps"] if "run" in step]
+    assert runs[-1] == "make desktop-browser-journey"
+    assert job["steps"][-1]["env"]["HZ_DISPOSABLE_NATIVE_CI"] == "1"
+    assert all("docker" not in run for run in runs)
+    recipe = (REPO / "Makefile").read_text().split("\ndesktop-browser-journey:", 1)[1].split("\n\n", 1)[0]
+    lines = recipe.splitlines()
+    sandbox = next(index for index, line in enumerate(lines) if "restore_linux_sandbox.py --configure" in line)
+    journey = next(index for index, line in enumerate(lines) if "test:browser-journey" in line)
+    assert sandbox < journey
+    assert "HZ_JOURNEY_VISIBLE=1" in lines[journey]
+    assert "xvfb-run -a " in lines[journey]
+    for step in job["steps"]:
+        if "uses" in step and not step["uses"].startswith("./"):
+            assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", step["uses"].split()[0]), step["uses"]
+
+
+def test_setup_tool_downloads_get_a_step_scoped_read_only_token_for_the_gh_fallback():
+    """`make setup` and `make tools-verify` reach the gh release-asset route; only those steps hold the token."""
+    workflow = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())
+    job = workflow["jobs"]["setup"]
+    assert job["permissions"] == {"contents": "read"}
+    assert {"GH_TOKEN", "GITHUB_TOKEN"}.isdisjoint(job.get("env", {}))
+    steps = {step["run"]: step for step in job["steps"] if "run" in step}
+    for command in ("make setup", "make tools-verify"):
+        assert steps[command]["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert "env" not in steps["make doctor"]
+
+
 @pytest.mark.parametrize(("event", "batch_base"), [("pull_request", False), ("push", False), ("push", True)])
 @pytest.mark.parametrize("path", ["plugins/heinzel-unforeseen/src/plugin.py", "src/heinzel/kernel/public.py"])
 @pytest.mark.timeout(10)
@@ -1589,7 +1626,12 @@ def test_plugin_template_makefile_excludes_all_electron_only_targets():
     generated = _template_sync_module().makefile()
     checked_in = (REPO / "template" / "Makefile").read_text(encoding="utf-8")
     assert generated == checked_in
-    for target in ("desktop-electron-test", "desktop-electron-sandbox", "desktop-electron-native"):
+    for target in (
+        "desktop-electron-test",
+        "desktop-electron-sandbox",
+        "desktop-electron-native",
+        "desktop-browser-journey",
+    ):
         assert target not in generated
         assert target not in checked_in
     assert "chrome-sandbox" not in generated
@@ -4031,3 +4073,93 @@ def test_site_tests_guard_requires_site_and_workload_independent_of_maintenance(
         }
     }
     assert _evaluate_job_if(_ci_jobs()["site-tests"]["if"], event, outputs, lambda _: "success") is selected
+
+
+@pytest.mark.parametrize(
+    ("event", "changed", "release", "expected"),
+    [
+        ("pull_request", "apple/App/Info.plist\n", False, False),
+        ("pull_request", "apple/App/Info.plist\ndocs/help.md\n", False, True),
+        ("pull_request", "apple/App/Info.plist\ndocs/CODING_STANDARDS.md\n", False, True),
+        ("pull_request", "apple/App/Info.plist\ndocs/adr/0000-template.md\n", False, True),
+        ("pull_request", "apple/App/Info.plist\nPYPI.md\n", False, True),
+        ("pull_request", "apple/App/Info.plist\nATTRIBUTIONS.md\n", False, True),
+        ("pull_request", "docs/help.md\n", False, False),
+        ("pull_request", "apple/App/Info.plist\npyproject.toml\n", False, True),
+        ("pull_request", "plugins/heinzel-x/src/plugin.py\n", False, True),
+        ("pull_request", "template/Makefile\n", False, True),
+        ("pull_request", "scripts/template-test.sh\n", False, True),
+        ("pull_request", "unknown.file\n", False, True),
+        ("pull_request", "", False, True),
+        ("pull_request", "apple/App/Info.plist\n", True, True),
+        ("push", "apple/App/Info.plist\n", False, True),
+        ("schedule", "apple/App/Info.plist\n", False, True),
+        ("workflow_dispatch", "apple/App/Info.plist\n", False, True),
+    ],
+)
+def test_template_runs_when_the_change_can_affect_its_inputs(  # noqa: PLR0913, PLR0917 - independent test axes
+    tmp_path, ci_contexts_paths, event, changed, release, expected
+):
+    selected = dict(
+        line.split("=", 1)
+        for line in _changes_outputs(tmp_path, ci_contexts_paths, event, changed, release=release)
+        if "=" in line
+    )
+    workflow = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    outputs = {
+        "changes": {
+            **selected,
+            "full_ci": "true",
+            "full_release": str(release).lower(),
+            "lane": "linux" if event == "push" else "all",
+        }
+    }
+    assert _evaluate_job_if(workflow["jobs"]["template"]["if"], event, outputs, None) is expected
+
+
+def test_renaming_a_build_input_into_apple_keeps_its_original_scope(tmp_path):
+    env = {
+        "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "GIT_AUTHOR_NAME": "Fixture",
+        "GIT_AUTHOR_EMAIL": "fixture@example.test",
+        "GIT_COMMITTER_NAME": "Fixture",
+        "GIT_COMMITTER_EMAIL": "fixture@example.test",
+    }
+
+    def git(*args):
+        return subprocess.run(
+            ["git", *args], env=env, cwd=tmp_path, check=True, capture_output=True, text=True, timeout=scaled(30)
+        ).stdout.strip()
+
+    git("init", "-b", "main")
+    git("config", "diff.renames", "true")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\n')
+    git("add", "pyproject.toml")
+    git("commit", "-m", "base")
+    base = git("rev-parse", "HEAD")
+    (tmp_path / "apple").mkdir()
+    git("mv", "pyproject.toml", "apple/Metadata.toml")
+    git("commit", "-m", "move wheel metadata into Apple")
+    assert git("diff", "--name-only", f"{base}...HEAD") == "apple/Metadata.toml"
+    (tmp_path / "scripts").symlink_to(REPO / "scripts", target_is_directory=True)
+    output = tmp_path / "output"
+    jobs = _ci_jobs()
+    script = next(step["run"] for step in jobs["changes"]["steps"] if step.get("id") == "paths")
+    subprocess.run(
+        ["bash", "-c", script],
+        env=env | {"EVENT": "pull_request", "BASE": base, "GITHUB_OUTPUT": str(output)},
+        cwd=tmp_path,
+        check=True,
+        timeout=scaled(30),
+    )
+    selected = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert {key: selected[key] for key in ("apple_only", "surface_only", "core", "contracts", "notifier")} == {
+        "apple_only": "false",
+        "surface_only": "false",
+        "core": "true",
+        "contracts": "true",
+        "notifier": "true",
+    }
+    outputs = {"changes": selected | {"full_ci": "true", "full_release": "false", "lane": "all"}}
+    assert _evaluate_job_if(jobs["template"]["if"], "pull_request", outputs, None)

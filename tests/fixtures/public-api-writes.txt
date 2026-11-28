@@ -1,0 +1,16 @@
+# bfd7 audit: built-in non-private writes on the public REST head (heads None or listing api, read_only=False).
+# Without a credential each answers 403 and never runs. Shrink-only: give a new write a private or narrower head.
+system_agent_install
+system_agent_uninstall
+system_channel
+system_config_init
+system_config_set
+system_config_unset
+system_daemon_pause
+system_daemon_restart
+system_daemon_resume
+system_daemon_resume_job
+system_expert_off
+system_expert_on
+system_theme_use
+system_update

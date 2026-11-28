@@ -27,6 +27,7 @@ from heinzel.kernel import (
     discover,
 )
 from heinzel.modules.system.updater import _schedule as auto
+from heinzel.modules.system.updater import _schedule_plan as auto_plan
 from heinzel.modules.system.updater import _schedule_policy
 from heinzel.modules.system.updater._schedule import Plan
 from heinzel.testing import scaled
@@ -340,6 +341,60 @@ def test_a_failed_update_keeps_the_version_says_so_once_and_retries_after_six_ho
         assert made.status().phase == "waiting"
     advance(made, clock, 30 * 60)
     assert made.status().phase == "countdown"
+
+
+def test_a_failure_is_kept_across_restarts_without_paths_and_cleared_by_the_next_success(make_kernel, tmp_path):
+    made, clock, _, kernel = updater(
+        make_kernel, tmp_path, outcome=RuntimeError("uv failed: /Users/someone/.local/bin/uv exited 2")
+    )
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    failure = made.status().last_failure
+    assert failure is not None
+    assert (failure.at, failure.reason) == (clock.now, "uv failed: a file exited 2")
+    stored = json.loads((tmp_path / "state" / "web" / "auto-update.json").read_text())
+    assert stored["failed_reason"] == "uv failed: a file exited 2"
+    settings = made._read_settings
+    again = AutoUpdater(kernel, restart=lambda: None, development=None, clock=clock, version="1.0.0", settings=settings)
+    assert again.status().last_failure == failure
+    again.plan.restarting_to = "9.9.9"
+    again._save()
+    updated = AutoUpdater(
+        kernel, restart=lambda: None, development=None, clock=clock, version="9.9.9", settings=settings
+    )
+    assert updated.status().last_failure is None
+
+
+def test_a_failure_without_an_exception_keeps_its_message_as_the_reason(make_kernel, tmp_path):
+    made, clock, _, _ = updater(make_kernel, tmp_path, outcome=Result(updated=False, after="1.0.0"))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    failure = made.status().last_failure
+    assert failure is not None
+    assert failure.reason.startswith("The automatic update didn't work")
+    assert len(failure.reason) <= auto_plan.REASON_LENGTH
+
+
+def test_failure_reasons_are_one_short_line_without_paths():
+    assert auto_plan.failure_reason("cannot open ~/x/y.json\nor ./a/b") == "cannot open a file or a file"
+    assert len(auto_plan.failure_reason("x" * 500)) == auto_plan.REASON_LENGTH
+
+
+def test_the_updater_logs_at_info_to_a_private_rotating_file(make_kernel, tmp_path):
+    import logging.handlers
+
+    made, clock, _, _ = updater(make_kernel, tmp_path, outcome=RuntimeError("uv failed"))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    path = tmp_path / "state" / "web" / routes.AUTO_UPDATE_LOG
+    assert path.stat().st_mode & 0o777 == 0o600
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    assert any("automatic update found" in line.get("event", line.get("message", "")) for line in lines)
+    assert any(line.get("event") == "update.auto.failed" and line.get("reason") == "uv failed" for line in lines)
+    handlers = [
+        h for h in logging.getLogger(routes.__name__).handlers if isinstance(h, logging.handlers.RotatingFileHandler)
+    ]
+    assert [(h.maxBytes, h.backupCount) for h in handlers] == [(1024 * 1024, 2)]
 
 
 def test_an_update_that_changes_nothing_is_reported_and_not_repeated_at_once(make_kernel, tmp_path):

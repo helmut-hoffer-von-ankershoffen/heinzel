@@ -508,13 +508,10 @@ def test_ambient_config_and_doctor_cannot_disclose_or_redirect_the_private_state
     report = client.get("/system/config/show")
     assert str(remote) not in report.text
     assert client.get("/system/config/get", params={"key": "system.state.personal"}).status_code == 400
-    assert (
-        client.post(
-            "/system/config/set", params={"key": "system.state.personal", "value": "https://example.test/foreign"}
-        ).status_code
-        == 400
-    )
-    assert client.post("/system/config/unset", params={"key": "system.state.personal"}).status_code == 400
+    redirect = {"key": "system.state.personal", "value": "https://example.test/foreign"}
+    # Without a credential the REST head refuses every write before it runs (bfd7).
+    assert client.post("/system/config/set", params=redirect).status_code == 403
+    assert client.post("/system/config/unset", params={"key": "system.state.personal"}).status_code == 403
     doctor = client.get("/system/doctor")
     assert str(remote) not in doctor.text
     assert _service.StateService.for_user().settings.personal == str(remote)

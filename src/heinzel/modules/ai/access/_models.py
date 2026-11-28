@@ -10,6 +10,13 @@ from heinzel.kernel import Effort
 from heinzel.kernel.ai._ai_models import MODEL_ID_PATTERN
 
 ADAPTER_PATTERN = r"^[a-z][a-z0-9-]*$"
+DEFAULT_MODELS = (
+    "anthropic:claude-opus-5-5",
+    "anthropic:claude-sonnet-5-5",
+    "anthropic:claude-haiku-5-5",
+    "openai:gpt-5",
+)
+"""Offered in the Model API's set-up dialog until a key's own listing replaces them; the one place they are named."""
 
 AccessState = Literal["signed in", "not signed in", "not tested", "tested", "test failed", "needs setup", "error"]
 Setup = Literal["model", "gateway", "sign-in", "client", "plugin-model"]
@@ -241,6 +248,10 @@ class AccessOption(BaseModel):
     )
     unavailable_models: list[str] = Field(
         default_factory=list[str], description="Models it lists that didn't answer when last probed; still pickable."
+    )
+    suggested: list[str] = Field(
+        default_factory=list[str],
+        description="Models its set-up offers, newest first: the key's last listing, else current defaults.",
     )
     hosts: list[str] = Field(default_factory=list[str], description="Hosts it passes prompts to, when known.")
     last_test: LastTest | None = Field(default=None, description="The last `hz ai access test` of it, if any.")

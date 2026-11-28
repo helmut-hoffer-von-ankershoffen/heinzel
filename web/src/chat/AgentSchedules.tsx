@@ -12,6 +12,7 @@ import {
   validNotificationPolicy,
 } from "@/chat/ScheduledNotificationConsent";
 import { RefreshGlyph } from "@/components/RefreshGlyph";
+import { StableInput } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { refreshName } from "@/lib/refreshFeedback";
@@ -388,25 +389,25 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
               <div className="flex flex-wrap gap-3">
                 <label>
                   Start{" "}
-                  <input
+                  <StableInput
                     type="time"
                     value={pending?.quiet_hours?.start ?? quietHours.start}
-                    onChange={(event) => setQuietHours({ ...quietHours, start: event.target.value })}
+                    onValue={(start) => setQuietHours({ ...quietHours, start })}
                   />
                 </label>
                 <label>
                   End{" "}
-                  <input
+                  <StableInput
                     type="time"
                     value={pending?.quiet_hours?.end ?? quietHours.end}
-                    onChange={(event) => setQuietHours({ ...quietHours, end: event.target.value })}
+                    onValue={(end) => setQuietHours({ ...quietHours, end })}
                   />
                 </label>
                 <label>
                   Time zone{" "}
-                  <input
+                  <StableInput
                     value={pending?.quiet_hours?.timezone ?? quietHours.timezone}
-                    onChange={(event) => setQuietHours({ ...quietHours, timezone: event.target.value })}
+                    onValue={(timezone) => setQuietHours({ ...quietHours, timezone })}
                   />
                 </label>
               </div>
@@ -431,38 +432,38 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
           <div className="flex flex-wrap items-end gap-2">
             <label>
               Every (minutes)
-              <input
+              <StableInput
                 className="block w-24 rounded border p-1"
                 type="number"
                 min={1}
                 max={1440}
                 value={pending ? pending.cadence_seconds / 60 : minutes}
                 disabled={!!pending || busy}
-                onChange={(e) => setMinutes(Number(e.target.value))}
+                onValue={(value) => setMinutes(Number(value))}
               />
             </label>
             <label>
               Requests per turn
-              <input
+              <StableInput
                 className="block w-24 rounded border p-1"
                 type="number"
                 min={1}
                 max={4}
                 value={pending?.max_requests ?? requests}
                 disabled={!!pending || busy}
-                onChange={(e) => setRequests(Number(e.target.value))}
+                onValue={(value) => setRequests(Number(value))}
               />
             </label>
             <label>
               Seconds per turn
-              <input
+              <StableInput
                 className="block w-24 rounded border p-1"
                 type="number"
                 min={1}
                 max={Math.min(120, proposal.data?.timeout_seconds ?? 120)}
                 value={pending?.timeout_seconds ?? seconds}
                 disabled={!!pending || busy}
-                onChange={(e) => setSeconds(Number(e.target.value))}
+                onValue={(value) => setSeconds(Number(value))}
               />
             </label>
             <Button

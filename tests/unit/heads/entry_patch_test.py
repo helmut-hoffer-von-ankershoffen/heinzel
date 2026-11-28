@@ -42,12 +42,13 @@ def test_facades_keep_their_entry_signatures():
 
 def test_public_api_serve_resolves_boot_build_and_uvicorn_per_call(monkeypatch, tmp_path):
     kernel = _Kernel(tmp_path)
+    kernel.settings.api_allowed_hosts = ("localhost",)  # a public server answers loopback names only (bfd7)
     built, ran = [], []
     monkeypatch.setattr(api, "boot", lambda: kernel)
     monkeypatch.setattr(api, "build", lambda actual, **kwargs: built.append((actual, kwargs)) or "app")
     monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: ran.append((app, kwargs)))
     api.serve("127.0.0.2", 8123)
-    assert built == [(kernel, {"port": 8123, "allowed_hosts": ("fixture.host",)})]
+    assert built == [(kernel, {"port": 8123, "allowed_hosts": ("localhost",)})]
     assert ran == [("app", {"host": "127.0.0.2", "port": 8123})]
 
 
