@@ -51,8 +51,9 @@ does not connect a client to this separate authenticated HTTP mode. Native UI in
 client configuration, actual clients/weather/tool use and packaged acceptance remain separate requirements.
 
 `McpControl` makes that controller the one owner the CLI and the signed-in web app ask (ADR 0175). The native host
-passes hz's configuration folder; the controller listens on `mcp-owner/control.sock` there (folder 0700, socket 0600,
-refused when linked, loose or foreign, and while another owner answers). A request is one JSON line with only
+passes hz's configuration folder; the controller takes an exclusive lock on `mcp-owner/owner.lock` there, then binds
+a fresh socket name in that 0700 folder, makes it 0600 and renames it to `control.sock` (refused when the folder is
+linked, loose or foreign, or while another host holds the lock; no umask change). A request is one JSON line with only
 `version` and `op` (`start`, `check` or `stop`); an executable, profile, endpoint, port or token is refused. Requests
 run in order, a few more wait and the rest are busy. An answer is the typed receipt with `descendants: "unverified"`,
 never the token, or a bare refusal (`failed`, `busy`, `not-running`, `invalid`). Quit stays native.

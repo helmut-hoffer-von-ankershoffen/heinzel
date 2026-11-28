@@ -1,11 +1,26 @@
-import { lstatSync, mkdirSync, realpathSync, unlinkSync } from "node:fs";
-import { createConnection, createServer, type Server, type Socket } from "node:net";
+import { type ChildProcess, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+} from "node:fs";
+import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import type { McpReady, McpStopped, OwnedMcpRuntime } from "./mcp-runtime.js";
 
 /** Where CLI and web find the one owner (ADR 0175): beneath hz's configuration folder, which the native host names. */
 export const CONTROL_FOLDER = "mcp-owner";
 export const CONTROL_SOCKET = "control.sock";
+const LOCK = "owner.lock";
 const REQUEST_LIMIT = 256;
 const WAITING_LIMIT = 4;
 const REQUEST_MS = 5_000;
@@ -57,53 +72,98 @@ function privateFolder(path: string, owner: number): void {
     throw new McpControlError();
 }
 
-/** Whether something answers at `path`: only an explicit refusal (or a missing path) says no one does. */
-function answers(path: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = createConnection({ path });
-    const done = (value: boolean) => {
-      socket.destroy();
-      resolve(value);
-    };
-    socket.setTimeout(300, () => done(true));
-    socket.once("connect", () => done(true));
-    socket.once("error", (error) =>
-      done(!("code" in error && (error.code === "ECONNREFUSED" || error.code === "ENOENT"))),
+/** The command that holds an exclusive kernel lock on file descriptor 3 until its stdin closes (the parent's death). */
+export function lockCommand(platform: NodeJS.Platform = process.platform): readonly [string, readonly string[]] {
+  const hold = ["/bin/sh", "-c", "printf 'ready\\n'; exec /bin/cat"];
+  if (platform === "darwin") return ["/usr/bin/lockf", ["-t", "0", "/dev/fd/3", ...hold]];
+  if (platform === "linux") return ["/usr/bin/flock", ["--nonblock", "/proc/self/fd/3", ...hold]];
+  throw new McpControlError();
+}
+
+/**
+ * Hold `owner.lock` in the private folder for as long as this host lives. Only one host can hold it, so whatever
+ * socket it finds there is stale and may be replaced; the lock ends with the helper when this process's pipe closes.
+ */
+function holdLock(path: string, owner: number, launch: typeof spawn, timeoutMs: number): Promise<ChildProcess> {
+  let descriptor: number | undefined;
+  try {
+    descriptor = openSync(
+      path,
+      constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      0o600,
     );
-  });
+    const file = fstatSync(descriptor);
+    if (!file.isFile() || file.uid !== owner || file.nlink !== 1 || (file.mode & 0o077) !== 0)
+      throw new McpControlError();
+    const [command, args] = lockCommand();
+    const child = launch(command, [...args], { stdio: ["pipe", "pipe", "ignore", descriptor], shell: false });
+    closeSync(descriptor);
+    descriptor = undefined;
+    return new Promise((resolve, reject) => {
+      let output = "";
+      let settled = false;
+      const fail = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        child.stdin?.destroy();
+        child.kill();
+        reject(new McpControlError());
+      };
+      const timer = setTimeout(fail, timeoutMs);
+      child.once("error", fail);
+      child.once("close", fail);
+      child.stdin?.on("error", () => undefined);
+      child.stdout?.on("data", (chunk: Buffer) => {
+        output += chunk.toString("utf8");
+        if (output === "ready\n" && !settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(child);
+        } else if (!"ready\n".startsWith(output)) fail();
+      });
+    });
+  } catch {
+    if (descriptor !== undefined) closeSync(descriptor);
+    return Promise.reject(new McpControlError());
+  }
 }
 
 function listen(server: Server, path: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const failed = (error: Error) => reject(error);
     server.once("error", failed);
-    // The socket is created 0600: a 0177 umask spans only this bind, in this single-threaded process.
-    const previous = process.umask(0o177);
-    try {
-      server.listen({ path, exclusive: true }, () => {
-        server.off("error", failed);
-        resolve();
-      });
-    } finally {
-      process.umask(previous);
-    }
+    server.listen({ path, exclusive: true }, () => {
+      server.off("error", failed);
+      resolve();
+    });
   });
 }
 
-/** A replaced path is never unlinked: only the same stale socket inode of this owner, still refusing, is removed. */
-async function claim(server: Server, path: string, owner: number): Promise<void> {
+/**
+ * Under the lock: bind a fresh name in the 0700 folder, make it 0600 before anyone can see it under the public name,
+ * then rename it over whatever stale socket is there. A path that is not this user's socket is never replaced.
+ */
+async function claim(server: Server, folder: string, path: string, owner: number): Promise<number> {
   try {
-    await listen(server, path);
-    return;
+    const stale = lstatSync(path);
+    if (!stale.isSocket() || stale.uid !== owner) throw new McpControlError();
   } catch (error) {
-    if (!(error && typeof error === "object" && "code" in error && error.code === "EADDRINUSE")) throw error;
+    if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT")) throw error;
   }
-  const before = lstatSync(path);
-  if (!before.isSocket() || before.uid !== owner || (await answers(path))) throw new McpControlError();
-  const after = lstatSync(path);
-  if (after.ino !== before.ino || after.dev !== before.dev) throw new McpControlError();
-  unlinkSync(path);
-  await listen(server, path);
+  // Short: a socket path is limited to about 104 bytes on macOS.
+  const fresh = join(folder, `.c-${randomBytes(6).toString("hex")}`);
+  await listen(server, fresh);
+  try {
+    chmodSync(fresh, 0o600);
+    const bound = lstatSync(fresh);
+    if (!bound.isSocket() || bound.uid !== owner || (bound.mode & 0o777) !== 0o600) throw new McpControlError();
+    renameSync(fresh, path);
+    return bound.ino;
+  } catch (error) {
+    rmSync(fresh, { force: true });
+    throw error;
+  }
 }
 
 /**
@@ -113,14 +173,24 @@ async function claim(server: Server, path: string, owner: number): Promise<void>
 export class McpControl {
   readonly #runtime: Runtime;
   readonly #path: string;
+  readonly #launch: typeof spawn;
+  readonly #lockMs: number;
   #server: Server | null = null;
+  #lock: ChildProcess | null = null;
+  #inode: number | null = null;
   #queue: Promise<unknown> = Promise.resolve();
   #waiting = 0;
   #attempted = false;
 
-  constructor(runtime: Runtime, configFolder: string) {
+  constructor(
+    runtime: Runtime,
+    configFolder: string,
+    { launch = spawn, lockMs = 5_000 }: { launch?: typeof spawn; lockMs?: number } = {},
+  ) {
     if (!process.getuid) throw new McpControlError();
     this.#runtime = runtime;
+    this.#launch = launch;
+    this.#lockMs = lockMs;
     this.#path = join(configFolder, CONTROL_FOLDER, CONTROL_SOCKET);
   }
 
@@ -141,26 +211,47 @@ export class McpControl {
       if (!(error && typeof error === "object" && "code" in error && error.code === "EEXIST"))
         throw new McpControlError();
     }
+    let lock: ChildProcess | null = null;
     const server = createServer({ allowHalfOpen: false }, (socket) => this.#serve(socket));
     try {
       privateFolder(folder, owner);
-      await claim(server, this.#path, owner);
-      const socket = lstatSync(this.#path);
-      if (!socket.isSocket() || socket.uid !== owner || (socket.mode & 0o177) !== 0) throw new McpControlError();
+      lock = await holdLock(join(folder, LOCK), owner, this.#launch, this.#lockMs);
+      privateFolder(folder, owner);
+      this.#inode = await claim(server, folder, this.#path, owner);
       privateFolder(folder, owner);
     } catch {
       server.close();
+      lock?.stdin?.destroy();
+      lock?.kill();
       throw new McpControlError();
     }
     this.#server = server;
+    this.#lock = lock;
+    // A lost lock is a lost claim: stop answering rather than risk a second owner.
+    lock.once("close", () => {
+      if (this.#lock === lock) void this.close();
+    });
   }
 
-  /** Stop answering; the server itself stays as it is (the native host's quit stops it). */
-  close(): Promise<void> {
+  /** Stop answering and give up the lock; the server itself stays as it is (the native host's quit stops it). */
+  async close(): Promise<void> {
     const server = this.#server;
-    this.#server = null;
-    if (!server) return Promise.resolve();
-    return new Promise((resolve) => server.close(() => resolve()));
+    const lock = this.#lock;
+    this.#server = this.#lock = null;
+    if (!server) return;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    try {
+      // Still under the lock: the public name is only removed while it is this host's own socket.
+      if (lstatSync(this.#path).ino === this.#inode) unlinkSync(this.#path);
+    } catch {
+      /* Already gone. */
+    }
+    this.#inode = null;
+    if (lock) {
+      const ended = new Promise((resolve) => lock.once("close", resolve));
+      lock.stdin?.end();
+      await ended;
+    }
   }
 
   /** Run one operation in order, as a socket request does; the native host may call it too. */

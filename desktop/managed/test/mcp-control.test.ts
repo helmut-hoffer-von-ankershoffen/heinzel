@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
+import {
+  chmodSync,
+  closeSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve as resolve_ } from "node:path";
 import test from "node:test";
-import { McpControl, McpControlError, parseRequest } from "../src/mcp-control.js";
+import { lockCommand, McpControl, McpControlError, parseRequest } from "../src/mcp-control.js";
 import type { McpReady, McpStopped } from "../src/mcp-runtime.js";
 
 // Short paths: a Unix socket path is limited to about 104 bytes on macOS.
@@ -185,6 +195,66 @@ test("a second owner is refused while the first answers; a stale socket is repla
   await second.listen();
   t.after(() => second.close());
   assert.equal((await ask(second.path, '{"version":1,"op":"check"}\n')).refused, "not-running");
+});
+
+test("the owner lock decides: an outside holder is refused, and the socket is made private without a umask", async (t) => {
+  const root = folder(t);
+  const owned = join(root, "mcp-owner");
+  mkdirSync(owned, { mode: 0o700 });
+  const descriptor = openSync(join(owned, "owner.lock"), "a+", 0o600);
+  const [command, args] = lockCommand();
+  const outside = spawn(command, [...args], { stdio: ["pipe", "pipe", "ignore", descriptor] });
+  closeSync(descriptor);
+  await new Promise((resolve) => outside.stdout?.once("data", resolve));
+  await assert.rejects(new McpControl(fakeRuntime().runtime, root).listen(), McpControlError);
+  assert.throws(() => lstatSync(join(owned, "control.sock")), /ENOENT/);
+  const released = new Promise((resolve) => outside.once("close", resolve));
+  outside.stdin?.end();
+  await released;
+
+  const umask = process.umask;
+  const changes: unknown[] = [];
+  process.umask = ((mask?: number) => {
+    if (mask !== undefined) changes.push(mask);
+    return 0o022;
+  }) as typeof process.umask;
+  const control = new McpControl(fakeRuntime().runtime, root);
+  try {
+    await control.listen();
+  } finally {
+    process.umask = umask;
+  }
+  assert.deepEqual(changes, []);
+  assert.equal(lstatSync(control.path).mode & 0o777, 0o600);
+  assert.deepEqual(
+    readdirSync(owned).sort(),
+    ["control.sock", "owner.lock"],
+    "the fresh name was renamed, not left behind",
+  );
+  await control.close();
+  assert.throws(() => lstatSync(control.path), /ENOENT/);
+  // Closed, the lock is free again for the next host.
+  const next = new McpControl(fakeRuntime().runtime, root);
+  await next.listen();
+  await next.close();
+});
+
+test("a lost lock stops the owner answering", async (t) => {
+  const root = folder(t);
+  let helper: ChildProcess | undefined;
+  const launch = ((...parameters: Parameters<typeof spawn>) => {
+    helper = spawn(...parameters);
+    return helper;
+  }) as typeof spawn;
+  const control = new McpControl(fakeRuntime().runtime, root, { launch });
+  await control.listen();
+  t.after(() => control.close());
+  assert(helper);
+  const ended = new Promise((resolve) => helper?.once("close", resolve));
+  helper.kill("SIGKILL");
+  await ended;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.throws(() => lstatSync(control.path), /ENOENT/);
 });
 
 test("a loose, linked or foreign folder is refused", async (t) => {

@@ -40,9 +40,12 @@ CLI and the web app control the server without a second owner?
 Chosen option: **the native controller serves a private control socket**, because the server keeps exactly one
 owner and the CLI and web app become thin clients that can only ask it.
 
-- **Socket**: `mcp-owner/control.sock` in hz's configuration folder; the folder is the caller's own, not a link,
-  mode 0700; the socket 0600. The native host passes the folder in; a second host is refused while one answers, a
-  stale socket of the same owner is replaced only if it still refuses connections.
+- **Socket**: `mcp-owner/control.sock` in hz's configuration folder. The folder is the caller's own, not a link, mode
+  0700, checked before and after use. A host first takes an exclusive kernel lock on `mcp-owner/owner.lock` (`lockf`
+  on macOS, `flock` on Linux, held by a helper that ends with the host's pipe), so only one host owns the folder; a
+  second is refused. Under that lock it binds a fresh name in the folder, makes it 0600 and renames it over any stale
+  socket; the process umask is never changed. A path there that is not this user's socket is never replaced. Losing
+  the lock stops the host answering.
 - **Requests**: one line of JSON per connection, `{"version": 1, "op": "start" | "check" | "stop"}`, nothing else,
   at most 256 bytes. No executable, profile, endpoint, port, token or environment is accepted. Requests run one at a
   time; more than a few waiting are refused as busy. `quit` stays native.
@@ -60,16 +63,18 @@ owner and the CLI and web app become thin clients that can only ask it.
 
 - Good: one owner, one current generation; CLI, web and native UI see the same receipt.
 - Good: no persistent service, certificate or stored credential is added.
-- Bad: the server lives only while its native host runs; with no host the CLI and web app say `unavailable`.
-- Bad: any process of the same user can ask the socket to start or stop the server; it can do as much by running
-  `hz system serve mcp` itself, and it learns no token.
+- The desktop app is the native host: it starts the owner when it is ready and quits the server with it. The
+  server lives only while the app runs; with no app the CLI and web app say `unavailable`.
+- Bad, and accepted: any process of the same user can ask the socket to start or stop the server. It could do as
+  much by running `hz system serve mcp` itself, and it learns no token. Other users cannot reach the 0700 folder.
 
 ### Confirmation
 
 `make managed-backend-check` runs the control socket against a fake runtime and the real Python client: strict request
-parsing, refused overrides, a second host, a foreign or loose folder, busy, and that no answer carries a token.
+parsing, refused overrides, a second host and an outside lock holder, stale-socket takeover, a lost lock, no umask
+change, a foreign or loose folder, busy, and that no answer carries a token.
 Python unit and integration tests check the client's folder and socket checks, receipt validation, the flag and
-the CLI and web answers. Activating the host in the desktop app, packaged acceptance and real clients remain open.
+the CLI and web answers. Packaged acceptance and real clients remain open.
 
 ## More Information
 
