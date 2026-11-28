@@ -3697,7 +3697,7 @@ Module `system.plugin`. Read-only. Result: `PluginShowcase {title: string, revis
 
 Show what a plugin would install, then add it with `--confirm`; adding it again replaces it.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding]}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
@@ -3737,6 +3737,19 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
       "description": "After installing, set the connector bindings its playbooks recommend; a binding you set is always kept, and `hz system plugin unbind <module>` undoes them.",
       "title": "Bind",
       "type": "boolean"
+    },
+    "restart": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply.",
+      "title": "Restart"
     }
   },
   "required": [
@@ -3836,7 +3849,7 @@ Module `system.plugin`. Read-only. Result: `PluginOperation {operation_id: strin
 
 Remove a plugin.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding]}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
@@ -3859,7 +3872,7 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
 
 Switch a plugin off without removing it, in `[hz] disabled_modules` of your user file.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding]}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
@@ -3882,7 +3895,7 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
 
 Switch a disabled plugin on again.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding]}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {

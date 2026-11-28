@@ -15,9 +15,9 @@ import pytest
 from packaging.utils import canonicalize_name
 from rich.console import Console
 
-from heinzel import HeinzelError, Kernel, Module, ModuleRecord, Progress, Settings, Theme
+from heinzel import HeinzelError, Kernel, Module, ModuleRecord, Progress, Settings, Theme, __version__
 from heinzel.heads.cli._progress import ConsoleProgress
-from heinzel.kernel import DEFAULT_THEME, Installation, Origin
+from heinzel.kernel import DEFAULT_THEME, HeadRefresh, Installation, Origin, WebHeadRefresh
 from heinzel.kernel._logging import record_fields
 from heinzel.modules.system.plugin import _receipts, _service, _sources
 from heinzel.modules.system.plugin._models import PluginCandidate, PluginInfo, PluginSettings
@@ -2711,3 +2711,21 @@ def test_git_runs_without_the_callers_git_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_DIR", str(other / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", str(other))
     assert _sources.from_local(_sources.parse(str(repository), origin="user")).revision == commit
+
+
+def test_restart_web_without_a_web_service_restarts_nothing(make_kernel, tmp_path):
+    service = service_for(make_kernel, tmp_path)
+    assert service.restart_web() == HeadRefresh(head="web", status="not-installed")
+
+
+def test_restart_web_restarts_the_owned_service_into_this_version(make_kernel, tmp_path):
+    asked: list[str] = []
+
+    def refresh(target: str) -> HeadRefresh:
+        asked.append(target)
+        return HeadRefresh(head="web", status="verified", version=target)
+
+    service = service_for(make_kernel, tmp_path)
+    service._web = WebHeadRefresh(refresh=refresh)
+    assert service.restart_web().status == "verified"
+    assert asked == [__version__]

@@ -41,6 +41,7 @@ from heinzel.kernel import (
     ConfigEditor,
     DaemonInstallationLifecycle,
     DaemonMutationScope,
+    HeadRefresh,
     IndexPluginPin,
     Installation,
     LayerLet,
@@ -50,6 +51,7 @@ from heinzel.kernel import (
     ProviderLet,
     SignalLet,
     ThemeLet,
+    WebHeadRefresh,
     subprocess_environment,
 )
 from heinzel.kernel._logging import get_logger, log_event, step
@@ -177,7 +179,7 @@ class _PackageMutation:
 class PluginService:
     """Lists, adds, removes, enables, disables and scaffolds plugins."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - the injected services, then the optional collaborators by keyword
         self,
         kernel: Kernel,
         installation: Installation,
@@ -185,12 +187,14 @@ class PluginService:
         *,
         lifecycle: DaemonInstallationLifecycle | None = None,
         clock: Callable[[], float] = time.monotonic,
+        web: WebHeadRefresh | None = None,
     ) -> None:
         """Create the service; the kernel, the installation and the settings are injected."""
         self._kernel = kernel
         self._installation = installation
         self._settings = settings
         self._lifecycle = lifecycle
+        self._web = web
         self._changing = threading.Lock()
         self._receipts = PluginReceipts(kernel.settings.state_dir)
         self.github_api: JsonGetter = github_getter(settings.github_token)
@@ -1010,6 +1014,15 @@ class PluginService:
             warnings.append(f"The plugins it needs couldn't be read ({exc}); uv resolves them while installing.")
             return []
         return found
+
+    def restart_web(self) -> HeadRefresh:
+        """Restart the owned hz ui service so it loads the plugins installed now; never raises.
+
+        `not-installed` when hz ui does not run as a service here: nothing is restarted then.
+        """
+        if self._web is None:
+            return HeadRefresh(head="web", status="not-installed")
+        return self._web.refresh(__version__)
 
     def add(
         self,
