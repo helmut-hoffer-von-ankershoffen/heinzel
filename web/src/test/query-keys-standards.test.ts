@@ -120,7 +120,12 @@ function importsKeys(file: ts.SourceFile, inApi: boolean): boolean {
         ts.isParameter(node) ||
         ts.isBindingElement(node) ||
         ts.isFunctionDeclaration(node) ||
+        ts.isFunctionExpression(node) ||
         ts.isClassDeclaration(node) ||
+        ts.isClassExpression(node) ||
+        ts.isEnumDeclaration(node) ||
+        ts.isModuleDeclaration(node) ||
+        ts.isImportEqualsDeclaration(node) ||
         ts.isImportClause(node) ||
         ts.isNamespaceImport(node)) &&
       node.name &&
@@ -134,8 +139,25 @@ function importsKeys(file: ts.SourceFile, inApi: boolean): boolean {
   return imported && !shadowed;
 }
 
-const propertyName = (name: ts.PropertyName) =>
-  ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name) ? name.text : "";
+/** A property's name as written, also when quoted or computed from a string (`["queryKey"]`); "" otherwise. */
+function propertyName(name: ts.PropertyName): string {
+  if (ts.isComputedPropertyName(name)) return literalText(name.expression);
+  return ts.isIdentifier(name) || ts.isPrivateIdentifier(name) ? name.text : literalText(name);
+}
+
+function literalText(node: ts.Node): string {
+  if (ts.isParenthesizedExpression(node)) return literalText(node.expression);
+  return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : "";
+}
+
+/** The key property an assignment writes, as in `options.queryKey = ...` or `options["queryKey"] = ...`. */
+function assignedKey(node: ts.BinaryExpression): boolean {
+  const kind = node.operatorToken.kind;
+  if (kind < ts.SyntaxKind.FirstAssignment || kind > ts.SyntaxKind.LastAssignment) return false;
+  const target = node.left;
+  if (ts.isPropertyAccessExpression(target)) return KEY_PROPERTIES.has(target.name.text);
+  return ts.isElementAccessExpression(target) && KEY_PROPERTIES.has(literalText(target.argumentExpression));
+}
 
 /** Every key written somewhere other than `keys`, as `path:line`. */
 function violations(path: string, text: string): string[] {
@@ -153,6 +175,8 @@ function violations(path: string, text: string): string[] {
       if (!allowed(node.initializer)) report(node.initializer);
     } else if (ts.isShorthandPropertyAssignment(node) && KEY_PROPERTIES.has(node.name.text)) {
       if (!allowed(node.name)) report(node);
+    } else if (ts.isBinaryExpression(node) && assignedKey(node)) {
+      if (!allowed(node.right)) report(node.right);
     } else if (ts.isCallExpression(node) && node.arguments.length > 0) {
       const callee = node.expression;
       const name = ts.isPropertyAccessExpression(callee)
@@ -213,6 +237,22 @@ describe("query keys standard", () => {
     ["a literal mutation defaults read", "client.getMutationDefaults(['a']);"],
     ["a shorthand outside api/", "const queryKey = ['a']; useQuery({ queryKey });"],
     ["a computed entry name", `${IMPORT} const at = "ui"; useQuery({ queryKey: keys[at].status });`],
+    ["a computed property name", "useQuery({ ['queryKey']: ['a'] });"],
+    ["a computed template name", "useQuery({ [`mutationKey`]: ['a'] });"],
+    ["an assigned key", "const o = {}; o.queryKey = ['a']; useQuery(o);"],
+    ["an assigned key by element", "const o = {}; o['mutationKey'] = ['a']; useMutation(o);"],
+    ["a key assigned only when unset", "const o = {}; o.queryKey ??= ['a']; useQuery(o);"],
+    ["keys shadowed by an enum", `${IMPORT} enum keys { a } useQuery({ queryKey: keys.ui.status });`],
+    [
+      "keys shadowed by a function expression",
+      `${IMPORT} const f = function keys() { useQuery({ queryKey: keys.ui.status }); };`,
+    ],
+    [
+      "keys shadowed by a class expression",
+      `${IMPORT} const C = class keys {}; useQuery({ queryKey: keys.ui.status });`,
+    ],
+    ["keys shadowed by a namespace", `${IMPORT} namespace keys {} useQuery({ queryKey: keys.ui.status });`],
+    ["keys shadowed by an import alias", `${IMPORT} import keys = other.keys; useQuery({ queryKey: keys.ui.status });`],
   ])("reports %s", (_name, text) => {
     expect(violations("layout/Example.tsx", text)).toHaveLength(1);
   });
@@ -227,6 +267,10 @@ describe("query keys standard", () => {
     ["query defaults by key", "layout/Example.tsx", `${IMPORT} client.setQueryDefaults(keys.ui.all, {});`],
     ["./keys under api/", "api/example.ts", "import { keys } from './keys'; useQuery({ queryKey: keys.ui.status });"],
     ["a parameter under api/", "api/example.ts", "const read = (key: Key) => useQuery({ queryKey: key });"],
+    ["a computed name from keys", "layout/Example.tsx", `${IMPORT} useQuery({ ["queryKey"]: keys.ui.status });`],
+    ["an assigned key from keys", "layout/Example.tsx", `${IMPORT} const o = {}; o.queryKey = keys.ui.status;`],
+    ["an assignment to another property", "layout/Example.tsx", "const o = {}; o.queryFn = ['a'];"],
+    ["a comparison with a key property", "layout/Example.tsx", "if (o.queryKey === ['a']) f();"],
   ])("accepts %s", (_name, path, text) => {
     expect(violations(path, text)).toEqual([]);
   });
