@@ -1064,9 +1064,12 @@ private struct SoundscapeWidgetView: View {
 
     @ViewBuilder private var downloadSummary: some View {
         if fullySaved {
-            Label("Offline", systemImage: "checkmark.circle")
+            // "Offline" read as lost connectivity; this is local availability (4rro0).
+            Label("Downloaded", systemImage: "arrow.down.circle.fill")
                 .font(.system(size: 10))
-                .accessibilityLabel("Album fully saved offline")
+                .help("Saved on this device, plays without a connection")
+                .accessibilityLabel("Downloaded")
+                .accessibilityHint("Saved on this device, plays without a connection")
         } else if validCount, let state {
             VStack(alignment: .leading, spacing: 1) {
                 Text(downloadStatus)
@@ -1077,7 +1080,7 @@ private struct SoundscapeWidgetView: View {
             }
                 .font(.system(size: 10))
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Offline download: \(state.verified) of \(state.total) files verified, \(downloadStatus)\(state.phase == "cancelled" ? ", saved files kept" : "")")
+                .accessibilityLabel("Album download: \(state.verified) of \(state.total) files verified, \(downloadStatus)\(state.phase == "cancelled" ? ", saved files kept" : "")")
         } else if state?.phase == "cancelled" {
             Text("Cancelled · Saved files kept. File count unknown.")
                 .font(.system(size: 10))

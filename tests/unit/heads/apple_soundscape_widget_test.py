@@ -46,3 +46,12 @@ def test_download_edge_is_attached_to_the_playback_rail_only_during_an_active_do
     assert rail.index("playbackProgress") < rail.index("if let downloadFraction") < rail.index(".fill(.yellow)")
     assert "geometry.size.width * downloadFraction" in rail
     assert "downloadLine" not in view("player")
+
+
+@pytest.mark.parametrize("path", ["apple/Widgets/HeinzelWidgets.swift", "apple/App/SoundDock.swift"])
+def test_a_saved_album_reads_downloaded_not_offline(path: str) -> None:
+    source = (Path(__file__).resolve().parents[3] / path).read_text(encoding="utf-8")
+    assert 'Label("Offline"' not in source
+    assert "saved offline" not in source
+    assert 'Label("Downloaded", systemImage: "arrow.down.circle.fill")' in source
+    assert '"Saved on this device, plays without a connection"' in source

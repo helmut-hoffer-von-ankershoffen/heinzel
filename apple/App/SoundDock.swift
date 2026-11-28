@@ -63,7 +63,9 @@ struct SoundDock: View {
                         Text(message).foregroundStyle(.red).accessibilityAddTraits(.updatesFrequently)
                     }
                     if total > 0 && verified == total && phase == "ready" {
-                        Label("Offline", systemImage: "checkmark.circle")
+                        Label("Downloaded", systemImage: "arrow.down.circle.fill")
+                            .help("Saved on this device, plays without a connection")
+                            .accessibilityHint("Saved on this device, plays without a connection")
                     } else if total > 0 {
                         Text("\(verified) of \(total) files saved · \(phase)")
                         if totalBytes > 0 {
