@@ -470,3 +470,102 @@ def test_mcp_http_server_resolves_reachability_tokens_security_and_build(monkeyp
     monkeypatch.setattr(mcp, "tokens_for_user", lambda: SimpleNamespace(active=lambda: False))
     with pytest.raises(mcp.HeinzelError, match="needs a token"):
         mcp.http_server("kernel", "127.0.0.1")
+
+
+# K7d: web factory and response policy
+
+
+def test_web_api_app_resolves_rest_build_and_route_hooks(monkeypatch):
+    from heinzel.heads import web
+
+    seen = []
+    app = SimpleNamespace(state=SimpleNamespace())
+
+    class SignIn:
+        def __init__(self, kernel, port):
+            seen.append(("sign-in", port))
+
+        def add_start(self, actual):
+            seen.append("start")
+
+    monkeypatch.setattr(web.api, "build", lambda kernel, **kwargs: seen.append(("build", kwargs["head"])) or app)
+    monkeypatch.setattr(web, "HEAD", "fixture-head")
+    monkeypatch.setattr(web, "add_lifecycle", lambda actual, kernel, restart: seen.append(("lifecycle", restart)))
+    monkeypatch.setattr(web, "add_workspace_version", lambda actual, kernel: seen.append("version"))
+    monkeypatch.setattr(web, "ChatGptSignIn", SignIn)
+    assert web.api_app("kernel", port=8123, token="t", restart="restart") is app
+    assert seen == [("build", "fixture-head"), ("lifecycle", "restart"), "version", ("sign-in", 8123), "start"]
+    assert isinstance(app.state.chatgpt_sign_in, SignIn)
+
+
+def test_web_views_resolve_view_lets_per_request(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from heinzel.heads import web
+
+    view = SimpleNamespace(name="v", fingerprint="f1")
+    declaration = SimpleNamespace(prepared=lambda: view)
+    kernel = SimpleNamespace(
+        lets=lambda kind: [(SimpleNamespace(qualname="owner"), declaration)] if kind == "L" else []
+    )
+    app = FastAPI()
+    web.add_views(app, kernel)
+    client = TestClient(app)
+    assert client.get("/plugin-assets/owner/v/f1/a.js").status_code == 404
+    monkeypatch.setattr(web, "ViewLet", "L")
+    monkeypatch.setattr(web, "read_view_asset", lambda actual, asset: b"export {}")
+    answer = client.get("/plugin-assets/owner/v/f1/a.js")
+    assert answer.status_code == 200
+    assert answer.headers["content-type"].startswith("text/javascript")
+
+
+def test_web_page_csp_resolves_policy_and_sound_hooks(monkeypatch):
+    from heinzel.heads import web
+
+    class Sound:
+        def stream_provider(self):
+            return "fixture"
+
+    kernel = SimpleNamespace(
+        provides=lambda key: key == "S", resolve=lambda key: Sound(), resolve_builtin_service=lambda *args: 1 / 0
+    )
+    monkeypatch.setattr(web, "CSP", "default-src 'none'")
+    monkeypatch.setattr(web, "SoundAssets", "S")
+    monkeypatch.setattr(
+        web, "STREAM_PROVIDERS", {"fixture": SimpleNamespace(frame_origin="https://a", additional_frame_origins=[])}
+    )
+    assert web.page_csp(kernel) == "default-src 'none'; frame-src https://a"
+
+
+def test_web_secure_resolves_header_policy_per_response(monkeypatch):
+    from fastapi import Response
+
+    from heinzel.heads import web
+
+    monkeypatch.setattr(web, "SECURITY_HEADERS", {"X-Fixture": "1"})
+    monkeypatch.setattr(web, "IMMUTABLE", "fixture-immutable")
+    response = Response()
+    web.secure(response, "/assets/app.js")
+    assert response.headers["x-fixture"] == "1"
+    assert response.headers["cache-control"] == "fixture-immutable"
+    monkeypatch.setattr(web, "OK", 299)
+    later = Response()
+    web.secure(later, "/assets/app.js")
+    assert "cache-control" not in later.headers
+
+
+def test_web_build_resolves_the_moved_facade_hooks(make_kernel, monkeypatch):
+    from heinzel.heads import web
+    from heinzel.testing.transports import WebHarness
+
+    seen = []
+    api_app, add_views, secure = web.api_app, web.add_views, web.secure
+    monkeypatch.setattr(web, "api_app", lambda *args, **kwargs: seen.append("api") or api_app(*args, **kwargs))
+    monkeypatch.setattr(web, "add_views", lambda *args: seen.append("views") or add_views(*args))
+    monkeypatch.setattr(web, "secure", lambda *args: seen.append("secure") or secure(*args))
+    harness = WebHarness(make_kernel(builtins=True), port=8000, token="session-token", static=None)
+    assert seen == ["api", "views"]
+    with harness.client() as client:
+        client.get("/api/openapi.json", headers={"Authorization": "Bearer session-token"})
+    assert "secure" in seen

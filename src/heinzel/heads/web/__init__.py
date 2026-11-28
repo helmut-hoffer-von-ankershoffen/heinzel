@@ -52,13 +52,13 @@ from fastapi import FastAPI as FastAPI
 from fastapi import Response
 
 from heinzel.heads import _kit as _kit
-from heinzel.heads import api
-from heinzel.heads.web import _browser_bridge
+from heinzel.heads import api as api
+from heinzel.heads.web import _browser_bridge, _middleware
 from heinzel.heads.web import _factory as _factory
 from heinzel.heads.web import _terminal as _terminal
 from heinzel.heads.web._assets import FONT_FILE as FONT_FILE
 from heinzel.heads.web._assets import FONT_THEME as FONT_THEME
-from heinzel.heads.web._assets import IMMUTABLE
+from heinzel.heads.web._assets import IMMUTABLE as IMMUTABLE
 from heinzel.heads.web._assets import LOGO_FILE as LOGO_FILE
 from heinzel.heads.web._assets import NOT_FOUND as NOT_FOUND
 from heinzel.heads.web._assets import SOUND_FILE as SOUND_FILE
@@ -70,10 +70,10 @@ from heinzel.heads.web._assets import logo_response as logo_response
 from heinzel.heads.web._assets import sound_response as sound_response
 from heinzel.heads.web._auto_update import AutoUpdater as AutoUpdater
 from heinzel.heads.web._auto_update import add_auto_update
-from heinzel.heads.web._chatgpt_signin import ChatGptSignIn
+from heinzel.heads.web._chatgpt_signin import ChatGptSignIn as ChatGptSignIn
 from heinzel.heads.web._factory import build as build
 from heinzel.heads.web._lifecycle import CANT_RESTART as CANT_RESTART
-from heinzel.heads.web._lifecycle import add_lifecycle
+from heinzel.heads.web._lifecycle import add_lifecycle as add_lifecycle
 from heinzel.heads.web._mcp import McpEndpoint as McpEndpoint
 from heinzel.heads.web._mcp import add_endpoint as add_endpoint
 from heinzel.heads.web._mcp import add_routes as add_routes
@@ -86,26 +86,20 @@ from heinzel.heads.web._stream import add_stream as add_stream
 from heinzel.heads.web._supervision import WebPublication, restart_when_settled
 from heinzel.heads.web._updates import add_updates
 from heinzel.heads.web._widget import add_widget as add_widget
-from heinzel.heads.web._workspace_version import add_workspace_version
+from heinzel.heads.web._workspace_version import add_workspace_version as add_workspace_version
 from heinzel.kernel import FONT_ROUTE as FONT_ROUTE
-from heinzel.kernel import (
-    KERNEL_SECTION,
-    LOGO_CSP,
-    LOGO_ROUTE,
-    SOUND_CSP,
-    SOUND_ROUTE,
-    STREAM_PROVIDERS,
-    Config,
-    LocalWebRuntime,
-    Settings,
-    SoundAssets,
-    ViewLet,
-    read_view_asset,
-)
-from heinzel.kernel import (
-    HeinzelError as HeinzelError,
-)
+from heinzel.kernel import KERNEL_SECTION, Config, Settings
+from heinzel.kernel import LOGO_CSP as LOGO_CSP
+from heinzel.kernel import LOGO_ROUTE as LOGO_ROUTE
+from heinzel.kernel import SOUND_CSP as SOUND_CSP
+from heinzel.kernel import SOUND_ROUTE as SOUND_ROUTE
+from heinzel.kernel import STREAM_PROVIDERS as STREAM_PROVIDERS
+from heinzel.kernel import HeinzelError as HeinzelError
+from heinzel.kernel import LocalWebRuntime as LocalWebRuntime
+from heinzel.kernel import SoundAssets as SoundAssets
 from heinzel.kernel import ThemeFonts as ThemeFonts
+from heinzel.kernel import ViewLet as ViewLet
+from heinzel.kernel import read_view_asset as read_view_asset
 from heinzel.modules.system.client import Devices as Devices
 from heinzel.modules.system.client import McpTokens as McpTokens
 from heinzel.modules.system.client import tokens_for_user as tokens_for_user
@@ -195,21 +189,7 @@ def api_app(
         restart: Restarts the server; None where it can't, and `/restart` answers 400.
         accept: Which other bearer token is accepted too (a paired device's), as `api.build` takes it.
     """
-    app = api.build(
-        kernel,
-        port=port,
-        allowed_origins=lambda: kernel.resolve(LocalWebRuntime).loaded_origins,
-        head=HEAD,
-        token=token,
-        docs=False,
-        accept=accept,
-    )
-
-    add_lifecycle(app, kernel, restart)
-    add_workspace_version(app, kernel)
-    app.state.chatgpt_sign_in = sign_in = ChatGptSignIn(kernel, port)
-    sign_in.add_start(app)
-    return app
+    return _factory.api_app(kernel, port=port, token=token, restart=restart, accept=accept)
 
 
 def add_update_routes(
@@ -239,41 +219,7 @@ def _add_update_routes(
 
 def add_views(app: FastAPI, kernel: HeadKernel) -> None:
     """Serve only bounded immutable assets of active provider declarations."""
-
-    @app.get("/plugin-sdk/v1/{name}.js", include_in_schema=False)
-    def sdk_asset(name: str) -> Response:
-        allowed = {"react", "react-dom", "react-router", "jsx-runtime"}
-        if name not in allowed:
-            return Response(status_code=404)
-        # Fixed core files, never a caller-selected path or a plugin's source tree.
-        from importlib.resources import files  # noqa: PLC0415 - no optional runtime initialization
-
-        content = files("heinzel.kernel").joinpath("assets", "plugin-sdk", "v1", f"{name}.js").read_bytes()
-        return Response(content, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
-
-    @app.get("/plugin-assets/{owner}/{name}/{fingerprint}/{asset:path}", include_in_schema=False)
-    def plugin_asset(owner: str, name: str, fingerprint: str, asset: str) -> Response:
-        # Module requests cannot carry bearer headers. Only active, fingerprinted installed assets are served;
-        # the existing exact-origin middleware still guards this same-origin script endpoint.
-        for record, declaration in kernel.lets(ViewLet):
-            try:
-                view = declaration.prepared()
-            except (OSError, ValueError):
-                continue
-            if record.qualname == owner and view.name == name and view.fingerprint == fingerprint:
-                try:
-                    content = read_view_asset(view, asset)
-                except (OSError, ValueError):
-                    break
-                media = (
-                    "text/javascript"
-                    if asset.endswith(".js")
-                    else "text/css"
-                    if asset.endswith(".css")
-                    else "application/octet-stream"
-                )
-                return Response(content, media_type=media, headers={"Cache-Control": "no-cache"})
-        return Response(status_code=404)
+    _factory.add_views(app, kernel)
 
 
 def page_csp(kernel: HeadKernel, *, desktop_album: bool = False) -> str:
@@ -283,32 +229,7 @@ def page_csp(kernel: HeadKernel, *, desktop_album: bool = False) -> str:
     a media origin only while tracks on one are (ADR 0166). No origin comes from
     plugin, user, or configuration input.
     """
-    origins: list[str] = []
-    try:
-        provider = kernel.resolve(SoundAssets).stream_provider() if kernel.provides(SoundAssets) else None
-    except Exception:  # noqa: BLE001 - fail closed: the page loads with the strict CSP, sound just can't stream
-        provider = None
-    stream = STREAM_PROVIDERS.get(provider) if provider else None
-    if stream:
-        origins.append(stream.frame_origin)
-        origins.extend(stream.additional_frame_origins)
-    try:
-        # Imported here: a process that just updated itself loads this file beside its old kernel, which hasn't it.
-        from heinzel.kernel import MEDIA_ORIGINS  # noqa: PLC0415
-
-        # Only the core's own service, which keeps the feature dark: no replacement of it can open a media origin.
-        media = kernel.resolve_builtin_service(SoundAssets, "system.sound").media_origins()
-        admitted = [origin for origin in MEDIA_ORIGINS if origin in media]
-    except Exception:  # noqa: BLE001 - fail closed, and apart from the frame: a stream still plays
-        admitted = []
-    if desktop_album:
-        # The desktop dock has one approved film, served online or from the verified host cache.
-        digest = "306c4b7f00c9f89aa80b624f7dcaeace22c52a14ece3b3f7a1e9b107d6c0f126"
-        admitted.extend(
-            (f"https://latentheinzels.heinzel.team/media/sha256/{digest}.mp4", f"heinzel-album://film/{digest}.mp4")
-        )
-    policy = f"{CSP}; frame-src {' '.join(dict.fromkeys(origins))}" if origins else CSP
-    return f"{policy}; media-src {' '.join(admitted)}" if admitted else policy
+    return _middleware.page_csp(kernel, desktop_album=desktop_album)
 
 
 def secure(response: Response, path: str) -> None:
@@ -316,18 +237,7 @@ def secure(response: Response, path: str) -> None:
 
     The page's own CSP (`page_csp`) is kept: only it may admit a frame or media, and only by extending `CSP`.
     """
-    own = response.headers.get(CSP_HEADER)
-    response.headers.update(SECURITY_HEADERS)
-    if own and own.startswith(PAGE_WIDENINGS) and response.headers.get("content-type", "").startswith("text/html"):
-        response.headers[CSP_HEADER] = own
-    if response.status_code != OK:
-        return
-    if path.startswith(SOUND_ROUTE + "/"):
-        response.headers[CSP_HEADER] = SOUND_CSP  # an audio file opened on its own loads and runs nothing
-    if path.startswith(LOGO_ROUTE + "/"):
-        response.headers["Content-Security-Policy"] = LOGO_CSP  # an SVG opened on its own loads and runs nothing
-    if path.startswith("/assets/"):
-        response.headers["Cache-Control"] = IMMUTABLE  # file names carry their hash
+    _middleware.secure(response, path)
 
 
 def _listener_on(host: str, port: int) -> bool:
