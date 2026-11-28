@@ -4,23 +4,20 @@ import base64
 import hashlib
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
-from urllib.request import urlopen
 
 import pytest
 
 from heinzel import Config, Settings
 from heinzel.heads import install
-from heinzel.kernel import ProcessOutcome, user_config_dir
+from heinzel.kernel import ProcessOutcome
 from heinzel.modules.system.daemon import _service as daemon
 from heinzel.testing import scaled
-from tests.e2e._candidate_wheel import CANDIDATE_VERSION, candidate_wheel
-from tests.e2e.tool_install_test import REPO, Sandbox, sandbox, seed_uv_cache, wheel
+from tests.e2e.tool_install_test import Sandbox, sandbox, seed_uv_cache, wheel
 
 __all__ = ["sandbox", "seed_uv_cache", "wheel"]
 pytestmark = pytest.mark.e2e
@@ -389,52 +386,6 @@ def manager_wheel(directory: Path) -> Path:
     return target
 
 
-@pytest.fixture(scope="module")
-def current_candidate(tmp_path_factory):
-    """Build exact current source metadata; published015 bytes stay immutable."""
-    root = tmp_path_factory.mktemp("candidate-current")
-    for name in (
-        "pyproject.toml",
-        "uv.lock",
-        "hatch_build.py",
-        "README.md",
-        "PYPI.md",
-        "ATTRIBUTIONS.md",
-        "LICENSE",
-        "CHANGELOG.md",
-        ".gitignore",
-    ):
-        shutil.copy2(REPO / name, root / name)
-    for name in ("src", "scripts", "web", "agent-skills"):
-        shutil.copytree(
-            REPO / name,
-            root / name,
-            ignore=shutil.ignore_patterns("node_modules", "__pycache__", "test-results", "work", ".vite"),
-        )
-    fixture_run(["git", "init", "--quiet", str(root)], check=True, timeout=scaled(15))
-    fixture_run(
-        [sys.executable, str(root / "scripts/build.py"), "--wheel", "--out-dir", str(root / "dist")],
-        check=True,
-        timeout=scaled(300),
-    )
-    return candidate_wheel(root)
-
-
-@pytest.fixture(scope="module")
-def published_015(tmp_path_factory):
-    """Download immutable publisher bytes once online, with independently recorded artifact SHA256."""
-    target = tmp_path_factory.mktemp("published-015") / "heinzel-0.9.15-py3-none-any.whl"
-    url = (
-        "https://files.pythonhosted.org/packages/ed/31/"
-        "331f330e2afeb9d1d0138f38f3156742ad9852957c0bb5eb08695f330622/heinzel-0.9.15-py3-none-any.whl"
-    )
-    with urlopen(url, timeout=scaled(60)) as response:
-        content = response.read(8 * 1024 * 1024)
-    assert hashlib.sha256(content).hexdigest() == "bbcaaf457bd9adacf469293881d9edb2c539c40d3cc3191148714238e8afd435"
-    target.write_bytes(content)
-    return target
-
-
 DENY_LINUX = """import ctypes, os, platform, sys
 class Filter(ctypes.Structure):
     _fields_ = [('code',ctypes.c_ushort),('jt',ctypes.c_ubyte),('jf',ctypes.c_ubyte),('k',ctypes.c_uint)]
@@ -616,113 +567,6 @@ def isolated_environment(selected, monkeypatch):
     return environment
 
 
-def retain_manager_fixture_source(selected, environment):
-    """Use the genuine local plugin mutation so the old updater retains this unpublished fixture source."""
-    source = selected.root / "manager-source"
-    source.mkdir()
-    (source / "offline_uninstall_fixture.py").write_text(MANAGER_FIXTURE)
-    (source / "offline_manager_plugin").mkdir()
-    (source / "offline_manager_plugin/__init__.py").write_bytes(PLUGIN_MODULE)
-    (source / "pyproject.toml").write_text(
-        '[project]\nname = "heinzel-offline-manager-fixture"\nversion = "1.0.0"\n'
-        '[project.entry-points."heinzel.modules"]\noffline-fixture = "offline_manager_plugin"\n'
-        '[build-system]\nrequires = ["hatchling>=1.32.4"]\nbuild-backend = "hatchling.build"\n'
-        '[tool.hatch.build.targets.wheel]\nonly-include = ["offline_uninstall_fixture.py", "offline_manager_plugin"]\n'
-    )
-    interpreter = selected.root / "tools/heinzel/bin/python"
-    result = fixture_run(
-        [str(interpreter), "-I", "-m", "offline_uninstall_fixture", "system", "plugin", "develop", str(source)],
-        env=environment,
-        cwd=selected.home,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=scaled(240),
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-def upgrade_published_015(selected, environment, candidate):
-    retain_manager_fixture_source(selected, environment)
-    assert not list((selected.root / "tools/heinzel/lib").glob("python*/site-packages/uv-*.dist-info"))
-    interpreter = selected.root / "tools/heinzel/bin/python"
-    updated = fixture_run(
-        [str(interpreter), "-I", "-m", "offline_uninstall_fixture", "system", "update", "--source", str(candidate)],
-        env=environment,
-        cwd=selected.home,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=scaled(240),
-    )
-    (selected.root / "old015-update-result.txt").write_text(updated.stdout + updated.stderr)
-    assert updated.returncode == 0, updated.stdout + updated.stderr
-    assert CANDIDATE_VERSION in updated.stdout
-    installed = list((selected.root / "tools/heinzel/lib").glob("python*/site-packages/uv-0.13.7.dist-info"))
-    assert len(installed) == 1, "The immutable 015 updater must resolve the new runtime dependency"
-
-
-def normal_embedded_uv_paths(selected, environment, candidate):
-    """Use the genuine local add/list/remove/update paths with SDK uv first on the normal bootstrap PATH."""
-    prefix = selected.root / "tools/heinzel"
-    environment = environment | {"PATH": f"{prefix / 'bin'}{os.pathsep}{environment['PATH']}"}
-
-    def run(*arguments):
-        result = fixture_run(
-            [str(prefix / "bin/python"), "-I", "-m", "offline_uninstall_fixture", *arguments],
-            env=environment,
-            cwd=selected.home,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=scaled(240),
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        return result.stdout
-
-    discovery = fixture_run(
-        [
-            str(prefix / "bin/python"),
-            "-I",
-            "-c",
-            "from heinzel.heads.bootstrap import installed_app; print(installed_app())",
-        ],
-        env=environment,
-        cwd=selected.home,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=scaled(30),
-    )
-    assert discovery.stdout.strip() == str(prefix / "bin/hz")
-    version = fixture_run(
-        [str(prefix / "bin/uv"), "--version"], capture_output=True, text=True, check=True, timeout=scaled(15)
-    )
-    assert version.stdout.startswith("uv 0.13.7")
-    probe = selected.root / "probe-source"
-    probe.mkdir()
-    (probe / "heinzel_offline_probe").mkdir()
-    (probe / "heinzel_offline_probe/__init__.py").write_text(
-        'from heinzel import Module\nmodule = Module("offline-probe", "Isolated plugin fixture.")\n'
-    )
-    (probe / "pyproject.toml").write_text(
-        '[project]\nname = "heinzel-offline-probe"\nversion = "1.0.0"\n'
-        '[project.entry-points."heinzel.modules"]\noffline-probe = "heinzel_offline_probe"\n'
-        '[build-system]\nrequires = ["hatchling>=1.32.4"]\nbuild-backend = "hatchling.build"\n'
-    )
-    assert "heinzel-offline-manager-fixture" in run("system", "plugin", "list", "--json")
-    assert json.loads(run("system", "plugin", "develop", str(probe), "--json"))["done"]
-    assert "heinzel-offline-probe" in run("system", "plugin", "list", "--json")
-    assert json.loads(run("system", "plugin", "remove", "heinzel-offline-probe", "--json"))["done"]
-    assert "heinzel-offline-probe" not in run("system", "plugin", "list", "--json")
-    assert CANDIDATE_VERSION in run("system", "update", "--source", str(candidate))
-    receipt = (prefix / "uv-receipt.toml").read_text()
-    assert str(selected.root / "bin") in receipt
-    assert str(candidate) in receipt
-    assert "heinzel-offline-manager-fixture" in receipt
-    assert not (selected.home / ".local/share/uv/tools").exists()
-
-
 def prepare_calendar_workers(selected, environment):
     from heinzel.modules.org import _reminder_service
 
@@ -788,85 +632,6 @@ def prepare_calendar_workers(selected, environment):
     return paths, data
 
 
-def prepare_released_web(selected, environment):
-    configuration = user_config_dir() / "config.toml"
-    configuration.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    configuration.write_text(
-        '[hz]\nfeatures=["persistent_web"]\nupdate_check=false\nauto_update=false\n'
-        '[org]\nname="Tester"\nhandle="tester"\nrole="engineer"\ntimezone="UTC"\n[team]\nname="Examples"\n'
-        "[system.notify]\nnative=false\n"
-    )
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-    result = fixture_run(
-        [
-            str(selected.root / "tools/heinzel/bin/python"),
-            "-I",
-            "-m",
-            "offline_uninstall_fixture",
-            "ui",
-            "install",
-            "--port",
-            str(port),
-            "--json",
-        ],
-        env=environment,
-        cwd=selected.home,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=scaled(30),
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert json.loads(result.stdout)["status"]["installed"]
-    state = Config.load(selected.home).settings(Settings, "hz").state_dir
-    marker = state / "ui/service.json"
-    record = json.loads(marker.read_text())
-    assert " ui --no-browser " in record["launcher"], (
-        "The immutable published015 generator creates this actual old launcher"
-    )
-    (selected.root / "published015-web-record.json").write_bytes(marker.read_bytes())
-    return [Path(record["unit"]), state / "ui/launch.sh", marker]
-
-
-def migrate_released_web(selected, environment, paths):
-    record = json.loads(paths[2].read_text())
-    poison = selected.root / "migration-poison"
-    poison.mkdir()
-    (poison / "uv").write_text("#!/bin/sh\nexit 98\n")
-    (poison / "uv").chmod(0o700)
-    result = fixture_run(
-        deny_network(
-            [
-                str(selected.root / "tools/heinzel/bin/python"),
-                "-I",
-                "-m",
-                "offline_uninstall_fixture",
-                "ui",
-                "install",
-                "--port",
-                str(record["port"]),
-                "--json",
-            ]
-        ),
-        env=environment | {"PATH": str(poison)},
-        cwd=selected.home,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=scaled(30),
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert json.loads(result.stdout)["changed"]
-    replacement = json.loads(paths[2].read_text())
-    assert " ui serve --no-browser " in replacement["launcher"]
-    assert ".heinzel-maintenance" in replacement["launcher"]
-    assert replacement["uv"] == str(selected.root / "tools/heinzel/bin/uv")
-    assert replacement["profile"] == record["profile"]
-    assert replacement["generation"] != record["generation"]
-
-
 def installed_uninstall(selected, environment, change):
     interpreter = selected.root / "tools/heinzel/bin/python"
     # Execute the installed isolated module, even when the public hz script itself is the negative target.
@@ -876,7 +641,7 @@ def installed_uninstall(selected, environment, change):
     (poisoned / "uv").write_text("#!/bin/sh\necho unsafe-PATH-uv >&2\nexit 98\n")
     (poisoned / "uv").chmod(0o700)
     environment = environment | {"PATH": str(poisoned)}
-    if change in {"recovery", "calendar-recovery", "old015-web-recovery"}:
+    if change in {"recovery", "calendar-recovery"}:
         environment["HZ_OFFLINE_INTERRUPT_FIXTURE"] = "1"
     result = fixture_run(
         deny_network(command),
@@ -896,9 +661,6 @@ def installed_uninstall(selected, environment, change):
     "change",
     [
         "none",
-        # The old015-* cases (upgrade from the published 0.9.15 on its older Python to the Python 3.15 build) are
-        # retired as an unsupported path. Owner, 2026-11-15: "we don't need to support migration from .43 to 3.15 - i
-        # already upgraded all installations". Same-Python upgrade and uninstall cases stay.
         "recovery",
         "calendar",
         "calendar-recovery",
@@ -909,17 +671,12 @@ def installed_uninstall(selected, environment, change):
         "unsafe-remover",
     ],
 )
-def test_installed_uninstall_needs_no_network_or_discovery_and_keeps_user_work(
-    sandbox, wheel, monkeypatch, change, request
-):
-    candidate = request.getfixturevalue("current_candidate") if change.startswith("old015") else None
+def test_installed_uninstall_needs_no_network_or_discovery_and_keeps_user_work(sandbox, wheel, monkeypatch, change):
     selected = Sandbox(sandbox.root, sandbox.python_directory, sandbox.python, own_home=True)
     selected.home.mkdir(mode=0o700)
     environment = isolated_environment(selected, monkeypatch)
     monkeypatch.setattr(daemon, "_quiescence_command", absent_manager)
     monkeypatch.setattr(daemon, "_linux_user_manager_identity", lambda: (1, 2, 3))
-    if change.startswith("old015"):
-        wheel = request.getfixturevalue("published_015")
     fixture = manager_wheel(selected.root)
     artifacts = [
         install.Artifact(
@@ -942,42 +699,13 @@ def test_installed_uninstall_needs_no_network_or_discovery_and_keeps_user_work(
     settings = Config.load(selected.home).settings(Settings, "hz")
     paths = install.prepare(profile, settings.data_dir / "app-artifacts", set())
     assert install._managed_install(profile, artifacts, paths, settings, set()) == 0
-    if change.startswith("old015-web"):
-        trapped = fixture_run(
-            [
-                str(selected.root / "tools/heinzel/bin/python"),
-                "-I",
-                "-m",
-                "offline_uninstall_fixture",
-                "fixture",
-                "manager-trap",
-            ],
-            env=environment,
-            cwd=selected.home,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=scaled(15),
-        )
-        assert trapped.returncode == 0, trapped.stdout + trapped.stderr
-        assert "trapped before execution" in trapped.stdout
-    web_paths = prepare_released_web(selected, environment) if change.startswith("old015-web") else []
-    if change.startswith("old015"):
-        upgrade_published_015(selected, environment, candidate)
-        if change == "old015-upgrade":
-            normal_embedded_uv_paths(selected, environment, candidate)
-    if change == "old015-web-migrate":
-        migrate_released_web(selected, environment, web_paths)
-    if change == "old015-web-foreign":
-        web_paths[1].write_bytes(web_paths[1].read_bytes() + b"\n# foreign launcher change\n")
-    web_expected = {path: path.read_bytes() for path in web_paths}
     data = settings.data_dir / "retained-work.txt"
     data.write_text("retained user work")
     foreign = selected.root / "tools/unrelated"
     foreign.mkdir()
     (foreign / "kept.txt").write_text("another tool")
     calendar_paths, calendar_data = (
-        prepare_calendar_workers(selected, environment) if change.startswith(("calendar", "old015-web")) else ([], [])
+        prepare_calendar_workers(selected, environment) if change.startswith("calendar") else ([], [])
     )
     if change == "calendar-foreign":
         calendar_paths[0].write_bytes(calendar_paths[0].read_bytes() + b"\n# foreign change\n")
@@ -985,7 +713,7 @@ def test_installed_uninstall_needs_no_network_or_discovery_and_keeps_user_work(
     receipt = selected.root / "tools/heinzel/uv-receipt.toml"
     alter_installation(change, receipt, selected, settings)
     result, environment = installed_uninstall(selected, environment, change)
-    if change in {"recovery", "calendar-recovery", "old015-web-recovery"}:
+    if change in {"recovery", "calendar-recovery"}:
         result = recover_installed_interruption(selected, settings, environment, result)
     assert data.read_text() == "retained user work"
     assert (foreign / "kept.txt").read_text() == "another tool"
@@ -994,42 +722,23 @@ def test_installed_uninstall_needs_no_network_or_discovery_and_keeps_user_work(
         result,
         selected,
         receipt,
-        ((calendar_paths, calendar_data, calendar_expected), (web_paths, web_expected)),
+        (calendar_paths, calendar_data, calendar_expected),
     )
 
 
-def _assert_removal_outcome(change, result, selected, receipt, owned):
-    calendar, web = owned
-    web_paths, web_expected = web
+def _assert_removal_outcome(change, result, selected, receipt, calendar):
     calendar_paths, calendar_data, calendar_expected = calendar
-    if web_paths:
-        assert result.returncode == (1 if change == "old015-web-foreign" else 0), result.stdout + result.stderr
-        if change == "old015-web-foreign":
-            assert {path: path.read_bytes() for path in web_paths} == web_expected
-            assert json.loads((selected.root / "web-manager.json").read_text())["active"]
-        else:
-            assert all(not path.exists() for path in web_paths)
-            assert not json.loads((selected.root / "web-manager.json").read_text())["active"]
-    if change in {
-        "none",
-        "old015-upgrade",
-        "recovery",
-        "calendar",
-        "calendar-recovery",
-        "old015-web-migrate",
-        "old015-web-retire",
-        "old015-web-recovery",
-    }:
+    if change in {"none", "recovery", "calendar", "calendar-recovery"}:
         assert result.returncode == 0, result.stderr
-        if change not in {"recovery", "calendar-recovery", "old015-web-recovery"}:
+        if change not in {"recovery", "calendar-recovery"}:
             assert json.loads(result.stdout)["removed"] is True
-            assert json.loads(result.stdout)["web_removed"] is bool(web_paths)
+            assert json.loads(result.stdout)["web_removed"] is False
         assert not (selected.root / "tools/heinzel").exists()
         assert not selected.hz_bin.exists()
         calls = [json.loads(line) for line in (selected.root / "manager-calls.jsonl").read_text().splitlines()]
         assert calls
         assert all(call[0] in {"/bin/launchctl", "/usr/bin/systemctl"} for call in calls)
-        if not calendar_paths and not web_paths:
+        if not calendar_paths:
             assert not any("bootout" in call or "disable" in call or "stop" in call for call in calls)
         else:
             manager = json.loads((selected.root / "calendar-manager.json").read_text())
@@ -1040,7 +749,7 @@ def _assert_removal_outcome(change, result, selected, receipt, owned):
     else:
         assert result.returncode == 1
         assert receipt.exists()
-        if change in {"calendar-foreign", "old015-web-foreign"}:
+        if change == "calendar-foreign":
             manager = json.loads((selected.root / "calendar-manager.json").read_text())
             assert all(item["active"] for item in manager.values())
             assert all(path.read_bytes() == content for path, content in calendar_expected.items())
@@ -1055,7 +764,6 @@ def _assert_removal_outcome(change, result, selected, receipt, owned):
 
 def test_network_denial_blocks_ip_but_preserves_local_unix_ipc(tmp_path):
     import errno
-    import socket
     import tempfile
 
     with tempfile.TemporaryDirectory(prefix="hz-offline-", dir="/tmp") as directory:
