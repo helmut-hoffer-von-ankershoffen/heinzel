@@ -283,28 +283,31 @@ def test_release_tag_dispatch_refuses_a_different_ref_or_commit(tmp_path, ref, r
 
 
 @pytest.mark.parametrize(
-    ("policy", "remote", "published", "expect_tag"),
+    ("decision", "expect_tag", "pushes"),
     [
-        ("false", MERGE, False, False),
-        ("true", MERGE, False, True),
-        ("true", MERGE, True, False),
-        ("true", HEAD, False, None),
+        ("noop", False, []),
+        ("republish", True, []),
+        ("create", True, ["refs/tags/v0.9.56"]),
+        ("replace", True, [":refs/tags/v0.9.56", "refs/tags/v0.9.56"]),
+        ("refuse", None, []),
     ],
 )
-def test_release_tag_retry_never_retags_or_repairs_completed_lineage(tmp_path, policy, remote, published, expect_tag):
+def test_release_tag_applies_only_the_retag_decision(tmp_path, decision, expect_tag, pushes):
+    """ADR 0172: release_retag.py decides; the step creates, keeps, publishes again or replaces, nothing else."""
     script = workflow_step("release-tag.yml", "tag", "Create and push the tag")
     commands = {
-        "git": 'case "$*" in "rev-parse HEAD") echo "$GITHUB_SHA" ;; '
-        '"rev-parse --verify FETCH_HEAD^{commit}") echo "$REMOTE" ;; '
-        'ls-remote*|fetch*) : ;; *) echo "unexpected git $*" >&2; exit 1 ;; esac\n',
-        "uv": 'if [ "$1" = version ]; then echo 0.9.56; else echo "defer_latest=$POLICY"; fi\n',
-        "gh": 'if [ "$PUBLISHED" = true ]; then echo artifact-manifest.json; else exit 1; fi\n',
+        "git": 'echo "$*" >> "$TRACE"\ncase "$*" in "rev-parse HEAD") echo "$GITHUB_SHA" ;; '
+        'config*|tag*|push*) : ;; *) echo "unexpected git $*" >&2; exit 1 ;; esac\n',
+        "uv": 'case "$*" in "version --short") echo 0.9.56 ;; *release_latest.py*) echo defer_latest=false ;; '
+        '*release_retag.py*) if [ "$DECISION" = refuse ]; then exit 1; fi; echo "action=$DECISION" ;; '
+        "*) exit 1 ;; esac\n",
     }
     for name, command in commands.items():
         path = tmp_path / name
         path.write_text("#!/bin/sh\n" + command, encoding="utf-8")
         path.chmod(0o755)
-    output = tmp_path / "output"
+    output, trace = tmp_path / "output", tmp_path / "trace"
+    (tmp_path / "release-retag.json").write_text("{}", encoding="utf-8")
     env = {
         **os.environ,
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
@@ -314,17 +317,20 @@ def test_release_tag_retry_never_retags_or_repairs_completed_lineage(tmp_path, p
         "REQUESTED_SHA": MERGE,
         "MESSAGE": MESSAGE,
         "GITHUB_OUTPUT": str(output),
-        "POLICY": policy,
-        "REMOTE": remote,
-        "PUBLISHED": str(published).lower(),
+        "RUNNER_TEMP": str(tmp_path),
+        "GH_TOKEN": "fixture",
+        "DECISION": decision,
+        "TRACE": str(trace),
     }
     result = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", script], cwd=tmp_path, env=env, check=False, timeout=scaled(15)
     )
     assert (result.returncode == 0) is (expect_tag is not None)
-    assert output.exists() is (expect_tag is True)
-    if expect_tag:
-        assert output.read_text(encoding="utf-8") == f"tag={TAG}\n"
+    lines = output.read_text(encoding="utf-8").splitlines() if output.exists() else []
+    assert (f"tag={TAG}" in lines) is (expect_tag is True)
+    calls = trace.read_text(encoding="utf-8").splitlines() if trace.exists() else []
+    assert [call.split()[-1] for call in calls if call.startswith("push")] == pushes
+    assert any(call.startswith("tag -a") for call in calls) is bool(pushes)
 
 
 @pytest.mark.parametrize(

@@ -64,7 +64,7 @@ def test_refuses_stale_or_unauthorized_distribution_metadata(metadata, area, fie
 
 def test_notary_acceptance_and_extracted_verification_precede_archive_promotion():
     script = (APPLE / "scripts/package-macos").read_text()
-    submit = script.index("notarytool submit")
+    submit = script.index("scripts/notary.py submit")
     accepted = script.index("== Accepted", submit)
     staple = script.index("stapler staple", accepted)
     extract = script.index('tar -xzf "$candidate"', staple)

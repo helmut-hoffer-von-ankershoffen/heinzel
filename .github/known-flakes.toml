@@ -1,0 +1,11 @@
+# KNOWN flakes of the release candidate (ADR 0172, scripts/release_rerun.py). When every failed job of a release
+# PR's first CI attempt matches an in-date entry here, CI reruns its failed jobs once (attempt 2); anything else
+# stays red for a person. Add an entry in the PR that files or fixes the flaky bead; remove it with the fix.
+#
+# [[known]]
+# match = "Unit tests (macos-latest, 3.15)"   # exact job name or an fnmatch pattern
+# signature = "README budget .* exceeded"       # regular expression searched in the failed job's log
+# bead = "omr0c"                                # the flaky bead
+# added = 2026-11-28
+# until = 2026-12-05                            # at most 7 days after added
+# note = "slow CLI start on hosted macOS"

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The Electron app's only hardened-runtime exception (ADR 0172): V8 maps JIT pages (MAP_JIT). The app loads no
+     unsigned native code (one app.asar, nothing unpacked), so it needs neither allow-unsigned-executable-memory nor
+     disable-library-validation. apple/scripts/sign-electron.py refuses any other signed entitlement. -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+</dict>
+</plist>

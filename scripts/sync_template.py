@@ -65,6 +65,8 @@ def _without_desktop_recipes(text: str) -> str:
         "desktop-bind-release-assets",
         "desktop-swift-admit-release",
         "desktop-swift-sign-release",
+        "desktop-electron-sign-release",
+        "desktop-electron-notarize",
         "desktop-bind-signed-release-assets",
         "desktop-swift-package",
         "desktop-electron-test",
