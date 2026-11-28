@@ -24,6 +24,7 @@ import { type Segment, SegmentedControl } from "@/components/ui/segmented";
 import { t } from "@/i18n";
 import { Switch } from "@/layout/SettingControls";
 import { cn } from "@/lib/utils";
+import { usePlayhead } from "@/sound/playhead";
 import {
   BANDS,
   bandEdges,
@@ -38,6 +39,7 @@ import {
 } from "./aurora";
 import { type CapturedAudio, captureAudio, captureMicrophone, hasDesktopAudio, systemAudioAvailable } from "./capture";
 import { useOwnAudio } from "./own";
+import { useBeatHops } from "./useBeatHops";
 import { Analysis, bandRanges } from "./viz/analysis";
 import { watchTheme } from "./viz/color";
 import { drawHalo } from "./viz/halo";
@@ -403,6 +405,11 @@ export function AudioVisualizer({
   // The Heinzel styles stand in the sidebar's gap above the player, only while the Heinzels play along.
   const haloOn = styleOn(settings, "halo") && stageElement !== null;
   const swarmOn = styleOn(settings, "swarm") && stageElement !== null;
+  // The album and streams play where the page cannot listen without a capture: the Swarm then hops on the playback
+  // position and the track's measured beat (a gentle bob without one), with or without an analyser.
+  const playhead = usePlayhead();
+  const beatSwarm = swarmOn && enabled && playhead.present;
+  useBeatHops(swarmFigures, playhead, stageElement, beatSwarm);
   const drawing = Boolean(analyser) && (railOn || auroraOn);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stage or canvas generation remounts the canvases
   useEffect(() => {
@@ -465,10 +472,14 @@ export function AudioVisualizer({
         const size = Math.max(1, Math.min(2.4, crowdSize.height / 80));
         const moves = stepSwarm(swarm, analysis, dt, reduced, size);
         const standing = figures();
-        standing.forEach((figure, index) => {
-          const move = moves[index] ?? "none";
-          figure.style.transform = move === "none" ? "" : move;
-        });
+        // A playhead owns the figures' hops (useBeatHops); the analysis still lights and sparks them.
+        const beat = playhead.ref.current;
+        if (!beat)
+          standing.forEach((figure, index) => {
+            const move = moves[index] ?? "none";
+            figure.style.transform = move === "none" ? "" : move;
+          });
+        else if (!beat.playing) for (const figure of standing) figure.style.transform = "";
         const centres = standing.map((figure) => figure.offsetLeft + figure.offsetWidth / 2);
         drawSwarm(crowdContext, swarm, analysis, theme, crowdSize.width, crowdSize.height, centres, dt, reduced, size);
       }
@@ -866,9 +877,8 @@ export function AudioVisualizer({
           />,
           document.body,
         )}
-      {analyser &&
-        stageElement &&
-        (haloOn || swarmOn) &&
+      {stageElement &&
+        ((analyser && (haloOn || swarmOn)) || beatSwarm) &&
         createPortal(
           // The stage is the sidebar's free gap (5 to 20 rem high). As a strip the Halo and the Swarm stand side by
           // side; from 12 rem the Halo takes the upper part and the Swarm the floor, each over the full width.
@@ -876,7 +886,7 @@ export function AudioVisualizer({
             aria-hidden
             className="absolute inset-0 flex items-end gap-1 px-2 pb-1 [@container(min-height:12rem)]:flex-col [@container(min-height:12rem)]:items-stretch"
           >
-            {haloOn && (
+            {haloOn && analyser && (
               <div
                 className={cn(
                   "relative h-full min-h-0",
