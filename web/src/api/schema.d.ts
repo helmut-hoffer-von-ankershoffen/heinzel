@@ -4733,8 +4733,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you, then macOS.
-         * @description Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you, then macOS.
+         * Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.
+         * @description Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.
          */
         post: operations["ui_browser_cookies_import"];
         delete?: never;

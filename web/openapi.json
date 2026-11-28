@@ -35649,7 +35649,7 @@
     },
     "/ui/browser/cookies/import": {
       "post": {
-        "description": "Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you, then macOS.",
+        "description": "Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.",
         "operationId": "ui_browser_cookies_import",
         "requestBody": {
           "content": {
@@ -35683,7 +35683,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you, then macOS.",
+        "summary": "Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.",
         "tags": [
           "ui"
         ]

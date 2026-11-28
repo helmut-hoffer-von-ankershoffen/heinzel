@@ -109,7 +109,7 @@ def preview(service: CookieImport, profile: Profile = "Default") -> CookieSites:
 
 @module.operation(name="import", heads=PERSON, private=True, read_only=False, agents="never")
 def import_(service: CookieImport, prompter: Prompter, site: Sites, profile: Profile = "Default") -> CookieImportResult:
-    """Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you, then macOS."""
+    """Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first."""
 
     def confirm(chosen: list[str]) -> bool:
         if not prompter.interactive:

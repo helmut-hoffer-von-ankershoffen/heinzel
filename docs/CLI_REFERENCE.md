@@ -5428,7 +5428,7 @@ $ hz ui browser cookies [OPTIONS] COMMAND [ARGS]...
 
 ##### `hz ui browser cookies import`
 
-(expert) Import the chosen sites&#x27; Chrome cookies into the built-in browser; the desktop app asks you, then macOS.
+(expert) Import the chosen sites&#x27; Chrome cookies into the built-in browser; the desktop app asks you first.
 
 **Usage**:
 

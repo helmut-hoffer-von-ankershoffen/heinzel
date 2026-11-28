@@ -667,6 +667,6 @@ Bring your Chrome sign-ins into the built-in browser, one site at a time.
 | --- | --- | --- | --- | --- | --- | --- |
 | List the Chrome profiles on this Mac you can import sign-ins from. | `hz ui browser cookies profiles` | — | — | `GET /api/ui/browser/cookies/profiles` |  | expert |
 | Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported. | `hz ui browser cookies preview` | — | — | `GET /api/ui/browser/cookies/preview` |  | expert |
-| Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you, then macOS. | `hz ui browser cookies import` | — | — | `POST /api/ui/browser/cookies/import` | yes | expert |
+| Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first. | `hz ui browser cookies import` | — | — | `POST /api/ui/browser/cookies/import` | yes | expert |
 | List the sites whose Chrome cookies are in the built-in browser. | `hz ui browser cookies imported` | — | — | `GET /api/ui/browser/cookies/imported` |  | expert |
 | Take a site's imported cookies out of the built-in browser again; the desktop app asks you first. | `hz ui browser cookies remove` | — | — | `POST /api/ui/browser/cookies/remove` | yes | expert |
