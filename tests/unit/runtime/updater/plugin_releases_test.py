@@ -210,6 +210,15 @@ def test_a_tagged_commit_must_say_the_version_of_its_tag():
     assert news.held == ["heinzel-weather 0.4.1 waits: its tag names a commit that doesn't say that version."]
 
 
+def test_a_hand_update_does_not_plan_a_tag_whose_commit_says_another_version():
+    github = GitHub({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]}, weather(version="0.4.0"))
+    found = PyPIPluginReleases(
+        Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"}), github=github
+    ).pinned(5.0)
+    assert found.newer == {}
+    assert found.unasked == {"heinzel-weather": "its tag v0.4.1 names a commit that doesn't say that version"}
+
+
 def test_the_tag_is_asked_again_for_the_commit_it_names_now():
     github = GitHub({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]})
     releases = PyPIPluginReleases(Receipt([tagged_pin("heinzel-weather")], {}), github=github)
@@ -361,7 +370,8 @@ def test_pinned_sorts_exact_index_pins_and_tagged_commits_into_newer_current_and
         {
             "heinzel-weather": [("0.4.0", OLD), ("0.4.1", NEW["heinzel-weather"])],
             "heinzel-clock": [("0.9.7", OLD)],
-        }
+        },
+        weather(),
     )
     github.answers[f"{API}/git/matching-refs/tags/heinzel-untagged/v"] = []
     found = PyPIPluginReleases(Receipt(pins, versions), fetch, github=github).pinned(5.0)

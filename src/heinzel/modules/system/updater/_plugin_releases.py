@@ -163,17 +163,28 @@ class PyPIPluginReleases(PluginReleases):
                 continue
             self._sort(found, plugin, installed.get(plugin), latest, "PyPI names no stable release of it")
         for plugin, repository in tagged.items():
-            self._ask_tags(found, plugin, _base(repository), installed.get(plugin))
+            self._ask_tags(found, plugin, _base(repository), installed.get(plugin), timeout)
         return found
 
-    def _ask_tags(self, found: PinnedPlugins, name: str, base: str, current: str | None) -> None:
-        """Sort a plugin pinned to a GitHub commit by its newest release tag; one without tags is left out."""
+    def _ask_tags(self, found: PinnedPlugins, name: str, base: str, current: str | None, timeout: float) -> None:
+        """Sort a plugin pinned to a GitHub commit by its newest release tag; one without tags is left out.
+
+        A newer tag counts only when its commit says the tag's version, as for automatic updates.
+        """
         try:
             tags = self._tags(base, name)
             if not tags:
                 return
             version = max(tags)
             release = self._tagged(base, str(version), tags[version])
+            if (
+                release is not None
+                and current is not None
+                and _newer(release.version, current)
+                and self.release_requires(name, release, timeout) is None
+            ):
+                found.unasked[name] = f"its tag v{release.version} names a commit that doesn't say that version"
+                return
         except (OSError, ValueError, LookupError) as exc:
             found.unasked[name] = f"GitHub couldn't be asked ({exc})"
             return
