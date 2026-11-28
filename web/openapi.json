@@ -24867,6 +24867,70 @@
         "title": "system_connector_open_Input",
         "type": "object"
       },
+      "system_notify_push_register_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "The device's own id, a UUID the app made.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Device",
+            "type": "string"
+          },
+          "environment": {
+            "description": "The APNs environment of the app's build.",
+            "enum": [
+              "production",
+              "sandbox"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the device is called, such as `iPhone`.",
+            "maxLength": 100,
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "description": "`ios` (iPhone and iPad) or `macos`.",
+            "enum": [
+              "ios",
+              "macos"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "public_key": {
+            "description": "The device's X25519 public key, base64url.",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Public Key",
+            "type": "string"
+          },
+          "token": {
+            "description": "The device's APNs token, hexadecimal.",
+            "pattern": "^[0-9a-f]{64,200}$",
+            "title": "Token",
+            "type": "string"
+          },
+          "topic": {
+            "description": "The app's bundle id.",
+            "pattern": "^[A-Za-z0-9.-]{3,155}$",
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "name",
+          "platform",
+          "environment",
+          "topic",
+          "token",
+          "public_key"
+        ],
+        "title": "system_notify_push_register_Input",
+        "type": "object"
+      },
       "system_runner_chat_propose_release_draft_share_Input": {
         "additionalProperties": false,
         "properties": {
@@ -32076,93 +32140,16 @@
       "post": {
         "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nRaises:\n    HeinzelError: If the feature is off, or the relay refused the device.",
         "operationId": "system_notify_push_register",
-        "parameters": [
-          {
-            "description": "The device's own id, a UUID the app made.",
-            "in": "query",
-            "name": "device",
-            "required": true,
-            "schema": {
-              "description": "The device's own id, a UUID the app made.",
-              "title": "Device",
-              "type": "string"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_notify_push_register_Input"
+              }
             }
           },
-          {
-            "description": "What the device is called, such as `iPhone`.",
-            "in": "query",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "What the device is called, such as `iPhone`.",
-              "title": "Name",
-              "type": "string"
-            }
-          },
-          {
-            "description": "`ios` (iPhone and iPad) or `macos`.",
-            "in": "query",
-            "name": "platform",
-            "required": true,
-            "schema": {
-              "description": "`ios` (iPhone and iPad) or `macos`.",
-              "enum": [
-                "ios",
-                "macos"
-              ],
-              "title": "Platform",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The APNs environment of the app's build.",
-            "in": "query",
-            "name": "environment",
-            "required": true,
-            "schema": {
-              "description": "The APNs environment of the app's build.",
-              "enum": [
-                "production",
-                "sandbox"
-              ],
-              "title": "Environment",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The app's bundle id.",
-            "in": "query",
-            "name": "topic",
-            "required": true,
-            "schema": {
-              "description": "The app's bundle id.",
-              "title": "Topic",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The device's APNs token, hexadecimal.",
-            "in": "query",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "description": "The device's APNs token, hexadecimal.",
-              "title": "Token",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The device's X25519 public key, base64url.",
-            "in": "query",
-            "name": "public_key",
-            "required": true,
-            "schema": {
-              "description": "The device's X25519 public key, base64url.",
-              "title": "Public Key",
-              "type": "string"
-            }
-          }
-        ],
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

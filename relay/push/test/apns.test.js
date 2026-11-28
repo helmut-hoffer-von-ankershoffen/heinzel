@@ -64,3 +64,23 @@ test("without the APNs secrets nothing is sent", async () => {
   assert.deepEqual(await apns(request()), { status: 503, reason: "NotConfigured" });
   assert.equal(called, false);
 });
+
+test("a transport error is a 502 and an expired provider token is signed anew", async () => {
+  const { env } = await secrets();
+  const tokens = [];
+  let answer = () => Response.json({ reason: "ExpiredProviderToken" }, { status: 403 });
+  const apns = createApns(env, async (_url, init) => {
+    tokens.push(init.headers.authorization);
+    return answer();
+  }, () => 1_000_000);
+  assert.deepEqual(await apns(request()), { status: 403, reason: "ExpiredProviderToken" });
+  answer = () => new Response(null, { status: 200 });
+  await apns(request());
+  assert.equal(tokens.length, 2);
+  // Same second, same claims: the new token is signed again, not taken from the cache (ECDSA signatures differ).
+  assert.notEqual(tokens[0], tokens[1]);
+  const broken = createApns(env, async () => {
+    throw new Error("ECONNRESET");
+  });
+  assert.deepEqual(await broken(request()), { status: 502, reason: "Transport" });
+});

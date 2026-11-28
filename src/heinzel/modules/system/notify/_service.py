@@ -744,7 +744,7 @@ class NotifyService(Notifications):
             notices = sorted(self.store.read(), key=lambda notice: notice.id)
         except (OSError, ValueError):
             return 0
-        self.pusher.clear(notices, lambda notice: notice.delivered_by is Delivery.WEB)
+        self.pusher.clear(notices, lambda notice: notice.delivered_by is Delivery.WEB, self._clock())
         if self.is_watched():
             return 0  # the open web app shows them
         pushed, to_mac = self.pusher.send(notices, settings.pushes, event_route, self._clock())

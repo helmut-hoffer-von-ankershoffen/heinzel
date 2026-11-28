@@ -20,11 +20,13 @@ final class NotificationService: UNNotificationServiceExtension {
         deliver = nil
     }
 
+    /// The notice, opened with the identity the push names; the placeholder when none opens it, it is stale, or
+    /// anything is malformed. The notification carries the workspace of that identity, so its actions go back there.
     static func content(for original: UNNotificationContent) -> UNNotificationContent {
-        guard let sealed = original.userInfo["e"] as? String, let store = PushKeyStore.current,
-              let identity = store.load(),
+        guard let sealed = original.userInfo["e"] as? String, let hint = original.userInfo["k"] as? String,
+              let identity = PushKeyStore.current?.identity(hint: hint),
               let opened = try? PushSeal.open(sealed, key: identity.agreement, device: identity.device),
               case .notice(let notice) = try? PushPayload.decode(opened) else { return original }
-        return notice.content(sound: original.sound)
+        return notice.content(workspace: identity.workspace, sound: original.sound)
     }
 }

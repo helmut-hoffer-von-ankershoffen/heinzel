@@ -172,5 +172,6 @@ export const notify = {
   "push.forget": "Stop pushing to {name}",
   "push.forgetShort": "Remove",
   "push.register": "Push to this device",
+  "push.unregister": "Stop pushing to this device",
   "push.useApp": "Turn on push in the Heinzel app on your iPhone, iPad or Mac. TestFlight and App Store builds only.",
 } as const;

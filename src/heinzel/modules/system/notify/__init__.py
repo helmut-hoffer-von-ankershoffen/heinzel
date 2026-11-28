@@ -218,7 +218,8 @@ def push(service: NotifyService) -> PushStatus:
 
 
 # The app on a device registers itself over its paired connection: the web head only, never an agent.
-@module.operation(name="push-register", read_only=False, heads={"web"}, agents="never")
+# Private: the token and key arrive in a strict JSON body, never a query string a proxy or log could keep.
+@module.operation(name="push-register", private=True, read_only=False, heads={"web"}, agents="never")
 def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the app sends it
     service: NotifyService,
     device: Annotated[str, Field(description="The device's own id, a UUID the app made.", pattern=DEVICE.pattern)],

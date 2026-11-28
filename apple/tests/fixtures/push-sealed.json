@@ -3,10 +3,12 @@
   "label": "heinzel-push-fixture-v1",
   "device": "0f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f",
   "public_key": "GYL7cmPNtBw1DkvjDSVBJv467JKBiWCwTJxW20W_fzg",
-  "sealed": "ektf2kc3x2ewlVRAHVGef9hhrxmJtJAKxbVsS9TSBFWFqbJQ-xDcmwMGoR0S5V-k6E_0AuMR07S7Mhtd3rsqIQ1015VfgKx_kt-d1YGqv4KUOj3Zhu1Hp2yZRl6jsSVW40fMYVPMFwPAvuLoVHD0y9mvJkjxfFFF3DgXDLgVTYFtOcJKdcxyvp-zJ3ezWXrABh1E8Zb4RZGuuPt6PSpeZcVLOfoyWRfcEkt-qQmUqwXtTMZI8uTXVv5vGBPEt5Phnvo3ErlGM-xi1Ix_ab-4RkfHV_OJq0uFEQn-9VNg2IIhxHOZNqktw1DEhY7Xe7lHM37UCOT5Bb50OMF21nwi_5fvwgi7Bvqc-Ec21ea9J9FVQSU-",
+  "hint": "FSdwlP4JNBQyHwro",
+  "sealed": "4g6OCeliExwi3tgroISOR8xvnckd_0P7y3XFy2xFzxziIh2U4eX0uzPR0mR1U-fzhDz9T_52y1vvDcJCFwHQq7oy0qG61ygSoFESUU20Z9Yn8Y1cFrifWZcqJeJzG50vlodZCfy8dzGH0nyXiloR1qXWxbDEpsisrR92SEPeKKBc3EU8C4sbd91Cuf-4T3XMZd0doFxShJ1q-fV3IEPJXHDZ4BBJ8XDu8LyUMLt7JjWQYOf6uB7GxUejBecGk7bGh4q2si9lNoY6g47OFl_4RaIKRofH_N089dNQsX3a2jBISa92tK82FAhCJpoUO4SYZAAxNlrN4PgY4sSt-RtE6X95Yue0gerfFIBDQq1pryg8c3vLbGIz2AE_5bij7osPFW19Mg",
   "payload": {
     "v": 1,
     "type": "notice",
+    "at": 1795867200,
     "id": "20261128T120000-abc",
     "kind": "heinzel",
     "title": "Ada checked in",

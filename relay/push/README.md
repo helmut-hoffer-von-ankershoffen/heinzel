@@ -13,7 +13,9 @@ HPKE ciphertext. The relay stores route → install, token, environment and topi
 
 Every request is signed: headers `Heinzel-Install`, `Heinzel-Timestamp` (Unix seconds, within five minutes) and
 `Heinzel-Signature`, Ed25519 over `heinzel-push-v1`, the method, the path, the timestamp and the body's hex SHA-256,
-one per line. Limits are in `src/relay.js`; a refused request answers 429 with `Retry-After`.
+one per line, each signature accepted once (hz puts a fresh nonce in every body). Limits are in `src/relay.js`: at
+most 20 routes per install, route writes and pushes rate-limited (429 with `Retry-After`), routes expiring after 60
+days and install keys after 90 unless registered again. The relay never throws; anything unexpected answers 500.
 
 The APNs key is Production-only and topic-specific (`APNS_TOPIC`, `team.heinzel.apple`): the relay accepts only
 `production` routes of that topic. TestFlight and App Store builds receive pushes; Debug and development builds use

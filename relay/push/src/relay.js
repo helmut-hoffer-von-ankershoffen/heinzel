@@ -5,14 +5,23 @@
 // The APNs key is Production-only and topic-specific: only `production` routes of the configured topic (APNS_TOPIC)
 // are accepted. Debug and development builds use the sandbox and can't receive pushes until a sandbox key is added.
 //
-// Pure of the platform: `handle(request, env, deps)` takes the storage, clock and APNs sender, so the tests run it in
-// Node with fakes and the Worker entry (worker.js) passes Cloudflare's KV and fetch.
+// Bounded: at most MAX_ROUTES routes per install, route writes and pushes rate-limited, routes and install keys expire
+// unless refreshed (the apps register again on every launch). A signed request is accepted once: its signature is
+// remembered for twice the clock skew, so a replay inside the window is refused.
+//
+// Pure of the platform: `handle(request, deps)` takes the storage, clock and APNs sender, so the tests run it in
+// Node with fakes and the Worker entry (worker.js) passes Cloudflare's KV and fetch. It never throws: anything
+// unexpected answers 500 without detail.
 
 export const MAX_BODY = 4096;
-export const MAX_CIPHERTEXT = 3600; // base64url of the 3,000-byte payload, its HPKE key and tag, with room to spare
+export const MAX_CIPHERTEXT = 3600; // base64url of the 2,600-byte payload, its HPKE key and tag, with room to spare
 export const SKEW_SECONDS = 300;
+export const MAX_ROUTES = 20;
+export const ROUTE_TTL = 60 * 86400;
+export const INSTALL_TTL = 90 * 86400;
 export const LIMITS = Object.freeze({
   enrol: { per: 3600, max: 20 }, // per client address
+  routeWrites: { per: 3600, max: 60 }, // per install: PUT and DELETE
   installHour: { per: 3600, max: 300 },
   installDay: { per: 86400, max: 3000 },
   route: { per: 3600, max: 60 },
@@ -23,6 +32,8 @@ const ID = /^[A-Za-z0-9_-]{16,64}$/;
 const TOKEN = /^[0-9a-f]{64,200}$/;
 const TOPIC = /^[A-Za-z0-9.-]{3,155}$/;
 const B64URL = /^[A-Za-z0-9_-]+$/;
+const SIGNATURE = /^[A-Za-z0-9_-]{86}$/; // 64 bytes
+const KEY_HINT = /^[A-Za-z0-9_-]{8,24}$/;
 const encoder = new TextEncoder();
 
 /** base64url without padding, as every key, id and ciphertext travels. */
@@ -32,10 +43,15 @@ export function b64url(bytes) {
   return btoa(text).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
+/** The bytes of base64url text, or null when it isn't valid base64url: never throws. */
 export function fromB64url(text) {
-  if (!B64URL.test(text)) throw new Error("not base64url");
-  const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/") + "===".slice((text.length + 3) % 4));
-  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  if (typeof text !== "string" || !B64URL.test(text) || text.length % 4 === 1) return null;
+  try {
+    const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/") + "===".slice((text.length + 3) % 4));
+    return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  } catch {
+    return null;
+  }
 }
 
 async function sha256(bytes) {
@@ -59,6 +75,7 @@ const json = (status, value, headers = {}) =>
     headers: { "content-type": "application/json", "cache-control": "no-store", ...headers },
   });
 const refuse = (status, error, headers) => json(status, { error }, headers);
+export const internalError = () => refuse(500, "internal error");
 
 async function verify(publicKey, signature, text) {
   try {
@@ -95,19 +112,30 @@ function parse(bytes) {
   }
 }
 
-/** The signing install, or a refusal: the key it enrolled, a signature over this exact request, a fresh timestamp. */
+async function stored(store, key) {
+  return parse(encoder.encode((await store.get(key)) ?? "null"));
+}
+
+/**
+ * The signing install, or null: the key it enrolled, a 64-byte signature over this exact request, a fresh timestamp,
+ * and a signature not seen before within the window (a replay is refused: `replayed` is true then).
+ */
 async function authenticate(request, path, body, store, now, publicKey) {
   const id = request.headers.get("heinzel-install") ?? "";
   const timestamp = request.headers.get("heinzel-timestamp") ?? "";
   const signature = request.headers.get("heinzel-signature") ?? "";
-  if (!ID.test(id) || !/^[0-9]{1,12}$/.test(timestamp) || !B64URL.test(signature)) return null;
-  if (Math.abs(now - Number(timestamp)) > SKEW_SECONDS) return null;
-  const key = publicKey ?? (await store.get(`install:${id}`));
-  if (!key) return null;
-  const raw = typeof key === "string" ? fromB64url(key) : key;
-  if ((await installId(raw)) !== id) return null;
+  if (!ID.test(id) || !/^[0-9]{1,12}$/.test(timestamp) || !SIGNATURE.test(signature)) return { id: null };
+  if (Math.abs(now - Number(timestamp)) > SKEW_SECONDS) return { id: null };
+  const key = publicKey ?? fromB64url((await store.get(`install:${id}`)) ?? "");
+  const raw = fromB64url(signature);
+  if (!key || key.byteLength !== 32 || !raw || raw.byteLength !== 64) return { id: null };
+  if ((await installId(key)) !== id) return { id: null };
   const text = await signedText(request.method, path, timestamp, body);
-  return (await verify(raw, fromB64url(signature), text)) ? id : null;
+  if (!(await verify(key, raw, text))) return { id: null };
+  const seen = `seen:${signature}`;
+  if (await store.get(seen)) return { id: null, replayed: true };
+  await store.put(seen, "1", { expirationTtl: 2 * SKEW_SECONDS });
+  return { id };
 }
 
 /** The APNs request for a push; the relay adds nothing a reader could use but the fixed placeholder. */
@@ -121,98 +149,137 @@ export function apnsRequest(route, push) {
     "apns-expiration": String(push.expires),
   };
   if (push.collapse) headers["apns-collapse-id"] = push.collapse;
-  return { token: route.token, environment: route.environment, headers, payload: { aps, e: push.ciphertext } };
+  const payload = { aps, e: push.ciphertext };
+  if (push.hint) payload.k = push.hint; // which of the device's keys opens it: an opaque digest of its public key
+  return { token: route.token, environment: route.environment, headers, payload };
 }
 
-/**
- * Answer one request. `deps`: `store` (get/put/delete of strings, KV-shaped), `now()` in seconds, `apns(request)`
- * resolving to `{status, reason}`, `client` (the caller's address, for the enrolment limit) and `topic` (the one bundle
- * id the APNs key serves).
- */
-export async function handle(request, deps) {
-  const { store, now: clock, apns, client, topic: allowedTopic } = deps;
-  const now = clock();
+async function enrol(request, path, body, deps, now) {
+  const { store, client } = deps;
+  if (!(await allowed(store, `enrol:${client ?? "unknown"}`, LIMITS.enrol, now)))
+    return refuse(429, "too many enrolments", { "retry-after": String(LIMITS.enrol.per) });
+  const publicKey = fromB64url(String(parse(body)?.public_key ?? ""));
+  if (!publicKey || publicKey.byteLength !== 32) return refuse(400, "invalid public key");
+  const { id, replayed } = await authenticate(request, path, body, store, now, publicKey);
+  if (replayed) return refuse(409, "replayed request");
+  if (id === null) return refuse(401, "unauthenticated");
+  await store.put(`install:${id}`, b64url(publicKey), { expirationTtl: INSTALL_TTL });
+  return json(200, { install: id });
+}
+
+async function routes(store, id) {
+  const list = (await stored(store, `routes:${id}`))?.routes;
+  return Array.isArray(list) ? list.filter((route) => ID.test(String(route))) : [];
+}
+
+async function writeRoute(request, routeId, body, deps, id, now) {
+  const { store, topic: allowedTopic } = deps;
+  if (!(await allowed(store, `writes:${id}`, LIMITS.routeWrites, now)))
+    return refuse(429, "too many route changes", { "retry-after": String(LIMITS.routeWrites.per) });
+  const key = `route:${routeId}`;
+  const existing = await stored(store, key);
+  if (existing && existing.install !== id) return refuse(404, "no such route");
+  let owned = await routes(store, id);
+  if (request.method === "DELETE") {
+    if (existing) await store.delete(key);
+    if (owned.includes(routeId))
+      await store.put(`routes:${id}`, JSON.stringify({ routes: owned.filter((r) => r !== routeId) }), {
+        expirationTtl: INSTALL_TTL,
+      });
+    return json(200, { deleted: Boolean(existing) });
+  }
+  if (request.method !== "PUT") return refuse(405, "method not allowed");
+  const value = parse(body);
+  const token = String(value?.token ?? "");
+  const environment = value?.environment;
+  const topic = String(value?.topic ?? "");
+  if (!TOKEN.test(token) || !TOPIC.test(topic)) return refuse(400, "invalid route");
+  if (!allowedTopic) return refuse(503, "relay has no APNs topic configured");
+  if (environment !== "production")
+    return refuse(400, "only production builds can receive pushes: the APNs key is production-only");
+  if (topic !== allowedTopic) return refuse(400, "this relay's APNs key serves another topic");
+  if (!owned.includes(routeId)) {
+    // Routes that expired are forgotten here, so the cap counts only the ones still kept.
+    const alive = [];
+    for (const route of owned) if (await store.get(`route:${route}`)) alive.push(route);
+    owned = alive;
+    if (owned.length >= MAX_ROUTES) return refuse(409, "too many routes for this install");
+    owned.push(routeId);
+  }
+  await store.put(key, JSON.stringify({ install: id, token, environment, topic }), { expirationTtl: ROUTE_TTL });
+  await store.put(`routes:${id}`, JSON.stringify({ routes: owned }), { expirationTtl: INSTALL_TTL });
+  const installKey = await store.get(`install:${id}`);
+  if (installKey) await store.put(`install:${id}`, installKey, { expirationTtl: INSTALL_TTL }); // kept while used
+  return json(200, { route: routeId });
+}
+
+async function push(body, deps, id, now) {
+  const { store, apns } = deps;
+  const value = parse(body);
+  const routeId = String(value?.route ?? "");
+  const ciphertext = String(value?.ciphertext ?? "");
+  const collapse = value?.collapse === undefined ? undefined : String(value.collapse);
+  const hint = value?.hint === undefined ? undefined : String(value.hint);
+  const kind = value?.kind;
+  if (
+    !ID.test(routeId) ||
+    !B64URL.test(ciphertext) ||
+    ciphertext.length > MAX_CIPHERTEXT ||
+    (collapse !== undefined && !/^[A-Za-z0-9_-]{8,64}$/.test(collapse)) ||
+    (hint !== undefined && !KEY_HINT.test(hint)) ||
+    !["alert", "background"].includes(kind)
+  )
+    return refuse(400, "invalid push");
+  const route = await stored(store, `route:${routeId}`);
+  if (!route || route.install !== id) return refuse(404, "no such route");
+  for (const [scope, limit] of [
+    [`install:${id}`, LIMITS.installHour],
+    [`install:${id}`, LIMITS.installDay],
+    [`route:${routeId}`, LIMITS.route],
+  ])
+    if (!(await allowed(store, scope, limit, now)))
+      return refuse(429, "too many pushes", { "retry-after": String(limit.per) });
+  const expires = now + 12 * 3600; // a notice older than 12 hours no longer pops up (ADR 0043)
+  let answer;
+  try {
+    answer = await apns(apnsRequest(route, { kind, ciphertext, collapse, expires, hint }));
+  } catch {
+    answer = { status: 502, reason: "Transport" };
+  }
+  if (answer.status === 410 || answer.reason === "BadDeviceToken" || answer.reason === "Unregistered") {
+    await store.delete(`route:${routeId}`);
+    return refuse(410, "device unregistered");
+  }
+  if (answer.status !== 200) return refuse(502, "apns refused");
+  return json(200, { sent: true });
+}
+
+async function answer(request, deps) {
+  const now = deps.now();
   const url = new URL(request.url);
   const path = url.pathname;
   if (url.search) return refuse(400, "no query parameters");
   const body = await readBody(request);
   if (body === null) return refuse(413, "body too large");
-
-  if (request.method === "POST" && path === "/v1/installs") {
-    if (!(await allowed(store, `enrol:${client ?? "unknown"}`, LIMITS.enrol, now)))
-      return refuse(429, "too many enrolments", { "retry-after": String(LIMITS.enrol.per) });
-    const value = parse(body);
-    let publicKey;
-    try {
-      publicKey = fromB64url(String(value?.public_key ?? ""));
-    } catch {
-      return refuse(400, "invalid public key");
-    }
-    if (publicKey.byteLength !== 32) return refuse(400, "invalid public key");
-    const id = await authenticate(request, path, body, store, now, publicKey);
-    if (id === null) return refuse(401, "unauthenticated");
-    await store.put(`install:${id}`, b64url(publicKey));
-    return json(200, { install: id });
-  }
-
-  const id = await authenticate(request, path, body, store, now);
+  if (request.method === "POST" && path === "/v1/installs") return enrol(request, path, body, deps, now);
+  const { id, replayed } = await authenticate(request, path, body, deps.store, now);
+  if (replayed) return refuse(409, "replayed request");
   if (id === null) return refuse(401, "unauthenticated");
-
   const routeMatch = /^\/v1\/routes\/([A-Za-z0-9_-]{16,64})$/.exec(path);
-  if (routeMatch) {
-    const key = `route:${routeMatch[1]}`;
-    const existing = parse(encoder.encode((await store.get(key)) ?? "null"));
-    if (existing && existing.install !== id) return refuse(404, "no such route");
-    if (request.method === "DELETE") {
-      if (existing) await store.delete(key);
-      return json(200, { deleted: Boolean(existing) });
-    }
-    if (request.method !== "PUT") return refuse(405, "method not allowed");
-    const value = parse(body);
-    const token = String(value?.token ?? "");
-    const environment = value?.environment;
-    const topic = String(value?.topic ?? "");
-    if (!TOKEN.test(token) || !TOPIC.test(topic)) return refuse(400, "invalid route");
-    if (!allowedTopic) return refuse(503, "relay has no APNs topic configured");
-    if (environment !== "production")
-      return refuse(400, "only production builds can receive pushes: the APNs key is production-only");
-    if (topic !== allowedTopic) return refuse(400, "this relay's APNs key serves another topic");
-    await store.put(key, JSON.stringify({ install: id, token, environment, topic }));
-    return json(200, { route: routeMatch[1] });
-  }
-
-  if (request.method === "POST" && path === "/v1/push") {
-    const value = parse(body);
-    const routeId = String(value?.route ?? "");
-    const ciphertext = String(value?.ciphertext ?? "");
-    const collapse = value?.collapse === undefined ? undefined : String(value.collapse);
-    const kind = value?.kind;
-    if (
-      !ID.test(routeId) ||
-      !B64URL.test(ciphertext) ||
-      ciphertext.length > MAX_CIPHERTEXT ||
-      (collapse !== undefined && !/^[A-Za-z0-9_-]{8,64}$/.test(collapse)) ||
-      !["alert", "background"].includes(kind)
-    )
-      return refuse(400, "invalid push");
-    const route = parse(encoder.encode((await store.get(`route:${routeId}`)) ?? "null"));
-    if (!route || route.install !== id) return refuse(404, "no such route");
-    for (const [scope, limit] of [
-      [`install:${id}`, LIMITS.installHour],
-      [`install:${id}`, LIMITS.installDay],
-      [`route:${routeId}`, LIMITS.route],
-    ])
-      if (!(await allowed(store, scope, limit, now)))
-        return refuse(429, "too many pushes", { "retry-after": String(limit.per) });
-    const expires = now + 12 * 3600; // a notice older than 12 hours no longer pops up (ADR 0043)
-    const answer = await apns(apnsRequest(route, { kind, ciphertext, collapse, expires }));
-    if (answer.status === 410 || answer.reason === "BadDeviceToken" || answer.reason === "Unregistered") {
-      await store.delete(`route:${routeId}`);
-      return refuse(410, "device unregistered");
-    }
-    if (answer.status !== 200) return refuse(502, "apns refused");
-    return json(200, { sent: true });
-  }
-
+  if (routeMatch) return writeRoute(request, routeMatch[1], body, deps, id, now);
+  if (request.method === "POST" && path === "/v1/push") return push(body, deps, id, now);
   return refuse(404, "not found");
+}
+
+/**
+ * Answer one request; never throws. `deps`: `store` (get/put/delete of strings, KV-shaped, with `expirationTtl`),
+ * `now()` in seconds, `apns(request)` resolving to `{status, reason}`, `client` (the caller's address, for the
+ * enrolment limit) and `topic` (the one bundle id the APNs key serves).
+ */
+export async function handle(request, deps) {
+  try {
+    return await answer(request, deps);
+  } catch {
+    return internalError();
+  }
 }

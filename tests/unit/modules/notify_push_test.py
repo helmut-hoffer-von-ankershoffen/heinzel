@@ -22,6 +22,7 @@ from heinzel.modules.system.notify._push import (
     Pusher,
     RelayAnswer,
     b64,
+    key_hint,
     open_sealed,
     signed_headers,
 )
@@ -59,8 +60,10 @@ class FakeRelay:
         self.routes.pop(route, None)
         return RelayAnswer.SENT
 
-    def push(self, route: str, ciphertext: str, collapse: str | None, kind: str) -> RelayAnswer:
-        self.pushes.append({"route": route, "ciphertext": ciphertext, "collapse": collapse, "kind": kind})
+    def push(
+        self, route: str, ciphertext: str, collapse: str | None, kind: str, hint: str | None = None
+    ) -> RelayAnswer:
+        self.pushes.append({"route": route, "ciphertext": ciphertext, "collapse": collapse, "kind": kind, "hint": hint})
         return self.answer
 
 
@@ -148,7 +151,7 @@ def test_off_by_default(settings):
     assert all(getattr(NotifySettings(), f"push_{kind.value}") for kind in NoticeKind if kind is not NoticeKind.TEST)
 
 
-def test_a_registered_device_gets_the_notice_encrypted_for_it_alone(make, relay):
+def test_a_registered_device_gets_the_notice_encrypted_for_it_alone(make, relay, clock):
     service = make()
     phone = Device()
     status = _register(service, phone)
@@ -169,6 +172,7 @@ def test_a_registered_device_gets_the_notice_encrypted_for_it_alone(make, relay)
     assert payload == {
         "v": 1,
         "type": "notice",
+        "at": int(clock.now.timestamp()),
         "id": notice.id,
         "kind": "draft",
         "title": "Draft ready: Weekly",
@@ -453,6 +457,7 @@ def test_the_shared_fixture_opens_here_as_the_apps_open_it():
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
     key = x25519.X25519PrivateKey.from_private_bytes(hashlib.sha256(fixture["label"].encode()).digest())
     assert b64(key.public_key().public_bytes_raw()) == fixture["public_key"]
+    assert key_hint(fixture["public_key"]) == fixture["hint"]
     assert json.loads(open_sealed(key, fixture["device"], fixture["sealed"])) == fixture["payload"]
 
 
@@ -471,3 +476,42 @@ def test_a_sandbox_build_is_told_it_cannot_receive_pushes(make, relay):
             public_key=phone.public,
         )
     assert relay.routes == {}
+
+
+def test_each_push_names_the_device_key_that_opens_it(make, relay):
+    service = make()
+    phone = Device()
+    _register(service, phone)
+    _emit(service)
+    service.post_push()
+    assert relay.pushes[0]["hint"] == key_hint(phone.public)
+    assert relay.pushes[0]["hint"] != phone.public
+
+
+def test_every_relay_request_carries_a_fresh_nonce_so_none_is_a_replay(tmp_path, monkeypatch):
+    import urllib.request
+
+    bodies: list[bytes] = []
+
+    def urlopen(request: urllib.request.Request, timeout: float) -> FakeResponse:
+        bodies.append(request.data or b"")
+        return FakeResponse(200)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    relay = Pusher(tmp_path, relay_url="https://relay.example.test").relay()
+    relay.delete_route("r" * 16)
+    relay.delete_route("r" * 16)
+    nonces = [json.loads(body)["nonce"] for body in bodies]
+    assert len(nonces) == 3, "enrolment and two deletes"
+    assert len(set(nonces)) == 3
+
+
+def test_a_damaged_install_key_is_replaced_and_enrolled_again(tmp_path):
+    pusher = Pusher(tmp_path)
+    pusher.install_key()
+    pusher._enrol()
+    (tmp_path / "install.key").write_bytes(b"short")
+    key = pusher.install_key()
+    assert len(key.private_bytes_raw()) == 32
+    assert not pusher._enrolled()
+    assert Pusher(tmp_path).install_key().private_bytes_raw() == key.private_bytes_raw()

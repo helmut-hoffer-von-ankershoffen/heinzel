@@ -48,47 +48,63 @@ relay holds the APNs key, only the person's devices can read a notice, and nothi
 **Threat model.** Adversaries: the relay's operator or a breach of it, Apple, the network, another hz install, and a
 lost locked device. The relay and Apple see the device token, the install id, the ciphertext's size and the time; never
 a title, body, kind, route or notice id. Another install can't push to a device it didn't register (routes belong to
-the install that made them). A replayed or forged relay request fails its signature and time window. A lost locked
+the install that made them). A forged relay request fails its signature; a replayed one fails its time window or, inside
+it, the relay's memory of signatures already seen (every hz request carries a fresh nonce); a stale or replayed notice
+is dropped by the device by the time sealed inside it. A lost locked
 device shows notices on its lock screen as iOS's own settings allow, but can't approve, reject or reply without unlock
 (Face ID / passcode). Out of scope: a compromised hz install or unlocked device (it can read everything anyway), and
 traffic analysis by timing.
 
-**Key exchange.** The app generates an X25519 key pair per device in the Keychain (shared with its notification
-service extension only, never synced). Over the paired connection (the page's device token), it registers with its hz
-install: device id (random), name, platform, APNs token, APNs environment, bundle id and its public key. hz keeps the
+**Key exchange.** The app generates a random device id and an X25519 key pair per workspace (hz install) in the
+Keychain (shared with its notification service extension only, never synced), so a notice opens only with the key of
+the install that sent it and its actions go back to that workspace only. Over the paired connection (the page's device
+token, the registration in the JSON body), it registers with that install: device id, name, platform, APNs token, APNs
+environment, bundle id and the public key. Each push names the key that opens it by an opaque digest of the public key.
+HPKE base mode does not authenticate the sender: anyone holding a device's public key could seal a notice it shows.
+Only the registering install holds it (the relay never sees it), which is accepted; auth mode with a per-install key is
+the way to close it if that changes. hz keeps the
 devices in `state_dir/notify/push/` (0700/0600) and never shows a token or key in a listing. hz encrypts each push per
 device with HPKE ([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180)) base mode, DHKEM(X25519, HKDF-SHA256),
 HKDF-SHA256, ChaCha20-Poly1305, `info` = `heinzel-push-v1` and the device id. Python uses `cryptography`'s HPKE,
 the apps CryptoKit's `HPKE` (`Curve25519_SHA256_ChachaPoly`); a fixture made by one is opened by the other in tests.
 
-**The payload**, before encryption, is JSON, at most 2,600 bytes (sealed and in base64url it stays under APNs' 4 KB): `v`, `type` (`notice` or `clear`), and for a notice
+**The payload**, before encryption, is JSON, at most 2,600 bytes (sealed and in base64url it stays under APNs' 4 KB):
+`v`, `type` (`notice` or `clear`), `at` (Unix seconds; the device drops a payload older than 12 hours or more than five
+minutes ahead), and for a notice
 its id, title, body (cut to fit), the Heinzel's name, route, kind and the actions offered; for `clear` the ids seen.
 
 **Relay API** (`https://push.heinzel.team/v1`, in `relay/push/`: one implementation, run as a small container with
 Node's HTTP/2 client, or as a Cloudflare Worker once a test push shows a Worker reaches APNs: APNs takes HTTP/2 only,
 and Cloudflare documents Worker subrequests over HTTP/1.1). Every request but enrolment is
-signed by the install: Ed25519 over method, path, timestamp and the body's SHA-256, within five minutes, its key
-registered once (`POST /v1/installs` with the public key, signed by it; the install id is a digest of the key).
+signed by the install: Ed25519 over method, path, timestamp and the body's SHA-256, within five minutes, each signature
+accepted once (remembered for ten minutes; a replay answers 409), its key registered once (`POST /v1/installs` with the
+public key, signed by it; the install id is a digest of the key). The relay never throws: anything unexpected, an APNs
+transport error included, answers 500 or 502 without detail.
 
 - `PUT /v1/routes/{route}` `{token, environment, topic}`: registers or rotates a device's token. The route id is
-  random, made by hz; the relay keeps only route → install, token, environment and topic.
+  random, made by hz; the relay keeps only route → install, token, environment and topic. At most 20 routes per
+  install (409 beyond), 60 route writes an hour per install; a route expires after 60 days and an install key after
+  90 unless registered again (the apps register on every launch).
 - **Production only, one topic.** The APNs key is Production-only and topic-specific to the app's bundle id
   (`team.heinzel.apple`, the Worker's `APNS_TOPIC`): the relay refuses a `sandbox` route or another topic, and hz
   already refuses a sandbox registration with that reason. TestFlight and App Store builds receive pushes; Debug and
   development builds use the APNs sandbox and can't, until a separate sandbox key is added.
 - `DELETE /v1/routes/{route}`: unregisters it.
-- `POST /v1/push` `{route, ciphertext, collapse, kind}`: `alert` sends `mutable-content` with a fixed placeholder
+- `POST /v1/push` `{route, ciphertext, collapse, hint, kind}`: `alert` sends `mutable-content` with a fixed placeholder
   ("New notice") that the extension replaces; `background` wakes the app (a Mac's notice, or a clear on any device). `collapse` is a keyed digest of the
   notice id, the same for every device, so a later push replaces an earlier one.
-- Rate limits: 20 enrolments an hour per address, 300 pushes an hour and 3,000 a day per install, 60 an hour per route;
-  answers 429 with `Retry-After`. Bodies over 4 KB are refused.
+- Rate limits: 20 enrolments an hour per address (behind a trusted proxy, the right-most forwarded address), 300
+  pushes an hour and 3,000 a day per install, 60 an hour per route; answers 429 with `Retry-After`. Bodies over 4 KB
+  are refused. The container keeps counters and seen signatures in memory, routing in one 0600 file.
 - APNs `410 Unregistered` or `BadDeviceToken` deletes the route and answers `410`: hz then drops the device.
 - The relay stores no payload, keeps no request logs (observability off, no `console` in its sources) and holds the
   APNs key, its key id and team id as Worker secrets; none of them is in the repository.
 
-**Token rotation and unregister.** The app registers again on every launch and whenever APNs gives it a new token; the
-same device id updates its route. Turning push off in the app, forgetting the device in Settings, or a `410` removes the
-device from hz and its route from the relay. A device's key pair is replaced when the app is reinstalled.
+**Token rotation and unregister.** While a workspace is on, its page registers this device again on every load and
+whenever the app reports a new APNs token; the same device id updates its route. "Stop pushing to this device" (or
+removing this device's row) forgets the workspace's key in the app and unregisters the device at hz, which deletes its
+route at the relay; a `410` drops it too. After a reinstall (the Keychain outlives the app, its storage does not) the
+app forgets every key and makes new ones.
 
 **Which notices, when, shown once.** Everything that pops up today is also pushed under the same policy (kinds, quiet
 mode, working hours, rate limit); `[system.notify] push` switches pushing on (off by default while dark) and

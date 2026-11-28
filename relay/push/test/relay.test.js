@@ -2,17 +2,19 @@
 // hold; nothing but routing is stored; APNs sees only the placeholder and the ciphertext; 410 drops the route.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { b64url, handle, installId, LIMITS, MAX_BODY, PLACEHOLDER, signedText } from "../src/relay.js";
+import { b64url, handle, installId, LIMITS, MAX_BODY, MAX_ROUTES, PLACEHOLDER, ROUTE_TTL, signedText } from "../src/relay.js";
 
 class MemoryStore {
   constructor() {
     this.values = new Map();
+    this.ttl = new Map();
   }
   async get(key) {
     return this.values.get(key) ?? null;
   }
-  async put(key, value) {
+  async put(key, value, options = {}) {
     this.values.set(key, value);
+    this.ttl.set(key, options.expirationTtl);
   }
   async delete(key) {
     this.values.delete(key);
@@ -25,8 +27,9 @@ async function install() {
   return { pair, raw, id: await installId(raw) };
 }
 
-async function signed(who, method, path, value, { timestamp = 1_000_000, id = who.id } = {}) {
-  const body = value === undefined ? new Uint8Array() : new TextEncoder().encode(JSON.stringify(value));
+// hz puts a fresh nonce into every body, so two identical intents are two distinct signed requests.
+async function signed(who, method, path, value, { timestamp = 1_000_000, id = who.id, nonce = crypto.randomUUID() } = {}) {
+  const body = new TextEncoder().encode(JSON.stringify({ ...(value ?? {}), nonce }));
   const text = await signedText(method, path, String(timestamp), body);
   const signature = new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, who.pair.privateKey, text));
   return new Request(`https://push.example.test${path}`, {
@@ -78,7 +81,7 @@ test("enrolment needs a signature by the key it enrols", async () => {
   const other = await install();
   const forged = await signed(other, "POST", "/v1/installs", { public_key: b64url(who.raw) }, { id: who.id });
   assert.equal((await handle(forged, deps)).status, 401);
-  assert.equal(deps.store.values.size, 1); // only the enrolment counter
+  assert.equal([...deps.store.values.keys()].filter((key) => !key.startsWith("limit:")).length, 0);
 });
 
 test("an unsigned, stale or unknown request is refused", async () => {
@@ -134,7 +137,7 @@ test("a push reaches APNs as the placeholder and the ciphertext, and nothing of 
   assert.equal(sent[0].headers["apns-collapse-id"], "collapse-12345678");
   assert.equal(sent[0].environment, "production");
   const added = [...deps.store.values.keys()].filter((key) => !before.has(key));
-  assert.ok(added.every((key) => key.startsWith("limit:")), added.join());
+  assert.ok(added.every((key) => key.startsWith("limit:") || key.startsWith("seen:")), added.join());
   assert.ok(![...deps.store.values.values()].some((value) => value.includes("Y2lwaGVy")));
 });
 
@@ -221,4 +224,88 @@ test("without a configured topic no route is accepted", async () => {
   deps.topic = undefined;
   const who = await enrolled(deps);
   assert.equal((await handle(await route(who), deps)).status, 503);
+});
+
+test("a malformed signature of any length is refused, never thrown", async () => {
+  const { deps } = relay();
+  const who = await install();
+  for (const signature of ["", "A", "AB", "ABC", "A".repeat(10), "A".repeat(85), "A".repeat(87), "A".repeat(200), "@@@@"]) {
+    const request = await signed(who, "POST", "/v1/installs", { public_key: b64url(who.raw) });
+    const headers = new Headers(request.headers);
+    headers.set("heinzel-signature", signature);
+    const answer = await handle(new Request(request.url, { method: "POST", headers, body: await request.arrayBuffer() }), deps);
+    assert.equal(answer.status, 401, `signature ${JSON.stringify(signature)}`);
+  }
+});
+
+test("anything unexpected answers 500 without detail", async () => {
+  const { deps } = relay();
+  const who = await enrolled(deps);
+  deps.store.get = async () => {
+    throw new Error("disk on fire at /secret/path");
+  };
+  const answer = await handle(await route(who), deps);
+  assert.equal(answer.status, 500);
+  assert.deepEqual(await answer.json(), { error: "internal error" });
+});
+
+test("an APNs transport error is a 502, not a crash", async () => {
+  const { deps } = relay();
+  const who = await enrolled(deps);
+  await handle(await route(who), deps);
+  deps.apns = async () => {
+    throw new Error("GOAWAY");
+  };
+  assert.equal((await handle(await push(who), deps)).status, 502);
+});
+
+test("a replayed request is refused and sends nothing twice", async () => {
+  const { deps, sent } = relay();
+  const who = await enrolled(deps);
+  await handle(await route(who), deps);
+  const first = await push(who);
+  const again = first.clone();
+  assert.equal((await handle(first, deps)).status, 200);
+  assert.equal((await handle(again, deps)).status, 409);
+  assert.equal(sent.length, 1);
+});
+
+test("an install keeps at most MAX_ROUTES routes; updates and deletes still work", async () => {
+  const { deps } = relay();
+  const who = await enrolled(deps);
+  const put = (id) => signed(who, "PUT", `/v1/routes/${id}`, { token: TOKEN, environment: "production", topic: "team.example.app" });
+  const ids = Array.from({ length: MAX_ROUTES }, (_, index) => `route-${String(index).padStart(16, "0")}`);
+  for (const id of ids) assert.equal((await handle(await put(id), deps)).status, 200);
+  assert.equal((await handle(await put("route-overflow-000000"), deps)).status, 409);
+  assert.equal((await handle(await put(ids[0]), deps)).status, 200, "rotating a kept route is no new route");
+  assert.equal((await handle(await signed(who, "DELETE", `/v1/routes/${ids[0]}`), deps)).status, 200);
+  assert.equal((await handle(await put("route-overflow-000000"), deps)).status, 200);
+});
+
+test("a route expires unless registered again, and an expired one frees its place", async () => {
+  const { deps } = relay();
+  const who = await enrolled(deps);
+  await handle(await route(who), deps);
+  assert.equal(deps.store.ttl.get(`route:${ROUTE}`), ROUTE_TTL);
+  const put = (id) => signed(who, "PUT", `/v1/routes/${id}`, { token: TOKEN, environment: "production", topic: "team.example.app" });
+  for (let index = 1; index < MAX_ROUTES; index++) await handle(await put(`route-${String(index).padStart(16, "0")}`), deps);
+  deps.store.values.delete(`route:${ROUTE}`); // what KV does when the TTL passes
+  assert.equal((await handle(await put("route-after-expiry-0"), deps)).status, 200);
+});
+
+test("route writes are rate-limited per install", async () => {
+  const { deps } = relay();
+  const who = await enrolled(deps);
+  for (let index = 0; index < LIMITS.routeWrites.max; index++) assert.equal((await handle(await route(who), deps)).status, 200);
+  const over = await handle(await route(who), deps);
+  assert.equal(over.status, 429);
+});
+
+test("the device's key hint reaches APNs, nothing else of the push", async () => {
+  const { deps, sent } = relay();
+  const who = await enrolled(deps);
+  await handle(await route(who), deps);
+  assert.equal((await handle(await push(who, { hint: "hint-1234567" }), deps)).status, 200);
+  assert.equal(sent[0].payload.k, "hint-1234567");
+  assert.equal((await handle(await push(who, { hint: "bad hint!" }), deps)).status, 400);
 });

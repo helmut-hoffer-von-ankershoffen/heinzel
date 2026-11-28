@@ -22,7 +22,12 @@ enum PushSeal {
     }
 }
 
-enum PushError: Error { case malformed, unsupported }
+enum PushError: Error { case malformed, unsupported, stale }
+
+/// How old a push may be: APNs drops it after 12 hours, and a replayed or delayed one older than that is not shown.
+let pushMaxAge: TimeInterval = 12 * 3600
+/// How far ahead of this device's clock a push may claim to be.
+let pushMaxSkew: TimeInterval = 300
 
 /// What hz sent, once opened: a notice to show, or the ids of notices seen elsewhere to remove.
 enum PushPayload: Equatable {
@@ -32,6 +37,7 @@ enum PushPayload: Equatable {
     private struct Wire: Decodable {
         let v: Int
         let type: String
+        let at: Double?
         let id: String?
         let kind: String?
         let title: String?
@@ -42,10 +48,13 @@ enum PushPayload: Equatable {
         let ids: [String]?
     }
 
-    static func decode(_ data: Data) throws -> PushPayload {
+    static func decode(_ data: Data, now: Date = Date()) throws -> PushPayload {
         guard data.count <= 4096 else { throw PushError.malformed }
         let wire = try JSONDecoder().decode(Wire.self, from: data)
         guard wire.v == 1 else { throw PushError.unsupported }
+        guard let at = wire.at else { throw PushError.malformed }
+        let age = now.timeIntervalSince1970 - at
+        guard age <= pushMaxAge, age >= -pushMaxSkew else { throw PushError.stale }
         switch wire.type {
         case "notice":
             guard let id = wire.id, PushNotice.validID(id), let title = wire.title, !title.isEmpty,
@@ -103,9 +112,10 @@ struct PushNotice: Equatable {
         return session
     }
 
-    /// What the notification shows; `userInfo` carries only what an action needs to reach the page.
-    var userInfo: [String: String] {
-        var info = ["notice": id, "path": route]
+    /// What the notification shows; `userInfo` carries only what an action needs to reach the page of the workspace
+    /// whose key opened it, never another (ADR 0176).
+    func userInfo(workspace: String) -> [String: String] {
+        var info = ["notice": id, "path": route, "workspace": workspace]
         if let chatSession { info["session"] = chatSession }
         if let heinzel { info["heinzel"] = PushNotice.chatSlug(heinzel) }
         return info
@@ -154,5 +164,20 @@ extension Data {
     var base64URL: String {
         base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+/// Replies waiting for the page of the workspace whose notice they answer; a page of another workspace gets nothing.
+struct PushReplyQueue {
+    private var waiting: [(scope: String, envelope: [String: Any])] = []
+
+    mutating func put(scope: String, envelope: [String: Any]) {
+        waiting.removeAll { $0.scope == scope }
+        waiting.append((scope, envelope))
+    }
+
+    mutating func take(scope: String) -> [String: Any]? {
+        guard let index = waiting.firstIndex(where: { $0.scope == scope }) else { return nil }
+        return waiting.remove(at: index).envelope
     }
 }

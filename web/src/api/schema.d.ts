@@ -19228,6 +19228,46 @@ export interface components {
              */
             flow: string;
         };
+        /** system_notify_push_register_Input */
+        system_notify_push_register_Input: {
+            /**
+             * Device
+             * @description The device's own id, a UUID the app made.
+             */
+            device: string;
+            /**
+             * Environment
+             * @description The APNs environment of the app's build.
+             * @enum {string}
+             */
+            environment: "production" | "sandbox";
+            /**
+             * Name
+             * @description What the device is called, such as `iPhone`.
+             */
+            name: string;
+            /**
+             * Platform
+             * @description `ios` (iPhone and iPad) or `macos`.
+             * @enum {string}
+             */
+            platform: "ios" | "macos";
+            /**
+             * Public Key
+             * @description The device's X25519 public key, base64url.
+             */
+            public_key: string;
+            /**
+             * Token
+             * @description The device's APNs token, hexadecimal.
+             */
+            token: string;
+            /**
+             * Topic
+             * @description The app's bundle id.
+             */
+            topic: string;
+        };
         /** system_runner_chat_propose_release_draft_share_Input */
         system_runner_chat_propose_release_draft_share_Input: {
             /**
@@ -19706,6 +19746,7 @@ export type SchemaSystemConnectorCancelInput = components['schemas']['system_con
 export type SchemaSystemConnectorConnectInput = components['schemas']['system_connector_connect_Input'];
 export type SchemaSystemConnectorDisconnectInput = components['schemas']['system_connector_disconnect_Input'];
 export type SchemaSystemConnectorOpenInput = components['schemas']['system_connector_open_Input'];
+export type SchemaSystemNotifyPushRegisterInput = components['schemas']['system_notify_push_register_Input'];
 export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['schemas']['system_runner_chat_propose_release_draft_share_Input'];
 export type SchemaSystemStatePushInput = components['schemas']['system_state_push_Input'];
 export type SchemaSystemStateResetInput = components['schemas']['system_state_reset_Input'];
@@ -24499,27 +24540,16 @@ export interface operations {
     };
     system_notify_push_register: {
         parameters: {
-            query: {
-                /** @description The device's own id, a UUID the app made. */
-                device: string;
-                /** @description What the device is called, such as `iPhone`. */
-                name: string;
-                /** @description `ios` (iPhone and iPad) or `macos`. */
-                platform: "ios" | "macos";
-                /** @description The APNs environment of the app's build. */
-                environment: "production" | "sandbox";
-                /** @description The app's bundle id. */
-                topic: string;
-                /** @description The device's APNs token, hexadecimal. */
-                token: string;
-                /** @description The device's X25519 public key, base64url. */
-                public_key: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_notify_push_register_Input"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

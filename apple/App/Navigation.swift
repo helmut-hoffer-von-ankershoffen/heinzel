@@ -337,6 +337,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         NotificationCenter.default.addObserver(
             self, selector: #selector(nativeNoticeChanged), name: WorkspaceNotifications.changed, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(pushTokenChanged), name: PushNotifications.tokenChanged, object: nil
+        )
         #if os(macOS)
         NotificationCenter.default.addObserver(
             self, selector: #selector(menuAction), name: WorkspaceMenuRequest.notification, object: nil
@@ -817,7 +820,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         case "push-enable":
             guard current() else { return ["problem": "Open this workspace first."] }
             return await PushNotifications.shared.enable(scope: notices.scope(for: endpoint))
-        case "push-disable": return PushNotifications.shared.disable()
+        case "push-status": return PushNotifications.shared.status(scope: notices.scope(for: endpoint))
+        case "push-disable":
+            guard current() else { return ["problem": "Open this workspace first."] }
+            return PushNotifications.shared.disable(scope: notices.scope(for: endpoint))
         default: return nil
         }
     }
@@ -861,6 +867,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         confirmation?.resume(returning: choice)
     }
     #endif
+
+    /// APNs gave this device a new token: the page registers it again over its own connection (ADR 0176).
+    @objc private func pushTokenChanged() {
+        guard let workspace, workspace.url.map(endpoint.owns) == true else { return }
+        workspace.evaluateJavaScript("window.dispatchEvent(new Event('heinzel-push-refresh'))")
+    }
 
     @objc private func nativeNoticeChanged() {
         guard isSelected() else { return }

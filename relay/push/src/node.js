@@ -6,13 +6,21 @@ import { createServer } from "node:http";
 import { connect } from "node:http2";
 import { dirname, join } from "node:path";
 import { createApns } from "./apns.js";
-import { handle, MAX_BODY } from "./relay.js";
+import { handle, internalError, MAX_BODY } from "./relay.js";
 
-/** A KV-shaped store in one 0600 JSON file, written atomically; expired entries are dropped when read. */
+/** Keys counted or remembered only for minutes: kept in memory, never written (limits and seen signatures). */
+const EPHEMERAL = /^(limit|seen):/;
+
+/**
+ * A KV-shaped store: routes and install keys in one 0600 JSON file, written atomically when they change; counters in
+ * memory. Bounded by the relay's own limits (routes per install, enrolments per address, expiry), and every write
+ * drops what expired, so the file holds only live routing.
+ */
 export class FileStore {
   constructor(path, clock = () => Math.floor(Date.now() / 1000)) {
     this.path = path;
     this.clock = clock;
+    this.memory = new Map();
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     try {
       this.values = JSON.parse(readFileSync(path, "utf8"));
@@ -21,27 +29,44 @@ export class FileStore {
     }
   }
   #save() {
+    const now = this.clock();
+    for (const [key, entry] of Object.entries(this.values)) if (entry.expires && entry.expires <= now) delete this.values[key];
     const partial = join(dirname(this.path), `.${process.pid}.relay.json`);
     writeFileSync(partial, JSON.stringify(this.values), { mode: 0o600 });
     renameSync(partial, this.path);
   }
+  #table(key) {
+    return EPHEMERAL.test(key) ? this.memory : null;
+  }
   async get(key) {
-    const entry = this.values[key];
+    const memory = this.#table(key);
+    const entry = memory ? memory.get(key) : this.values[key];
     if (!entry) return null;
     if (entry.expires && entry.expires <= this.clock()) {
-      delete this.values[key];
-      this.#save();
+      if (memory) memory.delete(key);
+      else delete this.values[key];
       return null;
     }
     return entry.value;
   }
   async put(key, value, options = {}) {
-    this.values[key] = { value, expires: options.expirationTtl ? this.clock() + options.expirationTtl : undefined };
+    const entry = { value, expires: options.expirationTtl ? this.clock() + options.expirationTtl : undefined };
+    const memory = this.#table(key);
+    if (memory) {
+      memory.set(key, entry);
+      if (memory.size > 100_000) for (const [old, item] of memory) if (item.expires <= this.clock()) memory.delete(old);
+      return;
+    }
+    this.values[key] = entry;
     this.#save();
   }
   async delete(key) {
-    delete this.values[key];
-    this.#save();
+    const memory = this.#table(key);
+    if (memory) memory.delete(key);
+    else if (key in this.values) {
+      delete this.values[key];
+      this.#save();
+    }
   }
 }
 
@@ -84,36 +109,50 @@ export function http2Fetcher() {
   return fetcher;
 }
 
-/** The HTTP server: each request becomes a Web Request for `handle`. Behind a proxy, set TRUST_PROXY=1. */
+/**
+ * The caller's address for the enrolment limit: the socket's, or behind a trusted proxy the right-most
+ * `X-Forwarded-For` entry, the one that proxy appended (entries to its left are the client's own claims).
+ */
+export function clientAddress(incoming, trustProxy) {
+  const header = incoming.headers["x-forwarded-for"];
+  if (trustProxy && typeof header === "string") {
+    const last = header.split(",").at(-1)?.trim();
+    if (last) return last;
+  }
+  return incoming.socket.remoteAddress;
+}
+
+/** The HTTP server: each request becomes a Web Request for `handle`; nothing it receives can end the process. */
 export function relayServer({ store, apns, now = () => Math.floor(Date.now() / 1000), topic, trustProxy = false }) {
-  return createServer(async (incoming, outgoing) => {
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of incoming) {
-      size += chunk.length;
-      if (size > MAX_BODY) {
-        outgoing.writeHead(413, { "content-type": "application/json" }).end('{"error":"body too large"}');
-        return;
-      }
-      chunks.push(chunk);
-    }
-    const headers = new Headers();
-    for (const [name, value] of Object.entries(incoming.headers)) if (typeof value === "string") headers.set(name, value);
-    const forwarded = trustProxy ? String(incoming.headers["x-forwarded-for"] ?? "").split(",")[0].trim() : "";
-    const request = new Request(`https://relay.invalid${incoming.url}`, {
-      method: incoming.method,
-      headers,
-      body: ["GET", "HEAD"].includes(incoming.method) ? undefined : Buffer.concat(chunks),
-    });
-    const answer = await handle(request, {
-      store,
-      now,
-      apns,
-      topic,
-      client: forwarded || incoming.socket.remoteAddress,
-    });
+  const send = async (outgoing, answer) => {
     outgoing.writeHead(answer.status, Object.fromEntries(answer.headers));
     outgoing.end(Buffer.from(await answer.arrayBuffer()));
+  };
+  return createServer(async (incoming, outgoing) => {
+    try {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of incoming) {
+        size += chunk.length;
+        if (size > MAX_BODY) {
+          outgoing.writeHead(413, { "content-type": "application/json" }).end('{"error":"body too large"}');
+          return;
+        }
+        chunks.push(chunk);
+      }
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(incoming.headers))
+        if (typeof value === "string") headers.set(name, value);
+      const request = new Request(`https://relay.invalid${incoming.url}`, {
+        method: incoming.method,
+        headers,
+        body: ["GET", "HEAD"].includes(incoming.method) ? undefined : Buffer.concat(chunks),
+      });
+      await send(outgoing, await handle(request, { store, now, apns, topic, client: clientAddress(incoming, trustProxy) }));
+    } catch {
+      if (!outgoing.headersSent) await send(outgoing, internalError()).catch(() => outgoing.destroy());
+      else outgoing.destroy();
+    }
   });
 }
 

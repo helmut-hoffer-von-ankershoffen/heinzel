@@ -101,4 +101,12 @@ def test_a_device_registers_only_through_the_web_head_behind_its_token(kernel, m
         "token": "ab" * 32,
         "public_key": "A" * 43,
     }
-    assert client.post("/api/system/notify/push-register", params=query).status_code == 401
+    assert client.post("/api/system/notify/push-register", json=query).status_code == 401
+    # Through the token, the JSON body reaches the operation: a sandbox build is refused there, before any relay call.
+    sent = client.post(
+        "/api/system/notify/push-register",
+        json=query | {"environment": "sandbox"},
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
+    assert sent.status_code != 422, sent.text
+    assert "TestFlight" in sent.text

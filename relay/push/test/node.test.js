@@ -6,7 +6,7 @@ import { createServer } from "node:http2";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { FileStore, http2Fetcher, relayServer } from "../src/node.js";
+import { clientAddress, FileStore, http2Fetcher, relayServer } from "../src/node.js";
 import { b64url, installId, signedText } from "../src/relay.js";
 
 const scratch = () => mkdtempSync(join(tmpdir(), "relay-"));
@@ -85,4 +85,48 @@ test("the server runs the relay: an install enrols, a body too large is refused"
   } finally {
     server.close();
   }
+});
+
+test("a malformed signature gets a 401 and the same server keeps answering", async () => {
+  const store = new FileStore(join(scratch(), "relay.json"));
+  const server = relayServer({
+    store,
+    apns: async () => {
+      throw new Error("GOAWAY");
+    },
+    topic: "team.example.app",
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+    const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+    const headers = {
+      "heinzel-install": await installId(raw),
+      "heinzel-timestamp": String(Math.floor(Date.now() / 1000)),
+      "heinzel-signature": "A",
+    };
+    const bad = await fetch(`${base}/v1/installs`, { method: "POST", headers, body: JSON.stringify({ public_key: b64url(raw) }) });
+    assert.equal(bad.status, 401);
+    assert.equal((await fetch(`${base}/v1/nothing`, { method: "POST", body: "{}" })).status, 401);
+  } finally {
+    server.close();
+  }
+});
+
+test("behind a trusted proxy the right-most forwarded address counts, else the socket's", () => {
+  const incoming = (header) => ({ headers: { "x-forwarded-for": header }, socket: { remoteAddress: "192.0.2.1" } });
+  assert.equal(clientAddress(incoming("10.0.0.7, 203.0.113.9"), true), "203.0.113.9");
+  assert.equal(clientAddress(incoming("10.0.0.7, 203.0.113.9"), false), "192.0.2.1");
+  assert.equal(clientAddress(incoming(undefined), true), "192.0.2.1");
+});
+
+test("counters and seen signatures stay in memory; the file holds only routing", async () => {
+  const path = join(scratch(), "relay.json");
+  const store = new FileStore(path);
+  await store.put("limit:x:3600:1", "5", { expirationTtl: 60 });
+  await store.put("seen:abc", "1", { expirationTtl: 600 });
+  await store.put("route:r", "{}", { expirationTtl: 60 });
+  assert.equal(await store.get("limit:x:3600:1"), "5");
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(path, "utf8"))), ["route:r"]);
 });

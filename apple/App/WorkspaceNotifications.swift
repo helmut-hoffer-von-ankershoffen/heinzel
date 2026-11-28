@@ -47,7 +47,7 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
 
     func install() {
         center.delegate = self
-        PushNotifications.shared.installCategories()
+        PushNotifications.shared.install()
     }
 
     /// Open `path` in the workspace of `scope` once it is connected, as a tap on a notice does.

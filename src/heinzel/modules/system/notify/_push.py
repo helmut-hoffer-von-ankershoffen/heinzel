@@ -82,8 +82,13 @@ class Relay(Protocol):
         """Unregister `route`."""
         ...
 
-    def push(self, route: str, ciphertext: str, collapse: str | None, kind: str) -> RelayAnswer:
-        """Send one sealed payload: `alert` (shown by the extension) or `background` (the app handles it)."""
+    def push(
+        self, route: str, ciphertext: str, collapse: str | None, kind: str, hint: str | None = None
+    ) -> RelayAnswer:
+        """Send one sealed payload: `alert` (shown by the extension) or `background` (the app handles it).
+
+        `hint` is the device key's opaque hint, so a device with a key per workspace knows which one opens it.
+        """
         ...
 
 
@@ -136,20 +141,28 @@ class HttpRelay:
     """The relay over HTTPS; enrols this install's key once, before its first other request."""
 
     def __init__(
-        self, base: str, key: ed25519.Ed25519PrivateKey, enrolled: Callable[[], bool], enrol: Callable[[], None]
+        self,
+        base: str,
+        key: ed25519.Ed25519PrivateKey,
+        enrolled: Callable[[], bool],
+        enrol: Callable[[], None],
+        forget: Callable[[], None] = lambda: None,
     ) -> None:
-        """`enrolled()` says whether this install enrolled at `base`; `enrol()` records that it did."""
+        """`enrolled()` says whether this install enrolled at `base`; `enrol()` records that it did, `forget()` not."""
         self.base = base.rstrip("/")
         self.key = key
         self._enrolled = enrolled
         self._enrol = enrol
+        self._forget = forget
 
     def _send(self, method: str, path: str, value: dict[str, object] | None) -> tuple[int, str]:
-        body = b"" if value is None else json.dumps(value, separators=(",", ":")).encode()
+        # A fresh nonce in every body: the relay accepts each signed request once (ADR 0176), so two identical intents
+        # (a second unregister, a repeated rotation) must be two distinct requests.
+        body = json.dumps({**(value or {}), "nonce": secrets.token_urlsafe(16)}, separators=(",", ":")).encode()
         headers = signed_headers(self.key, method, path, body, int(time.time()))
         headers["Content-Type"] = "application/json"
         request = urllib.request.Request(  # noqa: S310 - the relay's fixed https base
-            self.base + path, data=body if value is not None else None, method=method, headers=headers
+            self.base + path, data=body, method=method, headers=headers
         )
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # noqa: S310 - the relay's fixed https base
@@ -174,6 +187,8 @@ class HttpRelay:
             return RelayAnswer.GONE
         if status == HTTPStatus.TOO_MANY_REQUESTS:
             return RelayAnswer.LIMITED
+        if status == HTTPStatus.UNAUTHORIZED:
+            self._forget()  # the relay forgot this install (its key expired): enrol again next time
         log_event(_EVENTS, "notify.push.relay", level=logging.WARNING, status=status, problem=reason[:80])
         return RelayAnswer.FAILED
 
@@ -185,11 +200,15 @@ class HttpRelay:
         """Unregister a device's route."""
         return self._call("DELETE", f"/v1/routes/{route}")
 
-    def push(self, route: str, ciphertext: str, collapse: str | None, kind: str) -> RelayAnswer:
+    def push(
+        self, route: str, ciphertext: str, collapse: str | None, kind: str, hint: str | None = None
+    ) -> RelayAnswer:
         """Send one sealed payload."""
         value: dict[str, object] = {"route": route, "ciphertext": ciphertext, "kind": kind}
         if collapse is not None:
             value["collapse"] = collapse
+        if hint is not None:
+            value["hint"] = hint
         return self._call("POST", "/v1/push", value)
 
 
@@ -235,11 +254,15 @@ def actions(notice: Notice) -> list[str]:
     return []
 
 
-def payload(notice: Notice, route: str) -> bytes:
-    """A notice as the device reads it, at most `MAX_PAYLOAD` bytes: the body is cut to fit."""
+def payload(notice: Notice, route: str, now: datetime) -> bytes:
+    """A notice as the device reads it, at most `MAX_PAYLOAD` bytes: the body is cut to fit.
+
+    `at` (Unix seconds) lets the device drop a stale or replayed notice: older than APNs' 12-hour expiry.
+    """
     value: dict[str, object] = {
         "v": 1,
         "type": "notice",
+        "at": int(now.timestamp()),
         "id": notice.id,
         "kind": notice.kind.value,
         "title": notice.title[:200],
@@ -258,9 +281,15 @@ def payload(notice: Notice, route: str) -> bytes:
         value["body"] = body + "…"
 
 
-def clear_payload(ids: Sequence[str]) -> bytes:
+def clear_payload(ids: Sequence[str], now: datetime) -> bytes:
     """A request to remove these notices from Notification Center."""
-    return json.dumps({"v": 1, "type": "clear", "ids": list(ids)}, separators=(",", ":")).encode()
+    value = {"v": 1, "type": "clear", "at": int(now.timestamp()), "ids": list(ids)}
+    return json.dumps(value, separators=(",", ":")).encode()
+
+
+def key_hint(public_key: str) -> str:
+    """An opaque digest of a device's public key: which of its keys (one per workspace) opens a push."""
+    return b64(hashlib.sha256(unb64(public_key)).digest()[:12])
 
 
 def _check(values: dict[str, str]) -> None:
@@ -298,7 +327,7 @@ class Pusher:
         self.ledger = SelfChatLedger(directory, "push", ("devices", "sent", "cleared", "install"))
         self.relay_url = relay_url
         self.relay: Callable[[], Relay] = lambda: HttpRelay(
-            self.relay_url, self.install_key(), self._enrolled, self._enrol
+            self.relay_url, self.install_key(), self._enrolled, self._enrol, self._forget
         )
 
     def _enrolled(self) -> bool:
@@ -309,14 +338,22 @@ class Pusher:
         with self.ledger.locked() as state:
             state["install"]["enrolled"] = self.relay_url
 
+    def _forget(self) -> None:
+        with self.ledger.locked() as state:
+            state["install"].pop("enrolled", None)
+
     def install_key(self) -> ed25519.Ed25519PrivateKey:
         """This install's Ed25519 key for the relay, made once, kept 0600."""
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = self.directory / "install.key"
         try:
             return ed25519.Ed25519PrivateKey.from_private_bytes(path.read_bytes())
-        except (OSError, ValueError):
+        except FileNotFoundError:
             pass
+        except (OSError, ValueError):
+            # Damaged: replace it, and enrol the new key, since the relay knows only the old one.
+            path.unlink(missing_ok=True)
+            self._forget()
         key = ed25519.Ed25519PrivateKey.generate()
         partial = path.with_name(f".install.key.{os.getpid()}")
         descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -417,7 +454,7 @@ class Pusher:
                 if notice.id in state["sent"]:
                     continue
                 state["sent"][notice.id] = json.dumps({"at": now.isoformat(), "devices": [d.device for d in devices]})
-            plaintext, collapse = payload(notice, route(notice)), self._collapse(notice.id)
+            plaintext, collapse = payload(notice, route(notice), now), self._collapse(notice.id)
             for device in devices:
                 kind = "background" if device.platform == "macos" else "alert"
                 answer = self._push(relay, device, plaintext, collapse, kind)
@@ -427,7 +464,7 @@ class Pusher:
                         to_mac.append(notice.id)
         return pushed, sorted(set(to_mac))
 
-    def clear(self, notices: Sequence[Notice], seen: Callable[[Notice], bool]) -> int:
+    def clear(self, notices: Sequence[Notice], seen: Callable[[Notice], bool], now: datetime) -> int:
         """Remove notices `seen` elsewhere from every device they went to, once; how many clears were sent."""
         if not self.ledger.path.exists():
             return 0
@@ -444,13 +481,14 @@ class Pusher:
         relay, sent = self.relay(), 0
         for device in self.devices():
             ids = sorted(i for i, targets in pending.items() if device.device in targets)
-            if ids and self._push(relay, device, clear_payload(ids), None, "background") is RelayAnswer.SENT:
+            if ids and self._push(relay, device, clear_payload(ids, now), None, "background") is RelayAnswer.SENT:
                 sent += 1
         return sent
 
     def _push(self, relay: Relay, device: PushDevice, plaintext: bytes, collapse: str | None, kind: str) -> RelayAnswer:
         try:
-            answer = relay.push(device.route, seal(device.public_key, device.device, plaintext), collapse, kind)
+            sealed = seal(device.public_key, device.device, plaintext)
+            answer = relay.push(device.route, sealed, collapse, kind, hint=key_hint(device.public_key))
         except Exception as exc:  # noqa: BLE001 - isolation boundary: a push never costs the notice
             log_event(_EVENTS, "notify.push.failed", level=logging.WARNING, problem=type(exc).__name__)
             return RelayAnswer.FAILED

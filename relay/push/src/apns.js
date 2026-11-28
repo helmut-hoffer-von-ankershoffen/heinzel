@@ -32,11 +32,16 @@ export function createApns(env, fetcher = fetch, clock = () => Math.floor(Date.n
     if (!env.APNS_KEY || !env.APNS_KEY_ID || !env.APNS_TEAM_ID) return { status: 503, reason: "NotConfigured" };
     const host = HOSTS[request.environment];
     if (!host) return { status: 400, reason: "BadEnvironment" };
-    const response = await fetcher(`${host}/3/device/${request.token}`, {
-      method: "POST",
-      headers: { ...request.headers, authorization: `bearer ${await token(clock())}`, "content-type": "application/json" },
-      body: JSON.stringify(request.payload),
-    });
+    let response;
+    try {
+      response = await fetcher(`${host}/3/device/${request.token}`, {
+        method: "POST",
+        headers: { ...request.headers, authorization: `bearer ${await token(clock())}`, "content-type": "application/json" },
+        body: JSON.stringify(request.payload),
+      });
+    } catch {
+      return { status: 502, reason: "Transport" }; // a reset, GOAWAY or timeout: never thrown to the relay
+    }
     let reason;
     if (response.status !== 200) {
       try {
@@ -45,6 +50,7 @@ export function createApns(env, fetcher = fetch, clock = () => Math.floor(Date.n
         reason = undefined;
       }
     }
+    if (reason === "ExpiredProviderToken" || reason === "InvalidProviderToken") cached = null; // sign anew next time
     return { status: response.status, reason };
   };
 }

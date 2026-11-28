@@ -50,6 +50,16 @@ function show(initial: Partial<SchemaPushStatus> = {}) {
   return { ...view, calls, user: userEvent.setup() };
 }
 
+const REGISTRATION = {
+  device: "1f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f",
+  name: "iPhone",
+  platform: "ios",
+  environment: "production",
+  topic: "team.example.app",
+  token: "ab".repeat(32),
+  public_key: "A".repeat(43),
+};
+
 const call = (calls: Request[], path: string) => calls.find((request) => new URL(request.url).pathname === path);
 
 afterEach(() => {
@@ -119,19 +129,54 @@ describe("PushSettings", () => {
       token: "ab".repeat(32),
       public_key: "A".repeat(43),
     };
-    const push = vi.fn(async () => registration);
+    const push = vi.fn(async ({ action }: { action: string }) => (action === "status" ? null : registration));
     Object.assign(window, { heinzelDesktop: { push } });
     const { calls, user } = show();
     await user.click(await screen.findByRole("button", { name: "Push to this device" }));
     await waitFor(() => expect(call(calls, "/api/system/notify/push-register")).toBeDefined());
     expect(push).toHaveBeenCalledWith({ action: "enable" });
     const sent = call(calls, "/api/system/notify/push-register");
-    expect(sent && Object.fromEntries(new URL(sent.url).searchParams)).toEqual(registration);
+    // The token and key travel in the JSON body, never in the URL.
+    expect(sent && new URL(sent.url).search).toBe("");
+    expect(sent && (await sent.clone().json())).toEqual(registration);
     expect(await screen.findByText("iPhone")).toBeInTheDocument();
   });
 
+  it("in the app, turning this device off forgets its key and unregisters it at hz", async () => {
+    const push = vi.fn(async ({ action }: { action: string }) =>
+      action === "status"
+        ? { ...REGISTRATION, device: PHONE.device }
+        : action === "disable"
+          ? { device: PHONE.device }
+          : null,
+    );
+    Object.assign(window, { heinzelDesktop: { push } });
+    const { calls, user } = show({ devices: [PHONE] });
+    await user.click(await screen.findByRole("button", { name: "Stop pushing to this device" }));
+    await waitFor(() => expect(call(calls, "/api/system/notify/push-unregister")).toBeDefined());
+    expect(push).toHaveBeenCalledWith({ action: "disable" });
+    const forgot = call(calls, "/api/system/notify/push-unregister");
+    expect(forgot && new URL(forgot.url).searchParams.get("device")).toBe(PHONE.device);
+  });
+
+  it("in the app, removing this device's own row also forgets its key", async () => {
+    const push = vi.fn(async ({ action }: { action: string }) =>
+      action === "status" ? { ...REGISTRATION, device: PHONE.device } : { device: PHONE.device },
+    );
+    Object.assign(window, { heinzelDesktop: { push } });
+    const { user } = show({ devices: [PHONE] });
+    await user.click(await screen.findByRole("button", { name: "Stop pushing to iPhone" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith({ action: "disable" }));
+  });
+
   it("in the app, says why this device can't register", async () => {
-    Object.assign(window, { heinzelDesktop: { push: vi.fn(async () => ({ problem: "Notifications are off." })) } });
+    Object.assign(window, {
+      heinzelDesktop: {
+        push: vi.fn(async ({ action }: { action: string }) =>
+          action === "status" ? null : { problem: "Notifications are off." },
+        ),
+      },
+    });
     const { calls, user } = show();
     await user.click(await screen.findByRole("button", { name: "Push to this device" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Notifications are off.");
