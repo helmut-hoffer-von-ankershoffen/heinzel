@@ -35590,7 +35590,7 @@
     },
     "/ui/browser/cookies/import": {
       "post": {
-        "description": "Import the chosen sites' Chrome cookies into the built-in browser; macOS asks for permission first.",
+        "description": "Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you, then macOS.",
         "operationId": "ui_browser_cookies_import",
         "requestBody": {
           "content": {
@@ -35624,7 +35624,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Import the chosen sites' Chrome cookies into the built-in browser; macOS asks for permission first.",
+        "summary": "Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you, then macOS.",
         "tags": [
           "ui"
         ]
@@ -35722,7 +35722,7 @@
     },
     "/ui/browser/cookies/remove": {
       "post": {
-        "description": "Take a site's imported cookies out of the built-in browser again; you are signed out there.",
+        "description": "Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.",
         "operationId": "ui_browser_cookies_remove",
         "requestBody": {
           "content": {
@@ -35756,7 +35756,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Take a site's imported cookies out of the built-in browser again; you are signed out there.",
+        "summary": "Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.",
         "tags": [
           "ui"
         ]

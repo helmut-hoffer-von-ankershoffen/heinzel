@@ -49,6 +49,12 @@ it("lists the sites, ticks none, keeps sensitive ones out of Select all and impo
   fireEvent.click(screen.getByRole("button", { name: "Import from Chrome…" }));
   const dialog = await screen.findByRole("dialog", { name: "Import sign-ins from Chrome" });
   await within(dialog).findByText("example.org");
+  expect(
+    within(dialog).getByText(
+      /Heinzels and other agents that use the built-in browser can then act as you on these sites\./,
+    ),
+  ).toBeVisible();
+  expect(within(dialog).getByText(/not \u201cAlways Allow\u201d/)).toBeVisible();
   expect(within(dialog).getByText("Email")).toBeVisible();
   expect(within(dialog).getByText("Bank or payments")).toBeVisible();
   expect(
@@ -57,7 +63,7 @@ it("lists the sites, ticks none, keeps sensitive ones out of Select all and impo
       .every((box) => !(box as HTMLInputElement).checked),
   ).toBe(true);
   expect(within(dialog).getByRole("button", { name: "Import" })).toBeDisabled();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Select all but sensitive" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Select all without a badge" }));
   expect(within(dialog).getByText("1 of 3 selected")).toBeVisible();
   expect(within(dialog).getByRole("checkbox", { name: /gmail\.com/ })).not.toBeChecked();
   await expectAccessible(view.container);
@@ -84,7 +90,7 @@ it("removes one imported site on its own", async () => {
   });
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Remove example.org" }));
-  expect(await screen.findByText("Signed out of example.org in the built-in browser")).toBeVisible();
+  expect(await screen.findByText("Removed the cookies imported for example.org from the built-in browser")).toBeVisible();
   await waitFor(() => expect(screen.queryByRole("button", { name: "Remove example.org" })).toBeNull());
   expect(screen.getByRole("button", { name: "Remove example.co.uk" })).toBeVisible();
   const call = api.calls.find((request) => new URL(request.url).pathname === "/api/ui/browser/cookies/remove");

@@ -18,6 +18,7 @@ mkdirSync(shots, { recursive: true });
 const origin = new URL(url).origin;
 
 const kept = new Map();
+const asked = [];
 const store = {
   async set(details) {
     kept.set(`${details.url}|${details.name}`, details);
@@ -35,7 +36,14 @@ const bridge = createBrowserBridge({
         throw new BridgeError("invalid", "No tabs in this journey.");
       },
     },
-    createCookieImport({ cookies: () => store }),
+    // The desktop's native dialog: the journey's person clicks the second button and the dialog's text is kept.
+    createCookieImport({
+      cookies: () => store,
+      ask: async (options) => {
+        asked.push(options);
+        return true;
+      },
+    }),
   ),
   listen: () => () => {},
 });
@@ -65,7 +73,7 @@ try {
   const boxes = dialog.getByRole("checkbox");
   result.sites = await dialog.getByRole("listitem").allTextContents();
   result.tickedAtStart = (await Promise.all((await boxes.all()).map((box) => box.isChecked()))).filter(Boolean).length;
-  await dialog.getByRole("button", { name: "Select all but sensitive" }).click();
+  await dialog.getByRole("button", { name: "Select all without a badge" }).click();
   await dialog.getByText("2 of 4 selected").waitFor();
   assert.equal(await dialog.getByRole("checkbox", { name: /google\.com/ }).isChecked(), false);
   assert.equal(await dialog.getByRole("checkbox", { name: /mybank\.de/ }).isChecked(), false);
@@ -88,9 +96,10 @@ try {
     .map(({ value, ...rest }) => ({ ...rest, value: secrets.includes(value) }))
     .sort((a, b) => a.name.localeCompare(b.name));
   await section.getByRole("button", { name: "Remove example.org" }).click();
-  await section.getByText("Signed out of example.org in the built-in browser").waitFor();
+  await section.getByText("Removed the cookies imported for example.org from the built-in browser").waitFor();
   await section.getByText("1 site imported from Chrome").waitFor();
   result.afterRemove = [...kept.values()].map((cookie) => cookie.name).sort();
+  result.dialogs = asked.map((options) => ({ message: options.message, buttons: options.buttons, detail: options.detail }));
   const html = await page.content();
   result.leaked = secrets.filter((secret) => html.includes(secret) || bodies.some((body) => body.includes(secret)));
   result.apiAnswers = bodies.length;
