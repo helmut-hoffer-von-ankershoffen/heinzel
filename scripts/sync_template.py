@@ -153,9 +153,13 @@ def makefile() -> str:
     text = text.replace("check with coverage, template, build", "check with coverage, build")
     text = text.replace("lint, architecture contracts and workflows", "lint and workflows")
     # Public product catalog and its browser suite are core website tooling, not plugin template dependencies.
-    text = text.replace(" docs-stage-apple-association docs-catalog docs-site-check", "").replace(" design-check", "")
+    text = text.replace(" docs-stage-apple-association docs-catalog docs-vendor docs-site-check", "").replace(
+        " design-check", ""
+    )
     text = re.sub(
-        r"\n(docs-stage-apple-association|docs-catalog|docs-site-check|design-check):.*?\n(?:\t.*\n)+", "\n", text
+        r"\n(docs-stage-apple-association|docs-catalog|docs-vendor|docs-site-check|design-check):.*?\n(?:\t.*\n)+",
+        "\n",
+        text,
     )
     # The web head's app (web/, ADR 0039): plugins bring operations, not UI.
     text = text.replace(" web-build web-dev test-web test-site", "").replace(" test-browser-deps", "")

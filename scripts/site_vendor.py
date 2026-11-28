@@ -1,0 +1,136 @@
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
+"""Copy the catalog's plugin screenshots from pinned checkouts into docs/assets/external/ before MkDocs builds.
+
+The catalog snapshot (docs/_data/catalog.json) names each screenshot by an immutable raw.githubusercontent.com URL:
+repository, full revision and path. With every such file vendored here, the pages point at the local copy
+(scripts/site_pages.py) and the privacy plugin has nothing to download, so a cold checkout builds without network.
+The files are generated, not committed (.gitignore). A repository without a checkout fails with a clear message.
+
+Usage: uv run --script scripts/site_vendor.py --source OWNER/REPO=PATH [--source ...] [--catalog FILE] [--docs DIR]
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parents[1]
+CATALOG = ROOT / "docs/_data/catalog.json"
+DOCS = ROOT / "docs"
+EXTERNAL = "assets/external"
+RAW = re.compile(
+    r"https://raw\.githubusercontent\.com/(?P<repository>[A-Za-z0-9-]+/[A-Za-z0-9._-]+)/(?P<revision>[0-9a-f]{40})/"
+    r"(?P<path>[^\s\"'<>?#]+)"
+)
+RASTER = {".png", ".jpg", ".jpeg", ".webp"}
+MAX_BYTES = 8 * 1024 * 1024
+
+
+class VendorError(ValueError):
+    """A screenshot cannot be vendored from an exact pinned source."""
+
+
+def urls(value: object) -> Iterator[str]:
+    """Every raw.githubusercontent.com string anywhere in the catalog data.
+
+    Yields:
+        Each such URL, as often as it occurs.
+    """
+    if isinstance(value, dict):
+        for item in value.values():
+            yield from urls(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from urls(item)
+    elif isinstance(value, str) and value.startswith("https://raw.githubusercontent.com/"):
+        yield value
+
+
+def local_path(url: str) -> str:
+    """Where a vendored copy of `url` lives below docs/; the same layout the privacy plugin uses.
+
+    Raises:
+        VendorError: The URL is not an immutable raster asset of one repository revision.
+    """
+    match = RAW.fullmatch(url)
+    path = PurePosixPath(match["path"]) if match else None
+    if match is None or path is None or ".." in path.parts or path.suffix.lower() not in RASTER:
+        msg = f"not an immutable raster asset URL: {url}"
+        raise VendorError(msg)
+    return f"{EXTERNAL}/{url.removeprefix('https://')}"
+
+
+def _blob(checkout: Path, revision: str, path: str) -> bytes:
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    found = subprocess.run(  # noqa: S603 - fixed git argv; revision and path are validated above
+        ["git", "-C", str(checkout), "cat-file", "blob", f"{revision}:{path}"],  # noqa: S607
+        env=environment | {"GIT_CONFIG_NOSYSTEM": "1"},
+        capture_output=True,
+        check=False,
+    )
+    if found.returncode != 0:
+        msg = f"{checkout} does not have {revision}:{path}; fetch that revision or pin the checkout to it"
+        raise VendorError(msg)
+    if len(found.stdout) > MAX_BYTES:
+        msg = f"{path} at {revision} is larger than {MAX_BYTES} bytes"
+        raise VendorError(msg)
+    return found.stdout
+
+
+def vendor(catalog: Path, docs: Path, sources: dict[str, Path]) -> list[Path]:
+    """Write every catalog screenshot from its repository's checkout; return the files written.
+
+    Raises:
+        VendorError: A URL is not immutable, its repository has no checkout, or the checkout lacks the revision.
+    """
+    written = []
+    for url in sorted(set(urls(json.loads(catalog.read_text(encoding="utf-8"))))):
+        target = docs / local_path(url)
+        match = RAW.fullmatch(url)
+        assert match is not None  # local_path refused anything else  # noqa: S101
+        checkout = sources.get(match["repository"])
+        if checkout is None:
+            msg = f"no checkout for {match['repository']}: pass --source {match['repository']}=PATH"
+            raise VendorError(msg)
+        data = _blob(checkout, match["revision"], match["path"])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        written.append(target)
+    return written
+
+
+def main(argv: list[str]) -> int:
+    """Vendor the screenshots; 1 when one cannot be vendored, 2 for bad arguments."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--catalog", type=Path, default=CATALOG)
+    parser.add_argument("--docs", type=Path, default=DOCS)
+    parser.add_argument("--source", action="append", default=[], metavar="OWNER/REPO=PATH")
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as stop:
+        return 2 if stop.code else 0
+    sources = {}
+    for source in args.source:
+        repository, separator, path = source.partition("=")
+        if not separator or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", repository) or not path:
+            print(f"--source takes OWNER/REPO=PATH, not {source!r}", file=sys.stderr)
+            return 2
+        sources[repository] = Path(path)
+    try:
+        written = vendor(args.catalog, args.docs, sources)
+    except VendorError as error:
+        print(f"site-vendor: {error}", file=sys.stderr)
+        return 1
+    print(f"site-vendor: {len(written)} screenshots in {args.docs / EXTERNAL}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
