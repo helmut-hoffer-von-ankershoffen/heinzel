@@ -12,7 +12,8 @@ JSON record (original tag object, its commit, the failed run) that the run uploa
 
 - `create`: no such tag.
 - `noop`: the tag points at SHA and its GitHub release is published, or the tag belongs to a published release.
-- `republish`: the tag points at SHA, nothing is published, and no other Release tag run of SHA is running and the
+- `republish`: the tag points at SHA, nothing is published (a draft GitHub release, which a failed Publish leaves
+  before its commit point, is deleted first), and no other Release tag run of SHA is running and the
   last one did not succeed: Publish runs again on the same tag.
 - `replace`: the tag points at an older commit that SHA descends from, every publication surface is absent (no GitHub
   release, draft included; PyPI has no such version; the plugins repository has no `app-vX.Y.Z` where readable, and
@@ -71,6 +72,7 @@ class Decision:
     action: str
     reason: str
     record: dict[str, Any] | None = None
+    delete_draft: bool = False  # republish: a draft left by a failed run of this commit goes first
 
 
 def _published(facts: Facts) -> list[str]:
@@ -96,14 +98,16 @@ def _on_this_commit(tag: str, sha: str, facts: Facts, published: list[str]) -> D
     assets = {asset.get("name") for asset in (facts.release or {}).get("assets", [])}
     if facts.release is not None and not facts.release.get("draft") and MANIFEST in assets:
         return Decision("noop", f"{tag} is published with its producer manifest")
-    if published:
+    draft = facts.release is not None and bool(facts.release.get("draft"))
+    if [surface for surface in published if not surface.startswith("GitHub release (draft)")]:
         return Decision("refuse", f"{tag} is partly published ({', '.join(published)}): a person decides")
     if _running(facts.current):
         return Decision("refuse", f"another Release tag run of {sha[:12]} is running")
     last = _latest(facts.current)
     if last is not None and last.get("conclusion") == "success":
         return Decision("refuse", f"run {last.get('id')} succeeded but {tag} is not published: a person looks")
-    return Decision("republish", f"{tag} on {sha[:12]} is unpublished: Publish runs again")
+    reason = f"{tag} on {sha[:12]} is unpublished{' (a draft is deleted first)' if draft else ''}: Publish runs again"
+    return Decision("republish", reason, delete_draft=draft)
 
 
 def _on_an_older_commit(tag: str, sha: str, facts: Facts, published: list[str]) -> Decision:
@@ -260,6 +264,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if decision.record is not None:
         args.record.write_text(json.dumps(decision.record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"action={decision.action}")
+    if decision.delete_draft:
+        print("delete_draft=true")
     return 0
 
 

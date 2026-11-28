@@ -237,7 +237,12 @@ def workflow_step(workflow, job, name):
 def test_actual_publish_shell_uses_the_verified_mode_only(tmp_path, mode, repository, deferred):
     script = workflow_step("publish.yml", "publish", "Create the GitHub release")
     gh = tmp_path / "gh"
-    gh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$TRACE"\n', encoding="utf-8")
+    gh.write_text(
+        '#!/bin/sh\nprintf "%s\\n" "$@" >> "$TRACE"\necho -- >> "$TRACE"\n'
+        'if [ "$2" = view ]; then for f in dist/*; do\n'
+        'printf "%s %s\\n" "${f##*/}" "$(wc -c < "$f" | tr -d " ")"; done; fi\n',
+        encoding="utf-8",
+    )
     gh.chmod(0o755)
     trace, bundle = tmp_path / "trace", tmp_path / "bundle"
     bundle.write_text('{"dsseEnvelope": {}}', encoding="utf-8")
@@ -250,6 +255,7 @@ def test_actual_publish_shell_uses_the_verified_mode_only(tmp_path, mode, reposi
         "TAG": TAG,
         "TRACE": str(trace),
         "BUNDLE": str(bundle),
+        "RUNNER_TEMP": str(tmp_path),
     }
     result = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", script], cwd=tmp_path, env=env, check=False, timeout=scaled(15)
@@ -259,10 +265,41 @@ def test_actual_publish_shell_uses_the_verified_mode_only(tmp_path, mode, reposi
         assert not trace.exists()
     else:
         assert result.returncode == 0
-        args = trace.read_text(encoding="utf-8").splitlines()
-        assert args[:3] == ["release", "create", TAG]
-        assert "--verify-tag" in args
-        assert ("--latest=false" in args) is deferred
+        create, view, edit = (
+            call.strip("\n").splitlines() for call in trace.read_text(encoding="utf-8").split("--\n")[:3]
+        )
+        assert create[:3] == ["release", "create", TAG]
+        assert "--verify-tag" in create
+        assert "--draft" in create  # the draft is the staging area; the edit below is the commit point
+        assert view[:3] == ["release", "view", TAG]
+        assert edit[:4] == ["release", "edit", TAG, "--draft=false"]
+        for args in (create, edit):
+            assert ("--latest=false" in args) is deferred
+
+
+def test_a_draft_missing_an_asset_is_never_published(tmp_path):
+    script = workflow_step("publish.yml", "publish", "Create the GitHub release")
+    gh = tmp_path / "gh"
+    gh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$TRACE"\nif [ "$2" = view ]; then echo partial 1; fi\n')
+    gh.chmod(0o755)
+    trace, bundle = tmp_path / "trace", tmp_path / "bundle"
+    bundle.write_text('{"dsseEnvelope": {}}', encoding="utf-8")
+    (tmp_path / "dist").mkdir()
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "GITHUB_REPOSITORY": "other/plugin",
+        "DEFER_LATEST": "",
+        "TAG": TAG,
+        "TRACE": str(trace),
+        "BUNDLE": str(bundle),
+        "RUNNER_TEMP": str(tmp_path),
+    }
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", script], cwd=tmp_path, env=env, check=False, timeout=scaled(15)
+    )
+    assert result.returncode
+    assert "edit" not in trace.read_text(encoding="utf-8").splitlines()
 
 
 @pytest.mark.parametrize(("ref", "requested"), [("refs/heads/other", MERGE), ("refs/heads/main", HEAD)])
@@ -287,6 +324,7 @@ def test_release_tag_dispatch_refuses_a_different_ref_or_commit(tmp_path, ref, r
     [
         ("noop", False, []),
         ("republish", True, []),
+        ("republish-draft", True, []),
         ("create", True, ["refs/tags/v0.9.56"]),
         ("replace", True, [":refs/tags/v0.9.56", "refs/tags/v0.9.56"]),
         ("refuse", None, []),
@@ -299,8 +337,10 @@ def test_release_tag_applies_only_the_retag_decision(tmp_path, decision, expect_
         "git": 'echo "$*" >> "$TRACE"\ncase "$*" in "rev-parse HEAD") echo "$GITHUB_SHA" ;; '
         'config*|tag*|push*) : ;; *) echo "unexpected git $*" >&2; exit 1 ;; esac\n',
         "uv": 'case "$*" in "version --short") echo 0.9.56 ;; *release_latest.py*) echo defer_latest=false ;; '
-        '*release_retag.py*) if [ "$DECISION" = refuse ]; then exit 1; fi; echo "action=$DECISION" ;; '
+        '*release_retag.py*) case "$DECISION" in refuse) exit 1 ;; '
+        'republish-draft) printf "action=republish\\ndelete_draft=true\\n" ;; *) echo "action=$DECISION" ;; esac ;; '
         "*) exit 1 ;; esac\n",
+        "gh": 'echo "gh $*" >> "$TRACE"\n',
     }
     for name, command in commands.items():
         path = tmp_path / name
@@ -331,6 +371,8 @@ def test_release_tag_applies_only_the_retag_decision(tmp_path, decision, expect_
     calls = trace.read_text(encoding="utf-8").splitlines() if trace.exists() else []
     assert [call.split()[-1] for call in calls if call.startswith("push")] == pushes
     assert any(call.startswith("tag -a") for call in calls) is bool(pushes)
+    deleted = [call for call in calls if call.startswith("gh release delete")]
+    assert deleted == ([f"gh release delete {TAG} -R {REPO} --yes"] if decision == "republish-draft" else [])
 
 
 @pytest.mark.parametrize(

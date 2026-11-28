@@ -92,7 +92,6 @@ def test_unpublished_tag_on_this_commit_after_a_failed_run_is_published_again(re
         ({"current": [_failed(77, None, "in_progress")]}, "is running"),
         ({"current": [_failed(77, "success")]}, "succeeded but"),
         ({"pypi": True}, "partly published"),
-        ({"release": {"draft": True, "assets": []}}, "partly published"),
     ],
 )
 def test_this_commit_is_not_published_again_otherwise(retag, changes, reason):
@@ -182,3 +181,14 @@ def test_unreadable_facts_refuse(retag, monkeypatch, tmp_path):
 
     monkeypatch.setattr(retag, "gather", broken)
     assert retag.main(["decide", TAG, NEW, "--record", str(tmp_path / "r"), "--message", str(tmp_path / "m")]) == 1
+
+
+def test_a_draft_left_on_this_commit_is_deleted_and_published_again(retag):
+    decision = retag.decide(TAG, OLD, _facts(retag, release={"draft": True, "assets": []}, current=[_failed(77)]))
+    assert decision.action == "republish"
+    assert decision.delete_draft
+
+
+def test_a_draft_beside_pypi_is_still_a_partial_publication(retag):
+    decision = retag.decide(TAG, OLD, _facts(retag, release={"draft": True, "assets": []}, pypi=True))
+    assert decision.action == "refuse"

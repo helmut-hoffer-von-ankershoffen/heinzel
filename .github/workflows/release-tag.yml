@@ -76,10 +76,15 @@ jobs:
             printf '%s\n' "$tag" > "$RUNNER_TEMP/release-tag-message"
           fi
           echo "$decision" >> "$GITHUB_OUTPUT"
+          delete_draft=false
+          if [[ "$decision" == *$'\n'delete_draft=true ]]; then delete_draft=true; decision="${decision%%$'\n'*}"; fi
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           case "$decision" in
             action=noop) echo "Already published $tag; nothing to do."; exit 0 ;;
-            action=republish) echo "Publishing the unpublished $tag again." ;;
+            action=republish)
+              echo "Publishing the unpublished $tag again."
+              if [ "$delete_draft" = true ]; then gh release delete "$tag" -R "$GITHUB_REPOSITORY" --yes; fi
+              ;;
             action=create|action=replace)
               git config user.name "github-actions[bot]"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
