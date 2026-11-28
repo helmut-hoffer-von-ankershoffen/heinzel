@@ -4,6 +4,7 @@
 `__module__`, and a process that holds a class there keeps its own after a wheel swap.
 """
 
+import itertools
 import json
 import re
 import sys
@@ -95,13 +96,17 @@ __all__ = [
     "MAX_BODY",
     "MAX_CHART_POINTS",
     "MAX_DETAIL",
+    "MAX_GRAPHIC_DETAIL",
+    "MAX_GRAPHIC_ROWS",
     "MAX_ITEMS",
     "MAX_ITEM_ACTIONS",
     "MAX_PANE_LINE",
     "MAX_PER_MODULE",
     "MAX_TEXT",
+    "MAX_TIMELINE_SEGMENTS",
     "MAX_URL",
     "MAX_VALUE",
+    "MINUTES_PER_DAY",
     "ORDER_DEFAULT",
     "ORDER_MAX",
     "ORDER_MIN",
@@ -194,6 +199,10 @@ MAX_DETAIL = 8
 MAX_ACTIONS = 3
 MAX_ITEM_ACTIONS = 4
 MAX_ITEMS = 8
+MAX_GRAPHIC_ROWS = 5
+"""How many compact entries a graphic widget may show under its value."""
+MAX_GRAPHIC_DETAIL = 160
+"""The longest second line of a graphic widget; its caption stays one line of 80."""
 MAX_URL = 2048
 MAX_PER_MODULE = {"status": 3, "action": 2, "widget": 4, "nav": 4}
 """How many contributions of each kind one module may offer."""
@@ -237,6 +246,8 @@ Text = Annotated[str, BeforeValidator(_one_line), Field(min_length=1, max_length
 """One line of at most 80 characters, cleaned of control and invisible characters."""
 Body = Annotated[str, BeforeValidator(_paragraph), Field(min_length=1, max_length=MAX_BODY)]
 Value = Annotated[str, BeforeValidator(_one_line), Field(min_length=1, max_length=MAX_VALUE)]
+GraphicDetail = Annotated[str, BeforeValidator(_one_line), Field(min_length=1, max_length=MAX_GRAPHIC_DETAIL)]
+"""One line of at most 160 characters: the longer second line of a graphic widget."""
 
 
 def _published_data[T](contract: type[T]) -> type[T]:
@@ -369,18 +380,113 @@ class Avatar(_Data):
     )
 
 
+MINUTES_PER_DAY = 1440
+"""The minutes of one local day, the axis of a timeline."""
+MAX_TIMELINE_SEGMENTS = 12
+"""How many stretches one timeline may mark."""
+TimelineKind = Literal["work", "off", "night"]
+"""What a stretch of a day is: working hours, free time awake, or night."""
+
+
+@_published_data
+class TimelineSegment(_Data):
+    """One stretch of a local day, in minutes after midnight: `540` to `1020` is 09:00 to 17:00."""
+
+    start_minute: int = Field(ge=0, lt=MINUTES_PER_DAY, description="Where it starts, 0 to 1439.")
+    end_minute: int = Field(gt=0, le=MINUTES_PER_DAY, description="Where it ends, after `start_minute`, up to 1440.")
+    kind: TimelineKind = Field(description="What the stretch is: `work`, `off` or `night`.")
+
+    @model_validator(mode="after")
+    def _forward(self) -> Self:
+        if self.end_minute <= self.start_minute:
+            msg = f"end_minute ({self.end_minute}) must be after start_minute ({self.start_minute})"
+            raise ValueError(msg)
+        return self
+
+
+@_published_data
+class Timeline(_Data):
+    """A 24-hour strip of one local day, e.g. working hours in a time zone, with where now is; `summary` says it all."""
+
+    summary: Text = Field(
+        description="The strip in words for people who can't see it, e.g. `Works 09:00 to 17:00; now 14:20, at work`."
+    )
+    segments: list[TimelineSegment] = Field(
+        min_length=1,
+        max_length=MAX_TIMELINE_SEGMENTS,
+        description="Stretches of the day in order, not overlapping; gaps are drawn as unmarked.",
+    )
+    now_minute: int | None = Field(
+        default=None, ge=0, lt=MINUTES_PER_DAY, description="Where now is in that day, 0 to 1439; none hides it."
+    )
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        for before, after in itertools.pairwise(self.segments):
+            if after.start_minute < before.end_minute:
+                msg = "segments must be in order and must not overlap"
+                raise ValueError(msg)
+        return self
+
+
+@_published_data
+class GraphicRow(_Data):
+    """One compact entry under a graphic, e.g. a day of a forecast: `Sun`, an icon, `-4 to 0°C`, `0% rain`."""
+
+    label: Value = Field(description="What the entry is, up to 16 characters, e.g. `Sun`.")
+    value: Value = Field(description="Its figure as shown, up to 16 characters, e.g. `-4 to 0°C`.")
+    icon: Icon | None = Field(default=None, description="An icon beside the label; needs `icon_label`.")
+    icon_label: Text | None = Field(
+        default=None, description="The icon in words for people who can't see it, e.g. `Snow`; required with `icon`."
+    )
+    detail: Value | None = Field(default=None, description="A short second figure, e.g. `0% rain`.")
+    hint: Text | None = Field(default=None, description="More on the entry, shown as its tooltip.")
+    tone: Tone = Field(default="neutral", description="How the value reads: neutral, ok, warn or bad.")
+    timeline: Timeline | None = Field(
+        default=None, description="A thin 24-hour strip under the entry, e.g. working hours in its time zone and now."
+    )
+
+    @model_validator(mode="after")
+    def _icon_has_words(self) -> Self:
+        if self.icon is not None and self.icon_label is None:
+            msg = "an icon needs `icon_label`, its text alternative"
+            raise ValueError(msg)
+        if self.icon is None and self.icon_label is not None:
+            msg = "`icon_label` describes an icon; name the `icon` too"
+            raise ValueError(msg)
+        return self
+
+
 @_published_data
 class GraphicWidget(_Data):
-    """A big value with a picture: an icon or a Heinzelmännchen, and a line under it."""
+    """A big value with a picture: an icon or a Heinzelmännchen, a line under it, and an optional compact row."""
 
     kind: Literal["graphic"] = Field(default="graphic", description="A graphic.")
     label: Text = Field(description="What it shows, e.g. `Commute home`.")
     value: Value = Field(description="The big figure as shown, up to 16 characters, e.g. `12 min`.")
     caption: Text | None = Field(default=None, description="A line under the value, e.g. `Light traffic`.")
+    detail: GraphicDetail | None = Field(
+        default=None,
+        description="A longer second line under the caption, up to 160 characters, e.g. "
+        "`Partly cloudy · feels like -7°C, wear a scarf`.",
+    )
     icon: Icon | None = Field(default=None, description="An icon beside the value.")
     avatar: Avatar | None = Field(default=None, description="A Heinzelmännchen beside the value; wins over `icon`.")
+    rows: list[GraphicRow] = Field(
+        default_factory=list[GraphicRow],
+        max_length=MAX_GRAPHIC_ROWS,
+        description="Up to five compact entries under the value, e.g. the next days of a forecast; each label once.",
+    )
     tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+
+    @model_validator(mode="after")
+    def _rows_distinct(self) -> Self:
+        labels = [row.label for row in self.rows]
+        if len(set(labels)) != len(labels):
+            msg = "rows needs a distinct `label` for every entry"
+            raise ValueError(msg)
+        return self
 
 
 __all__ += [
@@ -389,11 +495,16 @@ __all__ += [
     "ChartPoint",
     "ChartRange",
     "ChartWidget",
+    "GraphicDetail",
+    "GraphicRow",
     "GraphicWidget",
     "MetricWidget",
     "ProgressWidget",
     "StatusMeter",
     "Text",
+    "Timeline",
+    "TimelineKind",
+    "TimelineSegment",
     "Value",
     "_Data",
 ]

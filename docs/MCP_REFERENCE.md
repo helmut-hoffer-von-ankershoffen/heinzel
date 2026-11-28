@@ -4656,7 +4656,7 @@ Module `system.ui`. Read-only. Result: `list[NavEntry] {id: string, module: stri
 
 List every contribution to the web app, where it may show and whether it does; nothing runs.
 
-Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean]}`.
+Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
 
 ```json
 {
@@ -4670,7 +4670,7 @@ Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, modu
 
 Show a contribution in a slot of the web app, such as the clock in the sidebar.
 
-Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean]}`.
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
 
 ```json
 {
@@ -4706,7 +4706,7 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
 
 Hide a contribution from a slot of the web app, such as the clock from the footer.
 
-Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean]}`.
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
 
 ```json
 {
@@ -4742,7 +4742,7 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
 
 Bring back every contribution you hid from a slot, such as the widgets hidden from Today.
 
-Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean]}`.
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
 
 ```json
 {

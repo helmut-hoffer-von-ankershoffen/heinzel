@@ -107,6 +107,19 @@ Higher values stay visible before lower values when space allows. Warning and er
 equal effective priorities are resolved by contribution ID in locale-independent order. Overflow remains accessible
 through More. This is a priority, not a guarantee that an item fits on every screen.
 
+A `GraphicWidget` may add a second line (`detail`, up to 160 characters; `caption` stays one line of 80) and up to
+five compact `GraphicRow` entries under its value, for example the next days of a forecast or a few time zones. Each
+row has a `label` and `value` of up to 16 characters, an optional `detail` and `hint` (its tooltip), and an optional
+`icon` that needs `icon_label`, its words. A row may carry a `Timeline`: a thin 24-hour strip of one local day with
+ordered `TimelineSegment`s (`start_minute`, `end_minute`, `kind` of `work`, `off` or `night`), an optional
+`now_minute` and a required `summary`, its text alternative. Kinds differ in shape as well as colour. The rows sit
+side by side while they fit and wrap on a phone; the CLI, MCP and the web head return the same data.
+
+To rename or merge a Today widget without losing what the person chose, declare the old names on the new one:
+`@module.widget(source="forecast", replaces=("forecast-today",))`. A choice stored under `weather:forecast-today`
+then applies to `weather:weather-today`, the old id still works in `hz system ui show|hide` and `--item`, and the next
+write moves the choice to the new id. A replaced name may not belong to a current widget or to two replacing ones.
+
 Existing UI contribution models, limits and exposure rules are specified in
 [ADR 0056](adr/0056-modules-contribute-status-items-actions-and-widgets-as-data.md). A richer view must not silently
 replace the generic footer, hide a confirmation or make a read operation write. Registered bundles load through

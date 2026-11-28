@@ -860,9 +860,84 @@ export function widgetText(widget: Widget): string {
       return `${widget.label}: ${widget.done} of ${widget.total}`;
     case "chart":
       return `${widget.title}: ${widget.summary}`;
-    case "graphic":
-      return `${widget.label}: ${widget.value}${widget.caption ? ` (${widget.caption})` : ""}`;
+    case "graphic": {
+      const lines = [widget.caption, widget.detail].filter(Boolean).join("; ");
+      const rows = (widget.rows ?? []).map(
+        (row) =>
+          `${row.label}: ${[row.icon_label, row.value, row.detail && `(${row.detail})`, row.timeline && `[${row.timeline.summary}]`].filter(Boolean).join(" ")}`,
+      );
+      return `${widget.label}: ${widget.value}${lines ? ` (${lines})` : ""}${rows.length ? `. ${rows.join("; ")}` : ""}`;
+    }
   }
+}
+
+type GraphicData = Extract<Widget, { kind: "graphic" }>;
+
+type TimelineData = NonNullable<NonNullable<GraphicData["rows"]>[number]["timeline"]>;
+const DAY = 1440;
+/** Each kind differs in height and fill, not only in colour: work is a full solid bar, free time a half one, night a
+ *  low striped band. */
+const STRETCH: Record<TimelineData["segments"][number]["kind"], string> = {
+  work: "h-full bg-primary",
+  off: "h-1/2 bg-muted-foreground/70",
+  night: "h-1/3 bg-[repeating-linear-gradient(135deg,var(--color-muted-foreground)_0_2px,transparent_2px_4px)]",
+};
+
+/** A thin 24-hour strip of one local day with where now is; the summary is its text alternative. */
+function TimelineStrip({ timeline }: { timeline: TimelineData }) {
+  const at = (minute: number) => `${(minute / DAY) * 100}%`;
+  return (
+    <span
+      role="img"
+      aria-label={timeline.summary}
+      title={timeline.summary}
+      data-timeline=""
+      className="relative mt-1 block h-2.5 w-full"
+    >
+      <span className="absolute inset-0 overflow-hidden rounded-sm border border-border bg-muted">
+        {timeline.segments.map((segment) => (
+          <span
+            key={segment.start_minute}
+            data-kind={segment.kind}
+            className={cn("absolute bottom-0", STRETCH[segment.kind])}
+            style={{ left: at(segment.start_minute), width: at(segment.end_minute - segment.start_minute) }}
+          />
+        ))}
+      </span>
+      {timeline.now_minute != null && (
+        <span
+          data-now=""
+          className="absolute -top-0.5 -bottom-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+          style={{ left: at(timeline.now_minute) }}
+        />
+      )}
+    </span>
+  );
+}
+
+/** The compact entries under a graphic, e.g. the next days: side by side while they fit, wrapping on a phone. */
+function GraphicRows({ rows }: { rows: NonNullable<GraphicData["rows"]> }) {
+  if (!rows.length) return null;
+  return (
+    <ul
+      data-graphic-rows=""
+      className="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-x-3 gap-y-2 border-t border-border pt-2"
+    >
+      {rows.map((row) => (
+        <li key={row.label} title={row.hint ?? undefined} className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <span className="truncate">{row.label}</span>
+            <IconOf icon={row.icon} className="size-4" />
+            {row.icon_label && <span className="sr-only">{row.icon_label}</span>}
+          </span>
+          <span className={cn("text-sm font-medium tabular-nums", TONE_TEXT[row.tone ?? "neutral"])}>{row.value}</span>
+          {row.detail && <span className="text-xs text-muted-foreground tabular-nums">{row.detail}</span>}
+          {row.hint && <span className="sr-only">{row.hint}</span>}
+          {row.timeline && <TimelineStrip timeline={row.timeline} />}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => void }) {
@@ -932,22 +1007,26 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
     case "graphic":
       // Data only: a big value beside an icon or a Heinzelmännchen dressed by the closed list of accessories.
       return (
-        <div className="flex items-center gap-4">
-          {widget.avatar ? (
-            <HeinzelAvatar
-              view="full"
-              label={t("contrib.graphic.heinzel")}
-              accessories={widget.avatar.accessories ?? []}
-              className="h-28 w-auto max-w-32"
-            />
-          ) : (
-            widget.icon && <IconOf icon={widget.icon} className="size-10 text-muted-foreground" />
-          )}
-          <div className="min-w-0">
-            <h3 className="text-xs text-muted-foreground">{widget.label}</h3>
-            <p className={cn("text-3xl font-semibold tabular-nums", TONE_TEXT[widget.tone])}>{widget.value}</p>
-            {widget.caption && <p className="text-sm text-muted-foreground">{widget.caption}</p>}
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-4">
+            {widget.avatar ? (
+              <HeinzelAvatar
+                view="full"
+                label={t("contrib.graphic.heinzel")}
+                accessories={widget.avatar.accessories ?? []}
+                className="h-28 w-auto max-w-32"
+              />
+            ) : (
+              widget.icon && <IconOf icon={widget.icon} className="size-10 text-muted-foreground" />
+            )}
+            <div className="min-w-0">
+              <h3 className="text-xs text-muted-foreground">{widget.label}</h3>
+              <p className={cn("text-3xl font-semibold tabular-nums", TONE_TEXT[widget.tone])}>{widget.value}</p>
+              {widget.caption && <p className="text-sm text-muted-foreground">{widget.caption}</p>}
+              {widget.detail && <p className="text-xs text-muted-foreground">{widget.detail}</p>}
+            </div>
           </div>
+          <GraphicRows rows={widget.rows ?? []} />
         </div>
       );
   }
