@@ -1223,12 +1223,17 @@ def test_calendar_panel_on_phone_and_desktop_in_both_browsers(environment, tmp_p
 
 @pytest.mark.timeout(600)
 def test_desktop_title_bar_row_in_mounted_chromium_and_unchanged_browser(environment, tmp_path):
-    """The macOS desktop bridge makes one draggable 44 px row with clickable controls; a browser keeps 48 px."""
+    """The macOS desktop bridge makes one draggable 44 px row with clickable controls, its icons level with the traffic
+    lights open, collapsed and in full screen; a browser keeps 48 px."""
     env, _recorded = environment
     result = drive_ui_script(env, tmp_path, "titlebar.mjs")
     assert result["browser"] == {"topbar": 48}
     assert result["desktop"]["order"][1:] == ["Collapse navigation", "Today", "Notifications", "Search"]
     assert result["collapsed"]["expandX"] >= 80
+    # The traffic lights (from Electron's trafficLightPosition) and the sidebar toolbar icons share one centre line.
+    assert result["level"]["lights"] == 22
+    assert result["level"]["open"] >= 4
+    assert result["level"]["collapsed"] >= 1
 
 
 @pytest.mark.timeout(600)

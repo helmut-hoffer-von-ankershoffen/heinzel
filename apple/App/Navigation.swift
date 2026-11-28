@@ -890,6 +890,8 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         mouseMonitor = nil
         observedWindow = window
         guard let window else { return }
+        // The window buttons share the web title bar row's vertical centre (WindowButtons).
+        WindowButtons.attach(window)
         for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
             center.addObserver(self, selector: #selector(windowChanged), name: name, object: window)
         }
