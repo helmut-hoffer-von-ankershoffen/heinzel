@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { shell } from "@/test/fixtures";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -579,4 +579,44 @@ it("rounds the artwork concentric with the card when docked and when floating (8
   // The 12px card corner minus a 4px inset gives the 8px art corner.
   expect(stage()).toHaveClass("overflow-hidden", "rounded-lg");
   expect(stage().parentElement).toHaveClass("px-1", "pt-1");
+});
+
+describe("the current track title follows real playback (x1oma)", () => {
+  const second = {
+    ...downloading,
+    title: "Berlin Evening",
+    media: { ...downloading.media, selectedTrackID: "berlin-evening" },
+  } as AlbumSnapshot;
+  const title = (player: HTMLElement, name: string) => within(player).findByText(name, { selector: "p" });
+
+  it("shows the playing track after the album is picked from the speaker, and after Next", async () => {
+    let status: AlbumSnapshot = { ...downloading, playing: false, active: false };
+    const album = vi.fn(async (action: AlbumAction) => {
+      if (action === "play") status = { ...downloading, playing: true, active: true };
+      if (action === "next") status = { ...second, playing: true, active: true };
+      return status;
+    });
+    vi.stubGlobal("heinzelDesktop", { album });
+    const { user, dialog } = await open();
+    await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
+    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+    expect(await title(player, "Berlin Morning")).toBeInTheDocument();
+    await user.click(within(player).getByRole("button", { name: "Next track" }));
+    expect(await title(player, "Berlin Evening")).toBeInTheDocument();
+  });
+
+  it("shows the restored track on start, paused too, and a track changed by the widget or system player", async () => {
+    let status: AlbumSnapshot = { ...downloading, playing: true, active: true, albumArtwork: true };
+    const album = vi.fn(async () => status);
+    vi.stubGlobal("heinzelDesktop", { album });
+    await open();
+    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+    expect(await title(player, "Berlin Morning")).toBeInTheDocument();
+    status = { ...second, playing: false, active: true, albumArtwork: false };
+    act(() => window.dispatchEvent(new Event("heinzel-album-change")));
+    expect(await title(player, "Berlin Evening")).toBeInTheDocument();
+    expect(within(player).getByRole("button", { name: "Play Album" })).toBeInTheDocument();
+    // The host now shows this track's art too, not the album cover the session started with.
+    await waitFor(() => expect(soundState().albumCover).toBe(false));
+  });
 });

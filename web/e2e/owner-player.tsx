@@ -49,6 +49,13 @@ host.heinzelDesktop = {
       Object.assign(state, { title: track?.title ?? "", positionSeconds: 0, playing: true, active: true });
       state.media = { ...state.media, selectedTrackID: options.trackID };
     }
+    if (action === "next" || action === "previous") {
+      const index = tracks.findIndex((each) => each.id === state.media.selectedTrackID);
+      const track = tracks[(index + (action === "next" ? 1 : tracks.length - 1)) % tracks.length] ?? tracks[0];
+      Object.assign(state, { title: track?.title ?? "", positionSeconds: 0 });
+      state.media = { ...state.media, selectedTrackID: track?.id ?? null };
+    }
+    if (action === "play") Object.assign(state, { playing: true, active: true });
     if (action === "toggle") state.playing = !state.playing;
     if (action === "pausePlayback" || action === "releasePlayback")
       Object.assign(state, { playing: false, active: false });
