@@ -23,6 +23,25 @@ from heinzel.testing import CATEGORIES
 TEST_ORIGIN = Origin(distribution="heinzel-test", version="9.9.9", builtin=False)
 
 
+def _strip_git_environment() -> None:
+    """Drop GIT_* (GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE, ...) that a git hook exported for the pushing repository."""
+    for key in [key for key in os.environ if key.startswith("GIT_")]:
+        del os.environ[key]
+
+
+@pytest.hookimpl(specname="pytest_configure")
+def pytest_configure_git_environment(config: pytest.Config) -> None:
+    """Already during collection no child git can reach the repository a hook runs for (see tests/_git.py)."""
+    del config
+    _strip_git_environment()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_hook_git_environment() -> None:
+    """For the whole session no test or child git inherits the GIT_* of a hook that started pytest."""
+    _strip_git_environment()
+
+
 @pytest.fixture(autouse=True)
 def _no_machine_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     """No test finds the developer's GitHub or Google login, time zone or Claude Code (or asks gh and gws)."""

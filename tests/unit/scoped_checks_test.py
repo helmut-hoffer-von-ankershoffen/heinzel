@@ -144,6 +144,26 @@ def test_checks_run_directly_with_the_same_runtime_limit_without_an_absolute_gat
     assert kwargs["timeout"] == 300
 
 
+@pytest.mark.parametrize("gate_path", [None, "absolute"])
+def test_no_check_inherits_the_git_variables_of_the_pre_push_hook(monkeypatch, gate_calls, gate_path):
+    """A test in a check must not reach the pushing worktree's index through the hook's GIT_DIR (bead 70clb)."""
+    gate, calls = gate_calls
+    monkeypatch.setattr(scoped.shutil, "which", lambda _: gate if gate_path else None)
+    monkeypatch.delenv("HZ_REQUIRE_GATE", raising=False)
+    for key in ("HZ_LOCAL_MIXED_SCOPE", "HZ_LOCAL_MIXED_SCOPE_SHA256", "HZ_LOCAL_MIXED_GUARD_BINDING"):
+        monkeypatch.delenv(key, raising=False)
+    for key in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX"):
+        monkeypatch.setenv(key, "the-pushing-worktree")
+    monkeypatch.setenv("HZ_KEPT", "1")
+
+    scoped.run_check(["make", "check-fast"], timeout=300)
+
+    [(_, kwargs)] = calls
+    assert [key for key in kwargs["env"] if key.startswith("GIT_")] == []
+    assert kwargs["env"]["HZ_KEPT"] == "1"
+    assert os.environ["GIT_DIR"] == "the-pushing-worktree"  # the runner's own git calls keep the hook's view
+
+
 CHECK_TIMEOUT = 300  # an argument the refusal never reaches, not a wait of this test
 
 
