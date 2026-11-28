@@ -5470,6 +5470,11 @@ export interface components {
              * @description Your IANA time zone when known.
              */
             timezone?: string | null;
+            /**
+             * Writable
+             * @description Whether the bound calendar adapter declares write: true when it does, false when it is read-only; none when no usable calendar is bound. Says nothing about the granted sign-in scope.
+             */
+            writable?: boolean | null;
         };
         /**
          * AgentResult

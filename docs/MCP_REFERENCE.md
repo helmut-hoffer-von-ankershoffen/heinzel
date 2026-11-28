@@ -1948,7 +1948,7 @@ Module `org`. Read-only. Result: `Profile {handle: string \| null, role: string 
 
 Show the meeting you are in now and your next one, from your calendar, or how to connect one.
 
-Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, calendar: string \| null, problem: string \| null, fix: string \| null}`.
+Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null}`.
 
 ```json
 {
