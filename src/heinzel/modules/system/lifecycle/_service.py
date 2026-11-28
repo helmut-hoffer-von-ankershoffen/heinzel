@@ -1193,7 +1193,8 @@ def _schedule(live: dict[str, JsonValue]) -> UpdateSchedule | None:
         return None
     try:
         parsed = datetime.fromisoformat(at)
-    except ValueError:
+        parsed.astimezone()  # a time past this machine's calendar (year 1 or 9999) can't be printed: never trusted
+    except (ValueError, OverflowError, OSError):
         return None
     return UpdateSchedule(next_check_at=parsed, held=lines) if parsed.utcoffset() is not None else None
 

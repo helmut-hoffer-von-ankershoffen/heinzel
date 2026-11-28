@@ -77,3 +77,19 @@ def test_the_stated_check_interval_is_the_web_servers():
     from heinzel.modules.system.updater._schedule import CHECK_EVERY
 
     assert CHECK_EVERY.total_seconds() == AUTOMATIC_CHECK_MINUTES * 60
+
+
+def test_a_next_check_time_past_the_local_calendar_is_left_out_never_a_crash():
+    """`hz system update` never fails on the time it prints (review of 0ttc)."""
+    from datetime import UTC, datetime
+
+    from heinzel.modules.system._models import AutomaticUpdates
+
+    automatic = AutomaticUpdates(
+        enabled=True,
+        check_every_minutes=30,
+        core_min_age_hours=6,
+        plugin_min_age_hours=24,
+        next_check_at=datetime.max.replace(tzinfo=UTC),
+    )
+    assert _render._schedule(automatic) == []

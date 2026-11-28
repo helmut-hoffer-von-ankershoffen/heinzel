@@ -254,8 +254,12 @@ def _schedule(automatic: "AutomaticUpdates") -> list[str]:
     at = getattr(automatic, "next_check_at", None)
     hold = getattr(automatic, "check_hold", None)
     held = list(getattr(automatic, "not_accepted", None) or [])
-    if at is not None:
-        lines = [f"Next automatic update check: {at.astimezone():%Y-%m-%d %H:%M %Z}."]
+    try:
+        local = at.astimezone() if at is not None else None
+    except (ValueError, OverflowError, OSError):  # past this machine's calendar: say nothing rather than fail
+        local, hold = None, None
+    if local is not None:
+        lines = [f"Next automatic update check: {local:%Y-%m-%d %H:%M %Z}."]
     elif hold and hold != UNANSWERED:
         lines = [f"No automatic update check is scheduled: {hold}"]
     else:

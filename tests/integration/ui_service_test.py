@@ -200,6 +200,8 @@ def test_next_update_check_is_read_only_from_the_verified_owned_server(service):
     [
         {"next_update_check": "2026-11-11T12:00:00"},  # no time zone
         {"next_update_check": "soon"},
+        {"next_update_check": "9999-12-31T23:59:59-05:00"},  # past the last local time: rendering it would overflow
+        {"next_update_check": "0001-01-01T00:00:00+05:00"},
         {"next_update_check": "2026-11-11T12:00:00+00:00", "update_check_hold": "both"},
         {"update_check_hold": "x" * 2000},
         {"update_holds": "not a list"},
@@ -207,6 +209,7 @@ def test_next_update_check_is_read_only_from_the_verified_owned_server(service):
     ],
 )
 def test_a_malformed_schedule_answer_is_unavailable_never_trusted(service, answer):
+    """Each answer differs from a valid one in one key only."""
     service, _, port = service
     service.install(port)
     record = json.loads(private_read(service.marker))
@@ -218,7 +221,7 @@ def test_a_malformed_schedule_answer_is_unavailable_never_trusted(service, answe
         version="1.2.3",
         url=f"http://127.0.0.1:{port}/#token={TOKEN}",
         restart=lambda: None,
-        check_schedule=lambda: answer,
+        check_schedule=lambda: {"next_update_check": None, "update_check_hold": None, "update_holds": [], **answer},
     )
     try:
         assert service.update_schedule() == UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)
