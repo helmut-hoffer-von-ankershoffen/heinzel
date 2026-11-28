@@ -39,6 +39,8 @@ private enum ConnectionPalette {
     static let accent = Color(red: 0.188, green: 0.282, blue: 0.227)
     static let muted = Color(red: 0.30, green: 0.36, blue: 0.32)
     static let warning = Color(red: 0.50, green: 0.25, blue: 0.17)
+    /// design/tokens.json state-done (#2e9e5b): a clear green mark, 3.1:1 or more on these light surfaces.
+    static let ok = Color(red: 0.180, green: 0.620, blue: 0.357)
     static let rule = ink.opacity(0.14)
     static let appSurface = Color(red: 0.94, green: 0.96, blue: 0.98)
 }
@@ -3413,7 +3415,7 @@ private struct ConnectionHelp: View {
 
         var color: Color {
             switch self {
-            case .passed: Color(red: 0.19, green: 0.37, blue: 0.27)
+            case .passed: ConnectionPalette.ok
             case .action: Color(red: 0.52, green: 0.32, blue: 0.12)
             case .failed: Color(red: 0.65, green: 0.21, blue: 0.20)
             default: .secondary
