@@ -200,7 +200,7 @@ def test_missing_codex_home_parent_does_not_block_unrelated_project(make_kernel,
 
 def test_opened_codex_directory_matching_global_identity_is_refused(tmp_path):
     from heinzel import HeinzelError
-    from heinzel.heads.mcp._standard_project import _reject_global_codex_dir
+    from heinzel.heads._harness_project import _reject_global_codex_dir
 
     global_dir = tmp_path / "codex-global"
     global_dir.mkdir()

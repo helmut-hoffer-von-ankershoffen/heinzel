@@ -136,3 +136,70 @@ it("lists the tokens when hz keeps no record of agents' writes", async () => {
   expect(await within(dialog).findByText("claude-code")).toBeInTheDocument();
   expect(await within(dialog).findByText("Has changed nothing.")).toBeInTheDocument();
 });
+
+const harness = (claude: "missing" | "matching" | "conflicting") => ({
+  clients: [
+    { client: "claude", scope: "user", path: "/home/ada/.claude.json", configuration: claude },
+    { client: "codex", scope: "user", path: "/home/ada/.codex/config.toml", configuration: "missing" },
+    { client: "cursor", scope: "user", path: "/home/ada/.cursor/mcp.json", configuration: "conflicting" },
+  ],
+});
+
+it("adds Heinzelmännchen to Claude Code only after showing the file and the entry, and removes it again", async () => {
+  let claude: "missing" | "matching" = "missing";
+  const change = {
+    client: "claude",
+    scope: "user",
+    path: "/home/ada/.claude.json",
+    action: "add",
+    server: "heinzel",
+    entry: { command: "/opt/hz/python", args: ["-m", "heinzel", "system", "serve", "mcp"] },
+    confirm: "sha256:abc",
+  };
+  const { calls } = mockApi({
+    ...shell,
+    "/api/_web/mcp": { enabled: false, tokens: [] },
+    "/api/_web/mcp/harness": () => harness(claude),
+    "/api/_web/mcp/harness/plan": change,
+    "/api/_web/mcp/harness/install": () => {
+      claude = "matching";
+      return { ...harness("matching").clients[0] };
+    },
+    "/api/_web/mcp/harness/uninstall": () => {
+      claude = "missing";
+      return { ...harness("missing").clients[0] };
+    },
+  });
+  const user = userEvent.setup();
+  const { container } = renderAt("/doctor?settings=mcp");
+  const dialog = await screen.findByRole("dialog", { name: "Settings" });
+  const tools = await within(dialog).findByRole("region", { name: "Coding tools" });
+  expect(within(tools).getByText("Codex")).toBeInTheDocument();
+  expect(within(tools).getByText("Set up differently; Heinzelmännchen leaves it")).toBeInTheDocument();
+  await user.click(within(tools).getByRole("button", { name: "Add to Claude Code" }));
+  const confirm = await screen.findByRole("alertdialog", { name: "Add Heinzelmännchen to Claude Code" });
+  expect(confirm).toHaveTextContent("/home/ada/.claude.json");
+  expect(confirm).toHaveTextContent("/opt/hz/python -m heinzel system serve mcp");
+  expect(calls.some((request) => new URL(request.url).pathname.endsWith("/install"))).toBe(false);
+  await expectAccessible(container);
+  await user.click(within(confirm).getByRole("button", { name: "Add" }));
+  await within(tools).findByText("Set up for you");
+  const install = calls.find((request) => new URL(request.url).pathname.endsWith("/install")) as Request;
+  expect(await install.clone().json()).toEqual({ client: "claude", confirm: "sha256:abc" });
+  await user.click(within(tools).getByRole("button", { name: "Remove from Claude Code" }));
+  await within(tools).findByRole("button", { name: "Add to Claude Code" });
+});
+
+it("says why a harness could not be changed", async () => {
+  mockApi({
+    ...shell,
+    "/api/_web/mcp": { enabled: false, tokens: [] },
+    "/api/_web/mcp/harness": harness("missing"),
+    "/api/_web/mcp/harness/plan": { status: 409, body: { error: "/home/ada/.claude.json isn't valid JSON" } },
+  });
+  const user = userEvent.setup();
+  renderAt("/doctor?settings=mcp");
+  const tools = await screen.findByRole("region", { name: "Coding tools" });
+  await user.click(within(tools).getByRole("button", { name: "Add to Claude Code" }));
+  expect(await within(tools).findByRole("alert")).toHaveTextContent("isn't valid JSON");
+});

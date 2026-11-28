@@ -232,6 +232,7 @@ it("keeps telling the last failed update after its message was read, until one w
     tone: "off",
     text: "Last automatic update failed · 09:15",
     detail: "uv failed: a file exited 2",
+    logs: true,
   });
   expect(
     texts({ plan: { ...plan, last_failure: failure, message: "The automatic update didn't work." } }),

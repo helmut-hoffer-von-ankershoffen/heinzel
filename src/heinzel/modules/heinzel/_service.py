@@ -7,7 +7,6 @@ packet or the empty working directory it starts in (ADR 0029, option a). Nothing
 foreground daemon loop.
 """
 
-import asyncio
 import errno
 import hashlib
 import json
@@ -21,7 +20,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
-from urllib.parse import quote
 
 from pydantic import BaseModel, JsonValue
 from pydantic_core import to_jsonable_python
@@ -32,14 +30,10 @@ from heinzel import (
     Check,
     Config,
     ConfigEditor,
-    CurrentUser,
     Documents,
     HeinzelError,
-    JobInactive,
     JobLet,
     Kernel,
-    NoticeKind,
-    Notifications,
     OperationLet,
     Participant,
     PlaybookLet,
@@ -63,14 +57,14 @@ from heinzel.kernel import (
     toml_value,
 )
 from heinzel.modules.heinzel import _measure, _playbooks
-from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules, ScheduleBinding
+from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._contracts import Contract, collect, read_contract
-from heinzel.modules.heinzel._draft_workflow_operations import run_workflow, workflow_jobs
-from heinzel.modules.heinzel._draft_workflow_publication import DraftWorkflowPublication
 from heinzel.modules.heinzel._graph import CODES as GRAPH_CODES
 from heinzel.modules.heinzel._graph import asset as asset_id
 from heinzel.modules.heinzel._graph import build as build_graph
 from heinzel.modules.heinzel._graph import problems as graph_problems
+from heinzel.modules.heinzel._input_cursor import InputCursors
+from heinzel.modules.heinzel._input_wake import input_job, watched
 from heinzel.modules.heinzel._measure import Sent
 from heinzel.modules.heinzel._models import (
     DRAFT_NAME,
@@ -78,6 +72,12 @@ from heinzel.modules.heinzel._models import (
     DRAFTS,
     RUNNER,
     SUFFIX,
+    Frontmatter,
+    HeinzelSettings,
+    Input,
+)
+from heinzel.modules.heinzel._notices import fingerprint, tell
+from heinzel.modules.heinzel._results import (
     CheckReport,
     CompiledContract,
     ContractGraph,
@@ -86,12 +86,9 @@ from heinzel.modules.heinzel._models import (
     Draft,
     DraftList,
     FetchedInput,
-    Frontmatter,
     HeinzelList,
-    HeinzelSettings,
     HeinzelState,
     HeinzelSummary,
-    Input,
     Namespace,
     NewContract,
     Packet,
@@ -104,8 +101,8 @@ from heinzel.modules.heinzel._models import (
     Step,
 )
 from heinzel.modules.heinzel._retention import Sweep, expired
-from heinzel.modules.heinzel._self_chat_questions import short_lived_process
-from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
+from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._session_jobs import session_jobs
 from heinzel.modules.heinzel._starter import from_template, is_name, slug, starter
 
 logger = logging.getLogger(__name__)
@@ -126,12 +123,6 @@ PRUNE_GRACE = timedelta(days=2)
 """The daemon prunes daily, at a slot a sleeping laptop may miss; files expired for longer mean nothing prunes them."""
 RUNNER_TOOLS = {"claude-code": "read_only_tools", "command": "command_read_only_tools"}
 """The `[system.runner]` setting that lists the read-only tools each core runner accepts (ADR 0029)."""
-
-
-def fingerprint(value: object) -> str:
-    """SHA-256 of a JSON value's canonical form: sorted keys, no whitespace, UTF-8."""
-    text = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
 
 
 class HeinzelService:
@@ -163,6 +154,11 @@ class HeinzelService:
         """The service with user-scope kernel settings: a project's `hz.toml` can't move the drafts."""
         config = Config.load(Path.home())  # as the daemon does: user scope, never the project's
         return cls(kernel, workflow, config.settings(Settings, KERNEL_SECTION))
+
+    @property
+    def kernel(self) -> Kernel:
+        """The kernel that hands out this service's handles and notifications."""
+        return self._kernel
 
     # Finding and checking --------------------------------------------------------------------------------------------
 
@@ -504,11 +500,14 @@ class HeinzelService:
         """Why the daemon doesn't run `contract` on a schedule, or None if it does."""
         return reason[1] if (reason := self._why_not_scheduled(contract)) else None
 
-    def _why_not_scheduled(self, contract: Contract) -> tuple[str, str] | None:
-        """The kind of reason and the reason, ending in what to do, or None when the daemon runs the contract."""
+    def _why_not_scheduled(self, contract: Contract, *, schedule: bool = True) -> tuple[str, str] | None:
+        """The kind of reason and the reason, ending in what to do, or None when the daemon runs the contract.
+
+        `schedule=False` asks only whether your daemon may run it at all (an input wake needs no schedule).
+        """
         if not contract.valid or contract.frontmatter is None:
             return NOT_SCHEDULED, f"it has errors: {_recheck(contract)}"
-        if contract.frontmatter.hz.schedule is None:
+        if schedule and contract.frontmatter.hz.schedule is None:
             return NOT_SCHEDULED, (
                 f'it has no schedule: add `schedule: "0 7 * * MON"` under `hz:` in {contract.path}, '
                 f"or run it by hand: hz heinzel wake {contract.qualified}"
@@ -549,161 +548,15 @@ class HeinzelService:
                 jobs.append(self._job_let(contract))
             except Exception:
                 logger.exception("compiling %s failed; the other contracts still run", contract.qualified)
-        if sessions is not None:
-            jobs.extend(self._check_in_jobs(sessions))
-            if schedules is not None:
-                jobs.extend(self._autonomous_jobs(sessions, schedules))
-        if self._kernel.provides(DraftWorkflowPublication):
-            host = self._kernel.resolve(DraftWorkflowPublication)
-            for session, request in workflow_jobs(host):
-                jobs.append(self._draft_job(host, session, request))
+        jobs.extend(
+            input_job(
+                self, c, InputCursors(self.data_dir / DRAFTS[0]), self._clock, _valid(c).hz.timeout + FETCH_MARGIN
+            )
+            for c in self.contracts()
+            if watched(c) and self._why_not_scheduled(c, schedule=False) is None
+        )
+        jobs.extend(session_jobs(self._kernel, sessions, schedules))
         return CompiledJobs(jobs=tuple(jobs))
-
-    @staticmethod
-    def _draft_job(host: DraftWorkflowPublication, session: str, request: str) -> JobLet:
-        def run(slot: datetime) -> JsonValue:
-            return run_workflow(host, session, request, slot)
-
-        def unavailable() -> JsonValue:
-            msg = "A release workflow requires a daemon schedule slot"
-            raise HeinzelError(msg)
-
-        return JobLet(
-            name="draft-" + session.lower(),
-            func=unavailable,
-            run_for_slot=run,
-            scheduled_only=True,
-            max_tick_interval=timedelta(seconds=300),
-            summary="Owner-published recurring release draft",
-            schedule="*/5 * * * *",
-            timeout=timedelta(seconds=120),
-            retries=0,
-            catch_up=CatchUp.LATEST,
-        )
-
-    def _autonomous_jobs(self, sessions: SessionCrud, schedules: AutonomousSchedules) -> list[JobLet]:
-        """Compile only exact approved generic schedules; old notices remain separate."""
-        if not self._kernel.provides(CurrentUser):
-            return []
-        try:
-            self._kernel.resolve(CurrentUser).context()
-            heads = sessions.repository.heads()
-        except HeinzelError:
-            return []
-        jobs: list[JobLet] = []
-        for head in heads:
-            if head.problem:
-                continue
-            try:
-                events = sessions.repository.control_read(head.session).events
-                if is_retired(events):
-                    continue
-                requests = [event.key for event in events if event.kind == "agent.schedule-proposed" and event.key]
-                for request in requests:
-                    try:
-                        binding = schedules.approved(head.session, request)
-                    except HeinzelError:
-                        continue
-                    jobs.append(self._autonomous_job(schedules, binding))
-            except HeinzelError:
-                continue
-        return jobs
-
-    def _autonomous_job(self, schedules: AutonomousSchedules, binding: ScheduleBinding) -> JobLet:
-        """A daemon tick uses its real slot; the user-approved binding is rechecked at launch.
-
-        The tick ends soon after the turn, so a question the turn asks goes to chat through a detached helper.
-        """
-
-        def run(slot: datetime) -> JsonValue:
-            with short_lived_process():
-                result = asyncio.run(schedules.tick(binding.session_id, binding.request_id, slot))
-            return {"status": "quiet-hours" if result is None else "completed"}
-
-        def unavailable() -> JsonValue:
-            msg = "An agent schedule requires a daemon schedule slot"
-            raise HeinzelError(msg)
-
-        return JobLet(
-            name=f"agent-{binding.session_id.lower()}-{hashlib.sha256(binding.request_id.encode()).hexdigest()[:12]}",
-            func=unavailable,
-            run_for_slot=run,
-            scheduled_only=True,
-            max_tick_interval=timedelta(seconds=binding.cadence_seconds),
-            summary="Approved private agent schedule",
-            schedule="* * * * *",
-            timeout=timedelta(seconds=binding.timeout_seconds + 30),
-            retries=0,
-            catch_up=CatchUp.LATEST,
-        )
-
-    def _check_in_jobs(self, sessions: SessionCrud) -> list[JobLet]:
-        """Compile only the current owner's approved five-minute notification records."""
-        if not self._kernel.provides(CurrentUser):
-            return []
-        try:
-            self._kernel.resolve(CurrentUser).context()
-            heads = sessions.repository.heads()
-        except HeinzelError:
-            return []
-        jobs: list[JobLet] = []
-        for head in heads:
-            if head.problem:
-                continue
-            try:
-                snapshot = sessions.snapshot(head.session)
-            except HeinzelError:
-                continue
-            schedule = snapshot.schedule
-            if snapshot.state == "retired" or schedule is None:
-                continue
-            if schedule.status != "active" or schedule.cron != "*/5 * * * *":
-                continue
-            jobs.append(
-                self._check_in_job(
-                    sessions,
-                    snapshot.session_id,
-                    snapshot.name,
-                    schedule.contract_version,
-                    schedule.revision,
-                )
-            )
-        return jobs
-
-    def _check_in_job(
-        self, sessions: SessionCrud, session_id: str, name: str, contract_version: int, schedule_revision: int
-    ) -> JobLet:
-        """Create a deduplicated local check-in notice; this job has no model or external capability."""
-
-        def notify(slot: datetime) -> JsonValue | JobInactive:
-            if not self._kernel.provides(Notifications):
-                return JobInactive(reason="local notifications are unavailable")
-            return sessions.emit_check_in(
-                session_id,
-                contract_version,
-                schedule_revision,
-                slot,
-                self._kernel.resolve(Notifications),
-            )
-
-        def unavailable() -> JsonValue | JobInactive:
-            msg = "A check-in requires a daemon schedule slot"
-            raise HeinzelError(msg)
-
-        unavailable.__qualname__ = f"heinzel:check-in-{session_id}"
-        unavailable.__doc__ = f"Send a local scheduled check-in notice for {session_id}."
-        return JobLet(
-            name=f"check-in-{session_id.lower()}",
-            func=unavailable,
-            run_for_slot=notify,
-            scheduled_only=True,
-            max_tick_interval=timedelta(minutes=5),
-            summary=f"Scheduled check-in for {name}",
-            schedule="*/5 * * * *",
-            timeout=timedelta(seconds=10),
-            retries=1,
-            catch_up=CatchUp.LATEST,
-        )
 
     def _job_let(self, contract: Contract) -> JobLet:
         """The daemon job of a valid contract with a schedule.
@@ -730,45 +583,14 @@ class HeinzelService:
             try:
                 rendered = self.render(contract, scheduled=True)
             except Exception as exc:
-                self._notify(contract, failed=exc)
+                tell(self._kernel, contract, failed=exc)
                 raise
-            self._notify(contract, rendered=rendered)
+            tell(self._kernel, contract, rendered=rendered)
             return cast("JsonValue", rendered.model_dump(mode="json", exclude={"agent": {"draft"}}))
 
         render.__qualname__ = f"{MODULE}:{self.job_name(contract)}"
         render.__doc__ = f"Render the workflow contract {contract.qualified}."
         return render
-
-    def _notify(self, contract: Contract, *, rendered: Rendered | None = None, failed: Exception | None = None) -> None:
-        """Tell the person a scheduled render left a draft to read, or failed (ADR 0043); never fails the job."""
-        if not self._kernel.provides(Notifications):
-            return
-        title = contract.frontmatter.hz.title if contract.frontmatter is not None else contract.name
-        route = f"/contracts/{quote(contract.qualified, safe='')}"
-        try:
-            notifications = self._kernel.resolve(Notifications)
-            if rendered is not None:
-                notifications.emit(
-                    NoticeKind.DRAFT,
-                    f"Draft ready: {title}",
-                    "Read it, edit what is wrong, then send it.",
-                    route=route,
-                    command=shlex.join(["hz", "heinzel", "drafts", "--name", contract.qualified, "--latest"]),
-                    key=f"draft:{contract.qualified}:{rendered.sha256}",
-                )
-            elif failed is not None:
-                text = str(failed) if isinstance(failed, HeinzelError) else ""
-                error = (text.strip() or type(failed).__name__).splitlines()[0]
-                notifications.emit(
-                    NoticeKind.FAILED,
-                    f"Run failed: {title}",
-                    error,
-                    route=route,
-                    command=shlex.join(["hz", "heinzel", "show", contract.qualified]),
-                    key=f"failed:{contract.qualified}:{fingerprint(error)}",
-                )
-        except Exception:
-            logger.exception("notifying about %s failed", contract.qualified)
 
     def budget(self, contract: Contract, *, scheduled: bool) -> float:
         """What one attempt may cost: the lower of your cap and the contract's, split across a slot's retries.
@@ -1506,6 +1328,22 @@ class HeinzelService:
                 raise HeinzelError(msg) from exc
         return text
 
+    def fetch(self, contract: Contract, name: str, spec: Input, as_of: datetime) -> object:
+        """What the capability read of input `name` answers for a run at `as_of`, through the contract's handle.
+
+        Raises:
+            HeinzelError: If the capability isn't served or the read fails.
+        """
+        handle = self._kernel.handle_for(self.requester(contract), spec.capability)
+        try:
+            return getattr(handle, spec.method)(**spec.arguments(as_of))
+        except HeinzelError:
+            raise
+        except Exception as exc:  # isolation boundary: an adapter's failure is the run's error, not a crash
+            why = clean_text(f"{type(exc).__name__}: {exc}")
+            msg = f"{contract.qualified}: input {name!r} ({spec.read}) failed: {why}"
+            raise HeinzelError(msg) from exc
+
     def packet(self, contract: Contract, *, scheduled: bool) -> tuple[Packet, AgentRunner]:
         """Check the runner, fetch the inputs through the contract's handles and build what the agent session gets.
 
@@ -1522,18 +1360,11 @@ class HeinzelService:
         inputs: dict[str, FetchedInput] = {}
         for name, spec in hz.inputs.items():
             arguments = spec.arguments(as_of)
-            if spec.upstream is not None:
-                result = self._upstream_draft(contract, name, spec)
-            else:
-                handle = self._kernel.handle_for(requester, spec.capability)
-                try:
-                    result = getattr(handle, spec.method)(**arguments)
-                except HeinzelError:
-                    raise
-                except Exception as exc:  # isolation boundary: an adapter's failure is the run's error, not a crash
-                    why = clean_text(f"{type(exc).__name__}: {exc}")
-                    msg = f"{contract.qualified}: input {name!r} ({spec.read}) failed: {why}"
-                    raise HeinzelError(msg) from exc
+            result: object = (
+                self._upstream_draft(contract, name, spec)
+                if spec.upstream is not None
+                else self.fetch(contract, name, spec, as_of)
+            )
             data = cast("JsonValue", _minimised(jsonable(_without_emails(result))))
             size = len(json.dumps(data, ensure_ascii=False).encode())
             if size > MAX_INPUT_BYTES:

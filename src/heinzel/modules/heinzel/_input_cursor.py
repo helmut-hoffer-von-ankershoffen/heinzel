@@ -25,6 +25,8 @@ from heinzel.spec._duration import parse_duration
 log = get_logger("heinzel.input")
 
 FILENAME = "input-cursors.json"
+WATCHED = "tracker.issues_updated"
+"""The one read an input wake watches: its rows have a key, a state and when they last changed."""
 RECHECK_MIN = timedelta(minutes=5)
 RECHECK_MAX = timedelta(days=7)
 KEEP_DONE = 1000
@@ -90,6 +92,11 @@ class InputCursors:
         """Whether `recheck` allows another look now; without one, every tick looks."""
         last = self._entry(self._load(), contract, input_id).get("looked_at")
         return recheck is None or not isinstance(last, str) or now - datetime.fromisoformat(last) >= recheck
+
+    def pending(self, contract: str, input_id: str) -> list[InputWake]:
+        """The wakes recorded and not yet acknowledged, oldest first: a daemon stopped before handing them on."""
+        entry = self._entry(self._load(), contract, input_id)
+        return [self._wake(contract, input_id, item) for item in entry.get("pending", [])]
 
     def look(self, contract: str, input_id: str, rows: Iterable[Row], now: datetime) -> list[InputWake]:
         """Record what moved since the cursor; returns every wake still pending, earlier unacknowledged ones first.

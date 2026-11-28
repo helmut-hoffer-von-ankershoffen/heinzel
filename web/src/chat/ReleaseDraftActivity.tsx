@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, authorityMiddleware, type SchemaChatAction, type SchemaChatSession, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
 import { authorityEpoch } from "@/api/token";
 import { RefreshGlyph } from "@/components/RefreshGlyph";
 import { Button } from "@/components/ui/button";
@@ -116,7 +117,7 @@ export function ReleaseDraftActivity({
   const mutation = useRef<AbortController | null>(null);
   useEffect(() => () => mutation.current?.abort(), []);
   const query = useQuery({
-    queryKey: ["heinzel", "release-draft-activity", authority, sessionId],
+    queryKey: keys.heinzel.releaseDraftActivity.show(authority, sessionId),
     enabled: open,
     gcTime: 0,
     retry: false,

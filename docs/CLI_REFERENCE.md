@@ -4325,6 +4325,7 @@ $ hz system serve [OPTIONS] COMMAND [ARGS]...
 * `mcp`: (expert) Serve every operation as an MCP...
 * `mcp-check`: (expert) Authenticate and initialize a...
 * `mcp-check-project`: (expert) Say whether a harness&#x27;s MCP...
+* `mcp-install`: (expert) Add hz&#x27;s stdio server to a...
 * `mcp-install-project`: (expert) Create a new project MCP config;...
 * `mcp-start`: (expert) Serve MCP to other agents at /mcp...
 * `mcp-status`: (expert) Say whether MCP is on, where it...
@@ -4422,6 +4423,28 @@ $ hz system serve mcp-check-project [OPTIONS]
 * `--client <claude|codex|cursor>`: Client whose configuration to look at.  [required]
 * `--scope <user|project>`: Your own configuration (user) or one project&#x27;s (needs --project).  [default: user]
 * `--project <path>`: Project directory other than home, with --scope project.
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-install`
+
+(expert) Add hz&#x27;s stdio server to a harness&#x27;s MCP config: shows the change, writes only once confirmed.
+
+Without --confirm it prints the file, the change and the digest, and writes nothing. With it, hz backs the file
+up, adds its `heinzel` server and keeps everything else; it refuses a file that changed since, or one that
+already has another `heinzel` server. Removal (`mcp-uninstall-project`) takes only the entry hz wrote.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-install [OPTIONS]
+```
+
+**Options**:
+
+* `--client <claude|codex|cursor>`: Client to install hz into.  [required]
+* `--scope <user|project>`: Your own configuration (user) or a new project file (needs --project).  [default: user]
+* `--project <path>`: Project directory other than home, with --scope project.
+* `--confirm <str>`: The digest the change was shown with; without it the change is only shown.
 * `--help`: Show this message and exit.
 
 #### `hz system serve mcp-install-project`

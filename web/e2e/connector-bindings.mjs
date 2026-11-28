@@ -28,7 +28,12 @@ const documents = () => page.locator('fieldset[aria-label="Documents"]');
 async function openConnectors() {
   const connectors = new URL(url); // keeps the session token in the fragment
   connectors.search = "?settings=connectors";
-  await page.goto(connectors.href);
+  // The app drops `#token=` from its address, so from its own page this address differs only in the fragment: goto
+  // would be a same-document navigation that returns at once, and the app's hashchange reload would then replace the
+  // page under the next step. Leave the app first, so every open is a fresh document load.
+  await page.goto("about:blank");
+  const response = await page.goto(connectors.href);
+  assert.ok(response, "Opening Connectors must load a fresh document, not navigate within the old page.");
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
   await choice("mail").waitFor({ timeout: 15000 });
   await page.getByText("Loading choices…").first().waitFor({ state: "detached", timeout: 15000 });

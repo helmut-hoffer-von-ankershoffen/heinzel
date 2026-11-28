@@ -7,8 +7,7 @@
 "src/heinzel/kernel/_kernel.py" = 1023
 "src/heinzel/kernel/_source_loading.py" = 912
 "src/heinzel/modules/heinzel/_connected_grants.py" = 974
-"src/heinzel/modules/heinzel/_models.py" = 855
-"src/heinzel/modules/heinzel/_service.py" = 1778
+"src/heinzel/modules/heinzel/_service.py" = 1609
 "src/heinzel/modules/heinzel/_session_crud.py" = 2069
 "src/heinzel/modules/heinzel/_session_operations.py" = 1264
 "src/heinzel/modules/heinzel/_user_chat.py" = 851

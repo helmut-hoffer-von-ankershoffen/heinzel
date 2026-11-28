@@ -1,9 +1,11 @@
 // The chat's operations (`hz chat`, system.runner.chat, ADR 0045): the scoped chats a Heinzel's reviews open are kept
 // by hz, their answers streamed, and actions the agent proposed confirmed or declined by the person.
 import type { SchemaChatSession } from "./client";
+import { keys } from "./keys";
 import { type StreamEvent, stream } from "./stream";
 
-export const chatKey = (id: string) => ["system", "runner", "chat", "show", id] as const;
+/** @deprecated use keys */
+export const chatKey = keys.system.runner.chat.show;
 
 /**
  * Send one message. The web chat has no model picker (ADR 0158): every message asks for the default model and
