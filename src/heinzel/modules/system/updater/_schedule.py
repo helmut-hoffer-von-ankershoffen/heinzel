@@ -24,6 +24,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import IO, Any, ClassVar
 
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 from heinzel import HeinzelError, __version__
@@ -35,6 +37,7 @@ from heinzel.kernel import (
     Installation,
     OperationLet,
     PluginNews,
+    PluginRelease,
     PluginReleases,
     ReleaseCache,
     ReleaseSource,
@@ -43,6 +46,8 @@ from heinzel.kernel import (
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system.updater import _schedule_kernel
+from heinzel.modules.system.updater._announced import plugin_requires
+from heinzel.modules.system.updater._plugin_releases import closure
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
     CHECK_EVERY,
@@ -544,7 +549,8 @@ class Schedule:
         news: dict[str, Any] = {"core": self.plan.core, "plugins": dict(self.plan.plugins), "commit": self.plan.commit}
         if commits := {n: c for n, c in self.plan.plugin_commits.items() if n in self.plan.plugins}:
             news["plugin_commits"] = commits
-        if (moved := self._tag_moved(news) or self._plugin_tag_moved(news)) is not None:
+        # A moved tag of hz fails the plan; one of a plugin holds only that plugin and what needs it.
+        if (moved := self._tag_moved(news) or self._hold_moved_plugins(news)) is not None:
             self._fail(moved)
             return
         try:
@@ -646,22 +652,91 @@ class Schedule:
             f"hz {self._version} keeps running. It will look again in 6 hours."
         )
 
-    def _plugin_tag_moved(self, news: dict[str, Any]) -> str | None:
-        """Why a tagged plugin can't be trusted now: its tag names another commit than when announced, or is unasked."""
+    def _plugin_tag_moved(self, news: dict[str, Any]) -> dict[str, tuple[str, bool]]:
+        """Each tagged plugin that can't be trusted now, with one line why and whether its tag moved (else unasked)."""
         commits: dict[str, str] = news.get("plugin_commits") or {}
+        untrusted: dict[str, tuple[str, bool]] = {}
         for name, commit in commits.items():
             version = news["plugins"][name]
             try:
                 now = self._kernel.resolve(PluginReleases).tag_commit(name, version, TIMEOUT)
             except Exception as exc:  # noqa: BLE001 - offline: not now, and say so
                 log.info("automatic update: the tag of %s %s couldn't be asked: %s", name, version, exc)
-                return failure_message(self._version)
+                untrusted[name] = (f"{name} {version} waits: its tag couldn't be asked ({error_reason(exc)}).", False)
+                continue
             if now != commit:
-                return (
-                    f"The tag of {name} {version} names another commit than when it was announced, so nothing was "
-                    f"installed and hz {self._version} keeps running. It will look again in 6 hours."
+                untrusted[name] = (
+                    f"{name} {version} waits: its tag names another commit than when it was announced.",
+                    True,
                 )
+        return untrusted
+
+    def _hold_moved_plugins(self, news: dict[str, Any]) -> str | None:
+        """Take each untrusted tagged plugin, and every announced plugin that needs it, out of `news` (ADR 0137).
+
+        Only that closure waits; one line each goes to `plugins_held`. A failure message instead, changing nothing,
+        when nothing is left to apply.
+        """
+        untrusted = self._plugin_tag_moved(news)
+        if not untrusted:
+            return None
+        plugins: dict[str, str] = news["plugins"]
+        commits: dict[str, str] = news.get("plugin_commits") or {}
+        moving = {name: version for name, version in plugins.items() if name not in untrusted}
+        needs = self._release_needs(moving, commits)
+        installed, requires = self._installed_plugins()
+        order, waiting = closure(installed, requires, moving, needs, dict(plugins))
+        lines = [line for line, _ in untrusted.values()] + waiting
+        if news["core"] is None and not order:
+            name, (_, moved) = next(iter(untrusted.items()))
+            if not moved:
+                return failure_message(self._version)
+            return (
+                f"The tag of {name} {plugins[name]} names another commit than when it was announced, so nothing was "
+                f"installed and hz {self._version} keeps running. It will look again in 6 hours."
+            )
+        for line in lines:
+            log.info("automatic update holds a plugin back: %s", line)
+        news["plugins"] = {name: moving[name] for name in order}
+        if kept := {name: commit for name, commit in commits.items() if name in news["plugins"]}:
+            news["plugin_commits"] = kept
+        else:
+            news.pop("plugin_commits", None)
+        with self._editing() as plan:
+            plan.held_plugins = [*plan.held_plugins, *(line for line in lines if line not in plan.held_plugins)]
         return None
+
+    def _release_needs(self, moving: dict[str, str], commits: dict[str, str]) -> dict[str, list[str]]:
+        """What each announced release needs of other plugins; a release whose needs can't be read needs nothing.
+
+        uv then holds every other plugin at its version, so a release that needed a held one fails the install, and
+        everything is put back.
+        """
+        reader = getattr(self._kernel.resolve(PluginReleases), "release_requires", None)
+        needs: dict[str, list[str]] = {}
+        for name, version in moving.items():
+            try:
+                lines = reader(name, PluginRelease(version, None, commit=commits.get(name)), TIMEOUT) if reader else []
+            except Exception:  # noqa: BLE001 - offline: what it needs is unknown, and uv decides
+                lines = []
+            needs[name] = list(lines or [])
+        return needs
+
+    def _installed_plugins(self) -> tuple[dict[str, str], dict[str, list[str]]]:
+        """The installed plugins' versions and what each requires, read from metadata; empty if they can't be read."""
+        try:
+            installation = self._kernel.resolve(Installation)
+            names = [str(canonicalize_name(Requirement(pin.requirement).name)) for pin in installation.plugin_pins()]
+            installed = installation.installed_versions(names)
+        except Exception:  # noqa: BLE001 - unreadable metadata: nothing is known to wait
+            return {}, {}
+        requires: dict[str, list[str]] = {}
+        for name in installed:
+            try:
+                requires[name] = plugin_requires(installation.prefix.resolve(strict=True), name)
+            except Exception:  # noqa: BLE001 - one unreadable plugin requires nothing that is known
+                requires[name] = []
+        return installed, requires
 
     def _recover(self) -> None:
         """Put back an update that a dead process left half done, before anything else (`system.recover-announced`).

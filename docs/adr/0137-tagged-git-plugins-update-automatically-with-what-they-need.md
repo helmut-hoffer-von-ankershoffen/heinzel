@@ -92,3 +92,10 @@ for an annotated tag, the tag. A tag without a published Release (none, or a dra
 status says so in `plugins_held`; an update run by hand still offers it once a person agrees. A recorded commit must
 be exactly 40 hexadecimal characters (a trailing newline is refused). This supersedes "by the later of its commit date
 and the tag's date" above, and the consequence about lightweight tags.
+
+**Amendment, 28 Nov: a moved or unreadable plugin tag holds only its closure.** Before anything is installed, the
+tag of each announced plugin is asked again. A plugin whose tag now names another commit, or can't be asked, is taken
+out of the news together with every announced plugin whose release needs it (the same closure as at announce time),
+with one line each in `plugins_held`; hz and the other plugins apply. Only a moved tag of hz itself fails the plan,
+and so does a plugin tag when nothing else is left to apply. This replaces "nothing is installed and one message says
+so" under Apply for plugins.
