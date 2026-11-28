@@ -234,8 +234,10 @@ class DaemonStatus(BaseModel):
     supervisor: Supervisor | None = Field(
         default=None, description="The resident supervisor, while its heartbeat is fresh."
     )
-    tasks: list[TaskInfo] = Field(default_factory=list, description="The resident supervisor's tasks.")
-    keeping: list[Keeping] = Field(default_factory=list, description="Why the service keeps running, per reason.")
+    tasks: list[TaskInfo] = Field(default_factory=list[TaskInfo], description="The resident supervisor's tasks.")
+    keeping: list[Keeping] = Field(
+        default_factory=list[Keeping], description="Why the service keeps running, per reason."
+    )
     overdue: list[str] = Field(default_factory=list, description="Tasks due for over two minutes without running.")
     version_mismatch: bool = Field(
         default=False,

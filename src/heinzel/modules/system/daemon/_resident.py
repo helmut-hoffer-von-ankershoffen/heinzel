@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from types import FrameType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pydantic import TypeAdapter
 
@@ -169,7 +169,7 @@ class ResidentService:
             data = json.loads((self.state_dir / RESUME_REQUESTS).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return []
-        return [item for item in data if isinstance(item, str)] if isinstance(data, list) else []
+        return [item for item in cast("list[object]", data) if isinstance(item, str)] if isinstance(data, list) else []
 
     def _consume_resume_requests(self, scheduler: Scheduler) -> None:
         if not (self.state_dir / RESUME_REQUESTS).exists():
@@ -469,9 +469,9 @@ class ResidentView:
     """What the resident supervisor's heartbeat says, for `status`."""
 
     supervisor: Supervisor | None = None
-    tasks: list[TaskInfo] = field(default_factory=list)
-    keeping: list[Keeping] = field(default_factory=list)
-    overdue: list[str] = field(default_factory=list)
+    tasks: list[TaskInfo] = field(default_factory=list[TaskInfo])
+    keeping: list[Keeping] = field(default_factory=list[Keeping])
+    overdue: list[str] = field(default_factory=list[str])
 
 
 def resident_view(heartbeat: Mapping[str, object], now: datetime) -> ResidentView:

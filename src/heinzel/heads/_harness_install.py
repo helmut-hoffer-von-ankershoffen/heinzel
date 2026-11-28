@@ -21,17 +21,18 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 import tomlkit
+from tomlkit.exceptions import ParseError
 
 from heinzel.heads._harness_check import (
     ARGS,
     SERVER,
     HarnessCheck,
     Scope,
-    _key,
-    _read,
-    _target,
     check,
+    config_path,
     own_bytes,
+    read_config,
+    servers_key,
 )
 from heinzel.heads._harness_project import StandardClient, install_project
 from heinzel.kernel import HeinzelError, user_config_dir
@@ -79,7 +80,7 @@ class HarnessChange:
 def _parse(client: StandardClient, path: Path, data: bytes) -> Any:  # noqa: ANN401 - a JSON or TOML document
     try:
         return tomlkit.parse(data.decode()) if client is StandardClient.CODEX else json.loads(data)
-    except (UnicodeDecodeError, ValueError, tomllib.TOMLDecodeError, tomlkit.exceptions.ParseError):
+    except (UnicodeDecodeError, ValueError, tomllib.TOMLDecodeError, ParseError):
         kind = "TOML" if client is StandardClient.CODEX else "JSON"
         msg = f"{path} isn't valid {kind}; hz doesn't rewrite it."
         raise HeinzelError(msg) from None
@@ -92,8 +93,8 @@ def plan(client: StandardClient, scope: Scope = Scope.USER, project: Path | None
         HeinzelError: If the target is unsafe or unreadable, isn't valid, holds another `heinzel` server, or is an
             existing project file.
     """
-    path = _target(client, scope, project, None)
-    data = _read(path)
+    path = config_path(client, scope, project, None)
+    data = read_config(path)
     found = check(client, scope, project).configuration
     if found == "conflicting":
         if data is not None and scope is Scope.USER:
@@ -166,7 +167,7 @@ def _rewrite(client: StandardClient, path: Path, *, add: bool) -> None:
     Raises:
         HeinzelError: If the file changed while hz wrote, or the write fails.
     """
-    data = _read(path)
+    data = read_config(path)
     if data is None:
         msg = f"{path} is gone."
         raise HeinzelError(msg)
@@ -179,13 +180,14 @@ def _rewrite(client: StandardClient, path: Path, *, add: bool) -> None:
                 servers = tomlkit.table(is_super_table=True)
                 document["mcp_servers"] = servers
             table = tomlkit.table()
-            table.update(entry())
+            for key, value in entry().items():
+                table[key] = value
             servers[SERVER] = table
         else:
             del servers[SERVER]
         text = tomlkit.dumps(document)
     else:
-        servers = document.setdefault(_key(client), {})
+        servers = document.setdefault(servers_key(client), {})
         if add:
             servers[SERVER] = entry()
         else:
@@ -259,7 +261,7 @@ def remove_entry(client: StandardClient, path: Path, data: bytes) -> bool:
     if receipt is None or receipt.get("client") != client.value:
         return False
     document = _parse(client, path, data)
-    servers: Any = document.get(_key(client)) if hasattr(document, "get") else None
+    servers: Any = document.get(servers_key(client)) if hasattr(document, "get") else None
     current: Any = servers.get(SERVER) if hasattr(servers, "get") else None
     plain: object = current.unwrap() if hasattr(current, "unwrap") else current
     if plain is None or _digest(plain) != receipt.get("entry"):

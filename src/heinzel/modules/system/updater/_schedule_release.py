@@ -7,7 +7,7 @@ which tests replace.
 import logging
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from typing import Any
+from typing import Any, cast
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -120,7 +120,8 @@ def release_needs(kernel: UpdateKernel, moving: dict[str, str], commits: dict[st
     needs: dict[str, list[str]] = {}
     for name, version in moving.items():
         try:
-            lines = reader(name, PluginRelease(version, None, commit=commits.get(name)), TIMEOUT) if reader else []
+            release = PluginRelease(version, None, commit=commits.get(name))
+            lines = cast("list[str] | None", reader(name, release, TIMEOUT)) if reader else []
         except Exception:  # noqa: BLE001 - offline: what it needs is unknown, and uv decides
             lines = []
         needs[name] = list(lines or [])

@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import IO, Literal, Protocol
+from typing import IO, Literal, Protocol, cast
 
 from heinzel import CatchUp
 from heinzel.modules.system.daemon import _schedule as schedule
@@ -218,10 +218,10 @@ class Scheduler:
     and automatic updates wait for `tick.lock` (ADR 0116); an update drains them instead."""
     memory_limit_mb: float = MEMORY_LIMIT_MB
     kill_grace: timedelta = KILL_GRACE
-    states: dict[str, TaskState] = field(default_factory=dict)
-    running: dict[str, list[Running]] = field(default_factory=dict)
-    queue: dict[str, deque[datetime]] = field(default_factory=dict)
-    queued_at: dict[str, datetime] = field(default_factory=dict)
+    states: dict[str, TaskState] = field(default_factory=dict[str, TaskState])
+    running: dict[str, list[Running]] = field(default_factory=dict[str, list[Running]])
+    queue: dict[str, deque[datetime]] = field(default_factory=dict[str, deque[datetime]])
+    queued_at: dict[str, datetime] = field(default_factory=dict[str, datetime])
     paused: bool = False
     draining: bool = False
     wakes: int = 0
@@ -237,11 +237,11 @@ class Scheduler:
                 data = json.loads(self.state_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 data = {}
-            raw = data.get("tasks") if isinstance(data, dict) else None
-            stored = raw if isinstance(raw, dict) else {}
+            raw = cast("dict[str, object]", data).get("tasks") if isinstance(data, dict) else None
+            stored = cast("dict[str, object]", raw) if isinstance(raw, dict) else {}
         for task in self.tasks:
             item = stored.get(task.id)
-            state = TaskState.load(item) if isinstance(item, dict) else TaskState()
+            state = TaskState.load(cast("dict[str, object]", item)) if isinstance(item, dict) else TaskState()
             if state.quarantined is not None and state.quarantined != self.version:
                 state.quarantined, state.failures, state.backoff_until = None, 0, None
             self.states[task.id] = state
