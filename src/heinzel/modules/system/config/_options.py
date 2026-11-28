@@ -67,17 +67,26 @@ def lookup(kernel: Kernel, budget: float = BUDGET_SECONDS) -> dict[str, Options]
         return dict(found)
 
 
+def _table(value: object) -> dict[str, Any] | None:
+    """`value` when it is a JSON object, else None."""
+    return cast("dict[str, Any]", value) if isinstance(value, dict) else None
+
+
 def _node(schema: dict[str, Any], path: list[str]) -> dict[str, Any] | None:
     """The schema of a nested property (`beads.label`) or a table column (`releases.ref`), or None."""
     node: dict[str, Any] | None = schema
     for part in path:
         if node is None:
             return None
-        branches = [node, *(b for b in node.get("anyOf", []) if isinstance(b, dict))]
-        candidates = [b.get("properties") for b in branches] + [
-            cast("dict[str, Any]", b.get("items") or {}).get("properties") for b in branches
-        ]
-        node = next((c[part] for c in candidates if isinstance(c, dict) and isinstance(c.get(part), dict)), None)
+        variants = cast("list[object]", node.get("anyOf") or [])
+        branches = [node, *(t for t in map(_table, variants) if t is not None)]
+        found: dict[str, Any] | None = None
+        for branch in branches:
+            items = _table(branch.get("items")) or {}
+            for properties in (_table(branch.get("properties")), _table(items.get("properties"))):
+                if found is None and properties is not None:
+                    found = _table(properties.get(part))
+        node = found
     return node
 
 
