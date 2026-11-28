@@ -21,7 +21,7 @@ import { ChatDiagnostics, type Diagnostics, diagnosticsEvent } from "@/chat/Chat
 import { ChatSearch } from "@/chat/ChatSearch";
 import { setConversationBusy } from "@/chat/conversationBusy";
 import { rememberHeinzel } from "@/chat/defaultHeinzel";
-import { useDurableDraft } from "@/chat/durableDraft";
+import { SEND_REQUESTED, takeDurableSend, useDurableDraft } from "@/chat/durableDraft";
 import { HeinzelActions } from "@/chat/HeinzelActions";
 import { HeinzelHeader } from "@/chat/HeinzelHeader";
 import { MessageState } from "@/chat/MessageState";
@@ -943,6 +943,16 @@ function DurableSessionView({
   const composerDisabled =
     busy || pending !== null || agentPending !== null || !query.data || recoveryBlocked || !!query.data.queue_head;
   useComposerFocus(composerInput, !composerDisabled);
+  // A Shortcut or chat link asked to send this text at once (ADR 0170): sent once the composer shows it and can send.
+  useEffect(() => {
+    if (composerDisabled) return;
+    const take = () => {
+      if (takeDurableSend(sessionId, text)) void send();
+    };
+    take();
+    window.addEventListener(SEND_REQUESTED, take);
+    return () => window.removeEventListener(SEND_REQUESTED, take);
+  });
   // A retired Heinzel or a chat that didn't load: its leftover text can't be edited, so it doesn't hold an update.
   const draftLocked = query.data?.state === "retired" || (query.isError && !query.data);
   useEffect(() => lockDraft(draftLocked), [draftLocked, lockDraft]);

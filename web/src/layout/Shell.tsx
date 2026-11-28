@@ -21,6 +21,7 @@ import { useWidth } from "@/lib/useWidth";
 import { cn } from "@/lib/utils";
 import { useVisualViewport } from "@/lib/viewport";
 import { anchorWorkspace } from "@/lib/workspaceAnchor";
+import { useNativeContract } from "@/native/useNativeContract";
 import { useNoticeStream } from "@/notifications/useNoticeStream";
 import { Onboarding } from "@/onboarding/OnboardingWizard";
 import { InstalledView, useViews, ViewSlot } from "@/plugins/Views";
@@ -94,6 +95,7 @@ const GO: Record<string, string> = {
 };
 
 export function Shell() {
+  useNativeContract();
   useVisualViewport();
   return (
     <AvatarThemeProvider>
