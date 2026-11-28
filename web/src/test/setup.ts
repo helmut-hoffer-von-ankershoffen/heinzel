@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
+import { pendingSettings } from "@/layout/pendingSettings";
 import { resetOperationRun } from "@/lib/operationRun";
 import { splash } from "@/splash/store";
 
@@ -14,6 +15,7 @@ afterEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   resetOperationRun();
+  pendingSettings.reset(); // the settings that wait for a restart, kept across the Settings dialog
   splash.reset(); // the page's splash store, which the query cache, the theme and a restart report to
 });
 

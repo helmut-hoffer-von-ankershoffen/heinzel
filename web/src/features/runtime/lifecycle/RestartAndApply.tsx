@@ -37,6 +37,8 @@ type Props = {
   /** The change destroys something: its committing buttons are red. */
   destructive?: boolean;
   cancel?: { label: string; disabled?: boolean; onClick: () => void };
+  /** Each new number runs the restart at once: the person already confirmed it elsewhere (Restart now). */
+  start?: number;
 };
 
 /** A shared explicit confirmation and recovery surface. It keeps the page mounted and never reloads user drafts. */
@@ -58,6 +60,7 @@ export function RestartAndApply({
   options,
   cancel,
   destructive = false,
+  start,
 }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [phase, setPhase] = useState<ApplyPhase | null>(null);
@@ -138,6 +141,15 @@ export function RestartAndApply({
       if (mounted.current) setPending(false);
     }
   };
+
+  const latest = useRef(run);
+  latest.current = run;
+  const started = useRef(start);
+  useEffect(() => {
+    if (start === undefined || start === started.current) return;
+    started.current = start;
+    void latest.current();
+  }, [start]);
 
   return (
     <div className="space-y-2 text-sm">
