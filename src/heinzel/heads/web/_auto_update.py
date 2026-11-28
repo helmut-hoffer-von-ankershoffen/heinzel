@@ -20,6 +20,7 @@ from heinzel import HeinzelError
 from heinzel.heads._stream import WORK
 from heinzel.heads.web._updates import DESKTOP_UPDATE_PATH
 from heinzel.kernel import Installation
+from heinzel.kernel._desktop_app import desktop_isolated
 from heinzel.modules.system.client import open_updater_file, private_directory
 from heinzel.modules.system.updater.api import Activity, AutoUpdateStatus, Schedule, StateFiles
 
@@ -46,7 +47,7 @@ class AutoUpdater(Schedule):
 
     def _refresh_desktop(self) -> None:
         """Bring an already installed desktop shell up to this running stable Core."""
-        if platform.system() != "Darwin":
+        if desktop_isolated() or platform.system() != "Darwin":
             return
         receipt = Path.home() / ".config/heinzel/desktop-installation.json"
         if not os.path.lexists(receipt):

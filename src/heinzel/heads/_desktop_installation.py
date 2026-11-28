@@ -38,7 +38,14 @@ from heinzel.heads._desktop_seal import (
     inspect_bundle,
     mark_quarantined,
 )
-from heinzel.kernel._desktop_app import EXECUTABLES, NATIVE_ID, DesktopApp, DesktopVariant, read_bundle
+from heinzel.kernel._desktop_app import (
+    EXECUTABLES,
+    NATIVE_ID,
+    DesktopApp,
+    DesktopVariant,
+    desktop_isolated,
+    read_bundle,
+)
 
 # Keep the established lifecycle imports available to installer callers.
 __all__ = ["QUIT_SECONDS", "is_open", "quit_app"]
@@ -168,6 +175,9 @@ class _Move:
 
 
 def _check_platform() -> None:
+    if desktop_isolated():
+        msg = "The desktop app is disabled by HZ_DESKTOP_ISOLATED=1."
+        raise DesktopInstallationError(msg, say.isolated_session())
     if sys.platform != "darwin" or platform.machine() != "arm64":
         msg = "Managed desktop installation requires an Apple silicon Mac."
         raise DesktopInstallationError(msg, say.needs_apple_silicon())
@@ -179,6 +189,8 @@ def system_applications_usable(path: Path | None = None) -> bool:
     True for the usual root:admin 0775 folder when the user is in its group (admin users), or a folder the user
     owns. A world-writable or foreign-owned folder is never used.
     """
+    if desktop_isolated():
+        return False
     path = path or SYSTEM_APPLICATIONS
     try:
         info = path.lstat()
@@ -846,6 +858,8 @@ def _migrate(bundle: Path, config: Path) -> Path:
 
 def desktop_installed(home: Path | None = None) -> tuple[Path, str] | None:
     """Where the owned desktop app is installed now and its release, or None when it is not installed."""
+    if desktop_isolated():
+        return None
     home = (home or Path.home()).resolve(strict=True)
     config = home / ".config" / "heinzel"
     try:
@@ -857,6 +871,8 @@ def desktop_installed(home: Path | None = None) -> tuple[Path, str] | None:
 
 def desktop_to_update(home: Path | None = None) -> tuple[Path, str | None] | None:
     """The owned app and its release, else a genuine copy hz would replace and its version; None otherwise."""
+    if desktop_isolated():
+        return None
     if (installed := desktop_installed(home)) is not None:
         return installed
     home = (home or Path.home()).resolve(strict=True)

@@ -1125,6 +1125,15 @@ def test_desktop_refresh_only_updates_an_existing_installation(make_kernel, tmp_
     assert len(calls) == 1
 
 
+def test_disposable_web_refresh_skips_the_desktop_receipt(make_kernel, tmp_path, monkeypatch):
+    made, _, _, _ = updater(make_kernel, tmp_path)
+    monkeypatch.setattr(routes.platform, "system", lambda: "Darwin")
+    monkeypatch.setenv("HZ_DESKTOP_ISOLATED", "1")
+    monkeypatch.setattr(routes.os.path, "lexists", lambda _: pytest.fail("desktop receipt must not be checked"))
+
+    made._refresh_desktop()
+
+
 def test_plugin_repair_restarts_only_after_success_and_contains_restart_errors(caplog):
     from contextlib import nullcontext
     from types import SimpleNamespace

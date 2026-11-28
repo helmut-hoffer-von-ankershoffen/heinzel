@@ -197,6 +197,14 @@ def bad_archive() -> Problem:
     )
 
 
+def isolated_session() -> Problem:
+    """The person explicitly opted out of the desktop app for this session."""
+    return Problem(
+        "The desktop app is disabled for this session.",
+        "Run hz ui open to use Heinzel in your browser.",
+    )
+
+
 def needs_apple_silicon() -> Problem:
     """The desktop app is built for Apple silicon Macs only."""
     return Problem(

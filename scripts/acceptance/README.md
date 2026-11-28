@@ -97,6 +97,12 @@ from nothing but LANG, LC_ALL and TERM; no credentials. PATH spies stand in for 
 records the listener on 8737, the real tool receipt, shim and daemon units before and after, and never contacts port
 8737. `result.json` lists what is real and what is simulated under `limits`. Do not claim anything outside it.
 
+Disposable backend runs set `HZ_DESKTOP_ISOLATED=1` in the launcher and its child processes. Core versions that
+support this switch hide the managed macOS app from version output, About and update checks, and refuse desktop
+installation, removal and repair. Use the switch together with the private profile directories. Choosing a different
+`--home` or setting a private `HOME` alone still allows normal discovery of `/Applications`. The switch does
+not isolate the operating system's service manager.
+
 ## Vendored files
 
 `vendor/guardian.py` and `vendor/artifact_provenance.py` are unmodified reviewed copies; their hashes are checked before
