@@ -16,7 +16,7 @@
 "src/heinzel/modules/system/lifecycle/_service.py" = 1137
 "src/heinzel/modules/system/notify/_service.py" = 994
 "src/heinzel/modules/system/plugin/_service.py" = 2548
-"src/heinzel/modules/system/plugin/_sources.py" = 869
+"src/heinzel/modules/system/plugin/_sources.py" = 901
 "src/heinzel/modules/system/runner/chat/_service.py" = 1186
 "src/heinzel/modules/team/_service.py" = 922
 "src/heinzel/services/install/_uninstall_recovery.py" = 879

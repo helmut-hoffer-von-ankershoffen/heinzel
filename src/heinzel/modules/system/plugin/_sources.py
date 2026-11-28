@@ -8,9 +8,7 @@ refused, and so are credentials inside a URL, which would end up in the uv recei
 A local path comes only from what the person typed, never from a catalog or a remote.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system._github",
-]
+__lazy_modules__ = ["heinzel.modules.system._github"]
 
 import base64
 import json
@@ -24,10 +22,12 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
+from importlib.metadata import Distribution
 from pathlib import Path
 from typing import Any, Literal, NoReturn, cast
 from urllib.parse import SplitResult, quote, unquote, urlsplit
 
+from packaging.markers import UndefinedComparison, UndefinedEnvironmentName
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
@@ -800,10 +800,7 @@ def checked_name(name: str, where: str) -> str:
 
 
 def browser_url(url: str | None, ref: str | None = None, subdirectory: str | None = None) -> str | None:
-    """A repository URL a browser opens: https only, without credentials or `.git`; None for anything else.
-
-    A plugin in a subdirectory gets `/tree/<ref>/<dir>`, the form GitHub and GitLab use.
-    """
+    """A browser's repository URL: https, no credentials or `.git`, `/tree/<ref>/<dir>` for a subdirectory, or None."""
     if not url:
         return None
     parts = urlsplit(url.removeprefix("git+"))
@@ -867,3 +864,38 @@ def _name_of(email: object) -> str | None:
         return None
     text = str(email).split(",", 1)[0].strip()
     return text.split("<", 1)[0].strip().strip('"') or text
+
+
+def required_by(installed: Iterable[Distribution]) -> dict[str, set[str]]:
+    """Which installed distributions require each one, by canonical name: plugins that depend on plugins.
+
+    Read from each distribution's `Requires-Dist`, without running it; a requirement only for an extra, or whose
+    marker doesn't hold here, doesn't count. An unreadable requirement counts as nothing rather than failing the read.
+    """
+    result: dict[str, set[str]] = {}
+    for distribution in installed:
+        name = canonicalize_name(distribution.metadata["Name"] or "")
+        for line in distribution.requires or ():
+            try:
+                requirement = Requirement(line)
+            except InvalidRequirement:
+                continue
+            try:
+                if requirement.marker is not None and not requirement.marker.evaluate({"extra": ""}):
+                    continue
+            except (UndefinedComparison, UndefinedEnvironmentName, InvalidVersion):
+                continue
+            result.setdefault(canonicalize_name(requirement.name), set()).add(name)
+    return result
+
+
+def dependents(name: str, graph: dict[str, set[str]]) -> set[str]:
+    """Every distribution that requires `name`, directly or through others, from `required_by`."""
+    found: set[str] = set()
+    todo: list[str] = [canonicalize_name(name)]
+    while todo:
+        for requirer in graph.get(todo.pop(), set()) - found:
+            found.add(requirer)
+            todo.append(requirer)
+    found.discard(canonicalize_name(name))
+    return found

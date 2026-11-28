@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -88,13 +90,19 @@ def test_no_build_refuses_a_source_only_package_without_running_its_backend(tmp_
     env = {**os.environ, "PROBE_SENTINEL": str(sentinel), "UV_CACHE_DIR": str(tmp_path / "cache")}
     env.pop("UV_NO_BUILD", None)
     venv = tmp_path / "venv"
-    subprocess.run(["uv", "venv", "--python", sys.executable, str(venv)], env=env, check=True, capture_output=True)
+    subprocess.run(
+        ["uv", "venv", "--python", sys.executable, str(venv)],
+        env=env,
+        check=True,
+        capture_output=True,
+        timeout=scaled(60),
+    )
     install = ["uv", "pip", "install", "--no-build", "--python", str(venv / "bin/python")]
     install += ["--no-index", "--find-links", str(tmp_path), "source-only-probe==1.0"]
     control = [arg for arg in install if arg != "--no-build"]
-    subprocess.run(control, env=env, capture_output=True, text=True, check=False)
+    subprocess.run(control, env=env, capture_output=True, text=True, check=False, timeout=scaled(60))
     assert sentinel.exists(), "without the flag the fixture's backend runs, so the probe can tell"
     sentinel.unlink()
-    result = subprocess.run(install, env=env, capture_output=True, text=True, check=False)
+    result = subprocess.run(install, env=env, capture_output=True, text=True, check=False, timeout=scaled(60))
     assert result.returncode != 0, result.stdout + result.stderr
     assert not sentinel.exists()

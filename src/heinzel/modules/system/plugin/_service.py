@@ -7,7 +7,6 @@ pinned to the commit or release it read) and installs only with `confirm`; every
 
 __lazy_modules__ = [
     "heinzel.modules.system._github",
-    "heinzel.modules.system.plugin._dependents",
     "heinzel.modules.system.plugin._feed",
     "heinzel.modules.system.plugin._models",
     "heinzel.modules.system.plugin._needs",
@@ -69,7 +68,6 @@ from heinzel.kernel import (
 from heinzel.kernel._logging import get_logger, log_event, step
 from heinzel.modules.system._github import GITHUB_API, RateLimitedError
 from heinzel.modules.system.plugin import _documents, _restore
-from heinzel.modules.system.plugin._dependents import dependents, required_by
 from heinzel.modules.system.plugin._feed import feed_showcase, load_feed, raw_image_size, raw_text, soundscape_hints
 from heinzel.modules.system.plugin._models import (
     Action,
@@ -123,6 +121,7 @@ from heinzel.modules.system.plugin._sources import (
     Origin,
     PluginSource,
     Sibling,
+    dependents,
     from_github,
     from_local,
     from_pypi,
@@ -134,6 +133,7 @@ from heinzel.modules.system.plugin._sources import (
     parse,
     pypi_get,
     repository_url,
+    required_by,
     siblings_from_github,
 )
 
