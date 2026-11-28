@@ -687,6 +687,21 @@ struct ConnectionView: View {
     @State private var workspaceBackground = Color("StartupBackground")
     @State private var error: String?
     @State private var widgetClearFailed = false
+    // A definitive missing enrollment route (404 on negotiate) for this workspace, page and scope only (0mdy).
+    @State private var widgetBackendUnsupportedOrigin: URL?
+    @State private var widgetBackendUnsupportedRevision: Int?
+    @State private var widgetBackendUnsupportedScope: Int?
+    private var widgetNoticeScope: Int {
+        #if os(iOS)
+        connectionScopeRevision
+        #else
+        loadRevision
+        #endif
+    }
+    private func showsWidgetBackendNotice(_ endpoint: Endpoint, revision: Int) -> Bool {
+        serverOrigin == endpoint.origin.absoluteString && widgetBackendUnsupportedOrigin == endpoint.origin &&
+            widgetBackendUnsupportedRevision == revision && widgetBackendUnsupportedScope == widgetNoticeScope
+    }
     @State private var showConnection = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var connectionSheetContentHeight: CGFloat = 350
@@ -1591,6 +1606,7 @@ struct ConnectionView: View {
     private func workspacePage(_ page: WorkspacePage, obscured: Bool) -> some View {
         let endpoint = page.endpoint
         let revision = page.id
+        let scope = widgetNoticeScope
         return WorkspaceView(endpoint: endpoint, isObscured: obscured,
                       registerPage: { pageSessions.register($0, page: revision) },
                       reportsWidgetActivity: mayRefreshWidgetActivity && !obscured,
@@ -1651,6 +1667,12 @@ struct ConnectionView: View {
             if let encoded = try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })) {
                 workspaceBackendVersions = encoded
             }
+        }, reportWidgetBackendUnsupported: { unsupported in
+            guard self.endpoint == endpoint, serverOrigin == endpoint.origin.absoluteString,
+                  loadRevision == revision, widgetNoticeScope == scope else { return }
+            widgetBackendUnsupportedOrigin = unsupported ? endpoint.origin : nil
+            widgetBackendUnsupportedRevision = unsupported ? revision : nil
+            widgetBackendUnsupportedScope = unsupported ? scope : nil
         }, reportError: { message in
             if pendingSwitch?.page.id == revision { finishPendingSwitch(revision, issue: message); return }
             guard self.endpoint == endpoint, loadRevision == revision else { return }
@@ -1768,6 +1790,17 @@ struct ConnectionView: View {
                         .buttonStyle(.plain)
                         .accessibilityHint("Opens Workspace Connection")
                         .padding(.top, 8)
+                    } else if !obscured && showsWidgetBackendNotice(endpoint, revision: revision) {
+                        Button { showConnection = true } label: {
+                            Label("Widget refresh unavailable", systemImage: "exclamationmark.triangle")
+                                .font(.footnote.weight(.medium))
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(.regularMaterial, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Shows widget connection details")
+                        .padding(.top, 8)
                     }
                 }
                 .accessibilityHidden(obscured)
@@ -1846,6 +1879,12 @@ struct ConnectionView: View {
                 }
                 #endif
                 workspaceDirectory
+                if showsWidgetBackendNotice(endpoint, revision: loadRevision) {
+                    Label("Widget refresh is unavailable. This workspace may need an update. Update Heinzel on its host, then reopen this app.", systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(ConnectionPalette.warning)
+                        .connectionPanel()
+                }
                 if let problem, problem != .signIn {
                     Button("Retry " + workspaceName(endpoint.origin), systemImage: "arrow.clockwise") {
                         showConnection = false

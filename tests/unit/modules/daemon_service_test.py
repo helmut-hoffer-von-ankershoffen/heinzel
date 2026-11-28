@@ -527,6 +527,52 @@ def test_one_failed_run_after_a_good_one_does_not_degrade_the_doctor(make):
     assert seen == [([], []), (["feed:watch"], []), (["feed:watch"], ["jobs"]), ([], [])]
 
 
+def test_status_names_the_jobs_the_doctor_alarms_on(make):
+    """`alarming` is the doctor's list: one failure after a good run is calm, the second in a row is not (t3d2)."""
+    feed = Module("feed", "A feed that is sometimes unreachable.")
+    reachable = [True, False, False]
+
+    @feed.job(schedule="0 * * * *")
+    def watch() -> None:
+        """Read the feed."""
+        if not reachable.pop(0):
+            msg = "feed unreachable"
+            raise HeinzelError(msg)
+
+    clock = Clock()
+    service = make(feed, clock=clock)
+    seen = []
+    for hour in (11, 12, 13):
+        clock.set(hour, 1)
+        service.tick()
+        seen.append(service.status().alarming)
+    assert seen == [[], [], ["feed:watch"]]
+
+
+def test_one_failed_run_older_than_two_periods_alarms(make):
+    """A daily job that failed once is not calm for two days: past two of its periods the failure counts (t3d2)."""
+    feed = Module("feed", "A feed that is sometimes unreachable.")
+    reachable = [True, False]
+
+    @feed.job(schedule="0 * * * *")
+    def watch() -> None:
+        """Read the feed."""
+        if not reachable.pop(0):
+            msg = "feed unreachable"
+            raise HeinzelError(msg)
+
+    clock = Clock()
+    service = make(feed, clock=clock)
+    for hour in (11, 12):
+        clock.set(hour, 1)
+        service.tick()
+    clock.set(13, 30)
+    assert service.status().alarming == []
+    clock.set(14, 30)
+    assert service.status().alarming == ["feed:watch"]
+    assert [c.name for c in service.health() if c.name == "jobs"] == ["jobs"]
+
+
 def test_a_job_whose_first_run_fails_degrades_the_doctor(make):
     broken = Module("broken", "Broken jobs.")
 
@@ -1243,6 +1289,23 @@ def test_worker_thread_inherits_only_the_callers_context():
     finally:
         owner.reset(token)
     assert within(owner.get, 1).value == "none"
+
+
+def test_a_tick_unit_from_an_older_release_is_still_owned_and_upgrades(make, bin_dir, tmp_path):
+    """The tick service without KillMode (0.9.58 and older) is this profile's own, so install replaces it (re7g)."""
+    runner = Runner(bin_dir)
+    service = make(platform="linux", runner=runner)
+    service.install(timedelta(minutes=5))
+    unit = tmp_path / "units" / "hz-daemon.service"
+    current = unit.read_text()
+    assert "KillMode=process\n" in current
+    unit.write_text(current.replace("KillMode=process\n", ""))
+    assert service.owned_unit_state(bin_dir)
+    unit.write_text(current.replace("KillMode=process\n", "KillMode=none\n"))
+    assert not service.owned_unit_state(bin_dir)
+    unit.write_text(current.replace("KillMode=process\n", ""))
+    service.install(timedelta(minutes=5))
+    assert unit.read_text() == current
 
 
 @pytest.mark.parametrize("platform", ["darwin", "linux"])

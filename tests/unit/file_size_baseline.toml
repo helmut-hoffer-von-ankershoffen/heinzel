@@ -13,7 +13,7 @@
 "src/heinzel/modules/heinzel/_session_operations.py" = 1264
 "src/heinzel/modules/heinzel/_user_chat.py" = 851
 "src/heinzel/modules/system/daemon/_legacy_retirement.py" = 892
-"src/heinzel/modules/system/daemon/_service.py" = 1768
+"src/heinzel/modules/system/daemon/_service.py" = 1745
 "src/heinzel/modules/system/lifecycle/_service.py" = 1159
 "src/heinzel/modules/system/notify/_service.py" = 1046
 "src/heinzel/modules/system/plugin/_service.py" = 2569

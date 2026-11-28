@@ -55,7 +55,7 @@ it("restarts once into the installed core, verifies it and its files, and proves
     expect.any(AbortSignal),
   );
   expect(pendingUpdate()?.stage).toBe("reloading");
-  expect(await finishUpdate(new AbortController().signal, transport)).toBe("Heinzel 0.2.0 is running.");
+  expect(await finishUpdate(new AbortController().signal, transport)).toBe("Heinzelmännchen 0.2.0 is running.");
   expect(pendingUpdate()).toBeNull();
   expect(transport.lifecycle.restart).toHaveBeenCalledTimes(1);
 });
@@ -63,7 +63,7 @@ it("restarts once into the installed core, verifies it and its files, and proves
 it("does nothing when the installed core is already running", async () => {
   const { transport } = setup(after);
   expect(await loadInstalledCore("0.2.0", new AbortController().signal, vi.fn(), transport)).toBe(
-    "Heinzel 0.2.0 is running.",
+    "Heinzelmännchen 0.2.0 is running.",
   );
   expect(transport.lifecycle.restart).not.toHaveBeenCalled();
   expect(pendingUpdate()).toBeNull();

@@ -130,9 +130,7 @@ describe("OperationDialog", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "Keep my Heinzelmännchen working while the app is closed.",
     });
-    expect(dialog).toHaveTextContent(
-      "Starts at sign-in and keeps running, so each task runs when it is due, Calendar reminders included.",
-    );
+    expect(dialog).toHaveTextContent("Starts at sign-in and runs each task on time, reminders too.");
     // The raw command is for Expert mode only.
     expect(dialog).not.toHaveTextContent("hz system daemon install");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();

@@ -237,8 +237,8 @@ RestoreSlot = Annotated[
 ]
 
 
-# The terminal and agents' Restore all; the web app restores its listed widgets one by one through `show`.
-@module.operation(read_only=False, render=render_listing, heads={"cli", "mcp"}, agents="direct")
+# Restore all on every head: one write, so the web app's Restore all can't half-finish.
+@module.operation(read_only=False, render=render_listing, heads=HEADS, agents="direct")
 def restore(service: UiService, slot: RestoreSlot = "today") -> list[ContributionInfo]:
     """Bring back every contribution you hid from a slot, such as the widgets hidden from Today.
 

@@ -208,6 +208,11 @@ class DaemonStatus(BaseModel):
     )
     jobs: int = Field(description="How many jobs are registered.")
     failing: list[str] = Field(description="Jobs whose last run failed or that can't run.")
+    alarming: list[str] = Field(
+        default_factory=list[str],
+        description="The failing jobs the doctor and the tray report: two failed runs in a row, a failed first run, "
+        "or one failure older than two of the job's periods; one failure right after a good run is not yet a problem.",
+    )
     version: str | None = Field(
         default=None,
         description="The hz version observed in the last tick whose PID matched the installed service manager; none "

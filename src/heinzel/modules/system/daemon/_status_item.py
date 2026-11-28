@@ -96,12 +96,13 @@ def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem
             detail=detail,
             actions=[*restart, RESUME, LOGS, UNINSTALL],
         )
-    if not status.loaded or status.failing or stale or (last is None and not waiting):
+    # The doctor's rule, not every last failed run: one failure right after a good run stays calm (t3d2).
+    if not status.loaded or status.alarming or stale or (last is None and not waiting):
         text = (
             "Background service not loaded"
             if not status.loaded
-            else f"Background service failing: {len(status.failing)} of {status.jobs} jobs"
-            if status.failing
+            else f"Background service has problems: {len(status.alarming)} of {status.jobs} jobs"
+            if status.alarming
             else "Background service not ticking"
         )
         return StatusItem(text=text, tone="bad", icon="bot", detail=detail, actions=[*restart, LOGS, PAUSE, UNINSTALL])

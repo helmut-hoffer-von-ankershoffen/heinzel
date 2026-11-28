@@ -80,6 +80,7 @@ import { Button } from "@/components/ui/button";
 import { restartAndApply } from "@/features/runtime/lifecycle/controller";
 import { type MessageKey, t } from "@/i18n";
 import { contributionPath } from "@/lib/navigation";
+import { openLink } from "@/lib/openLink";
 import { appCallFor } from "@/lib/operationCalls";
 import { requestOperation } from "@/lib/operationRun";
 import { cn } from "@/lib/utils";
@@ -243,7 +244,7 @@ export function useEffectRunner(): { run: (effect: Effect) => void; dialog: Reac
   const run = (effect: Effect) => {
     setOutcome(null);
     if (effect.kind === "navigate") void navigate(contributionPath(effect.path, location));
-    else if (effect.kind === "open") window.open(effect.url, "_blank", "noopener,noreferrer");
+    else if (effect.kind === "open") void openLink(effect.url);
     else if (effect.kind === "command") {
       const call = appCallFor(effect.command);
       if (call) requestOperation(call);

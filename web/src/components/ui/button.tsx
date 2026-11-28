@@ -9,8 +9,12 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:inset-ring hover:inset-ring-current",
+        // An action is outlined. Rust (`bg-primary`) is a state, never an action's fill (design/README.md, Actions).
         outline: "border border-border bg-card hover:bg-accent",
+        // The one filled action: a dialog's or inline confirmation's committing button, solid ink.
+        solid: "bg-foreground text-background hover:inset-ring hover:inset-ring-current",
+        // ABI 1 plugin views still pass `default`, once the rust fill: it draws outlined now (ceoe).
+        default: "border border-border bg-card hover:bg-accent",
         ghost: "hover:bg-accent",
       },
       size: {
@@ -21,7 +25,7 @@ const buttonVariants = cva(
     },
     // An icon-only ghost button is an icon: it takes the theme's icon colour (ADR 0044) unless a state says otherwise.
     compoundVariants: [{ variant: "ghost", size: "icon", className: "text-icon" }],
-    defaultVariants: { variant: "default", size: "default" },
+    defaultVariants: { variant: "outline", size: "default" },
   },
 );
 
@@ -32,6 +36,8 @@ export function Button({
   asChild = false,
   ...props
 }: ComponentProps<"button"> & VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
+  if (variant === "default" && import.meta.env.DEV)
+    console.warn('Button variant="default" draws outlined; use "outline", or "solid" for a dialog\'s commit');
   const Component = asChild ? Slot : "button";
   return <Component className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 }

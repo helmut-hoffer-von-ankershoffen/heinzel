@@ -2,11 +2,12 @@
 // as tracker or documents), as cards with what each connects and what you use it for; one opens its settings here.
 // Under the cards, which connector serves what (`[capabilities]`).
 import { ChevronLeft, Plug } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { SchemaSettingInfo } from "@/api/client";
 import { useCapabilities, useConnectorReport } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { ViewSlot } from "@/plugins/Views";
 import { CalendarWriteGuidance } from "./CalendarWriteGuidance";
 import { ConnectorSignIn } from "./ConnectorSignIn";
 import { PluginsPending } from "./PluginsPending";
@@ -38,6 +39,7 @@ type Props = {
 export function ConnectorsSection({ connectors, loading = false, open, settings, onOpen, renderSettings }: Props) {
   const capabilities = useCapabilities();
   const report = useConnectorReport(open !== undefined);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   /** The capabilities bound to one of `connector`'s adapters, from `[capabilities]`. */
   const used = (connector: Connector) => {
     const adapters = new Set((connector.plugin.capabilities ?? []).map((capability) => capability.split(":")[0]));
@@ -103,7 +105,10 @@ export function ConnectorsSection({ connectors, loading = false, open, settings,
             </ul>
           )}
         </section>
-        <details className="mb-4 rounded-xl border border-border bg-card p-3 text-sm">
+        <details
+          className="mb-4 rounded-xl border border-border bg-card p-3 text-sm"
+          onToggle={(event) => setDiagnosticsOpen(event.currentTarget.open)}
+        >
           <summary className="cursor-pointer font-medium">{t("connectors.diagnostics")}</summary>
           <p className="mt-2 text-muted-foreground">{t("connectors.diagnosticsHint")}</p>
           {providers.flatMap((provider) => provider.checks).length === 0 ? (
@@ -127,6 +132,10 @@ export function ConnectorsSection({ connectors, loading = false, open, settings,
               )}
             </ul>
           )}
+          {diagnosticsOpen &&
+            [...new Set(open.plugin.modules)].map((module) => (
+              <ViewSlot key={module} slot="settings" section={module} />
+            ))}
         </details>
         {own.length ? (
           renderSettings(own, open.title)

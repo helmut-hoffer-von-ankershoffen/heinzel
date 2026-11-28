@@ -5,6 +5,7 @@ enum WidgetEnrollmentResponse {
     case ok(Data)
     case unauthorized
     case conflict
+    case unsupported
     case unavailable
 }
 
@@ -33,6 +34,7 @@ enum WidgetEnrollmentResponse {
             if (location.origin !== new URL(origin).origin || localStorage.getItem('hz.device') !== device) return {state: 'unavailable'};
             if (response.status === 401 || response.status === 403) return {state: 'unauthorized'};
             if (response.status === 409) return {state: 'conflict'};
+            if (operation === 'negotiate' && response.status === 404) return {state: 'unsupported'};
             if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json' || !response.body) return {state: 'unavailable'};
             const reader = response.body.getReader();
             const decoder = new TextDecoder('utf-8', {fatal: true});
@@ -82,6 +84,7 @@ enum WidgetEnrollmentResponse {
         switch state {
         case "unauthorized": return .unauthorized
         case "conflict": return .conflict
+        case "unsupported": return operation == .negotiate ? .unsupported : .unavailable
         case "ok":
             guard let text = result["body"] as? String, text.utf8.count <= 4096 else { return .unavailable }
             return .ok(Data(text.utf8))
@@ -119,6 +122,7 @@ enum WidgetEnrollmentOutcome {
     case pending
     case unauthorized
     case conflict
+    case backendUnsupported
     case identityMismatch(ActivityCatalog.ClearResult)
 }
 
@@ -138,6 +142,8 @@ enum WidgetEnrollmentOutcome {
         guard current() else { return .pending }
         let status = await WidgetEnrollmentTransport.exchange(.negotiate, payload: nil, in: view, endpoint: endpoint,
                                                               fingerprint: fingerprint, isCurrent: current)
+        guard current() else { return .pending }
+        if case .unsupported = status { return .backendUnsupported }
         guard current(), case .ok(let data) = status,
               var plan = ActivityCatalog.planCancelledRecovery(url: enrollment.store.catalogURL, expected: reservation,
                                                                fingerprint: fingerprint, observedStatus: data) else { return .pending }
@@ -164,11 +170,13 @@ enum WidgetEnrollmentOutcome {
                 case .conflict:
                     let refreshed = await WidgetEnrollmentTransport.exchange(.negotiate, payload: nil, in: view, endpoint: endpoint,
                                                                              fingerprint: fingerprint, isCurrent: current)
+                    guard current() else { return .pending }
+                    if case .unsupported = refreshed { return .backendUnsupported }
                     guard current(), case .ok(let freshStatus) = refreshed,
                           let next = ActivityCatalog.resolveRecoveryConflict(url: enrollment.store.catalogURL, expected: reservation,
                               fingerprint: fingerprint, failedRequest: request, observedStatus: freshStatus) else { return .pending }
                     plan = next
-                case .unauthorized, .unavailable: return .pending
+                case .unauthorized, .unsupported, .unavailable: return .pending
                 }
             }
         }
@@ -203,6 +211,7 @@ enum WidgetEnrollmentOutcome {
         switch status {
         case .unauthorized: return .identityMismatch(enrollment.cancel(reservation))
         case .conflict: return .conflict
+        case .unsupported: return .backendUnsupported
         case .unavailable: return .pending
         case .ok(let data):
             switch enrollment.bind(data, reservation: reservation) {
@@ -225,7 +234,7 @@ enum WidgetEnrollmentOutcome {
                     switch response {
                     case .unauthorized: return .identityMismatch(enrollment.cancel(reservation))
                     case .conflict: return .conflict
-                    case .unavailable: return .pending
+                    case .unsupported, .unavailable: return .pending
                     case .ok(let receipt):
                         switch enrollment.complete(receipt, reservation: reservation) {
                         case .installed(let activation): return .installed(activation)

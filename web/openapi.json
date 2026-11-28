@@ -5615,6 +5615,14 @@
       "DaemonStatus": {
         "description": "Whether the daemon is installed, loaded and healthy.",
         "properties": {
+          "alarming": {
+            "description": "The failing jobs the doctor and the tray report: two failed runs in a row, a failed first run, or one failure older than two of the job's periods; one failure right after a good run is not yet a problem.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Alarming",
+            "type": "array"
+          },
           "executable": {
             "anyOf": [
               {
@@ -34623,6 +34631,62 @@
           }
         },
         "summary": "List active providers' navigation and owned Settings metadata without running their operations.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/ui/restore": {
+      "post": {
+        "description": "Bring back every contribution you hid from a slot, such as the widgets hidden from Today.\n\nHiding only takes a card off the screen: the module behind it keeps running, and its widget comes back here.\n\nRaises:\n    HeinzelError: If the user file's table isn't valid; nothing is overwritten.",
+        "operationId": "system_ui_restore",
+        "parameters": [
+          {
+            "description": "Where to bring hidden items back: `today` (default), `footer`, `sidebar` or `header`.",
+            "in": "query",
+            "name": "slot",
+            "required": false,
+            "schema": {
+              "default": "today",
+              "description": "Where to bring hidden items back: `today` (default), `footer`, `sidebar` or `header`.",
+              "enum": [
+                "footer",
+                "sidebar",
+                "header",
+                "today"
+              ],
+              "title": "Slot",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ContributionInfo"
+                  },
+                  "title": "Response System Ui Restore",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bring back every contribution you hid from a slot, such as the widgets hidden from Today.",
         "tags": [
           "system"
         ]

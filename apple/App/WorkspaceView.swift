@@ -43,6 +43,7 @@ struct WorkspaceView: WebRepresentable {
         // Hosts without a hostname display do not need this update.
     }
     var reportBackendVersion: (WorkspaceVersionObservation) -> Void = { _ in }
+    var reportWidgetBackendUnsupported: (Bool) -> Void = { _ in }
     var reportError: (WorkspaceProblem) -> Void
     var appearance: @MainActor @Sendable (Color) -> Void = { _ in
         // Hosts without native appearance integration ignore this update.
@@ -50,7 +51,7 @@ struct WorkspaceView: WebRepresentable {
 
     func makeCoordinator() -> Navigation {
         Navigation(endpoint: endpoint, isSelected: isSelected, requiresVerification: requiresVerification, ready: ready, reportHostName: reportHostName, reportBackendVersion: reportBackendVersion,
-                   reportError: reportError,
+                   reportWidgetBackendUnsupported: reportWidgetBackendUnsupported, reportError: reportError,
                    isWidgetWorkspaceCurrent: isWidgetWorkspaceCurrent, isMenuWorkspaceCurrent: isMenuWorkspaceCurrent,
                    selectedWorkspaceName: selectedWorkspaceName, openWorkspaceChooser: openWorkspaceChooser,
                    isEnrollmentViewCurrent: isEnrollmentViewCurrent)
@@ -304,6 +305,7 @@ struct WorkspaceView: WebRepresentable {
     #endif
 
     private func updateWidgetActivity(_ coordinator: Navigation) {
+        coordinator.reportWidgetBackendUnsupported = reportWidgetBackendUnsupported
         guard isSelected() else { return }
         coordinator.refreshWorkspaceVersion(revision: versionRefreshRevision)
         promptComposer?.navigation = coordinator

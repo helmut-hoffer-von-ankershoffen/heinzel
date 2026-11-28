@@ -174,6 +174,12 @@ export function describe(input: Inputs): View {
     if (!loading) rows.push({ id: "plugins", tone: "off", text: t("updates.pluginsChecking"), busy: true });
   }
 
+  // When plugins were last looked at, said once under the core line; the core line names its own check.
+  const pluginsAt = plan?.plugins_checked === true ? parse(plan.checked_at) : null;
+  const coreRow = rows.find((row) => row.id === "core");
+  if (pluginsAt && coreRow && !coreRow.detail)
+    coreRow.detail = t("updates.pluginsCheckedAt", { when: whenText(pluginsAt, now) });
+
   const allCurrent =
     !applying &&
     !input.problem &&

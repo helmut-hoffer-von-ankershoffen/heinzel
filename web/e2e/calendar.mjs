@@ -217,28 +217,33 @@ for (const [name, engine] of [
         `${name}/${size}: the footer pane is still open; focus=${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160))}`,
       );
       const turnOn = panel.getByRole("group", { name: "Actions" }).getByRole("button", { name: "Turn on reminders" });
-      assert.equal(
-        await turnOn.getAttribute("data-pane-action"),
-        "text",
-        `${name}/${size}: Turn on reminders lost its words and became an icon`,
-      );
-      assert.match(await turnOn.textContent(), /Turn on reminders/);
+      if (size !== "phone") {
+        assert.equal(
+          await turnOn.getAttribute("data-pane-action"),
+          "text",
+          `${name}/${size}: Turn on reminders lost its words and became an icon`,
+        );
+        assert.match(await turnOn.textContent(), /Turn on reminders/);
+      }
       if (size === "phone") {
-        // The row re-measures on resize: on the phone the lead wraps above the icons, widened it rejoins their line.
+        // The row re-measures on resize: on the phone the lead is an icon with a tooltip, widened it gets its words.
         const actions = panel.getByRole("group", { name: "Actions" });
         const layout = () =>
           actions.evaluate((row) => {
             const [lead, ...icons] = [...row.querySelectorAll("[data-pane-action]")].map((action) => ({
               top: Math.round(action.getBoundingClientRect().top),
               kind: action.getAttribute("data-pane-action"),
+              title: action.getAttribute("title"),
             }));
             return { words: row.getAttribute("data-words"), same: row.dataset.resized === "", lead, icons };
           });
         const phone = await layout();
-        assert.equal(phone.words, "wrap", `${name}/phone: the row has no room for the lead beside the icons`);
+        assert.equal(phone.words, "none", `${name}/phone: the row has no room for the lead's words beside the icons`);
         assert.ok(
-          phone.icons.length && phone.icons.every((icon) => icon.top > phone.lead.top && icon.kind === "icon"),
-          `${name}/phone: the lead sits on its own line above the icons ${JSON.stringify(phone)}`,
+          phone.lead.kind === "icon" &&
+            phone.lead.title === "Turn on reminders" &&
+            phone.icons.every((icon) => icon.top === phone.lead.top && icon.kind === "icon"),
+          `${name}/phone: the lead is an icon with a tooltip on the one line ${JSON.stringify(phone)}`,
         );
         // Marked, so the widened row is provably the same element re-measured, not a fresh mount.
         await actions.evaluate((row) => {
@@ -252,7 +257,7 @@ for (const [name, engine] of [
           `${name}/phone widened: the row is back on one line with the lead's words ${JSON.stringify(wide)}`,
         );
         await page.setViewportSize(viewport);
-        await actions.and(page.locator('[data-words="wrap"]')).waitFor({ timeout: 10000 });
+        await actions.and(page.locator('[data-words="none"]')).waitFor({ timeout: 10000 });
       }
       await turnOn.click();
       const confirmation = page.locator("[data-operation]");

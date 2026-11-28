@@ -61,6 +61,7 @@ from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _process_birth
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._abandoned_mutation import host_boot, mutation_record
+from heinzel.modules.system.daemon._alarming import alarming_jobs
 from heinzel.modules.system.daemon._handover_files import (
     handover_absolute_path as _handover_absolute_path,
 )
@@ -193,15 +194,6 @@ def _platform_boot_identity(platform: str, runner: Runner, linux_path: Path = LI
         return str(parsed) if text.lower() == str(parsed) else None
     except (OSError, ValueError, UnicodeError, HeinzelError):
         return None
-
-
-def _failed_once_after_success(ledger: Ledger, job: str) -> bool:
-    """Whether the job's newest run failed and the run before it worked; skipped slots don't count as runs."""
-    try:
-        ran = [receipt for receipt in ledger.chain(job) if receipt.disposition is not Disposition.SKIPPED]
-    except HeinzelError:
-        return False
-    return len(ran) > 1 and ran[-1].disposition is Disposition.FAILED and ran[-2].disposition is Disposition.RENDERED
 
 
 _HOLDERS = {"tick": "the background service's current run of its jobs", "other": "an update or another Heinzel change"}
@@ -953,6 +945,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             last_tick_interval_minutes=tick_interval,
             jobs=len(jobs),
             failing=[job.job for job in jobs if job.problem or job.last_disposition is Disposition.FAILED],
+            alarming=alarming_jobs(jobs, Ledger(self.receipts_dir), self._clock(), self._zone),
             version=version,
             installed_version=installed_version,
             installed_at=self._state_timestamp(recorded, "installed_at") if installed else None,
@@ -1088,7 +1081,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     fix="See `hz system daemon logs`; `hz heinzel check` lists problems in contracts",
                 )
             )
-        failing = self._failing_for_doctor()
+        failing = alarming_jobs(self.jobs(), Ledger(self.receipts_dir), self._clock(), self._zone)
         if failing:
             checks.append(
                 Check(
@@ -1099,22 +1092,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 )
             )
         return checks
-
-    def _failing_for_doctor(self) -> list[str]:
-        """Jobs the doctor reports: one failed run right after a good one is a hiccup, not yet a problem.
-
-        `status().failing` still names every job whose last run failed. The doctor, and the notice it raises, wait
-        for the second failed run in a row, so one unreachable feed doesn't degrade the whole installation.
-        """
-        ledger = Ledger(self.receipts_dir)
-        failing: list[str] = []
-        for job in self.jobs():
-            if job.problem is None and job.last_disposition is not Disposition.FAILED:
-                continue
-            if job.problem is None and _failed_once_after_success(ledger, job.job):
-                continue
-            failing.append(job.job)
-        return failing
 
     def jobs(self) -> list[JobInfo]:
         """Every job the kernel knows, with its schedule, next slot and last run; a damaged ledger is a problem."""

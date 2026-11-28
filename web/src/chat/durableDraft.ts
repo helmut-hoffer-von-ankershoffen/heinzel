@@ -102,6 +102,44 @@ export function prefillDurableDraft(sessionId: string, text: string): boolean {
   return true;
 }
 
+/** How long a queued send waits for its chat to show the text before it lapses. */
+const SEND_WINDOW_MS = 60_000;
+/** Text a Shortcut or chat link asked to send at once (ADR 0170), per Heinzel, until its chat takes it. */
+const sends = new Map<string, { text: string; until: number }>();
+export const SEND_REQUESTED = "hz:durable-send-requested";
+
+/**
+ * Put `text` in a Heinzel's composer and ask its chat to send it at once (ADR 0170). Never over the person's work: with
+ * a draft or a message on its way the text only joins the draft ("busy"); "failed" when the tab can't keep it.
+ */
+export function queueDurableSend(
+  sessionId: string,
+  text: string,
+  now: () => number = Date.now,
+): "queued" | "busy" | "failed" {
+  const key = `${PREFIX}${sessionId}`;
+  const { state, error } = read(key, sessionId);
+  if (error) return "failed";
+  if (hasWork(state)) return prefillDurableDraft(sessionId, text) ? "busy" : "failed";
+  if (!prefillDurableDraft(sessionId, text)) return "failed";
+  sends.set(sessionId, { text, until: now() + SEND_WINDOW_MS });
+  window.dispatchEvent(new CustomEvent(SEND_REQUESTED, { detail: sessionId }));
+  return "queued";
+}
+
+/** Whether the chat should send now: a queued send for this Heinzel whose text the composer shows; taken once. */
+export function takeDurableSend(sessionId: string, shown: string, now: () => number = Date.now): boolean {
+  const queued = sends.get(sessionId);
+  if (!queued) return false;
+  if (now() > queued.until) {
+    sends.delete(sessionId);
+    return false;
+  }
+  if (queued.text !== shown) return false;
+  sends.delete(sessionId);
+  return true;
+}
+
 /** Keep unsent and idempotently retryable work in this tab, scoped to one durable session. */
 export function useDurableDraft(sessionId: string) {
   const key = `${PREFIX}${sessionId}`;

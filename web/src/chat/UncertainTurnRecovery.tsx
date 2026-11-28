@@ -100,9 +100,12 @@ export function UncertainTurnRecovery({
   const state = useTurnState(sessionId, requestId);
   const begin = useTurnAction(sessionId, requestId);
   const acknowledgementKey = `${authorityEpoch()}:${sessionId}:${requestId}:${state.data?.status}`;
-  const acknowledged = acknowledgement === acknowledgementKey;
+  // Expired input that never started is simply not sent: nothing ran, the server re-checks that under its lock (bmfv).
+  const notSent = allowPendingExpired && state.data?.status === "pending";
+  const acknowledged = acknowledgement === acknowledgementKey || notSent;
   const setAside = async () => {
     const status = state.data?.status;
+    let done = false;
     if (
       !acknowledged ||
       busy ||
@@ -134,6 +137,7 @@ export function UncertainTurnRecovery({
       if (!response.ok || !data) throw problem(response.status, failure);
       if (data.session_id !== sessionId || data.request_id !== requestId || data.status !== "abandoned")
         throw new Error("Unexpected resolution");
+      done = notSent;
     } catch {
       if (action.current()) setError(true);
     } finally {
@@ -142,17 +146,30 @@ export function UncertainTurnRecovery({
       if (action.current()) setBusy(false);
       action.finish();
     }
+    if (done && action.current()) onResolved();
   };
   return (
     <section aria-label="Resolve an uncertain turn" className="space-y-2 rounded border border-border p-2 text-sm">
       {state.isError && <p role="alert">The saved turn state could not be checked.</p>}
       {error && <p role="alert">The set-aside request was not confirmed. Check the saved state before proceeding.</p>}
-      {(allowPendingDaemon || allowPendingExpired) && state.data?.status === "pending" && (
+      {notSent && (
+        <>
+          <p>Not sent. Write it again to retry.</p>
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy || state.isError || state.isFetching}
+            onClick={() => void setAside()}
+          >
+            Try again
+          </Button>
+        </>
+      )}
+      {allowPendingDaemon && !allowPendingExpired && state.data?.status === "pending" && (
         <>
           <p>
-            {allowPendingExpired
-              ? "This input is no longer retained and no model work has been recorded as started. Setting it aside cancels this input without replaying it."
-              : "No model work has been recorded as started for this background turn. Setting it aside prevents a later launch."}
+            No model work has been recorded as started for this background turn. Setting it aside prevents a later
+            launch.
           </p>
           <label className="flex items-start gap-2">
             <input
@@ -160,11 +177,7 @@ export function UncertainTurnRecovery({
               checked={acknowledged}
               onChange={(event) => setAcknowledgement(event.target.checked ? acknowledgementKey : null)}
             />
-            <span>
-              {allowPendingExpired
-                ? "I understand this expired, unstarted input will be set aside."
-                : "I understand this unstarted background turn will be set aside."}
-            </span>
+            <span>I understand this unstarted background turn will be set aside.</span>
           </label>
           <Button
             type="button"

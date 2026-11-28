@@ -49,7 +49,7 @@ it("is green only when a fresh check confirmed Heinzel and the plugins", () => {
   const view = describe(base);
   expect(view.tone).toBe("ok");
   expect(view.allCurrent).toBe(true);
-  expect(texts({})).toEqual(["Heinzel 0.9.27 is up to date · checked 10:32"]);
+  expect(texts({})).toEqual(["Heinzelmännchen 0.9.27 is up to date · 10:32"]);
 });
 
 it("stays neutral when the plugins were not confirmed", () => {
@@ -132,10 +132,10 @@ it("gives Heinzel and each plugin its own line when they differ", () => {
     },
   });
   expect(view.rows.map((row) => row.text)).toEqual([
-    "Heinzel 0.9.28 is available",
+    "Heinzelmännchen 0.9.28 is available",
     "heinzel-weather 0.9.3 is available",
-    "heinzel-google is pinned to 0.9.1; Heinzel skips it",
-    "heinzel-acme from git isn't updated by Heinzel",
+    "heinzel-google is pinned to 0.9.1; updates skip it",
+    "heinzel-acme from git isn't updated by Heinzelmännchen",
   ]);
   expect(view.count).toBe(2);
   expect(view.tone).toBe("warn");
@@ -160,14 +160,14 @@ it("groups plugins Heinzel doesn't update by source into one line with the one c
     {
       id: "hold:git",
       tone: "off",
-      text: "4 plugins from git aren't updated by Heinzel",
+      text: "4 plugins from git update only by hand",
       detail: "heinzel-a, heinzel-b, heinzel-c, heinzel-d. To update one, add it again under Plugins.",
       unpin: undefined,
     },
     {
       id: "hold:heinzel-e",
       tone: "off",
-      text: "heinzel-e from a folder isn't updated by Heinzel",
+      text: "heinzel-e from a folder isn't updated by Heinzelmännchen",
       detail: undefined,
       unpin: undefined,
     },
@@ -182,7 +182,7 @@ it("keeps core current and a held plugin from showing green", () => {
   });
   expect(view.tone).toBe("off");
   expect(view.rows[0]?.tone).toBe("ok");
-  expect(view.rows.map((row) => row.text)).toContain("heinzel-google is pinned to 0.9.1; Heinzel skips it");
+  expect(view.rows.map((row) => row.text)).toContain("heinzel-google is pinned to 0.9.1; updates skip it");
 });
 
 it("describes folders and links, progress, and a failed update with its reason", () => {
@@ -197,10 +197,13 @@ it("describes folders and links, progress, and a failed update with its reason",
       },
     }),
   ).toEqual(
-    expect.arrayContaining(["a from a folder isn't updated by Heinzel", "b from a link isn't updated by Heinzel"]),
+    expect.arrayContaining([
+      "a from a folder isn't updated by Heinzelmännchen",
+      "b from a link isn't updated by Heinzelmännchen",
+    ]),
   );
   expect(describe({ ...base, phase: "Installing" }).rows[0]).toMatchObject({ text: "Installing", busy: true });
-  expect(describe({ ...base, plan: { ...plan, phase: "applying" } }).rows[0]?.text).toBe("Updating Heinzel…");
+  expect(describe({ ...base, plan: { ...plan, phase: "applying" } }).rows[0]?.text).toBe("Updating Heinzelmännchen…");
   const failed = describe({ ...base, problem: "Installer failed." });
   expect(failed.tone).toBe("bad");
   expect(failed.rows[0]).toMatchObject({ text: "Installer failed.", alert: true });
@@ -213,13 +216,13 @@ it("says a newer release waits for its acceptance, and only while it is held", (
     plan: { ...plan, core_held: "0.9.31" },
   });
   expect(view.rows.map((row) => [row.id, row.tone, row.text])).toEqual([
-    ["core", "warn", "Heinzel 0.9.31 is available"],
-    ["core-held", "off", "Heinzel 0.9.31 is held back; you can still update"],
+    ["core", "warn", "Heinzelmännchen 0.9.31 is available"],
+    ["core-held", "off", "Heinzelmännchen 0.9.31 is held back; update by hand"],
   ]);
-  expect(texts({ plan: { ...plan, core_held: null } })).toEqual(["Heinzel 0.9.27 is up to date · checked 10:32"]);
+  expect(texts({ plan: { ...plan, core_held: null } })).toEqual(["Heinzelmännchen 0.9.27 is up to date · 10:32"]);
   expect(
     texts({ plan: { ...plan, phase: "off", reason: "Automatic updates are off.", core_held: "0.9.31" } }),
-  ).not.toContain("Heinzel 0.9.31 is held back; you can still update");
+  ).not.toContain("Heinzelmännchen 0.9.31 is held back; update by hand");
 });
 
 it("tells a failed update once, not again as the plan's message", () => {
@@ -227,4 +230,10 @@ it("tells a failed update once, not again as the plan's message", () => {
   const shown = texts({ plan: { ...plan, message: error }, problem: error });
   expect(shown.filter((text) => text === error)).toHaveLength(1);
   expect(texts({ message: error, problem: error }).filter((text) => text === error)).toHaveLength(1);
+});
+
+it("says when plugins were last checked, under the core line", () => {
+  const view = describe({ ...base, plan: { ...plan, checked_at: at("10:35") } });
+  expect(view.rows[0]?.detail).toBe("Plugins checked 10:35");
+  expect(describe({ ...base, plan: { ...plan, plugins_checked: false } }).rows[0]?.detail).toBeUndefined();
 });

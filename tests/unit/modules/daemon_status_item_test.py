@@ -77,7 +77,10 @@ def test_uninstall_is_an_operation_too():
 @pytest.mark.parametrize(
     ("fields", "text"),
     [
-        ({"failing": ["weekly-report", "standup"]}, "Background service failing: 2 of 3 jobs"),
+        (
+            {"failing": ["weekly-report", "standup"], "alarming": ["weekly-report", "standup"]},
+            "Background service has problems: 2 of 3 jobs",
+        ),
         ({"last_tick": NOW - timedelta(minutes=11)}, "Background service not ticking"),
         ({"loaded": False}, "Background service not loaded"),
     ],
@@ -140,6 +143,13 @@ def test_a_tick_from_an_older_hz_warns_and_offers_a_restart():
     assert restart.operation == "restart"
 
 
+def test_one_failed_run_the_doctor_calls_a_hiccup_keeps_the_tray_calm():
+    """The tray reads the doctor's rule (`alarming`), not every job whose last run failed (t3d2)."""
+    item = status_item(daemon(failing=["standup"], alarming=[]), NOW)
+    assert item.tone == "ok"
+    assert any(line.text == "Failing: standup" for line in item.detail)
+
+
 @pytest.mark.parametrize(
     "fields",
     [
@@ -148,7 +158,7 @@ def test_a_tick_from_an_older_hz_warns_and_offers_a_restart():
         {"installed": False},
         {"paused": True},
         {"loaded": False},
-        {"failing": ["workflow:me-weekly"]},
+        {"failing": ["workflow:me-weekly"], "alarming": ["workflow:me-weekly"]},
         {"last_tick": None, "installed_at": NOW},
         {"version": "0.0.1"},
     ],

@@ -5,6 +5,7 @@ import { routes } from "@/App";
 import { daemonStatusKey } from "@/api/daemon";
 import { Providers, queryClient } from "@/app/providers";
 import { DurableSession, grownReply } from "@/chat/DurableSession";
+import { queueDurableSend } from "@/chat/durableDraft";
 import { preserveUpdateWork } from "@/features/runtime/updates/work";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
 import { frame } from "@/test/chat";
@@ -773,6 +774,32 @@ describe("personal conversation links", () => {
     expect(screen.queryByText(/first recorded result/)).not.toBeInTheDocument();
   });
 
+  it("sends a Shortcut's or link's text at once, exactly once (ADR 0170)", async () => {
+    const accepted: Array<{ message: string }> = [];
+    mockApi({
+      ...shell,
+      "/api/heinzel/session": snapshot,
+      "/api/heinzel/chat": async (request: Request) => {
+        const body = await request.json();
+        accepted.push(body);
+        return { session_id: sessionId, request_id: body.request_id, disposition: "queued", inbox_position: 1 };
+      },
+      "/api/heinzel/answer-chat": async (request: Request) => {
+        const body = await request.json();
+        return {
+          session_id: sessionId,
+          request_id: body.request_id,
+          message: { id: "answer", seq: 3, role: "assistant" },
+        };
+      },
+    });
+    expect(queueDurableSend(sessionId, "What is on today?")).toBe("queued");
+    renderAt(`/heinzel?chat=${sessionId}`);
+    await waitFor(() => expect(accepted.map((body) => body.message)).toEqual(["What is on today?"]));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(accepted).toHaveLength(1);
+  });
+
   it("preserves an accepted message across a lost answer and retries only its exact request", async () => {
     const accepted: Array<{ request_id: string }> = [];
     const turns: unknown[] = [];
@@ -913,7 +940,7 @@ describe("personal conversation links", () => {
         if (attempts.length === 1) return { status: 503, body: { error: "lost" } };
         return {
           ...body,
-          owner: "u-" + "a".repeat(32),
+          owner: `u-${"a".repeat(32)}`,
           contract_revision: 1,
           contract_sha256: contract.preview_sha256,
           access: "claude-code-subscription",
