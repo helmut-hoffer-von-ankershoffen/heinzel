@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.integration
 
 REPO = Path(__file__).resolve().parents[2]
@@ -60,7 +62,7 @@ def _make(tmp_path, platform, levels, *, execute=False, fail_serial=False):
         },
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=scaled(10),
         check=False,
     )
     plan = json.loads(trace.read_text())
@@ -146,7 +148,7 @@ def test_real_retirement_inventory_forms_a_complete_disjoint_unit_partition(tmp_
         env=os.environ | {"PYTHONDONTWRITEBYTECODE": "1"},
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=scaled(10),
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr

@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.integration
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/check_confidentiality.py"
 
@@ -24,7 +26,7 @@ def test_revision_option_cannot_write_a_file(tmp_path):
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=scaled(10),
     )
     assert result.returncode == 2
     assert "must be a branch, tag, commit or HEAD offset" in result.stderr
@@ -42,7 +44,7 @@ def _repo_with_a_marked_commit(path):
             capture_output=True,
             text=True,
             check=True,
-            timeout=10,
+            timeout=scaled(10),
         ).stdout.strip()
 
     git("init", "--quiet", "--initial-branch=main")
@@ -65,7 +67,7 @@ def _scan_messages(path, revisions):
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=scaled(10),
     )
 
 
@@ -89,7 +91,7 @@ def test_every_revision_form_the_hooks_use_is_scanned(tmp_path, range_text):
     "operand", ["--output=x", "-x..HEAD", "HEAD..--output=x", "$(touch x)", "no-such-branch", "HEAD~1;id"]
 )
 def test_anything_but_a_revision_is_refused_before_git_reads_it(tmp_path, operand):
-    subprocess.run([str(shutil.which("git")), "init", "--quiet"], cwd=tmp_path, check=True, timeout=10)
+    subprocess.run([str(shutil.which("git")), "init", "--quiet"], cwd=tmp_path, check=True, timeout=scaled(10))
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "--messages", operand],
         cwd=tmp_path,
@@ -100,7 +102,7 @@ def test_anything_but_a_revision_is_refused_before_git_reads_it(tmp_path, operan
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=scaled(10),
     )
     assert result.returncode == 2
     assert not (tmp_path / "x").exists()
@@ -110,8 +112,8 @@ def test_push_range_scans_added_lines_with_their_line_numbers(tmp_path):
     previous = _repo_with_a_marked_commit(tmp_path)
     (tmp_path / "doc.md").write_text("one\ntwo\n**fictional-sensitive-marker**\n", encoding="utf-8")
     git = [str(shutil.which("git")), "-c", "commit.gpgsign=false"]
-    subprocess.run([*git, "add", "-A"], cwd=tmp_path, check=True, timeout=10)
-    subprocess.run([*git, "commit", "-q", "-m", "docs: harmless"], cwd=tmp_path, check=True, timeout=10)
+    subprocess.run([*git, "add", "-A"], cwd=tmp_path, check=True, timeout=scaled(10))
+    subprocess.run([*git, "commit", "-q", "-m", "docs: harmless"], cwd=tmp_path, check=True, timeout=scaled(10))
     env = {
         **{key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
         "CONFIDENTIAL_TERMS": "fictional-sensitive-marker",
@@ -125,7 +127,7 @@ def test_push_range_scans_added_lines_with_their_line_numbers(tmp_path):
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=scaled(10),
     )
     assert result.returncode == 1
     assert "changed file 1:3: confidential term #1" in result.stderr

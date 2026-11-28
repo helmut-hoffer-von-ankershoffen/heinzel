@@ -42,13 +42,13 @@ def browser_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
             str(probe),
         ],
         check=True,
-        timeout=60,
+        timeout=scaled(60),
     )
     return probe
 
 
 def test_guest_clear_serializes_detach_failure_and_retry(browser_probe):
-    subprocess.run([str(browser_probe)], check=True, timeout=10)
+    subprocess.run([str(browser_probe)], check=True, timeout=scaled(10))
 
 
 def test_guest_open_requires_workspace_authentication_without_preview_flag(browser_probe):
