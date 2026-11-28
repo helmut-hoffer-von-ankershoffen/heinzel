@@ -31,4 +31,3 @@ src/heinzel/kernel/_runner_snapshot.py
 src/heinzel/kernel/_sign_in.py
 src/heinzel/kernel/_source_loading.py
 src/heinzel/kernel/recent_clients.py
-src/heinzel/kernel/session/_chat_tools.py

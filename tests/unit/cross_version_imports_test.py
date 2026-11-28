@@ -63,9 +63,7 @@ KNOWN_BROKEN: dict[str, set[str]] = {
 # Files #895 (published in 0.9.54) moved into kernel subpackages without a file at the old path: after a swap, a
 # 0.9.52 or 0.9.53 process holds their classes from the old file and loads a second copy from the new one. This
 # list may only shrink; nothing may be added to it.
-_MOVED_BY_895 = {
-    "heinzel.kernel.session._chat_tools",
-}
+_MOVED_BY_895: set[str] = set()
 KNOWN_SPLIT: dict[str, set[str]] = {
     "0.9.52": _MOVED_BY_895,
     "0.9.53": _MOVED_BY_895,
