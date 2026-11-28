@@ -87,6 +87,10 @@ data.
   it says otherwise; an action in `header`; a widget in `today`. The person turns each slot on or off: `hz system ui
   show|hide <id> [--slot <slot>]` writes `[system.ui.contributions."<id>"] <slot> = true|false` to the user file
   (`HZ_SYSTEM_UI__CONTRIBUTIONS`), user scope like the theme (`ignored_in_project`); a slot not named keeps its default.
+  `hz system ui restore [--slot <slot>]` (default `today`) brings back every contribution hidden from a slot in one
+  step. It runs on the CLI and MCP heads only (`heads={"cli", "mcp"}`), not on the web head: the app lists each
+  hidden widget and restores it one by one through `show`, so the person sees what comes back; a bulk restore there
+  would bring back cards without naming them.
   Every entry carries `slots`, the effective choice, and `hz system ui list` lists them without running anything, so
   the app's Settings shows "Show in footer", "Show in sidebar", … on the page of every module that contributes, with
   no code per plugin.
