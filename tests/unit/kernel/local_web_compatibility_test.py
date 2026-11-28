@@ -141,7 +141,7 @@ def test_origin_policy_boundaries_match_settings():
     runtime = service.LocalWebRuntime()
     runtime.apply_origins(origins)
     assert runtime.loaded_origins == Settings.model_validate({"ui_allowed_origins": origins}).ui_allowed_origins
-    assert "https://example.com" in runtime.loaded_origins
+    assert {"https://example.com"} <= set(runtime.loaded_origins)  # normalized: lower case, default port dropped
     runtime.apply_origins(frozenset())
     assert runtime.loaded_origins == frozenset()
 

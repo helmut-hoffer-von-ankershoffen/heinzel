@@ -85,4 +85,4 @@ def test_the_person_imports_ticked_chrome_sites_and_removes_one_in_settings(make
     )
     assert not [secret for secret in SECRETS if secret in written]
     assert PASSWORD.decode() not in written
-    assert "example.co.uk" in (settings.state_dir / "ui/browser-cookies.json").read_text()
+    assert "example.co.uk" in json.loads((settings.state_dir / "ui/browser-cookies.json").read_text())["sites"]
