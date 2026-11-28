@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from heinzel import Config, Module, ModuleSettings, __version__
 from heinzel.heads import web
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 TOKEN = "t" * 43
@@ -200,19 +201,19 @@ def test_an_idle_connection_outlives_the_old_five_second_close(make_kernel, monk
     )
     thread.start()
     try:
-        assert started.wait(10)
+        assert started.wait(scaled(10))
         address = urlsplit(urls[0])
         headers = {"Authorization": f"Bearer {address.fragment.removeprefix('token=')}"}
-        connection = http.client.HTTPConnection(address.hostname, address.port, timeout=5)
+        connection = http.client.HTTPConnection(address.hostname, address.port, timeout=scaled(5))
         connection.request("GET", "/api/lifecycle", headers=headers)
         assert connection.getresponse().read()
         socket = connection.sock
-        time.sleep(6)
+        time.sleep(scaled(6))
         connection.request("GET", "/api/lifecycle", headers=headers)
         assert connection.getresponse().status == 200
         assert connection.sock is socket
         connection.close()
     finally:
         servers[0].should_exit = True
-        thread.join(10)
+        thread.join(scaled(10))
     assert not thread.is_alive()

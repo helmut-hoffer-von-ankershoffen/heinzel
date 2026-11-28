@@ -32,12 +32,6 @@ LEGACY = {
     "tests/integration/ui_test.py": 5,
     "tests/integration/web_auto_update_stream_test.py": 6,
     "tests/integration/web_chatgpt_signin_test.py": 11,
-    "tests/integration/web_lifecycle_test.py": 4,
-    "tests/integration/web_state_directory_test.py": 10,
-    "tests/integration/web_widget_apple_contract_test.py": 5,
-    "tests/integration/web_widget_fence_test.py": 2,
-    "tests/integration/web_widget_test.py": 4,
-    "tests/integration/web_widget_webkit_contract_test.py": 6,
 }
 """Integration and end-to-end files with bare limits today, and how many: each count may only shrink (fix it, then
 lower it here; a file at 0 leaves the list).
