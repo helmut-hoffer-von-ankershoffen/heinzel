@@ -8,7 +8,6 @@ src/heinzel/kernel/_bounded_process.py
 src/heinzel/kernel/_browser.py
 src/heinzel/kernel/_browser_relay.py
 src/heinzel/kernel/_calendar_reminders.py
-src/heinzel/kernel/_calendar_sources.py
 src/heinzel/kernel/_captured_source.py
 src/heinzel/kernel/_captured_write.py
 src/heinzel/kernel/_claude_code.py
@@ -45,9 +44,6 @@ src/heinzel/kernel/ai/_agent_writes.py
 src/heinzel/kernel/ai/_agents.py
 src/heinzel/kernel/ai/_ai.py
 src/heinzel/kernel/ai/_ai_models.py
-src/heinzel/kernel/ai/_capabilities.py
-src/heinzel/kernel/ai/_capability_schema.py
-src/heinzel/kernel/ai/_features.py
 src/heinzel/kernel/ai/_playbooks.py
 src/heinzel/kernel/ai/_skills.py
 src/heinzel/kernel/install/_host_maintenance.py
