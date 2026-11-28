@@ -103,7 +103,7 @@ function quitHarness(result, rejects = false) {
     BrowserWindow: { getAllWindows: () => [window] },
     dialog: { showErrorBox: (...args) => dialogs.push(args) },
     ipcMain: { handle() {} }, lifecycle: {}, path: {},
-    createBrowserAgent: () => ({}), newBridgeToken: () => "token", BRIDGE_TOKEN_ENV: "HEINZEL_UI_BROWSER_BRIDGE", createBrowserBridge: () => ({ start() {}, stop() {} }),
+    createBrowserAgent: () => ({}), createCookieImport: () => ({}), withCookieImport: (agents) => agents, newBridgeToken: () => "token", BRIDGE_TOKEN_ENV: "HEINZEL_UI_BROWSER_BRIDGE", createBrowserBridge: () => ({ start() {}, stop() {} }),
     Menu: {}, shell: {}, isAllowedHelpUrl: () => false, appMenuTemplate: () => [], menuScript: () => "", createAboutHandler: () => () => {}, createAboutLinkHandler: () => () => {},
     initializeDesktopIdentity: () => true,
     createInstanceLifecycle: () => ({ acquire: () => true }),

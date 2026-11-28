@@ -1,6 +1,13 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render as mount, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { queryClient } from "@/app/providers";
 import { BrowserSettings } from "./BrowserSettings";
+
+// The Chrome sign-ins block reads the API; these tests are about the desktop controls, so its reads stay unanswered.
+const render = (element: ReactElement) =>
+  mount(<QueryClientProvider client={queryClient()}>{element}</QueryClientProvider>);
 
 afterEach(() => {
   Reflect.deleteProperty(window, "heinzelDesktop");

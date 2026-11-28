@@ -61,6 +61,8 @@ GOING_AWAY: Final = 1001
 HELLO_SECONDS: Final = 5.0
 ANSWER_SECONDS: Final = 60.0
 """How long one command may take in the desktop; a navigation waits for its page for 15 seconds at most."""
+WAITS_FOR_PERSON: Final = frozenset({"confirm", "cookies_consent"})
+"""Commands whose `seconds` argument is how long the desktop waits for the person."""
 CONFIRM_SLACK_SECONDS: Final = 10.0
 """Added to the seconds a commit card may wait for the person, so the desktop's own answer arrives first."""
 PENDING: Final = 64
@@ -182,7 +184,8 @@ class _Desktop:
                 msg = "Too many browser calls at once. Try again in a moment."
                 raise BrowserError(msg, code="rate")
             self._pending[identifier] = answer
-        seconds = command.arguments.get("seconds") if command.action == "confirm" else None
+        # A commit card and the cookie import's consent dialog (ADR 0173) wait for the person.
+        seconds = command.arguments.get("seconds") if command.action in WAITS_FOR_PERSON else None
         wait = ANSWER_SECONDS + (float(seconds) + CONFIRM_SLACK_SECONDS if isinstance(seconds, int | float) else 0.0)
         try:
             frame = json.dumps(wire_command(identifier, command))

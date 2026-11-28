@@ -79,7 +79,8 @@ async function fixture({ startupFails = false, failSecondProbe = false, initialL
       setPermissionRequestHandler: (value) => { session.requestPermission = value; },
       setDisplayMediaRequestHandler() {},
       setDevicePermissionHandler() {}, setBluetoothPairingHandler() {},
-      webRequest: { onBeforeRequest(handler) { session.beforeRequest = handler; }, onBeforeSendHeaders(filter, handler) { session.clientHeader = { filter, handler }; } }, on() {},
+      webRequest: { onBeforeRequest(handler) { session.beforeRequest = handler; }, onBeforeSendHeaders(filter, handler) { if (handler === undefined) session.identityHeaders = filter; else session.clientHeader = { filter, handler }; } }, on() {},
+      setUserAgent: (value) => { session.userAgent = value; }, registerPreloadScript: (value) => { session.preload = value; },
       clearStorageData: async () => { session.cleared = true; }, clearCache: async () => {},
     };
     sessions.push(session); return session;
@@ -158,7 +159,7 @@ async function fixture({ startupFails = false, failSecondProbe = false, initialL
     createMiniBrowser: (options) => createMiniBrowser({ ...options, createView: guestView,
       createNetwork: async () => ({ configure: async () => {}, close() {}, authenticate: (_info, callback) => callback() }) }),
     createMediaPlayer: (options) => createMediaPlayer({ ...options, createView: guestView }),
-    createBrowserAgent: () => ({}), createBrowserBridge: () => ({ start: () => events.push("bridge-start"), stop: () => events.push("bridge-stop") }),
+    createBrowserAgent: () => ({}), createCookieImport: () => ({}), withCookieImport: (agents) => agents, createBrowserBridge: () => ({ start: () => events.push("bridge-start"), stop: () => events.push("bridge-stop") }),
     newBridgeToken: () => "bridge-secret", BRIDGE_TOKEN_ENV: "BRIDGE", createMcpOwner: () => ({ start: async () => false, quit: async () => ({ state: "owned-server-closed" }) }), createOwnedCli: cli,
     installSignalQuit: () => ({}), createAboutHandler: () => () => {}, createAboutLinkHandler: () => () => {},
     createPublicMediaHandler: () => () => {}, appMenuTemplate, menuLogLine: () => "menu", stopWithReport,
