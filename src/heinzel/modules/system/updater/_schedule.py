@@ -232,9 +232,11 @@ class Schedule:
             installed = self._kernel.resolve(Installation).installed_versions(list(plan.plugins))
         except Exception:  # noqa: BLE001 - unreadable metadata keeps the news; the next check asks again
             return
-        for name, version in list(plan.plugins.items()):
-            if name in installed and _not_newer(version, installed[name]):
-                del plan.plugins[name]
+        plan.plugins = {
+            name: version
+            for name, version in plan.plugins.items()
+            if not (name in installed and _not_newer(version, installed[name]))
+        }
         if not plan.pending:
             plan.window_at = plan.apply_at = None
             plan.postponements = 0
@@ -765,9 +767,9 @@ class Schedule:
             if latest is not None:
                 latest.applying = self.plan.applying
                 self.plan = latest
-            before = self.plan.to_json()
+            before = json.dumps(self.plan.to_json(), sort_keys=True)  # a copy: an in-place edit still counts
             yield self.plan
-            if folder is not None and self.plan.to_json() != before:
+            if folder is not None and json.dumps(self.plan.to_json(), sort_keys=True) != before:
                 self._save(folder=folder)
 
     def _save(self, *, folder: int | None = None) -> None:
