@@ -1273,6 +1273,7 @@ def test_gate_prior_policy_is_read_from_the_pinned_base(tmp_path):
                 cwd=cwd,
                 check=True,
                 capture_output=True,
+                timeout=scaled(30),
             )
 
         git("init", "-q")
@@ -1286,6 +1287,7 @@ def test_gate_prior_policy_is_read_from_the_pinned_base(tmp_path):
             cwd=root,
             env={**os.environ, "GITHUB_OUTPUT": str(output)},
             check=True,
+            timeout=scaled(30),
         )
         recorded = output.read_text()
         assert ("A dated and scoped prior decision." in recorded) == included
@@ -1356,7 +1358,9 @@ def test_scope_uses_event_comparison_when_the_pr_moves(tmp_path, filename, mode)
         DRAFT="false",
         ENABLED="true",
     )
-    result = subprocess.run(["bash", "-ec", _gate_scope_script()], env=env, capture_output=True, check=False)
+    result = subprocess.run(
+        ["bash", "-ec", _gate_scope_script()], env=env, capture_output=True, check=False, timeout=scaled(5)
+    )
     if mode is None:
         assert result.returncode != 0
         assert not output.exists()

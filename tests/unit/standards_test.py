@@ -289,6 +289,10 @@ ENV_READ = re.compile(
 CODE_SUFFIXES = (".py", ".sh", ".jinja", ".swift")
 NOT_SETTINGS = {  # names or prefixes that aren't settings of Heinzelmännchen's modules: why they are fine
     "HZ_URL": "a constant in tests/e2e/docs_test.py, not a variable",
+    "HZ_TIMEOUT": "a constant of the installer (services.install._tool_commands), not a variable",
+    "HZ_DISPOSABLE_NATIVE_CI": "set by ci.yml on disposable runners; the Makefile's native-CI guard reads it",
+    "HZ_JOURNEY_VISIBLE": "read by the desktop browser journey scripts (desktop/e2e), which this scan doesn't parse",
+    "HZ_TOKEN": "a foreign MCP entry's environment in a harness-check fixture, which hz must refuse to own",
     "HZ_CREDENTIAL_": "credentials in the environment fallback, named per declared credential (ADR 0030)",
     "HZ_EXAMPLE__": "settings of the `example` module tests define",
     "HZ_WORKFLOW__": "the heinzel module's old prefix, read for one minor release (ADR 0051)",
