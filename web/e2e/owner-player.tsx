@@ -38,10 +38,16 @@ const host = window as unknown as {
   heinzelDesktop: unknown;
 };
 host.albumCalls = [];
+(window as unknown as { shared: unknown[] }).shared = [];
 host.albumState = state;
 host.heinzelDesktop = {
   clientFlavor: "native",
   clientOS: "macOS",
+  // The host's share sheet: records what it was given.
+  share: async (request: { title: string; url: string }) => {
+    (window as unknown as { shared: unknown[] }).shared.push(request);
+    return true;
+  },
   album: async (action: string, options?: { trackID?: string; seconds?: number; gain?: number }) => {
     host.albumCalls.push([action, options ?? null]);
     if (action === "select" && options?.trackID) {
@@ -49,6 +55,13 @@ host.heinzelDesktop = {
       Object.assign(state, { title: track?.title ?? "", positionSeconds: 0, playing: true, active: true });
       state.media = { ...state.media, selectedTrackID: options.trackID };
     }
+    if (action === "next" || action === "previous") {
+      const index = tracks.findIndex((each) => each.id === state.media.selectedTrackID);
+      const track = tracks[(index + (action === "next" ? 1 : tracks.length - 1)) % tracks.length] ?? tracks[0];
+      Object.assign(state, { title: track?.title ?? "", positionSeconds: 0 });
+      state.media = { ...state.media, selectedTrackID: track?.id ?? null };
+    }
+    if (action === "play") Object.assign(state, { playing: true, active: true });
     if (action === "toggle") state.playing = !state.playing;
     if (action === "pausePlayback" || action === "releasePlayback")
       Object.assign(state, { playing: false, active: false });

@@ -100,6 +100,54 @@ try {
         assert.ok(corner >= 6, `${where}: rounded docked artwork (${corner}px)`);
         await shot("docked-artwork");
 
+        // q0h28: pop-out and close share the title's first line; Share beside the byline adds no height.
+        const head = player.locator("header");
+        const layout = await head.evaluate((header) => {
+          const box = (element) => element.getBoundingClientRect();
+          const title = header.querySelector("[data-player-title-row] p");
+          const close = header.querySelector('[aria-label="Stop and close the player"]');
+          const share = header.querySelector('[aria-label="Share"]');
+          const withShare = box(header).height;
+          share.style.display = "none";
+          const without = box(header).height;
+          share.style.display = "";
+          return {
+            titleTop: box(title).top,
+            closeTop: box(close).top,
+            closeBottom: box(close).bottom,
+            withShare,
+            without,
+          };
+        });
+        assert.equal(layout.withShare, layout.without, `${where}: Share adds no height ${JSON.stringify(layout)}`);
+        assert.ok(layout.closeTop <= layout.titleTop + 2, `${where}: close is on the title's first line`);
+        await player.getByRole("button", { name: "Share", exact: true }).click();
+        assert.deepEqual(await page.evaluate(() => window.shared.at(-1)), {
+          title: "Berlin Morning",
+          url: "https://soundcloud.com/latentheinzels/berlin-morning-riemanns",
+        });
+        await shot("header-share");
+
+        // x1oma: the host's current track title shows from the restored start, after Next, and after a change made
+        // outside the page (the widget or the system player), paused too.
+        const trackTitle = (text) => player.locator("p", { hasText: text }).first();
+        await trackTitle("Berlin Morning").waitFor();
+        await player.getByRole("button", { name: "Next track", exact: true }).click();
+        await trackTitle("Paris Interlude: Afternoon").waitFor();
+        await page.evaluate(() => {
+          Object.assign(window.albumState, { title: "Paris Interlude: Evening to Night", playing: false });
+          window.albumState.media = { ...window.albumState.media, selectedTrackID: "paris-evening-to-night" };
+          window.dispatchEvent(new Event("heinzel-album-change"));
+        });
+        await trackTitle("Paris Interlude: Evening to Night").waitFor();
+        await player.getByRole("button", { name: "Play Album", exact: true }).waitFor();
+        await shot("title-after-widget-change");
+        await page.evaluate(() => {
+          window.albumState.playing = true;
+          window.dispatchEvent(new Event("heinzel-album-change"));
+        });
+        await player.getByRole("button", { name: "Pause Album", exact: true }).waitFor();
+
         // raws4: the menu's choice reaches the host as `select` for that track, and the card follows it.
         await player.getByRole("combobox", { name: "Choose album track" }).selectOption({ label: LONG });
         await player.locator("p", { hasText: LONG }).waitFor();
@@ -244,6 +292,19 @@ try {
             `${where}: the stream was neither sought nor paused`,
           );
           assert.equal(await video.evaluate(() => window.loads), 1, `${where}: the frame never reloaded`);
+
+          // x1oma: picking the album from the speaker starts it with its track title showing at once.
+          await page.getByRole("button", { name: /^Choose a soundscape/ }).click();
+          await page
+            .getByRole("dialog", { name: "Sound", exact: true })
+            .getByRole("radio", { name: /^Dreaming of Electric Snow/ })
+            .click();
+          await player.waitFor();
+          await player
+            .locator("p", { hasText: await page.evaluate(() => window.albumState.title) })
+            .first()
+            .waitFor();
+          await shot("title-after-album-pick");
         }
         assert.deepEqual(errors, [], `${where}: page errors`);
         results.push({ engine: engineName, form, ok: true });
