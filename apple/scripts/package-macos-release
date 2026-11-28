@@ -39,5 +39,13 @@ xcrun notarytool store-credentials "$HEINZEL_MAC_NOTARY_PROFILE" --key "$scratch
     --key-id "$HEINZEL_MAC_NOTARY_KEY_ID" --issuer "$HEINZEL_MAC_NOTARY_ISSUER" --keychain "$keychain"
 rm -f -- "$scratch/identity.p12" "$scratch/notary.p8"
 unset HEINZEL_MAC_CERTIFICATE_B64 HEINZEL_MAC_CERTIFICATE_PASSWORD HEINZEL_MAC_NOTARY_KEY_B64
+cloud="$(bash apple/scripts/install-macos-cloud-profiles "$scratch")"
+unset HEINZEL_MAC_APP_PROFILE_B64 HEINZEL_MAC_WIDGET_PROFILE_B64
+while IFS='=' read -r key value; do
+    case "$key" in
+        HEINZEL_ICLOUD_SIGN_IN|HEINZEL_MAC_PROFILE|HEINZEL_MAC_WIDGET_PROFILE) export "$key=$value" ;;
+        *) printf '%s\n' 'Unexpected iCloud profile setting.' >&2; exit 2 ;;
+    esac
+done <<< "$cloud"
 
 make desktop-swift-package

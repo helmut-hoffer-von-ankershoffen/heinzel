@@ -263,6 +263,37 @@ struct WorkspaceCloudDirectory {
     }
 }
 
+/// Whether this Mac build may use iCloud Keychain at all. A Mac app reads and writes synced sign-ins only when it was
+/// signed with a provisioning profile that grants its Keychain group; the build records that as `HeinzelCloudSignIn`.
+enum CloudSignInCapability {
+    static let infoKey = "HeinzelCloudSignIn"
+
+    enum Summary: Equatable { case checking, notInBuild, unavailable, empty, available }
+
+    static func enabled(_ info: [String: Any]?) -> Bool { info?[infoKey] as? String == "YES" }
+
+    /// An unentitled Mac app sees an empty Keychain, which must not read as "no sign-ins were shared".
+    static func summary(buildEnabled: Bool, access: WorkspaceCloudDirectory.Access) -> Summary {
+        guard buildEnabled else { return .notInBuild }
+        switch access {
+        case .checking: return .checking
+        case .unavailable: return .unavailable
+        case .empty: return .empty
+        case .available: return .available
+        }
+    }
+
+    static func detail(_ summary: Summary) -> String {
+        switch summary {
+        case .checking: "Checking iCloud Keychain"
+        case .notInBuild: "Off: this app build is not signed for iCloud Keychain."
+        case .unavailable: "iCloud Keychain could not be read"
+        case .empty: "Keychain is readable. No synced sign-ins on this device."
+        case .available: "Synced workspace sign-ins are readable"
+        }
+    }
+}
+
 /// The "Sync Sign-in with iCloud" switch. A missing value means on; only an explicit stored false stays off.
 enum CloudSyncPreference {
     static let key = "syncWorkspaceSignIn"

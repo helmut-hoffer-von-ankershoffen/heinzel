@@ -259,6 +259,25 @@ import Foundation
         precondition(CloudSignInPlan.decide(existingToken: "hzd_abc", publishedAt: stale, hostRefusedIt: false, now: now) == .mint)
         print("PASS: iCloud sign-in uses a renewable device token")
         print("PASS: iCloud sign-in sync defaults on and keeps an explicit off")
+        verifyCloudSignInCapability()
+    }
+
+    private static func verifyCloudSignInCapability() {
+        precondition(CloudSignInCapability.enabled(["HeinzelCloudSignIn": "YES"]))
+        for info: [String: Any]? in [nil, [:], ["HeinzelCloudSignIn": "NO"], ["HeinzelCloudSignIn": ""], ["HeinzelCloudSignIn": true]] {
+            precondition(!CloudSignInCapability.enabled(info))
+        }
+        // An unentitled Mac build reads an empty Keychain; that must name the build, not "nothing was shared".
+        for access in [WorkspaceCloudDirectory.Access.checking, .unavailable, .empty, .available] {
+            precondition(CloudSignInCapability.summary(buildEnabled: false, access: access) == .notInBuild)
+        }
+        precondition(CloudSignInCapability.summary(buildEnabled: true, access: .empty) == .empty)
+        precondition(CloudSignInCapability.summary(buildEnabled: true, access: .available) == .available)
+        precondition(CloudSignInCapability.summary(buildEnabled: true, access: .unavailable) == .unavailable)
+        precondition(CloudSignInCapability.summary(buildEnabled: true, access: .checking) == .checking)
+        let reason = CloudSignInCapability.detail(.notInBuild)
+        precondition(reason.contains("not signed for iCloud") && reason.count <= 60)
+        print("PASS: an iCloud-less build names its reason instead of an empty Keychain")
     }
 
     @MainActor private static func verifyVersionRefresh(now: Date) async {

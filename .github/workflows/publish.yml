@@ -21,6 +21,11 @@ on:
         required: false
       HEINZEL_MAC_NOTARY_KEY_B64:
         required: false
+      # Optional Developer ID provisioning profiles; both turn on iCloud sign-in in the Swift app.
+      HEINZEL_MAC_APP_PROFILE_B64:
+        required: false
+      HEINZEL_MAC_WIDGET_PROFILE_B64:
+        required: false
 
 permissions: {}
 
@@ -206,8 +211,10 @@ jobs:
           HEINZEL_MAC_NOTARY_KEY_B64: ${{ secrets.HEINZEL_MAC_NOTARY_KEY_B64 }}
           HEINZEL_MAC_NOTARY_KEY_ID: ${{ vars.HEINZEL_MAC_NOTARY_KEY_ID }}
           HEINZEL_MAC_NOTARY_ISSUER: ${{ vars.HEINZEL_MAC_NOTARY_ISSUER }}
+          # Both Developer ID provisioning profiles turn iCloud sign-in on; without them it stays off, with a warning.
+          HEINZEL_MAC_APP_PROFILE_B64: ${{ secrets.HEINZEL_MAC_APP_PROFILE_B64 }}
+          HEINZEL_MAC_WIDGET_PROFILE_B64: ${{ secrets.HEINZEL_MAC_WIDGET_PROFILE_B64 }}
           HEINZEL_HTTPS_LINKS: 'NO'
-          HEINZEL_ICLOUD_SIGN_IN: 'NO'
           HEINZEL_MAC_WIDGET_REFRESH: 'NO'
         run: make desktop-swift-sign-release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

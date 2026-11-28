@@ -641,7 +641,7 @@ struct ConnectionView: View {
     @AppStorage("cloudPublishNoticeShown") private var cloudPublishNoticeShown = false
     @AppStorage("publishedWorkspaceOrigin") private var publishedWorkspaceOrigin = ""
     @State private var syncStatus: String?
-    private let offersCloudSignIn = Bundle.main.object(forInfoDictionaryKey: "HeinzelCloudSignIn") as? String == "YES"
+    private let offersCloudSignIn = CloudSignInCapability.enabled(Bundle.main.infoDictionary)
     #endif
     @State private var link = ""
     @State private var endpoint: Endpoint?
@@ -1900,6 +1900,10 @@ struct ConnectionView: View {
                         }
                     }
                     .connectionPanel()
+                } else if endpoint.origin.scheme == "http" {
+                    Label(CloudSignInCapability.detail(.notInBuild), systemImage: "icloud.slash")
+                        .font(.footnote).foregroundStyle(ConnectionPalette.muted)
+                        .connectionPanel()
                 }
                 #endif
                 if dynamicTypeSize.isAccessibilitySize { directoryFooter(information) }
@@ -3782,12 +3786,20 @@ private struct ConnectionHelp: View {
     }
 
     fileprivate static func cloudStatus(_ access: WorkspaceCloudDirectory.Access) -> Result {
-        switch access {
-        case .checking: Result(.checking, "Checking iCloud Keychain")
-        case .unavailable: Result(.unavailable, "iCloud Keychain could not be read")
-        case .empty: Result(.optional, "Keychain is readable. No synced sign-ins on this device.")
-        case .available: Result(.passed, "Synced workspace sign-ins are readable")
+        #if os(macOS)
+        let buildEnabled = CloudSignInCapability.enabled(Bundle.main.infoDictionary)
+        #else
+        let buildEnabled = true // iOS apps always carry their own Keychain group.
+        #endif
+        let summary = CloudSignInCapability.summary(buildEnabled: buildEnabled, access: access)
+        let status: Status = switch summary {
+        case .checking: .checking
+        case .notInBuild: .off
+        case .unavailable: .unavailable
+        case .empty: .optional
+        case .available: .passed
         }
+        return Result(status, CloudSignInCapability.detail(summary))
     }
 
     fileprivate static func audioAvailability(for workspace: Endpoint?) -> Result {
