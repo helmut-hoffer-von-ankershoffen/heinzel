@@ -477,6 +477,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         guard let configuration, tabs.contains(where: { $0 === tab }) else { throw URLError(.cancelled) }
         let view = BrowserGuestView(frame: .zero, configuration: configuration)
+        view.customUserAgent = BrowserIdentity.guestUserAgent
         view.navigationDelegate = self
         view.uiDelegate = self
         view.isHidden = true

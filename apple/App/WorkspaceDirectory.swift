@@ -97,6 +97,39 @@ struct WorkspaceVersionObservation: Codable, Equatable {
     var daemonLoaded: Bool?
     var daemonOwned: Bool?
     var daemonStatusObservedAt: Date?
+    var installedSource: String?
+    var installedChannel: String?
+
+    /// The receipt kind the backend reported, in words; an unknown kind stays unknown.
+    var installSourceLabel: String? {
+        switch installedSource {
+        case "pypi": "PyPI"
+        case "release": "GitHub release"
+        case "edge": "Edge build"
+        case "url": "Wheel URL"
+        case "git": "Git"
+        case "local": "Local checkout"
+        default: nil
+        }
+    }
+
+    var channelLabel: String? {
+        switch installedChannel {
+        case "stable": "Stable"
+        case "edge": "Edge"
+        case "main": "Main"
+        default: nil
+        }
+    }
+
+    /// One line for the background service, from the last report only; never "running" without that evidence.
+    var backgroundServiceStatus: String {
+        if daemonObservationStale == true { return "Last tick overdue" }
+        if daemonLoaded == true && daemonObservationStale == false { return "Active" }
+        if daemonLoaded == true { return "Loaded" }
+        if daemonLastVersion != nil { return "Seen, status unknown" }
+        return "Unknown"
+    }
 
     var differentInstalledVersion: String? {
         guard let installed = installedVersion?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -142,6 +175,8 @@ struct WorkspaceVersionObservation: Codable, Equatable {
         observation.webRunningSince = date(data["webRunningSince"])
         observation.installedVersion = text(data["installedVersion"])
         observation.installedUpdatedAt = observation.installedVersion == nil ? nil : date(data["installedUpdatedAt"])
+        observation.installedSource = text(data["installedSource"])
+        observation.installedChannel = text(data["installedChannel"])
         observation.daemonLastVersion = text(data["daemonLastVersion"])
         observation.daemonLastObservedAt = date(data["daemonLastObservedAt"])
         observation.daemonObservationStale = flag("daemonObservationStale")
@@ -271,6 +306,37 @@ struct WorkspaceCloudDirectory {
         workspaces.append(workspace)
         // Reading one credential doesn't establish that the full directory is readable.
         if access == .empty { access = .available }
+    }
+}
+
+/// Whether this Mac build may use iCloud Keychain at all. A Mac app reads and writes synced sign-ins only when it was
+/// signed with a provisioning profile that grants its Keychain group; the build records that as `HeinzelCloudSignIn`.
+enum CloudSignInCapability {
+    static let infoKey = "HeinzelCloudSignIn"
+
+    enum Summary: Equatable { case checking, notInBuild, unavailable, empty, available }
+
+    static func enabled(_ info: [String: Any]?) -> Bool { info?[infoKey] as? String == "YES" }
+
+    /// An unentitled Mac app sees an empty Keychain, which must not read as "no sign-ins were shared".
+    static func summary(buildEnabled: Bool, access: WorkspaceCloudDirectory.Access) -> Summary {
+        guard buildEnabled else { return .notInBuild }
+        switch access {
+        case .checking: return .checking
+        case .unavailable: return .unavailable
+        case .empty: return .empty
+        case .available: return .available
+        }
+    }
+
+    static func detail(_ summary: Summary) -> String {
+        switch summary {
+        case .checking: "Checking iCloud Keychain"
+        case .notInBuild: "Off: this app build is not signed for iCloud Keychain."
+        case .unavailable: "iCloud Keychain could not be read"
+        case .empty: "Keychain is readable. No synced sign-ins on this device."
+        case .available: "Synced workspace sign-ins are readable"
+        }
     }
 }
 

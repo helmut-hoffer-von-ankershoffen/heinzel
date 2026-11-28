@@ -51,8 +51,13 @@ if [[ "$cloud_sign_in" == YES || "$widget_refresh" == YES ]]; then
         printf '%s\n' 'iCloud sign-in requires separate Mac app and widget provisioning profiles.' >&2
         exit 2
     fi
-    signing+=("CODE_SIGN_STYLE=Manual" "CODE_SIGN_IDENTITY=Apple Development"
-        "HEINZEL_MAC_ENTITLEMENTS=App/MacCloudSignIn.entitlements"
+    if [[ "$distribution" == development ]]; then
+        signing+=("CODE_SIGN_STYLE=Manual" "CODE_SIGN_IDENTITY=Apple Development")
+    else
+        # Developer ID: the profile's application identifier is named explicitly, nothing is injected.
+        signing+=("HEINZEL_MAC_WIDGET_ENTITLEMENTS=Widgets/MacWidgetGroupCloud.entitlements")
+    fi
+    signing+=("HEINZEL_MAC_ENTITLEMENTS=App/MacCloudSignIn.entitlements"
         "HEINZEL_MAC_PROFILE=$HEINZEL_MAC_PROFILE"
         "HEINZEL_MAC_WIDGET_PROFILE=$HEINZEL_MAC_WIDGET_PROFILE")
 fi
@@ -61,10 +66,11 @@ if [[ "$widget_refresh" == YES ]]; then
         "HEINZEL_MAC_WIDGET_ENTITLEMENTS=Widgets/MacWidgetRefresh.entitlements")
 fi
 if [[ "$distribution" == developer-id ]]; then
+    # iCloud sign-in needs the Developer ID provisioning profiles; without it, no profile may be embedded.
     if [[ ! ${HEINZEL_MAC_SIGNING_TEAM:-} =~ ^[A-Z0-9]{10}$ ||
-          -z ${HEINZEL_MAC_NOTARY_PROFILE:-} || "$cloud_sign_in" != NO || "$widget_refresh" != NO ||
-          -n ${HEINZEL_MAC_PROFILE:-} || -n ${HEINZEL_MAC_WIDGET_PROFILE:-} ]]; then
-        printf '%s\n' 'Developer ID requires a signing Team and notary profile, using only the Mac local widget group.' >&2
+          -z ${HEINZEL_MAC_NOTARY_PROFILE:-} || "$widget_refresh" != NO ||
+          ( "$cloud_sign_in" == NO && ( -n ${HEINZEL_MAC_PROFILE:-} || -n ${HEINZEL_MAC_WIDGET_PROFILE:-} ) ) ]]; then
+        printf '%s\n' 'Developer ID requires a signing Team and notary profile, and app profiles only for iCloud sign-in.' >&2
         exit 2
     fi
     # Use the explicit app and widget entitlements without Xcode adding debugger access.
@@ -91,7 +97,8 @@ app="$stage/Heinzelmaennchen.app"
 /usr/bin/ditto "$out/Build/Products/Release/Heinzel.app" "$app"
 /usr/bin/codesign --verify --strict --deep "$app"
 if [[ "$distribution" == developer-id ]]; then
-    python3 scripts/verify-macos-developer-id.py "$app" "$HEINZEL_MAC_SIGNING_TEAM" "$version" "$revision"
+    python3 scripts/verify-macos-developer-id.py "$app" "$HEINZEL_MAC_SIGNING_TEAM" "$version" "$revision" \
+        --cloud-sign-in "$cloud_sign_in"
     /usr/bin/ditto -c -k --keepParent "$app" "$stage/notarize.zip"
     xcrun notarytool submit "$stage/notarize.zip" --keychain-profile "$HEINZEL_MAC_NOTARY_PROFILE" \
         ${notary_keychain[@]+"${notary_keychain[@]}"} \
@@ -124,15 +131,16 @@ if [[ "$cloud_sign_in" == YES || "$widget_refresh" == YES ]]; then
     python3 scripts/verify-macos-cloud.py "$archived_app" "$HEINZEL_MAC_SIGNING_TEAM" "$widget_refresh"
 fi
 if [[ "$distribution" == developer-id ]]; then
-    python3 scripts/verify-macos-developer-id.py "$archived_app" "$HEINZEL_MAC_SIGNING_TEAM" "$version" "$revision"
+    python3 scripts/verify-macos-developer-id.py "$archived_app" "$HEINZEL_MAC_SIGNING_TEAM" "$version" "$revision" \
+        --cloud-sign-in "$cloud_sign_in"
     xcrun stapler validate "$archived_app"
     /usr/sbin/spctl --assess --type execute "$archived_app"
     if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
         submission=$(/usr/bin/plutil -extract id raw -o - "$stage/notary.json")
         [[ "$submission" =~ ^[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$ ]]
         digest=$(/usr/bin/shasum -a 256 "$candidate")
-        printf 'Swift v%s (%s), archive SHA-256 %s, notary submission %s Accepted. Extracted app and widget signatures, App Group, ticket and Gatekeeper verified.\n' \
-            "$version" "$revision" "${digest%% *}" "$submission" >> "$GITHUB_STEP_SUMMARY"
+        printf 'Swift v%s (%s), archive SHA-256 %s, notary submission %s Accepted. Extracted app and widget signatures, App Group, ticket and Gatekeeper verified. iCloud sign-in: %s.\n' \
+            "$version" "$revision" "${digest%% *}" "$submission" "$cloud_sign_in" >> "$GITHUB_STEP_SUMMARY"
     fi
 fi
 mv -f -- "$candidate" "$archive"
