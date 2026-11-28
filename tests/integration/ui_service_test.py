@@ -29,6 +29,7 @@ from heinzel.kernel import (
     private_write,
 )
 from heinzel.modules.system.lifecycle._service import LABEL, WebService
+from heinzel.modules.system.lifecycle._web_models import SCHEDULE_UNAVAILABLE, UpdateSchedule
 from heinzel.modules.system.runner.chat._policy import refusal
 from tests._ports import ephemeral_range, unallocated_port
 
@@ -161,6 +162,108 @@ def start_control(service, port, *, restart=lambda: None):
         url=f"http://127.0.0.1:{port}/#token={TOKEN}",
         restart=restart,
     )
+
+
+def test_next_update_check_is_read_only_from_the_verified_owned_server(service):
+    """`hz system update` names the web server's real next check, asked over its private control socket (0ttc.2)."""
+    service, _, port = service
+    assert service.update_schedule() == UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)  # nothing installed
+    service.install(port)
+    record = json.loads(private_read(service.marker))
+    line = "heinzel-acme 1.1.0 is not accepted yet: automatic updates install it from 2026-11-12 08:00 UTC."
+    control = SupervisedWeb(
+        service.directory,
+        generation=record["generation"],
+        port=port,
+        instance=INSTANCE,
+        version="1.2.3",
+        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        restart=lambda: None,
+        check_schedule=lambda: {
+            "next_update_check": "2026-11-11T12:00:00+00:00",
+            "update_check_hold": None,
+            "update_holds": [line],
+        },
+    )
+    try:
+        schedule = service.update_schedule()
+        assert schedule.next_check_at is not None
+        assert schedule.next_check_at.isoformat() == "2026-11-11T12:00:00+00:00"
+        assert (schedule.hold, schedule.held) == (None, [line])
+    finally:
+        control.close()
+    assert service.update_schedule() == UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)  # its server is gone
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"next_update_check": "2026-11-11T12:00:00"},  # no time zone
+        {"next_update_check": "soon"},
+        {"next_update_check": "9999-12-31T23:59:59-05:00"},  # past the last local time: rendering it would overflow
+        {"next_update_check": "0001-01-01T00:00:00+05:00"},
+        {"next_update_check": "2026-11-11T12:00:00+00:00", "update_check_hold": "both"},
+        {"update_check_hold": "x" * 2000},
+        {"update_holds": "not a list"},
+        {"update_holds": ["x" * 2000]},
+    ],
+)
+def test_a_malformed_schedule_answer_is_unavailable_never_trusted(service, answer):
+    """Each answer differs from a valid one in one key only."""
+    service, _, port = service
+    service.install(port)
+    record = json.loads(private_read(service.marker))
+    control = SupervisedWeb(
+        service.directory,
+        generation=record["generation"],
+        port=port,
+        instance=INSTANCE,
+        version="1.2.3",
+        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        restart=lambda: None,
+        check_schedule=lambda: {"next_update_check": None, "update_check_hold": None, "update_holds": [], **answer},
+    )
+    try:
+        assert service.update_schedule() == UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)
+    finally:
+        control.close()
+
+
+def test_a_failing_schedule_never_fails_the_status_answer(service):
+    service, _, port = service
+    service.install(port)
+    record = json.loads(private_read(service.marker))
+
+    def broken():
+        raise RuntimeError
+
+    control = SupervisedWeb(
+        service.directory,
+        generation=record["generation"],
+        port=port,
+        instance=INSTANCE,
+        version="1.2.3",
+        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        restart=lambda: None,
+        check_schedule=broken,
+    )
+    try:
+        assert service.status().ready
+        assert service.update_schedule() == UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)
+    finally:
+        control.close()
+
+
+def test_next_update_check_never_asks_an_unverified_manager(service, monkeypatch):
+    service, _, port = service
+    service.install(port)
+
+    def timed_out(command):
+        raise subprocess.TimeoutExpired(command, 10)
+
+    service.runner = timed_out
+    monkeypatch.setattr(service, "_control", lambda *_args: pytest.fail("an unverified manager never reaches control"))
+    assert service.update_schedule() == UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)
 
 
 def test_install_reports_loaded_separately_from_live_ready_and_never_persists_a_bearer(service):

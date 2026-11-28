@@ -7,7 +7,9 @@ An isolated Python wrapper answers the target version and plugin-list probes wit
 import json
 import os
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
@@ -15,6 +17,8 @@ from typer.testing import CliRunner
 from heinzel import __version__
 from heinzel.heads.cli import build
 from heinzel.modules.system import _github
+from heinzel.modules.system.lifecycle._service import WebService
+from heinzel.modules.system.lifecycle._web_models import SCHEDULE_UNAVAILABLE, UpdateSchedule
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 
@@ -218,6 +222,9 @@ def test_json_carries_before_after_latest_and_the_pin(app, env, monkeypatch):
         "check_every_minutes": 30,
         "core_min_age_hours": 6,
         "plugin_min_age_hours": 24,
+        "next_check_at": None,
+        "check_hold": SCHEDULE_UNAVAILABLE,
+        "not_accepted": [],
     }
     # The steps go to stderr as one JSON object per line, so stdout stays exactly the result.
     events = [json.loads(line) for line in invoked.stderr.splitlines()]
@@ -241,6 +248,36 @@ def test_the_latest_release_installed_is_said_not_silent(app, env, monkeypatch):
         "Everything is up to date.",
     ]
     assert uv_log(env) == []
+
+
+def test_the_output_names_the_next_automatic_check_and_what_it_holds_back(make_kernel, env, monkeypatch):
+    """The web server's real next check and the releases its age gate holds back, in text and JSON (0ttc.1, 0ttc.2)."""
+    github_releases(monkeypatch, f"v{__version__}")
+    at = datetime(2026, 11, 28, 21, 30, tzinfo=UTC)
+    line = "heinzel-acme 1.1.0 is not accepted yet: automatic updates install it from 2026-11-29 08:00 UTC."
+    kernel = make_kernel(builtins=True)
+    kernel.bind(WebService, SimpleNamespace(update_schedule=lambda: UpdateSchedule(next_check_at=at, held=[line])))
+    app = build(kernel)
+    result = runner.invoke(app, ["system", "update"], env={"COLUMNS": "80"})
+    assert result.exit_code == 0, result.output
+    assert result.stdout.rstrip().splitlines() == [
+        f" ✓ {'hz ' + __version__:<27}newest release",
+        "Everything is up to date.",
+        f"Next automatic update check: {at.astimezone():%Y-%m-%d %H:%M %Z}.",
+        "Not accepted by automatic updates yet:",
+        f"  {line}",
+    ]
+    assert all(len(text) <= 80 for text in result.stdout.splitlines()[:3])
+    automatic = json.loads(runner.invoke(app, ["system", "update", "--json"]).stdout)["automatic"]
+    assert (automatic["next_check_at"], automatic["check_hold"], automatic["not_accepted"]) == (
+        "2026-11-28T21:30:00Z",
+        None,
+        [line],
+    )
+    held = UpdateSchedule(hold="Automatic updates are off.")
+    kernel.bind(WebService, SimpleNamespace(update_schedule=lambda: held))
+    lines = runner.invoke(build(kernel), ["system", "update"], env={"COLUMNS": "80"}).stdout.rstrip().splitlines()
+    assert lines[2:] == ["No automatic update check is scheduled: Automatic updates are off."]
 
 
 def test_a_main_pin_is_updated_in_place_to_the_newest_commit(app, env, monkeypatch, no_desktop_app):
@@ -424,3 +461,9 @@ def test_a_release_that_appears_between_the_plan_and_the_agreement_is_never_inst
     answer = json.loads(result.stdout)
     assert (answer["updated"], answer["previewed"], answer["plan"]["latest"]) == (False, True, "99.1.0")
     assert uv_log(env) == []
+
+
+def test_the_text_output_knows_the_words_of_a_web_server_that_did_not_answer():
+    from heinzel.modules.system import _render
+
+    assert _render.UNANSWERED == SCHEDULE_UNAVAILABLE

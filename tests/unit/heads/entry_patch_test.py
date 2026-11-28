@@ -604,8 +604,9 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
             restart_hook[0]()
 
     class Publication:
-        def __init__(self, state, *args, register_bridge):
+        def __init__(self, state, *args, register_bridge, check_schedule):
             seen.append(("publication", state.name, args[4]))
+            self.check_schedule = check_schedule  # read only when the control socket is asked
 
         def publish(self, announce, *, browser):
             seen.append(("publish", browser))

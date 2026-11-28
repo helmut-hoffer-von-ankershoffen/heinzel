@@ -1461,6 +1461,18 @@
             "title": "Check Every Minutes",
             "type": "integer"
           },
+          "check_hold": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why no next check time is known: none scheduled, or the web server didn't answer.",
+            "title": "Check Hold"
+          },
           "core_min_age_hours": {
             "description": "How old a stable release of hz must be before it is installed.",
             "title": "Core Min Age Hours",
@@ -1470,6 +1482,27 @@
             "description": "The setting `auto_update`: whether hz updates itself and its plugins.",
             "title": "Enabled",
             "type": "boolean"
+          },
+          "next_check_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the running web server checks next, as it says; none when it can't say.",
+            "title": "Next Check At"
+          },
+          "not_accepted": {
+            "description": "One line per newer release automatic updates hold back, such as a plugin release too new for `auto_update_plugin_min_age_hours`, with when it is accepted. This command installs them now.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Accepted",
+            "type": "array"
           },
           "plugin_min_age_hours": {
             "description": "How old a plugin's release must be before it is installed.",
@@ -35895,7 +35928,7 @@
     },
     "/system/update": {
       "post": {
-        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nInstalled from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases\nonly if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`\nmakes. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz never blocks it: it is kept at its version if that\nstill works, else taken out with the command that brings it back. The result reports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nWhy it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)\nrun in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or\nprerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:\n`auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
+        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nInstalled from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases\nonly if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`\nmakes. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz never blocks it: it is kept at its version if that\nstill works, else taken out with the command that brings it back. The result reports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nWhy it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)\nrun in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or\nprerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:\n`auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. The output\nnames the web server's next automatic check and each release it holds back, as the running server says them.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
         "operationId": "system_update",
         "parameters": [
           {

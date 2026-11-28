@@ -21,8 +21,9 @@ import subprocess
 import sys
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import TypeGuard, cast
 
 from pydantic import JsonValue, TypeAdapter
 
@@ -65,13 +66,23 @@ from heinzel.modules.system.lifecycle._profile import (
     validated_profile,
 )
 from heinzel.modules.system.lifecycle._recovery_launcher import interpreter, interpreter_matches, recover_config
-from heinzel.modules.system.lifecycle._web_models import WebChange, WebRemoval, WebRestart, WebStatus
+from heinzel.modules.system.lifecycle._web_models import (
+    SCHEDULE_UNAVAILABLE,
+    UpdateSchedule,
+    WebChange,
+    WebRemoval,
+    WebRestart,
+    WebStatus,
+)
 from heinzel.modules.system.lifecycle._web_registration import MAX_PORT, WEB_SERVICE_LABEL, WebRegistration
 from heinzel.ports import ServiceManager
 
 LABEL = WEB_SERVICE_LABEL
 UNIT = "hz-web.service"
 UNIT_STEP = "Writing the service definition"
+_SCHEDULE_TEXT = 1024
+"""The longest hold or held line a schedule answer may carry; a longer one makes the answer unavailable."""
+_SCHEDULE_LINES = 64
 VERIFY_STEP = "Checking that it is loaded"
 STARTUP_PENDING = ".heinzel-startup-pending"
 """The continuity marker an installation change keeps while its outcome is uncertain (ADR 0108)."""
@@ -401,6 +412,25 @@ class WebService(WebRegistration):
         except (OSError, ValueError, HeinzelError):
             result.problem = "The owned job has not reported a matching ready web server."
         return result
+
+    def update_schedule(self) -> UpdateSchedule:
+        """The automatic updates' next check, asked only of the verified owned web server over its private control.
+
+        The same verification as `status`: the exact loaded service, its process and the runtime it published. Any
+        doubt, and any answer that is not exactly a time zone aware time or a reason, is unavailable, never guessed.
+        """
+        unavailable = UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)
+        try:
+            record = self._record()
+            if record is None or self._transition_needed() or self.historical_record(record):
+                return unavailable
+            loaded, pid = self._manager(record)
+            if not loaded or pid is None:
+                return unavailable
+            live = self._control(record, pid, "status")
+        except (OSError, ValueError, HeinzelError, subprocess.SubprocessError):
+            return unavailable
+        return _schedule(live) or unavailable
 
     def install(self, port: int, *, dry_run: bool = False, progress: Progress | None = None) -> WebChange:
         """Install the web service under one exclusive lifecycle writer.
@@ -1128,3 +1158,28 @@ class WebService(WebRegistration):
         if self._record() != record:
             msg = "Web integration changed during removal; its files were retained."
             raise HeinzelError(msg)
+
+
+def _schedule(live: dict[str, JsonValue]) -> UpdateSchedule | None:
+    """The schedule in a live status answer; None unless it is exactly a zone-aware time or a reason, never both."""
+    at, hold, held = live.get("next_update_check"), live.get("update_check_hold"), live.get("update_holds", [])
+    if not isinstance(held, list) or len(held) > _SCHEDULE_LINES:
+        return None
+    lines = [line for line in held if _plain(line)]
+    if len(lines) != len(held):
+        return None
+    if at is None and _plain(hold):
+        return UpdateSchedule(hold=hold, held=lines)
+    if not isinstance(at, str) or hold is not None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(at)
+        parsed.astimezone()  # a time past this machine's calendar (year 1 or 9999) can't be printed: never trusted
+    except (ValueError, OverflowError, OSError):
+        return None
+    return UpdateSchedule(next_check_at=parsed, held=lines) if parsed.utcoffset() is not None else None
+
+
+def _plain(text: object) -> TypeGuard[str]:
+    """Whether `text` is one short printable line, safe to print on the person's terminal."""
+    return isinstance(text, str) and 0 < len(text) <= _SCHEDULE_TEXT and text.isprintable()

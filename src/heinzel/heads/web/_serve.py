@@ -141,6 +141,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         restart_server,
         lambda: setattr(server, "should_exit", True),
         register_bridge=bridge.register,
+        check_schedule=lambda: app.state.auto_update.check_schedule(),  # noqa: PLW0108 - read when asked, not here
     )
 
     def when_started() -> None:

@@ -1,13 +1,14 @@
 """Newer stable plugin releases from PyPI and GitHub release tags, for automatic updates (ADR 0116, ADR 0137)."""
 
 import base64
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from heinzel.kernel import CorePin, Installation, PluginRelease
 from heinzel.modules.system.plugin._provenance import is_first_party
 from heinzel.modules.system.updater._plugin_releases import FIRST_PARTY, PinnedPlugins, PyPIPluginReleases, closure
+from heinzel.modules.system.updater._schedule_policy import AgeGate
 from heinzel.modules.system.updater._update_rules import plugin_plan
 
 pytestmark = pytest.mark.unit
@@ -246,6 +247,21 @@ def test_a_tag_too_new_is_not_announced_but_the_plugin_is_followed():
     receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
     news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, lambda r: False)
     assert (news.releases, news.held, news.followed) == ({}, [], ["heinzel-weather"])
+
+
+def test_a_release_too_new_for_the_age_gate_is_listed_with_when_it_is_accepted():
+    """The plan says which plugin release automatic updates have not accepted yet, and from when (0ttc.1)."""
+    github = GitHub({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]}, weather())
+    receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
+    gate = AgeGate(24, TAGGED + timedelta(hours=2))
+    news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, gate)
+    assert news.releases == {}
+    assert news.held == [
+        "heinzel-weather 0.4.1 is not accepted yet: automatic updates install it from 2026-10-21 08:00 UTC."
+    ]
+    old = AgeGate(24, TAGGED + timedelta(hours=25))
+    assert list(PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, old).releases)
+    assert AgeGate(0, TAGGED).accepted_at(PluginRelease("1.0.0", None)) is None  # no gate: nothing waits
 
 
 def test_a_tagged_commit_must_say_the_version_of_its_tag():

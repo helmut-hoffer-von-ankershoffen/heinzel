@@ -118,6 +118,8 @@ def render_update(result: UpdateResult) -> RenderableType:
     automatic = getattr(result, "automatic", None)
     if result.updated and automatic is not None:
         lines.append(_automatic(automatic))
+    if automatic is not None and automatic.enabled:
+        lines += _schedule(automatic)
     return Text("\n".join(lines))
 
 
@@ -238,6 +240,33 @@ def plan_text(plan: "UpdatePlan") -> str:
 def render_plan(plan: "UpdatePlan") -> RenderableType:
     """What the update would change, before the person is asked."""
     return Text(plan_text(plan))
+
+
+UNANSWERED = "The web server, which runs automatic updates, did not say when it checks next."
+"""`check_hold` when no owned web server answered (`lifecycle._web_models.SCHEDULE_UNAVAILABLE`): said only in JSON.
+
+Kept here, not imported: a published process renders its update with this file before it restarts.
+"""
+
+
+def _schedule(automatic: "AutomaticUpdates") -> list[str]:
+    """The web server's next automatic check, in local time, and what it holds back; nothing when it didn't answer."""
+    at = getattr(automatic, "next_check_at", None)
+    hold = getattr(automatic, "check_hold", None)
+    held = list(getattr(automatic, "not_accepted", None) or [])
+    try:
+        local = at.astimezone() if at is not None else None
+    except (ValueError, OverflowError, OSError):  # past this machine's calendar: say nothing rather than fail
+        local, hold = None, None
+    if local is not None:
+        lines = [f"Next automatic update check: {local:%Y-%m-%d %H:%M %Z}."]
+    elif hold and hold != UNANSWERED:
+        lines = [f"No automatic update check is scheduled: {hold}"]
+    else:
+        lines = []
+    if held:
+        lines += ["Not accepted by automatic updates yet:", *(f"  {line}" for line in held)]
+    return lines
 
 
 def _automatic(automatic: "AutomaticUpdates") -> str:

@@ -2,12 +2,16 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
 from pydantic import BaseModel, Field
 
 from heinzel.kernel.install._tool_uninstall import OwnedFile
+
+SCHEDULE_UNAVAILABLE = "The web server, which runs automatic updates, did not say when it checks next."
+"""Why `hz system update` names no next check: no owned web server answered over its private control socket."""
 
 
 class WebStatus(BaseModel):
@@ -59,3 +63,11 @@ class WebRemoval:
     finish: Callable[[], WebChange]
     manager_units: dict[str, dict[str, object]]
     compatibility_gates: tuple[Path, ...] = ()
+
+
+class UpdateSchedule(BaseModel):
+    """What the owned running web server says of its automatic updates, over its private control socket."""
+
+    next_check_at: datetime | None = Field(default=None, description="Its next scheduled check; none when held.")
+    hold: str | None = Field(default=None, description="Why no check is scheduled, or why the time is unknown.")
+    held: list[str] = Field(default_factory=list[str], description="One line per release it holds back.")
