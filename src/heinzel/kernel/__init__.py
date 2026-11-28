@@ -155,7 +155,7 @@ from heinzel.kernel._lets import (
     schedule_problem,
 )
 from heinzel.kernel._local_overview import CachedOverviewLet, DaemonOverview, LocalObservation, WebOverview
-from heinzel.kernel._local_web import LocalWebRuntime, PersistentWeb
+from heinzel.kernel._local_web import LocalWebRuntime, OwnedWebFacts, PersistentWeb
 from heinzel.kernel._module import Module
 from heinzel.kernel._notifications import (
     CapabilityState,
@@ -733,6 +733,7 @@ __all__ = [
     "OrgContext",
     "Origin",
     "OwnedIntegrationFile",
+    "OwnedWebFacts",
     "OwnerNoticeChannel",
     "OwnerNoticeTarget",
     "Participant",

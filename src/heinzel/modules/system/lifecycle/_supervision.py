@@ -81,6 +81,23 @@ def _schedule(check_schedule: Callable[[], dict[str, JsonValue]] | None) -> dict
     return {key: schedule.get(key) for key in SCHEDULE_KEYS}
 
 
+def _origins(web_origins: Callable[[], list[str]] | None) -> dict[str, JsonValue]:
+    """The `origins` key of a status answer (`WebService.web_facts`): none without them or when they can't be read."""
+    if web_origins is None:
+        return {}
+    try:
+        return {"origins": [str(origin) for origin in web_origins()]}
+    except Exception:  # noqa: BLE001 - a status answer never fails for its origins; a CLI then reads no facts
+        return {}
+
+
+def _status(
+    check_schedule: Callable[[], dict[str, JsonValue]] | None, web_origins: Callable[[], list[str]] | None
+) -> dict[str, JsonValue]:
+    """What `status` adds to the identity: the automatic updates' schedule and the loaded origins."""
+    return {**_schedule(check_schedule), **_origins(web_origins)}
+
+
 class SupervisedWeb:
     """The live server's control lifetime, bound to its installed service generation and actual lifecycle."""
 
@@ -96,10 +113,12 @@ class SupervisedWeb:
         restart: Callable[[], None],
         register_bridge: Callable[[str], bool] | None = None,
         check_schedule: Callable[[], dict[str, JsonValue]] | None = None,
+        web_origins: Callable[[], list[str]] | None = None,
     ) -> None:
         """Publish only after the server starts and only for its exact owned installation.
 
-        `check_schedule` adds the automatic updates' next check and holds to `status` (`AutoUpdater.check_schedule`).
+        `check_schedule` adds the automatic updates' next check and holds to `status` (`AutoUpdater.check_schedule`),
+        `web_origins` the origins this server's policy has loaded now (`LocalWebRuntime.loaded_origins`).
 
         Raises:
             HeinzelError: If the installed generation or port does not match.
@@ -137,7 +156,7 @@ class SupervisedWeb:
             response = {
                 **self.identity,
                 "version": version,
-                **(_schedule(check_schedule) if command == "status" else {}),
+                **(_status(check_schedule, web_origins) if command == "status" else {}),
             }
             if command == "open":
                 response["url"] = url
@@ -181,6 +200,7 @@ class WebPublication:
     control: SupervisedWeb | None = None
     register_bridge: Callable[[str], bool] | None = None
     check_schedule: Callable[[], dict[str, JsonValue]] | None = None
+    web_origins: Callable[[], list[str]] | None = None
 
     def publish(
         self, announce: Callable[[str], None], *, browser: bool, opener: Callable[[str], object] | None = None
@@ -205,6 +225,7 @@ class WebPublication:
                 restart=self.restart,
                 register_bridge=self.register_bridge,
                 check_schedule=self.check_schedule,
+                web_origins=self.web_origins,
             )
         except (OSError, ValueError, HeinzelError) as exc:
             # Publication can contain a session bearer: log fixed categories, never exception text or paths.

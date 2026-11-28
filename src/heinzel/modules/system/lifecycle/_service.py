@@ -76,6 +76,7 @@ from heinzel.modules.system.lifecycle._web_models import (
 )
 from heinzel.modules.system.lifecycle._web_registration import MAX_PORT, WEB_SERVICE_LABEL, WebRegistration
 from heinzel.ports import ServiceManager
+from heinzel.services.core._origins import validate_origins
 
 LABEL = WEB_SERVICE_LABEL
 UNIT = "hz-web.service"
@@ -83,6 +84,8 @@ UNIT_STEP = "Writing the service definition"
 _SCHEDULE_TEXT = 1024
 """The longest hold or held line a schedule answer may carry; a longer one makes the answer unavailable."""
 _SCHEDULE_LINES = 64
+_MAX_ORIGINS = 64
+"""The most origins a status answer may carry; more makes its facts unavailable."""
 VERIFY_STEP = "Checking that it is loaded"
 STARTUP_PENDING = ".heinzel-startup-pending"
 """The continuity marker an installation change keeps while its outcome is uncertain (ADR 0108)."""
@@ -413,6 +416,37 @@ class WebService(WebRegistration):
             result.problem = "The owned job has not reported a matching ready web server."
         return result
 
+    def web_facts(self) -> tuple[int, frozenset[str]] | None:
+        """The owned running web server's port and loaded origins, for `OwnedWebFacts`; None on any doubt.
+
+        Asked like `update_schedule`; the origins must be exact HTTPS origins, as the server's own policy holds them.
+        """
+        live = self._verified_status()
+        origins = None if live is None else live.get("origins")
+        if not isinstance(origins, list) or len(origins) > _MAX_ORIGINS:
+            return None
+        if not all(isinstance(origin, str) and origin.isascii() and origin.isprintable() for origin in origins):
+            return None
+        try:
+            loaded = validate_origins(frozenset(cast("list[str]", origins)))
+        except ValueError:
+            return None
+        port = live.get("port") if live is not None else None
+        return (port, loaded) if type(port) is int and len(loaded) == len(origins) else None
+
+    def _verified_status(self) -> dict[str, JsonValue] | None:
+        """The live `status` answer of the verified owned web server (as `status` checks it); None on any doubt."""
+        try:
+            record = self._record()
+            if record is None or self._transition_needed() or self.historical_record(record):
+                return None
+            loaded, pid = self._manager(record)
+            if not loaded or pid is None:
+                return None
+            return self._control(record, pid, "status")
+        except (OSError, ValueError, HeinzelError, subprocess.SubprocessError):
+            return None
+
     def update_schedule(self) -> UpdateSchedule:
         """The automatic updates' next check, asked only of the verified owned web server over its private control.
 
@@ -420,17 +454,8 @@ class WebService(WebRegistration):
         doubt, and any answer that is not exactly a time zone aware time or a reason, is unavailable, never guessed.
         """
         unavailable = UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)
-        try:
-            record = self._record()
-            if record is None or self._transition_needed() or self.historical_record(record):
-                return unavailable
-            loaded, pid = self._manager(record)
-            if not loaded or pid is None:
-                return unavailable
-            live = self._control(record, pid, "status")
-        except (OSError, ValueError, HeinzelError, subprocess.SubprocessError):
-            return unavailable
-        return _schedule(live) or unavailable
+        live = self._verified_status()
+        return (_schedule(live) if live is not None else None) or unavailable
 
     def install(self, port: int, *, dry_run: bool = False, progress: Progress | None = None) -> WebChange:
         """Install the web service under one exclusive lifecycle writer.

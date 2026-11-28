@@ -6,13 +6,14 @@ from heinzel.services.core import _local_web as _implementation
 from heinzel.services.core._local_web import (
     Callable,
     LocalWebRuntime,
+    OwnedWebFacts,
     PersistentWeb,
     RLock,
     dataclass,
     field,
 )
 
-__all__ = ["Callable", "LocalWebRuntime", "PersistentWeb", "RLock", "dataclass", "field"]
+__all__ = ["Callable", "LocalWebRuntime", "OwnedWebFacts", "PersistentWeb", "RLock", "dataclass", "field"]
 
 # Keep both paths on the same globals, including historical star lookups.
 _implementation.__name__ = __name__
