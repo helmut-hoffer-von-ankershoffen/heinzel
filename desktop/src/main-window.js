@@ -14,10 +14,15 @@ import { createNativePermissions } from "./native-permissions.js";
 import { guardUiNavigation, openProductUi } from "./ui-navigation.js";
 import { verifyWorkspaceRenderer } from "./workspace-attachment.js";
 import { windowOptions } from "./window-options.js";
+import { dockPolicy } from "./menu-bar.js";
 import { createWorkspaceAudio, systemAudioAvailable } from "./workspace-audio.js";
 import { showConnection } from "./main-picker.js";
 import { settings } from "./main-services.js";
 import { activations, ctx, productWindows, windows } from "./main-state.js";
+
+function showDock() {
+  if (process.platform === "darwin") void app.dock?.show();
+}
 
 export function createWindowLifecycle() {
   return createInstanceLifecycle({
@@ -25,6 +30,7 @@ export function createWindowLifecycle() {
     parseConnection: () => null,
     focusWindow: (window) => {
       if (!window.isVisible()) window.show();
+      showDock();
       window.focus();
     },
     createWindow: (connection, superseded) => openProductUi({
@@ -71,6 +77,14 @@ export function createWindowLifecycle() {
           void window.webContents.executeJavaScript(`(${installLegacyWorkspaceMenu})(${JSON.stringify(connection.origin)})`).catch(() => {});
         });
         const workspaceSession = window.webContents.session;
+        // With the menu bar item on, closing the window keeps the workspace running behind the item, without a
+        // Dock icon; Quit still closes everything.
+        window.on("close", (event) => {
+          if (ctx.quitting || ctx.stopping || ctx.switching || !ctx.menuBar?.shown() || window !== ctx.instance.currentWindow()) return;
+          event.preventDefault();
+          window.hide();
+          if (process.platform === "darwin" && dockPolicy({ trayShown: true, windowVisible: false }) === "hide") app.dock?.hide();
+        });
         window.on("closed", () => {
           void workspaceSession.clearStorageData().catch(() => {});
           void workspaceSession.clearCache().catch(() => {});

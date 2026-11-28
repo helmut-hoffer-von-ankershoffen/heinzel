@@ -1,6 +1,6 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { isAbsolute, join } from "node:path";
 import { openProfile, type Profile } from "./profile.js";
@@ -32,6 +32,13 @@ export interface McpRuntimeEvent {
   readonly outcome?: "ready" | "failed" | "stopped" | "unverified" | "owned-server-closed" | "blocked";
   readonly generation: string | null;
 }
+/** What a later owner needs to recognise this generation's server if this process dies without stopping it. */
+export interface McpRunning {
+  readonly generation: string;
+  readonly pid: number;
+  readonly port: number;
+  readonly directory: string;
+}
 export class McpRuntimeError extends Error {
   constructor() {
     super("The owned MCP server could not be verified. Keep its profile for recovery.");
@@ -41,6 +48,8 @@ interface Options {
   readonly profile: Readonly<Profile>;
   readonly executable: () => string;
   readonly log?: (event: McpRuntimeEvent) => void;
+  /** Told the retained child once it listens, and null once its server is verified closed (ADR 0175). */
+  readonly record?: (running: McpRunning | null) => void;
   readonly launch?: typeof spawn;
   readonly command?: typeof execFile;
   readonly availablePort?: () => Promise<number>;
@@ -130,6 +139,13 @@ export class OwnedMcpRuntime {
     this.#forceMs = options.forceMs ?? 2_000;
     for (const ms of [this.#startupMs, this.#stopMs, this.#forceMs]) {
       if (!Number.isSafeInteger(ms) || ms < 1 || ms > 30_000) throw new McpRuntimeError();
+    }
+  }
+  #record(running: McpRunning | null): void {
+    try {
+      this.#options.record?.(running === null ? null : Object.freeze({ ...running }));
+    } catch {
+      /* A record that cannot be kept cannot change ownership. */
     }
   }
   #event(event: McpRuntimeEvent): void {
@@ -292,6 +308,8 @@ export class OwnedMcpRuntime {
             "127.0.0.1",
             "--port",
             String(generation.port),
+            // The server ends when this pipe does: it cannot outlive the app after a quit, crash or kill.
+            "--exit-with-stdin",
           ],
           {
             env: generation.environment,
@@ -299,11 +317,13 @@ export class OwnedMcpRuntime {
             shell: false,
             detached: false,
             windowsHide: true,
-            stdio: ["ignore", "ignore", "pipe"],
+            stdio: ["pipe", "ignore", "pipe"],
           },
         );
         generation.child = child;
         const current = generation;
+        // Never written and never ended here: only this process's end closes it.
+        child.stdin?.on("error", () => undefined);
         child.on("error", () => current.cancel?.());
         child.stderr?.on("error", () => current.cancel?.());
         child.once("exit", () => {
@@ -319,6 +339,8 @@ export class OwnedMcpRuntime {
         generation.preparedDone();
       }
       await this.#listener(generation);
+      const pid = generation.child?.pid;
+      if (pid) this.#record({ generation: generation.id, pid, port: generation.port, directory: generation.directory });
       const ready = await this.#check(generation);
       this.#event({ event: "mcp.runtime.start", phase: "outcome", outcome: "ready", generation: generation.id });
       return ready;
@@ -478,6 +500,9 @@ export class OwnedMcpRuntime {
         generation.token = "";
         this.#lastStopped = stopped;
         if (this.#generation === generation) this.#generation = null;
+        this.#record(null);
+        // The generation's private profile (configuration, token store, logs) ends with its server.
+        rmSync(generation.directory, { recursive: true, force: true });
       }
       return stopped;
     })()

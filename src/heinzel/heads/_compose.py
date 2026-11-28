@@ -124,6 +124,7 @@ def serve_group(
             ChatToolSet,
             typer.Option(help="With --chat: the everyday operations as tools (cheaper messages), or all of them."),
         ] = ChatToolSet.EVERYDAY,
+        exit_with_stdin: Annotated[bool, typer.Option("--exit-with-stdin", hidden=True)] = False,
     ) -> None:
         """Serve every operation as an MCP tool, e.g. `claude mcp add hz -- hz system serve mcp`.
 
@@ -137,6 +138,9 @@ def serve_group(
         if chat is not None and transport is not Transport.STDIO:
             err_console.print(message("Can't serve:", "--chat serves one chat's agent over stdio only, never a port."))
             raise typer.Exit(2)
+        from heinzel.heads._compose_owned import watch_parent_when  # noqa: PLC0415 - it imports this module
+
+        watch_parent_when(exit_with_stdin)
         if project is not None:
             os.chdir(project)  # before the head boots its kernel, so it finds the same project file
         serving = partial(head.serve, transport.value, host, port, chat=chat, chat_tools=chat_tools.value)
@@ -147,6 +151,9 @@ def serve_group(
     from heinzel.heads._compose_harness import add_harness_commands  # noqa: PLC0415 - it imports this module
 
     add_harness_commands(serve, footer, err_console)
+    from heinzel.heads._compose_owned import add_owned_commands  # noqa: PLC0415 - it imports this module
+
+    add_owned_commands(serve, footer, kernel, err_console)
 
     serve.add_typer(_mcp_token_group(group_cls, footer, err_console))
 

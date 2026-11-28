@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, type ExecFileOptions, execFile, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -56,9 +56,11 @@ function fixture(t: test.TestContext) {
     probeError: false,
     onChecked: () => {},
   };
+  const records: unknown[] = [];
   const runtime = new OwnedMcpRuntime({
     profile,
     executable: () => "/fictional/fixed-hz",
+    record: (running) => records.push(running),
     startupMs: 50,
     stopMs: 15,
     forceMs: 15,
@@ -80,8 +82,10 @@ function fixture(t: test.TestContext) {
         "127.0.0.1",
         "--port",
         "8123",
+        "--exit-with-stdin",
       ]);
       assert.equal(options.shell, false);
+      assert.deepEqual((options as { stdio?: unknown }).stdio, ["pipe", "ignore", "pipe"]);
       assert.equal(options.cwd, options.env?.HOME);
       if (controls.noServer) throw new Error("fictional launch diagnostic");
       const child = childFixture();
@@ -141,7 +145,7 @@ function fixture(t: test.TestContext) {
       return child;
     }) as unknown as typeof execFile,
   });
-  return { root, runtime, controls, children, signals, events, commands };
+  return { root, runtime, controls, children, signals, events, commands, records };
 }
 
 test("authenticated own-generation readiness, check, scoped stop and restart use distinct private read credentials", async (t) => {
@@ -187,10 +191,18 @@ test("authenticated own-generation readiness, check, scoped stop and restart use
     assert.equal(token.environment?.HZ_UPDATE_CHECK, "false");
     assert.equal(token.cwd, token.environment?.HOME);
     assert.equal(token.environment?.XDG_CONFIG_DIRS, join(String(token.environment?.HOME), "site"));
-    assert.equal(readFileSync(join(String(token.cwd), "hz.toml"), "utf8"), "");
     assert(token.environment?.HOME?.startsWith(f.root));
     assert.equal(token.input, "");
   }
+  // A stopped generation's private profile is removed with its server; the running one keeps its empty hz.toml.
+  assert(!existsSync(String(tokens[0]?.cwd)));
+  assert.equal(readFileSync(join(String(tokens[1]?.cwd), "hz.toml"), "utf8"), "");
+  assert.deepEqual(f.records, [
+    { generation: first.generation, pid: 12345, port: 8123, directory: tokens[0]?.cwd },
+    null,
+    { generation: second.generation, pid: 12345, port: 8123, directory: tokens[1]?.cwd },
+  ]);
+  assert.equal(f.children.at(-1)?.stdin?.writableEnded, false, "the parent pipe stays open while the app lives");
   const checks = f.commands.filter((command) => command.args.includes("mcp-check"));
   assert.notEqual(checks[0]?.input, checks.at(-1)?.input);
   for (const command of f.commands) assert.doesNotMatch(JSON.stringify(command.args), /hzmcp_/);
@@ -550,11 +562,20 @@ test("an actual Core listener with a mismatched read bearer cannot become ready"
   }
 });
 
-test("this source does not activate a native renderer, package or global client configuration", () => {
-  for (const path of ["../src/main.js", "../src/preload.cjs", "../ci/runtime-inventory.mjs"]) {
+// The app packages and starts the owner (ADR 0175), but no renderer preload or IPC handler can reach it.
+test("no renderer preload or IPC handler reaches the owned runtime or its HTTP controls", () => {
+  for (const path of [
+    "../src/main.js",
+    "../src/main-ipc.js",
+    "../src/lifecycle-ipc.js",
+    "../src/preload.cjs",
+    "../src/workspace-picker-preload.cjs",
+    "../src/workspace-remote-preload.cjs",
+    "../src/player-chrome-preload.cjs",
+  ]) {
     assert.doesNotMatch(
       readFileSync(path, "utf8"),
-      /mcp-runtime|mcp-http-start|mcp-http-stop|startMcpHttp|stopMcpHttp/,
+      /mcp-runtime|mcp-owner|mcpOwner|mcp-http-start|mcp-http-stop|startMcpHttp|stopMcpHttp/,
     );
   }
 });

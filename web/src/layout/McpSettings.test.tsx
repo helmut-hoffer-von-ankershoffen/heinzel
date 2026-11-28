@@ -203,3 +203,83 @@ it("says why a harness could not be changed", async () => {
   await user.click(within(tools).getByRole("button", { name: "Add to Claude Code" }));
   expect(await within(tools).findByRole("alert")).toHaveTextContent("isn't valid JSON");
 });
+
+const ready = {
+  generation: "g-fictional",
+  endpoint: "http://127.0.0.1:8123/mcp",
+  state: "ready",
+  readiness: "authenticated-initialized",
+  ownership: "retained-child",
+  descendants: "unverified",
+  tools: 3,
+};
+
+it("asks the app's own MCP server to start and stop only after confirming, and never claims its processes", async () => {
+  let running = false;
+  const ops: string[] = [];
+  mockApi({
+    ...shell,
+    "/api/_web/mcp": { enabled: false, tokens: [] },
+    "/api/_web/mcp/owned": async (request: Request) => {
+      const { op } = (await request.json()) as { op: string };
+      ops.push(op);
+      if (op === "start") running = true;
+      if (op === "stop") running = false;
+      if (op === "stop")
+        return {
+          op,
+          state: "stopped",
+          receipt: {
+            generation: "g-fictional",
+            state: "stopped",
+            ownedServer: "closed",
+            descendants: "unverified",
+            forced: false,
+            termination: "graceful",
+          },
+        };
+      return running ? { op, state: "ready", receipt: ready } : { op, state: "refused", reason: "not-running" };
+    },
+  });
+  const user = userEvent.setup();
+  const { container } = renderAt("/doctor?settings=mcp");
+  const owned = await screen.findByRole("region", { name: "The app's own MCP server" });
+  expect(await within(owned).findByText("Not running")).toBeInTheDocument();
+  await user.click(within(owned).getByRole("button", { name: "Start" }));
+  const confirm = await screen.findByRole("alertdialog", { name: "Start the app's own MCP server?" });
+  expect(ops).toEqual(["check"]);
+  await expectAccessible(container);
+  await user.click(within(confirm).getByRole("button", { name: "Start" }));
+  expect(await within(owned).findByText("Running at http://127.0.0.1:8123/mcp with 3 tools")).toBeInTheDocument();
+  expect(within(owned).getByText("Processes it started itself are not checked.")).toBeInTheDocument();
+  await user.click(within(owned).getByRole("button", { name: "Stop" }));
+  await user.click(
+    within(await screen.findByRole("alertdialog", { name: "Stop the app's own MCP server?" })).getByRole("button", {
+      name: "Stop",
+    }),
+  );
+  expect(await within(owned).findByText("Stopped")).toBeInTheDocument();
+  expect(within(owned).getByText("Processes it started itself are not checked.")).toBeInTheDocument();
+  expect(ops).toEqual(["check", "start", "stop"]);
+});
+
+it("says when the app is not there and when starting it is still a preview", async () => {
+  let answer: object = { op: "check", state: "unavailable" };
+  mockApi({
+    ...shell,
+    "/api/_web/mcp": { enabled: false, tokens: [] },
+    "/api/_web/mcp/owned": () => answer,
+  });
+  const user = userEvent.setup();
+  renderAt("/doctor?settings=mcp");
+  const owned = await screen.findByRole("region", { name: "The app's own MCP server" });
+  expect(await within(owned).findByText("Open the Heinzel app to use it.")).toBeInTheDocument();
+  answer = { op: "start", state: "refused", reason: "preview-off" };
+  await user.click(within(owned).getByRole("button", { name: "Start" }));
+  await user.click(
+    within(await screen.findByRole("alertdialog", { name: "Start the app's own MCP server?" })).getByRole("button", {
+      name: "Start",
+    }),
+  );
+  expect(await within(owned).findByText(/Starting it is a preview/)).toBeInTheDocument();
+});
