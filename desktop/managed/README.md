@@ -49,9 +49,11 @@ The desktop app hosts this controller (ADR 0175): `pnpm run build` copies the bu
 and `mcp-control` modules into `desktop/src/managed-*.js` (`check` fails when they differ), and
 `desktop/src/mcp-owner.js` starts the owner when the app is ready and quits its server with the app. The app chooses the
 CLI (the installed one, or the development one); no preload or IPC handler reaches the owner, so no renderer can name an
-executable, profile, endpoint, port or token. Existing stdio project configuration does not connect a client to this
-separate authenticated HTTP mode. Endpoint/auth-bound client configuration, actual clients/weather/tool use and packaged
-acceptance remain separate requirements.
+executable, profile, endpoint, port or token. Its server runs with `--exit-with-stdin` on a pipe only the app holds, so
+it ends with the app; a verified stop removes the generation's profile, and a record (pid, start time, command line, no
+token) lets the next owner stop a server a crash left, after checking that identity. Existing stdio project
+configuration does not connect a client to this separate authenticated HTTP mode. Endpoint/auth-bound client
+configuration, actual clients/weather/tool use and packaged acceptance remain separate requirements.
 
 `McpControl` makes that controller the one owner the CLI and the signed-in web app ask (ADR 0175). The native host
 passes hz's configuration folder; the controller takes an exclusive lock on `mcp-owner/owner.lock` there, then binds

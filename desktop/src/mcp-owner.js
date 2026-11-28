@@ -1,7 +1,19 @@
 // The app is the native host of the one MCP server owner (ADR 0175): it opens the owner's private profile, chooses the
 // CLI itself and answers start, check and stop for `hz system serve mcp-owned-*` and Settings. No window, preload or
 // IPC reaches it: the renderer can neither call it nor name an executable, profile, port or token.
-import { lstatSync, mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { McpControl } from "./managed-mcp-control.js";
@@ -43,10 +55,91 @@ function ownFolder(path) {
   if (!entry.isDirectory() || entry.uid !== process.getuid() || (entry.mode & 0o022)) throw new Error("unsafe folder");
 }
 
+const RECORD = "running.json";
+const RECORD_LIMIT = 4096;
+const QUIT_ATTEMPTS = 3;
+const RELISTEN_ATTEMPTS = 5;
+
+/** What `ps` says of a process: its start time and command line, or null when it is gone. */
+export function processIdentity(pid, run = execFileSync) {
+  try {
+    const field = (name) => run("/bin/ps", ["-ww", "-o", `${name}=`, "-p", String(pid)], { encoding: "utf8", timeout: 5_000 }).trim();
+    const started = field("lstart");
+    const command = field("command");
+    return started && command ? { started, command } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Read the record a previous owner left, only if it is this user's own private small file. */
+function readRecord(path) {
+  let descriptor;
+  try {
+    descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const file = fstatSync(descriptor);
+    if (!file.isFile() || file.uid !== process.getuid() || (file.mode & 0o077) || file.size > RECORD_LIMIT) return null;
+    const data = JSON.parse(readFileSync(descriptor, "utf8"));
+    const keys = Object.keys(data ?? {}).sort().join(",");
+    if (keys !== "command,directory,generation,pid,port,started,version" || data.version !== 1) return null;
+    if (!Number.isSafeInteger(data.pid) || data.pid < 2 || !Number.isSafeInteger(data.port)) return null;
+    return data;
+  } catch {
+    return null;
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
+}
+
+function writeRecord(path, value) {
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(value)}\n`, { mode: 0o600, flag: "wx" });
+  renameSync(temporary, path);
+}
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * A server a previous owner left running (a crash, or a quit that could not confirm its stop), stopped only when the
+ * process still has the recorded start time and command line, and that command is an owned `hz system serve mcp` on
+ * the recorded port. Anything else is left alone; the record goes either way. Its profile goes only once it is gone.
+ */
+export async function stopLeftover(record, { profileRoot, identity = processIdentity, kill = process.kill, waitMs = 5_000 }) {
+  const before = identity(record.pid);
+  const owned =
+    before &&
+    before.started === record.started &&
+    before.command === record.command &&
+    record.command.includes(" system serve mcp ") &&
+    record.command.includes(` --port ${record.port} `) &&
+    record.command.endsWith(" --exit-with-stdin");
+  if (!before) return "gone";
+  if (!owned) return "foreign";
+  const same = () => {
+    const now = identity(record.pid);
+    return now && now.started === record.started && now.command === record.command;
+  };
+  for (const signal of ["SIGINT", "SIGKILL"]) {
+    try {
+      kill(record.pid, signal);
+    } catch {
+      /* Already gone. */
+    }
+    for (let waited = 0; waited < waitMs && same(); waited += 100) await pause(100);
+    if (!same()) {
+      const inside = typeof record.directory === "string" && profileRoot && record.directory.startsWith(`${profileRoot}/`);
+      if (inside) rmSync(record.directory, { recursive: true, force: true });
+      return signal === "SIGINT" ? "stopped" : "forced";
+    }
+  }
+  return "unverified";
+}
+
 /**
  * One owner for this app's lifetime. `profileRoot` (a path, or a function read at start) holds the server's private
- * profiles. `executable` is the app's own choice (the installed CLI, or the development
- * one); `log` gets bounded events only, never a token or diagnostics.
+ * profiles. `executable` is the app's own choice (the installed CLI, or the development one); `log` gets bounded
+ * events only, never a token or diagnostics. Its record of the running server (pid, start time, command line, never
+ * the token) lets the next owner stop a server this one could not.
  */
 export function createMcpOwner({
   profileRoot,
@@ -56,12 +149,57 @@ export function createMcpOwner({
   Runtime = OwnedMcpRuntime,
   Control = McpControl,
   open = openProfile,
+  identity = processIdentity,
+  kill = process.kill,
+  relistenMs = 1_000,
+  quitPauseMs = 1_000,
 } = {}) {
   let control = null;
   let runtime = null;
   let starting = null;
   let quitting = null;
   let ended = false;
+  let root = null;
+  const recordPath = () => join(configFolder, "mcp-owner", RECORD);
+  const record = (running) => {
+    try {
+      if (running === null) {
+        rmSync(recordPath(), { force: true });
+        return;
+      }
+      const seen = identity(running.pid);
+      if (!seen) return;
+      writeRecord(recordPath(), { version: 1, ...running, ...seen });
+    } catch {
+      log({ event: "mcp.owner.record", outcome: "unwritten" });
+    }
+  };
+  // Answer again after a lost lock, when it can be taken back; the running server and its runtime stay.
+  const relisten = async () => {
+    for (let attempt = 0; attempt < RELISTEN_ATTEMPTS && !ended && !control; attempt += 1) {
+      await pause(relistenMs);
+      if (ended || control || !runtime) return;
+      const answering = new Control(runtime, configFolder, { onLost: lost });
+      try {
+        await answering.listen();
+      } catch {
+        continue;
+      }
+      if (ended) {
+        await answering.close();
+        return;
+      }
+      control = answering;
+      log({ event: "mcp.owner.relisten", outcome: "answering" });
+      return;
+    }
+    log({ event: "mcp.owner.relisten", outcome: "unavailable" });
+  };
+  const lost = () => {
+    control = null;
+    log({ event: "mcp.owner.lock", outcome: "lost" });
+    if (!ended) void relisten();
+  };
   return Object.freeze({
     /** Answer on the private socket; false when another host owns it or the folder is unsafe. Never throws. */
     start() {
@@ -69,17 +207,24 @@ export function createMcpOwner({
       if (control) return Promise.resolve(true);
       starting ??= (async () => {
         try {
-          const root = typeof profileRoot === "function" ? profileRoot() : profileRoot;
+          root = typeof profileRoot === "function" ? profileRoot() : profileRoot;
           if (typeof root !== "string" || !isAbsolute(root) || process.platform === "win32") throw new Error("unsupported");
           if (!configFolder) throw new Error("no absolute configuration folder");
           ownFolder(configFolder);
           const profile = open(root, { name: "mcp", channel: "stable" });
-          const owned = new Runtime({ profile, executable, log });
-          const answering = new Control(owned, configFolder);
+          const owned = runtime ?? new Runtime({ profile, executable, log, record });
+          const answering = new Control(owned, configFolder, { onLost: lost });
           await answering.listen();
           if (ended) {
             await answering.close();
             return false;
+          }
+          // Holding the lock, no other owner is live here: a recorded server is a previous owner's leftover.
+          const left = readRecord(recordPath());
+          if (left) {
+            const outcome = await stopLeftover(left, { profileRoot: root, identity, kill });
+            if (outcome !== "unverified") rmSync(recordPath(), { force: true });
+            log({ event: "mcp.owner.leftover", outcome });
           }
           runtime = owned;
           control = answering;
@@ -94,8 +239,8 @@ export function createMcpOwner({
       });
       return starting;
     },
-    /** Stop answering, then quit the server: its receipt says whether the owned server closed. A blocked quit may be
-     * asked again; no new start follows either way. */
+    /** Stop answering, then quit the server, asking again a few times while its stop is unconfirmed. A server still
+     * unconfirmed then ends with the app's pipe, and its record lets the next owner stop it. */
     quit() {
       ended = true;
       quitting ??= (async () => {
@@ -103,7 +248,12 @@ export function createMcpOwner({
         const answering = control;
         control = null;
         await answering?.close().catch(() => {});
-        const result = runtime ? await runtime.quit() : { state: "owned-server-closed", stop: null };
+        let result = { state: "owned-server-closed", stop: null };
+        for (let attempt = 0; runtime && attempt < QUIT_ATTEMPTS; attempt += 1) {
+          if (attempt) await pause(quitPauseMs);
+          result = await runtime.quit();
+          if (result.state !== "blocked") break;
+        }
         log({ event: "mcp.owner.quit", outcome: result.state });
         return result;
       })().finally(() => {

@@ -157,18 +157,20 @@ export class McpControl {
     #path;
     #launch;
     #lockMs;
+    #onLost;
     #server = null;
     #lock = null;
     #inode = null;
     #queue = Promise.resolve();
     #waiting = 0;
     #attempted = false;
-    constructor(runtime, configFolder, { launch = spawn, lockMs = 5_000 } = {}) {
+    constructor(runtime, configFolder, { launch = spawn, lockMs = 5_000, onLost = () => { }, } = {}) {
         if (!process.getuid)
             throw new McpControlError();
         this.#runtime = runtime;
         this.#launch = launch;
         this.#lockMs = lockMs;
+        this.#onLost = onLost;
         this.#path = join(configFolder, CONTROL_FOLDER, CONTROL_SOCKET);
     }
     get path() {
@@ -209,8 +211,16 @@ export class McpControl {
         this.#lock = lock;
         // A lost lock is a lost claim: stop answering rather than risk a second owner.
         lock.once("close", () => {
-            if (this.#lock === lock)
-                void this.close();
+            if (this.#lock !== lock)
+                return;
+            void this.close().then(() => {
+                try {
+                    this.#onLost();
+                }
+                catch {
+                    /* The host decides whether to listen again. */
+                }
+            });
         });
     }
     /** Stop answering and give up the lock; the server itself stays as it is (the native host's quit stops it). */
@@ -230,7 +240,8 @@ export class McpControl {
             /* Already gone. */
         }
         this.#inode = null;
-        if (lock) {
+        // A lost lock has already ended its helper: there is no close left to wait for.
+        if (lock && lock.exitCode === null && lock.signalCode === null) {
             const ended = new Promise((resolve) => lock.once("close", resolve));
             lock.stdin?.end();
             await ended;

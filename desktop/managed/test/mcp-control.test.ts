@@ -248,15 +248,24 @@ test("a lost lock stops the owner answering", async (t) => {
     helper = spawn(...parameters);
     return helper;
   }) as typeof spawn;
-  const control = new McpControl(fakeRuntime().runtime, root, { launch });
+  let lost = 0;
+  const control = new McpControl(fakeRuntime().runtime, root, {
+    launch,
+    onLost: () => {
+      lost += 1;
+    },
+  });
   await control.listen();
   t.after(() => control.close());
   assert(helper);
   const ended = new Promise((resolve) => helper?.once("close", resolve));
   helper.kill("SIGKILL");
   await ended;
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  // Closing the server is asynchronous: wait for the host to be told, at most two seconds.
+  for (let waited = 0; waited < 2_000 && lost === 0; waited += 20)
+    await new Promise((resolve) => setTimeout(resolve, 20));
   assert.throws(() => lstatSync(control.path), /ENOENT/);
+  assert.equal(lost, 1, "the host is told, so it can listen again");
 });
 
 test("a loose, linked or foreign folder is refused", async (t) => {
@@ -414,4 +423,82 @@ test("the app and Core find the same configuration folder", { timeout: 60_000 },
     const app = desktop.hzConfigFolder({ env, home, platform: process.platform }) ?? "";
     assert.equal(app, await core(env), JSON.stringify(env));
   }
+});
+
+test("a crashed app takes its real Core server with it, and the next owner clears the record", {
+  timeout: 90_000,
+}, async (t) => {
+  const root = folder(t);
+  const config = join(root, "c");
+  const executable = join(root, "fixture-hz");
+  writeFileSync(
+    executable,
+    `#!${resolve_("../../.venv/bin/python")}\n${readFileSync("../../tests/fixtures/mcp_runtime_cli.py", "utf8")}`,
+    { mode: 0o700 },
+  );
+  const app = spawn(process.execPath, [resolve_("test/mcp-owner-crash.mjs"), root, config, executable], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  t.after(() => app.kill("SIGKILL"));
+  let output = "";
+  app.stdout?.setEncoding("utf8");
+  await new Promise<void>((resolve, reject) => {
+    app.stdout?.on("data", (chunk: string) => {
+      output += chunk;
+      if (output.endsWith("\n")) resolve();
+    });
+    app.once("exit", () => reject(new Error(`the fictional app ended: ${output}`)));
+  });
+  const answer = JSON.parse(output) as { receipt: { endpoint: string; state: string } };
+  assert.equal(answer.receipt.state, "ready");
+  const port = Number(new URL(answer.receipt.endpoint).port);
+  const record = JSON.parse(readFileSync(join(config, "mcp-owner", "running.json"), "utf8")) as { pid: number };
+  assert(record.pid > 1);
+  const gone = new Promise((resolve) => app.once("exit", resolve));
+  app.kill("SIGKILL");
+  await gone;
+  const refused = () =>
+    new Promise<boolean>((resolve) => {
+      const probe = createConnection({ host: "127.0.0.1", port });
+      probe.once("connect", () => {
+        probe.destroy();
+        resolve(false);
+      });
+      probe.once("error", (error) => resolve("code" in error && error.code === "ECONNREFUSED"));
+    });
+  let closed = false;
+  for (let waited = 0; waited < 30_000 && !closed; waited += 200) {
+    closed = await refused();
+    if (!closed) await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  assert(closed, "the server ended with the app's pipe");
+  const alive = () => {
+    try {
+      process.kill(record.pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (let waited = 0; waited < 30_000 && alive(); waited += 200)
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  assert(!alive(), "the server process itself ended, not only its listener");
+  const desktop = (await import(new URL("../../../src/mcp-owner.js", import.meta.url).href)) as {
+    createMcpOwner: (options: object) => DesktopOwner;
+  };
+  const events: { event: string; outcome: string }[] = [];
+  const next = desktop.createMcpOwner({
+    profileRoot: join(root, "p"),
+    configFolder: config,
+    executable: () => executable,
+    log: (event: { event: string; outcome: string }) => events.push(event),
+  });
+  t.after(() => next.quit());
+  assert.equal(await next.start(), true);
+  assert.deepEqual(
+    events.filter((event) => event.event === "mcp.owner.leftover"),
+    [{ event: "mcp.owner.leftover", outcome: "gone" }],
+  );
+  assert.throws(() => lstatSync(join(config, "mcp-owner", "running.json")), /ENOENT/);
+  await next.quit();
 });

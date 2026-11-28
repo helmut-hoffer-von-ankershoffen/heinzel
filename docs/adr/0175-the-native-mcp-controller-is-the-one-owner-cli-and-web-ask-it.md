@@ -42,13 +42,13 @@ owner and the CLI and web app become thin clients that can only ask it.
 
 - **Socket**: `mcp-owner/control.sock` in hz's configuration folder, found by the app exactly as Core finds it
   (`HZ_CONFIG_HOME`, then `XDG_CONFIG_HOME/hz`, then the platform's `hz` folder; `~` is the home folder). A relative
-  value or `~user` is refused by both. An app started from the Dock does not see a shell's variables, so a CLI that
-  sets them looks elsewhere; its `unavailable` answer names the folder it looked in. The folder is the caller's own, not a link, mode
-  0700, checked before and after use. A host first takes an exclusive kernel lock on `mcp-owner/owner.lock` (`lockf`
-  on macOS, `flock` on Linux, held by a helper that ends with the host's pipe), so only one host owns the folder; a
-  second is refused. Under that lock it binds a fresh name in the folder, makes it 0600 and renames it over any stale
-  socket; the process umask is never changed. A path there that is not this user's socket is never replaced. Losing
-  the lock stops the host answering.
+  value or `~user` is refused by both. An app started from the Dock does not see a shell's variables, so a CLI that sets
+  them looks elsewhere; its `unavailable` answer names the folder it looked in. The folder is the caller's own, not a
+  link, mode 0700, checked before and after use. A host first takes an exclusive kernel lock on `mcp-owner/owner.lock`
+  (`lockf` on macOS, `flock` on Linux, held by a helper that ends with the host's pipe), so only one host owns the
+  folder; a second is refused. Under that lock it binds a fresh name in the folder, makes it 0600 and renames it over
+  any stale socket; the process umask is never changed. A path there that is not this user's socket is never replaced. A
+  host that loses the lock stops answering and takes it back when it can.
 - **Requests**: one line of JSON per connection, `{"version": 1, "op": "start" | "check" | "stop"}`, nothing else,
   at most 256 bytes. No executable, profile, endpoint, port, token or environment is accepted. Requests run one at a
   time; more than a few waiting are refused as busy. `quit` stays native.
@@ -61,6 +61,13 @@ owner and the CLI and web app become thin clients that can only ask it.
   against the receipt schema; anything else is `unverified`. No host answering is `unavailable`.
 - **Preview**: the `managed_mcp` flag, off by default, gates Start from CLI and web; Check and Stop stay available
   so a running server can always be stopped.
+- **Lifetime**: the server runs with `--exit-with-stdin` on a pipe only the app holds, so it ends when the app quits,
+  crashes or is killed. A quit whose stop is unconfirmed is asked three times. Each verified stop removes that
+  generation's private profile. While a server runs, the owner keeps `mcp-owner/running.json` (0600): its pid, start
+  time, command line, port and profile folder, never the token. The next owner, holding the lock, stops a recorded
+  server only while that pid still has the same start time and an owned `hz system serve mcp` command line on that port,
+  first with SIGINT, then SIGKILL; anything else is left alone. This is the one place a remembered pid is signalled, and
+  only after that identity check.
 
 ### Consequences
 
@@ -68,6 +75,7 @@ owner and the CLI and web app become thin clients that can only ask it.
 - Good: no persistent service, certificate or stored credential is added.
 - The desktop app is the native host: it starts the owner when it is ready and quits the server with it. The
   server lives only while the app runs; with no app the CLI and web app say `unavailable`.
+- Bad: a server that ignores both its closed pipe and SIGKILL outlives the app until the next owner finds it.
 - Bad, and accepted: any process of the same user can ask the socket to start or stop the server. It could do as
   much by running `hz system serve mcp` itself, and it learns no token. Other users cannot reach the 0700 folder.
 
@@ -75,7 +83,9 @@ owner and the CLI and web app become thin clients that can only ask it.
 
 `make managed-backend-check` runs the control socket against a fake runtime and the real Python client: strict request
 parsing, refused overrides, a second host and an outside lock holder, stale-socket takeover, a lost lock, no umask
-change, a foreign or loose folder, busy, and that no answer carries a token.
+change, a foreign or loose folder, busy, and that no answer carries a token. It also runs the real `hz` CLI
+through the desktop owner to a real Core server, kills a fictional app and checks its server ends, and compares the
+app's configuration folder with Core's under one environment matrix.
 Python unit and integration tests check the client's folder and socket checks, receipt validation, the flag and
 the CLI and web answers. Packaged acceptance and real clients remain open.
 

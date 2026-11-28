@@ -175,6 +175,7 @@ export class McpControl {
   readonly #path: string;
   readonly #launch: typeof spawn;
   readonly #lockMs: number;
+  readonly #onLost: () => void;
   #server: Server | null = null;
   #lock: ChildProcess | null = null;
   #inode: number | null = null;
@@ -185,12 +186,17 @@ export class McpControl {
   constructor(
     runtime: Runtime,
     configFolder: string,
-    { launch = spawn, lockMs = 5_000 }: { launch?: typeof spawn; lockMs?: number } = {},
+    {
+      launch = spawn,
+      lockMs = 5_000,
+      onLost = () => {},
+    }: { launch?: typeof spawn; lockMs?: number; onLost?: () => void } = {},
   ) {
     if (!process.getuid) throw new McpControlError();
     this.#runtime = runtime;
     this.#launch = launch;
     this.#lockMs = lockMs;
+    this.#onLost = onLost;
     this.#path = join(configFolder, CONTROL_FOLDER, CONTROL_SOCKET);
   }
 
@@ -229,7 +235,14 @@ export class McpControl {
     this.#lock = lock;
     // A lost lock is a lost claim: stop answering rather than risk a second owner.
     lock.once("close", () => {
-      if (this.#lock === lock) void this.close();
+      if (this.#lock !== lock) return;
+      void this.close().then(() => {
+        try {
+          this.#onLost();
+        } catch {
+          /* The host decides whether to listen again. */
+        }
+      });
     });
   }
 
@@ -247,7 +260,8 @@ export class McpControl {
       /* Already gone. */
     }
     this.#inode = null;
-    if (lock) {
+    // A lost lock has already ended its helper: there is no close left to wait for.
+    if (lock && lock.exitCode === null && lock.signalCode === null) {
       const ended = new Promise((resolve) => lock.once("close", resolve));
       lock.stdin?.end();
       await ended;
