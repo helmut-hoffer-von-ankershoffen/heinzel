@@ -21,6 +21,7 @@ function fixture(configure = async () => {}, extra = {}) {
         setBluetoothPairingHandler: (handler) => { session.pairing = handler; },
         setDisplayMediaRequestHandler: (handler) => { session.display = handler; },
         setUserAgent: (agent) => { session.userAgent = agent; },
+        registerPreloadScript: (script) => { session.preloads = [...(session.preloads ?? []), script]; },
         webRequest: { onBeforeRequest: (handler) => { session.before = handler; },
           onBeforeSendHeaders: (handler) => { session.headers = handler; } } });
       sessions.push(session); return session;
@@ -940,5 +941,13 @@ test("website tabs present the matching desktop Chrome, with no Electron or app 
   assert.doesNotMatch(session.userAgent, /Electron|Heinzel/);
   let sent;
   session.headers({ requestHeaders: { "sec-ch-ua": '"Chromium";v="156", "Not.A/Brand";v="99"' } }, (value) => { sent = value; });
-  assert.match(sent.requestHeaders["sec-ch-ua"], /^"Google Chrome";v="\d+", "Chromium";v="\d+"/);
+  assert.match(sent.requestHeaders["sec-ch-ua"], /"Google Chrome";v="\d+"/);
+  assert.match(sent.requestHeaders["sec-ch-ua"], /"Chromium";v="\d+"/);
+  // navigator.userAgentData gets the same brands through a frame preload that exposes nothing.
+  assert.equal(session.preloads.length, 1);
+  assert.equal(session.preloads[0].type, "frame");
+  assert.match(session.preloads[0].filePath, /chrome-brands-preload\.cjs$/);
+  const [argument] = f.options[0].webPreferences.additionalArguments;
+  assert.match(argument, /^--hz-chrome-brands=[A-Za-z0-9+/=]+$/);
+  assert.equal(f.options[0].webPreferences.preload, undefined);
 });

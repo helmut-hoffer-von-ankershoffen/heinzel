@@ -40,7 +40,7 @@ function fixture() {
     connection: () => ({ origin: "http://127.0.0.1:8737", token: "a".repeat(32) }), now: () => time,
     createSession: () => Object.assign(new EventEmitter(), { clearStorageData: async () => {}, setPermissionCheckHandler: () => {},
       setPermissionRequestHandler: () => {}, setDevicePermissionHandler: () => {}, setDisplayMediaRequestHandler: () => {},
-      setUserAgent: () => {}, webRequest: { onBeforeRequest: () => {}, onBeforeSendHeaders: () => {} } }),
+      setUserAgent: () => {}, registerPreloadScript: () => {}, webRequest: { onBeforeRequest: () => {}, onBeforeSendHeaders: () => {} } }),
     createView: () => {
       let url = "", dead = false, attached = false;
       // `pressed`: whether a press lands on the described element; `blocked`: input the guard held back; `on`: what
