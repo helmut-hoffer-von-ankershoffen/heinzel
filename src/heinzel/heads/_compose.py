@@ -160,7 +160,7 @@ def serve_group(
             typer.Option(help="New owner-only file for the private API credential; never put the token in arguments."),
         ] = None,
     ) -> None:
-        """Serve every operation as a REST endpoint; OpenAPI docs at /docs."""
+        """Serve operations as REST endpoints on this computer; OpenAPI docs at /docs. Writes need --private."""
         _serve_api(host, port, private, credential_file, err_console)
 
     @serve.command(epilog=footer)
@@ -718,4 +718,4 @@ def _serve_api(host: str, port: int, private: bool, credential_file: Path | None
     if private:
         head.serve(host, port, private=True, credential_file=credential_file, announce=err_console.print)
     else:
-        head.serve(host, port)
+        _refused_or_served(lambda: head.serve(host, port), err_console)
