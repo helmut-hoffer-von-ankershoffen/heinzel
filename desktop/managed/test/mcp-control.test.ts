@@ -8,8 +8,10 @@ import {
   mkdtempSync,
   openSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
@@ -305,4 +307,73 @@ test("the real Core client asks this socket and shows only the receipt", { timeo
   assert.equal(stop.state, "stopped");
   assert.equal((stop.receipt as McpStopped).descendants, "unverified");
   assert.deepEqual(calls, ["start", "check", "stop"]);
+});
+
+interface DesktopOwner {
+  start(): Promise<boolean>;
+  quit(): Promise<{ state: string }>;
+}
+
+test("the desktop owner runs the real Core server for the real hz CLI", { timeout: 90_000 }, async (t) => {
+  const root = folder(t);
+  const config = join(root, "c");
+  const home = join(root, "h");
+  mkdirSync(home, { mode: 0o700 });
+  const executable = join(root, "fixture-hz");
+  writeFileSync(
+    executable,
+    `#!${resolve_("../../.venv/bin/python")}\n${readFileSync("../../tests/fixtures/mcp_runtime_cli.py", "utf8")}`,
+    { mode: 0o700 },
+  );
+  const desktop = (await import(new URL("../../../src/mcp-owner.js", import.meta.url).href)) as {
+    createMcpOwner: (options: object) => DesktopOwner;
+  };
+  const owner = desktop.createMcpOwner({
+    profileRoot: join(root, "p"),
+    configFolder: config,
+    executable: () => executable,
+  });
+  t.after(() => owner.quit());
+  assert.equal(await owner.start(), true);
+  const hz = (command: string) =>
+    new Promise<{ code: number; answer: Record<string, unknown> }>((resolve, reject) => {
+      execFile(
+        resolve_("../../.venv/bin/python"),
+        ["-I", "-m", "heinzel", "system", "serve", command, ...(command === "mcp-owned-check" ? [] : ["--yes"])],
+        {
+          env: {
+            PATH: "/usr/bin:/bin",
+            HOME: home,
+            HZ_CONFIG_HOME: config,
+            HZ_FEATURES: "managed_mcp",
+            HZ_UPDATE_CHECK: "false",
+          },
+          cwd: home,
+          encoding: "utf8",
+          timeout: 60_000,
+        },
+        (error, stdout) => {
+          const code = error ? Number((error as { code?: unknown }).code ?? 1) : 0;
+          try {
+            resolve({ code, answer: JSON.parse(stdout.trim().split("\n").at(-1) ?? "") as Record<string, unknown> });
+          } catch {
+            reject(error ?? new Error(stdout));
+          }
+        },
+      );
+    });
+  const started = await hz("mcp-owned-start");
+  assert.equal(started.code, 0, JSON.stringify(started.answer));
+  assert.equal(started.answer.state, "ready");
+  const receipt = started.answer.receipt as Record<string, unknown>;
+  assert.equal(receipt.readiness, "authenticated-initialized");
+  assert.equal(receipt.descendants, "unverified");
+  assert.doesNotMatch(JSON.stringify(started.answer), /hzmcp_|token/);
+  assert.equal((await hz("mcp-owned-check")).answer.state, "ready");
+  const stopped = await hz("mcp-owned-stop");
+  assert.equal(stopped.answer.state, "stopped");
+  assert.equal((stopped.answer.receipt as Record<string, unknown>).ownedServer, "closed");
+  assert.equal((await hz("mcp-owned-check")).answer.reason, "not-running");
+  assert.equal((await owner.quit()).state, "owned-server-closed");
+  assert.equal((await hz("mcp-owned-check")).answer.state, "unavailable");
 });

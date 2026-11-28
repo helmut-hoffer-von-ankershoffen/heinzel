@@ -550,11 +550,20 @@ test("an actual Core listener with a mismatched read bearer cannot become ready"
   }
 });
 
-test("this source does not activate a native renderer, package or global client configuration", () => {
-  for (const path of ["../src/main.js", "../src/preload.cjs", "../ci/runtime-inventory.mjs"]) {
+// The app packages and starts the owner (ADR 0175), but no renderer preload or IPC handler can reach it.
+test("no renderer preload or IPC handler reaches the owned runtime or its HTTP controls", () => {
+  for (const path of [
+    "../src/main.js",
+    "../src/main-ipc.js",
+    "../src/lifecycle-ipc.js",
+    "../src/preload.cjs",
+    "../src/workspace-picker-preload.cjs",
+    "../src/workspace-remote-preload.cjs",
+    "../src/player-chrome-preload.cjs",
+  ]) {
     assert.doesNotMatch(
       readFileSync(path, "utf8"),
-      /mcp-runtime|mcp-http-start|mcp-http-stop|startMcpHttp|stopMcpHttp/,
+      /mcp-runtime|mcp-owner|mcpOwner|mcp-http-start|mcp-http-stop|startMcpHttp|stopMcpHttp/,
     );
   }
 });

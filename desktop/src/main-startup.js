@@ -13,6 +13,8 @@ export function startWhenReady() {
     createController();
     registerWorkspaceIpc();
     installAppMenu();
+    // CLI and Settings ask this owner to start, check or stop the MCP server; it starts nothing by itself.
+    void ctx.mcpOwner?.start();
     return (ctx.managedMac ? acquireDesktopGate() : Promise.resolve(null)).then((gate) => {
       if (gate) {
         keepDesktopGate(gate);
