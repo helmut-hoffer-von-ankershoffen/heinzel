@@ -13,8 +13,8 @@ ACCEPTANCE_EVENT = "web.auto_update.acceptance"
 
 CHECK_EVERY = timedelta(minutes=30)
 """How often the server asks for newer releases."""
-RECHECK_GAP = timedelta(seconds=10)
-"""The least time between two looks that people ask for."""
+RECHECK_GAP = timedelta(seconds=60)
+"""The least time between two looks that people ask for: a press of Check now never hammers GitHub or PyPI."""
 JITTER = timedelta(minutes=5)
 """At most this much is added to each check at random, so many installations don't ask at the same second."""
 FIRST_CHECK = (timedelta(minutes=1), timedelta(minutes=5))

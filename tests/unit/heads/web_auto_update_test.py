@@ -3,10 +3,12 @@
 import errno
 import json
 import random
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from heinzel import Settings
@@ -1280,9 +1282,50 @@ def test_manual_recheck_when_auto_updates_are_off_still_checks_core_but_is_throt
     assert len(calls) == 1
     made.recheck()
     assert len(calls) == 1
-    clock.now += timedelta(seconds=11)
+    clock.now += timedelta(seconds=59)
+    made.recheck()
+    assert len(calls) == 1
+    clock.now += timedelta(seconds=1)
     made.recheck()
     assert len(calls) == 2
+
+
+def test_check_now_endpoint_looks_at_most_once_a_minute_even_when_asked_at_once(make_kernel, tmp_path):
+    made, clock, _, _ = updater(make_kernel, tmp_path)
+    assert timedelta(seconds=60) <= auto.RECHECK_GAP
+    looks: list[datetime] = []
+    inside, release = threading.Event(), threading.Event()
+
+    def check(now):
+        looks.append(now)
+        inside.set()
+        assert release.wait(5)
+        made._looked = (now, True, True)
+        return True
+
+    made.check = check
+    app = FastAPI()
+    routes.add_auto_update(app, made)
+    client = TestClient(app)
+    answers: list[int] = []
+    first = threading.Thread(target=lambda: answers.append(client.post("/auto-update/check").status_code))
+    first.start()
+    assert inside.wait(5)
+    # A second press while the first look runs waits for it and shares it; it never starts its own.
+    second = threading.Thread(target=lambda: answers.append(client.post("/auto-update/check").status_code))
+    second.start()
+    second.join(0.2)
+    release.set()
+    first.join(5)
+    second.join(5)
+    assert answers == [200, 200]
+    assert len(looks) == 1
+    clock.now += timedelta(seconds=30)
+    assert client.post("/auto-update/check").status_code == 200
+    assert len(looks) == 1
+    clock.now += timedelta(seconds=30)
+    assert client.post("/auto-update/check").status_code == 200
+    assert len(looks) == 2
 
 
 # A release installed under a running server (bead: the 0.9.52 auto-update that never applied) ------------------------

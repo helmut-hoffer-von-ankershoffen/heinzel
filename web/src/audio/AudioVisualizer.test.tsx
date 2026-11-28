@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MENU_EVENT } from "@/about/menu";
 import { AudioVisualizer, spectrumLevel } from "./AudioVisualizer";
 import { captureAudio, captureMicrophone, systemAudioAvailable } from "./capture";
 import { publishOwnAudio } from "./own";
@@ -47,6 +49,13 @@ beforeEach(() => {
     value: { getDisplayMedia: vi.fn(), getUserMedia: vi.fn() },
   });
 });
+
+/** Reports where the router is, for a test that follows an in-app link. */
+function Where({ onWhere }: { onWhere: (where: string) => void }) {
+  const location = useLocation();
+  onWhere(`${location.pathname}${location.search}`);
+  return null;
+}
 
 const open = () => fireEvent.click(screen.getByRole("button", { name: /^Audio (visualizer|sharing|request)/ }));
 const pane = () => within(screen.getByRole("region", { name: "Audio visualizer controls" }));
@@ -1259,5 +1268,64 @@ describe("AudioVisualizer", () => {
     } finally {
       if (getContext) Object.defineProperty(HTMLCanvasElement.prototype, "getContext", getContext);
     }
+  });
+  it("says why Halo, Swarm and System audio are not offered, with the one action that brings them back", () => {
+    const menu = vi.fn();
+    const onMenu = (event: Event) => menu((event as CustomEvent).detail);
+    window.addEventListener(MENU_EVENT, onMenu);
+    try {
+      // A collapsed sidebar has no stage: the line opens the sidebar.
+      render(<AudioVisualizer />);
+      open();
+      expect(pane().getByText("Halo and Swarm show with the sidebar open.")).toBeVisible();
+      // A browser has no system audio: one line, nothing to press.
+      expect(pane().getByText("System audio works only in the desktop app.")).toBeVisible();
+      fireEvent.click(pane().getByRole("button", { name: "Open sidebar" }));
+      expect(menu).toHaveBeenCalledWith("sidebar");
+      cleanup();
+
+      // The stage is there but the Heinzels do not play: the line opens Settings on that one switch.
+      const element = document.createElement("div");
+      act(() => setVizStage({ element, playful: false }));
+      let where = "";
+      const onWhere = (next: string) => {
+        where = next;
+      };
+      render(
+        <MemoryRouter initialEntries={["/"]}>
+          <AudioVisualizer />
+          <Where onWhere={onWhere} />
+        </MemoryRouter>,
+      );
+      open();
+      expect(pane().queryByText("Halo and Swarm show with the sidebar open.")).not.toBeInTheDocument();
+      expect(pane().getByText("Halo and Swarm show while the Heinzels play.")).toBeVisible();
+      fireEvent.click(pane().getByRole("link", { name: "Turn on the Heinzels" }));
+      expect(new URLSearchParams(where.split("?")[1]).get("settings")).toBe("hz");
+      expect(new URLSearchParams(where.split("?")[1]).get("q")).toBe("hz.playful");
+      cleanup();
+
+      // Everything offered: no line.
+      act(() => setVizStage({ element, playful: true }));
+      vi.stubGlobal("heinzelDesktop", { workspaceAudio: true, systemAudio: vi.fn() });
+      render(<AudioVisualizer />);
+      open();
+      expect(pane().queryByText(/Halo and Swarm show/)).not.toBeInTheDocument();
+      expect(pane().queryByText("System audio works only in the desktop app.")).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+      window.removeEventListener(MENU_EVENT, onMenu);
+    }
+  });
+
+  it("puts a blocked audio share in one sentence", async () => {
+    vi.mocked(captureAudio).mockRejectedValueOnce(new DOMException("denied", "NotAllowedError"));
+    render(<AudioVisualizer />);
+    open();
+    fireEvent.click(source("Shared audio"));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Audio sharing was cancelled or blocked."),
+    );
+    expect(screen.getByRole("status").textContent?.match(/[.!?](\s|$)/g)).toHaveLength(1);
   });
 });
