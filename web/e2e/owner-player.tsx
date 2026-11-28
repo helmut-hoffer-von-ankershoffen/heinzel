@@ -50,14 +50,17 @@ host.heinzelDesktop = {
       state.media = { ...state.media, selectedTrackID: options.trackID };
     }
     if (action === "toggle") state.playing = !state.playing;
+    if (action === "pausePlayback" || action === "releasePlayback")
+      Object.assign(state, { playing: false, active: false });
     if (action === "volume" && typeof options?.gain === "number") state.volume = options.gain;
     return structuredClone(state);
   },
 };
 
+// The stream is the configured soundscape (the album plays over it), so picking it needs no page reload for its CSP.
 const sound = {
-  selected: "off",
-  effective: "off",
+  selected: "fm",
+  effective: "fm",
   volume: 50,
   follow_theme: false,
   mute_in_meetings: false,
@@ -70,11 +73,37 @@ const sound = {
       kind: "off",
       module: null,
       plugin: null,
+      selected: false,
+      effective: false,
+      fade_seconds: 0,
+    },
+    {
+      name: "fm",
+      title: "Example FM",
+      kind: "stream",
+      module: "system.sound",
+      plugin: "heinzel",
       selected: true,
       effective: true,
       fade_seconds: 0,
+      stream: {
+        provider: "youtube",
+        video: "aaaaaaaaaaa",
+        frame_origin: "https://www.youtube-nocookie.com",
+        embed_url: "https://www.youtube-nocookie.com/embed/aaaaaaaaaaa",
+        watch_url: "https://www.youtube.com/watch?v=aaaaaaaaaaa",
+      },
     },
   ],
+};
+// Picking a soundscape answers like `hz system sound use NAME`: the choice moves to it.
+const use = (url: URL) => {
+  const name = url.searchParams.get("name") ?? "off";
+  sound.selected = name;
+  sound.effective = name;
+  for (const each of sound.soundscapes)
+    Object.assign(each, { selected: each.name === name, effective: each.name === name });
+  return sound;
 };
 const answers: Record<string, unknown> = { ...shell, "/api/system/sound/list": sound };
 const realFetch = window.fetch.bind(window);
@@ -82,7 +111,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const request = new Request(input, init);
   const url = new URL(request.url);
   if (url.origin !== location.origin || !url.pathname.startsWith("/api/")) return realFetch(input, init);
-  const answer = answers[url.pathname];
+  const answer = url.pathname.startsWith("/api/system/sound/use") ? use(url) : answers[url.pathname];
   return answer === undefined
     ? Response.json({ error: `no answer for ${url.pathname}` }, { status: 404 })
     : Response.json(answer);

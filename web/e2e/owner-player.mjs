@@ -56,6 +56,25 @@ try {
         const page = await context.newPage();
         const errors = [];
         page.on("pageerror", (error) => errors.push(String(error)));
+        // The video host's player: it answers the embed API and records every command and every load.
+        await context.route("https://www.youtube-nocookie.com/embed/**", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><body style="margin:0;background:#123"><script>
+              window.commands = [];
+              window.loads = Number(sessionStorage.getItem("loads") ?? 0) + 1;
+              sessionStorage.setItem("loads", String(window.loads));
+              addEventListener("message", (event) => {
+                let message; try { message = JSON.parse(event.data); } catch { return; }
+                if (message.event === "listening") parent.postMessage(JSON.stringify({ event: "onReady" }), event.origin);
+                if (message.event !== "command") return;
+                window.commands.push(message.func);
+                if (message.func === "playVideo")
+                  parent.postMessage(JSON.stringify({ event: "onStateChange", info: 1 }), event.origin);
+              });
+            </script></body>`,
+          }),
+        );
         await page.goto(`http://127.0.0.1:${address.port}/e2e/owner-player.html`);
         const player = page.getByRole("region", { name: "Dreaming of Electric Snow player" });
         const shot = async (name) => {
@@ -74,6 +93,12 @@ try {
           await page.getByRole("button", { name: "Expand navigation" }).click();
         }
         await player.waitFor();
+        // 8n26m: the docked artwork has rounded corners, inset from the panel.
+        const corner = await player
+          .locator("[data-player-stage]")
+          .evaluate((element) => Number.parseFloat(getComputedStyle(element).borderTopLeftRadius));
+        assert.ok(corner >= 6, `${where}: rounded docked artwork (${corner}px)`);
+        await shot("docked-artwork");
 
         // raws4: the menu's choice reaches the host as `select` for that track, and the card follows it.
         await player.getByRole("combobox", { name: "Choose album track" }).selectOption({ label: LONG });
@@ -108,8 +133,14 @@ try {
         await player.getByRole("button", { name: "Full screen", exact: true }).click();
         const stage = player.locator("[data-player-stage]");
         await page.waitForFunction(() => {
-          const element = document.querySelector("[data-player-stage]")?.getBoundingClientRect();
-          return element && element.width >= window.innerWidth - 1 && element.height >= window.innerHeight - 1;
+          // WebKit sizes the element before it reports the change: wait for both.
+          const stage = document.querySelector("[data-player-stage]");
+          const element = stage?.getBoundingClientRect();
+          return (
+            stage?.hasAttribute("data-fullscreen") &&
+            element.width >= window.innerWidth - 1 &&
+            element.height >= window.innerHeight - 1
+          );
         });
         assert.equal(await stage.getAttribute("data-fullscreen"), "true", `${where}: full screen`);
         await shot("full-screen");
@@ -182,6 +213,37 @@ try {
           assert.equal(Math.round((await player.boundingBox()).width), 266, `${where}: keyboard steps`);
           await inWindow(player, `${where} floating player`);
           await shot("floating-resized");
+
+          // myc3g on a YouTube soundscape: the video's container goes full screen with the same frame inside it.
+          await page.getByRole("button", { name: /^Choose a soundscape/ }).click();
+          await page
+            .getByRole("dialog", { name: "Sound", exact: true })
+            .getByRole("radio", { name: /^Example FM/ })
+            .click();
+          const fm = page.getByRole("region", { name: "Example FM player" });
+          const frame = fm.locator("iframe");
+          await frame.waitFor();
+          const video = await (await frame.elementHandle()).contentFrame();
+          await video.waitForFunction(() => window.commands?.includes("playVideo"));
+          await frame.evaluate((element) => {
+            window.fmFrame = element;
+          });
+          await fm.getByRole("button", { name: "Full screen", exact: true }).click();
+          await page.waitForFunction(() => {
+            const box = window.fmFrame.getBoundingClientRect();
+            return box.width >= window.innerWidth - 1 && box.height >= window.innerHeight - 1;
+          });
+          await shot("youtube-full-screen");
+          await fm.getByRole("button", { name: "Exit full screen", exact: true }).click();
+          await page.waitForFunction(() => !window.fmFrame.closest("[data-fullscreen]"));
+          assert.equal(await frame.evaluate((element) => element === window.fmFrame), true, `${where}: same frame`);
+          const commands = await video.evaluate(() => window.commands);
+          assert.deepEqual(
+            commands.filter((name) => /seekTo|pauseVideo|stopVideo|loadVideo/.test(name)),
+            [],
+            `${where}: the stream was neither sought nor paused`,
+          );
+          assert.equal(await video.evaluate(() => window.loads), 1, `${where}: the frame never reloaded`);
         }
         assert.deepEqual(errors, [], `${where}: page errors`);
         results.push({ engine: engineName, form, ok: true });
