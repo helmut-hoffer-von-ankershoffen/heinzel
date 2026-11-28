@@ -4,6 +4,7 @@
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._connected_grant_models",
     "heinzel.modules.heinzel._connected_grants",
     "heinzel.modules.heinzel._connected_read_set_approvals",
     "heinzel.modules.heinzel._connected_read_set_reviews",
@@ -19,15 +20,15 @@ from pydantic import Field, JsonValue
 
 from heinzel import Module
 from heinzel.kernel._approval import ApprovalConfirmation
-from heinzel.modules.heinzel._connected_grants import (
+from heinzel.modules.heinzel._connected_grant_models import (
     ConnectedGrant,
     ConnectedGrantProposal,
-    ConnectedReadGrants,
     ConnectedReadOption,
     ConnectedReadState,
     RollingConnectedGrantProposal,
     RollingWindowPolicy,
 )
+from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSetReviews, ReadSetReview
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets, ReadSetProposal, ReadSetSelection

@@ -5,7 +5,7 @@ import pytest
 from heinzel import ConnectedReadReview, HeinzelError
 from heinzel.kernel._approval import arguments_hash
 from heinzel.modules.heinzel._capability_review import describe_capability_read
-from heinzel.modules.heinzel._connected_grants import RollingWindowPolicy
+from heinzel.modules.heinzel._connected_grant_models import RollingWindowPolicy
 from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSetReviews
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets, ReadSetTerms
 

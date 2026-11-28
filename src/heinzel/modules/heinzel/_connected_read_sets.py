@@ -14,7 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, model
 from heinzel import ConnectedReadReview, CurrentUser, HeinzelError, SessionEvent
 from heinzel.kernel import PRIVATE_WRITE
 from heinzel.kernel._approval import arguments_hash
-from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants, RollingWindowPolicy
+from heinzel.modules.heinzel._connected_grant_models import RollingWindowPolicy
+from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import Digest, RequestId, SessionId
