@@ -869,11 +869,10 @@ describe("The time zones editor (a list of tables by its schema)", () => {
     await confirmSettingsApply(user);
 
     await waitFor(() => expect(calls.some((call) => call.url.includes("/system/config/set"))).toBe(true));
-    expect(
-      await screen.findByText(
-        "Saved. They take effect the next time this server starts.",
-      ),
-    ).toHaveAttribute("role", "status");
+    expect(await screen.findByText("Saved. They take effect the next time this server starts.")).toHaveAttribute(
+      "role",
+      "status",
+    );
     expect(lastSet(calls)).toBe('[{ name = "Europe/Berlin", hours = [9, 17] }, { name = "America/New_York" }]');
     expect(calls.some((call) => call.url.endsWith("/api/restart"))).toBe(false);
   });
