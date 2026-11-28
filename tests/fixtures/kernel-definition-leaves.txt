@@ -20,7 +20,6 @@ src/heinzel/kernel/_exposure.py
 src/heinzel/kernel/_head_refresh.py
 src/heinzel/kernel/_head_view.py
 src/heinzel/kernel/_injection_types.py
-src/heinzel/kernel/_jobs.py
 src/heinzel/kernel/_kernel.py
 src/heinzel/kernel/_layers.py
 src/heinzel/kernel/_local_overview.py
