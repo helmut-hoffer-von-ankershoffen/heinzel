@@ -34,6 +34,8 @@ export const notify = {
   "sound.following": "Your theme brings {title}, which plays instead.",
   "sound.player": "{title} player",
   "sound.resize": "Resize the player (drag, or arrow keys)",
+  "sound.fullScreen": "Full screen",
+  "sound.exitFullScreen": "Exit full screen",
   "sound.move": "Move the player (arrow keys)",
   "sound.popOut": "Pop the player out of the sidebar",
   "sound.dock": "Dock the player in the sidebar",

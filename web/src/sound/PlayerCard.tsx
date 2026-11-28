@@ -4,7 +4,16 @@
 // nothing overlaps); floating it is a card over the content that can be dragged, moved with the arrow keys, and
 // snapped back by letting go near the dock spot. In the collapsed rail the docked card is hidden, with playback
 // controlled by the rail button; the same iframe remains mounted when the full sidebar returns.
-import { ExternalLink, GripHorizontal, MoveDiagonal2, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import {
+  ExternalLink,
+  GripHorizontal,
+  Maximize2,
+  Minimize2,
+  MoveDiagonal2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
+} from "lucide-react";
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -344,7 +353,7 @@ export function PlayerCard({
       {/* Keep this wrapper mounted through every mode: moving an iframe would restart playback. Native guests
           outside the viewport are hidden by useNativeSurface; their existing header help remains reachable here. */}
       <div style={subminimum ? { minWidth: 200 } : undefined}>
-        {artwork}
+        {artwork && <ArtworkStage>{artwork}</ArtworkStage>}
         <header
           onPointerDown={down}
           onPointerMove={move}
@@ -453,4 +462,71 @@ export function floatingPlayerGeometry(available: number, requestedWidth = WIDTH
   const width = Number.isFinite(available) ? Math.max(0, available) : 200;
   const fit = Math.min(width, requestedWidth);
   return { width: fit, border: fit < 202 || width < 218 ? 0 : 1 };
+}
+
+/**
+ * The artwork or video with a Full screen button at its top left. The same element goes full screen (the browser's
+ * element full screen where it exists, else it fills the window), so nothing remounts and playback goes on at the same
+ * position; Escape or the button leaves it.
+ */
+function ArtworkStage({ children }: { children: ReactNode }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const [native, setNative] = useState(false);
+  const [filled, setFilled] = useState(false);
+  const full = native || filled;
+  useEffect(() => {
+    const change = () => setNative(Boolean(stage.current) && document.fullscreenElement === stage.current);
+    document.addEventListener("fullscreenchange", change);
+    return () => document.removeEventListener("fullscreenchange", change);
+  }, []);
+  useEffect(() => {
+    if (!filled) return;
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setFilled(false);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [filled]);
+  const toggle = () => {
+    const element = stage.current;
+    if (!element) return;
+    if (native) {
+      void document.exitFullscreen?.();
+      return;
+    }
+    if (filled) {
+      setFilled(false);
+      return;
+    }
+    if (typeof element.requestFullscreen === "function")
+      element.requestFullscreen().catch(() => setFilled(true)); // refused (an iPhone, a policy): fill the window
+    else setFilled(true);
+  };
+  const label = t(full ? "sound.exitFullScreen" : "sound.fullScreen");
+  return (
+    <div
+      ref={stage}
+      data-player-stage=""
+      data-fullscreen={full ? "true" : undefined}
+      className={cn(
+        "group/stage relative",
+        full &&
+          "flex items-center justify-center bg-black [&_img]:aspect-auto [&_img]:size-full [&_img]:object-contain [&_video]:size-full",
+        filled && "fixed inset-0 z-(--layer-popover)",
+      )}
+    >
+      {children}
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        onClick={toggle}
+        className="absolute top-2 left-2 grid size-8 place-items-center rounded-md bg-black/45 text-white opacity-80 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+      >
+        {full ? <Minimize2 aria-hidden className="size-4" /> : <Maximize2 aria-hidden className="size-4" />}
+      </button>
+    </div>
+  );
 }

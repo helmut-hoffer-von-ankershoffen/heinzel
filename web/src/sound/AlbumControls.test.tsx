@@ -505,3 +505,60 @@ it("anchors the speaker's Sound popover in the window, never in the dock slot, c
   expect(expanded).toHaveClass("fixed");
   expect(within(expanded).getByRole("slider", { name: /volume/i })).toBeInTheDocument();
 });
+
+it("enters and leaves full screen on the artwork without restarting playback (myc3g)", async () => {
+  const album = vi.fn(async (_action: AlbumAction) => downloading);
+  vi.stubGlobal("heinzelDesktop", { album });
+  const { user, dialog } = await open();
+  await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
+  const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+  const full = within(player).getByRole("button", { name: "Full screen" });
+  expect(full).toHaveAttribute("title", "Full screen");
+  const stage = full.closest("[data-player-stage]") as HTMLElement;
+  expect(stage).toContainElement(player.querySelector("img"));
+  const image = player.querySelector("img");
+  const calls = album.mock.calls.length;
+  // jsdom has no Fullscreen API: the stage fills the window itself and Escape or the same button leave it.
+  await user.click(full);
+  expect(stage).toHaveAttribute("data-fullscreen", "true");
+  expect(within(player).getByRole("button", { name: "Exit full screen" })).toHaveAttribute("title", "Exit full screen");
+  expect(player.querySelector("img")).toBe(image);
+  await user.keyboard("{Escape}");
+  expect(stage).not.toHaveAttribute("data-fullscreen");
+  await user.click(within(player).getByRole("button", { name: "Full screen" }));
+  await user.click(within(player).getByRole("button", { name: "Exit full screen" }));
+  expect(stage).not.toHaveAttribute("data-fullscreen");
+  expect(player.querySelector("img")).toBe(image);
+  // No transport command: playback goes on at the same position.
+  expect(album.mock.calls.slice(calls).every(([action]) => action === "status")).toBe(true);
+});
+
+it("uses the browser's element full screen where it exists (myc3g)", async () => {
+  const album = vi.fn(async (_action: AlbumAction) => downloading);
+  vi.stubGlobal("heinzelDesktop", { album });
+  const request = vi.fn(async function (this: HTMLElement) {
+    Object.defineProperty(document, "fullscreenElement", { value: this, configurable: true });
+    document.dispatchEvent(new Event("fullscreenchange"));
+  });
+  const exit = vi.fn(async () => {
+    Object.defineProperty(document, "fullscreenElement", { value: null, configurable: true });
+    document.dispatchEvent(new Event("fullscreenchange"));
+  });
+  Object.defineProperty(HTMLElement.prototype, "requestFullscreen", { value: request, configurable: true });
+  Object.defineProperty(document, "exitFullscreen", { value: exit, configurable: true });
+  try {
+    const { user, dialog } = await open();
+    await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
+    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+    await user.click(within(player).getByRole("button", { name: "Full screen" }));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.contexts[0]).toHaveAttribute("data-player-stage");
+    await user.click(await within(player).findByRole("button", { name: "Exit full screen" }));
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(await within(player).findByRole("button", { name: "Full screen" })).toBeInTheDocument();
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, "requestFullscreen");
+    Reflect.deleteProperty(document, "exitFullscreen");
+    Reflect.deleteProperty(document, "fullscreenElement");
+  }
+});

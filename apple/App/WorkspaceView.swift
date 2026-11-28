@@ -60,6 +60,8 @@ struct WorkspaceView: WebRepresentable {
     private func makeWebView(_ context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlaybackIfSupported()
+        // The player's Full screen button takes the artwork or video element itself full screen (myc3g).
+        configuration.preferences.isElementFullscreenEnabled = true
         #if os(macOS)
         configuration.applicationNameForUserAgent = [configuration.applicationNameForUserAgent, "HeinzelAlbum/1"].compactMap { $0 }.joined(separator: " ")
         #endif

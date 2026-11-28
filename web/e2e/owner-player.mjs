@@ -103,6 +103,33 @@ try {
         await shot("track-focus");
         await name.blur();
 
+        // myc3g: Full screen shows the same artwork element over the whole window; leaving it changes no playback.
+        const before = await page.evaluate(() => [window.albumCalls.length, window.albumState.positionSeconds]);
+        await player.getByRole("button", { name: "Full screen", exact: true }).click();
+        const stage = player.locator("[data-player-stage]");
+        await page.waitForFunction(() => {
+          const element = document.querySelector("[data-player-stage]")?.getBoundingClientRect();
+          return element && element.width >= window.innerWidth - 1 && element.height >= window.innerHeight - 1;
+        });
+        assert.equal(await stage.getAttribute("data-fullscreen"), "true", `${where}: full screen`);
+        await shot("full-screen");
+        // A headless browser keeps Escape for its own full screen UI, so leave with the same button here; the
+        // window-filling fallback's Escape is covered by AlbumControls.test.tsx.
+        await player.getByRole("button", { name: "Exit full screen", exact: true }).click();
+        await page.waitForFunction(
+          () => !document.querySelector("[data-player-stage]")?.hasAttribute("data-fullscreen"),
+        );
+        const after = await page.evaluate(() => [
+          window.albumCalls.slice(0).filter(([action]) => action !== "status").length,
+          window.albumState.positionSeconds,
+        ]);
+        const transport = await page.evaluate(
+          (from) => window.albumCalls.slice(from).filter(([action]) => action !== "status"),
+          before[0],
+        );
+        assert.deepEqual(transport, [], `${where}: no transport command around full screen`);
+        assert.equal(after[1], before[1], `${where}: same position`);
+
         if (form === "desktop") {
           // xccg5: the collapsed rail's speaker opens a complete popover inside the window.
           const speaker = page.getByRole("button", { name: /^Choose a soundscape/ });
