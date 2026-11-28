@@ -27,6 +27,7 @@ export const ctx = {
   bridgeToken: undefined,
   managedMac: undefined,
   ownedCli: undefined,
+  mcpOwner: undefined,
   serviceStarted: false,
   unexpectedExitReported: false,
 };

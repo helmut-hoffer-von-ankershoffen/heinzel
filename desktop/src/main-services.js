@@ -5,6 +5,7 @@ import { createBrowserAgent } from "./browser-agent.js";
 import { createBrowserBridge, newBridgeToken } from "./browser-bridge.js";
 import { lifecycle } from "./connection.js";
 import { createMediaPlayer } from "./media-player.js";
+import { createMcpOwner } from "./mcp-owner.js";
 import { createMiniBrowser, deviceDialog, smallFavicon } from "./mini-browser.js";
 import { createOwnedCli, developmentCli, installedCli } from "./owned-cli.js";
 import { createSettingsStore } from "./settings-store.js";
@@ -78,4 +79,9 @@ export function createServices() {
   });
   ctx.managedMac = app.isPackaged && process.platform === "darwin";
   ctx.ownedCli = createOwnedCli({ executable: app.isPackaged ? installedCli : () => developmentCli(), bridgeToken: ctx.bridgeToken, probe: (connection) => ctx.probeLocal ? ctx.probeLocal(connection) : lifecycle(connection), probeContext: () => ctx.foreground === false ? null : ctx.probeEpoch ?? 0, env: { HZ_CALLER: "desktop-app" } });
+  // The one owner of the app's MCP server (ADR 0175): the CLI it runs is the app's choice, never a page's.
+  ctx.mcpOwner = createMcpOwner({
+    profileRoot: () => path.join(app.getPath("userData"), "mcp-owner"),
+    executable: app.isPackaged ? installedCli : () => developmentCli(),
+  });
 }

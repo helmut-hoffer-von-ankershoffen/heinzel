@@ -159,7 +159,7 @@ async function fixture({ startupFails = false, failSecondProbe = false, initialL
       createNetwork: async () => ({ configure: async () => {}, close() {}, authenticate: (_info, callback) => callback() }) }),
     createMediaPlayer: (options) => createMediaPlayer({ ...options, createView: guestView }),
     createBrowserAgent: () => ({}), createBrowserBridge: () => ({ start: () => events.push("bridge-start"), stop: () => events.push("bridge-stop") }),
-    newBridgeToken: () => "bridge-secret", BRIDGE_TOKEN_ENV: "BRIDGE", createOwnedCli: cli,
+    newBridgeToken: () => "bridge-secret", BRIDGE_TOKEN_ENV: "BRIDGE", createMcpOwner: () => ({ start: async () => false, quit: async () => ({ state: "owned-server-closed" }) }), createOwnedCli: cli,
     installSignalQuit: () => ({}), createAboutHandler: () => () => {}, createAboutLinkHandler: () => () => {},
     createPublicMediaHandler: () => () => {}, appMenuTemplate, menuLogLine: () => "menu", stopWithReport,
     developmentCli: () => "hz",

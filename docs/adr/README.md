@@ -158,6 +158,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0171](0171-hz-installs-itself-into-coding-harnesses.md) hz installs itself into coding harnesses, at user level by default | accepted · 28 Nov<br>partial |  |
 | [0172](0172-releases-run-end-to-end-in-ci.md) Releases run end to end in CI | proposed · 28 Nov<br>partial |  |
 | [0174](0174-built-in-module-implementations-load-on-first-use.md) Built-in module implementations load on first use | accepted · 28 Nov<br>built |  |
+| [0175](0175-the-native-mcp-controller-is-the-one-owner-cli-and-web-ask-it.md) The native MCP controller is the one owner of the managed MCP server; CLI and web ask it | proposed · 28 Nov<br>partial |  |
 
 </div>
 <!-- adr-index:end -->
