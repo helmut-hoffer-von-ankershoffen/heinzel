@@ -125,9 +125,10 @@ function dropStale() {
   );
 }
 
-/** This build's shell, fetched again when an older build's late cleanup deleted it while this build installed. */
+/** This build's shell, fetched again when an older build's late cleanup deleted it while this build installed. Checked
+ * by its offline page, not the cache's name: a lookup in between (`kept`) opens, and so creates, an empty cache. */
 function keepOwnShell() {
-  return caches.has(SHELL).then((present) => (present ? undefined : step("web.shell.activate", precache)));
+  return kept(OFFLINE).then((present) => (present ? undefined : step("web.shell.activate", precache)));
 }
 
 /** This build's copy only: `caches.match` searches every cache, and an older build's may still be there. Bounded: a
@@ -161,7 +162,8 @@ async function offlinePage(error) {
 /** A page request: the network's answer, or the offline page once the network failed or took longer than the bound. */
 function navigate(request) {
   // A request given up on is aborted too, so it doesn't keep holding one of the browser's few connections to hz (the
-  // offline page's probe would queue behind it).
+  // offline page's probe would queue behind it). The `signal` init makes a copy of the request, whose mode is
+  // "same-origin" instead of "navigate": the same request to the same origin, so hz answers it as before.
   const abort = new AbortController();
   return within(NAVIGATION_MS, fetch(request, { signal: abort.signal }), () => {
     abort.abort();

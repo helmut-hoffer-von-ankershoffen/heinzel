@@ -42,8 +42,18 @@ def test_a_hanging_cleanup_during_an_update_does_not_stall_navigations(tmp_path)
 
 def _stop_group(driver: subprocess.Popen[str]) -> None:
     """SIGTERM first (Playwright closes the browsers it launched on it), then SIGKILL to whatever is left."""
-    os.killpg(driver.pid, signal.SIGTERM)
+    try:
+        os.killpg(driver.pid, signal.SIGTERM)
+    except ProcessLookupError:  # the group ended between the timeout and the stop
+        return
     with contextlib.suppress(subprocess.TimeoutExpired):
         driver.wait(10)
     with contextlib.suppress(ProcessLookupError):  # the whole group already ended
         os.killpg(driver.pid, signal.SIGKILL)
+
+
+def test_stopping_a_driver_whose_group_already_ended_does_not_fail():
+    """A timeout that races the driver's own end must still report the timeout, not a ProcessLookupError."""
+    ended = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
+    ended.wait(10)
+    _stop_group(ended)

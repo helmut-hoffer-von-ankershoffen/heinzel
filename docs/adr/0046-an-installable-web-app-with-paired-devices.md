@@ -145,11 +145,14 @@ page stays.
   gave up, in WebKit and in Chromium alike. A worker stuck "installing" does not stall navigations.
 - **Activation** holds only on the claim, bounded at `CLAIM_MS` (3 s). The old builds' caches go after activation, best
   effort; a worker stopped first leaves them to the next build's activation. Nothing is dropped while a newer build is
-  installing or waiting, and a build whose own cache an older build's late cleanup deleted fetches its shell again.
+  installing or waiting, and a build whose own cache an older build's late cleanup deleted fetches its shell again
+  (checked by its offline page, since a lookup in between creates an empty cache of the same name).
 - **A page request** races the network against `NAVIGATION_MS` (15 s), then answers with this build's offline page,
   which reloads itself once hz answers. Without an offline page it ends with the browser's own network error
   (`Response.error()`), never with an unanswered `respondWith`. The request given up on is aborted, so it holds no
-  connection to hz. Any answer from hz, an error page too, is served as it is.
+  connection to hz. Any answer from hz, an error page too, is served as it is. The abort signal is passed as a `fetch`
+  init, which copies the request with the mode `same-origin` instead of `navigate`; it stays a same-origin GET, and hz
+  answers it the same way.
 - **Cache lookups** for the offline page and `/assets/` are bounded at `CACHE_MS` (3 s); one that fails or doesn't answer
   is a miss.
 - **Where 15 s comes from.** Measured on the Mac mini at a load average of 8 to 12 (8 rounds, isolated profiles,

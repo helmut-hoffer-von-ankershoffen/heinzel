@@ -196,22 +196,32 @@ it("activates once the claim bound passed when the claim never settles", async (
   expect(settled()).toBe(true);
 });
 
-/** Fake Cache Storage holding `names`, recording what was deleted and whether this build's shell was fetched again. */
-function storage(names: string[]) {
+/** Fake Cache Storage: each cache by name with the paths it holds. Like the real one, `open` creates a missing cache
+ * (empty), so a cache can exist without this build's offline page. Records deletions and refetches of the shell. */
+function storage(names: string[], holding: Record<string, string[]> = {}) {
   const deleted: string[] = [];
   const added: string[] = [];
+  const stored = new Map(names.map((name) => [name, holding[name] ?? ["/offline.html"]]));
   return {
     deleted,
     added,
     caches: {
-      keys: async () => names,
-      delete: async (name: string) => deleted.push(name),
-      has: async (name: string) => names.includes(name) && !deleted.includes(name),
-      open: async (name: string) => ({
-        addAll: async () => {
-          added.push(name);
-        },
-      }),
+      keys: async () => [...stored.keys()],
+      delete: async (name: string) => {
+        deleted.push(name);
+        return stored.delete(name);
+      },
+      has: async (name: string) => stored.has(name),
+      open: async (name: string) => {
+        if (!stored.has(name)) stored.set(name, []);
+        return {
+          addAll: async () => {
+            added.push(name);
+            stored.set(name, ["/offline.html"]);
+          },
+          match: async (path: string) => (stored.get(name)?.includes(path) ? `cached ${path}` : undefined),
+        };
+      },
     },
   };
 }
@@ -233,6 +243,15 @@ it.each(["installing", "waiting"])("leaves every cache alone while a newer build
 
 it("fetches its shell again when an older build's late cleanup deleted it", async () => {
   const kept = storage(["hz-shell-old"]);
+  activate({ caches: kept.caches });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(kept.added).toEqual(["hz-shell-dev"]);
+});
+
+it("fetches its shell again when its cache exists but lost the offline page", async () => {
+  // A lookup during the update (`kept`) opens, and so creates, an empty cache of this build's name after an older
+  // build's late cleanup deleted it: the name alone doesn't prove the shell is there.
+  const kept = storage(["hz-shell-dev"], { "hz-shell-dev": [] });
   activate({ caches: kept.caches });
   await vi.advanceTimersByTimeAsync(0);
   expect(kept.added).toEqual(["hz-shell-dev"]);
