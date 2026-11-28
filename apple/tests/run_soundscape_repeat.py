@@ -34,6 +34,7 @@ def _environment(scratch: Path) -> dict[str, str]:
 def _sources(scratch: Path) -> list[Path]:
     sources = [
         SHARED / "AlbumLibrary.swift",
+        SHARED / "SoundscapeRepeat.swift",
         SHARED / "SoundscapePlayback.swift",
         TESTS / "SoundscapeAlbumTests.swift",
         TESTS / "SoundscapeRepeatFixture.swift",

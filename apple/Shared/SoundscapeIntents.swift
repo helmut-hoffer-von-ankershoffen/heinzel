@@ -216,6 +216,12 @@ struct ToggleSoundscapeIntent: AudioPlaybackIntent {
 struct RepeatSoundscapeIntent: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Change repeat mode"
     static let openAppWhenRun = false
+    // Run in the app, whose player owns the mode: in the widget extension it can only fail, so the widget stayed on
+    // whatever mode the app last chose (bptdr).
+    #if compiler(>=6.4)
+    @available(iOS 27.0, macOS 27.0, *)
+    static var allowedExecutionTargets: IntentExecutionTargets { .main }
+    #endif
     @MainActor func perform() async throws -> some IntentResult {
         #if HEINZEL_APP_INTENTS
         SoundscapePlayback.shared.cycleRepeat()

@@ -47,6 +47,11 @@ for (const name of ["pointerdown", "keydown", "click"]) document.addEventListene
 document.addEventListener("pointerup", event => {
   if (event.target instanceof HTMLInputElement && event.target.hasAttribute("data-album-seek")) activate(event);
 }, true);
+// A track chosen from the album's native select menu reaches the page only as a trusted change event.
+document.addEventListener("change", event => {
+  if (typeof HTMLSelectElement === "function" && event.target instanceof HTMLSelectElement
+    && event.target.hasAttribute("data-album-track")) activate(event);
+}, true);
 
 // A trusted native click is required; renderer scripts receive no callable external-opening bridge.
 document.addEventListener("click", (event) => {

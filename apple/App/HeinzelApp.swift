@@ -39,6 +39,8 @@ private enum ConnectionPalette {
     static let accent = Color(red: 0.188, green: 0.282, blue: 0.227)
     static let muted = Color(red: 0.30, green: 0.36, blue: 0.32)
     static let warning = Color(red: 0.50, green: 0.25, blue: 0.17)
+    /// design/tokens.json state-done (#2e9e5b): a clear green mark, 3.1:1 or more on these light surfaces.
+    static let ok = Color(red: 0.180, green: 0.620, blue: 0.357)
     static let rule = ink.opacity(0.14)
     static let appSurface = Color(red: 0.94, green: 0.96, blue: 0.98)
 }
@@ -67,6 +69,9 @@ private struct WorkspaceVersionDetails: View {
 
     @Environment(\.workspaceInformationVisible) private var visible
     @State private var facts = WorkspaceInformationFacts()
+    #if os(macOS)
+    @State private var signing: AppSigningFacts?
+    #endif
     private var request: WorkspaceInformationRequest? { visible ? target : nil }
     private var current: WorkspaceInformationFacts.Snapshot? {
         guard let request, facts.snapshot?.target == request else { return nil }
@@ -78,24 +83,37 @@ private struct WorkspaceVersionDetails: View {
         VStack(alignment: .leading, spacing: 10) {
             heading("Application")
             fact("Name", "Heinzelmännchen")
-            fact("Type", "Native")
+            fact("Variant", "Swift (native)")
             fact("Version", heinzelAppBuild?.version ?? "Unknown")
             fact("Build", heinzelAppBuild?.number ?? "Unknown")
             fact("Revision", heinzelAppBuild?.revision)
+            #if os(macOS)
+            fact("Installed", date(signing?.installedAt) ?? "Unknown")
+            #endif
+            fact("Build first observed", date(app?.observedSince))
+            fact("Bundle path", Bundle.main.bundleURL.path(percentEncoded: false))
+            #if os(macOS)
+            fact("Signing", signing?.distributionLabel ?? "Checking")
+            fact("Signing team", signing.map { $0.team ?? "None" } ?? "Checking")
+            fact("Notarized", signing?.notarizedLabel ?? "Checking")
+            fact("iCloud sign-in", CloudSignInCapability.enabled(Bundle.main.infoDictionary) ? "In this build" : "Not in this build")
+            #endif
             fact("Operating system", WorkspaceView.clientOS + " " + ProcessInfo.processInfo.operatingSystemVersionString)
             fact("IP address", (origin == nil ? internetClientAddress : current?.clientAddress) ?? "Unknown")
-            fact("Build first observed", date(app?.observedSince))
-            fact("Location", Bundle.main.bundleURL.path(percentEncoded: false))
             ForEach(checks, id: \.0) { check in fact(check.0, check.1) }
             if let origin, let name {
                 Divider()
-                heading("Workspace")
+                heading("Backend")
                 fact("Name", name)
-                fact("Version", live?.version ?? "Unknown")
+                fact("Heinzel version", live?.version ?? "Unknown")
+                fact("Install source", live?.installSourceLabel ?? "Unknown")
+                fact("Update channel", live?.channelLabel ?? "Unknown")
+                fact("Installed", date(live?.installedUpdatedAt) ?? "Unknown")
+                fact("Address", origin.absoluteString)
+                fact("Background service", live?.backgroundServiceStatus ?? "Unknown")
                 fact("Uptime", live?.uptimeAtObservation.map(uptime) ?? "Unavailable")
                 fact("IP address", live?.backendIP ?? "Unavailable")
-                fact("Source", source)
-                fact("Address", origin.absoluteString)
+                fact("Found via", source)
                 fact("Connection", origin.scheme == "http" ? "Local" : (live != nil ? "Online" : "Unknown"))
                 fact("Backend running since", date(live?.webRunningSince))
                 if let live { versionFacts(live) }
@@ -104,13 +122,20 @@ private struct WorkspaceVersionDetails: View {
         .font(.footnote)
         .foregroundStyle(ConnectionPalette.muted)
         .task(id: request) { await facts.observe(request, view: document) }
+        #if os(macOS)
+        .task(id: visible) {
+            guard visible, signing == nil else { return }
+            let bundle = Bundle.main.bundleURL
+            // Signature checks read the bundle from disk; keep them off the main actor.
+            signing = await Task.detached { AppSigningFacts.read(AppSigningFacts.checks(for: bundle)) }.value
+        }
+        #endif
     }
 
     @ViewBuilder private func versionFacts(_ version: WorkspaceVersionObservation) -> some View {
         fact("Version report", date(version.backendObservedAt ?? version.observedAt))
         fact("Web server initialized", date(version.webObservedSince))
         fact("Installed version", version.differentInstalledVersion)
-        fact("Installation updated", date(version.installedUpdatedAt))
         fact("Background service running version", version.daemonRunningVersion)
         fact("Background service running since", date(version.daemonRunningSince))
         fact("Background service observed version", version.daemonLastVersion)
@@ -641,7 +666,7 @@ struct ConnectionView: View {
     @AppStorage("cloudPublishNoticeShown") private var cloudPublishNoticeShown = false
     @AppStorage("publishedWorkspaceOrigin") private var publishedWorkspaceOrigin = ""
     @State private var syncStatus: String?
-    private let offersCloudSignIn = Bundle.main.object(forInfoDictionaryKey: "HeinzelCloudSignIn") as? String == "YES"
+    private let offersCloudSignIn = CloudSignInCapability.enabled(Bundle.main.infoDictionary)
     #endif
     @State private var link = ""
     @State private var endpoint: Endpoint?
@@ -1903,6 +1928,10 @@ struct ConnectionView: View {
                         }
                     }
                     .connectionPanel()
+                } else if endpoint.origin.scheme == "http" {
+                    Label(CloudSignInCapability.detail(.notInBuild), systemImage: "icloud.slash")
+                        .font(.footnote).foregroundStyle(ConnectionPalette.muted)
+                        .connectionPanel()
                 }
                 #endif
                 if dynamicTypeSize.isAccessibilitySize { directoryFooter(information) }
@@ -3416,7 +3445,7 @@ private struct ConnectionHelp: View {
 
         var color: Color {
             switch self {
-            case .passed: Color(red: 0.19, green: 0.37, blue: 0.27)
+            case .passed: ConnectionPalette.ok
             case .action: Color(red: 0.52, green: 0.32, blue: 0.12)
             case .failed: Color(red: 0.65, green: 0.21, blue: 0.20)
             default: .secondary
@@ -3785,12 +3814,20 @@ private struct ConnectionHelp: View {
     }
 
     fileprivate static func cloudStatus(_ access: WorkspaceCloudDirectory.Access) -> Result {
-        switch access {
-        case .checking: Result(.checking, "Checking iCloud Keychain")
-        case .unavailable: Result(.unavailable, "iCloud Keychain could not be read")
-        case .empty: Result(.optional, "Keychain is readable. No synced sign-ins on this device.")
-        case .available: Result(.passed, "Synced workspace sign-ins are readable")
+        #if os(macOS)
+        let buildEnabled = CloudSignInCapability.enabled(Bundle.main.infoDictionary)
+        #else
+        let buildEnabled = true // iOS apps always carry their own Keychain group.
+        #endif
+        let summary = CloudSignInCapability.summary(buildEnabled: buildEnabled, access: access)
+        let status: Status = switch summary {
+        case .checking: .checking
+        case .notInBuild: .off
+        case .unavailable: .unavailable
+        case .empty: .optional
+        case .available: .passed
         }
+        return Result(status, CloudSignInCapability.detail(summary))
     }
 
     fileprivate static func audioAvailability(for workspace: Endpoint?) -> Result {
