@@ -2,7 +2,7 @@
 [lines]
 "src/heinzel/conformance.py" = 817
 "src/heinzel/heads/_desktop_installation.py" = 1193
-"src/heinzel/kernel/__init__.py" = 972
+"src/heinzel/kernel/__init__.py" = 958
 "src/heinzel/kernel/_kernel.py" = 1023
 "src/heinzel/kernel/_source_loading.py" = 912
 "src/heinzel/modules/heinzel/_connected_grants.py" = 917
@@ -12,7 +12,7 @@
 "src/heinzel/modules/heinzel/_user_chat.py" = 829
 "src/heinzel/modules/system/daemon/_legacy_retirement.py" = 892
 "src/heinzel/modules/system/daemon/_service.py" = 1735
-"src/heinzel/modules/system/lifecycle/_service.py" = 1137
+"src/heinzel/modules/system/lifecycle/_service.py" = 1130
 "src/heinzel/modules/system/notify/_service.py" = 987
 "src/heinzel/modules/system/plugin/_service.py" = 2548
 "src/heinzel/modules/system/plugin/_sources.py" = 901
