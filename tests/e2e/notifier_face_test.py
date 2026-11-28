@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.e2e
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +40,6 @@ def test_bundled_face_renders_in_an_owned_private_directory_without_posting(tmp_
         check=True,
         capture_output=True,
         text=True,
-        timeout=3,
+        timeout=scaled(3),
     )
     assert rendered.stdout.strip() == ("rendered bundled blue face; private directory removed; no notification posted")
