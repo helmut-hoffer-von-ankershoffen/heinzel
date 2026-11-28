@@ -29,4 +29,6 @@ export const ctx = {
   ownedCli: undefined,
   serviceStarted: false,
   unexpectedExitReported: false,
+  menuBar: undefined,
+  showProductWindow: undefined,
 };

@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 /** The desktop app's own choices, with their defaults: nothing else is read from or written to the file. */
-export const DEFAULTS = Object.freeze({ linksInBrowser: true });
+export const DEFAULTS = Object.freeze({ linksInBrowser: true, menuBarItem: true, menuBarShortcut: true });
 
 /**
  * A small settings file in the app's own data folder (`file`), owned by the main process. A missing, unreadable or
