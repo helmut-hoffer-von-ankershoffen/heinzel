@@ -25,3 +25,22 @@ def test_ledger_instance_round_trips_through_the_published_path():
 
     assert type(restored) is SelfChatLedger
     assert restored.__dict__ == ledger.__dict__
+
+
+def test_a_pure_read_writes_nothing_and_a_change_is_written(tmp_path):
+    # Bead 7w4k: a live ask checks the owner every 2 s and must not rewrite the ledger each time.
+    ledger = SelfChatLedger(tmp_path, "chat", ("live", "threads"))
+    with ledger.locked() as state:
+        assert state["live"].get("s1") is None
+    assert not ledger.path.exists()
+    with ledger.locked() as state:
+        state["live"]["s1"] = "123"
+    written = ledger.path.stat()
+    with ledger.locked() as state:
+        assert state["live"]["s1"] == "123"
+    assert ledger.path.stat().st_ino == written.st_ino
+    assert ledger.path.stat().st_mtime_ns == written.st_mtime_ns
+    with ledger.locked() as state:
+        state["live"].pop("s1")
+    with ledger.locked() as state:
+        assert state["live"] == {}
