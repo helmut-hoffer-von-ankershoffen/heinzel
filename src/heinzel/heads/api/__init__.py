@@ -216,27 +216,6 @@ def serve(
     Raises:
         HeinzelError: If private identity or credential storage is unsafe.
     """
-    import secrets  # noqa: PLC0415 - only needed when starting a private server
+    from heinzel.heads.api import _serve  # noqa: PLC0415 - serving implementation
 
-    import uvicorn  # noqa: PLC0415 - only needed when serving
-
-    kernel = boot()
-    if not private:
-        uvicorn.run(build(kernel, port=port, allowed_hosts=kernel.settings.api_allowed_hosts), host=host, port=port)
-        return
-    audience = f"hz-private-api:{secrets.token_hex(16)}"
-    credential = ApiBearer.issue(kernel.resolve(CurrentUser).owner(), audience)
-    destination = (
-        credential_file or kernel.resolve(CurrentUser).directory.parent / "api" / f"{credential.credential_id}.json"
-    )
-    credential.write(destination)
-    if announce is not None:
-        announce(f"Private API credential saved to {destination}; expires {credential.expires_at.isoformat()}")
-    app = build(
-        kernel,
-        port=port,
-        allowed_hosts=kernel.settings.api_allowed_hosts,
-        credentials=credential,
-        audience=audience,
-    )
-    uvicorn.run(app, host=host, port=port)
+    _serve.serve(host, port, private=private, credential_file=credential_file, announce=announce)
