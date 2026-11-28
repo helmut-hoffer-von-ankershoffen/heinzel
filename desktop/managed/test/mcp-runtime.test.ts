@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, type ExecFileOptions, execFile, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -27,7 +27,8 @@ function close(child: ChildProcess, signal: NodeJS.Signals | null = null) {
 }
 
 function fixture(t: test.TestContext) {
-  const root = mkdtempSync(join(tmpdir(), "hz-mcp-runtime-"));
+  // The profile resolves its root (macOS: /var is /private/var), so HOME is compared with the resolved root.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "hz-mcp-runtime-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const profile = openProfile(join(root, "profiles"), { name: "fictional", channel: "development" });
   const children: ChildProcess[] = [],
