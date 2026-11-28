@@ -2,7 +2,8 @@
 set -euo pipefail
 umask 077
 
-# This wrapper is only used on a disposable GitHub-hosted macOS signing runner.
+# This wrapper is only used on a disposable GitHub-hosted macOS signing runner. It sets up the Developer ID identity
+# and the notary profile in a temporary keychain, then runs the given make target (default desktop-swift-package).
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && -n ${RUNNER_TEMP:-} ]]
 [[ ${HEINZEL_MAC_SIGNING_TEAM:-} =~ ^[A-Z0-9]{10}$ ]]
 : "${HEINZEL_MAC_CERTIFICATE_B64:?Missing protected Developer ID certificate}"
@@ -48,4 +49,9 @@ while IFS='=' read -r key value; do
     esac
 done <<< "$cloud"
 
-make desktop-swift-package
+target=${1:-desktop-swift-package}
+case "$target" in
+    desktop-swift-package|desktop-electron-notarize) ;;
+    *) printf '%s\n' "Unexpected signing target $target." >&2; exit 2 ;;
+esac
+make "$target"

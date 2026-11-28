@@ -88,21 +88,47 @@ stage="$(mktemp -d "$out/.package.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 candidate="$stage/${archive##*/}"
 revision=$(git rev-parse HEAD)
-xcodebuild -scheme Heinzel -configuration Release -destination 'generic/platform=macOS' \
-    -derivedDataPath "$out" ARCHS=arm64 MARKETING_VERSION="$version" HEINZEL_MANAGED_INSTALL=YES \
-    HEINZEL_SOURCE_REVISION="$revision" \
-    HEINZEL_MAC_WIDGET_REFRESH="$widget_refresh" \
-    HEINZEL_HTTPS_LINKS="$https_links" HEINZEL_ICLOUD_SIGN_IN="$cloud_sign_in" ${signing[@]+"${signing[@]}"} build -quiet
 app="$stage/Heinzelmaennchen.app"
-/usr/bin/ditto "$out/Build/Products/Release/Heinzel.app" "$app"
+# A resumed notarization (HEINZEL_MAC_NOTARY_RESUME) continues with the signed bytes an earlier job submitted:
+# no rebuild, no second signature, no second submission (apple/scripts/notary.py).
+resume=${HEINZEL_MAC_NOTARY_RESUME:-}
+if [[ -n "$resume" ]]; then
+    if [[ "$distribution" != developer-id || ! -f "$resume/notarize.zip" || ! -f "$resume/notary.json" ]]; then
+        printf '%s\n' 'A notarization resume needs a Developer ID build and its recorded submission.' >&2
+        exit 2
+    fi
+    /usr/bin/ditto -x -k "$resume/notarize.zip" "$stage"
+else
+    xcodebuild -scheme Heinzel -configuration Release -destination 'generic/platform=macOS' \
+        -derivedDataPath "$out" ARCHS=arm64 MARKETING_VERSION="$version" HEINZEL_MANAGED_INSTALL=YES \
+        HEINZEL_SOURCE_REVISION="$revision" \
+        HEINZEL_MAC_WIDGET_REFRESH="$widget_refresh" \
+        HEINZEL_HTTPS_LINKS="$https_links" HEINZEL_ICLOUD_SIGN_IN="$cloud_sign_in" ${signing[@]+"${signing[@]}"} build -quiet
+    /usr/bin/ditto "$out/Build/Products/Release/Heinzel.app" "$app"
+fi
 /usr/bin/codesign --verify --strict --deep "$app"
 if [[ "$distribution" == developer-id ]]; then
     python3 scripts/verify-macos-developer-id.py "$app" "$HEINZEL_MAC_SIGNING_TEAM" "$version" "$revision" \
         --cloud-sign-in "$cloud_sign_in"
-    /usr/bin/ditto -c -k --keepParent "$app" "$stage/notarize.zip"
-    xcrun notarytool submit "$stage/notarize.zip" --keychain-profile "$HEINZEL_MAC_NOTARY_PROFILE" \
-        ${notary_keychain[@]+"${notary_keychain[@]}"} \
-        --wait --timeout 20m --output-format json > "$stage/notary.json"
+    if [[ -n "$resume" ]]; then
+        cp -- "$resume/notarize.zip" "$resume/notary.json" "$stage/"
+    else
+        /usr/bin/ditto -c -k --keepParent "$app" "$stage/notarize.zip"
+    fi
+    # The submission id is recorded before any wait; a wait past its budget keeps the signed bytes and the record
+    # (HEINZEL_MAC_NOTARY_PENDING) and exits 75, so a later job waits for the same submission.
+    python3 scripts/notary.py submit "$stage/notarize.zip" --record "$stage/notary.json" \
+        --keychain-profile "$HEINZEL_MAC_NOTARY_PROFILE" ${notary_keychain[@]+"${notary_keychain[@]}"} >/dev/null
+    notarized=0
+    python3 scripts/notary.py wait --record "$stage/notary.json" --budget "${HEINZEL_MAC_NOTARY_BUDGET:-1500}" \
+        --keychain-profile "$HEINZEL_MAC_NOTARY_PROFILE" ${notary_keychain[@]+"${notary_keychain[@]}"} || notarized=$?
+    if [[ $notarized == 75 && -n ${HEINZEL_MAC_NOTARY_PENDING:-} ]]; then
+        mkdir -p -- "$HEINZEL_MAC_NOTARY_PENDING"
+        cp -- "$stage/notarize.zip" "$stage/notary.json" "$HEINZEL_MAC_NOTARY_PENDING/"
+    fi
+    if [[ $notarized != 0 ]]; then
+        exit "$notarized"
+    fi
     # A successful submission is not an Accepted decision.
     [[ $(/usr/bin/plutil -extract status raw -o - "$stage/notary.json") == Accepted ]] || {
         printf '%s\n' 'Apple did not accept the Mac app for notarization.' >&2

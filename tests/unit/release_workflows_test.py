@@ -1,0 +1,89 @@
+"""Workflow contracts of the CI-only release (ADR 0172): Apple environment allowlist, hold gates, iOS edge."""
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+pytestmark = pytest.mark.unit
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github" / "workflows"
+# The only jobs that may name a signing environment. The environments have no required reviewer, so this list,
+# protected main and the policy step are the control (land with the reviewer's removal).
+ALLOWED = {
+    "macos-developer-id": {
+        ("publish.yml", "swift-developer-id"),
+        ("publish.yml", "swift-notary-resume"),
+        ("publish.yml", "electron-developer-id"),
+        ("publish.yml", "electron-notary-resume"),
+    },
+    "app-store-connect": {("release-ios.yml", "testflight")},
+}
+# Jobs that write a release surface; each holds at RELEASE_HOLD before its first write.
+GATED = {
+    ("release-tag.yml", "tag"): "tag",
+    ("release-tag.yml", "tail"): "tail",
+    ("publish.yml", "swift-developer-id"): "sign-swift",
+    ("publish.yml", "swift-notary-resume"): "sign-swift",
+    ("publish.yml", "electron-developer-id"): "sign-electron",
+    ("publish.yml", "electron-notary-resume"): "sign-electron",
+    ("publish.yml", "publish"): "github",
+    ("release-tail.yml", "publish"): "tail",
+    ("release-tail.yml", "verdict"): "verdict",
+    ("release-ios.yml", "testflight"): "ios",
+    ("release-rerun.yml", "rerun"): "rerun",
+}
+WRITES = ("secrets.", "git push", "gh release create", "gh workflow run", "rerun-failed-jobs", "release_retag.py")
+
+
+def _jobs():
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        spec = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for name, job in (spec.get("jobs") or {}).items():
+            yield path.name, name, job
+
+
+def _environment(job):
+    environment = job.get("environment")
+    return environment.get("name") if isinstance(environment, dict) else environment
+
+
+def test_only_the_allowed_jobs_name_a_signing_environment():
+    found = {}
+    for workflow, name, job in _jobs():
+        environment = _environment(job)
+        if environment in ALLOWED:
+            found.setdefault(environment, set()).add((workflow, name))
+    assert found == ALLOWED
+
+
+@pytest.mark.parametrize(("workflow", "job", "stage"), [(*key, stage) for key, stage in GATED.items()])
+def test_every_writing_job_holds_before_its_first_write(workflow, job, stage):
+    steps = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding="utf-8"))["jobs"][job]["steps"]
+    texts = [str(step.get("run", "")) + str(step.get("env", "")) + str(step.get("with", "")) for step in steps]
+    gate = next(index for index, text in enumerate(texts) if f"scripts/release_control.py gate {stage}" in text)
+    first_write = next((index for index, text in enumerate(texts) if any(word in text for word in WRITES)), len(texts))
+    assert gate < first_write
+
+
+def test_ios_has_no_edge_to_the_verdict_and_starts_only_after_acceptance():
+    tail = yaml.safe_load((WORKFLOWS / "release-tail.yml").read_text(encoding="utf-8"))["jobs"]
+    assert "ios" not in tail["verdict"]["needs"]
+    assert "acceptance" in tail["ios"]["needs"]
+    assert "needs.acceptance.result == 'success'" in tail["ios"]["if"]
+
+
+def test_the_tail_is_reachable_and_compose_never_falls_back_silently():
+    tail = yaml.safe_load((WORKFLOWS / "release-tail.yml").read_text(encoding="utf-8"))["jobs"]["publish"]
+    assert "workflow_call" not in tail["if"]
+    compose = next(step for step in tail["steps"] if step.get("name", "").startswith("Compose"))
+    assert "|| echo" not in compose["run"]
+    release_tag = yaml.safe_load((WORKFLOWS / "release-tag.yml").read_text(encoding="utf-8"))["jobs"]
+    assert release_tag["tail"]["needs"] == ["tag", "publish"]
+
+
+def test_publish_ships_the_notarized_electron_archive():
+    steps = yaml.safe_load((WORKFLOWS / "publish.yml").read_text(encoding="utf-8"))["jobs"]["publish"]["steps"]
+    names = [str((step.get("with") or {}).get("name", "")) for step in steps]
+    assert "electron-developer-id-macos-arm64" in names
+    assert not any("desktop-macos-arm64" in name and "developer-id" not in name for name in names)

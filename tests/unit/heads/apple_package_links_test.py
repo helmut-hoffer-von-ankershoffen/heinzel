@@ -452,5 +452,6 @@ def test_profile_installer_refuses_a_profile_without_uuid(tmp_path):
 
 def test_release_wrapper_takes_icloud_from_the_profile_installer():
     wrapper = (SCRIPT.parent / "package-macos-release").read_text()
-    assert wrapper.index("install-macos-cloud-profiles") < wrapper.index("make desktop-swift-package")
+    assert "target=${1:-desktop-swift-package}" in wrapper
+    assert wrapper.index("install-macos-cloud-profiles") < wrapper.index('make "$target"')
     assert "unset HEINZEL_MAC_APP_PROFILE_B64 HEINZEL_MAC_WIDGET_PROFILE_B64" in wrapper

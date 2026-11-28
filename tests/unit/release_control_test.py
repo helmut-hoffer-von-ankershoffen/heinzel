@@ -1,0 +1,267 @@
+"""The release hold gate, the release/<stage> status ledger and the stage table (ADR 0172)."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+ROOT = Path(__file__).resolve().parents[2]
+COMMIT = "c" * 40
+ENV = {"GITHUB_REPOSITORY": "helmut-hoffer-von-ankershoffen/heinzel", "GITHUB_RUN_ID": "123"}
+
+
+@pytest.fixture
+def control(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import release_control
+
+    return release_control
+
+
+@pytest.fixture
+def status(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import release_status
+
+    return release_status
+
+
+@pytest.mark.parametrize(
+    ("hold", "stage", "expected"),
+    [
+        ("", "tag", False),
+        ("all", "tag", True),
+        ("sign-swift, ios", "ios", True),
+        ("sign-swift ios", "tag", False),
+        ("verdict", "verdict", True),
+    ],
+)
+def test_the_gate_holds_exactly_the_named_stages(control, hold, stage, expected):
+    assert control.held(stage, hold) is expected
+
+
+@pytest.mark.parametrize(("hold", "stage"), [("tagg", "tag"), ("", "deploy")])
+def test_a_misspelt_hold_or_stage_fails_closed(control, hold, stage):
+    with pytest.raises(control.ControlError, match="unknown"):
+        control.held(stage, hold)
+
+
+def test_main_gate_exits_held(control, monkeypatch, capsys):
+    monkeypatch.setenv("RELEASE_HOLD", "all")
+    assert control.main(["gate", "github"]) == control.HELD
+    assert "held" in capsys.readouterr().err
+    monkeypatch.setenv("RELEASE_HOLD", "")
+    assert control.main(["gate", "github"]) == 0
+
+
+def test_status_posts_the_stage_context_with_the_notary_id(control, monkeypatch, tmp_path):
+    record = tmp_path / "notary.json"
+    record.write_text(json.dumps({"id": "5bc7e4c9-80a3-4fb6-bdf6-9c1250bcc053", "status": "In Progress"}))
+    calls = []
+    text = "v0.9.59" + control.notary_text(str(record))
+    control.post_status("sign-swift", "pending", COMMIT, text, env=ENV, run=lambda argv: calls.append(argv) or 0)
+    (argv,) = calls
+    assert argv[:5] == ["gh", "api", "--method", "POST", f"repos/{ENV['GITHUB_REPOSITORY']}/statuses/{COMMIT}"]
+    fields = dict(field.split("=", 1) for field in argv[6::2])
+    assert fields["context"] == "release/sign-swift"
+    assert fields["state"] == "pending"
+    assert fields["description"] == "v0.9.59 notary 5bc7e4c9-80a3-4fb6-bdf6-9c1250bcc053 In Progress"
+    assert fields["target_url"] == f"https://github.com/{ENV['GITHUB_REPOSITORY']}/actions/runs/123"
+
+
+@pytest.mark.parametrize(
+    ("stage", "state", "commit", "message"),
+    [("tag", "done", COMMIT, "unknown"), ("nope", "success", COMMIT, "unknown"), ("tag", "success", "abc", "full SHA")],
+)
+def test_status_refuses_unknown_input(control, stage, state, commit, message):
+    with pytest.raises(control.ControlError, match=message):
+        control.post_status(stage, state, commit, "x", env=ENV, run=lambda argv: 0)
+
+
+def test_a_failed_post_is_an_error(control):
+    with pytest.raises(control.ControlError, match="failed"):
+        control.post_status("tag", "success", COMMIT, "x", env=ENV, run=lambda argv: 1)
+
+
+def test_missing_or_broken_record_adds_nothing(control, tmp_path):
+    broken = tmp_path / "broken.json"
+    broken.write_text("{")
+    assert control.notary_text(str(tmp_path / "missing.json")) == ""
+    assert control.notary_text(str(broken)) == ""
+
+
+def test_the_table_takes_the_newest_status_per_stage_and_the_primary_facts(status):
+    answers = {
+        "git/ref/tags/v0.9.59": {"object": {"sha": "f" * 40, "type": "tag"}},
+        f"git/tags/{'f' * 40}": {"object": {"sha": COMMIT}},
+        f"commits/{COMMIT}/statuses?per_page=100": [
+            {"context": "release/sign-swift", "state": "success", "description": "notary x Accepted"},
+            {"context": "release/sign-swift", "state": "pending", "description": "notary x In Progress"},
+            {"context": "release/tag", "state": "success", "description": "v0.9.59 create"},
+            {"context": "ci/other", "state": "failure"},
+        ],
+        "releases/tags/v0.9.59": {"draft": False, "assets": [{"name": "artifact-manifest.json"}]},
+        "releases/latest": {"tag_name": "v0.9.58"},
+    }
+    rows = status.gather("0.9.59", answers.get, lambda version: True)
+    table = {row.stage: row.state for row in rows}
+    assert [row.stage for row in rows][:3] == ["fact:tag", "tag", "sign-swift"]
+    assert table["sign-swift"] == "success"
+    assert "ci/other" not in table
+    assert table["fact:github-release"] == "yes"
+    assert table["fact:acceptance-marker"] == "no"
+    assert table["fact:latest"] == "no (v0.9.58)"
+    assert table["fact:pypi"] == "yes"
+    assert "sign-swift" in status.render(rows)
+
+
+def test_a_forged_status_never_stands_in_for_a_fact(status):
+    """A success status for the GitHub stage does not make an unpublished release published."""
+    answers = {
+        "git/ref/tags/v0.9.59": {"object": {"sha": COMMIT, "type": "commit"}},
+        f"commits/{COMMIT}/statuses?per_page=100": [{"context": "release/github", "state": "success"}],
+        "releases/tags/v0.9.59": None,
+        "releases/latest": {},
+    }
+    table = {row.stage: row.state for row in status.gather("0.9.59", answers.get, lambda version: False)}
+    assert table["github"] == "success"
+    assert table["fact:github-release"] == "no"
+
+
+def test_no_tag_is_one_row(status):
+    assert [row.stage for row in status.gather("0.9.59", lambda path: None, lambda version: False)] == ["fact:tag"]
+
+
+OPS = "owner-login, other-operator"
+
+
+@pytest.mark.parametrize(
+    ("action", "actor", "reason", "bead", "message"),
+    [
+        ("hold", "stranger", "x", "", "not a release operator"),
+        ("hold", "owner-login", "", "", "needs a reason"),
+        ("waive", "owner-login", "flaky", "", "needs the bead"),
+        ("abort", "owner-login", "", "omr0c", "needs a reason"),
+        ("replace-tag", "owner-login", "fix", "Not A Bead", "needs the bead"),
+        ("deploy", "owner-login", "x", "omr0c", "unknown action"),
+    ],
+)
+def test_only_an_operator_acts_and_records_why(control, action, actor, reason, bead, message):  # noqa: PLR0913, PLR0917
+    with pytest.raises(control.ControlError, match=message):
+        control.authorize(action, actor, OPS, reason, bead)
+
+
+def test_anyone_may_read_the_status_and_operators_may_act(control):
+    control.authorize("status", "stranger", "", "", "")
+    control.authorize("waive", "other-operator", OPS, "Apple outage", "omr0c")
+
+
+@pytest.mark.parametrize(
+    ("current", "action", "stage", "expected"),
+    [
+        ("", "hold", "ios", "ios"),
+        ("ios", "hold", "tail", "ios,tail"),
+        ("ios", "hold", "", "all"),
+        ("ios,tail", "resume", "ios", "tail"),
+        ("ios,tail", "resume", "", ""),
+        ("ios", "abort", "", "all"),
+    ],
+)
+def test_hold_and_resume_edit_release_hold(control, current, action, stage, expected):
+    assert control.new_hold(current, action, stage) == expected
+
+
+FAILED_TAG_RUN = {"id": 9, "status": "completed", "conclusion": "failure", "run_attempt": 1}
+
+
+def _plan(control, action, stage="", facts=None, hold=""):
+    facts = facts or control.Facts(tag_commit=COMMIT, release_tag_run=FAILED_TAG_RUN)
+    return control.plan(action, stage, "0.9.59", facts, current_hold=hold, text="by owner")
+
+
+def test_retry_reruns_the_failed_release_tag_run_or_dispatches_the_stage(control):
+    assert _plan(control, "retry", "sign-electron") == [("rerun", 9)]
+    assert _plan(control, "retry", "acceptance") == [("dispatch", "release-tail.yml", {"version": "0.9.59"})]
+    assert _plan(control, "retry", "ios") == [("dispatch", "release-ios.yml", {"version": "0.9.59"})]
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        {"id": 9, "status": "completed", "conclusion": "failure", "run_attempt": 3},
+        {"id": 9, "status": "in_progress", "conclusion": None, "run_attempt": 1},
+        {"id": 9, "status": "completed", "conclusion": "success", "run_attempt": 1},
+        None,
+    ],
+)
+def test_retry_never_spends_the_last_attempt_or_reruns_a_good_run(control, run):
+    with pytest.raises(control.ControlError):
+        _plan(control, "retry", "tag", control.Facts(tag_commit=COMMIT, release_tag_run=run))
+
+
+def test_resume_clears_the_stage_and_retries_it(control):
+    assert _plan(control, "resume", "tail", hold="tail,ios") == [
+        ("set-hold", "ios"),
+        ("dispatch", "release-tail.yml", {"version": "0.9.59"}),
+    ]
+
+
+def test_abort_holds_everything_and_records_it(control):
+    assert _plan(control, "abort") == [("set-hold", "all"), ("status", "control", "failure", COMMIT, "by owner")]
+
+
+@pytest.mark.parametrize("stage", ["sign-swift", "github", "acceptance", "verdict", "tag"])
+def test_signing_digests_and_acceptance_are_never_waived(control, stage):
+    with pytest.raises(control.ControlError, match="never waived"):
+        _plan(control, "waive", stage)
+
+
+def test_ios_and_a_third_candidate_attempt_are_waivable(control):
+    assert _plan(control, "waive", "ios") == [("status", "ios", "success", COMMIT, "by owner")]
+    second = {"id": 5, "run_attempt": 2, "conclusion": "failure", "head_sha": "d" * 40}
+    facts = control.Facts(candidate_run=second)
+    assert _plan(control, "waive", "rerun", facts) == [
+        ("rerun", 5),
+        ("status", "rerun", "pending", "d" * 40, "by owner"),
+    ]
+    with pytest.raises(control.ControlError, match="second candidate attempt"):
+        _plan(control, "waive", "rerun", control.Facts(candidate_run=second | {"run_attempt": 1}))
+
+
+def test_replace_tag_dispatches_release_tag_only_on_a_recovery_release_commit(control):
+    tip = control.Facts(main_tip="e" * 40, main_message="chore(release): v0.9.59 (#1020)\n")
+    assert _plan(control, "replace-tag", facts=tip) == [("dispatch", "release-tag.yml", {"sha": "e" * 40})]
+    with pytest.raises(control.ControlError, match="no release commit"):
+        _plan(control, "replace-tag", facts=control.Facts(main_tip="e" * 40, main_message="fix: other"))
+
+
+@pytest.mark.parametrize(("version", "stage"), [("0.9", ""), ("0.9.59", "deploy")])
+def test_plan_refuses_bad_input(control, version, stage):
+    with pytest.raises(control.ControlError):
+        control.plan("retry", stage, version, control.Facts(), current_hold="", text="")
+
+
+def test_execute_uses_release_token_only_for_the_variable(control, monkeypatch):
+    calls = []
+    monkeypatch.setattr(control, "gh", lambda args, token="": calls.append((list(args), token)) or "")
+    env = {**ENV, "RELEASE_TOKEN": "fixture-release-token"}
+    ops = [("set-hold", "all"), ("dispatch", "release-tail.yml", {"version": "0.9.59"}), ("rerun", 9)]
+    lines = control.execute(ops, version="0.9.59", env=env)
+    assert calls[0] == (
+        ["variable", "set", "RELEASE_HOLD", "-R", ENV["GITHUB_REPOSITORY"], "--body", "all"],
+        "fixture-release-token",
+    )
+    assert calls[1][1] == ""
+    assert calls[1][0][:2] == ["workflow", "run"]
+    assert calls[2] == (
+        ["api", "--method", "POST", f"repos/{ENV['GITHUB_REPOSITORY']}/actions/runs/9/rerun-failed-jobs"],
+        "",
+    )
+    assert len(lines) == 3
+
+
+def test_setting_the_hold_without_its_token_fails(control, monkeypatch):
+    monkeypatch.setattr(control, "gh", lambda args, token="": "")
+    with pytest.raises(control.ControlError, match="RELEASE_TOKEN"):
+        control.execute([("set-hold", "all")], version="0.9.59", env=ENV)

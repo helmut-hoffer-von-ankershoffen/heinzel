@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Every Electron helper app (GPU, Renderer, Plugin, plain) gets only cs.allow-jit, as @electron/osx-sign's renderer
+     and GPU defaults: V8 and the GPU process map JIT pages. The plugin helper's osx-sign defaults
+     (allow-unsigned-executable-memory, disable-library-validation) serve plugins this app never loads. -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+</dict>
+</plist>
