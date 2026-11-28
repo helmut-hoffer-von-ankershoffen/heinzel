@@ -260,15 +260,7 @@ from heinzel.kernel._sign_in import (
 from heinzel.kernel._signals import SIGNALS, Signal
 from heinzel.kernel._soundscape_exports import *  # noqa: F403
 from heinzel.kernel._source_loading import SourceGuardedConnectedService
-from heinzel.kernel._telemetry import (
-    HEINZEL_ID,
-    VERBS,
-    TelemetryEntry,
-    TelemetryLog,
-    TelemetryRead,
-    Verb,
-    check_target,
-)
+from heinzel.kernel._telemetry import HEINZEL_ID, VERBS, TelemetryEntry, TelemetryLog, TelemetryRead, Verb, check_target
 from heinzel.kernel._text import clean_text, redact_emails
 from heinzel.kernel.ai._agent_writes import (
     AgentWriteLog,
@@ -334,9 +326,7 @@ from heinzel.kernel.ai._playbooks import (
     PlaybookLet,
     PlaybookSetup,
 )
-from heinzel.kernel.ai._skills import (
-    MAX_LOAD as MAX_SKILL_LOAD,
-)
+from heinzel.kernel.ai._skills import MAX_LOAD as MAX_SKILL_LOAD
 from heinzel.kernel.ai._skills import (
     LoadedSkill,
     Skill,
@@ -353,9 +343,7 @@ from heinzel.kernel.ai._skills import (
     skill_tools,
     skills_in,
 )
-from heinzel.kernel.ai._skills import (
-    name_problem as skill_name_problem,
-)
+from heinzel.kernel.ai._skills import name_problem as skill_name_problem
 from heinzel.kernel.install._host_maintenance import (
     HostIntegration,
     HostIntegrationScope,
@@ -387,18 +375,10 @@ from heinzel.kernel.install._release import (
     ReleaseFacts,
     ReleaseSource,
 )
-from heinzel.kernel.install._tool_uninstall import (
-    OwnedFile as OwnedIntegrationFile,
-)
-from heinzel.kernel.install._tool_uninstall import (
-    owned_file as capture_owned_integration_file,
-)
-from heinzel.kernel.install._tool_uninstall import (
-    physical_directory as verify_integration_directory,
-)
-from heinzel.kernel.install._tool_uninstall import (
-    remove_owned_file as remove_owned_integration_file,
-)
+from heinzel.kernel.install._tool_uninstall import OwnedFile as OwnedIntegrationFile
+from heinzel.kernel.install._tool_uninstall import owned_file as capture_owned_integration_file
+from heinzel.kernel.install._tool_uninstall import physical_directory as verify_integration_directory
+from heinzel.kernel.install._tool_uninstall import remove_owned_file as remove_owned_integration_file
 from heinzel.kernel.look._contributions import (
     ICONS,
     ActionLet,
@@ -411,6 +391,7 @@ from heinzel.kernel.look._contributions import (
     ContributionLet,
     DetailLine,
     Effect,
+    GraphicRow,
     GraphicWidget,
     Icon,
     ListEntry,
@@ -432,6 +413,8 @@ from heinzel.kernel.look._contributions import (
     StatusItem,
     StatusLet,
     StatusMeter,
+    Timeline,
+    TimelineSegment,
     ToggleControl,
     Tone,
     Widget,
@@ -671,6 +654,7 @@ __all__ = [
     "Grant",
     "GrantState",
     "GrantStatus",
+    "GraphicRow",
     "GraphicWidget",
     "HeadRefresh",
     "HealthLet",
@@ -871,6 +855,8 @@ __all__ = [
     "ThemeSignals",
     "ThemeVariant",
     "TimeSpan",
+    "Timeline",
+    "TimelineSegment",
     "ToggleControl",
     "TokenUsage",
     "Tone",

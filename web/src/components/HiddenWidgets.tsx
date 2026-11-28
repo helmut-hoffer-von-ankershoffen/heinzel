@@ -30,12 +30,19 @@ export function useWidgetVisibility() {
       widget ? [[id, "title" in widget ? widget.title : widget.label] as const] : [],
     ),
   );
+  // A widget that took over a retired id (a renamed or merged card) owns that id's choices: the retired id is never
+  // listed beside it, and a call for it goes to the widget that replaced it.
+  const replacedBy = new Map(
+    (list.data ?? []).flatMap(({ id, replaces }) => (replaces ?? []).map((old) => [old, id] as const)),
+  );
+  const current = (id: string) => replacedBy.get(id) ?? id;
   const hidden: HiddenWidget[] = (list.data ?? [])
     .filter((info) => info.kind === "widget" && info.slots.today === false && info.defaults.today !== false)
+    .filter((info) => !replacedBy.has(info.id))
     .map(({ id, title, module }) => ({ id, title: shownAs.get(id) ?? title, module }));
   const set = async (ids: string[], shown: boolean) => {
     // One at a time: each call rewrites the same user file.
-    for (const item of ids) {
+    for (const item of [...new Set(ids.map(current))]) {
       await unwrap(
         api.POST(shown ? "/system/ui/show" : "/system/ui/hide", { params: { query: { item, slot: "today" } } }),
       );

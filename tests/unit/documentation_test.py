@@ -184,6 +184,14 @@ def test_adrs_follow_the_template(adr):
     assert set(headings) <= {*ADR_SECTIONS, *ADR_OPTIONAL_SECTIONS}, "only the template's sections"
 
 
+@pytest.mark.parametrize("adr", [a for a in ADRS if a.parent == REPO / "docs" / "adr"], ids=lambda p: p.name[:4])
+def test_adr_confirmation_names_only_tests_that_exist(adr):
+    """A deleted feature takes its tests along; the record must not keep confirming with them (0161 after 7259)."""
+    confirmation = adr.read_text(encoding="utf-8").partition("### Confirmation")[2].partition("\n## ")[0]
+    cited = re.findall(r"`((?:tests/(?:unit|integration|e2e)|web/(?:src|e2e))/[^`\s]+\.(?:py|tsx?|mjs))`", confirmation)
+    assert not [path for path in cited if not (REPO / path).is_file()], "Confirmation cites a missing test file"
+
+
 @pytest.mark.parametrize("directory", sorted({adr.parent for adr in ADRS}), ids=lambda p: str(p.relative_to(REPO)))
 def test_adr_index_and_links_match_the_records(directory):
     index = (directory / "README.md").read_text(encoding="utf-8")

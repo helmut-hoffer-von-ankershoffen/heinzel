@@ -13,7 +13,9 @@ related: 0045, 0117, 0140, 0162
 The built-in browser of the desktop app keeps its own website partition (`persist:hz-browser`, ADR 0140), so a
 person starts signed out everywhere and signs in again site by site. The owner asked for an import of Chrome's
 cookies in 0.9.59. Cookies are sign-ins: whoever holds them is the person on that site. Chrome encrypts them with a
-key in the person's Keychain. Agents use the built-in browser (ADR 0162), so whatever lands in it is used by
+key in the person's Keychain.
+
+Agents use the built-in browser (ADR 0162), so whatever lands in it is used by
 Heinzels and outside agents too. Who may start an import, what does the person agree to, how is the key read, and
 where may a value go?
 
@@ -65,16 +67,20 @@ types `y`, and any process holding the web session token, pass it as well. So th
 
 Every import and every removal asks the desktop app first (`cookies_consent` with the purpose, the profile and each
 site with its count). One question names at most 25 sites, and the dialog lists every one of them, sensitive sites
-first; a longer choice is asked in parts, one dialog and one grant each. The sender's word decides nothing: the hz end
+first; a longer choice is asked in parts, one dialog and one grant each.
+
+The sender's word decides nothing: the hz end
 (`forward`) refuses a question with more than 25 sites, a site named twice, or a name that is no registrable domain
 (a host such as `www.mybank.de`, or a public suffix such as `com` or `co.ke`), and sets each site's kind from its
 own list before the desktop sees it; the desktop refuses more than 25 sites, top-level domains and generic second
 levels (`co.uk`, `gov.gh`) on its own and sorts sensitive sites first itself. After a Cancel or an unanswered dialog
-the desktop takes no new question for 10 seconds, so no process can keep the dialog in front. The desktop's main
+the desktop takes no new question for 10 seconds, so no process can keep the dialog in front.
+
+The desktop's main
 process shows a native message box (Electron `dialog`), in front, with the sites (sensitive kinds named), the
 sentence "Heinzels and other agents that use the built-in browser can then
-act as you on these sites.", what "Always Allow" in macOS's prompt means, and "Only allow this if you just started this
-import yourself". Cancel is the default; the dialog closes unanswered after 100 seconds. Only the person's click on
+act as you on these sites.", what "Always Allow" in macOS's prompt means, and a warning to allow it only if the person started this
+import themselves. Cancel is the default; the dialog closes unanswered after 100 seconds. Only the person's click on
 Import (or Remove) makes a grant: 32 random bytes, for that purpose and those sites, the only live grant (a new
 question ends the old one), ended by `cookies_end` after the hand-over or after five minutes. The Keychain is asked
 only after that click.
@@ -126,6 +132,7 @@ The process that holds the desktop's bridge (the web server, ADR 0162) sends the
 desktop app with the agent `{id: "person:cookie-import", kind: "person"}`; a terminal's import passes the same
 frames through the owner-only relay socket (ADR 0117, 0162), whose end checks their shape and the grant and forwards
 them.
+
 The desktop takes cookie commands for that agent only, and no tab command for it. It checks each cookie (exact keys,
 an http(s) URL, `secure` matching the scheme, a domain covering the URL's host) and sets it with
 `session.fromPartition("persist:hz-browser").cookies.set`, never the product's session. Attributes are Chrome's:
@@ -194,7 +201,7 @@ data (ADR 0140) still removes everything.
 
 ## More Information
 
-- Owner (2026-11-28): the Chrome cookie import ships in 0.9.59, built on this design: user-initiated only, per-site
+- Owner: the Chrome cookie import ships in 0.9.59, built on this design: user-initiated only, per-site
   consent after a dry run, the Keychain through the system API, other systems refuse, values only into the built-in
   browser's store, per-site undo.
 - Chrome's documented export: <https://support.google.com/chrome/answer/10248834>

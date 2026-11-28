@@ -947,6 +947,30 @@ describe("AudioVisualizer", () => {
     }
   });
 
+  it("stands the Swarm for music it cannot listen to and bobs it on the playhead, never the Halo", () => {
+    const { frames, restore } = paintable();
+    const element = document.createElement("div");
+    document.body.append(element);
+    try {
+      act(() => publishOwnAudio({ mode: "frame", label: "Lofi" }));
+      act(() => setVizStage({ element, playful: true }));
+      render(<AudioVisualizer />);
+      expect(element.querySelector("[data-testid=audio-halo]")).toBeNull();
+      const figures = element.querySelectorAll<HTMLElement>("[data-swarm-figure]");
+      expect(figures).toHaveLength(3);
+      act(() => {
+        for (const frame of frames.splice(0)) frame(performance.now() + 700);
+      });
+      expect([...figures].every((figure) => figure.style.transform.startsWith("translate3d("))).toBe(true);
+      act(() => publishOwnAudio({ mode: "none" }));
+      expect(element.querySelector("[data-swarm-figure]")).toBeNull();
+    } finally {
+      act(() => setVizStage(null));
+      element.remove();
+      restore();
+    }
+  });
+
   it("switches from the microphone to shared audio in one step, stopping the microphone only once sharing runs", async () => {
     vi.mocked(captureMicrophone).mockResolvedValueOnce(listening);
     let grant: (value: typeof captured) => void = () => undefined;

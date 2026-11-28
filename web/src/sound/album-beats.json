@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "method": "onset autocorrelation with a 120 BPM log-normal prior, refined by envelope folding (scripts/album_beats.py)",
+  "tracks": {
+    "berlin-lunch": {
+      "bpm": 105.782,
+      "offsetSeconds": 0.1301
+    },
+    "berlin-afternoon": {
+      "bpm": 121.914,
+      "offsetSeconds": 0.4664
+    },
+    "paris-morning": {
+      "bpm": 93.487,
+      "offsetSeconds": 0.6112
+    },
+    "paris-lunch": {
+      "bpm": 97.172,
+      "offsetSeconds": 0.1662
+    },
+    "paris-afternoon": {
+      "bpm": 124.106,
+      "offsetSeconds": 0.1414
+    },
+    "paris-evening": {
+      "bpm": 129.967,
+      "offsetSeconds": 0.2166
+    },
+    "san-francisco-morning": {
+      "bpm": 124.984,
+      "offsetSeconds": 0.3599
+    },
+    "san-francisco-lunch": {
+      "bpm": 98.435,
+      "offsetSeconds": 0.1629
+    },
+    "san-francisco-afternoon": {
+      "bpm": 122.008,
+      "offsetSeconds": 0.102
+    },
+    "san-francisco-afternoon-to-evening": {
+      "bpm": 147.862,
+      "offsetSeconds": 0.2964
+    },
+    "san-francisco-evening": {
+      "bpm": 130.101,
+      "offsetSeconds": 0.078
+    },
+    "shenzhen-morning": {
+      "bpm": 96.676,
+      "offsetSeconds": 0.3303
+    },
+    "shenzhen-lunch": {
+      "bpm": 102.428,
+      "offsetSeconds": 0.4287
+    },
+    "shenzhen-afternoon": {
+      "bpm": 129.948,
+      "offsetSeconds": 0.3184
+    },
+    "shenzhen-afternoon-to-evening": {
+      "bpm": 112.33,
+      "offsetSeconds": 0.165
+    },
+    "shenzhen-evening": {
+      "bpm": 130.015,
+      "offsetSeconds": 0.4118
+    }
+  }
+}

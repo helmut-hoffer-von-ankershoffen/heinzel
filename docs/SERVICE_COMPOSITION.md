@@ -17,7 +17,9 @@ Secrets remain unkeyed, never preset or retained as answers, and scripted transc
 
 Resolved in 0.9.59: `kernel/_compose.py` defines no code. It names the runtime types from their published paths and
 passes its namespace to `services/core/_composition.default_services`, so resident classes and patches on the root
-still apply. Identity (`services/core/_identity.py`) keeps its lazy, home-relative state selection, and a project
+still apply.
+
+Identity (`services/core/_identity.py`) keeps its lazy, home-relative state selection, and a project
 configuration cannot redirect it (`current_user_identity_test.py`). Credentials and approval moved behind their
 storage and approval-journal ports with the same caller authority (`credentials_identity_test.py`,
 `approval_identity_test.py`); the keychain import ban covers services and spec too. Installation composition moved

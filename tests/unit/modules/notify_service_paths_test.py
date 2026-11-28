@@ -14,7 +14,9 @@ from heinzel import Delivery, HeinzelError, NoticeKind, ResolveWhen, Status
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._macos import NotifierApp
 from heinzel.modules.system.notify._native import ALLOW, HEINZEL, Native
-from heinzel.modules.system.notify._service import SETTINGS_URL, STRAY_EVERY, _open, _with_command, event_route
+from heinzel.modules.system.notify._service import SETTINGS_URL, _with_command, event_route
+from heinzel.modules.system.notify._upkeep import STRAY_EVERY, forget_strays
+from heinzel.modules.system.notify._upkeep import open_command as _open
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -295,7 +297,7 @@ def test_a_notifier_app_that_cannot_be_looked_after_never_stops_the_tick(setting
     assert "looking after Heinzel Notifier failed" in caplog.text
     service = heinzel_service(settings, clock, tmp_path, strays_error=RuntimeError("lsregister hung"))
     with caplog.at_level(logging.ERROR):
-        assert service._forget_stray_copies(service.notifier.app) == 0
+        assert forget_strays(service.notifier.app, service.store.directory, service._clock()) == 0
     assert "stray Heinzel Notifier copies failed" in caplog.text
 
 
@@ -303,7 +305,7 @@ def test_a_marker_that_is_not_a_time_does_not_stop_the_strays_being_forgotten(se
     service = heinzel_service(settings, clock, tmp_path, strays=2)
     service.store.directory.mkdir(parents=True, exist_ok=True)
     (service.store.directory / "strays-forgotten-at").write_text("yesterday-ish", encoding="utf-8")
-    assert service._forget_stray_copies(service.notifier.app) == 2
+    assert forget_strays(service.notifier.app, service.store.directory, service._clock()) == 2
 
 
 def test_clean_reports_what_ended_what_runs_and_what_was_unregistered(settings, clock, tmp_path):

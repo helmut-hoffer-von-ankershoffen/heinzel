@@ -7,7 +7,7 @@ name of `contribution_name`) on `heinzel.kernel._module` at call time when it is
 """
 
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -196,7 +196,13 @@ class LookRegistrations:
         return decorate
 
     def widget[F: View](
-        self, *, source: str, name: str | None = None, order: int = ORDER_DEFAULT, refresh: str | timedelta = "5m"
+        self,
+        *,
+        source: str,
+        name: str | None = None,
+        order: int = ORDER_DEFAULT,
+        refresh: str | timedelta = "5m",
+        replaces: Sequence[str] = (),
     ) -> Callable[[F], F]:
         """Add a widget to the web app's Today screen (ADR 0056): a pure view over one of this module's operations.
 
@@ -207,9 +213,12 @@ class LookRegistrations:
             name: The widget's name; defaults to the view's name with underscores as dashes.
             order: Where it sits, 0 to 1000, lower first; 500 by default.
             refresh: How often the app asks again, 60s to 1d; `5m` by default.
+            replaces: Earlier names of this module's widgets this one takes over, up to four, e.g.
+                `("forecast-today",)`: whether the person hid the old one carries over, and the old id still works.
 
         Raises:
-            ValueError: If the name, source, order or refresh is invalid, or the module offers four widgets already.
+            ValueError: If the name, source, order, refresh or a replaced name is invalid, or the module offers four
+                widgets already.
         """
         interval = _published("parse_duration", parse_duration)(refresh)
 
@@ -221,6 +230,7 @@ class LookRegistrations:
                 order=order,
                 refresh=interval,
                 slots={"today": True},
+                replaces=tuple(replaces) if not isinstance(replaces, str) else (replaces,),
             )
             self._contribute("widget", let)
             return view
@@ -341,7 +351,24 @@ class LookRegistrations:
         if sum(isinstance(existing, type(let)) for existing in self._lets) >= limit:
             msg = f"Module {self.name!r} offers {limit} {kind} contributions already, the most one module may"
             raise ValueError(msg)
+        if isinstance(let, WidgetLet):
+            _replaces_once(let, [w for w in self._lets if isinstance(w, WidgetLet)])
         self.add(let)
+
+
+def _replaces_once(let: WidgetLet, widgets: list[WidgetLet]) -> None:
+    """A replaced name belongs to no current widget of the module and to one replacing widget only.
+
+    Raises:
+        ValueError: If `let` replaces a current widget, is replaced by one, or shares a replaced name.
+    """
+    for other in widgets:
+        if let.name in other.replaces or other.name in let.replaces:
+            msg = f"The widget {let.name!r}: {other.name!r} is a current widget; one can't replace the other"
+            raise ValueError(msg)
+        if shared := sorted(set(let.replaces) & set(other.replaces)):
+            msg = f"The widget {let.name!r}: {', '.join(shared)} is replaced by {other.name!r} already"
+            raise ValueError(msg)
 
 
 __all__ = ["LookRegistrations", "contribution_name"]
