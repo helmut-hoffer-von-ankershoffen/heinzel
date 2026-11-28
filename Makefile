@@ -20,6 +20,7 @@ LINT := \
 		"&docs=env -u HZ_SYSTEM_AGENT__SKILL_DIRS uv run python scripts/generate_docs.py --check" \
 		"&design=uv run python scripts/design_tokens.py --check" \
 		"&release-policy=uv run --script scripts/release_policy.py --check" \
+		"&main-schedule-policy=uv run --no-sync python scripts/main_schedule_policy.py --check" \
 		"&demo=uv run --script scripts/demo_tape.py --check" \
 		"&attributions=uv run --quiet --script scripts/attributions.py --check" \
 		"&zizmor=uv run zizmor --offline --quiet .github/workflows" \
@@ -103,6 +104,7 @@ check-fast: ## Seconds-fast feedback for the edit loop: format, lint, contracts,
 		"&docs=env -u HZ_SYSTEM_AGENT__SKILL_DIRS uv run python scripts/generate_docs.py --check" \
 		"&design=uv run python scripts/design_tokens.py --check" \
 		"&release-policy=uv run --script scripts/release_policy.py --check" \
+		"&main-schedule-policy=uv run --no-sync python scripts/main_schedule_policy.py --check" \
 		"&demo=uv run --script scripts/demo_tape.py --check" \
 		"&attributions=uv run --quiet --script scripts/attributions.py --check" \
 		$(FAST_TYPES) $(WEB_LINT) $(WEB_TYPES) \
