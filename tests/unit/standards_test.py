@@ -292,6 +292,7 @@ NOT_SETTINGS = {  # names or prefixes that aren't settings of Heinzelmännchen's
     "HZ_TIMEOUT": "a constant of the installer (services.install._tool_commands), not a variable",
     "HZ_DISPOSABLE_NATIVE_CI": "set by ci.yml on disposable runners; the Makefile's native-CI guard reads it",
     "HZ_JOURNEY_VISIBLE": "read by the desktop browser journey scripts (desktop/e2e), which this scan doesn't parse",
+    "HZ_PROFILE_": "Xcode build settings the TestFlight script writes per bundle id, not environment variables",
     "HZ_TOKEN": "a foreign MCP entry's environment in a harness-check fixture, which hz must refuse to own",
     "HZ_CREDENTIAL_": "credentials in the environment fallback, named per declared credential (ADR 0030)",
     "HZ_EXAMPLE__": "settings of the `example` module tests define",
