@@ -61,8 +61,6 @@ const WORD: Record<SchemaAccessOption["status"], MessageKey> = {
   "needs setup": "aiAccess.state.needsSetup",
   error: "aiAccess.state.error",
 };
-/** A few models Pydantic AI names, offered in the Model API's set-up dialog; any other one can be typed. */
-export const SUGGESTED_MODELS = ["anthropic:claude-sonnet-4-5", "anthropic:claude-haiku-4-5", "openai:gpt-5"];
 
 export function AiAccessSetting() {
   const client = useQueryClient();
@@ -222,11 +220,12 @@ function AllModelsResult({ result }: { result: SchemaAccessTestReport }) {
   );
 }
 
-/** The fields one option's set-up writes, as configuration keys; credentials never go here. */
+/**
+ * The fields one option's set-up writes, as configuration keys; credentials never go here. The model field's
+ * placeholder and list are the server's `suggested` models (the key's listing, else current defaults).
+ */
 const FIELDS: Record<"model" | "gateway", { key: string; label: MessageKey; placeholder: string; list?: string }[]> = {
-  model: [
-    { key: "ai.access.model", label: "aiAccess.setup.model", placeholder: SUGGESTED_MODELS[0] ?? "", list: "models" },
-  ],
+  model: [{ key: "ai.access.model", label: "aiAccess.setup.model", placeholder: "", list: "models" }],
   gateway: [
     {
       key: "ai.access.gateway_status_command",
@@ -420,6 +419,7 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
   const check = useTestAiAccess();
   const kind = option.setup === "gateway" ? "gateway" : "model";
   const fields = FIELDS[kind];
+  const suggested = option.suggested ?? [];
   const [values, setValues] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
   const [secret, setSecret] = useState("");
@@ -462,7 +462,7 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
             autoFocus={index === 0}
             list={field.list ? listId : undefined}
             value={values[field.key] ?? ""}
-            placeholder={field.placeholder}
+            placeholder={field.list ? (suggested[0] ?? "") : field.placeholder}
             disabled={busy}
             onChange={(event) => {
               changed();
@@ -482,7 +482,7 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
       {kind === "model" && (
         <>
           <datalist id={listId}>
-            {SUGGESTED_MODELS.map((model) => (
+            {suggested.map((model) => (
               <option key={model} value={model} />
             ))}
           </datalist>

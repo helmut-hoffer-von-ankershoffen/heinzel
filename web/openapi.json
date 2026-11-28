@@ -254,6 +254,14 @@
             "title": "Status",
             "type": "string"
           },
+          "suggested": {
+            "description": "Models its set-up offers, newest first: the key's last listing, else current defaults.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Suggested",
+            "type": "array"
+          },
           "summary": {
             "description": "One sentence on how it reaches AI.",
             "title": "Summary",
