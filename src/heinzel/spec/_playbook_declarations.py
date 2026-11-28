@@ -22,7 +22,7 @@ from heinzel.spec._window import parse_window
 def _published[T](contract: type[T]) -> type[T]:
     """Preserve resident public classes before building their dependents."""
     contract.__module__ = "heinzel.kernel.ai._playbooks"
-    for path in ("heinzel.kernel.ai._playbooks", "heinzel.kernel._playbooks"):
+    for path in ("heinzel.kernel.ai._playbooks",):
         resident = sys.modules.get(path)
         if resident is not None and contract.__name__ in vars(resident):
             return cast("type[T]", vars(resident)[contract.__name__])

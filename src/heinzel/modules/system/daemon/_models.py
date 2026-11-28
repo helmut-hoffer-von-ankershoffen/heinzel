@@ -32,7 +32,7 @@ class DaemonSettings(ModuleSettings):
     mode: Literal["resident", "tick"] = Field(
         default="resident",
         title="Background service",
-        description="resident: one background process runs every task when it is due (ADR 0169); tick: a timer "
+        description="resident: one background process runs every task when it is due; tick: a timer "
         "starts a short run every few minutes. Applies when the service is installed, restarted or updated.",
         json_schema_extra={"x-expert": True},
     )
@@ -234,8 +234,10 @@ class DaemonStatus(BaseModel):
     supervisor: Supervisor | None = Field(
         default=None, description="The resident supervisor, while its heartbeat is fresh."
     )
-    tasks: list[TaskInfo] = Field(default_factory=list, description="The resident supervisor's tasks.")
-    keeping: list[Keeping] = Field(default_factory=list, description="Why the service keeps running, per reason.")
+    tasks: list[TaskInfo] = Field(default_factory=list[TaskInfo], description="The resident supervisor's tasks.")
+    keeping: list[Keeping] = Field(
+        default_factory=list[Keeping], description="Why the service keeps running, per reason."
+    )
     overdue: list[str] = Field(default_factory=list, description="Tasks due for over two minutes without running.")
     version_mismatch: bool = Field(
         default=False,

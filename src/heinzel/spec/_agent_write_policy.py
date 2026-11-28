@@ -4,9 +4,6 @@ The declarations of `heinzel.kernel.ai._agent_writes`: markers, the caller's sha
 and the argument digest. The caller's context variable, the write budget's counter and the audit line are services
 (`heinzel.services.ai._callers`). Classes keep their published module, so pickles and resident processes of older
 releases keep reading them at `heinzel.kernel.ai._agent_writes`.
-
-The file has its own name, not `_agent_writes`, so a process of 0.9.52 or 0.9.53 that holds these classes from
-`heinzel.kernel._agent_writes` is not told to load them a second time under that name.
 """
 
 import hashlib

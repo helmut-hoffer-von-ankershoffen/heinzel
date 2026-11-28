@@ -28,11 +28,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from types import FrameType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pydantic import TypeAdapter
 
 from heinzel import HeinzelError, JobInactive, __version__
+from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import (
@@ -145,9 +146,9 @@ class ResidentService:
     def _run_resident(self, job: Job, now: datetime) -> JobRun:
         try:
             value = self._kernel.call(job.let.func)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a resident job's failure is recorded and logged, never raised
             error = describe(exc)
-            logger.exception("%s failed", job.id)
+            log_event(logger, "daemon.resident.failed", level=logging.ERROR, exc_info=True, job=job.id)
             return JobRun(job=job.id, as_of=now, wake=Wake.RESIDENT, disposition=Disposition.FAILED, error=error)
         if isinstance(value, JobInactive):
             return JobRun(
@@ -176,7 +177,7 @@ class ResidentService:
             data = json.loads((self.state_dir / RESUME_REQUESTS).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return []
-        return [item for item in data if isinstance(item, str)] if isinstance(data, list) else []
+        return [item for item in cast("list[object]", data) if isinstance(item, str)] if isinstance(data, list) else []
 
     def _consume_resume_requests(self, scheduler: Scheduler) -> None:
         if not (self.state_dir / RESUME_REQUESTS).exists():
@@ -476,9 +477,9 @@ class ResidentView:
     """What the resident supervisor's heartbeat says, for `status`."""
 
     supervisor: Supervisor | None = None
-    tasks: list[TaskInfo] = field(default_factory=list)
-    keeping: list[Keeping] = field(default_factory=list)
-    overdue: list[str] = field(default_factory=list)
+    tasks: list[TaskInfo] = field(default_factory=lambda: cast("list[TaskInfo]", []))
+    keeping: list[Keeping] = field(default_factory=lambda: cast("list[Keeping]", []))
+    overdue: list[str] = field(default_factory=list[str])
 
 
 def resident_view(heartbeat: Mapping[str, object], now: datetime) -> ResidentView:

@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests/fixtures/main_schedule"
@@ -254,7 +256,7 @@ def test_actual_schedule_selectors_and_aggregate_guards(policy, tmp_path):
             env=env | {"GITHUB_OUTPUT": str(output)},
             check=True,
             capture_output=True,
-            timeout=30,
+            timeout=scaled(30),
         )
         emitted[ident] = dict(line.split("=", 1) for line in output.read_text().splitlines())
     context = policy.schedule_context(workflow["jobs"])
@@ -296,7 +298,7 @@ def test_actual_schedule_selectors_and_aggregate_guards(policy, tmp_path):
     guards = workflow["jobs"]["ci-ok"]["steps"]
     for index, step in enumerate(guards):
         step_env = common if index else common | {"RESULTS": " ".join(row["result"] for row in results.values())}
-        subprocess.run(["bash", "-c", step["run"]], env=step_env, check=True, capture_output=True, timeout=30)
+        subprocess.run(["bash", "-c", step["run"]], env=step_env, check=True, capture_output=True, timeout=scaled(30))
     guard = guards[-1]["run"]
     for missing in ("electron", "test", "e2e", "consumer-check", "build"):
         bad = deepcopy(results)
@@ -306,7 +308,7 @@ def test_actual_schedule_selectors_and_aggregate_guards(policy, tmp_path):
             env=common | {"RESULTS": json.dumps(bad)},
             capture_output=True,
             check=False,
-            timeout=30,
+            timeout=scaled(30),
         )
         assert result.returncode != 0
     result = subprocess.run(
@@ -314,7 +316,7 @@ def test_actual_schedule_selectors_and_aggregate_guards(policy, tmp_path):
         env=common | {"SCHEDULED_MAINTENANCE": "false"},
         capture_output=True,
         check=False,
-        timeout=30,
+        timeout=scaled(30),
     )
     assert result.returncode != 0
     maintenance = next(s for s in steps if s.get("id") == "maintenance")
@@ -323,7 +325,7 @@ def test_actual_schedule_selectors_and_aggregate_guards(policy, tmp_path):
         env=env | {"GITHUB_REPOSITORY": "foreign/repo"},
         capture_output=True,
         check=False,
-        timeout=30,
+        timeout=scaled(30),
     )
     assert result.returncode != 0
 

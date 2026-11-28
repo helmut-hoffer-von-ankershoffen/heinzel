@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from math import isfinite
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import BaseModel, Field
 
@@ -106,7 +106,7 @@ def _channel(kernel: object) -> Literal["stable", "edge", "main"] | None:
         channel = kernel.settings.update_channel  # type: ignore[attr-defined] # every head kernel has settings
     except (AttributeError, HeinzelError, OSError, ValueError):
         return None
-    return channel if channel in {"stable", "edge", "main"} else None
+    return cast("Literal['stable', 'edge', 'main']", channel) if channel in {"stable", "edge", "main"} else None
 
 
 def _installed(kernel: "_kernel_view.KernelView") -> WorkspaceInstalledVersion:

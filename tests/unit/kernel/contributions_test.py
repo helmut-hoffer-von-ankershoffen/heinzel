@@ -430,18 +430,11 @@ def test_rendered_spec_pickle_and_discriminator():
     assert adapter.json_schema()["discriminator"]["propertyName"] == "kind"
 
 
-@pytest.mark.parametrize("flat", [False, True], ids=["nested", "pre-0.9.54"])
-def test_rendered_spec_resident_reload(flat, monkeypatch):
+def test_rendered_spec_resident_reload():
     """A leaf loaded after the historical facade reuses all resident model classes."""
     import importlib.util
-    import sys
 
-    from heinzel.kernel.look import _contributions as facade
     from heinzel.spec import _contributions as leaf
-
-    if flat:
-        monkeypatch.delitem(sys.modules, facade.__name__)
-        monkeypatch.setitem(sys.modules, "heinzel.kernel._contributions", facade)
 
     spec = importlib.util.spec_from_file_location("contributions_handover", leaf.__file__)
     assert spec is not None

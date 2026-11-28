@@ -34,15 +34,11 @@ from heinzel.spec._contributions import (
 from heinzel.spec._lets import NAME_PATTERN
 
 _CONTRIBUTIONS = "heinzel.kernel.look._contributions"
-_FLAT_CONTRIBUTIONS = "heinzel.kernel._contributions"
-"""Through 0.9.53, running applications held the contribution lets in the flat kernel."""
+"""The published path of the contribution lets."""
 
 
-def published_at[T](published: str, flat: str) -> Callable[[type[T]], type[T]]:
-    """A decorator giving a let its published `__module__` and keeping a resident generation's class authoritative.
-
-    `flat` is the module that held the class through 0.9.53, before the kernel's look package existed.
-    """
+def published_at[T](published: str) -> Callable[[type[T]], type[T]]:
+    """A decorator giving a let its published `__module__` and keeping a resident generation's class authoritative."""
 
     def publish(contract: type[T]) -> type[T]:
         home = contract.__module__
@@ -50,17 +46,16 @@ def published_at[T](published: str, flat: str) -> Callable[[type[T]], type[T]]:
             if callable(value) and getattr(value, "__module__", None) == home:
                 value.__module__ = published
         contract.__module__ = published
-        for path in (published, flat):
-            resident = sys.modules.get(path)
-            if resident is not None and contract.__name__ in vars(resident):
-                return cast("type[T]", vars(resident)[contract.__name__])
+        resident = sys.modules.get(published)
+        if resident is not None and contract.__name__ in vars(resident):
+            return cast("type[T]", vars(resident)[contract.__name__])
         return contract
 
     return publish
 
 
-_published_let = published_at(_CONTRIBUTIONS, _FLAT_CONTRIBUTIONS)
-_published_signal = published_at("heinzel.kernel.look._theme_signals", "heinzel.kernel._theme_signals")
+_published_let = published_at(_CONTRIBUTIONS)
+_published_signal = published_at("heinzel.kernel.look._theme_signals")
 
 
 def refresh_problem(refresh: timedelta, bounds: tuple[timedelta, timedelta]) -> str | None:

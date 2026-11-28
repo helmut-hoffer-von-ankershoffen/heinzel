@@ -7,9 +7,9 @@ non-zero answers `503`, so `GET /system/doctor` doubles as a health probe.
 The default server has no authentication, so it answers only requests that name a loopback host (or one listed in
 `[hz] api_allowed_hosts`) on its own port, and refuses requests from another origin with `403`: a web page in your
 browser can reach `127.0.0.1` too, directly or through DNS rebinding, and must not be able to call operations.
-Without a credential it also runs only read-only operations: a write keeps its path but answers `403` without running
-(the audited list is `tests/fixtures/public-api-writes.txt`), and `serve` refuses a non-loopback `--host` or any
-`api_allowed_hosts` name, since a proxy such as Tailscale Serve forwards those (bfd7).
+Without a credential it runs every operation it exposes, writes and deletes included (owner decision 2026-11-28),
+and `serve` refuses a non-loopback `--host` or any `api_allowed_hosts` name, since a proxy such as Tailscale Serve
+forwards those (bfd7).
 Operations that spend money or act unattended (`hz heinzel wake`, `hz system daemon tick`) aren't exposed here.
 
 The web head (`hz ui serve`) mounts the same endpoints with `head="web"` and a per-session `token`:

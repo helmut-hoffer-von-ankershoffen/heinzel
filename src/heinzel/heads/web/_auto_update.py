@@ -14,7 +14,7 @@ import weakref
 from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable
 from pathlib import Path
 from subprocess import SubprocessError
-from typing import Any, ClassVar, override
+from typing import Any, ClassVar, cast, override
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import PlainTextResponse
@@ -85,6 +85,7 @@ def _readable(line: str) -> str:
         return line
     if not isinstance(fields, dict):
         return line
+    fields = cast("dict[str, object]", fields)
     head = [str(fields.pop(key, "")) for key in ("at", "level", "event")]
     fields.pop("logger", None)
     rest = [f"{key}={value}" for key, value in fields.items()]

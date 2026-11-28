@@ -1,8 +1,7 @@
 """Pure contribution text, fixed argument values, links and effects (ADR 0056).
 
 `heinzel.kernel.look._contributions` stays the published path: every class and function here keeps it as its
-`__module__`, and a process that holds a class there (or, through 0.9.53, in `heinzel.kernel._contributions`) keeps
-its own after a wheel swap.
+`__module__`, and a process that holds a class there keeps its own after a wheel swap.
 """
 
 import json
@@ -248,9 +247,6 @@ def _published_data[T](contract: type[T]) -> type[T]:
         if callable(value) and getattr(value, "__module__", None) == __name__:
             value.__module__ = path
     resident = sys.modules.get(path)
-    if resident is None or "_Data" not in vars(resident):
-        # Through 0.9.53, running applications imported these models from the flat kernel.
-        resident = sys.modules.get("heinzel.kernel._contributions")
     return cast("type[T]", vars(resident).get(contract.__name__, contract)) if resident else contract
 
 

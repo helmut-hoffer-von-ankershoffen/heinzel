@@ -57,21 +57,6 @@ def _forget_fresh(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delitem(sys.modules, name)
 
 
-def test_a_pre_054_process_keeps_its_flat_chat_and_presence_classes(monkeypatch: pytest.MonkeyPatch) -> None:
-    flat_chat, flat_presence = ModuleType("heinzel.kernel._chat"), ModuleType("heinzel.kernel._presence")
-    for module, names in ((flat_chat, ("ProposedCall", "ActionGate")), (flat_presence, ("Presence",))):
-        for name in names:
-            setattr(module, name, type(name, (), {"__module__": module.__name__}))
-        monkeypatch.setitem(sys.modules, module.__name__, module)
-    _forget_fresh(monkeypatch)
-    chat, presence = importlib.import_module(_chat.__name__), importlib.import_module(_presence.__name__)
-    assert chat is not _chat
-    assert (chat.ProposedCall, chat.ActionGate) == (flat_chat.ProposedCall, flat_chat.ActionGate)
-    assert presence.Presence is flat_presence.Presence
-    marks = importlib.import_module(_presence_marks.__name__)
-    assert marks.Presence is flat_presence.Presence
-
-
 def test_loading_the_session_facades_fresh_defines_no_error_or_identity_again(monkeypatch: pytest.MonkeyPatch) -> None:
     """The fresh chain reaches errors and identity only through the kernel paths a published process holds."""
     _forget_fresh(monkeypatch)
