@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BridgeError } from "../src/browser-agent.js";
 import {
-  AGENTS_ACT, ALWAYS_ALLOW, COOKIE_AGENT, GRANT_MS, askConsent, consentDialog, cookieDetails, createCookieImport, inSites,
+  AGENTS_ACT, ALWAYS_ALLOW, COOKIE_AGENT, COOLDOWN_MS, GRANT_MS, askConsent, consentDialog, cookieDetails, createCookieImport, inSites,
   websiteCookies, withCookieImport,
 } from "../src/cookie-import.js";
 import { BROWSER_PARTITION } from "../src/mini-browser.js";
@@ -180,4 +180,44 @@ test("the main process wires the import to the website partition and the native 
   assert.match(source, /cookies: \(\) => websiteCookies\(session\)/);
   assert.match(source, /return askConsent\(\{ app, dialog, window, options, seconds \}\)/);
   assert.doesNotMatch(source, /defaultSession\.cookies/);
+});
+
+test("one dialog lists every site it grants, sensitive ones first; more than one dialog shows is refused", async () => {
+  const harmless = Array.from({ length: 24 }, (_, index) => ({ site: `site${index}.example`, cookies: 1, kind: null }));
+  const { made, asked } = engine();
+  const { grant } = await made.handle(consent("import", [...harmless, { site: "mybank.de", cookies: 1, kind: "money" }]));
+  const [{ options }] = asked;
+  const lines = options.detail.split("\n");
+  assert.equal(lines[1], "mybank.de: 1 cookie (bank or payments)", "the sensitive site comes first");
+  for (const { site } of harmless) assert.ok(options.detail.includes(`${site}: 1 cookie`));
+  assert.doesNotMatch(options.detail, /more$/m);
+  assert.equal((await made.handle({ command: "cookies_set", agent: PERSON,
+    args: { grant, cookies: [{ ...HOST_ONLY, url: "https://www.mybank.de/" }] } })).set, 1);
+  // A 26th site, whatever its kind, is never granted unseen: the whole question is refused.
+  const hidden = [...harmless, { site: "other.example", cookies: 1, kind: null }, { site: "mybank.de", cookies: 1, kind: null }];
+  await assert.rejects(made.handle(consent("import", hidden)), /Invalid cookie consent/);
+  assert.equal(asked.length, 1);
+});
+
+test("a public suffix or a site named twice is no site to grant", async () => {
+  const { made, asked } = engine();
+  for (const site of ["com", "co.uk", "com.au", "gov.gh", "co.ke", "a..b"]) {
+    await assert.rejects(made.handle(consent("import", [{ site, cookies: 1, kind: null }])), /Invalid cookie consent/, site);
+  }
+  await assert.rejects(made.handle(consent("import", [SITES[0], SITES[0]])), /Invalid cookie consent/);
+  assert.equal(asked.length, 0);
+  await made.handle(consent("import", [{ site: "localhost", cookies: 1, kind: null }]));
+  await made.handle(consent("import", [{ site: "example.co.uk", cookies: 1, kind: null }]));
+  assert.equal(asked.length, 2);
+});
+
+test("after a Cancel or an unanswered dialog the app asks again only after a pause", async () => {
+  const clock = { now: 1000 };
+  const declined = engine({ allow: false, clock });
+  assert.deepEqual(await declined.made.handle(consent("import")), { allowed: false });
+  await assert.rejects(declined.made.handle(consent("import")), /again in a few seconds/);
+  assert.equal(declined.asked.length, 1);
+  clock.now += COOLDOWN_MS;
+  assert.deepEqual(await declined.made.handle(consent("import")), { allowed: false });
+  assert.equal(declined.asked.length, 2);
 });

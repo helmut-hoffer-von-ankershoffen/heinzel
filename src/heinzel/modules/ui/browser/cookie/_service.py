@@ -74,6 +74,8 @@ LEDGER_LIMIT: Final = 4 * 1024 * 1024
 BATCH_BYTES: Final = 40 * 1024
 """One hand-over to the desktop: below the relay's 64 KiB request."""
 SITES_LIMIT: Final = 200
+DIALOG_SITES: Final = 25
+"""Sites one native dialog lists in full; a longer choice is asked in parts."""
 CHROME_MAC: Final = Path("Library/Application Support/Google/Chrome")
 ACTOR: Final = "cookie-import"
 UNSUPPORTED: Final = {
@@ -135,7 +137,7 @@ class _ConsentRequest(BaseModel):
 
     purpose: Literal["import", "remove"]
     profile: Annotated[str, Field(pattern=r"^(Default|Profile [1-9][0-9]{0,2})$")] | None = None
-    sites: Annotated[list[_ConsentSite], Field(min_length=1, max_length=SITES_LIMIT)]
+    sites: Annotated[list[_ConsentSite], Field(min_length=1, max_length=DIALOG_SITES)]
     seconds: Annotated[int, Field(ge=1, le=CONSENT_SECONDS)]
 
 
@@ -349,6 +351,41 @@ def _parse(action: str, arguments: dict[str, JsonValue]) -> BaseModel | None:
         raise HeinzelError(msg) from None
 
 
+def _parts(sites: list[str]) -> Iterator[list[str]]:
+    """The chosen sites in parts of at most one dialog's worth.
+
+    Yields:
+        Each part, in order.
+    """
+    for start in range(0, len(sites), DIALOG_SITES):
+        yield sites[start : start + DIALOG_SITES]
+
+
+def _shown(request: _ConsentRequest) -> dict[str, JsonValue]:
+    """The consent as the dialog shows it, never on the sender's word.
+
+    Each site a registrable domain, its kind from hz's own list, sensitive sites first, at most one dialog's worth.
+
+    Raises:
+        HeinzelError: If a site is no registrable domain, is named twice, or there are more than one dialog shows.
+    """
+    names = [item.site for item in request.sites]
+    if len(names) > DIALOG_SITES or len(set(names)) != len(names):
+        msg = f"One question names at most {DIALOG_SITES} different sites."
+        raise HeinzelError(msg)
+    if any(site_of(name) != name for name in names):
+        msg = "A site in this question is no registrable domain, so the desktop app is not asked."
+        raise HeinzelError(msg)
+    sites: list[JsonValue] = [
+        {"site": item.site, "cookies": item.cookies, "kind": category_of(item.site)}
+        for item in sorted(request.sites, key=lambda item: (category_of(item.site) is None, item.site))
+    ]
+    shown: dict[str, JsonValue] = {"purpose": request.purpose, "sites": sites, "seconds": request.seconds}
+    if request.profile is not None:
+        shown["profile"] = request.profile
+    return shown
+
+
 def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue]) -> dict[str, JsonValue]:
     """Pass one checked hand-over to this process's desktop: the relay's end and the in-process path alike.
 
@@ -361,6 +398,8 @@ def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue]) -> dic
         BrowserError: If no desktop is connected, or it refuses.
     """
     request = _parse(action, arguments)
+    if isinstance(request, _ConsentRequest):
+        arguments = _shown(request)
     bridge = kernel.resolve(BrowserBridge)
     book = _book(bridge)
     if isinstance(request, _SetRequest | _RemoveRequest):
@@ -495,12 +534,24 @@ class CookieImport:
             site = site_of(cookie.host)
             if site is not None and self._usable(cookie):
                 counts[site] = counts.get(site, 0) + 1
-        grant = self._consent("import", profile, {site: counts.get(site, 0) for site in chosen})
-        try:
-            version, cookies, unreadable = self._decrypt(folder, frozenset(chosen))
-            result = self._deliver(profile, chosen, cookies, unreadable, grant)
-        finally:
-            self._end(grant)
+        # One dialog shows every site it grants, so a longer choice is asked in parts, each its own grant.
+        parts: list[CookieImportResult] = []
+        version = 0
+        for part in _parts(chosen):
+            grant = self._consent(
+                "import", profile, {site: counts.get(site, 0) for site in part}, done=sum(len(x.sites) for x in parts)
+            )
+            try:
+                version, cookies, unreadable = self._decrypt(folder, frozenset(part))
+                parts.append(self._deliver(profile, part, cookies, unreadable, grant))
+            finally:
+                self._end(grant)
+        result = CookieImportResult(
+            profile=profile,
+            sites=[item for each in parts for item in each.sites],
+            imported=sum(each.imported for each in parts),
+            skipped=sum(each.skipped for each in parts),
+        )
         log_event(
             audit,
             "browser.cookie.import",
@@ -632,22 +683,27 @@ class CookieImport:
             msg = f"No cookies were imported for {', '.join(unknown)}."
             raise HeinzelError(msg)
         self._desktop_ready()
-        removals: list[dict[str, JsonValue]] = [
-            {"url": item.url, "name": item.name} for site in chosen for item in ledger[site].cookies
-        ]
-        grant = self._consent("remove", None, {site: len(ledger[site].cookies) for site in chosen})
-        try:
-            for batch in _batches(removals):
-                self._send("cookies_remove", {"grant": grant, "cookies": list[JsonValue](batch)})
-        finally:
-            self._end(grant)
-        with self._lock:
-            current = self._read_ledger()
-            for site in chosen:
-                current.pop(site, None)
-            self._write_ledger(current)
-        log_event(audit, "browser.cookie.remove", by=authentication, sites=len(chosen), cookies=len(removals))
-        return CookieRemoval(sites=chosen, cookies=len(removals))
+        removed = 0
+        done: list[str] = []
+        for part in _parts(chosen):
+            removals: list[dict[str, JsonValue]] = [
+                {"url": item.url, "name": item.name} for site in part for item in ledger[site].cookies
+            ]
+            grant = self._consent("remove", None, {site: len(ledger[site].cookies) for site in part}, done=len(done))
+            try:
+                for batch in _batches(removals):
+                    self._send("cookies_remove", {"grant": grant, "cookies": list[JsonValue](batch)})
+            finally:
+                self._end(grant)
+            with self._lock:
+                current = self._read_ledger()
+                for site in part:
+                    current.pop(site, None)
+                self._write_ledger(current)
+            removed += len(removals)
+            done += part
+        log_event(audit, "browser.cookie.remove", by=authentication, sites=len(chosen), cookies=removed)
+        return CookieRemoval(sites=chosen, cookies=removed)
 
     # --- the desktop ---
 
@@ -663,7 +719,9 @@ class CookieImport:
         if answer is None:
             raise BrowserError(NEEDS_DESKTOP, code="unavailable")
 
-    def _consent(self, purpose: Literal["import", "remove"], profile: str | None, sites: dict[str, int]) -> str:
+    def _consent(
+        self, purpose: Literal["import", "remove"], profile: str | None, sites: dict[str, int], *, done: int = 0
+    ) -> str:
         """Ask the person in the desktop app's own dialog; the grant it answers binds the hand-over to `sites`.
 
         Raises:
@@ -681,10 +739,11 @@ class CookieImport:
         answer = self._send("cookies_consent", request)
         grant = answer.get("grant")
         if answer.get("allowed") is not True or not isinstance(grant, str):
+            verb = "imported" if purpose == "import" else "removed"
             msg = (
-                "Nothing was imported: you did not allow it in the desktop app."
-                if purpose == "import"
-                else "Nothing was removed: you did not allow it in the desktop app."
+                f"The first {done} sites were {verb}; the rest was not: you did not allow it in the desktop app."
+                if done
+                else f"Nothing was {verb}: you did not allow it in the desktop app."
             )
             raise HeinzelError(msg)
         return grant

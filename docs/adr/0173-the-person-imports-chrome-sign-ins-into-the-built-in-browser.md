@@ -64,8 +64,15 @@ types `y`, and any process holding the web session token, pass it as well. So th
 **Who decides: the desktop app's native dialog and its one-time grant.**
 
 Every import and every removal asks the desktop app first (`cookies_consent` with the purpose, the profile and each
-site with its count and kind). The desktop's main process shows a native message box (Electron `dialog`), in front,
-with the sites (sensitive kinds named), the sentence "Heinzels and other agents that use the built-in browser can then
+site with its count). One question names at most 25 sites, and the dialog lists every one of them, sensitive sites
+first; a longer choice is asked in parts, one dialog and one grant each. The sender's word decides nothing: the hz end
+(`forward`) refuses a question with more than 25 sites, a site named twice, or a name that is no registrable domain
+(a host such as `www.mybank.de`, or a public suffix such as `com` or `co.ke`), and sets each site's kind from its
+own list before the desktop sees it; the desktop refuses more than 25 sites, top-level domains and generic second
+levels (`co.uk`, `gov.gh`) on its own and sorts sensitive sites first itself. After a Cancel or an unanswered dialog
+the desktop takes no new question for 10 seconds, so no process can keep the dialog in front. The desktop's main
+process shows a native message box (Electron `dialog`), in front, with the sites (sensitive kinds named), the
+sentence "Heinzels and other agents that use the built-in browser can then
 act as you on these sites.", what "Always Allow" in macOS's prompt means, and "Only allow this if you just started this
 import yourself". Cancel is the default; the dialog closes unanswered after 100 seconds. Only the person's click on
 Import (or Remove) makes a grant: 32 random bytes, for that purpose and those sites, the only live grant (a new

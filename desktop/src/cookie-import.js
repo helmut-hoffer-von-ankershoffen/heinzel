@@ -35,7 +35,22 @@ const KINDS = { email: "email", money: "bank or payments", "sign-in": "sign-in p
 const SITE_PATTERN = /^[a-z0-9.-]{1,253}$/;
 const PROFILE_PATTERN = /^(Default|Profile [1-9][0-9]{0,2})$/;
 const GRANT_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-const SHOWN_SITES = 25;
+export const DIALOG_SITES = 25;
+export const COOLDOWN_MS = 10 * 1000;
+// Two-label names whose first label is a generic second level are public suffixes (co.uk, com.au, gov.gh), never a
+// site. hz's end checks every site against the whole Public Suffix List; this keeps the desktop from taking the
+// widest ones on its own.
+const GENERIC_SECOND = new Set(["ac", "co", "com", "edu", "go", "gob", "gov", "govt", "ltd", "me", "mil", "ne", "net",
+  "nic", "or", "org", "plc", "sch"]);
+
+/** Whether `site` can be a site of its own: not a top-level domain (`com`) and not a generic second level. */
+export function siteName(site) {
+  if (typeof site !== "string" || !SITE_PATTERN.test(site) || site.split(".").some((label) => !label)) return false;
+  const labels = site.split(".");
+  if (labels.length === 1) return site === "localhost";
+  if (labels.length === 2 && GENERIC_SECOND.has(labels[0]) && !/^\d+$/.test(labels[1])) return false;
+  return true;
+}
 export const COOKIE_AGENT = "person:cookie-import";
 const MAX_COOKIES = 500;
 const MAX_TEXT = 4096;
@@ -91,14 +106,15 @@ export function consentRequest(args) {
   if (!hasExactKeys(args, keys) || !["import", "remove"].includes(args.purpose)) return null;
   if ("profile" in args && (typeof args.profile !== "string" || !PROFILE_PATTERN.test(args.profile))) return null;
   if (!Number.isInteger(args.seconds) || args.seconds < 1 || args.seconds > MAX_CONSENT_SECONDS) return null;
-  if (!Array.isArray(args.sites) || !args.sites.length || args.sites.length > 200) return null;
+  if (!Array.isArray(args.sites) || !args.sites.length || args.sites.length > DIALOG_SITES) return null;
   const sites = [];
   for (const item of args.sites) {
     if (!item || typeof item !== "object" || Array.isArray(item) || !hasExactKeys(item, ["cookies", "kind", "site"])) return null;
-    if (typeof item.site !== "string" || !SITE_PATTERN.test(item.site) || !Number.isInteger(item.cookies) || item.cookies < 0 ||
+    if (!siteName(item.site) || sites.some((seen) => seen.site === item.site) || !Number.isInteger(item.cookies) || item.cookies < 0 ||
         !(item.kind === null || item.kind in KINDS)) return null;
     sites.push({ site: item.site, cookies: item.cookies, kind: item.kind });
   }
+  sites.sort((a, b) => Number(!a.kind) - Number(!b.kind) || (a.site < b.site ? -1 : a.site > b.site ? 1 : 0));
   return { purpose: args.purpose, profile: args.profile ?? null, seconds: args.seconds, sites };
 }
 
@@ -106,8 +122,8 @@ export function consentRequest(args) {
 export function consentDialog({ purpose, profile, sites }) {
   const line = ({ site, cookies, kind }) =>
     `${site}: ${cookies === 1 ? "1 cookie" : `${cookies} cookies`}${kind ? ` (${KINDS[kind]})` : ""}`;
-  const shown = sites.slice(0, SHOWN_SITES).map(line);
-  if (sites.length > SHOWN_SITES) shown.push(`and ${sites.length - SHOWN_SITES} more`);
+  // Every site the grant covers is listed; a request names at most DIALOG_SITES of them (consentRequest).
+  const shown = sites.map(line);
   const sensitive = sites.filter((item) => item.kind).length;
   const importing = purpose === "import";
   const detail = importing
@@ -162,6 +178,7 @@ export async function askConsent({ app, dialog, window, options, seconds }) {
 export function createCookieImport({ cookies, ask, now = Date.now, token = () => randomBytes(32).toString("base64url") }) {
   let grant = null;
   let asking = false;
+  let quietUntil = 0;
   const list = (args) => {
     if (!hasExactKeys(args, ["cookies", "grant"]) || !Array.isArray(args.cookies) || !args.cookies.length || args.cookies.length > MAX_COOKIES) {
       throw new BridgeError("invalid", "Invalid cookie hand-over.");
@@ -191,10 +208,14 @@ export function createCookieImport({ cookies, ask, now = Date.now, token = () =>
         const request = consentRequest(args);
         if (!request) throw new BridgeError("invalid", "Invalid cookie consent.");
         if (asking) throw new BridgeError("rate", "The app is already asking about cookies.");
+        if (now() < quietUntil) throw new BridgeError("rate", "The app asks about cookies again in a few seconds.");
         asking = true;
         grant = null; // a new question ends any earlier grant
         try {
-          if (!(await ask(consentDialog(request), request.seconds))) return { allowed: false };
+          if (!(await ask(consentDialog(request), request.seconds))) {
+            quietUntil = now() + COOLDOWN_MS; // no loop of questions after a Cancel or an unanswered dialog
+            return { allowed: false };
+          }
         } finally {
           asking = false;
         }

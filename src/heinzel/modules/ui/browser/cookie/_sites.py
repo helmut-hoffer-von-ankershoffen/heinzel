@@ -193,7 +193,7 @@ _MONEY_WORDS: Final = (
 def site_of(host: str) -> str | None:
     """The registrable domain of a cookie's host, lower case; None for a host that is no site name.
 
-    An address or a single label (`localhost`) is its own site.
+    An address and `localhost` are their own sites; a public suffix (`com`, `co.ke`) is none.
     """
     name = host.strip().lstrip(".").lower().rstrip(".")
     if not name or len(name) > 253 or any(not part for part in name.split(".")):  # noqa: PLR2004 - DNS name limit
@@ -205,7 +205,7 @@ def site_of(host: str) -> str | None:
     labels = name.split(".")
     suffix = public_suffix(labels)
     if suffix >= len(labels):
-        return name if len(labels) == 1 else None  # a public suffix itself is nobody's site
+        return name if name == "localhost" else None  # a public suffix itself (`com`, `co.ke`) is nobody's site
     return ".".join(labels[-(suffix + 1) :])
 
 

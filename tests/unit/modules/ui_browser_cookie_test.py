@@ -684,3 +684,59 @@ def test_the_cli_head_with_a_piped_yes_imports_nothing(kernel, service, desktop,
     assert "Nothing was imported" in result.output
     assert password.asked == 0
     assert not desktop.commands
+
+
+def test_the_dialog_gets_hz_s_own_kinds_sensitive_first_never_the_senders(kernel, desktop):
+    sites = [{"site": "example.org", "cookies": 1, "kind": None}, {"site": "mybank.de", "cookies": 0, "kind": None}]
+    forward(kernel, "cookies_consent", {"purpose": "import", "sites": sites, "seconds": 100})
+    assert desktop.asked[-1]["sites"] == [
+        {"site": "mybank.de", "cookies": 0, "kind": "money"},  # marked, and first, whatever the sender said
+        {"site": "example.org", "cookies": 1, "kind": None},
+    ]
+    forward(
+        kernel,
+        "cookies_consent",
+        {"purpose": "import", "sites": [{"site": "example.org", "cookies": 1, "kind": "money"}], "seconds": 100},
+    )
+    assert desktop.asked[-1]["sites"] == [{"site": "example.org", "cookies": 1, "kind": None}]
+
+
+def test_a_consent_with_a_26th_site_or_a_public_suffix_never_reaches_the_dialog(kernel, desktop):
+    harmless = [{"site": f"site{index}.example.org", "cookies": 1, "kind": None} for index in range(25)]
+    for sites in (
+        [*harmless, {"site": "mybank.de", "cookies": 1, "kind": None}],  # a sensitive 26th, unmarked by the sender
+        [{"site": "com", "cookies": 1, "kind": None}],
+        [{"site": "co.ke", "cookies": 1, "kind": None}],
+        [{"site": "www.mybank.de", "cookies": 1, "kind": None}],  # a host, not its site
+        [{"site": "example.org", "cookies": 1, "kind": None}] * 2,
+    ):
+        with pytest.raises(HeinzelError):
+            forward(kernel, "cookies_consent", {"purpose": "import", "sites": sites, "seconds": 100})
+        answer = relay(
+            kernel.settings.state_dir,
+            "cookies",
+            "",
+            "cookies_consent",
+            {"purpose": "import", "sites": sites, "seconds": 100},
+        )
+        assert answer is not None
+        assert "error" in answer
+    assert not desktop.asked
+
+
+def test_more_sites_than_one_dialog_shows_are_asked_in_parts(kernel, tmp_path, password, desktop):
+    rows = [
+        (f"www.site{index:02}.example", "sid", f"made-up-{index}", "/", FUTURE, 1, 1, 1, False) for index in range(30)
+    ]
+    made = CookieImport(
+        kernel, chrome=make_chrome(tmp_path, rows=rows), system="darwin", password=password, cipher=fixture_cipher,
+        clock=lambda: NOW,
+    )  # fmt: skip
+    kernel.bind(CookieImport, made)
+    chosen = [f"site{index:02}.example" for index in range(30)]
+    with person(kernel):
+        assert run(kernel, "import", site=chosen).imported == 30
+        assert [len(asked["sites"]) for asked in desktop.asked] == [25, 5]
+        assert run(kernel, "remove", every=True).cookies == 30
+    assert [len(asked["sites"]) for asked in desktop.asked] == [25, 5, 25, 5]
+    assert not desktop.store
