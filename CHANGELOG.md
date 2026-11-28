@@ -14,6 +14,8 @@ Find, switch and reconnect to workspaces from one list on desktop. Your current 
 
 - Use release entitlements for the signed Mac app and its bundled widget ([#999](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/999)).
 - Keep the macOS release checks inside their time limits ([#1001](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1001)).
+- Wait for the test guardian to report ready before stopping it ([#1006](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1006)).
+- Accept a release candidate whose failed jobs passed on a rerun of the same run ([#1007](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1007)).
 
 ## [0.9.57](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.57) - 2026-11-27 23:53 UTC
 
