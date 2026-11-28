@@ -164,6 +164,13 @@ data.
   `Avatar` (a Heinzelmännchen dressed by a closed list of accessories: umbrella, sunglasses, scarf). Still data only.
   Any plugin may use it, for instance a commute time beside an icon.
 
+- Amendment, 2026-11-28: `GraphicWidget` may add a `detail` line (up to 160 characters; `caption` stays 80) and up to
+  five compact `GraphicRow` entries (label, value, optional icon with required words, detail, hint), each with an
+  optional generic `Timeline`: a 24-hour strip of `work`, `off` and `night` segments with a now marker and a required
+  summary. A `WidgetLet` may declare `replaces`, earlier names of its module's widgets: `system.ui` reads a choice
+  stored under a replaced id as the new widget's, resolves the old id in `show`, `hide` and `--item`, and moves it on
+  the next write. Still data only; no new let kind.
+
 - Extension, not decided: a `page` slot (a navigation entry with a screen composed of the same widget shapes),
   translations of contributed text, and the status bar drawing the clock and the agenda generically once the shapes
   carry what their panels show.

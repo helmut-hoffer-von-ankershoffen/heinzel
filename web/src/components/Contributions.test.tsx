@@ -633,6 +633,97 @@ describe("Contributions", () => {
   });
 });
 
+describe("Graphic widget rows", () => {
+  const merged = {
+    ...entry,
+    module: "weather",
+    plugin: "heinzel-weather",
+    id: "weather:weather-today",
+    slots: { today: true },
+    refresh: 900,
+    widget: {
+      kind: "graphic" as const,
+      label: "Weather today",
+      value: "-3°C",
+      caption: "Woodtown",
+      detail: "Partly cloudy · feels like -7°C, wear a scarf",
+      avatar: { accessories: ["scarf" as const] },
+      tone: "neutral" as const,
+      rows: [
+        {
+          label: "Sun",
+          icon: "cloud-snow" as const,
+          icon_label: "Snow",
+          value: "-4 to 0°C",
+          detail: "0% rain",
+          tone: "neutral" as const,
+        },
+        {
+          label: "Mon",
+          icon: "sun" as const,
+          icon_label: "Sunny",
+          value: "-2 to 3°C",
+          hint: "Dry and bright",
+          tone: "neutral" as const,
+        },
+        {
+          label: "Tue",
+          value: "1 to 4°C",
+          tone: "warn" as const,
+          timeline: {
+            summary: "Works 09:00 to 17:00; now 14:20, at work",
+            segments: [
+              { start_minute: 0, end_minute: 420, kind: "night" as const },
+              { start_minute: 540, end_minute: 1020, kind: "work" as const },
+              { start_minute: 1020, end_minute: 1440, kind: "off" as const },
+            ],
+            now_minute: 860,
+          },
+        },
+      ],
+    },
+  };
+
+  it("draws the figure, the value, both lines and one compact entry per row with words for every icon", async () => {
+    mockApi({ ...answers, "/api/system/ui/widgets": [merged] });
+    renderAt("/");
+    const card = (await screen.findByText("-3°C")).closest("li") as HTMLElement;
+    expect(within(card).getByText("Woodtown")).toBeInTheDocument();
+    expect(within(card).getByText("Partly cloudy · feels like -7°C, wear a scarf")).toBeInTheDocument();
+    const rows = card.querySelector("[data-graphic-rows]") as HTMLElement;
+    const items = within(rows).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "SunSnow-4 to 0°C0% rain",
+      "MonSunny-2 to 3°CDry and bright",
+      "Tue1 to 4°C",
+    ]);
+    // The 24-hour strip: one image named by its summary, a stretch per segment at its place, and now marked.
+    const strip = within(items[2] as HTMLElement).getByRole("img", {
+      name: "Works 09:00 to 17:00; now 14:20, at work",
+    });
+    const stretches = [...strip.querySelectorAll<HTMLElement>("[data-kind]")];
+    const pct = (value: string) => Number.parseFloat(value).toFixed(1);
+    expect(stretches.map((el) => [el.dataset.kind, pct(el.style.left), pct(el.style.width)])).toEqual([
+      ["night", "0.0", "29.2"],
+      ["work", "37.5", "33.3"],
+      ["off", "70.8", "29.2"],
+    ]);
+    expect(pct((strip.querySelector("[data-now]") as HTMLElement).style.left)).toBe("59.7");
+    expect(items[1]).toHaveAttribute("title", "Dry and bright");
+    expect(within(items[0] as HTMLElement).getByText("Snow")).toHaveClass("sr-only");
+    for (const icon of rows.querySelectorAll("svg")) expect(icon).toHaveAttribute("aria-hidden");
+    await expectAccessible(card.parentElement as HTMLElement);
+  });
+
+  it("puts the rows into the one Ask text and draws nothing extra without rows", () => {
+    expect(widgetText(merged.widget)).toBe(
+      "Weather today: -3°C (Woodtown; Partly cloudy · feels like -7°C, wear a scarf). " +
+        "Sun: Snow -4 to 0°C (0% rain); Mon: Sunny -2 to 3°C; Tue: 1 to 4°C [Works 09:00 to 17:00; now 14:20, at work]",
+    );
+    expect(widgetText({ kind: "graphic", label: "Commute", value: "12 min", tone: "neutral" })).toBe("Commute: 12 min");
+  });
+});
+
 describe("Chart widget", () => {
   const chart: ChartData = {
     kind: "chart",

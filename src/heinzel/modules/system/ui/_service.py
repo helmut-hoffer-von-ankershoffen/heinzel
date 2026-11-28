@@ -106,14 +106,27 @@ class UiService:
     def chosen(self) -> dict[str, dict[Slot, bool]]:
         """Read current contribution and slot choices so the web server observes terminal changes."""
         try:
-            return {
+            found = {
                 key: dict(value) for key, value in Config.load().settings(UiSettings, SECTION).contributions.items()
             }
         except (ValidationError, HeinzelError):  # a broken table must not take the app's surfaces with it
             return {}
+        return _carried(found, self.replaced())
 
-    @staticmethod
-    def _in_user_file() -> dict[str, dict[Slot, bool]]:
+    def replaced(self) -> dict[str, str]:
+        """Each widget id a module retired, e.g. `weather:forecast-today`, and the id of the widget that took over."""
+        return {
+            f"{c.record.qualname}:{old}": c.id
+            for c in self.contributions(WidgetLet)
+            if isinstance(c.let, WidgetLet)
+            for old in c.let.replaces
+        }
+
+    def current(self, item: str) -> str:
+        """`item`, or the id of the widget that replaced it."""
+        return self.replaced().get(item, item)
+
+    def _in_user_file(self) -> dict[str, dict[Slot, bool]]:
         """The choices in the user file alone: a toggle writes there, never copying a site file's or a variable's.
 
         Raises:
@@ -128,7 +141,7 @@ class UiService:
                 except ValidationError as exc:
                     msg = f"`[{SECTION}] contributions` in {file.path} isn't valid; fix or remove it first"
                     raise HeinzelError(msg) from exc
-                return {key: dict(value) for key, value in found.contributions.items()}
+                return _carried({key: dict(value) for key, value in found.contributions.items()}, self.replaced())
         return {}
 
     def slots(
@@ -154,6 +167,10 @@ class UiService:
                         title=title,
                         slots=self.slots(contribution, chosen),
                         defaults=dict(let.slots),
+                        replaces=[
+                            f"{contribution.record.qualname}:{old}"
+                            for old in (let.replaces if isinstance(let, WidgetLet) else ())
+                        ],
                     )
                 )
         return found
@@ -165,6 +182,7 @@ class UiService:
             HeinzelError: If no contribution has that id, or the slot is none it may show in, or isn't given when it
                 may show in several.
         """
+        item = self.current(item)  # a retired widget's id still names the widget that took over
         every = [c for let_type in KINDS.values() for c in self.contributions(let_type)]
         contribution = next((c for c in every if c.id == item), None)
         if contribution is None:
@@ -484,6 +502,7 @@ class UiService:
         found = self.contributions(kind)
         if item is None:
             return found
+        item = self.current(item)
         picked = [c for c in found if c.id == item]
         if not picked:
             known = ", ".join(c.id for c in found) or "none"
@@ -544,6 +563,14 @@ class UiService:
             slots=self.slots(contribution),
             problem=problem,
         ).model_dump()
+
+
+def _carried(chosen: dict[str, dict[Slot, bool]], replaced: Mapping[str, str]) -> dict[str, dict[Slot, bool]]:
+    """`chosen` with each retired id's choices under the id that replaced it; a choice made for the new id wins."""
+    for old, new in replaced.items():
+        if old in chosen:
+            chosen[new] = {**chosen.pop(old), **chosen.get(new, {})}
+    return chosen
 
 
 def _map_effects[T: BaseModel](
