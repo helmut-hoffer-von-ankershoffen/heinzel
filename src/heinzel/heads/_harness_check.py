@@ -16,7 +16,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
-from heinzel.heads.mcp._standard_project import StandardClient
+from heinzel.heads._harness_project import StandardClient
 from heinzel.kernel import HeinzelError
 from heinzel.kernel._logging import get_logger, step
 
@@ -227,7 +227,7 @@ def uninstall(
         if data is None or _classify(client, data) == "missing":
             return HarnessCheck(client, scope, path, "missing")
         if data != own_bytes(client):
-            from heinzel.heads.mcp._harness_install import remove_entry  # noqa: PLC0415 - it imports this module
+            from heinzel.heads._harness_install import remove_entry  # noqa: PLC0415 - it imports this module
 
             if scope is Scope.USER and remove_entry(client, path, data):
                 return HarnessCheck(client, scope, path, "missing")

@@ -14,6 +14,7 @@ import {
 import { Loaded } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { format, t } from "@/i18n";
+import { McpHarness } from "./McpHarness";
 import { Switch } from "./SettingControls";
 
 /** A copy button that says so for a moment. */
@@ -73,6 +74,7 @@ export function McpSettings() {
     <section aria-label={t("mcp.title")} className="space-y-4 text-sm">
       <h3 className="text-ui font-medium">{t("mcp.title")}</h3>
       <p className="text-muted-foreground">{t("mcp.description")}</p>
+      <McpHarness />
       <Loaded query={state}>
         {(mcp) => (
           <>

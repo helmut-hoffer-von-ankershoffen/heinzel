@@ -43,7 +43,7 @@ def _add_mcp_project_install(serve: typer.Typer, footer: str | None, err_console
         Raises:
             typer.Exit: If the project config already exists or its directory is unavailable.
         """  # noqa: D301 - Typer ends the help at a real form feed
-        from heinzel.heads.mcp._standard_project import StandardClient, install_project  # noqa: PLC0415
+        from heinzel.heads._harness_project import StandardClient, install_project  # noqa: PLC0415
 
         if (expected_device is None) != (expected_inode is None):
             err_console.print(message("Can't install:", "The selected project identity is incomplete."))
@@ -73,8 +73,8 @@ def _add_mcp_harness(serve: typer.Typer, footer: str | None, err_console: Consol
     project_option = typer.Option(help="Project directory other than home, with --scope project.")
 
     def run(action: str, client: ProjectMcpClient, scope: HarnessScope, project: Path | None) -> None:
-        from heinzel.heads.mcp import _harness_check as harness  # noqa: PLC0415 - imported only for these commands
-        from heinzel.heads.mcp._standard_project import StandardClient  # noqa: PLC0415 - as above
+        from heinzel.heads import _harness_check as harness  # noqa: PLC0415 - imported only for these commands
+        from heinzel.heads._harness_project import StandardClient  # noqa: PLC0415 - as above
 
         work = harness.check if action == "check" else harness.uninstall
         try:
@@ -146,9 +146,9 @@ def _add_mcp_install(serve: typer.Typer, footer: str | None, err_console: Consol
         Raises:
             typer.Exit: If the change can't be made or the file changed since it was shown.
         """  # noqa: D301 - Typer ends the help at a real form feed
-        from heinzel.heads.mcp import _harness_install as harness  # noqa: PLC0415 - imported only for this command
-        from heinzel.heads.mcp._harness_check import Scope  # noqa: PLC0415 - as above
-        from heinzel.heads.mcp._standard_project import StandardClient  # noqa: PLC0415 - as above
+        from heinzel.heads import _harness_install as harness  # noqa: PLC0415 - imported only for this command
+        from heinzel.heads._harness_check import Scope  # noqa: PLC0415 - as above
+        from heinzel.heads._harness_project import StandardClient  # noqa: PLC0415 - as above
 
         chosen, where = StandardClient(client.value), Scope(scope.value)
         try:

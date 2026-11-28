@@ -93,3 +93,43 @@ export const activityOf = (lines: AgentActivity[] | undefined, id: string): Agen
 /** The line that connects Claude Code; the token is the one just made, or a placeholder to fill in. */
 export const claudeAddLine = (origin: string, secret = "<token>") =>
   `claude mcp add --transport http hz ${origin}/mcp --header "Authorization: Bearer ${secret}"`;
+
+/** hz in a coding tool's own configuration, at user level (ADR 0171): never the file's other contents. */
+export type HarnessClient = "claude" | "codex" | "cursor";
+export type HarnessState = {
+  client: HarnessClient;
+  scope: "user";
+  path: string;
+  configuration?: "missing" | "matching" | "conflicting";
+  error?: string;
+};
+/** What an install would change; `confirm` binds the write to exactly this file state. */
+export type HarnessChange = {
+  client: HarnessClient;
+  path: string;
+  action: "create" | "add" | "none";
+  server: string;
+  entry: { command: string; args: string[] };
+  confirm: string;
+};
+
+export const useHarnesses = () =>
+  useQuery({
+    queryKey: keys._web.mcpHarness,
+    queryFn: () => call<{ clients: HarnessState[] }>("/harness"),
+    retry: false,
+  });
+
+export function useHarnessPlan() {
+  return useMutation<HarnessChange, ApiError, HarnessClient>({
+    mutationFn: (client) => call<HarnessChange>("/harness/plan", { method: "POST", body: JSON.stringify({ client }) }),
+  });
+}
+
+export function useHarnessChange(action: "install" | "uninstall") {
+  const client = useQueryClient();
+  return useMutation<HarnessState, ApiError, { client: HarnessClient; confirm?: string }>({
+    mutationFn: (body) => call<HarnessState>(`/harness/${action}`, { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys._web.mcpHarness }),
+  });
+}

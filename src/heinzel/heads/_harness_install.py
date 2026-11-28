@@ -22,7 +22,7 @@ from typing import Any, Literal, cast
 
 import tomlkit
 
-from heinzel.heads.mcp._harness_check import (
+from heinzel.heads._harness_check import (
     ARGS,
     SERVER,
     HarnessCheck,
@@ -33,7 +33,7 @@ from heinzel.heads.mcp._harness_check import (
     check,
     own_bytes,
 )
-from heinzel.heads.mcp._standard_project import StandardClient, install_project
+from heinzel.heads._harness_project import StandardClient, install_project
 from heinzel.kernel import HeinzelError, user_config_dir
 from heinzel.kernel._logging import get_logger, step
 

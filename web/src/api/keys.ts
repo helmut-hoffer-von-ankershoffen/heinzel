@@ -3,7 +3,7 @@
 type Part = string | number | null | undefined;
 
 export const keys = {
-  _web: { mcp: ["_web", "mcp"] },
+  _web: { mcp: ["_web", "mcp"], mcpHarness: ["_web", "mcp", "harness"] },
   ai: {
     access: {
       all: ["ai", "access"],

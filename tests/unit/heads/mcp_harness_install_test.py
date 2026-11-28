@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.heads.mcp import _harness_check as harness
-from heinzel.heads.mcp import _harness_install as install
-from heinzel.heads.mcp._standard_project import StandardClient
+from heinzel.heads import _harness_check as harness
+from heinzel.heads import _harness_install as install
+from heinzel.heads._harness_project import StandardClient
 from heinzel.kernel import HeinzelError
 
 pytestmark = pytest.mark.unit
