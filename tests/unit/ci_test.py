@@ -179,6 +179,12 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         'gh release view "v$VERSION"': "reads the release notes for What to Test",
         "bash apple/scripts/testflight-release": "archives, uploads and confirms the build with the protected keys",
     },
+    "release-control.yml": {
+        "python3 -I scripts/release_control.py control": "the operator's act, authorized against RELEASE_OPERATORS",
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
+            "prints the stage table into the run summary"
+        ),
+    },
     "release-rerun.yml": {
         "python3 -I scripts/release_control.py": "the release hold gate",
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_rerun.py": (

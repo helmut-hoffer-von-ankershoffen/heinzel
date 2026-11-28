@@ -131,3 +131,137 @@ def test_a_forged_status_never_stands_in_for_a_fact(status):
 
 def test_no_tag_is_one_row(status):
     assert [row.stage for row in status.gather("0.9.59", lambda path: None, lambda version: False)] == ["fact:tag"]
+
+
+OPS = "owner-login, other-operator"
+
+
+@pytest.mark.parametrize(
+    ("action", "actor", "reason", "bead", "message"),
+    [
+        ("hold", "stranger", "x", "", "not a release operator"),
+        ("hold", "owner-login", "", "", "needs a reason"),
+        ("waive", "owner-login", "flaky", "", "needs the bead"),
+        ("abort", "owner-login", "", "omr0c", "needs a reason"),
+        ("replace-tag", "owner-login", "fix", "Not A Bead", "needs the bead"),
+        ("deploy", "owner-login", "x", "omr0c", "unknown action"),
+    ],
+)
+def test_only_an_operator_acts_and_records_why(control, action, actor, reason, bead, message):  # noqa: PLR0913, PLR0917
+    with pytest.raises(control.ControlError, match=message):
+        control.authorize(action, actor, OPS, reason, bead)
+
+
+def test_anyone_may_read_the_status_and_operators_may_act(control):
+    control.authorize("status", "stranger", "", "", "")
+    control.authorize("waive", "other-operator", OPS, "Apple outage", "omr0c")
+
+
+@pytest.mark.parametrize(
+    ("current", "action", "stage", "expected"),
+    [
+        ("", "hold", "ios", "ios"),
+        ("ios", "hold", "tail", "ios,tail"),
+        ("ios", "hold", "", "all"),
+        ("ios,tail", "resume", "ios", "tail"),
+        ("ios,tail", "resume", "", ""),
+        ("ios", "abort", "", "all"),
+    ],
+)
+def test_hold_and_resume_edit_release_hold(control, current, action, stage, expected):
+    assert control.new_hold(current, action, stage) == expected
+
+
+FAILED_TAG_RUN = {"id": 9, "status": "completed", "conclusion": "failure", "run_attempt": 1}
+
+
+def _plan(control, action, stage="", facts=None, hold=""):
+    facts = facts or control.Facts(tag_commit=COMMIT, release_tag_run=FAILED_TAG_RUN)
+    return control.plan(action, stage, "0.9.59", facts, current_hold=hold, text="by owner")
+
+
+def test_retry_reruns_the_failed_release_tag_run_or_dispatches_the_stage(control):
+    assert _plan(control, "retry", "sign-electron") == [("rerun", 9)]
+    assert _plan(control, "retry", "acceptance") == [("dispatch", "release-tail.yml", {"version": "0.9.59"})]
+    assert _plan(control, "retry", "ios") == [("dispatch", "release-ios.yml", {"version": "0.9.59"})]
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        {"id": 9, "status": "completed", "conclusion": "failure", "run_attempt": 3},
+        {"id": 9, "status": "in_progress", "conclusion": None, "run_attempt": 1},
+        {"id": 9, "status": "completed", "conclusion": "success", "run_attempt": 1},
+        None,
+    ],
+)
+def test_retry_never_spends_the_last_attempt_or_reruns_a_good_run(control, run):
+    with pytest.raises(control.ControlError):
+        _plan(control, "retry", "tag", control.Facts(tag_commit=COMMIT, release_tag_run=run))
+
+
+def test_resume_clears_the_stage_and_retries_it(control):
+    assert _plan(control, "resume", "tail", hold="tail,ios") == [
+        ("set-hold", "ios"),
+        ("dispatch", "release-tail.yml", {"version": "0.9.59"}),
+    ]
+
+
+def test_abort_holds_everything_and_records_it(control):
+    assert _plan(control, "abort") == [("set-hold", "all"), ("status", "control", "failure", COMMIT, "by owner")]
+
+
+@pytest.mark.parametrize("stage", ["sign-swift", "github", "acceptance", "verdict", "tag"])
+def test_signing_digests_and_acceptance_are_never_waived(control, stage):
+    with pytest.raises(control.ControlError, match="never waived"):
+        _plan(control, "waive", stage)
+
+
+def test_ios_and_a_third_candidate_attempt_are_waivable(control):
+    assert _plan(control, "waive", "ios") == [("status", "ios", "success", COMMIT, "by owner")]
+    second = {"id": 5, "run_attempt": 2, "conclusion": "failure", "head_sha": "d" * 40}
+    facts = control.Facts(candidate_run=second)
+    assert _plan(control, "waive", "rerun", facts) == [
+        ("rerun", 5),
+        ("status", "rerun", "pending", "d" * 40, "by owner"),
+    ]
+    with pytest.raises(control.ControlError, match="second candidate attempt"):
+        _plan(control, "waive", "rerun", control.Facts(candidate_run=second | {"run_attempt": 1}))
+
+
+def test_replace_tag_dispatches_release_tag_only_on_a_recovery_release_commit(control):
+    tip = control.Facts(main_tip="e" * 40, main_message="chore(release): v0.9.59 (#1020)\n")
+    assert _plan(control, "replace-tag", facts=tip) == [("dispatch", "release-tag.yml", {"sha": "e" * 40})]
+    with pytest.raises(control.ControlError, match="no release commit"):
+        _plan(control, "replace-tag", facts=control.Facts(main_tip="e" * 40, main_message="fix: other"))
+
+
+@pytest.mark.parametrize(("version", "stage"), [("0.9", ""), ("0.9.59", "deploy")])
+def test_plan_refuses_bad_input(control, version, stage):
+    with pytest.raises(control.ControlError):
+        control.plan("retry", stage, version, control.Facts(), current_hold="", text="")
+
+
+def test_execute_uses_release_token_only_for_the_variable(control, monkeypatch):
+    calls = []
+    monkeypatch.setattr(control, "gh", lambda args, token="": calls.append((list(args), token)) or "")
+    env = {**ENV, "RELEASE_TOKEN": "fixture-release-token"}
+    ops = [("set-hold", "all"), ("dispatch", "release-tail.yml", {"version": "0.9.59"}), ("rerun", 9)]
+    lines = control.execute(ops, version="0.9.59", env=env)
+    assert calls[0] == (
+        ["variable", "set", "RELEASE_HOLD", "-R", ENV["GITHUB_REPOSITORY"], "--body", "all"],
+        "fixture-release-token",
+    )
+    assert calls[1][1] == ""
+    assert calls[1][0][:2] == ["workflow", "run"]
+    assert calls[2] == (
+        ["api", "--method", "POST", f"repos/{ENV['GITHUB_REPOSITORY']}/actions/runs/9/rerun-failed-jobs"],
+        "",
+    )
+    assert len(lines) == 3
+
+
+def test_setting_the_hold_without_its_token_fails(control, monkeypatch):
+    monkeypatch.setattr(control, "gh", lambda args, token="": "")
+    with pytest.raises(control.ControlError, match="RELEASE_TOKEN"):
+        control.execute([("set-hold", "all")], version="0.9.59", env=ENV)

@@ -11,6 +11,12 @@
   release_control.py status STAGE STATE --commit SHA --description TEXT
       post the commit status `release/STAGE` (pending, success, failure) on the release commit, linking this run.
 
+  release_control.py control ACTION --version X.Y.Z [--stage S] [--reason R] [--bead B]
+      the operator surface of release-control.yml: status, hold, resume, retry, waive, abort, replace-tag. Only an
+      actor in RELEASE_OPERATORS may act; waive, abort and replace-tag need a bead and a reason, hold a reason.
+      Waivable: iOS, and the candidate's third attempt (stage rerun). Never waivable: candidate identity, signing
+      and notarization, wheel digests, first-attempt acceptance.
+
 Statuses are a display and an audit trail: anyone with write access can set one, so no irreversible step ever reads
 them as proof; every such step re-reads its primary fact (tag, release assets, PyPI, App Store Connect).
 """
@@ -23,8 +29,9 @@ import os
 import re
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -43,6 +50,7 @@ STAGES = frozenset(
         "verdict",
         "ios",
         "rerun",
+        "control",
     }
 )
 STATES = frozenset({"pending", "success", "failure"})
@@ -132,6 +140,202 @@ def notary_text(record: str) -> str:
     return f" notary {submission} {state}" if re.fullmatch(r"[0-9a-f-]{36}", submission) else ""
 
 
+ACTIONS = frozenset({"status", "hold", "resume", "retry", "waive", "abort", "replace-tag"})
+WAIVABLE = frozenset({"ios", "rerun"})
+NEEDS_BEAD = frozenset({"waive", "abort", "replace-tag"})
+NEEDS_REASON = NEEDS_BEAD | {"hold"}
+BEAD = re.compile(r"(?:heinzel-management-)?[a-z0-9]{2,6}")
+VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+RERUN_STAGES = frozenset({"tag", "sign-swift", "sign-electron", "github"})  # one Release tag run, rerun its failed jobs
+TAIL_STAGES = frozenset({"tail", "pypi", "compose", "acceptance", "verdict"})  # the tail, dispatched again
+MAX_ATTEMPTS = 3
+
+
+@dataclass(frozen=True)
+class Facts:
+    """What the control needs to read from GitHub."""
+
+    tag_commit: str = ""
+    release_tag_run: dict[str, Any] | None = None  # the newest Release tag run of the tag's commit
+    candidate_run: dict[str, Any] | None = None  # the newest CI run on release/vX.Y.Z
+    main_tip: str = ""
+    main_message: str = ""
+
+
+def authorize(action: str, actor: str, operators: str, reason: str, bead: str) -> None:
+    """Refuse anyone outside RELEASE_OPERATORS, and an act without its reason or bead.
+
+    Raises:
+        ControlError: The act is not allowed.
+    """
+    if action not in ACTIONS:
+        msg = f"unknown action {action!r}"
+        raise ControlError(msg)
+    allowed = {name for name in re.split(r"[,\s]+", operators.strip()) if name}
+    if action != "status" and actor not in allowed:
+        msg = f"{actor or '?'} is not a release operator (RELEASE_OPERATORS)"
+        raise ControlError(msg)
+    if action in NEEDS_REASON and not reason.strip():
+        msg = f"{action} needs a reason"
+        raise ControlError(msg)
+    if action in NEEDS_BEAD and not BEAD.fullmatch(bead):
+        msg = f"{action} needs the bead it is recorded under"
+        raise ControlError(msg)
+
+
+def new_hold(current: str, action: str, stage: str) -> str:
+    """RELEASE_HOLD after hold, resume or abort."""
+    names = [name for name in re.split(r"[,\s]+", current.strip()) if name]
+    if action == "abort" or (action == "hold" and not stage):
+        return "all"
+    if action == "hold":
+        return ",".join(dict.fromkeys([*names, stage]))
+    if not stage or stage == "all":
+        return ""
+    return ",".join(name for name in names if name != stage)
+
+
+def _retry(stage: str, version: str, facts: Facts) -> list[tuple[Any, ...]]:
+    if stage in TAIL_STAGES:
+        return [("dispatch", "release-tail.yml", {"version": version})]
+    if stage == "ios":
+        return [("dispatch", "release-ios.yml", {"version": version})]
+    if stage in RERUN_STAGES:
+        run = facts.release_tag_run or {}
+        if run.get("status") != "completed" or run.get("conclusion") not in {"failure", "cancelled"}:
+            msg = "no failed Release tag run of the tag's commit to rerun"
+            raise ControlError(msg)
+        if int(run.get("run_attempt", MAX_ATTEMPTS)) >= MAX_ATTEMPTS:
+            msg = f"run {run.get('id')} used its {MAX_ATTEMPTS} attempts: a recovery release commit replaces the tag"
+            raise ControlError(msg)
+        return [("rerun", int(run["id"]))]
+    msg = f"stage {stage or '?'} cannot be retried here"
+    raise ControlError(msg)
+
+
+def _waive(stage: str, facts: Facts, text: str) -> list[tuple[Any, ...]]:
+    if stage not in WAIVABLE:
+        msg = f"stage {stage or '?'} is never waived (only {', '.join(sorted(WAIVABLE))})"
+        raise ControlError(msg)
+    if stage == "ios":
+        return [("status", "ios", "success", facts.tag_commit, text)]
+    run = facts.candidate_run or {}
+    if run.get("run_attempt") != MAX_ATTEMPTS - 1 or run.get("conclusion") != "failure":
+        msg = "only a failed second candidate attempt is waived into its third"
+        raise ControlError(msg)
+    return [("rerun", int(run["id"])), ("status", "rerun", "pending", str(run.get("head_sha", "")), text)]
+
+
+def plan(  # noqa: PLR0913 - one act: its inputs, the facts and the current hold
+    action: str, stage: str, version: str, facts: Facts, *, current_hold: str, text: str
+) -> list[tuple[Any, ...]]:
+    """The operations one control act performs, in order.
+
+    Raises:
+        ControlError: The act is not possible for these facts.
+    """
+    if not VERSION.fullmatch(version):
+        msg = "version must be X.Y.Z"
+        raise ControlError(msg)
+    if stage and stage not in STAGES:
+        msg = f"unknown release stage {stage!r}"
+        raise ControlError(msg)
+    if action == "status":
+        return [("summary",)]
+    if action in {"hold", "resume", "abort"}:
+        ops: list[tuple[Any, ...]] = [("set-hold", new_hold(current_hold, action, stage))]
+        if action == "abort" and facts.tag_commit:
+            ops.append(("status", "control", "failure", facts.tag_commit, text))
+        if action == "resume" and stage:
+            ops += _retry(stage, version, facts)
+        return ops
+    if action == "retry":
+        return _retry(stage, version, facts)
+    if action == "waive":
+        return _waive(stage, facts, text)
+    if not facts.main_message.startswith(f"chore(release): v{version}"):
+        msg = f"main's tip is no release commit of v{version}: merge the recovery release commit first"
+        raise ControlError(msg)
+    return [("dispatch", "release-tag.yml", {"sha": facts.main_tip})]
+
+
+def gh(args: Sequence[str], *, token: str = "") -> str:
+    """One gh call; RELEASE_TOKEN only where GitHub needs more than the job token (repository variables).
+
+    Raises:
+        ControlError: gh failed.
+    """
+    env = dict(os.environ, GH_TOKEN=token) if token else None
+    done = subprocess.run(["gh", *args], capture_output=True, text=True, check=False, timeout=120, env=env)  # noqa: S603, S607
+    if done.returncode:
+        msg = f"gh {' '.join(args[:3])} failed: {done.stderr.strip()[-300:]}"
+        raise ControlError(msg)
+    return done.stdout
+
+
+def gather(version: str, repository: str) -> Facts:
+    """Read the tag, the newest Release tag and candidate runs and main's tip."""
+
+    def api(path: str) -> Any:  # noqa: ANN401 - JSON
+        try:
+            return json.loads(gh(["api", f"repos/{repository}/{path}"]) or "{}")
+        except ControlError:
+            return None
+
+    tag = f"v{version}"
+    ref = api(f"git/ref/tags/{tag}") or {}
+    target = ref.get("object") or {}
+    commit = str(target.get("sha", ""))
+    if target.get("type") == "tag":
+        commit = str(((api(f"git/tags/{commit}") or {}).get("object") or {}).get("sha", ""))
+    runs = (api(f"actions/workflows/release-tag.yml/runs?head_sha={commit}&per_page=20") or {}).get("workflow_runs", [])
+    candidates = (api(f"actions/workflows/ci.yml/runs?branch=release/{tag}&per_page=20") or {}).get("workflow_runs", [])
+    tip = api("commits/main") or {}
+
+    def newest(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+        return max(rows, key=lambda row: int(row.get("id", 0)), default=None)
+
+    return Facts(
+        tag_commit=commit if SHA.fullmatch(commit) else "",
+        release_tag_run=newest(runs) if commit else None,
+        candidate_run=newest(candidates),
+        main_tip=str(tip.get("sha", "")),
+        main_message=str((tip.get("commit") or {}).get("message", "")),
+    )
+
+
+def execute(ops: list[tuple[Any, ...]], *, version: str, env: Mapping[str, str]) -> list[str]:
+    """Perform the planned operations; returns one line per operation.
+
+    Raises:
+        ControlError: A write failed, or setting RELEASE_HOLD lacks its token.
+    """
+    repository = env["GITHUB_REPOSITORY"]
+    done = []
+    for op in ops:
+        kind = op[0]
+        if kind == "set-hold":
+            token = env.get("RELEASE_TOKEN", "")
+            if not token:
+                msg = "RELEASE_TOKEN (Variables: write) is needed to set RELEASE_HOLD"
+                raise ControlError(msg)
+            gh(["variable", "set", "RELEASE_HOLD", "-R", repository, "--body", op[1]], token=token)
+            done.append(f"RELEASE_HOLD={op[1] or '(empty)'}")
+        elif kind == "dispatch":
+            fields = [item for key, value in op[2].items() for item in ("-f", f"{key}={value}")]
+            gh(["workflow", "run", op[1], "-R", repository, "--ref", "main", *fields])
+            done.append(f"dispatched {op[1]} {op[2]}")
+        elif kind == "rerun":
+            gh(["api", "--method", "POST", f"repos/{repository}/actions/runs/{op[1]}/rerun-failed-jobs"])
+            done.append(f"reran the failed jobs of run {op[1]}")
+        elif kind == "status":
+            post_status(op[1], op[2], op[3], op[4], env=env)
+            done.append(f"release/{op[1]} {op[2]}: {op[4]}")
+        else:
+            done.append(f"stage table: scripts/release_status.py {version}")
+    return done
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """The command line."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -144,6 +348,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     status.add_argument("--commit", required=True)
     status.add_argument("--description", required=True)
     status.add_argument("--record", default="", help="a notary record whose submission id and status join the text")
+    act = sub.add_parser("control")
+    act.add_argument("action", choices=sorted(ACTIONS))
+    act.add_argument("--version", required=True)
+    act.add_argument("--stage", default="")
+    act.add_argument("--reason", default="")
+    act.add_argument("--bead", default="")
     args = parser.parse_args(argv)
     try:
         if args.command == "gate":
@@ -151,6 +361,23 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"held: RELEASE_HOLD holds {args.stage}; clear it and rerun this job to resume", file=sys.stderr)
                 return HELD
             print(f"ok   release stage {args.stage} not held")
+            return 0
+        if args.command == "control":
+            env = os.environ
+            actor = env.get("GITHUB_ACTOR", "")
+            authorize(args.action, actor, env.get("RELEASE_OPERATORS", ""), args.reason, args.bead)
+            text = f"{args.action} {args.stage or 'all'} by {actor}: {args.bead} {args.reason}".strip()
+            facts = gather(args.version, env["GITHUB_REPOSITORY"])
+            ops = plan(
+                args.action, args.stage, args.version, facts, current_hold=env.get("RELEASE_HOLD", ""), text=text
+            )
+            lines = execute(ops, version=args.version, env=env)
+            print("\n".join(lines))
+            if summary := env.get("GITHUB_STEP_SUMMARY"):
+                with Path(summary).open("a", encoding="utf-8") as stream:
+                    stream.write(
+                        f"Release control v{args.version}: {text}\n\n" + "\n".join(f"- {line}" for line in lines) + "\n"
+                    )
             return 0
         description = args.description + notary_text(args.record)
         post_status(args.stage, args.state, args.commit, description, env=os.environ)
