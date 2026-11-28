@@ -112,7 +112,7 @@ test("the isolated preload exposes no opener and requires trusted activated prim
   assert.deepEqual(invoked, [["hz:public-media", sound]]);
   assert.equal(prevented, 1);
   assert.deepEqual(results, [false]);
-  assert.deepEqual(Object.keys(listeners), ["pointerdown", "keydown", "click", "pointerup"]);
+  assert.deepEqual(Object.keys(listeners), ["pointerdown", "keydown", "click", "pointerup", "change"]);
 });
 
 test("the isolated preload reports only trusted input as a user activation", () => {
@@ -123,11 +123,15 @@ test("the isolated preload reports only trusted input as a user activation", () 
     constructor(seek) { this.seek = seek; }
     hasAttribute(name) { return name === "data-album-seek" && this.seek; }
   }
+  class Select {
+    constructor(track) { this.track = track; }
+    hasAttribute(name) { return name === "data-album-track" && this.track; }
+  }
   const context = vm.createContext({
     require: () => ({ contextBridge: { exposeInMainWorld: () => {} },
       ipcRenderer: { on() {}, invoke: async (...args) => { sent.push(args); } } }),
     document: { addEventListener: (name, handler, capture) => { assert.equal(capture, true); (listeners[name] ??= []).push(handler); } },
-    navigator: { userActivation: { isActive: false } }, Element: Base, HTMLAnchorElement: class {}, HTMLInputElement: Input, CustomEvent: class {},
+    navigator: { userActivation: { isActive: false } }, Element: Base, HTMLAnchorElement: class {}, HTMLInputElement: Input, HTMLSelectElement: Select, CustomEvent: class {},
   });
   vm.runInContext(readFileSync(new URL("../src/preload.cjs", import.meta.url), "utf8"), context);
   for (const name of ["pointerdown", "keydown", "click"]) listeners[name][0]({ isTrusted: false, button: 0, target: {} });
@@ -142,6 +146,13 @@ test("the isolated preload reports only trusted input as a user activation", () 
   assert.equal(sent.length, 3);
   listeners.pointerup[0]({ isTrusted: true, target: new Input(true) });
   assert.deepEqual(sent, Array.from({ length: 4 }, () => ["hz:user-activation"]));
+  // A track chosen in the native select menu sends no pointer event to the page: its trusted change is the input.
+  listeners.change[0]({ isTrusted: false, target: new Select(true) });
+  listeners.change[0]({ isTrusted: true, target: new Select(false) });
+  listeners.change[0]({ isTrusted: true, target: {} });
+  assert.equal(sent.length, 4);
+  listeners.change[0]({ isTrusted: true, target: new Select(true) });
+  assert.equal(sent.length, 5);
 });
 
 test("About links use keyed IPC only after an activated click inside the dialog", async () => {

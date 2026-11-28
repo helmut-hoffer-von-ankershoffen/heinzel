@@ -74,6 +74,7 @@ export function AlbumControls({
         >
           <ListMusic aria-hidden size={16} />
           <select
+            data-album-track
             aria-label="Choose album track"
             className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-default"
             value={showCover ? "" : (trackID ?? "")}

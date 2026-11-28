@@ -422,6 +422,8 @@ it("places the track picker between Next and Repeat and seeks the selected track
   );
   fireEvent.change(within(player).getByRole("slider", { name: "Seek in track" }), { target: { value: "65" } });
   expect(album).toHaveBeenCalledWith("seek", { trackID: "berlin-morning", seconds: 65 });
+  // The native hosts accept a trusted change on this marked menu as the user's input (raws4).
+  expect(picker).toHaveAttribute("data-album-track");
   fireEvent.change(picker, { target: { value: "berlin-evening" } });
   expect(album).toHaveBeenCalledWith("select", { trackID: "berlin-evening" });
 });
