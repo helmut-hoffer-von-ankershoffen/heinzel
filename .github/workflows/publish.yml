@@ -519,7 +519,7 @@ jobs:
             (needs.promote.outputs.promoted == 'true' ||
              (needs.notifier.result == 'success' && needs.desktop.result == 'success')))) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 75 # the GitHub gate may wait an hour for a hold to clear
     permissions:
       contents: write
       id-token: write
@@ -547,8 +547,10 @@ jobs:
       - name: Hold gate
         if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel'
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
-        run: python3 -I scripts/release_control.py gate github
+        # Waits up to an hour for a hold to clear: after two notarizations nobody wants to sign again.
+        run: python3 -I scripts/release_control.py gate github --commit "$GITHUB_SHA" --wait 3600
       - name: Verify the reviewed core release source
         id: source
         if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel'

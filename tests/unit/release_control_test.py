@@ -203,12 +203,17 @@ def test_retry_never_spends_the_last_attempt_or_reruns_a_good_run(control, run):
 def test_resume_clears_the_stage_and_retries_it(control):
     assert _plan(control, "resume", "tail", hold="tail,ios") == [
         ("set-hold", "ios"),
+        ("status", "hold", "pending", COMMIT, "ios"),  # the live copy a waiting gate reads
         ("dispatch", "release-tail.yml", {"version": "0.9.59"}),
     ]
 
 
 def test_abort_holds_everything_and_records_it(control):
-    assert _plan(control, "abort") == [("set-hold", "all"), ("status", "control", "failure", COMMIT, "by owner")]
+    assert _plan(control, "abort") == [
+        ("set-hold", "all"),
+        ("status", "hold", "pending", COMMIT, "all"),
+        ("status", "control", "failure", COMMIT, "by owner"),
+    ]
 
 
 @pytest.mark.parametrize("stage", ["sign-swift", "github", "acceptance", "verdict", "tag"])
@@ -265,3 +270,173 @@ def test_setting_the_hold_without_its_token_fails(control, monkeypatch):
     monkeypatch.setattr(control, "gh", lambda args, token="": "")
     with pytest.raises(control.ControlError, match="RELEASE_TOKEN"):
         control.execute([("set-hold", "all")], version="0.9.59", env=ENV)
+
+
+RELEASE = "e" * 40
+VERSION = "0.9.59"
+
+
+def _github(tag=False, runs=(), held=(), tail_runs=(), tip=RELEASE):
+    """GitHub reads for read_facts: a merged release commit on main, with or without its tag."""
+    answers = {
+        "commits?sha=main&per_page=50": [
+            {"sha": "1" * 40, "commit": {"message": "fix: later"}},
+            {"sha": RELEASE, "commit": {"message": f"chore(release): v{VERSION} (#1010)\n"}},
+        ],
+        "commits/main": {"sha": tip, "commit": {"message": f"chore(release): v{VERSION} (#1010)"}},
+        f"actions/workflows/release-tag.yml/runs?head_sha={RELEASE}&per_page=20": {"workflow_runs": list(runs)},
+        f"actions/workflows/ci.yml/runs?branch=release/v{VERSION}&per_page=20": {"workflow_runs": []},
+        f"commits/{RELEASE}/statuses?per_page=100": [
+            {"context": f"release/{stage}", "state": "pending", "description": "held by RELEASE_HOLD (all)"}
+            for stage in held
+        ],
+        "actions/workflows/release-tail.yml/runs?per_page=30": {"workflow_runs": list(tail_runs)},
+        "actions/workflows/release-ios.yml/runs?per_page=30": {"workflow_runs": []},
+    }
+    if tag:
+        answers[f"git/ref/tags/v{VERSION}"] = {"object": {"sha": RELEASE, "type": "commit"}}
+    return answers.get
+
+
+def test_a_held_tag_stage_is_found_without_its_tag_and_resumed(control):
+    """Hold tag, the release PR merges, the tag job stops at its gate, resume publishes (consult 2, 3.1)."""
+    held_run = {"id": 31, "status": "completed", "conclusion": "failure", "run_attempt": 1, "head_sha": RELEASE}
+    facts = control.read_facts(VERSION, _github(runs=[held_run], held=["tag"]))
+    assert facts.tag_commit == ""
+    assert facts.release_commit == RELEASE
+    assert facts.release_tag_run["id"] == 31
+    assert facts.held == ("tag",)
+    ops = control.plan("resume", "", VERSION, facts, current_hold="tag", text="by owner")
+    assert ops == [("set-hold", ""), ("status", "hold", "success", RELEASE, "clear"), ("rerun", 31)]
+
+
+def test_a_held_tag_without_any_run_is_dispatched_on_the_release_commit(control):
+    facts = control.read_facts(VERSION, _github())
+    assert control.plan("retry", "tag", VERSION, facts, current_hold="", text="") == [
+        ("dispatch", "release-tag.yml", {"sha": RELEASE})
+    ]
+    moved = control.read_facts(VERSION, _github(tip="2" * 40))
+    with pytest.raises(control.ControlError, match="main moved on"):
+        control.plan("retry", "tag", VERSION, moved, current_hold="", text="")
+
+
+def test_abort_cancels_the_running_runs_of_the_version_and_holds_all(control):
+    running = {"id": 40, "status": "in_progress", "head_sha": RELEASE}
+    tails = [
+        {"id": 41, "status": "in_progress", "display_title": f"Release tail v{VERSION}"},
+        {"id": 42, "status": "in_progress", "display_title": "Release tail v0.9.58"},
+        {"id": 43, "status": "completed", "display_title": f"Release tail v{VERSION}"},
+    ]
+    facts = control.read_facts(VERSION, _github(tag=True, runs=[running], tail_runs=tails))
+    assert facts.active_runs == (40, 41)
+    ops = control.plan("abort", "", VERSION, facts, current_hold="", text="abort by owner")
+    assert ops == [
+        ("set-hold", "all"),
+        ("status", "hold", "pending", RELEASE, "all"),
+        ("cancel", 40),
+        ("cancel", 41),
+        ("status", "control", "failure", RELEASE, "abort by owner"),
+    ]
+
+
+def test_execute_cancels_a_run(control, monkeypatch):
+    calls = []
+    monkeypatch.setattr(control, "gh", lambda args, token="": calls.append(list(args)) or "")
+    control.execute([("cancel", 41)], version=VERSION, env=ENV)
+    assert calls == [["api", "--method", "POST", f"repos/{ENV['GITHUB_REPOSITORY']}/actions/runs/41/cancel"]]
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def test_an_unheld_gate_passes_and_posts_nothing(control):
+    posts = []
+    assert control.gate("verdict", env={"RELEASE_HOLD": "ios"}, post=posts.append) == 0
+    assert posts == []
+
+
+def test_a_held_gate_posts_held_and_stops_without_a_wait(control):
+    posts = []
+    assert control.gate("acceptance", env={"RELEASE_HOLD": "acceptance"}, post=posts.append) == control.HELD
+    assert posts == ["held by RELEASE_HOLD (acceptance); resume in Release control"]
+
+
+@pytest.mark.parametrize("source", ["variable", "mirror"])
+def test_the_verdict_gate_waits_for_the_hold_to_clear_keeping_its_run(control, source):
+    """A hold at the verdict must not fail the tail: its acceptance receipts are this run's first attempt."""
+    clock, reads = Clock(), []
+
+    def api(path):
+        reads.append(clock.now)
+        cleared = clock.now >= 180
+        if path == "actions/variables/RELEASE_HOLD":
+            return {"value": "" if cleared else "verdict"} if source == "variable" else None
+        state = "success" if cleared else "pending"
+        return [{"context": "release/hold", "state": state, "description": "clear" if cleared else "verdict"}]
+
+    code = control.gate(
+        "verdict", env={"RELEASE_HOLD": "verdict"}, commit=RELEASE, wait=19800, api=api, clock=clock, sleep=clock.sleep
+    )
+    assert code == 0
+    assert clock.now == 180
+
+
+def test_a_wait_past_its_budget_holds(control):
+    clock = Clock()
+    code = control.gate(
+        "github",
+        env={"RELEASE_HOLD": "all"},
+        commit=RELEASE,
+        wait=300,
+        api=lambda path: {"value": "all"},
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    assert code == control.HELD
+    assert clock.now == 300
+
+
+def test_the_live_hold_falls_back_to_the_value_the_job_started_with(control):
+    assert control.live_hold(RELEASE, {"RELEASE_HOLD": "ios"}, lambda path: None) == "ios"
+
+
+def test_the_audit_record_keeps_every_status_and_the_control_runs(status):
+    answers = {
+        f"commits/{COMMIT}/statuses?per_page=100": [
+            {
+                "context": "release/sign-swift",
+                "state": "success",
+                "description": "notary x Accepted",
+                "creator": {"login": "github-actions[bot]"},
+            },
+            {"context": "release/sign-swift", "state": "pending", "description": "notary x In Progress"},
+            {"context": "ci/other", "state": "failure"},
+        ],
+        "actions/workflows/release-control.yml/runs?per_page=100": {
+            "workflow_runs": [
+                {
+                    "id": 7,
+                    "display_title": "Release control v0.9.59: hold tag",
+                    "conclusion": "success",
+                    "actor": {"login": "owner-login"},
+                },
+                {"id": 8, "display_title": "Release control v0.9.58: status ", "conclusion": "success"},
+            ]
+        },
+    }
+    rows = [status.Row("fact:tag", "yes", COMMIT), status.Row("tag", "success")]
+    record = status.audit_record("0.9.59", answers.get, rows)
+    assert record["commit"] == COMMIT
+    assert [item["state"] for item in record["statuses"]] == ["success", "pending"]
+    assert record["statuses"][0]["creator"] == "github-actions[bot]"
+    assert [run["id"] for run in record["control_runs"]] == [7]
+    assert record["control_runs"][0]["actor"] == "owner-login"
+    assert record["table"][1] == {"stage": "tag", "state": "success", "detail": "", "url": ""}
