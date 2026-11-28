@@ -465,3 +465,17 @@ it("uses actual widget playback after the web player was closed", async () => {
   expect(album).not.toHaveBeenCalledWith("play");
   expect(album).not.toHaveBeenCalledWith("toggle");
 });
+
+it("shows the full truncated track name on hover and on keyboard focus (q95ko)", async () => {
+  const long = "Paris Interlude: Afternoon to Evening, Along the Seine";
+  const album = vi.fn(async () => ({ ...downloading, title: long }));
+  vi.stubGlobal("heinzelDesktop", { album });
+  await open();
+  const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+  const name = await within(player).findByText(long, { selector: "p" });
+  expect(name).toHaveClass("truncate");
+  expect(name).toHaveAttribute("title", long);
+  expect(name).toHaveAttribute("tabindex", "0");
+  expect(name.className).toMatch(/focus-visible:whitespace-normal/);
+  expect(name.className).toMatch(/hover:whitespace-normal/);
+});
