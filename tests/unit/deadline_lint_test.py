@@ -191,6 +191,8 @@ def _bare_call(node: ast.Call) -> bool:
     positional = name in WAITS or (name == "sleep" and owner == "time")
     if positional and node.args and _number(node.args[0]):
         return True
+    if name == "select" and owner == "select" and len(node.args) > 3 and _number(node.args[3]):
+        return True
     return any(k.arg == "timeout" and _number(k.value) for k in node.keywords)
 
 
@@ -217,6 +219,7 @@ def bare_limits(source: str) -> list[int]:
 def test_the_lint_finds_a_bare_limit_and_lets_scaled_ones_pass():
     assert bare_limits("run(cmd, timeout=20)\nthread.join(5)\ntime.sleep(0.1)\nevent.wait(2)") == [1, 2, 3, 4]
     assert bare_limits("run(cmd, timeout=scaled(20))\nthread.join(scaled(5))\nclock.sleep(3600)") == []
+    assert bare_limits("select.select([out], [], [], 3)\nselect.select([out], [], [], scaled(3))") == [1]
     assert bare_limits("check(adapter, timeout=0.05)  # unscaled: the limit the finding names") == []
     assert bare_limits("check(adapter, timeout=0.05)  # unscaled:") == [1], "an exemption names its reason"
     assert bare_limits("x = f(\n    timeout=0.05\n)  # unscaled: reflowed by the formatter") == []

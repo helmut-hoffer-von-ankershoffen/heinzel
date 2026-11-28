@@ -12,6 +12,7 @@ import time
 
 import pytest
 
+from heinzel.testing import scaled
 from tests.e2e import docs_test
 
 pytestmark = pytest.mark.integration
@@ -176,7 +177,7 @@ def test_unexpected_guardian_exit_is_uncertain_and_never_signals_again(tmp_path,
 def test_guardian_start_failure_is_reported_after_owned_group_cleanup(tmp_path):
     command = docs_test.GuardedCommand([str(tmp_path / "missing-executable")], env=None, cwd=tmp_path)
     try:
-        ready, _, _ = select.select([command.status_fd], [], [], 3)
+        ready, _, _ = select.select([command.status_fd], [], [], scaled(3))
         assert ready
         with pytest.raises(RuntimeError, match="could not start"):
             command.stop()

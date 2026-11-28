@@ -363,7 +363,7 @@ def test_schedule_approval_rejects_a_wrong_terminal_challenge_and_missing_tty(mo
             mcp._confirm_schedule_on_tty(arguments)
     # The prompt is written in bounded chunks, so one read can return only the first of them: drain what was written.
     chunks = b""
-    while select.select([master], [], [], 0.5)[0]:
+    while select.select([master], [], [], scaled(0.5))[0]:
         chunks += os.read(master, 4096)
     prompt = chunks.decode("utf-8")
     os.close(master)

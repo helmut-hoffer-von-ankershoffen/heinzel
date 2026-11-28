@@ -1998,7 +1998,7 @@ with service.mutation_guard(lambda: True, lambda: "b" * 64) as scope:
     )  # fmt: skip
     try:
         assert child.stdout is not None
-        ready, _, _ = select.select([child.stdout], [], [], 3)
+        ready, _, _ = select.select([child.stdout], [], [], scaled(3))
         assert ready
         assert os.read(child.stdout.fileno(), 1) == b"R"
         assert fake_uv_output.read_text() == "fake mutation completed"

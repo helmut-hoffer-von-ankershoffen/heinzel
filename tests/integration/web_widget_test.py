@@ -17,6 +17,7 @@ from heinzel.heads import web
 from heinzel.heads.web import _browser_bridge
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.system.client._devices import Devices
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 TOKEN = "widget-test-session"
@@ -370,13 +371,13 @@ def _concurrent_widget_calls(devices, device_id, actions):
                 )
                 children.append(child)
             for child in children:
-                assert select.select([child.stdout], [], [], 10)[0]
+                assert select.select([child.stdout], [], [], scaled(10))[0]
                 assert child.stdout.readline().strip() == "ready"
             for child in children:
                 child.stdin.write("go\n")
                 child.stdin.flush()
             for child in children:
-                assert select.select([child.stdout], [], [], 10)[0]
+                assert select.select([child.stdout], [], [], scaled(10))[0]
                 assert child.stdout.readline().strip() == "attempt"
         results = []
         for child in children:
