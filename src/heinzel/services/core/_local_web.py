@@ -7,7 +7,7 @@ from threading import RLock
 
 from heinzel.services.core._origins import validate_origins as _validate_origins
 
-__all__ = ["Callable", "LocalWebRuntime", "PersistentWeb", "RLock", "dataclass", "field"]
+__all__ = ["Callable", "LocalWebRuntime", "OwnedWebFacts", "PersistentWeb", "RLock", "dataclass", "field"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,9 +59,23 @@ class PersistentWeb:
     """Stop orphaned app-spawned `--port 0` servers; return (stopped, survivors)."""
 
 
+@dataclass(frozen=True, slots=True)
+class OwnedWebFacts:
+    """What any process (a CLI or MCP one too) may read of the owned running web app: its listener and origins.
+
+    `read()` answers `(port, loaded origins)` after the same verification as `hz ui status` (the exact loaded
+    service, its process and the runtime it published, over its private control socket); None when no owned web
+    server answered or any answer is in doubt. It holds no credential and grants nothing: only the web process
+    itself may apply origins (`LocalWebRuntime`). A plugin compares a mapping against it to say ready from a CLI.
+    """
+
+    read: Callable[[], tuple[int, frozenset[str]] | None]
+
+
 # Keep serialized references and type-based injection on the published ABI.
 LocalWebRuntime.__module__ = "heinzel.kernel._local_web"
 PersistentWeb.__module__ = "heinzel.kernel._local_web"
+OwnedWebFacts.__module__ = "heinzel.kernel._local_web"
 
 # Consumers of an old wheel may still hold instances, callbacks and locks. Adopt
 # that module, filling only absent exports; a fresh facade has no classes yet.

@@ -18,9 +18,11 @@ def test_paths_share_classes_and_historical_star_names() -> None:
     assert legacy is service
     assert service.LocalWebRuntime.__module__ == "heinzel.kernel._local_web"
     assert service.PersistentWeb.__module__ == "heinzel.kernel._local_web"
+    assert service.OwnedWebFacts.__module__ == "heinzel.kernel._local_web"
     assert {name for name in vars(service) if not name.startswith("_")} == {
         "Callable",
         "LocalWebRuntime",
+        "OwnedWebFacts",
         "PersistentWeb",
         "RLock",
         "dataclass",

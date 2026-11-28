@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
-from heinzel import Config, HeinzelError, Settings
+from heinzel import Config, HeinzelError, OwnedWebFacts, Settings
 from heinzel.heads.cli import build
 from heinzel.heads.web._supervision import SupervisedWeb
 from heinzel.kernel import (
@@ -162,6 +162,95 @@ def start_control(service, port, *, restart=lambda: None):
         url=f"http://127.0.0.1:{port}/#token={TOKEN}",
         restart=restart,
     )
+
+
+def _web_control(service, port, origins):
+    record = json.loads(private_read(service.marker))
+    return SupervisedWeb(
+        service.directory,
+        generation=record["generation"],
+        port=port,
+        instance=INSTANCE,
+        version="1.2.3",
+        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        restart=lambda: None,
+        web_origins=origins,
+    )
+
+
+def test_a_cli_reads_the_listener_and_its_origins_only_from_the_verified_owned_server(service):
+    """`hz tailscale status` in a CLI process sees the web app's real port and loaded origins (ws6g)."""
+    service, _, port = service
+    assert service.web_facts() is None  # nothing installed
+    service.install(port)
+    assert service.web_facts() is None  # installed, no server answers
+    shared = "https://hz.example-tailnet.ts.net"
+    control = _web_control(service, port, lambda: [shared])
+    try:
+        assert service.web_facts() == (port, frozenset({shared}))
+    finally:
+        control.close()
+    assert service.web_facts() is None  # its server is gone
+
+
+@pytest.mark.parametrize(
+    "origins",
+    [
+        ["http://hz.example-tailnet.ts.net"],  # not https
+        ["https://hz.example-tailnet.ts.net/path"],
+        ["https://a\u202e.ts.net"],
+        "https://hz.example-tailnet.ts.net",  # not a list
+        [f"https://hz{n}.example-tailnet.ts.net" for n in range(65)],  # more than any policy holds
+    ],
+)
+def test_malformed_origins_are_never_trusted(service, origins):
+    service, _, port = service
+    service.install(port)
+    control = _web_control(service, port, lambda: origins)
+    try:
+        assert service.web_facts() is None
+    finally:
+        control.close()
+
+
+def test_a_server_that_tells_no_origins_tells_no_facts(service):
+    service, _, port = service
+    service.install(port)
+
+    def broken():
+        raise RuntimeError
+
+    for origins in (None, broken):
+        control = _web_control(service, port, origins)
+        try:
+            assert service.status().ready
+            assert service.web_facts() is None
+        finally:
+            control.close()
+
+
+def test_web_facts_never_ask_an_unverified_manager(service, monkeypatch):
+    service, _, port = service
+    service.install(port)
+
+    def timed_out(command):
+        raise subprocess.TimeoutExpired(command, 10)
+
+    service.runner = timed_out
+    monkeypatch.setattr(service, "_control", lambda *_args: pytest.fail("an unverified manager never reaches control"))
+    assert service.web_facts() is None
+
+
+def test_the_ui_module_provides_owned_web_facts_to_every_process(make_kernel):
+    kernel = make_kernel(builtins=True)
+    kernel.bind(WebService, SimpleNamespace(web_facts=lambda: (8737, frozenset())))
+    assert kernel.resolve(OwnedWebFacts).read() == (8737, frozenset())
+
+    def failing():
+        raise OSError
+
+    kernel.bind(WebService, SimpleNamespace(web_facts=failing))
+    assert kernel.resolve(OwnedWebFacts).read() is None
 
 
 def test_next_update_check_is_read_only_from_the_verified_owned_server(service):
