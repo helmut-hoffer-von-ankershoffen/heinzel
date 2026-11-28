@@ -11,6 +11,9 @@ from heinzel.spec._published import published_provider
 from heinzel.spec._window import Window
 
 __all__ = [
+    "SELF_CONTEXT_LENGTH",
+    "SELF_OPTIONS",
+    "SELF_OPTION_LENGTH",
     "Chat",
     "Message",
     "PostedMessage",
@@ -88,6 +91,14 @@ class SelfAnswer(BaseModel):
     def answered_by_option(self) -> bool:
         """Whether the user chose one of the offered options rather than typing a reply."""
         return self.option is not None
+
+
+SELF_OPTIONS = 10
+"""Most options one `Chat.ask_self` question offers."""
+SELF_OPTION_LENGTH = 75
+"""Longest option label: what a chat button shows in full."""
+SELF_CONTEXT_LENGTH = 60
+"""Longest context label, such as a schedule or Heinzel name."""
 
 
 @published_provider

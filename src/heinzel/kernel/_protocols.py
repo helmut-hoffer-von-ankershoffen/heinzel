@@ -80,11 +80,11 @@ Window = _Window
 TeamGraph = _TeamGraph
 
 
-SELF_OPTIONS = 10
+SELF_OPTIONS = _chat.SELF_OPTIONS
 """Most options one `Chat.ask_self` question offers."""
-SELF_OPTION_LENGTH = 75
+SELF_OPTION_LENGTH = _chat.SELF_OPTION_LENGTH
 """Longest option label: what a chat button shows in full."""
-SELF_CONTEXT_LENGTH = 60
+SELF_CONTEXT_LENGTH = _chat.SELF_CONTEXT_LENGTH
 """Longest context label, such as a schedule or Heinzel name."""
 
 

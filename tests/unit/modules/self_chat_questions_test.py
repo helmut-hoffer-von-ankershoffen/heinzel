@@ -449,7 +449,7 @@ def test_the_self_chat_identity_never_approves():
 
     allowed = {
         "services/core/_identity.py",
-        "kernel/session/_self_chat.py",
+        "services/session/_self_chat.py",
         "modules/heinzel/_session_models.py",
         "modules/heinzel/_user_chat.py",
         "modules/heinzel/_self_chat_questions.py",

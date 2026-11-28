@@ -64,9 +64,7 @@ KNOWN_BROKEN: dict[str, set[str]] = {
 # 0.9.52 or 0.9.53 process holds their classes from the old file and loads a second copy from the new one. This
 # list may only shrink; nothing may be added to it.
 _MOVED_BY_895 = {
-    "heinzel.kernel.session._chat",
     "heinzel.kernel.session._chat_tools",
-    "heinzel.kernel.session._presence",
 }
 KNOWN_SPLIT: dict[str, set[str]] = {
     "0.9.52": _MOVED_BY_895,
