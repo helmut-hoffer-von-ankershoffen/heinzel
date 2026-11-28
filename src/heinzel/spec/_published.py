@@ -10,7 +10,7 @@ import importlib
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from types import ModuleType
-from typing import cast
+from typing import Any, cast
 
 PatchPoints = Mapping[str, tuple[tuple[ModuleType, str], ...]]
 """For each historical name of a published path, the leaves and the names in them that the moved code reads."""
@@ -66,6 +66,27 @@ def complete_generation(published: ModuleType, required: Iterable[str], load: Ca
     return resident if all(hasattr(resident, name) for name in required) else load()
 
 
+def publish_namespace(namespace: dict[str, Any], published: str) -> None:
+    """Give the module's own classes and functions their historical `__module__`; adopt a complete resident module.
+
+    A process that loaded the historical module before a wheel swap keeps it; a fresh module executed later then
+    serves that resident namespace, so patches and class identities stay one. A facade that is still importing this
+    module is partial and is never adopted.
+    """
+    name = namespace["__name__"]
+    contract = {key for key, value in tuple(namespace.items()) if getattr(value, "__module__", None) == name}
+    for value in tuple(namespace.values()):
+        if getattr(value, "__module__", None) == name:
+            value.__module__ = published
+    resident = sys.modules.get(published)
+    if (
+        resident is not None
+        and not getattr(getattr(resident, "__spec__", None), "_initializing", False)
+        and contract <= vars(resident).keys()
+    ):
+        sys.modules[name] = resident
+
+
 def keep_patch_points(name: str) -> None:
     """Make the loaded module `name` forward its `_PATCH_POINTS` names to the leaves that read them."""
     sys.modules[name].__class__ = PatchPointModule
@@ -76,6 +97,7 @@ __all__ = [
     "PatchPoints",
     "complete_generation",
     "keep_patch_points",
+    "publish_namespace",
     "published_leaves",
     "published_provider",
 ]

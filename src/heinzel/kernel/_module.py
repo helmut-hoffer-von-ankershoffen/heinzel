@@ -74,53 +74,86 @@ from heinzel.kernel.look._theme_signals import SignalLet, ThemeSignals
 from heinzel.kernel.look._themes import Theme, ThemeLet, sourced_themes
 from heinzel.kernel.look._views import ViewLet, ViewSlot
 from heinzel.services.ai._module_registrations import AiRegistrations
+from heinzel.services.look._module_registrations import LookRegistrations, contribution_name
 from heinzel.spec._module_registrations import SERVICE_PATTERN, CodeRegistrations
 
 # The historical namespace: the registrations moved to `heinzel.spec._module_registrations` and
-# `heinzel.services.ai._module_registrations`; the names stay here.
+# `heinzel.services.ai._module_registrations` and `heinzel.services.look._module_registrations`; the names stay here.
 __all__ = [
     "COMMANDS",
+    "MAX_PER_MODULE",
+    "ORDER_DEFAULT",
     "RESERVED_NAMES",
     "SERVICE_PATTERN",
     "SETUP",
     "SETUP_PHASES",
+    "ActionLet",
     "AgentWrites",
+    "Any",
     "AssetType",
     "Audience",
     "BaseModel",
     "ByArguments",
+    "Callable",
     "CatchUp",
     "ChatDraftTemplate",
     "Check",
     "ConfigEditor",
     "ContractTemplate",
+    "ContributionLet",
     "CredentialLet",
     "HealthLet",
+    "Icon",
     "InfoLet",
     "JobLet",
     "Literal",
+    "Mapping",
     "Mode",
     "Module",
     "ModuleSettings",
+    "NavLet",
+    "NavSettings",
+    "Navigate",
+    "OpenUrl",
     "OperationLet",
+    "Path",
     "PlaybookLet",
     "PlaybookSetup",
     "Prompter",
     "ProviderLet",
     "RenderableType",
     "Requirement",
+    "RunCommand",
+    "RunOperation",
     "ServiceLet",
     "SettingsLet",
     "SetupLet",
     "SetupPhase",
+    "SignalLet",
     "SkillLet",
+    "Slot",
+    "Soundscape",
+    "SoundscapeLet",
+    "StatusLet",
+    "Theme",
+    "ThemeLet",
+    "ThemeSignals",
+    "View",
+    "ViewLet",
+    "ViewSlot",
+    "WidgetLet",
+    "_named",
     "datetime",
     "host_of",
     "inspect",
     "overload",
+    "parse_duration",
     "served_modes",
     "skills_in",
+    "sourced_soundscapes",
+    "sourced_themes",
     "templates_in",
+    "timedelta",
 ]
 
 RESERVED_NAMES = frozenset({"hz", "capabilities", "setup", "join"})
@@ -129,13 +162,11 @@ SETUP = "setup"
 """The top-level command that runs modules' setup steps (ADR 0032), so no module may take its name."""
 COMMANDS = frozenset({SETUP, "join"})
 """Reserved names that are top-level commands of the CLI head."""
+_named = contribution_name
+"""The historical name of a contribution's default name; the look registrations read it here at call time."""
 
 
-def _named(name: str | None, view: Callable[..., Any]) -> str:
-    return name or getattr(view, "__name__", "view").strip("_").replace("_", "-")
-
-
-class Module(CodeRegistrations, AiRegistrations):
+class Module(CodeRegistrations, AiRegistrations, LookRegistrations):
     """Declares a module and collects the lets it advertises.
 
     Example:
@@ -323,282 +354,6 @@ class Module(CodeRegistrations, AiRegistrations):
         let = LayerLet(name=self.name, parent=parent, site=site, roles=tuple(roles))
         self.add(let)
         return let
-
-    def theme(self, source: Path | Theme) -> tuple[ThemeLet, ...]:
-        """Offer themes for the web app (ADR 0044): a `Theme`, a `*.toml` file of one, or a directory of them.
-
-        Data only, read and checked now, at import: `hz system theme list` lists them and `hz system theme use <name>`
-        picks one. Two modules offering a theme of the same name: the more specific layer of the person's stack wins
-        (ADR 0040), then a layer in the stack over a module outside it, then the first module by name. A theme file's
-        `[[fonts]]` are `.woff2` files relative to its directory, checked now too.
-
-        Example:
-            ```python
-            module.theme(Path(__file__).parent / "themes")
-            ```
-
-        Raises:
-            ValueError: If a theme is malformed, is called `default` (the built-in one), a font file is missing,
-                outside the theme's directory, no woff2 or over 2 MB, or the module already offers a theme of that name.
-            OSError: If a theme file can't be read.
-        """
-        lets: list[ThemeLet] = []
-        for theme, directory in sourced_themes(source):
-            let = ThemeLet(name=theme.name, theme=theme, directory=directory)
-            self.add(let)
-            lets.append(let)
-        return tuple(lets)
-
-    def soundscape(self, source: Path | Soundscape) -> tuple[SoundscapeLet, ...]:
-        """Offer soundscapes for the web app (ADR 0058): a `Soundscape`, a `*.toml` file of one, or a directory of them.
-
-        Data only, read and checked now, at import: `hz system sound list` lists them and `hz system sound use <name>`
-        picks one. Audio files are source-relative and checked (path, size, licence, signature); streams name
-        a `STREAM_PROVIDERS` host and video id, never a URL; tracks use https hosts in `MEDIA_ORIGINS` (ADR 0166).
-        For duplicate names, more specific layers win, as for themes (ADR 0044).
-
-        Example:
-            ```python
-            module.soundscape(Path(__file__).parent / "soundscapes")
-            ```
-
-        Raises:
-            ValueError: If a soundscape is malformed, is called `off`, an audio file doesn't pass its checks, or the
-                module already offers a soundscape of that name.
-            OSError: If a soundscape file can't be read.
-        """
-        lets: list[SoundscapeLet] = []
-        for soundscape, directory in sourced_soundscapes(source):
-            let = SoundscapeLet(name=soundscape.name, soundscape=soundscape, directory=directory)
-            self.add(let)
-            lets.append(let)
-        return tuple(lets)
-
-    def signals[F: Callable[..., ThemeSignals]](
-        self, *, every: str | timedelta, name: str | None = None
-    ) -> Callable[[F], F]:
-        """Publish signals themes follow (ADR 0060): a read-only operation returning `ThemeSignals`, read every `every`.
-
-        `system.theme` calls it at most once per interval and hands its values to the web app, whose theme picks the
-        variant they match; it is an ordinary operation too, so `hz <module> <name>` shows what it publishes. Keep it
-        cheap and quick: it runs while the web app asks for the signals, and a failure only leaves them unknown.
-
-        Example:
-            ```python
-            @module.signals(every="15m")
-            def now(service: WeatherService) -> ThemeSignals:
-                \"\"\"The weather now, for themes.\"\"\"
-                return ThemeSignals(weather=service.now().kind, sunrise=..., sunset=...)
-            ```
-
-        Args:
-            every: How long its values hold, 1m to 1d, e.g. `15m`.
-            name: The operation's name; defaults to the function name with underscores as dashes.
-
-        Raises:
-            ValueError: If the interval is malformed or out of range, or the function has no docstring.
-        """
-        interval = parse_duration(every)
-
-        def decorate(target: F) -> F:
-            self.operation(name=name)(target)
-            self.add(SignalLet(name=name or target.__name__.strip("_").replace("_", "-"), func=target, every=interval))
-            return target
-
-        return decorate
-
-    def status[F: View](
-        self,
-        *,
-        source: str,
-        name: str | None = None,
-        order: int = ORDER_DEFAULT,
-        refresh: str | timedelta = "60s",
-        slots: Mapping[Slot, bool] | None = None,
-    ) -> Callable[[F], F]:
-        """Add an item to the web app's status bar (ADR 0056): a pure view over one of this module's operations.
-
-        `system.ui` runs `source`, a read-only operation of this module that takes no required argument, as a head
-        would, and calls the view with its result; the view returns a `StatusItem`, or None to show nothing. The view
-        takes nothing injected and does no I/O: what it needs comes from the result.
-
-        Example:
-            ```python
-            @module.status(source="clock")
-            def primary_zone(times: list[ZoneTime]) -> StatusItem | None:
-                return StatusItem(text=times[0].zone, live=LiveClock(zone=times[0].zone)) if times else None
-            ```
-
-        Args:
-            source: The operation's name in this module, e.g. `clock`.
-            name: The item's name; defaults to the view's name with underscores as dashes.
-            order: Where it sits, 0 to 1000, lower first; 500 by default.
-            refresh: How often the app asks again, 15s to 1d, e.g. `60s` or `5m`.
-            slots: Where it appears and whether by default: `footer` (the status bar) and `sidebar` (the bottom of the
-                navigation); `{"footer": True}` by default. The person turns each on or off.
-
-        Raises:
-            ValueError: If the name, source, order, refresh or a slot is invalid, or the module offers three items
-                already.
-        """
-        interval = parse_duration(refresh)
-
-        def decorate(view: F) -> F:
-            let = StatusLet(
-                name=_named(name, view),
-                source=source,
-                view=view,
-                order=order,
-                refresh=interval,
-                slots=dict(slots or {"footer": True}),
-            )
-            self._contribute("status", let)
-            return view
-
-        return decorate
-
-    def widget[F: View](
-        self, *, source: str, name: str | None = None, order: int = ORDER_DEFAULT, refresh: str | timedelta = "5m"
-    ) -> Callable[[F], F]:
-        """Add a widget to the web app's Today screen (ADR 0056): a pure view over one of this module's operations.
-
-        Like `status`, but the view returns a card, list, metric, progress or graphic widget, or None.
-
-        Args:
-            source: The operation's name in this module, e.g. `clock`.
-            name: The widget's name; defaults to the view's name with underscores as dashes.
-            order: Where it sits, 0 to 1000, lower first; 500 by default.
-            refresh: How often the app asks again, 60s to 1d; `5m` by default.
-
-        Raises:
-            ValueError: If the name, source, order or refresh is invalid, or the module offers four widgets already.
-        """
-        interval = parse_duration(refresh)
-
-        def decorate(view: F) -> F:
-            let = WidgetLet(
-                name=_named(name, view), source=source, view=view, order=order, refresh=interval, slots={"today": True}
-            )
-            self._contribute("widget", let)
-            return view
-
-        return decorate
-
-    def action(  # noqa: PLR0913 - keyword-only data of one action
-        self,
-        name: str,
-        *,
-        label: str,
-        icon: Icon,
-        effect: Navigate | OpenUrl | RunOperation | RunCommand,
-        order: int = ORDER_DEFAULT,
-        source: str | None = None,
-        badge: View | None = None,
-        refresh: str | timedelta = "60s",
-    ) -> ActionLet:
-        """Add a button to the web app's header (ADR 0056): a label, an icon and one effect, with an optional badge.
-
-        Example:
-            ```python
-            module.action("team-clock", label="Team clock", icon="clock", effect=RunCommand(command="hz clock"))
-            ```
-
-        Args:
-            name: Lowercase and dashed, e.g. `team-clock`.
-            label: Its accessible name and tooltip.
-            icon: One of `Icon`.
-            effect: What a click does: `Navigate`, `OpenUrl`, `RunOperation` (an operation of this module; one that
-                writes runs only after the person confirms the exact call) or `RunCommand`.
-            order: Where it sits, 0 to 1000, lower first.
-            source: A read-only operation of this module whose result `badge` views.
-            badge: A pure function of `source`'s result returning a count, up to four characters, or None.
-            refresh: How often the app asks for the badge again, 15s to 1d.
-
-        Raises:
-            ValueError: If a value is invalid, only one of source and badge is given, or the module offers two actions
-                already.
-        """
-        let = ActionLet(
-            name=name,
-            label=label,
-            icon=icon,
-            effect=effect,
-            order=order,
-            source=source,
-            badge=badge,
-            refresh=parse_duration(refresh),
-            slots={"header": True},
-        )
-        self._contribute("action", let)
-        return let
-
-    def view(  # noqa: PLR0913 - metadata of one installed view
-        self,
-        directory: Path,
-        *,
-        name: str,
-        source: str,
-        title: str,
-        fallback: str,
-        abi: int,
-        slot: ViewSlot = "panel",
-        order: int = 500,
-        refresh: int = 60,
-        section: str | None = None,
-        route: str | None = None,
-        actions: Mapping[str, Navigate | OpenUrl | RunOperation | RunCommand] | None = None,
-    ) -> ViewLet:
-        """Declare a checked local factory bundle using the shared view SDK (ADR 0094).
-
-        Raises:
-            ValueError: If its metadata, bundle or name is invalid.
-        """
-        let = ViewLet(
-            name=name,
-            directory=directory,
-            source=source,
-            title=title,
-            fallback=fallback,
-            abi=abi,
-            slot=slot,
-            order=order,
-            refresh=refresh,
-            section=section,
-            route=route,
-            actions=dict(actions or {}),
-        )
-        self.add(let)
-        return let
-
-    def nav(  # noqa: PLR0913 - static data of one navigation entry, by keyword
-        self,
-        name: str = "main",
-        *,
-        title: str,
-        icon: Icon,
-        order: int = ORDER_DEFAULT,
-        settings: NavSettings | None = None,
-        sidebar: Navigate | OpenUrl | RunOperation | RunCommand | None = None,
-    ) -> NavLet:
-        """Declare checked Settings/sidebar metadata; no new page or plugin renderer is registered (ADR 0072).
-
-        Settings prefixes must belong to this module or its descendants and have active settings. The consumer
-        verifies them after discovery, resolves any sidebar operation through the same contribution effect gate,
-        and omits unavailable providers. Existing Settings declarations retain a generic compatibility entry.
-
-        Raises:
-            ValueError: If a value or target is invalid, the name is duplicated, or four entries already exist.
-        """
-        let = NavLet(name=name, title=title, icon=icon, order=order, settings=settings, sidebar=sidebar)
-        self._contribute("nav", let)
-        return let
-
-    def _contribute(self, kind: str, let: ContributionLet | NavLet) -> None:
-        limit = MAX_PER_MODULE[kind]
-        if sum(isinstance(existing, type(let)) for existing in self._lets) >= limit:
-            msg = f"Module {self.name!r} offers {limit} {kind} contributions already, the most one module may"
-            raise ValueError(msg)
-        self.add(let)
 
     @hookimpl
     def heinzel_lets(self) -> Sequence[Let]:

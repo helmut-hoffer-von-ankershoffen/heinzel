@@ -107,3 +107,60 @@ def test_the_playbook_setup_step_asks_for_the_published_services() -> None:
         "return": None,
     }
     assert step.func.__qualname__ == "example.playbook_setup"
+
+
+LOOK_NAMES = (
+    "ActionLet",
+    "NavLet",
+    "SignalLet",
+    "SoundscapeLet",
+    "StatusLet",
+    "ThemeLet",
+    "ThemeSignals",
+    "ViewLet",
+    "WidgetLet",
+    "MAX_PER_MODULE",
+    "parse_duration",
+    "sourced_themes",
+    "sourced_soundscapes",
+)
+
+
+@pytest.mark.parametrize("name", LOOK_NAMES)
+def test_the_look_registrations_use_the_published_objects(name: str) -> None:
+    from heinzel.services.look import _module_registrations as look
+
+    assert issubclass(Module, look.LookRegistrations)
+    assert getattr(look, name) is getattr(published, name)
+    assert published._named is look.contribution_name
+
+
+@pytest.mark.parametrize("method", ["theme", "soundscape", "signals", "status", "widget", "action", "view", "nav"])
+def test_the_look_methods_moved_out_of_the_kernel_module(method: str) -> None:
+    from heinzel.services.look import _module_registrations as look
+
+    assert method not in vars(Module)
+    assert getattr(Module, method) is vars(look.LookRegistrations)[method]
+
+
+def test_patched_look_readers_on_the_published_path_still_apply(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list[object] = []
+    monkeypatch.setattr(published, "sourced_themes", lambda source: seen.append(source) or ())
+    monkeypatch.setattr(published, "sourced_soundscapes", lambda source: seen.append(source) or ())
+    monkeypatch.setattr(published, "MAX_PER_MODULE", {**published.MAX_PER_MODULE, "action": 0})
+    monkeypatch.setattr(published, "_named", lambda _name, _view: "patched")
+    module = Module("example", "An example.")
+
+    assert module.theme(tmp_path) == ()
+    assert module.soundscape(tmp_path) == ()
+    assert seen == [tmp_path, tmp_path]
+    with pytest.raises(ValueError, match="offers 0 action contributions already"):
+        module.action("go", label="Go", icon="clock", effect=published.Navigate(path="/doctor"))
+
+    @module.widget(source="clock")
+    def _view(_result: object) -> None:
+        return None
+
+    assert [let.name for let in module.lets if isinstance(let, published.WidgetLet)] == ["patched"]
