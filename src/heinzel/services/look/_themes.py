@@ -657,3 +657,6 @@ __all__ = [
 def read_regular_file(path: Path, limit: int, where: str) -> bytes:
     """Read through the historical reader patchpoint."""
     return _read_regular(path, limit, where)
+
+
+read_regular_file.__module__ = "heinzel.kernel.look._themes"

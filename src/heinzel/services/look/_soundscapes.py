@@ -582,6 +582,9 @@ def read_regular_file(path: Path, limit: int, where: str) -> bytes:
     return _read_regular(path, limit, where)
 
 
+read_regular_file.__module__ = "heinzel.kernel.look._soundscapes"
+
+
 # Reuse resident declarations when this owner is loaded during facade handover.
 
 _resident = _sys.modules.get("heinzel.kernel.look._soundscapes")

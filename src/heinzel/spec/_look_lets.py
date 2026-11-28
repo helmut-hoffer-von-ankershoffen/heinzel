@@ -1,16 +1,17 @@
-"""Look lets: what a module adds to the web app's look, as declarations the kernel collects (ADR 0056).
+"""Look lets: what a module adds to the web app's look, as declarations the kernel collects (ADR 0056, 0060).
 
-The contribution lets (status items, widgets, actions and navigation) live here. Each keeps its published path as its
-`__module__`, and a process that holds a class there keeps its own after a wheel swap; the checks read their
-constants and helpers here at call time, which the published facade forwards a patch to.
+The contribution lets (status items, widgets, actions and navigation) and the theme signal let live here; the lets that
+read a plugin's files are services (`heinzel.services.look._theme_let`, `_soundscape_let` and `_view_let`). Each keeps
+its published path as its `__module__`, and a process that holds a class there keeps its own after a wheel swap; the
+checks read their constants and helpers here at call time, which the published facade forwards a patch to.
 """
 
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from types import MappingProxyType
-from typing import cast
+from typing import Any, cast
 
 from heinzel.spec._basic_lets import Let
 from heinzel.spec._contribution_items import NavSettings, View, WidgetAction, _NavData
@@ -37,17 +38,29 @@ _FLAT_CONTRIBUTIONS = "heinzel.kernel._contributions"
 """Through 0.9.53, running applications held the contribution lets in the flat kernel."""
 
 
-def _published_let[T](contract: type[T], published: str = _CONTRIBUTIONS, flat: str = _FLAT_CONTRIBUTIONS) -> type[T]:
-    """Give a let its published `__module__` and keep a resident generation's class authoritative."""
-    for value in vars(contract).values():
-        if callable(value) and getattr(value, "__module__", None) == __name__:
-            value.__module__ = published
-    contract.__module__ = published
-    for path in (published, flat):
-        resident = sys.modules.get(path)
-        if resident is not None and contract.__name__ in vars(resident):
-            return cast("type[T]", vars(resident)[contract.__name__])
-    return contract
+def published_at[T](published: str, flat: str) -> Callable[[type[T]], type[T]]:
+    """A decorator giving a let its published `__module__` and keeping a resident generation's class authoritative.
+
+    `flat` is the module that held the class through 0.9.53, before the kernel's look package existed.
+    """
+
+    def publish(contract: type[T]) -> type[T]:
+        home = contract.__module__
+        for value in vars(contract).values():
+            if callable(value) and getattr(value, "__module__", None) == home:
+                value.__module__ = published
+        contract.__module__ = published
+        for path in (published, flat):
+            resident = sys.modules.get(path)
+            if resident is not None and contract.__name__ in vars(resident):
+                return cast("type[T]", vars(resident)[contract.__name__])
+        return contract
+
+    return publish
+
+
+_published_let = published_at(_CONTRIBUTIONS, _FLAT_CONTRIBUTIONS)
+_published_signal = published_at("heinzel.kernel.look._theme_signals", "heinzel.kernel._theme_signals")
 
 
 def refresh_problem(refresh: timedelta, bounds: tuple[timedelta, timedelta]) -> str | None:
@@ -187,16 +200,45 @@ class NavLet(Let):
             object.__setattr__(self, name, getattr(checked, name))
 
 
+MIN_EVERY = timedelta(minutes=1)
+MAX_EVERY = timedelta(days=1)
+
+
+@_published_signal
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SignalLet(Let):
+    """A read-only operation of a module that publishes `ThemeSignals` (`@module.signals`); read by `system.theme`."""
+
+    func: Callable[..., Any]
+    """The operation's function; called with the kernel's injection, returning `ThemeSignals`."""
+    every: timedelta
+    """How long its values hold: `system.theme` calls it at most once per interval."""
+
+    def __post_init__(self) -> None:
+        """Refuse an interval under a minute or over a day.
+
+        Raises:
+            ValueError: If `every` is out of range.
+        """
+        if not MIN_EVERY <= self.every <= MAX_EVERY:
+            msg = f"Signals {self.name!r} refresh every 1m to 1d, not {self.every}"
+            raise ValueError(msg)
+
+
 refresh_problem.__module__ = _CONTRIBUTIONS
 _source.__module__ = _CONTRIBUTIONS
 
 __all__ = [
+    "MAX_EVERY",
+    "MIN_EVERY",
     "ActionLet",
     "ContributionLet",
     "NavLet",
+    "SignalLet",
     "StatusLet",
     "WidgetLet",
     "_published_let",
     "_source",
+    "published_at",
     "refresh_problem",
 ]
