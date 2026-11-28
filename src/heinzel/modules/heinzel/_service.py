@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._input_cursor",
     "heinzel.modules.heinzel._input_wake",
     "heinzel.modules.heinzel._measure",
+    "heinzel.modules.heinzel._minimise",
     "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._notices",
     "heinzel.modules.heinzel._results",
@@ -38,7 +39,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
-from pydantic import BaseModel, JsonValue
+from pydantic import JsonValue
 from pydantic_core import to_jsonable_python
 
 from heinzel import (
@@ -52,7 +53,6 @@ from heinzel import (
     JobLet,
     Kernel,
     OperationLet,
-    Participant,
     PlaybookLet,
     Prompter,
     Settings,
@@ -83,6 +83,8 @@ from heinzel.modules.heinzel._graph import problems as graph_problems
 from heinzel.modules.heinzel._input_cursor import InputCursors
 from heinzel.modules.heinzel._input_wake import input_job, watched
 from heinzel.modules.heinzel._measure import Sent
+from heinzel.modules.heinzel._minimise import minimised as _minimised
+from heinzel.modules.heinzel._minimise import without_emails as _without_emails
 from heinzel.modules.heinzel._models import (
     DRAFT_NAME,
     DRAFT_STAMP,
@@ -1506,36 +1508,6 @@ def _write(path: Path, text: str, *, exclusive: bool = False) -> None:
         handle.write(text)
         handle.flush()
         os.fsync(handle.fileno())
-
-
-def _without_emails(value: object) -> object:
-    """`value` with every `Participant`'s email dropped: a render needs names, not addresses (ADR 0024, ADR 0028).
-
-    Until people selectors need the join key, the packet, the prompt and the record hold display names only.
-    """
-    if isinstance(value, Participant):
-        return Participant(name=value.name)
-    if isinstance(value, BaseModel):
-        fields = {name: _without_emails(getattr(value, name)) for name in type(value).model_fields}
-        # Validated again, not copied: a model's own guards (MailContent keeps only headers without addresses) then
-        # hold for whatever the adapter built, `model_construct` or later mutation included.
-        return type(value).model_validate(fields)
-    if isinstance(value, list):
-        return [_without_emails(item) for item in cast("list[object]", value)]
-    if isinstance(value, dict):
-        return {key: _without_emails(item) for key, item in cast("dict[object, object]", value).items()}
-    return value
-
-
-def _minimised(data: object) -> object:
-    """`data` (JSON-shaped) with every string cleaned, in one place, whatever the adapter did (ADR 0028)."""
-    if isinstance(data, str):
-        return clean_text(data)
-    if isinstance(data, list):
-        return [_minimised(item) for item in cast("list[object]", data)]
-    if isinstance(data, dict):
-        return {key: _minimised(item) for key, item in cast("dict[str, object]", data).items()}
-    return data
 
 
 def _artifacts(contract: Contract) -> set[str]:
