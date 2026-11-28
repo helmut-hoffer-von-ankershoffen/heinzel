@@ -5,7 +5,7 @@ Two kinds of code run across a version boundary:
 - `hz system update` replaces the installed files while the published process keeps its booted modules in
   memory. Each import that process makes later, inside a function, loads a file of the new tree, and that file
   takes names from the old modules in memory. The manifests in `tests/fixtures/published_resident/` record, per
-  published version (the legacy fixture's 0.9.14 and 0.9.15, and the 0.9.52 to 0.9.55 users update from), the
+  published version (the legacy fixture's 0.9.14 and 0.9.15, and the 0.9.52 to 0.9.55 and 0.9.57 users update from), the
   modules in memory after boot with their runtime names, the classes each of them defines (from 0.9.52 on), and
   the imports made inside functions (`record.py` says how to record one).
 - A class that moved keeps one identity: a published process that holds it from the old file must never load a
@@ -33,9 +33,9 @@ SOURCE = REPO / "src"
 MANIFESTS = REPO / "tests/fixtures/published_resident"
 FIXTURE = REPO / "tests/fixtures/legacy_recovery_manager.py"
 # The legacy fixture's versions and what users update from.
-VERSIONS = ("0.9.14", "0.9.15", "0.9.52", "0.9.53", "0.9.54", "0.9.55")
+VERSIONS = ("0.9.14", "0.9.15", "0.9.52", "0.9.53", "0.9.54", "0.9.55", "0.9.57")
 FIXTURE_VERSIONS = ("0.9.14", "0.9.15")
-DEFINING = ("0.9.52", "0.9.53", "0.9.54", "0.9.55")  # recorded with their `define` lines
+DEFINING = ("0.9.52", "0.9.53", "0.9.54", "0.9.55", "0.9.57")  # recorded with their `define` lines
 # Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
 # after a swap bypasses its compatibility facade. Helper and package loads alone are harmless.
 FACADE_ONLY = ("heinzel.spec", "heinzel.services")
@@ -57,6 +57,7 @@ KNOWN_BROKEN: dict[str, set[str]] = {
     "0.9.53": set(),
     "0.9.54": set(),
     "0.9.55": set(),
+    "0.9.57": set(),
 }
 
 # Files #895 (published in 0.9.54) moved into kernel subpackages without a file at the old path: after a swap, a
@@ -74,6 +75,7 @@ KNOWN_SPLIT: dict[str, set[str]] = {
     "0.9.53": _MOVED_BY_895,
     "0.9.54": set(),
     "0.9.55": set(),
+    "0.9.57": set(),
 }
 
 
