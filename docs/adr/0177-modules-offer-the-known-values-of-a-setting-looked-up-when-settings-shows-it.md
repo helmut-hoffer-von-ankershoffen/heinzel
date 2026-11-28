@@ -15,7 +15,9 @@ adapters and modules have their own `x-options` sources ([0055](0055-connectors-
 [0161](0161-several-adapters-serve-documents-at-once.md)). Many values are only known at run time: the installed
 layers, the models an AI access offers, the skills in effect, the handles in the team's roster, the team's contracts,
 a plugin's tracker labels. With no way to get them into the schema, these settings were text fields people had to
-type into, and a typo saved silently (UI audit, bead hlhg). The modules that know such values can't be imported by the
+type into, and a typo saved silently (UI audit, bead hlhg).
+
+The modules that know such values can't be imported by the
 config module: every module could be a plugin, and modules inject services by type, never import each other
 ([0002](0002-modulith-with-kernel-modules-and-lets.md)). How does a module give Settings the values of a setting,
 its own or another module's?

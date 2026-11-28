@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from heinzel import Config, Module, ModuleSettings, OptionsLet
 from heinzel.modules.system.config import ConfigService
 from heinzel.modules.system.config import _options as options
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -140,7 +141,7 @@ def test_a_slow_lookup_is_left_out_within_the_budget(make_kernel, module):
 
     @module.options("pick.flavour")
     def slow() -> list[str]:
-        release.wait(5)
+        release.wait(scaled(5))
         return ["late"]
 
     kernel = make_kernel(pick=module)

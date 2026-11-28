@@ -15,6 +15,7 @@ import time
 import pytest
 
 from heinzel.heads import _compose_owned
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -31,10 +32,10 @@ def test_the_watch_asks_this_process_to_stop_once_its_stdin_ends():
     try:
         _compose_owned.watch_parent(read, kill=kill)
         os.write(write, b"ignored")
-        time.sleep(0.1)
+        time.sleep(scaled(0.1))
         assert sent == []
         os.close(write)
-        assert done.wait(5)
+        assert done.wait(scaled(5))
     finally:
         os.close(read)
     assert sent == [(os.getpid(), signal.SIGINT)]
@@ -74,7 +75,7 @@ def test_a_real_server_ends_when_its_parent_pipe_closes(tmp_path):
         cwd=tmp_path,
         check=True,
         capture_output=True,
-        timeout=60,
+        timeout=scaled(60),
     )
     words = ["system", "serve", "mcp", "--transport", "streamable-http", "--port", str(port), "--exit-with-stdin"]
     server = subprocess.Popen(
@@ -91,18 +92,18 @@ def test_a_real_server_ends_when_its_parent_pipe_closes(tmp_path):
         while time.monotonic() < deadline and server.poll() is None and not listening:
             with socket.socket() as probe:
                 listening = probe.connect_ex(("127.0.0.1", port)) == 0
-            time.sleep(0.2)
+            time.sleep(scaled(0.2))
         assert listening, (
             server.stderr.read().decode() if server.poll() is not None and server.stderr else "no listener"
         )
         assert server.stdin is not None
         server.stdin.close()
-        assert server.wait(timeout=30) in {0, 130}  # a normal Ctrl-C stop, not a kill
+        assert server.wait(timeout=scaled(30)) in {0, 130}  # a normal Ctrl-C stop, not a kill
         with socket.socket() as probe:
             assert probe.connect_ex(("127.0.0.1", port)) != 0
     finally:
         if server.poll() is None:
             server.kill()
-            server.wait(10)
+            server.wait(scaled(10))
         if server.stderr is not None:
             server.stderr.close()

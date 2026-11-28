@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
 from tests import conftest
 from tests._git import git
 
@@ -122,7 +123,7 @@ def test_a_suite_started_by_a_hook_cannot_reach_the_hooks_repository(tmp_path):
         env=environment,
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=scaled(120),
         check=False,
     )
 

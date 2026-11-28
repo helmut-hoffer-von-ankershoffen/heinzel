@@ -17,6 +17,7 @@ from heinzel.heads.cli import build
 from heinzel.kernel import Config
 from heinzel.modules.system.client._devices import Devices
 from heinzel.modules.system.client._mcp_tokens import McpTokens
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -308,7 +309,7 @@ def owner_answers(monkeypatch):
     thread.start()
     yield answers, received
     server.close()
-    thread.join(timeout=5)
+    thread.join(timeout=scaled(5))
     shutil.rmtree(folder, ignore_errors=True)
 
 

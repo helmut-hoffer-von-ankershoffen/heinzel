@@ -152,7 +152,7 @@ def test_a_reply_completes_after_the_client_goes_away(make_kernel, tmp_path):
         deadline = time.monotonic() + scaled(10)
         while not server.started:
             assert time.monotonic() < deadline, "the server did not start"
-            time.sleep(0.05)
+            time.sleep(scaled(0.05))
         session = client.post("/api/heinzel/new-chat", headers=AUTH, json={"request_id": "new"}).json()["session_id"]
         accepted = client.post(
             "/api/heinzel/chat",
@@ -166,7 +166,7 @@ def test_a_reply_completes_after_the_client_goes_away(make_kernel, tmp_path):
         connection.request("POST", "/api/heinzel/answer-chat", body, {**AUTH, "Content-Type": "application/json"})
         while not (tmp_path / "model-calls").exists():
             assert time.monotonic() < deadline + scaled(10), "the turn never reached the model"
-            time.sleep(0.05)
+            time.sleep(scaled(0.05))
         connection.close()
         # The chat page polls the session while a message waits for its answer; the reply lands there.
         snapshot: dict = {}
@@ -175,7 +175,7 @@ def test_a_reply_completes_after_the_client_goes_away(make_kernel, tmp_path):
             snapshot = client.get("/api/heinzel/session", headers=AUTH, params={"session_id": session}).json()
             if snapshot.get("queue_head") is None and snapshot["messages"][-1]["role"] == "assistant":
                 break
-            time.sleep(0.1)
+            time.sleep(scaled(0.1))
         assert snapshot["queue_head"] is None
         assert snapshot["messages"][-1]["role"] == "assistant"
         # Asking again returns the recorded reply; the turn never runs twice.
