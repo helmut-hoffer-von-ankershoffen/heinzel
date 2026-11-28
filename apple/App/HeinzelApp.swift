@@ -301,6 +301,8 @@ struct HeinzelApp: App {
     @NSApplicationDelegateAdaptor(LocalService.self) private var service
     @State private var menu = MacStatusMenu()
     @AppStorage(MenuBarPreferenceKey.showStatusItem) private var showStatusItem = true
+    #else
+    @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
     #endif
 
     init() { WorkspaceNotifications.shared.install() }

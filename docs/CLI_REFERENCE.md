@@ -3517,6 +3517,8 @@ $ hz system notify [OPTIONS] COMMAND [ARGS]...
 * `clean`: (expert) End leftover Heinzel Notifier...
 * `install`: (expert) Install the native notifier...
 * `list`: (expert) Show the latest notices, whether...
+* `push`: (expert) Show whether notices are also...
+* `push-unregister`: (expert) Stop pushing to a device: forget...
 * `recover`: (expert) Recover a durable notification...
 * `settings`: (expert) Open the system&#x27;s notification...
 * `test`: (expert) Record a test notice, report each...
@@ -3604,6 +3606,42 @@ $ hz system notify list [OPTIONS]
 * `--limit <int>`: How many of the latest notices to show.  [default: 50]
 * `--before <str>`: Only notices older than this id, for the next page.
 * `--resolved / --no-resolved`: Include notices that resolved by themselves and disappeared, for their history.  [default: no-resolved]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system notify push`
+
+(expert) Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.
+
+**Usage**:
+
+```console
+$ hz system notify push [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system notify push-unregister`
+
+(expert) Stop pushing to a device: forget it here and at the relay.
+
+**Usage**:
+
+```console
+$ hz system notify push-unregister [OPTIONS] {device}
+```
+
+**Arguments**:
+
+* `device <str>`: The device&#x27;s id, from `push`.  [required]
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

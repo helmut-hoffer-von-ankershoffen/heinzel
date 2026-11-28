@@ -160,6 +160,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0173](0173-the-person-imports-chrome-sign-ins-into-the-built-in-browser.md) The person imports Chrome sign-ins into the built-in browser, one chosen site at a time | accepted · 28 Nov<br>partial |  |
 | [0174](0174-built-in-module-implementations-load-on-first-use.md) Built-in module implementations load on first use | accepted · 28 Nov<br>built |  |
 | [0175](0175-the-native-mcp-controller-is-the-one-owner-cli-and-web-ask-it.md) The native MCP controller is the one owner of the managed MCP server; CLI and web ask it | proposed · 28 Nov<br>partial |  |
+| [0176](0176-push-notices-through-a-heinzel-relay-end-to-end-encrypted.md) Notices also reach your Apple devices as pushes, end-to-end encrypted, through a Heinzel relay | proposed · 28 Nov<br>partial |  |
 
 </div>
 <!-- adr-index:end -->

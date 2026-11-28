@@ -337,6 +337,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         NotificationCenter.default.addObserver(
             self, selector: #selector(nativeNoticeChanged), name: WorkspaceNotifications.changed, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(pushTokenChanged), name: PushNotifications.tokenChanged, object: nil
+        )
         #if os(macOS)
         NotificationCenter.default.addObserver(
             self, selector: #selector(menuAction), name: WorkspaceMenuRequest.notification, object: nil
@@ -847,6 +850,13 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             return await notices.setEnabled(false, for: endpoint, workspaceIsCurrent: current) { false }
         case "show": return await notices.show(request, for: endpoint, workspaceIsCurrent: current)
         case "take": return notices.takeOpenedPath(for: endpoint)
+        case "push-enable":
+            guard current() else { return ["problem": "Open this workspace first."] }
+            return await PushNotifications.shared.enable(scope: notices.scope(for: endpoint))
+        case "push-status": return PushNotifications.shared.status(scope: notices.scope(for: endpoint))
+        case "push-disable":
+            guard current() else { return ["problem": "Open this workspace first."] }
+            return PushNotifications.shared.disable(scope: notices.scope(for: endpoint))
         default: return nil
         }
     }
@@ -891,6 +901,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
     #endif
 
+    /// APNs gave this device a new token: the page registers it again over its own connection (ADR 0176).
+    @objc private func pushTokenChanged() {
+        guard let workspace, workspace.url.map(endpoint.owns) == true else { return }
+        workspace.evaluateJavaScript("window.dispatchEvent(new Event('heinzel-push-refresh'))")
+    }
+
     @objc private func nativeNoticeChanged() {
         guard isSelected() else { return }
         guard let workspace, workspace.url.map(endpoint.owns) == true else { return }
@@ -902,6 +918,23 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard let workspace, workspace.url.map(endpoint.owns) == true else { return }
         workspace.evaluateJavaScript("window.dispatchEvent(new Event('hz:native-notice'))") { _, _ in
             // The event is advisory; a disconnected page needs no completion action.
+        }
+        if let reply = PushNotifications.shared.takeReply(scope: WorkspaceNotifications.shared.scope(for: endpoint)) {
+            Task { await deliverReply(reply, to: workspace) }
+        }
+    }
+
+    /// Hand a notification's inline reply to the page as a v1 `compose` (ADR 0170), retrying while it isn't ready.
+    private func deliverReply(_ envelope: [String: Any], to view: WKWebView) async {
+        for _ in 0..<20 {
+            let answer = try? await view.callAsyncJavaScript("""
+                const contract = window.heinzelNativeContract;
+                if (!contract || !contract.versions.includes(1)) return "not-ready";
+                const ack = await contract.deliver(envelope);
+                return ack && ack.ok === false ? ack.reason : "ok";
+                """, arguments: ["envelope": envelope], contentWorld: .page)
+            guard answer as? String == "not-ready" else { return }
+            try? await Task.sleep(for: .milliseconds(500))
         }
     }
 

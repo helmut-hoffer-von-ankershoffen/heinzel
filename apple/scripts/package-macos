@@ -52,7 +52,7 @@ if [[ "$cloud_sign_in" == YES || "$widget_refresh" == YES ]]; then
         exit 2
     fi
     if [[ "$distribution" == development ]]; then
-        signing+=("CODE_SIGN_STYLE=Manual" "CODE_SIGN_IDENTITY=Apple Development")
+        signing+=("CODE_SIGN_STYLE=Manual" "CODE_SIGN_IDENTITY=Apple Development" "HEINZEL_APS_ENVIRONMENT=development")
     else
         # Developer ID: the profile's application identifier is named explicitly, nothing is injected.
         signing+=("HEINZEL_MAC_WIDGET_ENTITLEMENTS=Widgets/MacWidgetGroupCloud.entitlements")
@@ -154,7 +154,7 @@ if [[ "$archived_cloud" != "$cloud_sign_in" ]]; then
     exit 1
 fi
 if [[ "$cloud_sign_in" == YES || "$widget_refresh" == YES ]]; then
-    python3 scripts/verify-macos-cloud.py "$archived_app" "$HEINZEL_MAC_SIGNING_TEAM" "$widget_refresh"
+    python3 scripts/verify-macos-cloud.py "$archived_app" "$HEINZEL_MAC_SIGNING_TEAM" "$widget_refresh" "$distribution"
 fi
 if [[ "$distribution" == developer-id ]]; then
     python3 scripts/verify-macos-developer-id.py "$archived_app" "$HEINZEL_MAC_SIGNING_TEAM" "$version" "$revision" \

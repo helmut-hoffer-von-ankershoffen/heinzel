@@ -430,6 +430,9 @@ Pop up what deserves your attention: in the web app while it is open, else nativ
 | Recover a durable notification store whose replay keys a legacy notice list replaced. | `hz system notify recover` | — | — | — | yes | expert |
 | Open the system's notification settings to allow hz's pop-ups (macOS: System Settings). | `hz system notify settings` | — | — | `POST /api/system/notify/settings` | yes | expert |
 | Show whether notices and questions also reach you in chat, and through which connector. | `hz system notify chat` | `system_notify_chat` | — | `GET /api/system/notify/chat` |  | expert |
+| Show whether notices are also pushed to your Apple devices, which kinds, and to which devices. | `hz system notify push` | `system_notify_push` | — | `GET /api/system/notify/push` |  | expert |
+| Stop pushing to a device: forget it here and at the relay. | `hz system notify push-unregister` | — | — | `POST /api/system/notify/push-unregister` | yes | expert |
+| Register this device for pushes, or give it a new APNs token; the same device keeps its route. | — | — | — | `POST /api/system/notify/push-register` | yes | expert |
 
 Settings: [`[system.notify]`](CONFIGURATION.md#systemnotify).
 
