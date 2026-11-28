@@ -27,6 +27,8 @@ relay socket (ADR 0162, ADR 0117); that process checks the grant as above and fo
 local process of this user can reach that socket, which is why the grant, not the socket, decides.
 """
 
+__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._sites"]
+
 import json
 import logging
 import os
@@ -41,9 +43,9 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Final, Literal, cast
+from typing import Final, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
 
 from heinzel.kernel import CurrentUser, HeinzelError, Kernel
 from heinzel.kernel._browser import NEEDS_DESKTOP, BrowserBridge, BrowserCommand, BrowserError
@@ -64,6 +66,16 @@ from heinzel.modules.ui.browser.cookie._models import (
     SiteImport,
 )
 from heinzel.modules.ui.browser.cookie._sites import category_of, host_in_site, site_of
+from heinzel.modules.ui.browser.cookie._wire import (
+    CONSENT_SECONDS,
+    DIALOG_SITES,
+    GRANT,
+    ConsentRequest,
+    EndRequest,
+    RemoveRequest,
+    SetRequest,
+    WireCookie,
+)
 
 audit = get_logger("browser.cookie")
 
@@ -74,8 +86,6 @@ LEDGER_LIMIT: Final = 4 * 1024 * 1024
 BATCH_BYTES: Final = 40 * 1024
 """One hand-over to the desktop: below the relay's 64 KiB request."""
 SITES_LIMIT: Final = 200
-DIALOG_SITES: Final = 25
-"""Sites one native dialog lists in full; a longer choice is asked in parts."""
 CHROME_MAC: Final = Path("Library/Application Support/Google/Chrome")
 ACTOR: Final = "cookie-import"
 UNSUPPORTED: Final = {
@@ -84,14 +94,9 @@ UNSUPPORTED: Final = {
 }
 OTHER: Final = "Importing from Chrome works on macOS only."
 SAME_SITE: Final = {-1: "unspecified", 0: "no_restriction", 1: "lax", 2: "strict"}
-VALUE_LIMIT: Final = 4096
-CONSENT_SECONDS: Final = 100
-"""How long the desktop's dialog waits for the person; with the bridge's slack below the relay's 180 seconds."""
 GRANT_SECONDS: Final = 300.0
 """How long a grant from the dialog lives if its hand-over never ends it."""
-_GRANT: Final = r"^[A-Za-z0-9_-]{43}$"
-_SITE: Final = r"^[a-z0-9.-]{1,253}$"
-_GRANT_TOKEN: Final = re.compile(_GRANT)
+_GRANT_TOKEN: Final = re.compile(GRANT)
 NO_GRANT: Final = (
     "This cookie hand-over carries no grant from the desktop app's own dialog for these sites, so it is refused."
 )
@@ -104,68 +109,6 @@ ALWAYS_ALLOW: Final = (
 
 PasswordSource = Callable[[], bytearray]
 Confirm = Callable[[list[str]], bool]
-
-
-class _WireCookie(BaseModel):
-    """A cookie as the desktop's `cookies.set` takes it."""
-
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    url: Annotated[str, Field(pattern=r"^https?://[a-z0-9.-]{1,253}/", max_length=2048)]
-    name: Annotated[str, Field(max_length=VALUE_LIMIT)]
-    value: Annotated[str, Field(max_length=VALUE_LIMIT)]
-    path: Annotated[str, Field(pattern=r"^/", max_length=1024)]
-    domain: Annotated[str, Field(pattern=r"^\.[a-z0-9.-]{1,253}$")] | None = None
-    secure: bool
-    httpOnly: bool  # noqa: N815 - Electron's name
-    sameSite: Literal["unspecified", "no_restriction", "lax", "strict"]  # noqa: N815
-    expirationDate: float | None = None  # noqa: N815
-
-
-class _ConsentSite(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    site: Annotated[str, Field(pattern=_SITE)]
-    cookies: Annotated[int, Field(ge=0, le=100_000)]
-    kind: Literal["email", "money", "sign-in"] | None = None
-
-
-class _ConsentRequest(BaseModel):
-    """What the desktop's dialog shows; its answer is the grant."""
-
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    purpose: Literal["import", "remove"]
-    profile: Annotated[str, Field(pattern=r"^(Default|Profile [1-9][0-9]{0,2})$")] | None = None
-    sites: Annotated[list[_ConsentSite], Field(min_length=1, max_length=DIALOG_SITES)]
-    seconds: Annotated[int, Field(ge=1, le=CONSENT_SECONDS)]
-
-
-class _EndRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    grant: Annotated[str, Field(pattern=_GRANT)]
-
-
-class _WireRemoval(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    url: Annotated[str, Field(pattern=r"^https?://[a-z0-9.-]{1,253}/", max_length=2048)]
-    name: Annotated[str, Field(max_length=VALUE_LIMIT)]
-
-
-class _SetRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    grant: Annotated[str, Field(pattern=_GRANT)]
-    cookies: Annotated[list[_WireCookie], Field(min_length=1, max_length=500)]
-
-
-class _RemoveRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    grant: Annotated[str, Field(pattern=_GRANT)]
-    cookies: Annotated[list[_WireRemoval], Field(min_length=1, max_length=500)]
 
 
 class _LedgerCookie(BaseModel):
@@ -319,9 +262,9 @@ def _url_host(url: str) -> str:
     return url.split("://", 1)[1].split("/", 1)[0]
 
 
-def _hosts(request: _SetRequest | _RemoveRequest) -> list[str]:
+def _hosts(request: SetRequest | RemoveRequest) -> list[str]:
     hosts = [_url_host(cookie.url) for cookie in request.cookies]
-    if isinstance(request, _SetRequest):
+    if isinstance(request, SetRequest):
         hosts += [cookie.domain for cookie in request.cookies if cookie.domain is not None]
     return hosts
 
@@ -335,10 +278,10 @@ def _parse(action: str, arguments: dict[str, JsonValue]) -> BaseModel | None:
     if action == "cookies_probe" and not arguments:
         return None
     models: dict[str, type[BaseModel]] = {
-        "cookies_consent": _ConsentRequest,
-        "cookies_set": _SetRequest,
-        "cookies_remove": _RemoveRequest,
-        "cookies_end": _EndRequest,
+        "cookies_consent": ConsentRequest,
+        "cookies_set": SetRequest,
+        "cookies_remove": RemoveRequest,
+        "cookies_end": EndRequest,
     }
     model = models.get(action)
     if model is None:
@@ -361,7 +304,7 @@ def _parts(sites: list[str]) -> Iterator[list[str]]:
         yield sites[start : start + DIALOG_SITES]
 
 
-def _shown(request: _ConsentRequest) -> dict[str, JsonValue]:
+def _shown(request: ConsentRequest) -> dict[str, JsonValue]:
     """The consent as the dialog shows it, never on the sender's word.
 
     Each site a registrable domain, its kind from hz's own list, sensitive sites first, at most one dialog's worth.
@@ -398,16 +341,16 @@ def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue]) -> dic
         BrowserError: If no desktop is connected, or it refuses.
     """
     request = _parse(action, arguments)
-    if isinstance(request, _ConsentRequest):
+    if isinstance(request, ConsentRequest):
         arguments = _shown(request)
     bridge = kernel.resolve(BrowserBridge)
     book = _book(bridge)
-    if isinstance(request, _SetRequest | _RemoveRequest):
-        book.check(request.grant, "import" if isinstance(request, _SetRequest) else "remove", _hosts(request))
-    elif isinstance(request, _EndRequest):
+    if isinstance(request, SetRequest | RemoveRequest):
+        book.check(request.grant, "import" if isinstance(request, SetRequest) else "remove", _hosts(request))
+    elif isinstance(request, EndRequest):
         book.end(request.grant)
     answer = bridge.request(BrowserCommand(actor=ACTOR, kind="person", action=action, arguments=arguments))
-    if isinstance(request, _ConsentRequest):
+    if isinstance(request, ConsentRequest):
         token = answer.get("grant")
         if answer.get("allowed") is not True:
             return {"allowed": False}
@@ -597,7 +540,7 @@ class CookieImport:
                         else cookie.value
                     )
                     wire = wire_cookie(cookie, value)
-                    _WireCookie.model_validate(wire)
+                    WireCookie.model_validate(wire)
                 except (_crypto.UnreadableValueError, ValidationError):
                     unreadable[site] = unreadable.get(site, 0) + 1
                     continue

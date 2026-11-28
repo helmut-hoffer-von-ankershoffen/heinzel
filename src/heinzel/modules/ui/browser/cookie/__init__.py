@@ -9,6 +9,8 @@ browser can then act as you on those sites. Values are never shown, logged or ke
 desktop app open.
 """
 
+__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._sites"]
+
 from typing import Annotated
 
 from pydantic import Field
