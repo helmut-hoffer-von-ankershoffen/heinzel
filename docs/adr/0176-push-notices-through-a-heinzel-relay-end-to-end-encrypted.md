@@ -123,8 +123,15 @@ accepted, a limit is not enforced, or a body is logged or stored.
 
 ## More Information
 
-Built in 0.9.59, dark: this record, the relay (not deployed), hz's devices, sender, settings and per-kind switches, the
-web settings, the Apple extension, categories and the hand-over of actions. The Production APNs key exists (outside
-the repository). Still to do by the owner: deploy the relay with its secrets, enable the Push Notifications capability and the extension's App ID, then
-switch `push_notices` on. Open: whether Cloudflare Workers reach APNs over HTTP/2 as needed must be verified at deploy;
-if not, the relay runs as a small container with the same API.
+Built in 0.9.59, dark: this record, the relay (tested, not deployed), hz's devices, sender, settings and per-kind
+switches, the web settings, the iOS notification service extension (in the project, not yet embedded in the app),
+the Mac app's own handling, the categories and the hand-over of actions. A device belongs to the workspace that
+registered it last. The Production APNs key exists outside the repository.
+
+Still to do by the owner: deploy the relay with its secrets and KV namespace; enable Push Notifications for the app ID
+and create the extension's App ID and profiles with the `team.heinzel.push` keychain group; embed the extension and
+build with `HEINZEL_PUSH=YES` and the push entitlements; then switch `push_notices` on. Clearing on iPhone and iPad
+needs the `remote-notification` background mode, which the release check pins out today. Open: whether Cloudflare
+Workers reach APNs over HTTP/2 as needed must be verified at deploy; if not, the relay runs as a small container with
+the same API. The app declares no non-exempt encryption today; whether HPKE through CryptoKit changes that answer is
+the owner's export-compliance call.
