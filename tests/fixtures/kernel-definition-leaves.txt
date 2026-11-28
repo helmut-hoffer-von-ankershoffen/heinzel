@@ -38,7 +38,6 @@ src/heinzel/kernel/_module.py
 src/heinzel/kernel/_org.py
 src/heinzel/kernel/_paths.py
 src/heinzel/kernel/_prerequisites.py
-src/heinzel/kernel/_private_control.py
 src/heinzel/kernel/_protocols.py
 src/heinzel/kernel/_runner_snapshot.py
 src/heinzel/kernel/_settings.py
