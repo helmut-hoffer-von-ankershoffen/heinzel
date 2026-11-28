@@ -73,7 +73,7 @@ class Plan:
     followed: list[str] = field(default_factory=list[str])
     """Plugins pinned to a GitHub commit whose release tags the last check could read: not updated by hand."""
     held_plugins: list[str] = field(default_factory=list[str])
-    """One line per plugin release the last check held back, because another plugin can't move with it."""
+    """One line per plugin release the last check held back: still too new, or another plugin can't move with it."""
     core_held: str | None = None
     """A newer hz release the last check held back, because its release is not accepted (yet)."""
     failed_at: datetime | None = None
@@ -361,7 +361,8 @@ class AutoUpdateStatus(BaseModel):
     )
     plugins_held: list[str] = Field(
         default_factory=list[str],
-        description="One line per plugin release held back because another plugin can't move with it.",
+        description="One line per plugin release held back: too new for `auto_update_plugin_min_age_hours` (with "
+        "when it is accepted), or because another plugin can't move with it.",
     )
     core_held: str | None = Field(
         default=None,

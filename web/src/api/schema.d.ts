@@ -4714,7 +4714,8 @@ export interface paths {
          *     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
          *     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
          *     prerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:
-         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait.
+         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. The output
+         *     names the web server's next automatic check and each release it holds back, as the running server says them.
          *
          *     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
          *     stdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are
@@ -5766,6 +5767,11 @@ export interface components {
              */
             check_every_minutes: number;
             /**
+             * Check Hold
+             * @description Why no next check time is known: none scheduled, or the web server didn't answer.
+             */
+            check_hold?: string | null;
+            /**
              * Core Min Age Hours
              * @description How old a stable release of hz must be before it is installed.
              */
@@ -5775,6 +5781,16 @@ export interface components {
              * @description The setting `auto_update`: whether hz updates itself and its plugins.
              */
             enabled: boolean;
+            /**
+             * Next Check At
+             * @description When the running web server checks next, as it says; none when it can't say.
+             */
+            next_check_at?: string | null;
+            /**
+             * Not Accepted
+             * @description One line per newer release automatic updates hold back, such as a plugin release too new for `auto_update_plugin_min_age_hours`, with when it is accepted. This command installs them now.
+             */
+            not_accepted?: string[];
             /**
              * Plugin Min Age Hours
              * @description How old a plugin's release must be before it is installed.

@@ -344,6 +344,8 @@ class PyPIPluginReleases(PluginReleases):
         A release whose plugin needs another plugin newer moves only with that plugin's own release, in the same
         update; when that one can't move (too new, held, not released), it waits too, and so does a release that an
         installed plugin doesn't allow. One line says so for each. A tagged release must say the version of its tag.
+        When `old_enough` also has `waiting(name, release)` (an `AgeGate`), a release still too new gets its line too,
+        with when automatic updates accept it.
 
         Raises:
             HeinzelError: If the installed versions can't be read safely (from `Installation`).
@@ -352,6 +354,9 @@ class PyPIPluginReleases(PluginReleases):
         followed = list(self._followed)
         moving = {name: release for name, release in found.items() if old_enough(release)}
         held: list[str] = list(self._pinned_out)  # an exact pin never moves by itself: say which update moves it
+        too_new: Callable[[str, PluginRelease], str | None] | None = getattr(old_enough, "waiting", None)
+        if too_new is not None:
+            held += [line for name, release in found.items() if (line := too_new(name, release)) is not None]
         for name, release in found.items():
             if release.commit is not None and release.uploaded_at is None:
                 held.append(f"{name} {release.version} waits: {UNRELEASED}.")

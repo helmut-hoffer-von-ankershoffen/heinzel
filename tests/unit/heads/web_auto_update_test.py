@@ -422,6 +422,42 @@ def test_after_the_restart_the_new_version_reports_success_or_the_old_one_report
     assert still_old.plan.retry_at == clock.now + timedelta(hours=6)
 
 
+def test_the_schedule_tells_its_real_jittered_deadline_and_never_a_held_time(make_kernel, tmp_path):
+    """What `hz system update` reads over the private control socket: the actual deadline, or why there is none."""
+    made, clock, _, _ = updater(make_kernel, tmp_path)
+    deadline = made._next_check
+    assert clock.now < deadline <= clock.now + auto_plan.FIRST_CHECK[1]
+    assert made.check_schedule() == {
+        "next_update_check": deadline.isoformat(),
+        "update_check_hold": None,
+        "update_holds": [],
+    }
+    original = made._read_settings
+    made._read_settings = lambda: original().model_copy(update={"auto_update": False})
+    made.tick()
+    off = made.check_schedule()
+    assert off["next_update_check"] is None
+    assert isinstance(off["update_check_hold"], str)
+    made._read_settings = original
+    assert made.check_schedule()["next_update_check"] is None  # switched back on: the next tick looks first
+    made.tick()
+    assert made.check_schedule()["next_update_check"] == made._next_check.isoformat()
+    made.stop()
+    assert made.check_schedule()["next_update_check"] is None
+
+
+def test_a_plugin_release_too_new_is_kept_in_the_plan_with_when_it_is_accepted(make_kernel, tmp_path):
+    """The age gate's wait is in the plan, so the web pane and `hz system update` can name it (0ttc.1)."""
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    kernel.bind(PluginReleases, Plugins(uploaded=START - timedelta(hours=1)))
+    made.check(clock.now)
+    line = "heinzel-example 2.0.0 is not accepted yet: automatic updates install it from 2026-11-03 08:00 UTC."
+    assert made.plan.plugins == {}
+    assert made.plan.held_plugins == [line]
+    assert made.status().plugins_held == [line]
+    assert made.check_schedule()["update_holds"] == [line]
+
+
 def test_the_endpoints_are_behind_the_token_and_share_one_plan(make_kernel, tmp_path):
     settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache")
     kernel = make_kernel(builtins=True, settings_=settings)

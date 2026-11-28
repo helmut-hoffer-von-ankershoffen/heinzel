@@ -1,6 +1,11 @@
 """What the web service reports: its observed status, a restart request and an integration change."""
 
+from datetime import datetime
+
 from pydantic import BaseModel, Field
+
+SCHEDULE_UNAVAILABLE = "The web server, which runs automatic updates, did not say when it checks next."
+"""Why `hz system update` names no next check: no owned web server answered over its private control socket."""
 
 
 class WebStatus(BaseModel):
@@ -33,3 +38,11 @@ class WebChange(BaseModel):
         default_factory=dict, description="Exact integration files, containing no credentials."
     )
     status: WebStatus = Field(description="The independently observed service state.")
+
+
+class UpdateSchedule(BaseModel):
+    """What the owned running web server says of its automatic updates, over its private control socket."""
+
+    next_check_at: datetime | None = Field(default=None, description="Its next scheduled check; none when held.")
+    hold: str | None = Field(default=None, description="Why no check is scheduled, or why the time is unknown.")
+    held: list[str] = Field(default_factory=list[str], description="One line per release it holds back.")

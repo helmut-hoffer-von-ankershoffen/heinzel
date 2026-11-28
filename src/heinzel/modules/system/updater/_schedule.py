@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import IO, Any, ClassVar
 
 from packaging.version import Version
+from pydantic import JsonValue
 
 from heinzel import HeinzelError, __version__
 from heinzel._adapter_system import SYSTEM_CLOCK
@@ -87,6 +88,7 @@ from heinzel.modules.system.updater._schedule_policy import (
     PINNED,
     SOURCE_CHECKOUT,
     TEST_OVERRIDE,
+    AgeGate,
     development_reason,
     error_reason,
     plugin_holds,
@@ -498,10 +500,8 @@ class Schedule:
         """Newer plugin releases old enough to install that can move with what they need, dependencies first."""
         if not self._kernel.provides(PluginReleases):
             return PluginNews({})
-        hours = settings.auto_update_plugin_min_age_hours
-        return self._kernel.resolve(PluginReleases).announceable(
-            TIMEOUT, lambda release: _old_enough(release.uploaded_at, hours, now)
-        )
+        gate = AgeGate(settings.auto_update_plugin_min_age_hours, now)
+        return self._kernel.resolve(PluginReleases).announceable(TIMEOUT, gate)
 
     def _from_tag(self) -> bool:
         """Whether hz is installed from a release tag (else from PyPI)."""
@@ -661,6 +661,24 @@ class Schedule:
         return _schedule_release.run_update(self._kernel, news)
 
     # What windows see and do -----------------------------------------------------------------------------------------
+
+    def check_schedule(self) -> dict[str, JsonValue]:
+        """What `hz system update` reads over the private control socket: the next check, why none, what is held.
+
+        The next check is this process's own deadline, never one worked out from the interval.
+        """
+        reason = self.reason()
+        with self._lock:
+            holds: list[JsonValue] = [*self.plan.held_plugins]
+            if self.plan.core_held is not None:
+                holds.insert(0, f"hz {self.plan.core_held} is not accepted yet: its release has not passed acceptance.")
+        if reason is None and (self._held or self._stop.is_set()):
+            reason = "The web server has not scheduled its next check yet."
+        return {
+            "next_update_check": None if reason is not None else self._next_check.isoformat(),
+            "update_check_hold": reason,
+            "update_holds": holds,
+        }
 
     def status(self) -> AutoUpdateStatus:
         """The plan as every window shows it."""
