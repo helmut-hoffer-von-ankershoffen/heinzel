@@ -4,12 +4,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { api, type SchemaPushStatus, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
 import { useSetSetting } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { Switch } from "@/layout/SettingControls";
-
-export const PUSH_KEY = ["system", "notify", "push"];
 
 const KINDS = ["draft", "heinzel", "failed", "doctor", "release", "plugin", "calendar"] as const;
 type Kind = (typeof KINDS)[number];
@@ -33,7 +32,7 @@ export function nativePush(): PushBridge | undefined {
 }
 
 export const usePushStatus = () =>
-  useQuery({ queryKey: PUSH_KEY, queryFn: () => unwrap(api.GET("/system/notify/push")) });
+  useQuery({ queryKey: keys.system.notify.push, queryFn: () => unwrap(api.GET("/system/notify/push")) });
 
 export function PushSettings() {
   const status = usePushStatus();
@@ -42,7 +41,7 @@ export function PushSettings() {
   const headingId = useId();
   const switchId = useId();
   const [problem, setProblem] = useState("");
-  const update = (next: SchemaPushStatus) => client.setQueryData(PUSH_KEY, next);
+  const update = (next: SchemaPushStatus) => client.setQueryData(keys.system.notify.push, next);
   const register = useMutation({
     mutationFn: async () => {
       const bridge = nativePush();
@@ -66,7 +65,7 @@ export function PushSettings() {
   const toggle = (key: string, on: boolean) =>
     save.mutate(
       { key: `system.notify.${key}`, value: on ? "true" : "false" },
-      { onSettled: () => client.invalidateQueries({ queryKey: PUSH_KEY }) },
+      { onSettled: () => client.invalidateQueries({ queryKey: keys.system.notify.push }) },
     );
   const busy = save.isPending || register.isPending || forget.isPending;
   return (

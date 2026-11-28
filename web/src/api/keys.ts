@@ -105,7 +105,7 @@ export const keys = {
     doctor: ["system", "doctor"],
     expert: ["system", "expert"],
     info: ["system", "info"],
-    notify: { list: ["system", "notify", "list"] },
+    notify: { list: ["system", "notify", "list"], push: ["system", "notify", "push"] },
     plugin: {
       all: ["system", "plugin"],
       change: ["system", "plugin", "change"],
