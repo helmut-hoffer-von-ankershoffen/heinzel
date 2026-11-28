@@ -1,17 +1,15 @@
 """What every head needs to know about the operations it exposes: their path and their public parameters.
 
-The head rules that need no kernel type (`restricts`, `command_words`, the head names, `ServedTool` and
-`ServedTools`) live in `heinzel.spec._head_exposure` and keep this module as their `__module__`. `Exposed` holds the
-kernel's `ModuleRecord` and `exposed` computes paths with `heinzel.kernel._paths`, so both stay here; `exposed` reads
-`restricts` here at call time, so setting it here (a test's `monkeypatch`) still applies.
+The head rules that need no kernel type live in spec and keep this module as their `__module__`: `restricts`,
+`command_words`, `input_schema`, the head names, `ServedTool` and `ServedTools` in `heinzel.spec._head_exposure`.
+`Exposed` stays here because it holds the kernel's `ModuleRecord`, and `exposed` because it computes paths with
+`heinzel.kernel._paths` over that record; the plan keeps both in the kernel. `exposed` reads `restricts` here at call
+time, so setting it here (a test's `monkeypatch`) still applies.
 """
 
 import inspect
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
-
-from pydantic import Field, TypeAdapter, create_model
-from pydantic.fields import FieldInfo
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -26,6 +24,7 @@ from heinzel.spec._head_exposure import (
     ServedTool,
     ServedTools,
     command_words,
+    input_schema,
     restricts,
 )
 
@@ -85,21 +84,3 @@ def exposed(kernel: "_head_view.HeadKernel", head: str) -> list[Exposed]:
             )
         )
     return result
-
-
-def input_schema(item: Exposed) -> dict[str, Any]:
-    """The JSON Schema of what a caller supplies: the MCP tool's input schema, the REST request's shape.
-
-    One model from the public parameters, each with its `Field(description=...)`, so every head and the documentation
-    describe an operation's input the same way.
-    """
-    fields: dict[str, Any] = {}
-    for parameter in item.parameters:
-        annotation = parameter.annotation
-        metadata = get_args(annotation)[1:] if get_origin(annotation) is Annotated else ()
-        info = next((m for m in metadata if isinstance(m, FieldInfo)), None)
-        description = info.description if info is not None else None
-        default = ... if parameter.default is inspect.Parameter.empty else parameter.default
-        fields[parameter.name] = (annotation, Field(default, description=description))
-    model = create_model(item.name, **fields)
-    return TypeAdapter(model).json_schema(mode="validation")
