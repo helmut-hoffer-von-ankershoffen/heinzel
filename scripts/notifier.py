@@ -15,7 +15,8 @@ exits 1.
 are drawn from too, an original drawing and never an emoji font's artwork: heinzel.svg (the default one, cropped to
 the bust) and heinzel-swarm.svg (a busy swarm of them, the product's logo). From those it makes everything else:
 web/public/favicon.svg, favicon.ico, the images the web app's manifest names and the built-in theme's logo (ADR
-0044); every app icon shows one Heinzelmännchen on white, the swarm is the logo. They are committed, because
+0044); every app icon shows one Heinzelmännchen on white, the swarm is the logo. The desktop app's icon is the one
+exception: three of them (heinzel-trio.svg); `desktop-icon` redraws only that one. They are committed, because
 the Linux build has nothing to draw them with; tests check the SVGs. The PNG files' bytes depend on the macOS that
 drew them, so redraw them only when the drawing changes.
 """
@@ -57,6 +58,8 @@ DANCE = ROOT / "web" / "public" / "loading-dance.svg"
 """The four dancing in a ring while hz starts."""
 DESKTOP_ICON = ROOT / "desktop" / "assets" / "heinzel.icns"
 """The desktop app's icon, packaged by desktop/ci/package.mjs."""
+DESKTOP_ARTWORK = ROOT / "desktop" / "assets" / "heinzel-trio.svg"
+"""Three Heinzelmännchen, what the desktop app's icon shows (owner decision): its own icon among the apps."""
 SWARM = SOURCES / "heinzel-swarm.svg"
 """A busy swarm of them, the product's logo: the logo, not an app icon."""
 THEME_LOGO = ROOT / "src" / "heinzel" / "kernel" / "assets" / "theme" / "logo"
@@ -153,12 +156,14 @@ DRAW = (
     " fs.writeFileSync(process.argv[2], m.heinzelSvg({}, 'bust', true));"
     " fs.writeFileSync(process.argv[3], m.heinzelSwarmSvg());"
     " fs.writeFileSync(process.argv[4], m.heinzelDanceSvg());"
+    " fs.writeFileSync(process.argv[5], m.heinzelTrioSvg());"
 )
-"""Writes heinzel.svg, heinzel-swarm.svg and loading-dance.svg from the drawing (node runs TypeScript as it is)."""
+"""Writes heinzel.svg, heinzel-swarm.svg, loading-dance.svg and heinzel-trio.svg from the drawing (node runs TypeScript
+as it is)."""
 
 
 def draw() -> None:
-    """Write heinzel.svg and heinzel-swarm.svg from web/src/components/heinzel.ts.
+    """Write heinzel.svg, heinzel-swarm.svg and the others from web/src/components/heinzel.ts.
 
     Raises:
         SystemExit: Without node.
@@ -167,18 +172,39 @@ def draw() -> None:
     if node is None:
         msg = "node not found: make setup installs what the web app needs"
         raise SystemExit(msg)
-    _run(node, "--input-type=module", "-e", DRAW, DRAWING.as_uri(), str(ARTWORK), str(SWARM), str(DANCE))
+    _run(
+        node,
+        "--input-type=module",
+        "-e",
+        DRAW,
+        DRAWING.as_uri(),
+        str(ARTWORK),
+        str(SWARM),
+        str(DANCE),
+        str(DESKTOP_ARTWORK),
+    )
 
 
-def _icns(icon: Path, work: Path, target: Path) -> None:
-    """Write the app icon, an .icns of the Heinzelmännchen tile, to ``target``."""
-    iconset = work / "heinzel.iconset"
+def _icns(icon: Path, work: Path, target: Path, artwork: Path | None = None) -> None:
+    """Write the app icon, an .icns of the Heinzelmännchen tile (or of ``artwork``), to ``target``."""
+    iconset = work / f"{target.stem}.iconset"
     iconset.mkdir(exist_ok=True)
     for size in ICON_SIZES:
         for name, pixels in ((f"icon_{size}x{size}.png", size), (f"icon_{size}x{size}@2x.png", size * 2)):
-            _run(str(icon), str(artwork_for(pixels)), str(iconset / name), str(pixels), "tile")
+            _run(str(icon), str(artwork or artwork_for(pixels)), str(iconset / name), str(pixels), "tile")
     target.parent.mkdir(parents=True, exist_ok=True)
     _run("iconutil", "-c", "icns", "-o", str(target), str(iconset))
+
+
+def _drawable() -> None:
+    """Refuse off macOS 14 or later, or without the Command Line Tools.
+
+    Raises:
+        SystemExit: When the icons can't be drawn here.
+    """
+    if sys.platform != "darwin" or shutil.which("swiftc") is None or not _svg_ready():
+        msg = "The icons are drawn on macOS 14 or later with the Xcode Command Line Tools (xcode-select --install)."
+        raise SystemExit(msg)
 
 
 def icons() -> None:
@@ -187,9 +213,7 @@ def icons() -> None:
     Raises:
         SystemExit: Off macOS 14 or later, or without the Command Line Tools or node.
     """
-    if sys.platform != "darwin" or shutil.which("swiftc") is None or not _svg_ready():
-        msg = "The icons are drawn on macOS 14 or later with the Xcode Command Line Tools (xcode-select --install)."
-        raise SystemExit(msg)
+    _drawable()
     draw()
     with tempfile.TemporaryDirectory(prefix="hz-icons-") as directory:
         work = Path(directory)
@@ -205,7 +229,7 @@ def icons() -> None:
             _run(str(icon), str(artwork_for(size)), str(out), str(size))
             favicons.append((size, out.read_bytes()))
         (PUBLIC / "favicon.ico").write_bytes(_ico(favicons))
-        _icns(icon, work, DESKTOP_ICON)
+        _icns(icon, work, DESKTOP_ICON, DESKTOP_ARTWORK)
     for copy, source in COPIES.items():
         copy.write_bytes(source.read_bytes())
     for name, (background, fill) in WORDMARKS.items():
@@ -215,6 +239,22 @@ def icons() -> None:
         f"Drew {len(WEB_ICONS)} icons and favicon.ico into {PUBLIC.relative_to(ROOT)}, "
         f"and the theme's logo, from {DRAWING.name}"
     )
+
+
+def desktop_icon() -> None:
+    """Draw the trio again and only the desktop app's heinzel.icns from it, leaving every other image as it is.
+
+    Raises:
+        SystemExit: Off macOS 14 or later, or without the Command Line Tools or node.
+    """
+    _drawable()
+    draw()
+    with tempfile.TemporaryDirectory(prefix="hz-icons-") as directory:
+        work = Path(directory)
+        icon = work / "icon"
+        _run("swiftc", "-O", "-o", str(icon), str(SOURCES / "icon.swift"))
+        _icns(icon, work, DESKTOP_ICON, DESKTOP_ARTWORK)
+    print(f"Drew {DESKTOP_ICON.relative_to(ROOT)} from {DESKTOP_ARTWORK.name}")
 
 
 def icon_revision() -> str:
@@ -333,5 +373,8 @@ if __name__ == "__main__":
         sys.exit(0 if current() else 1)
     if sys.argv[1:] == ["icons"]:
         icons()
+        sys.exit(0)
+    if sys.argv[1:] == ["desktop-icon"]:
+        desktop_icon()
         sys.exit(0)
     build()
