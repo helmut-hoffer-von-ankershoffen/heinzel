@@ -142,8 +142,8 @@ try {
   await page.getByText("Suggest an interval for this agent.").waitFor();
   await page.getByText("Read complete.").nth(1).waitFor({ timeout: 30000 });
   const panel = page.getByRole("region", { name: "Connected read review" });
-  // The review form is controlled: a value counts only once the app has rendered it back. Fill each field and wait
-  // until a rendered frame still shows it, so the press below submits what the form holds, not a value in flight.
+  // Fill each field and wait until a rendered frame still shows it, so the press below submits what the form holds. A
+  // commit that lands mid-keystroke (the chat turn ending) once wrote older state over a typed value (bead p0hz).
   const rendered = () =>
     page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const entered = async (label, value) => {

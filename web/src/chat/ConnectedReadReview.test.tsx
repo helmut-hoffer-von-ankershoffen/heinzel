@@ -162,6 +162,121 @@ it("requires explicit rolling bounds and sends a separately reviewed window poli
   });
 });
 
+it("keeps a typed value when an unrelated render commits before the app reads the keystroke", async () => {
+  // Hosted WebKit (bead p0hz): a chat turn ends while the person types in this form. The browser has already put the
+  // keystroke into the field when a commit for the turn's end (conversationBusy flips) lands, before React reads the
+  // input event. A controlled field writes its older state back over the keystroke, then sees no change.
+  sessionStorage.clear();
+  let submitted: unknown;
+  mockApi({
+    "/api/heinzel/connected-read-options": () => [
+      {
+        capability: "example",
+        method: "read",
+        provider: "fixture",
+        source: "fixture",
+        input_schema: {},
+        window_parameter: "period",
+      },
+    ],
+    "/api/heinzel/connected-read-state": () => ({
+      session_id: session,
+      status: "none",
+      proposal: null,
+      descriptor: null,
+    }),
+    "/api/heinzel/propose-rolling-connected-read": async (request: Request) => {
+      submitted = await request.clone().json();
+      return proposal;
+    },
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const at = (busy: boolean) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <ConnectedReadReview sessionId={session} conversationBusy={busy} />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(at(true));
+  const user = userEvent.setup();
+  await user.selectOptions(await screen.findByLabelText("Read operation"), "example.read");
+  await user.click(screen.getByRole("checkbox", { name: /Use a rolling window/ }));
+  await user.type(screen.getByLabelText("Lookback seconds"), "60");
+  const typed = (field: HTMLElement, value: string, busy: boolean) => {
+    // What the browser does for a keystroke: the field's own value changes first, the input event follows.
+    const prototype = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(field, value);
+    rerender(at(busy));
+    fireEvent.input(field);
+  };
+  const lookahead = screen.getByLabelText("Lookahead seconds");
+  typed(lookahead, "600", false);
+  expect(lookahead).toHaveValue(600);
+  const timezone = screen.getByLabelText("Display timezone (IANA)");
+  typed(timezone, "Europe/Berlin", true);
+  expect(timezone).toHaveValue("Europe/Berlin");
+  const fixed = screen.getByLabelText("Fixed arguments (JSON)");
+  typed(fixed, "{ }", false);
+  expect(fixed).toHaveValue("{ }");
+  await user.click(screen.getByRole("button", { name: "Prepare review" }));
+  expect(submitted).toMatchObject({
+    fixed_arguments: {},
+    window_policy: { parameter: "period", lookback_seconds: 60, lookahead_seconds: 600, timezone: "Europe/Berlin" },
+  });
+});
+
+it("shows the entered rolling bounds again when the rolling fields mount anew", async () => {
+  // The fields are uncontrolled and mirror into state: a field that mounts again (the rolling choice off and on, the
+  // operation changed and back) loads what the state holds, and the submit reads that state.
+  sessionStorage.clear();
+  let submitted: unknown;
+  const option = {
+    provider: "fixture",
+    source: "fixture",
+    input_schema: {},
+    window_parameter: "period",
+  };
+  mockApi({
+    "/api/heinzel/connected-read-options": () => [
+      { ...option, capability: "example", method: "read" },
+      { ...option, capability: "example", method: "other", window_parameter: null },
+    ],
+    "/api/heinzel/connected-read-state": () => ({
+      session_id: session,
+      status: "none",
+      proposal: null,
+      descriptor: null,
+    }),
+    "/api/heinzel/propose-rolling-connected-read": async (request: Request) => {
+      submitted = await request.clone().json();
+      return proposal;
+    },
+  });
+  const user = userEvent.setup();
+  show();
+  const operation = await screen.findByLabelText("Read operation");
+  await user.selectOptions(operation, "example.read");
+  await user.click(screen.getByRole("checkbox", { name: /Use a rolling window/ }));
+  await user.type(screen.getByLabelText("Lookback seconds"), "60");
+  await user.type(screen.getByLabelText("Lookahead seconds"), "600");
+  await user.type(screen.getByLabelText("Display timezone (IANA)"), "Europe/Berlin");
+  await user.click(screen.getByRole("checkbox", { name: /Use a rolling window/ }));
+  expect(screen.queryByLabelText("Lookahead seconds")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("checkbox", { name: /Use a rolling window/ }));
+  expect(screen.getByLabelText("Lookahead seconds")).toHaveValue(600);
+  await user.selectOptions(operation, "example.other");
+  expect(screen.queryByRole("checkbox", { name: /Use a rolling window/ })).not.toBeInTheDocument();
+  await user.selectOptions(operation, "example.read");
+  expect(screen.getByRole("checkbox", { name: /Use a rolling window/ })).toBeChecked();
+  expect(screen.getByLabelText("Lookback seconds")).toHaveValue(60);
+  expect(screen.getByLabelText("Display timezone (IANA)")).toHaveValue("Europe/Berlin");
+  await user.click(screen.getByRole("button", { name: "Prepare review" }));
+  expect(submitted).toMatchObject({
+    window_policy: { parameter: "period", lookback_seconds: 60, lookahead_seconds: 600, timezone: "Europe/Berlin" },
+  });
+});
+
 it("refuses an action whose provider candidate disclosure changed", async () => {
   const changed = { ...proposal, review: { ...proposal.review, candidate_read_disclosure: "Different data." } };
   const action = {

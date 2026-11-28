@@ -38,6 +38,9 @@ export function ConnectedReadReview({
 }) {
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
+  // The form's fields are uncontrolled: each keeps what the person typed, and the state below only mirrors it. A
+  // controlled field lets any commit (a chat turn ending flips conversationBusy) write its older state back over a
+  // keystroke the browser already applied but React has not read yet; React then sees no change and drops it.
   const [selection, setSelection] = useState("");
   const [argumentsText, setArgumentsText] = useState("{}");
   const [rolling, setRolling] = useState(false);
@@ -394,7 +397,7 @@ export function ConnectedReadReview({
             Read operation{" "}
             <select
               className="w-full rounded border p-1"
-              value={selection}
+              defaultValue={selection}
               disabled={busy || !!pendingProposal}
               onChange={(event) => setSelection(event.target.value)}
             >
@@ -423,7 +426,7 @@ export function ConnectedReadReview({
               <label>
                 <input
                   type="checkbox"
-                  checked={rolling}
+                  defaultChecked={rolling}
                   disabled={busy || !!pendingProposal}
                   onChange={(event) => setRolling(event.target.checked)}
                 />{" "}
@@ -441,7 +444,7 @@ export function ConnectedReadReview({
                       className="rounded border p-1"
                       type="number"
                       min="0"
-                      value={lookback}
+                      defaultValue={lookback}
                       disabled={busy || !!pendingProposal}
                       onChange={(event) => setLookback(event.target.value)}
                     />
@@ -452,7 +455,7 @@ export function ConnectedReadReview({
                       className="rounded border p-1"
                       type="number"
                       min="0"
-                      value={lookahead}
+                      defaultValue={lookahead}
                       disabled={busy || !!pendingProposal}
                       onChange={(event) => setLookahead(event.target.value)}
                     />
@@ -461,7 +464,7 @@ export function ConnectedReadReview({
                     Display timezone (IANA){" "}
                     <input
                       className="rounded border p-1"
-                      value={timezone}
+                      defaultValue={timezone}
                       disabled={busy || !!pendingProposal}
                       onChange={(event) => setTimezone(event.target.value)}
                     />
@@ -474,7 +477,7 @@ export function ConnectedReadReview({
             Fixed arguments (JSON)
             <textarea
               className="w-full rounded border p-1"
-              value={argumentsText}
+              defaultValue={argumentsText}
               disabled={busy || !!pendingProposal}
               onChange={(event) => setArgumentsText(event.target.value)}
             />
