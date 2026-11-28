@@ -186,3 +186,11 @@ def test_structured_events_stay_off_the_terminal_at_the_default_level():
     assert people_only("WARNING")(event) is False
     assert people_only("WARNING")(plain) is True
     assert people_only("INFO")(event) is True  # asked for: every event shows
+
+
+def test_desktop_isolated_is_one_function_at_every_path():
+    """Heads take it from its own facade: a published process after an update holds an `_desktop_app` without it."""
+    from heinzel.kernel import _desktop_isolation
+    from heinzel.services.core import _desktop_isolation as home
+
+    assert _desktop_app.desktop_isolated is _desktop_isolation.desktop_isolated is home.desktop_isolated

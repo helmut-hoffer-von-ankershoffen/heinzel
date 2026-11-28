@@ -13,7 +13,6 @@ src/heinzel/kernel/_captured_source.py
 src/heinzel/kernel/_captured_write.py
 src/heinzel/kernel/_claude_code.py
 src/heinzel/kernel/_compose.py
-src/heinzel/kernel/_config.py
 src/heinzel/kernel/_connected_read.py
 src/heinzel/kernel/_credentials.py
 src/heinzel/kernel/_daemon_attestation.py
@@ -39,9 +38,7 @@ src/heinzel/kernel/_org.py
 src/heinzel/kernel/_paths.py
 src/heinzel/kernel/_prerequisites.py
 src/heinzel/kernel/_private_control.py
-src/heinzel/kernel/_protocols.py
 src/heinzel/kernel/_runner_snapshot.py
-src/heinzel/kernel/_settings.py
 src/heinzel/kernel/_sign_in.py
 src/heinzel/kernel/_source_loading.py
 src/heinzel/kernel/_spec.py

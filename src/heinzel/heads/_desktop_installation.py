@@ -43,9 +43,9 @@ from heinzel.kernel._desktop_app import (
     NATIVE_ID,
     DesktopApp,
     DesktopVariant,
-    desktop_isolated,
     read_bundle,
 )
+from heinzel.kernel._desktop_isolation import desktop_isolated
 
 # Keep the established lifecycle imports available to installer callers.
 __all__ = ["QUIT_SECONDS", "is_open", "quit_app"]
