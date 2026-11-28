@@ -17,6 +17,8 @@ APP_ID = "com.apple.application-identifier"
 TEAM_ID = "com.apple.developer.team-identifier"
 GROUPS = "com.apple.security.application-groups"
 KEYCHAIN = "keychain-access-groups"
+APS = "com.apple.developer.aps-environment"
+PUSH_GROUP = "team.heinzel.push"
 UTC = timezone.utc  # noqa: UP017 - Apple system Python may predate datetime.UTC
 Plist = dict[str, object]
 
@@ -51,8 +53,12 @@ def verify_metadata(  # noqa: PLR0913 - decoded inputs from the three tools and 
     certificate: bytes,
     now: datetime,
     widget_refresh: bool = False,
+    distribution: str = "developer-id",
 ) -> None:
     """Compare the profile's authorization to the identity and claims in the signature.
+
+    The push environment must be `production` for a Developer ID (release) build and `development` only for an Apple
+    Development-signed local build (ADR 0176), signed and authorized alike.
 
     Raises:
         ConfigurationError: If the profile and signed product do not match.
@@ -102,17 +108,29 @@ def verify_metadata(  # noqa: PLR0913 - decoded inputs from the three tools and 
         if bundle_id == WIDGET:
             _require(signed.get("com.apple.security.network.client") is True, "widget network access differs")
     if bundle_id == APP:
+        push = f"{prefix}.{PUSH_GROUP}"
         _require(
             widget_refresh
-            or (signed.get(KEYCHAIN) == [expected_id] and _allows_group(authorized.get(KEYCHAIN), expected_id)),
+            or (
+                signed.get(KEYCHAIN) == [expected_id, push]
+                and all(_allows_group(authorized.get(KEYCHAIN), group) for group in (expected_id, push))
+            ),
             "signed or authorized Keychain group differs",
+        )
+        # Production for every Developer ID release; development only for an Apple Development local build.
+        expected = "development" if distribution == "development" else "production"
+        _require(
+            widget_refresh or (signed.get(APS) == expected and authorized.get(APS) == expected),
+            f"signed or authorized push environment differs from {expected}",
         )
         _require(signed.get("com.apple.security.device.audio-input") is True, "signed audio access differs")
     else:
         _require(signed.get("com.apple.security.app-sandbox") is True, "signed widget sandbox differs")
 
 
-def _verify_bundle(bundle: Path, bundle_id: str, team: str, *, widget_refresh: bool = False) -> str:
+def _verify_bundle(
+    bundle: Path, bundle_id: str, team: str, *, widget_refresh: bool = False, distribution: str = "developer-id"
+) -> str:
     contents = bundle / "Contents"
     profile_file = contents / "embedded.provisionprofile"
     _require(profile_file.is_file() and profile_file.stat().st_size, "no embedded provisioning profile")
@@ -142,14 +160,17 @@ def _verify_bundle(bundle: Path, bundle_id: str, team: str, *, widget_refresh: b
         certificate=leaf,
         now=datetime.now(UTC),
         widget_refresh=widget_refresh,
+        distribution=distribution,
     )
     return str(signed[APP_ID]).partition(".")[0]
 
 
 def main() -> None:
     """Refuse a package when either Mac target has mismatched signing metadata."""
-    app_path, team, *refresh = sys.argv[1:]
-    _require(refresh in ([], ["YES"], ["NO"]), "expected YES or NO for widget refresh")
+    app_path, team, *rest = sys.argv[1:]
+    refresh, distribution, extra = rest[:1], (rest[1:2] or ["developer-id"])[0], rest[2:]
+    _require(refresh in ([], ["YES"], ["NO"]) and not extra, "expected YES or NO for widget refresh")
+    _require(distribution in {"developer-id", "development"}, "expected developer-id or development")
     _require(re.fullmatch(r"[A-Z0-9]{10}", team), "expected a signing team")
     app = Path(app_path)
     widget = app / "Contents/PlugIns/HeinzelWidgets.appex"
@@ -160,7 +181,9 @@ def main() -> None:
                 not bundle.is_symlink() and bundle.resolve(strict=True).is_relative_to(app.resolve(strict=True)),
                 "signed product escapes the archive's app",
             )
-            prefixes.add(_verify_bundle(bundle, bundle_id, team, widget_refresh=refresh == ["YES"]))
+            prefixes.add(
+                _verify_bundle(bundle, bundle_id, team, widget_refresh=refresh == ["YES"], distribution=distribution)
+            )
         except ConfigurationError as exc:
             sys.exit(f"{bundle_id}: {exc}")
         except (OSError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError):

@@ -3258,6 +3258,63 @@ Module `system.config`. Changes state. Result: `string`.
 }
 ```
 
+## `system_config_set_many`
+
+Change several settings at once: validated together, then written in one save or not at all.
+
+Module `system.config`. Changes state. Result: `string`.
+
+```json
+{
+  "properties": {
+    "assign": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each.",
+      "title": "Assign"
+    },
+    "unset": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A setting to remove so its default applies again; repeat for each.",
+      "title": "Unset"
+    },
+    "scope": {
+      "default": "user",
+      "description": "Which file to change: user, or the project's hz.toml.",
+      "enum": [
+        "user",
+        "project"
+      ],
+      "title": "Scope",
+      "type": "string"
+    }
+  },
+  "title": "system_config_set_manyArguments",
+  "type": "object"
+}
+```
+
 ## `system_config_unset`
 
 Remove a setting from the user or project configuration file, so its default applies again.
@@ -3668,6 +3725,20 @@ Module `system.notify`. Read-only. Result: `SelfChatStatus {adapter: string \| n
 {
   "properties": {},
   "title": "system_notify_chatArguments",
+  "type": "object"
+}
+```
+
+## `system_notify_push`
+
+Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.
+
+Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: boolean, kinds: dict[string, boolean], devices: list[PushDeviceView], detail: string}`.
+
+```json
+{
+  "properties": {},
+  "title": "system_notify_pushArguments",
   "type": "object"
 }
 ```

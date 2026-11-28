@@ -14533,6 +14533,89 @@
         "title": "PublishStatus",
         "type": "object"
       },
+      "PushDeviceView": {
+        "description": "A registered device as listed: no token, no key.",
+        "properties": {
+          "device": {
+            "description": "The device's own id, random, made by the app.",
+            "title": "Device",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the app calls the device, such as `iPhone`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "description": "`ios` (iPhone and iPad) or `macos`.",
+            "enum": [
+              "ios",
+              "macos"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "registered": {
+            "description": "When it last registered.",
+            "format": "date-time",
+            "title": "Registered",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "name",
+          "platform",
+          "registered"
+        ],
+        "title": "PushDeviceView",
+        "type": "object"
+      },
+      "PushStatus": {
+        "description": "Whether notices also reach your devices as pushes, which kinds, and which devices.",
+        "properties": {
+          "detail": {
+            "description": "How it stands, in words.",
+            "title": "Detail",
+            "type": "string"
+          },
+          "devices": {
+            "description": "The devices registered for pushes.",
+            "items": {
+              "$ref": "#/components/schemas/PushDeviceView"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "feature": {
+            "description": "Whether the preview feature `push_notices` is on; off, nothing is pushed.",
+            "title": "Feature",
+            "type": "boolean"
+          },
+          "kinds": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Each kind of notice and whether it is pushed.",
+            "title": "Kinds",
+            "type": "object"
+          },
+          "on": {
+            "description": "Whether `[system.notify] push` is on.",
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "feature",
+          "on",
+          "kinds",
+          "devices",
+          "detail"
+        ],
+        "title": "PushStatus",
+        "type": "object"
+      },
       "Pushed": {
         "description": "What a push carried to your personal state repository.",
         "properties": {
@@ -24784,6 +24867,70 @@
         "title": "system_connector_open_Input",
         "type": "object"
       },
+      "system_notify_push_register_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "The device's own id, a UUID the app made.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Device",
+            "type": "string"
+          },
+          "environment": {
+            "description": "The APNs environment of the app's build.",
+            "enum": [
+              "production",
+              "sandbox"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the device is called, such as `iPhone`.",
+            "maxLength": 100,
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "description": "`ios` (iPhone and iPad) or `macos`.",
+            "enum": [
+              "ios",
+              "macos"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "public_key": {
+            "description": "The device's X25519 public key, base64url.",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Public Key",
+            "type": "string"
+          },
+          "token": {
+            "description": "The device's APNs token, hexadecimal.",
+            "pattern": "^[0-9a-f]{64,200}$",
+            "title": "Token",
+            "type": "string"
+          },
+          "topic": {
+            "description": "The app's bundle id.",
+            "pattern": "^[A-Za-z0-9.-]{3,155}$",
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "name",
+          "platform",
+          "environment",
+          "topic",
+          "token",
+          "public_key"
+        ],
+        "title": "system_notify_push_register_Input",
+        "type": "object"
+      },
       "system_runner_chat_propose_release_draft_share_Input": {
         "additionalProperties": false,
         "properties": {
@@ -30829,6 +30976,100 @@
         ]
       }
     },
+    "/system/config/set-many": {
+      "post": {
+        "description": "Change several settings at once: validated together, then written in one save or not at all.",
+        "operationId": "system_config_set_many",
+        "parameters": [
+          {
+            "description": "A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each.",
+            "in": "query",
+            "name": "assign",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each.",
+              "title": "Assign"
+            }
+          },
+          {
+            "description": "A setting to remove so its default applies again; repeat for each.",
+            "in": "query",
+            "name": "unset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A setting to remove so its default applies again; repeat for each.",
+              "title": "Unset"
+            }
+          },
+          {
+            "description": "Which file to change: user, or the project's hz.toml.",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "user",
+              "description": "Which file to change: user, or the project's hz.toml.",
+              "enum": [
+                "user",
+                "project"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "path",
+                  "title": "Response System Config Set Many",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change several settings at once: validated together, then written in one save or not at all.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/system/config/show": {
       "get": {
         "description": "Show the configuration files Heinzelmännchen reads and every setting in effect.",
@@ -31962,6 +32203,115 @@
           }
         },
         "summary": "Show the latest notices, whether each popped up and who showed it, and how they reach you.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/notify/push": {
+      "get": {
+        "description": "Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.\n\nPushes are end-to-end encrypted for each device and go through the Heinzel push relay (ADR 0176). Switch them on\nwith `hz system config set system.notify.push true`; each kind with `push_<kind>`. Preview: needs the feature\n`push_notices`.",
+        "operationId": "system_notify_push",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/notify/push-register": {
+      "post": {
+        "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nRaises:\n    HeinzelError: If the feature is off, or the relay refused the device.",
+        "operationId": "system_notify_push_register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_notify_push_register_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/notify/push-unregister": {
+      "post": {
+        "description": "Stop pushing to a device: forget it here and at the relay.",
+        "operationId": "system_notify_push_unregister",
+        "parameters": [
+          {
+            "description": "The device's id, from `push`.",
+            "in": "query",
+            "name": "device",
+            "required": true,
+            "schema": {
+              "description": "The device's id, from `push`.",
+              "title": "Device",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop pushing to a device: forget it here and at the relay.",
         "tags": [
           "system"
         ]

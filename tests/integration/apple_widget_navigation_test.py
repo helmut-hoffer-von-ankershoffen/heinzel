@@ -92,16 +92,19 @@ def test_enrollment_is_opt_in_and_uses_view_lifecycle_not_widget_scope() -> None
         project,
         re.DOTALL,
     )
-    assert len(configurations) == 6
+    assert len(configurations) == 8
     for name in ("Debug", "Release"):
         settings = [body for config, body in configurations if config == name]
-        assert len(settings) == 3  # Project, app and extension; both targets inherit NO.
+        assert len(settings) == 4  # Project, app, widgets and notification service; every target inherits NO.
         defaults = [body for body in settings if "HEINZEL_MAC_WIDGET_REFRESH" in body]
         assert len(defaults) == 1
         assert "HEINZEL_MAC_WIDGET_REFRESH = NO;" in defaults[0]
         assert defaults[0].count("HEINZEL_MAC_WIDGET_REFRESH") == 1
         targets = [body for body in settings if "INFOPLIST_FILE =" in body]
-        assert len(targets) == 2
+        assert len(targets) == 3
+        service = [body for body in targets if "INFOPLIST_FILE = NotificationService/Info.plist;" in body]
+        assert len(service) == 1
+        assert "HEINZEL_MAC_WIDGET_REFRESH" not in service[0]
         for target in ("Widgets", "App"):
             matching = [body for body in targets if f"INFOPLIST_FILE = {target}/Info.plist;" in body]
             assert len(matching) == 1

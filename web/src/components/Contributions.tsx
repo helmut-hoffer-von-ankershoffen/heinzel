@@ -405,13 +405,13 @@ function FooterStatus({
       {body}
     </FooterItem>
   );
-  // Under a switch the provider's lines are its longer explanation: on demand in Details, never bullets.
+  // Under a switch the provider's first line is its status line when hz has none; the rest wait in Details, never bullets.
   if (item.toggle)
     return (
       <StatusControl
         entry={current}
         actions={actions}
-        details={item.detail?.length ? lines : undefined}
+        providerLines={item.detail?.map((line) => line.text)}
         frame={({ body, actions: row }) => pane(<div className="px-1.5">{body}</div>, row)}
       />
     );
@@ -421,12 +421,12 @@ function FooterStatus({
 function StatusControl({
   entry,
   actions,
-  details,
+  providerLines,
   frame,
 }: {
   entry: SchemaStatusEntry;
   actions?: ReactNode;
-  details?: ReactNode;
+  providerLines?: readonly string[];
   frame?: ComponentProps<typeof ContributionToggle>["frame"];
 }) {
   const client = useQueryClient();
@@ -437,7 +437,7 @@ function StatusControl({
     <ContributionToggle
       control={control}
       actions={actions}
-      details={details}
+      providerLines={providerLines}
       frame={frame}
       refresh={async (signal) => {
         const entries = await unwrap(api.GET("/system/ui/status", { params: { query: { item: entry.id } }, signal }));

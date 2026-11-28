@@ -1168,7 +1168,7 @@ describe("PluginsSection", () => {
       "Restarting Heinzelmännchen",
       "Waiting for Heinzelmännchen to come back",
       "Reloading the page",
-      "Checking that the plugin is installed",
+      "Verifying the plugin installation",
     ];
     expect(steps).toHaveLength(plan.length);
     expect(steps.map((step, index) => step.textContent?.startsWith(plan[index] ?? "-"))).toEqual(plan.map(() => true));

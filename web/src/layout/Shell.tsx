@@ -23,6 +23,7 @@ import { useVisualViewport } from "@/lib/viewport";
 import { anchorWorkspace } from "@/lib/workspaceAnchor";
 import { useNativeContract } from "@/native/useNativeContract";
 import { useNoticeStream } from "@/notifications/useNoticeStream";
+import { usePushRegistration } from "@/notifications/usePushRegistration";
 import { Onboarding } from "@/onboarding/OnboardingWizard";
 import { InstalledView, useViews, ViewSlot } from "@/plugins/Views";
 import { registerSlot, useYoutubeDock } from "@/sound/dock";
@@ -157,6 +158,7 @@ function Layout() {
   }, [mobile, setNavOpen]);
   const [searchOpen, setSearchOpen] = useState(false);
   useNoticeStream();
+  usePushRegistration();
   // Home is where the chat is (ADR 0045): going there opens it, beside Today or below it.
   const location = useLocation();
   const home = location.pathname === "/";

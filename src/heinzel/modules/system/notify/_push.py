@@ -1,0 +1,498 @@
+"""Notices also as pushes to your iPhone, iPad and Mac, end-to-end encrypted, through the Heinzel relay (ADR 0176).
+
+Dark behind the feature `push_notices`. A device registers over the paired connection with its APNs token and an
+X25519 public key; hz keeps it here, in `state_dir/notify/push/` (0700, files 0600), and registers a random route for
+it at the relay. Each due notice is sealed with HPKE (RFC 9180: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256,
+ChaCha20-Poly1305) for each device alone and sent to the relay, which sees the route, the ciphertext and an opaque
+collapse id, never a title, body, kind or notice id. A notice shown in the web app is cleared on every device it went
+to. Every relay request is signed with this install's Ed25519 key.
+
+Each notice is pushed at most once: claimed in the ledger before the relay is called. A failure is logged, not
+retried; a device the relay says is gone is dropped.
+"""
+
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import secrets
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
+from enum import StrEnum
+from http import HTTPStatus
+from pathlib import Path
+from typing import Literal, Protocol
+
+from cryptography.hazmat.primitives import hpke
+from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
+from pydantic import BaseModel, Field, ValidationError
+
+from heinzel import HeinzelError, Notice, NoticeKind
+from heinzel.kernel._logging import get_logger, log_event
+from heinzel.kernel.session._self_chat import SelfChatLedger
+
+_EVENTS = get_logger("system.notify")
+
+FEATURE = "push_notices"
+RELAY_URL = "https://push.heinzel.team"
+INFO = b"heinzel-push-v1"
+MAX_PAYLOAD = 2600
+"""Bytes of a payload before sealing: sealed and in base64url it stays under the relay's 3,600 and APNs' 4 KB."""
+WINDOW = timedelta(hours=1)
+"""Only notices that became due this recently are pushed, so switching push on doesn't replay a backlog."""
+CHAT_ROUTE = "/heinzel?chat="
+TIMEOUT = 10.0
+SUITE = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.CHACHA20_POLY1305)
+NEEDS_FEATURE = (
+    f"Push notifications need the preview feature {FEATURE}: add it to `features` under [hz] in your user "
+    f"configuration or set HZ_FEATURES={FEATURE}"
+)
+
+DEVICE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+TOKEN = re.compile(r"^[0-9a-f]{64,200}$")
+TOPIC = re.compile(r"^[A-Za-z0-9.-]{3,155}$")
+Platform = Literal["ios", "macos"]
+Environment = Literal["production", "sandbox"]
+
+
+class RelayAnswer(StrEnum):
+    """What the relay said to a request."""
+
+    SENT = "sent"
+    GONE = "gone"
+    """The device's token is no longer valid: drop the device."""
+    LIMITED = "limited"
+    FAILED = "failed"
+
+
+class Relay(Protocol):
+    """The Heinzel push relay, as hz uses it."""
+
+    def put_route(self, route: str, token: str, environment: str, topic: str) -> RelayAnswer:
+        """Register or rotate a device's token under `route`."""
+        ...
+
+    def delete_route(self, route: str) -> RelayAnswer:
+        """Unregister `route`."""
+        ...
+
+    def push(
+        self, route: str, ciphertext: str, collapse: str | None, kind: str, hint: str | None = None
+    ) -> RelayAnswer:
+        """Send one sealed payload: `alert` (shown by the extension) or `background` (the app handles it).
+
+        `hint` is the device key's opaque hint, so a device with a key per workspace knows which one opens it.
+        """
+        ...
+
+
+def b64(data: bytes) -> str:
+    """base64url without padding."""
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def unb64(text: str) -> bytes:
+    """Bytes of base64url without padding.
+
+    Raises:
+        ValueError: If `text` isn't base64url.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_-]*", text):
+        msg = "not base64url"
+        raise ValueError(msg)
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def _info(device: str) -> bytes:
+    return INFO + b"\x00" + device.encode()
+
+
+def seal(public_key: str, device: str, plaintext: bytes) -> str:
+    """`plaintext` sealed for one device: HPKE's encapsulated key, then the ciphertext, base64url."""
+    key = x25519.X25519PublicKey.from_public_bytes(unb64(public_key))
+    return b64(SUITE.encrypt(plaintext, key, info=_info(device)))
+
+
+def open_sealed(private_key: x25519.X25519PrivateKey, device: str, sealed: str) -> bytes:
+    """What `seal` sealed for this device; for tests and fixtures, the apps open it with CryptoKit."""
+    return SUITE.decrypt(unb64(sealed), private_key, info=_info(device))
+
+
+def signed_headers(
+    key: ed25519.Ed25519PrivateKey, method: str, path: str, body: bytes, timestamp: int
+) -> dict[str, str]:
+    """The headers that sign one relay request: the install, the time and Ed25519 over what the relay checks."""
+    public = key.public_key().public_bytes_raw()
+    text = f"heinzel-push-v1\n{method}\n{path}\n{timestamp}\n{hashlib.sha256(body).hexdigest()}".encode()
+    return {
+        "Heinzel-Install": b64(hashlib.sha256(public).digest()[:16]),
+        "Heinzel-Timestamp": str(timestamp),
+        "Heinzel-Signature": b64(key.sign(text)),
+    }
+
+
+class HttpRelay:
+    """The relay over HTTPS; enrols this install's key once, before its first other request."""
+
+    def __init__(
+        self,
+        base: str,
+        key: ed25519.Ed25519PrivateKey,
+        enrolled: Callable[[], bool],
+        enrol: Callable[[], None],
+        forget: Callable[[], None] = lambda: None,
+    ) -> None:
+        """`enrolled()` says whether this install enrolled at `base`; `enrol()` records that it did, `forget()` not."""
+        self.base = base.rstrip("/")
+        self.key = key
+        self._enrolled = enrolled
+        self._enrol = enrol
+        self._forget = forget
+
+    def _send(self, method: str, path: str, value: dict[str, object] | None) -> tuple[int, str]:
+        # A fresh nonce in every body: the relay accepts each signed request once (ADR 0176), so two identical intents
+        # (a second unregister, a repeated rotation) must be two distinct requests.
+        body = json.dumps({**(value or {}), "nonce": secrets.token_urlsafe(16)}, separators=(",", ":")).encode()
+        headers = signed_headers(self.key, method, path, body, int(time.time()))
+        headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(  # noqa: S310 - the relay's fixed https base
+            self.base + path, data=body, method=method, headers=headers
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # noqa: S310 - the relay's fixed https base
+                return response.status, ""
+        except urllib.error.HTTPError as error:
+            error.close()  # its body is never read: free it now
+            return error.code, str(error.reason or "")
+        except (urllib.error.URLError, OSError, TimeoutError) as error:
+            return 0, type(error).__name__
+
+    def _call(self, method: str, path: str, value: dict[str, object] | None = None) -> RelayAnswer:
+        if not self._enrolled():
+            public = self.key.public_key().public_bytes_raw()
+            status, _ = self._send("POST", "/v1/installs", {"public_key": b64(public)})
+            if status != HTTPStatus.OK:
+                return RelayAnswer.FAILED
+            self._enrol()
+        status, reason = self._send(method, path, value)
+        if status == HTTPStatus.OK:
+            return RelayAnswer.SENT
+        if status == HTTPStatus.GONE:  # the device's token is no longer valid
+            return RelayAnswer.GONE
+        if status == HTTPStatus.TOO_MANY_REQUESTS:
+            return RelayAnswer.LIMITED
+        if status == HTTPStatus.UNAUTHORIZED:
+            self._forget()  # the relay forgot this install (its key expired): enrol again next time
+        log_event(_EVENTS, "notify.push.relay", level=logging.WARNING, status=status, problem=reason[:80])
+        return RelayAnswer.FAILED
+
+    def put_route(self, route: str, token: str, environment: str, topic: str) -> RelayAnswer:
+        """Register or rotate a device's token."""
+        return self._call("PUT", f"/v1/routes/{route}", {"token": token, "environment": environment, "topic": topic})
+
+    def delete_route(self, route: str) -> RelayAnswer:
+        """Unregister a device's route."""
+        return self._call("DELETE", f"/v1/routes/{route}")
+
+    def push(
+        self, route: str, ciphertext: str, collapse: str | None, kind: str, hint: str | None = None
+    ) -> RelayAnswer:
+        """Send one sealed payload."""
+        value: dict[str, object] = {"route": route, "ciphertext": ciphertext, "kind": kind}
+        if collapse is not None:
+            value["collapse"] = collapse
+        if hint is not None:
+            value["hint"] = hint
+        return self._call("POST", "/v1/push", value)
+
+
+class PushDevice(BaseModel):
+    """A device registered for pushes, as kept on this machine: its token and key never leave it but to the relay."""
+
+    device: str = Field(pattern=DEVICE.pattern)
+    name: str = Field(max_length=100)
+    platform: Platform
+    environment: Environment
+    topic: str = Field(pattern=TOPIC.pattern)
+    token: str = Field(pattern=TOKEN.pattern)
+    public_key: str = Field(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]+$")
+    route: str = Field(pattern=r"^[A-Za-z0-9_-]{16,64}$")
+    registered: datetime
+
+
+class PushDeviceView(BaseModel):
+    """A registered device as listed: no token, no key."""
+
+    device: str = Field(description="The device's own id, random, made by the app.")
+    name: str = Field(description="What the app calls the device, such as `iPhone`.")
+    platform: Platform = Field(description="`ios` (iPhone and iPad) or `macos`.")
+    registered: datetime = Field(description="When it last registered.")
+
+
+class PushStatus(BaseModel):
+    """Whether notices also reach your devices as pushes, which kinds, and which devices."""
+
+    feature: bool = Field(description="Whether the preview feature `push_notices` is on; off, nothing is pushed.")
+    on: bool = Field(description="Whether `[system.notify] push` is on.")
+    kinds: dict[str, bool] = Field(description="Each kind of notice and whether it is pushed.")
+    devices: list[PushDeviceView] = Field(description="The devices registered for pushes.")
+    detail: str = Field(description="How it stands, in words.")
+
+
+def actions(notice: Notice) -> list[str]:
+    """What a notification offers: `reply` in a Heinzel chat, `decide` for a draft to approve; nothing else."""
+    if notice.route.startswith(CHAT_ROUTE):
+        return ["reply"]
+    if notice.kind is NoticeKind.DRAFT:
+        return ["decide"]
+    return []
+
+
+def payload(notice: Notice, route: str, now: datetime) -> bytes:
+    """A notice as the device reads it, at most `MAX_PAYLOAD` bytes: the body is cut to fit.
+
+    `at` (Unix seconds) lets the device drop a stale or replayed notice: older than APNs' 12-hour expiry.
+    """
+    value: dict[str, object] = {
+        "v": 1,
+        "type": "notice",
+        "at": int(now.timestamp()),
+        "id": notice.id,
+        "kind": notice.kind.value,
+        "title": notice.title[:200],
+        "body": notice.body,
+        "route": route[:1000],
+        "heinzel": notice.helper.name if notice.helper is not None else None,
+        "actions": actions(notice),
+    }
+    body = notice.body
+    while True:
+        data = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+        over = len(data) - MAX_PAYLOAD
+        if over <= 0:
+            return data
+        body = body[: max(0, len(body) - max(over // 2, 1) - 1)]
+        value["body"] = body + "…"
+
+
+def clear_payload(ids: Sequence[str], now: datetime) -> bytes:
+    """A request to remove these notices from Notification Center."""
+    value = {"v": 1, "type": "clear", "at": int(now.timestamp()), "ids": list(ids)}
+    return json.dumps(value, separators=(",", ":")).encode()
+
+
+def key_hint(public_key: str) -> str:
+    """An opaque digest of a device's public key: which of its keys (one per workspace) opens a push."""
+    return b64(hashlib.sha256(unb64(public_key)).digest()[:12])
+
+
+def _check(values: dict[str, str]) -> None:
+    """Refuse a registration that isn't what an app sends.
+
+    Raises:
+        HeinzelError: If a value is malformed.
+    """
+    try:
+        key = unb64(values["public_key"])
+        x25519.X25519PublicKey.from_public_bytes(key)
+    except ValueError:
+        msg = "The device's public key isn't an X25519 key"
+        raise HeinzelError(msg) from None
+    if not DEVICE.match(values["device"]):
+        msg = "The device id isn't a UUID"
+        raise HeinzelError(msg)
+    if not TOKEN.match(values["token"]):
+        msg = "The APNs token isn't hexadecimal"
+        raise HeinzelError(msg)
+    if values.get("environment") == "sandbox":
+        msg = (
+            "This build uses the APNs sandbox, and the Heinzel push key is production-only: only TestFlight and App "
+            "Store builds can receive pushes"
+        )
+        raise HeinzelError(msg)
+
+
+class Pusher:
+    """The devices, this install's relay key, and which notices went to which devices; all in one private directory."""
+
+    def __init__(self, directory: Path, relay_url: str = RELAY_URL) -> None:
+        """Keep the push state under `directory`; nothing is written until something registers."""
+        self.directory = directory
+        self.ledger = SelfChatLedger(directory, "push", ("devices", "sent", "cleared", "install"))
+        self.relay_url = relay_url
+        self.relay: Callable[[], Relay] = lambda: HttpRelay(
+            self.relay_url, self.install_key(), self._enrolled, self._enrol, self._forget
+        )
+
+    def _enrolled(self) -> bool:
+        with self.ledger.locked() as state:
+            return state["install"].get("enrolled") == self.relay_url
+
+    def _enrol(self) -> None:
+        with self.ledger.locked() as state:
+            state["install"]["enrolled"] = self.relay_url
+
+    def _forget(self) -> None:
+        with self.ledger.locked() as state:
+            state["install"].pop("enrolled", None)
+
+    def install_key(self) -> ed25519.Ed25519PrivateKey:
+        """This install's Ed25519 key for the relay, made once, kept 0600."""
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = self.directory / "install.key"
+        try:
+            return ed25519.Ed25519PrivateKey.from_private_bytes(path.read_bytes())
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            # Damaged: replace it, and enrol the new key, since the relay knows only the old one.
+            path.unlink(missing_ok=True)
+            self._forget()
+        key = ed25519.Ed25519PrivateKey.generate()
+        partial = path.with_name(f".install.key.{os.getpid()}")
+        descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(key.private_bytes_raw())
+        try:
+            os.link(partial, path)  # the first writer wins; a concurrent one reads its key
+        except FileExistsError:
+            partial.unlink()
+            return ed25519.Ed25519PrivateKey.from_private_bytes(path.read_bytes())
+        partial.unlink()
+        return key
+
+    def _collapse(self, notice_id: str) -> str:
+        with self.ledger.locked() as state:
+            secret = state["install"].get("collapse")
+            if secret is None:
+                secret = state["install"]["collapse"] = secrets.token_hex(32)
+        return b64(hmac.new(bytes.fromhex(secret), notice_id.encode(), hashlib.sha256).digest()[:24])
+
+    def devices(self) -> list[PushDevice]:
+        """The registered devices; a damaged entry is skipped."""
+        if not self.ledger.path.exists():
+            return []
+        with self.ledger.locked() as state:
+            stored = list(state["devices"].values())
+        found: list[PushDevice] = []
+        for text in stored:
+            try:
+                found.append(PushDevice.model_validate_json(text))
+            except ValidationError:
+                continue
+        return found
+
+    def register(self, values: dict[str, str], now: datetime) -> PushDevice:
+        """Register a device, or rotate its token: the same device keeps its route.
+
+        Raises:
+            HeinzelError: If the registration is malformed or the relay refused it.
+        """
+        _check(values)
+        known = {d.device: d for d in self.devices()}
+        route = known[values["device"]].route if values["device"] in known else b64(secrets.token_bytes(18))
+        try:
+            device = PushDevice.model_validate({**values, "route": route, "registered": now})
+        except ValidationError as error:
+            msg = f"The registration is invalid: {error.errors()[0]['loc'][0]}"
+            raise HeinzelError(msg) from None
+        answer = self.relay().put_route(route, device.token, device.environment, device.topic)
+        if answer is not RelayAnswer.SENT:
+            msg = f"The push relay refused the device ({answer.value}); try again later"
+            raise HeinzelError(msg)
+        with self.ledger.locked() as state:
+            state["devices"].pop(device.device, None)
+            state["devices"][device.device] = device.model_dump_json()
+        return device
+
+    def unregister(self, device: str) -> bool:
+        """Forget a device here and at the relay; whether it was registered."""
+        found = next((d for d in self.devices() if d.device == device), None)
+        if found is None:
+            return False
+        self._drop(found)
+        self.relay().delete_route(found.route)
+        return True
+
+    def _drop(self, device: PushDevice) -> None:
+        with self.ledger.locked() as state:
+            state["devices"].pop(device.device, None)
+
+    def send(
+        self,
+        notices: Sequence[Notice],
+        wanted: Callable[[NoticeKind], bool],
+        route: Callable[[Notice], str],
+        now: datetime,
+    ) -> tuple[int, list[str]]:
+        """Push the due, recent notices not pushed yet to every device: how many pushes, and the ids a Mac took.
+
+        Never raises for the relay: a failure is logged and the rest wait for the next notice.
+        """
+        devices = self.devices()
+        if not devices:
+            return 0, []
+        relay = self.relay()
+        pushed, to_mac = 0, list[str]()
+        for notice in notices:
+            if not (
+                notice.popup
+                and notice.delivered_by is None
+                and notice.resolved_at is None
+                and now - WINDOW <= notice.due <= now
+                and (notice.expires is None or now < notice.expires)
+                and wanted(notice.kind)
+            ):
+                continue
+            with self.ledger.locked() as state:
+                if notice.id in state["sent"]:
+                    continue
+                state["sent"][notice.id] = json.dumps({"at": now.isoformat(), "devices": [d.device for d in devices]})
+            plaintext, collapse = payload(notice, route(notice), now), self._collapse(notice.id)
+            for device in devices:
+                kind = "background" if device.platform == "macos" else "alert"
+                answer = self._push(relay, device, plaintext, collapse, kind)
+                if answer is RelayAnswer.SENT:
+                    pushed += 1
+                    if device.platform == "macos":
+                        to_mac.append(notice.id)
+        return pushed, sorted(set(to_mac))
+
+    def clear(self, notices: Sequence[Notice], seen: Callable[[Notice], bool], now: datetime) -> int:
+        """Remove notices `seen` elsewhere from every device they went to, once; how many clears were sent."""
+        if not self.ledger.path.exists():
+            return 0
+        with self.ledger.locked() as state:
+            pending = {
+                n.id: json.loads(state["sent"][n.id]).get("devices", [])
+                for n in notices
+                if n.id in state["sent"] and n.id not in state["cleared"] and seen(n)
+            }
+            for notice_id in pending:
+                state["cleared"][notice_id] = "1"
+        if not pending:
+            return 0
+        relay, sent = self.relay(), 0
+        for device in self.devices():
+            ids = sorted(i for i, targets in pending.items() if device.device in targets)
+            if ids and self._push(relay, device, clear_payload(ids, now), None, "background") is RelayAnswer.SENT:
+                sent += 1
+        return sent
+
+    def _push(self, relay: Relay, device: PushDevice, plaintext: bytes, collapse: str | None, kind: str) -> RelayAnswer:
+        try:
+            sealed = seal(device.public_key, device.device, plaintext)
+            answer = relay.push(device.route, sealed, collapse, kind, hint=key_hint(device.public_key))
+        except Exception as exc:  # noqa: BLE001 - isolation boundary: a push never costs the notice
+            log_event(_EVENTS, "notify.push.failed", level=logging.WARNING, problem=type(exc).__name__)
+            return RelayAnswer.FAILED
+        if answer is RelayAnswer.GONE:
+            self._drop(device)
+            log_event(_EVENTS, "notify.push.gone", level=logging.INFO, platform=device.platform)
+        return answer

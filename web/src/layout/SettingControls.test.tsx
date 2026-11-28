@@ -2,15 +2,18 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SchemaSettingInfo } from "@/api/client";
+import { pendingSettings } from "./pendingSettings";
 import { SchemaValue } from "./SchemaValue";
-import { Row } from "./SettingControls";
+import { Row as SettingRow } from "./SettingControls";
+import { SettingsRestartBar } from "./SettingsRestartBar";
 import { controlFor, unwrap } from "./settingSchema";
 
 const mutate = vi.fn();
-const mutateAsync = vi.fn();
+const batch = vi.fn();
 const capabilities = vi.hoisted(() => ({ pending: false }));
 vi.mock("@/api/queries", () => ({
-  useSetSetting: () => ({ mutate, mutateAsync, isPending: false }),
+  useSetSetting: () => ({ mutate, mutateAsync: vi.fn(), isPending: false }),
+  useSetSettings: () => ({ mutateAsync: batch, error: null }),
   useCapabilities: () => ({
     data: capabilities.pending
       ? undefined
@@ -49,7 +52,7 @@ vi.mock("@/api/queries", () => ({
           ],
         },
   }),
-  useConfig: () => ({ data: { can_reveal: false } }),
+  useConfig: () => ({ data: { can_reveal: false, settings: [] } }),
   useInfo: () => ({ data: { modules: [{ qualname: "maple", summary: "Sample calendar" }] } }),
 }));
 vi.mock("@/features/runtime/lifecycle/RestartAndApply", () => ({
@@ -61,6 +64,7 @@ vi.mock("@/features/runtime/lifecycle/RestartAndApply", () => ({
     onApplied,
     target,
     deferredMessage,
+    cancel,
   }: {
     changes: string[];
     settings?: { section: string; key: string; value: unknown }[];
@@ -69,6 +73,7 @@ vi.mock("@/features/runtime/lifecycle/RestartAndApply", () => ({
     onApplied?: () => void;
     target: string;
     deferredMessage: string;
+    cancel?: { label: string; onClick: () => void };
   }) => (
     <>
       <output data-testid="expected-settings">{JSON.stringify(settings ?? [])}</output>
@@ -86,14 +91,30 @@ vi.mock("@/features/runtime/lifecycle/RestartAndApply", () => ({
       <button type="button" onClick={() => void onUnsupported().catch(() => undefined)}>
         Unsupported restart
       </button>
+      {cancel && (
+        <button type="button" onClick={cancel.onClick}>
+          {cancel.label}
+        </button>
+      )}
     </>
   ),
 }));
 
 beforeEach(() => {
   mutate.mockClear();
-  mutateAsync.mockReset().mockResolvedValue({});
+  batch.mockReset().mockResolvedValue({});
+  pendingSettings.reset();
 });
+
+/** A row as Settings shows it: with the dialog's one bar for changes that wait for a restart. */
+function Row({ setting }: { setting: SchemaSettingInfo }) {
+  return (
+    <>
+      <SettingRow setting={setting} />
+      <SettingsRestartBar />
+    </>
+  );
+}
 
 const setting = (source: string): SchemaSettingInfo => ({
   section: "sample",
@@ -184,9 +205,9 @@ describe("Schema setting metadata", () => {
     render(<Row setting={setting("user")} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Reset" }));
-    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: /Restart and apply: Limit/ }));
-    expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({ key: "sample.limit", value: null });
+    expect(batch).toHaveBeenCalledExactlyOnceWith({ assign: [], unset: ["sample.limit"] });
   });
 
   it("stages an ordinary switch value until the shared confirmation is pressed", async () => {
@@ -203,9 +224,9 @@ describe("Schema setting metadata", () => {
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole("switch", { name: "Enabled" }));
-    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: /Restart and apply: Enabled/ }));
-    expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({ key: "sample.enabled", value: "false" });
+    expect(batch).toHaveBeenCalledExactlyOnceWith({ assign: ["sample.enabled=false"], unset: [] });
   });
 
   it("shows a staged adapter choice as chosen until it is applied or cancelled", async () => {
@@ -230,8 +251,8 @@ describe("Schema setting metadata", () => {
     const choice = screen.getByRole("combobox", { name: "Calendar" });
     await user.selectOptions(choice, "maple");
     expect(choice).toHaveValue("maple");
-    expect(mutateAsync).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(batch).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Discard" }));
     expect(screen.getByRole("combobox", { name: "Calendar" })).toHaveValue("");
   });
 
@@ -245,7 +266,7 @@ describe("Schema setting metadata", () => {
     const notice = screen.getByText(/Changed elsewhere/);
     expect(notice).toHaveAttribute("role", "status");
     expect(notice.textContent?.length).toBeLessThanOrEqual(60);
-    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
     await user.click(screen.getByRole("switch", { name: "Enabled" }));
     expect(screen.queryByText(/Changed elsewhere/)).not.toBeInTheDocument();
   });
@@ -254,7 +275,7 @@ describe("Schema setting metadata", () => {
     "never flags its own save as changed elsewhere, even when the refetch lands first (%s)",
     async (button) => {
       const { rerender } = render(<Row setting={enabled(true)} />);
-      mutateAsync.mockImplementation(async () => {
+      batch.mockImplementation(async () => {
         rerender(<Row setting={enabled(false)} />);
         await new Promise((resolve) => setTimeout(resolve, 0));
         return {};
@@ -269,7 +290,7 @@ describe("Schema setting metadata", () => {
 
   it("watches for a change elsewhere again when its own save failed", async () => {
     const { rerender } = render(<Row setting={enabled(true)} />);
-    mutateAsync.mockRejectedValue(new Error("refused"));
+    batch.mockRejectedValue(new Error("refused"));
     const user = userEvent.setup();
     await user.click(screen.getByRole("switch", { name: "Enabled" }));
     await user.click(screen.getByRole("button", { name: "Unsupported restart" }));
@@ -298,11 +319,11 @@ describe("Schema setting metadata", () => {
     await user.click(screen.getByRole("switch", { name: "Enabled" }));
     expect(screen.getByTestId("restart-target")).toHaveTextContent("hz ui");
     expect(screen.getByTestId("deferred-message")).toHaveTextContent(
-      "Saved Enabled. This server cannot restart hz ui. Run `hz ui serve` in a terminal to apply this setting.",
+      "Saved. This server can't restart hz ui. Run `hz ui serve` in a terminal to apply these settings.",
     );
-    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Unsupported restart" }));
-    expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({ key: "sample.enabled", value: "false" });
+    expect(batch).toHaveBeenCalledExactlyOnceWith({ assign: ["sample.enabled=false"], unset: [] });
   });
 
   it("never populates a secret editor with a masked report value", () => {
@@ -586,11 +607,11 @@ describe("Safe generic setting edits", () => {
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Token"), "example-replacement");
     await user.tab();
-    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: /Restart and apply: Token/ }));
-    expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({ key: "sample.token", value: '"example-replacement"' });
+    expect(batch).toHaveBeenCalledExactlyOnceWith({ assign: ['sample.token="example-replacement"'], unset: [] });
     expect(screen.getByLabelText("Token")).toHaveValue("");
   });
 
@@ -706,7 +727,7 @@ it("stages registered preview switches and preserves unknown configured values",
   await user.click(screen.getByRole("switch", { name: "Connected history" }));
   expect(screen.getByTestId("expected-settings")).toHaveTextContent('"value":["old_flag","connected_history"]');
   await user.click(screen.getByRole("button", { name: "Restart and apply: Preview features" }));
-  expect(mutateAsync).toHaveBeenCalledWith({ key: "hz.features", value: '["old_flag", "connected_history"]' });
+  expect(batch).toHaveBeenCalledWith({ assign: ['hz.features=["old_flag", "connected_history"]'], unset: [] });
 });
 
 it("disables preview switches overridden by the environment", () => {
@@ -749,9 +770,9 @@ it.each(["project", "explicit", "env"])(
     rerender(<Row setting={{ ...features, source }} />);
     expect(screen.getByRole("switch", { name: "Connected history" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Restart and apply: Preview features" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
-    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(screen.getByText(/Changed elsewhere/)).toHaveAttribute("role", "status");
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    expect(batch).not.toHaveBeenCalled();
   },
 );
 

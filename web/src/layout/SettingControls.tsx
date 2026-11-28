@@ -6,12 +6,12 @@ import { useEffect, useId, useState } from "react";
 import { api, type SchemaSettingInfo, unwrap as unwrapResponse } from "@/api/client";
 import { useConfig, useSetSetting } from "@/api/queries";
 import { Button } from "@/components/ui/button";
-import { RestartAndApply } from "@/features/runtime/lifecycle/RestartAndApply";
 import { useAutoUpdateHeld } from "@/features/runtime/updates/autoUpdateApi";
 import { TEAM_SHORT_NAME_KEY, useTeamShortName } from "@/features/team/shortName";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { ChannelStatement } from "./ChannelStatement";
+import { pendingSettings, usePendingSettings } from "./pendingSettings";
 import { SchemaValue } from "./SchemaValue";
 import { controlFor, type JsonSchema, toToml, unwrap } from "./settingSchema";
 import { inWords } from "./settingsSections";
@@ -84,14 +84,15 @@ function SettingRowEditor({
   suggestion?: string;
 }) {
   const save = useSetSetting();
-  const [staged, setStaged] = useState<unknown | undefined>(undefined);
-  const [editorVersion, setEditorVersion] = useState(0);
-  // The server value a change was staged against: when it changes elsewhere meanwhile, the stage is dropped and
-  // says so, never saved over the newer value. Once saved, the server holds the change, so nothing is watched.
-  const [stagedOver, setStagedOver] = useState<string | undefined>(undefined);
-  const [dropped, setDropped] = useState(false);
-  const serverValue = JSON.stringify(setting.value ?? null);
   const key = `${setting.section}.${setting.key}`;
+  // A change that needs a restart waits in the dialog's one list (SettingsRestartBar) until Restart and apply, so
+  // several are applied with one restart. It was made against the server value it saw: when that changes elsewhere
+  // meanwhile, the change is dropped and says so, never saved over the newer value.
+  const pending = usePendingSettings();
+  const staged = pending.changes.find((change) => change.key === key);
+  const dropped = pending.dropped.includes(key);
+  const serverValue = JSON.stringify(setting.value ?? null);
+  useEffect(() => pendingSettings.observe(key, serverValue), [key, serverValue]);
   const fromEnv = setting.source === "env";
   const ownValue = setting.source === "user";
   const value = setting.value ?? setting.default;
@@ -110,31 +111,39 @@ function SettingRowEditor({
     control.kind === "object" ||
     (control.kind === "installed" && control.multiple);
   const featureOverride = !!catalog && (setting.source === "project" || setting.source === "explicit");
-  const disabled = fromEnv || featureOverride || managed !== null || save.isPending;
+  const disabled = fromEnv || featureOverride || managed !== null || save.isPending || pending.saving;
+  const controlled = fromEnv || featureOverride || managed !== null;
+  useEffect(() => {
+    if (controlled) pendingSettings.drop(key);
+  }, [controlled, key]);
   // A live setting needs no restart: the server reads it again by itself, so a change is saved at once.
   const live = schema?.["x-live"] === true;
   const commit = (next: unknown) => {
-    setDropped(false);
     if (live) {
       save.mutate({ key, value: next === null ? null : key === TEAM_SHORT_NAME_KEY ? toToml(next) : asConfig(next) });
       return;
     }
-    setStaged(next);
-    setStagedOver((over) => over ?? serverValue);
+    pendingSettings.stage(
+      {
+        key,
+        title,
+        value: next,
+        text: next === null ? null : control.kind === "text" && typeof next === "string" ? next : toToml(next),
+        over: serverValue,
+        // Secret values are excluded: the backend never exposes them in its loaded-settings proof.
+        expected: secret
+          ? null
+          : {
+              section: setting.section,
+              key: setting.key,
+              value: next === null ? (setting.default ?? null) : normalizeSettingValue(next, schema),
+            },
+      },
+      // A secret is never known here, so a new one is always a change.
+      secret ? undefined : next === null ? setting.value : value,
+    );
   };
-  useEffect(() => {
-    if (stagedOver === undefined || serverValue === stagedOver) return;
-    setStaged(undefined);
-    setStagedOver(undefined);
-    setEditorVersion((version) => version + 1);
-    setDropped(true);
-  }, [serverValue, stagedOver]);
-  const clearStage = () => {
-    setStaged(undefined);
-    setStagedOver(undefined);
-    setEditorVersion((version) => version + 1);
-  };
-  const selection = staged === undefined ? value : staged;
+  const selection = staged === undefined ? value : staged.value;
   const selected = Array.isArray(selection) ? selection : [];
   const editor = catalog ? (
     <div className="space-y-3">
@@ -161,7 +170,12 @@ function SettingRowEditor({
   ) : secret ? (
     <SecretValue id={inputId} disabled={disabled} onCommit={commit} />
   ) : typeof value === "boolean" || control.kind === "switch" ? (
-    <Switch id={inputId} on={value === true && managed === null} disabled={disabled} onToggle={() => commit(!value)} />
+    <Switch
+      id={inputId}
+      on={selection === true && managed === null}
+      disabled={disabled}
+      onToggle={() => commit(selection !== true)}
+    />
   ) : schema && control.kind !== "text" ? (
     <SchemaValue
       id={wide ? undefined : inputId}
@@ -175,9 +189,16 @@ function SettingRowEditor({
     />
   ) : (
     <TextValue
-      key={editorVersion}
       id={inputId}
-      value={setting.value === null || setting.value === undefined ? "" : asConfig(setting.value)}
+      value={
+        staged !== undefined
+          ? staged.value === null
+            ? ""
+            : asConfig(staged.value)
+          : setting.value === null || setting.value === undefined
+            ? ""
+            : asConfig(setting.value)
+      }
       placeholder={
         suggestion ||
         (setting.default === null || setting.default === undefined ? t("settings.notSet") : asConfig(setting.default))
@@ -201,21 +222,6 @@ function SettingRowEditor({
       {t("settings.reset")}
     </Button>
   );
-  const serializedStaged =
-    staged === null ? null : control.kind === "text" && typeof staged === "string" ? staged : toToml(staged);
-  // Our own save changes the server value too: stop watching before it, so its refetch is never "changed
-  // elsewhere"; a failed save watches again.
-  const saveStaged = async () => {
-    const over = stagedOver;
-    setStagedOver(undefined);
-    try {
-      await save.mutateAsync({ key, value: serializedStaged });
-    } catch (error) {
-      setStagedOver(over);
-      throw error;
-    }
-  };
-  const persistStaged = saveStaged;
   return (
     <li className="border-b border-border/70 py-4 last:border-b-0">
       <div className="flex flex-wrap items-start gap-x-6 gap-y-2 max-sm:flex-col">
@@ -233,6 +239,7 @@ function SettingRowEditor({
           {setting.key === "update_channel" && <ChannelStatement value={setting.value} />}
           {fromEnv && <p className="mt-1 text-xs text-warn">{t("settings.fromEnv", { env: setting.env })}</p>}
           {featureOverride && <p className="mt-1 text-xs text-warn">{t("settings.featureOverride")}</p>}
+          {staged !== undefined && <p className="mt-1 text-xs text-warn">{t("settings.pending.mark")}</p>}
           {dropped && (
             <p role="status" className="mt-1 text-xs text-warn">
               {t("settings.stagedDropped")}
@@ -255,50 +262,6 @@ function SettingRowEditor({
         // biome-ignore lint/a11y/useSemanticElements: a group of controls named by the setting's label
         <div role="group" aria-labelledby={inputId} className="mt-3">
           {editor}
-        </div>
-      )}
-      {staged !== undefined && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
-          {!(catalog && (fromEnv || featureOverride)) && (
-            <RestartAndApply
-              target="hz ui"
-              changes={[title]}
-              // Secret values are intentionally excluded: the backend never exposes them in its loaded-settings proof.
-              settings={
-                secret
-                  ? []
-                  : [
-                      {
-                        section: setting.section,
-                        key: setting.key,
-                        value: staged === null ? (setting.default ?? null) : normalizeSettingValue(staged, schema),
-                      },
-                    ]
-              }
-              preserve={async () => {
-                await saveStaged();
-                return true;
-              }}
-              onUnsupported={persistStaged}
-              deferredMessage={`Saved ${title}. This server cannot restart hz ui. Run \`hz ui serve\` in a terminal to apply this setting.`}
-              onApplied={clearStage}
-            />
-          )}
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={save.isPending}
-            onClick={clearStage}
-            className="text-muted-foreground"
-          >
-            {t("lifecycle.cancel")}
-          </Button>
-          {save.error && (
-            <span role="alert" className="text-xs text-bad">
-              {save.error.message}
-            </span>
-          )}
         </div>
       )}
     </li>

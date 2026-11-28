@@ -68,3 +68,69 @@ def test_refresh_requires_paired_capabilities(bundle, missing):
     else:
         with pytest.raises(guard.ConfigurationError):
             guard.verify_metadata(bundle, team, **arguments)
+
+
+def _cloud_app(environment: str, authorized_environment: str | None = None):
+    """An iCloud-signed Mac app (no widget refresh) whose push environment is signed and authorized as given."""
+    now = datetime.now(UTC)
+    team = "ABCDEFGHIJ"
+    identity = f"{team}.{guard.APP}"
+    push = f"{team}.{guard.PUSH_GROUP}"
+    signed = {
+        guard.APP_ID: identity,
+        guard.GROUPS: [f"{team}.team.heinzel.apple.activity"],
+        guard.KEYCHAIN: [identity, push],
+        guard.APS: environment,
+        "com.apple.security.device.audio-input": True,
+    }
+    authorized = {
+        guard.APP_ID: identity,
+        guard.KEYCHAIN: [f"{team}.*"],
+        guard.APS: authorized_environment or environment,
+    }
+    profile = {
+        "Platform": ["OSX"],
+        "TeamIdentifier": [team],
+        "ApplicationIdentifierPrefix": [team],
+        "ExpirationDate": now + timedelta(days=1),
+        "DeveloperCertificates": [b"fixture"],
+        "Entitlements": authorized,
+    }
+    info = {"CFBundleIdentifier": guard.APP}
+    return team, {"info": info, "profile": profile, "signed": signed, "certificate": b"fixture", "now": now}
+
+
+@pytest.mark.parametrize(
+    ("distribution", "environment", "accepted"),
+    [
+        ("developer-id", "production", True),
+        ("developer-id", "development", False),
+        ("development", "development", True),
+        ("development", "production", False),
+    ],
+)
+def test_push_environment_matches_the_distribution(distribution, environment, accepted):
+    """A Developer ID release pushes in production only; development only for Apple Development builds (ADR 0176)."""
+    team, arguments = _cloud_app(environment)
+    if accepted:
+        guard.verify_metadata(guard.APP, team, distribution=distribution, **arguments)
+    else:
+        with pytest.raises(guard.ConfigurationError, match="push environment"):
+            guard.verify_metadata(guard.APP, team, distribution=distribution, **arguments)
+
+
+def test_the_release_check_defaults_to_production_and_profile_must_agree():
+    team, arguments = _cloud_app("development")
+    with pytest.raises(guard.ConfigurationError, match="push environment"):
+        guard.verify_metadata(guard.APP, team, **arguments)
+    team, arguments = _cloud_app("production", authorized_environment="development")
+    with pytest.raises(guard.ConfigurationError, match="push environment"):
+        guard.verify_metadata(guard.APP, team, **arguments)
+
+
+def test_package_passes_its_distribution_to_the_cloud_check():
+    script = (Path(__file__).resolve().parents[3] / "apple/scripts/package-macos").read_text()
+    assert (
+        'scripts/verify-macos-cloud.py "$archived_app" "$HEINZEL_MAC_SIGNING_TEAM" "$widget_refresh" "$distribution"'
+        in script
+    )

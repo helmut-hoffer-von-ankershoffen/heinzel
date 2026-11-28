@@ -1,20 +1,21 @@
 // Settings as a dialog over the screen, as in Claude: search and sections on the left, one row per setting on the
 // right with its control. Every change is `hz system config set|unset` in the user's configuration.
 
-import { FolderOpen, Monitor, Moon, Sun, X } from "lucide-react";
+import { FolderOpen, Monitor, Moon, RotateCw, Sun, Trash2, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
 import type { SchemaConfigReport, SchemaSettingInfo } from "@/api/client";
 import { useConfig, useExpert, useInfo, useNavigation, usePlugins, useRevealConfig, useSetExpert } from "@/api/queries";
 import { VisualizationSettings } from "@/audio/VisualizationSettings";
 import { ContributionControls, ContributionToggles } from "@/components/Contributions";
 import { Loaded } from "@/components/common";
-import { PaneAction } from "@/components/PaneActions";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
 import { type MessageKey, t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { ChatChannelSettings } from "@/notifications/ChatChannelSettings";
 import { NotificationSettings } from "@/notifications/NotificationSettings";
+import { PushSettings } from "@/notifications/PushSettings";
 import { ViewSlot } from "@/plugins/Views";
 import { SoundSettings } from "@/sound/SoundControls";
 import { AiAccessSetting } from "./AiAccessSetting";
@@ -25,7 +26,9 @@ import { DaemonSettings } from "./DaemonSettings";
 import { FROM_CLAUDE, FromClaudeSection } from "./FromClaudeSection";
 import { McpSettings } from "./McpSettings";
 import { ModuleHeader, PluginsSection } from "./PluginsSection";
+import { pendingSettings, usePendingSettings } from "./pendingSettings";
 import { Row, Switch } from "./SettingControls";
+import { pendingCount, SettingsRestartBar } from "./SettingsRestartBar";
 import type { JsonSchema } from "./settingSchema";
 import {
   CONNECTORS,
@@ -57,14 +60,27 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
   const [query, setQuery] = useState(initialQuery);
   const searchRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
+  const promptId = useId();
+  const pending = usePendingSettings();
+  // Closing with changes that wait for a restart asks first: Restart now, Keep for later, or Discard.
+  const [asking, setAsking] = useState(false);
+  const [start, setStart] = useState(0);
+  const [closeWhenApplied, setCloseWhenApplied] = useState(false);
+  const unsaved = pending.changes.length > 0 && !pending.saved;
+  const requestClose = () => {
+    if (unsaved) setAsking(true);
+    else onClose();
+  };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape") onClose();
+    if (event.key !== "Escape") return;
+    if (asking) setAsking(false);
+    else requestClose();
   };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a click on the backdrop closes it; Escape and the close button do for keyboards
     <div
       className="viewport-overlay fixed z-(--layer-modal) flex items-center justify-center bg-black/50 p-4"
-      onMouseDown={onClose}
+      onMouseDown={requestClose}
     >
       <div
         role="dialog"
@@ -79,7 +95,7 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
             {t("settings.title")}
           </h2>
           <div data-pane-chrome="" className="ml-auto">
-            <PaneAction ghost icon={X} onClick={onClose}>
+            <PaneAction ghost icon={X} onClick={requestClose}>
               {t("settings.close")}
             </PaneAction>
           </div>
@@ -96,6 +112,66 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
             />
           )}
         </Loaded>
+        {asking && <hr className="shrink-0 border-border" />}
+        {asking && (
+          <div
+            role="alertdialog"
+            aria-modal="false"
+            aria-labelledby={promptId}
+            className="shrink-0 space-y-2 bg-popover px-5 py-3 text-sm max-sm:px-4"
+          >
+            <p id={promptId} className="text-ui font-medium">
+              {t("settings.pending.closeTitle")}
+            </p>
+            <p className="text-muted-foreground">
+              {t("settings.pending.closeBody", { count: pendingCount(pending.changes.length) })}
+            </p>
+            <PaneActions align="end" words="all">
+              <PaneAction
+                key="discard"
+                icon={Trash2}
+                onClick={() => {
+                  pendingSettings.discard();
+                  setAsking(false);
+                  onClose();
+                }}
+              >
+                {t("settings.pending.discard")}
+              </PaneAction>
+              <PaneAction
+                key="keep"
+                icon={X}
+                onClick={() => {
+                  setAsking(false);
+                  onClose();
+                }}
+              >
+                {t("settings.pending.keep")}
+              </PaneAction>
+              <PaneAction
+                key="restart"
+                icon={RotateCw}
+                primary
+                autoFocus
+                onClick={() => {
+                  setAsking(false);
+                  setCloseWhenApplied(true);
+                  setStart((count) => count + 1);
+                }}
+              >
+                {t("settings.pending.restartNow")}
+              </PaneAction>
+            </PaneActions>
+          </div>
+        )}
+        <SettingsRestartBar
+          start={start || undefined}
+          onApplied={() => {
+            if (!closeWhenApplied) return;
+            setCloseWhenApplied(false);
+            onClose();
+          }}
+        />
       </div>
     </div>
   );
@@ -314,6 +390,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
                 </div>
               )}
             {current === "notifications" && <ChatChannelSettings />}
+            {current === "notifications" && <PushSettings />}
             <ViewSlot slot="settings" section={page.module ?? current} />
             {(page.module || TOGGLES[current]) && (
               <>

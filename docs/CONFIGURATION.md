@@ -172,6 +172,14 @@ does not inherit it.
 | `chat_notifications` | `HZ_SYSTEM_NOTIFY__CHAT_NOTIFICATIONS` | `False` | Also send every notice that pops up to your own direct messages, through your chat connector, if it can. The app keeps showing them. Never read from a project's hz.toml. |
 | `chat_questions` | `HZ_SYSTEM_NOTIFY__CHAT_QUESTIONS` | `False` | Also ask a Heinzel's questions in your own direct messages, through your chat connector, if it can: its whole message, which may quote what it read. The first answer counts, in the app or in chat. Never read from a project's hz.toml. |
 | `chat_wait_minutes` | `HZ_SYSTEM_NOTIFY__CHAT_WAIT_MINUTES` | `5` | How long a question waits for your answer in chat; then it stays open in the app. Never read from a project's hz.toml. |
+| `push` | `HZ_SYSTEM_NOTIFY__PUSH` | `False` | Also push every notice that pops up to the iPhone, iPad and Mac apps you registered, end-to-end encrypted through the Heinzel push relay. Needs the preview feature push_notices. Never read from a project's hz.toml. |
+| `push_draft` | `HZ_SYSTEM_NOTIFY__PUSH_DRAFT` | `True` | Push drafts to approve to your devices too, when push is on. Never read from a project's hz.toml. |
+| `push_heinzel` | `HZ_SYSTEM_NOTIFY__PUSH_HEINZEL` | `True` | Push Heinzel notifications to your devices too, when push is on. Never read from a project's hz.toml. |
+| `push_failed` | `HZ_SYSTEM_NOTIFY__PUSH_FAILED` | `True` | Push failed runs to your devices too, when push is on. Never read from a project's hz.toml. |
+| `push_doctor` | `HZ_SYSTEM_NOTIFY__PUSH_DOCTOR` | `True` | Push health problems to your devices too, when push is on. Never read from a project's hz.toml. |
+| `push_release` | `HZ_SYSTEM_NOTIFY__PUSH_RELEASE` | `True` | Push new releases to your devices too, when push is on. Never read from a project's hz.toml. |
+| `push_plugin` | `HZ_SYSTEM_NOTIFY__PUSH_PLUGIN` | `True` | Push plugin notices to your devices too, when push is on. Never read from a project's hz.toml. |
+| `push_calendar` | `HZ_SYSTEM_NOTIFY__PUSH_CALENDAR` | `True` | Push calendar reminders to your devices too, when push is on. Never read from a project's hz.toml. |
 
 ## `[system.plugin]`
 

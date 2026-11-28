@@ -1358,7 +1358,7 @@ class PluginService:
     ) -> PluginChange:
         """Install the confirmed `candidate`, check and record it, telling each step (ADR 0056) as it happens.
 
-        The steps are the install, the check that exactly it is installed, then each plugin it needs, as the installed
+        The steps are the install, the verification of the installation, then each plugin it needs, as the installed
         metadata names them (installed with it, updated, or there already), and the record of the add. Without
         `phases` (a required plugin installed first, which is one step of the add that needs it) it tells none.
 

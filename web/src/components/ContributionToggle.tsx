@@ -27,8 +27,11 @@ export type ContributionToggleControl = {
 
 type Props = {
   control: ContributionToggleControl;
-  /** Longer provider text for the Details disclosure, e.g. a status item's detail lines; never shown inline. */
-  details?: ReactNode;
+  /**
+   * A status item's provider lines: the first is the status line when the host has none of its own, the rest (and any
+   * line the pane already shows) go to Details, so Details never only repeats what is on screen.
+   */
+  providerLines?: readonly string[];
   /** The surrounding pane's own actions, joined to the URL's Share and Open in its one bottom row. */
   actions?: ReactNode;
   refresh: (signal: AbortSignal) => Promise<ContributionToggleControl | null>;
@@ -143,7 +146,7 @@ function plain(text: string | null | undefined): string {
 export const PENDING_LIMIT_MS = 60_000;
 
 /** One control shared by provider Settings and status popovers; no plugin name or alternate restart path. */
-export function ContributionToggle({ control, refresh, applySettings, actions, details, frame }: Props) {
+export function ContributionToggle({ control, refresh, applySettings, actions, providerLines, frame }: Props) {
   const labelId = useId();
   const noteId = useId();
   const active = useRef<AbortController | null>(null);
@@ -211,11 +214,11 @@ export function ContributionToggle({ control, refresh, applySettings, actions, d
                   ? control.status
                   : unfinished
                     ? t("contrib.toggle.turningOn")
-                    : null;
+                    : (providerLines?.[0] ?? null);
   const attention = !pending && (!!failure || !!control.problem || restartNeeded || stalled);
   // Details only add: a text that repeats the label, the status line or the error line shows no disclosure.
   const visible = new Set([control.label, note, errorLine].map(plain).filter(Boolean));
-  const explanation = [control.explanation, failure?.message, errorRest]
+  const explanation = [control.explanation, ...(providerLines ?? []), failure?.message, errorRest]
     .flatMap((text) => (text ?? "").split(/\n+|(?<=[.!?])\s+(?=[A-Z])/))
     .filter((text) => {
       const key = plain(text);
@@ -224,7 +227,7 @@ export function ContributionToggle({ control, refresh, applySettings, actions, d
       return true;
     })
     .join("\n");
-  const hasDetails = !!explanation || !!details;
+  const hasDetails = !!explanation;
 
   /** Run one host-built call, reread the provider, then finish any declared restart through the shared flow. */
   const run = async (kind: Gesture, call: SchemaOperationCall | null) => {
@@ -383,8 +386,7 @@ export function ContributionToggle({ control, refresh, applySettings, actions, d
             {t("contrib.toggle.details")}
           </summary>
           <div className="mt-1 space-y-1">
-            {explanation && <p className="whitespace-pre-line break-words text-muted-foreground">{explanation}</p>}
-            {details}
+            <p className="whitespace-pre-line break-words text-muted-foreground">{explanation}</p>
           </div>
         </details>
       )}

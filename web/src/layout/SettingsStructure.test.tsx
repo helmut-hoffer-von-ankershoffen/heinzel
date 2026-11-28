@@ -164,6 +164,7 @@ const answers = {
     uses: [],
   },
   "/api/system/config/set": "/home/mira/.config/hz/hz.toml",
+  "/api/system/config/set-many": "/home/mira/.config/hz/hz.toml",
   "/api/system/config/reveal": {
     scope: "user",
     path: "/home/mira/.config/hz/hz.toml",
@@ -201,11 +202,15 @@ async function confirmSettingsApply(user: ReturnType<typeof userEvent.setup>) {
   await user.click(within(dialog).getByRole("button", { name: "Restart and apply hz ui" }));
 }
 
-/** The `value` of the last `config set`. */
-const lastSet = (calls: Request[]) =>
-  new URL(calls.filter((call) => call.url.includes("/system/config/set")).at(-1)?.url ?? "http://x").searchParams.get(
-    "value",
-  );
+/** The value of the last `config set`, or of the last change in a `config set-many` (KEY=VALUE). */
+const lastSet = (calls: Request[]) => {
+  const last = calls.filter((call) => call.url.includes("/system/config/set")).at(-1);
+  if (!last) return null;
+  const url = new URL(last.url);
+  if (!url.pathname.endsWith("/set-many")) return url.searchParams.get("value");
+  const change = url.searchParams.getAll("assign").at(-1);
+  return change === undefined ? null : change.slice(change.indexOf("=") + 1);
+};
 
 describe("Settings: Preferences, Customize, This computer", () => {
   it("lists every module with settings under Preferences, and connectors and plugins under Customize", async () => {
@@ -834,7 +839,7 @@ describe("The time zones editor (a list of tables by its schema)", () => {
   it("shows the server's error when a change is refused", async () => {
     const { calls } = mockApi({
       ...answersWithRestart(),
-      "/api/system/config/set": {
+      "/api/system/config/set-many": {
         status: 400,
         body: {
           error: "Invalid value for clock.zones: end before start",
@@ -866,7 +871,7 @@ describe("The time zones editor (a list of tables by its schema)", () => {
     await waitFor(() => expect(calls.some((call) => call.url.includes("/system/config/set"))).toBe(true));
     expect(
       await screen.findByText(
-        "Saved Zones. This server cannot restart hz ui. Run `hz ui serve` in a terminal to apply this setting.",
+        "Saved. This server can't restart hz ui. Run `hz ui serve` in a terminal to apply these settings.",
       ),
     ).toHaveAttribute("role", "status");
     expect(lastSet(calls)).toBe('[{ name = "Europe/Berlin", hours = [9, 17] }, { name = "America/New_York" }]');

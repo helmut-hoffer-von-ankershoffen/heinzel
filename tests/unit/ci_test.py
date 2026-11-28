@@ -26,6 +26,8 @@ import yaml
 
 from heinzel.testing import scaled
 
+_ISOLATED_GIT = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "core.hooksPath=/dev/null")
+
 pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
@@ -1295,10 +1297,14 @@ def test_gate_prior_policy_is_read_from_the_pinned_base(tmp_path):
         root = tmp_path / str(index)
         root.mkdir()
 
-        def git(*args, cwd=root):
+        # A pre-push hook exports GIT_* for the enclosing repository; the fixture repository must not inherit it.
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+        def git(*args, cwd=root, env=env):
             subprocess.run(
-                ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
+                [*_ISOLATED_GIT, *args],
                 cwd=cwd,
+                env=env,
                 check=True,
                 capture_output=True,
                 timeout=scaled(30),
@@ -1313,7 +1319,7 @@ def test_gate_prior_policy_is_read_from_the_pinned_base(tmp_path):
         subprocess.run(
             ["bash", "-eo", "pipefail", "-c", script],
             cwd=root,
-            env={**os.environ, "GITHUB_OUTPUT": str(output)},
+            env={**env, "GITHUB_OUTPUT": str(output)},
             check=True,
             timeout=scaled(30),
         )
