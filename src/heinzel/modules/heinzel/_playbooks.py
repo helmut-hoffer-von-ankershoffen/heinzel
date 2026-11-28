@@ -5,6 +5,10 @@ Playbooks are data plugins contribute (`Module.playbook`). Their discovery hints
 on the adapters configuration binds and nothing else. One hint's failure is that hint's problem, never the listing's.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._models",
+]
+
 import re
 from collections.abc import Callable
 from datetime import datetime

@@ -1,5 +1,14 @@
 """Opt-in OS ownership of the foreground web server, independent of scheduled daemon ticks."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.lifecycle",
+    "heinzel.modules.system.lifecycle._adapter_launchd",
+    "heinzel.modules.system.lifecycle._adapter_systemd",
+    "heinzel.modules.system.lifecycle._launcher_transition",
+    "heinzel.modules.system.lifecycle._profile",
+    "heinzel.modules.system.lifecycle._recovery_launcher",
+]
+
 import json
 import os
 import plistlib

@@ -1,5 +1,9 @@
 """How the CLI head presents connectors and their live tests."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.connector._models",
+]
+
 from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text

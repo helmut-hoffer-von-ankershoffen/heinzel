@@ -1,5 +1,12 @@
 """The update's pure rules: core and plugin plans, pins, the agreed moves and the messages."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._plugin_releases",
+    "heinzel.modules.system.updater._plugin_standing",
+]
+
 import hashlib
 import json
 import re

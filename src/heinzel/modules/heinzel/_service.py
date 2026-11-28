@@ -7,6 +7,23 @@ packet or the empty working directory it starts in (ADR 0029, option a). Nothing
 foreground daemon loop.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel",
+    "heinzel.modules.heinzel._autonomous_schedule",
+    "heinzel.modules.heinzel._contracts",
+    "heinzel.modules.heinzel._graph",
+    "heinzel.modules.heinzel._input_cursor",
+    "heinzel.modules.heinzel._input_wake",
+    "heinzel.modules.heinzel._measure",
+    "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._notices",
+    "heinzel.modules.heinzel._results",
+    "heinzel.modules.heinzel._retention",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._session_jobs",
+    "heinzel.modules.heinzel._starter",
+]
+
 import errno
 import hashlib
 import json

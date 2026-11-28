@@ -2165,6 +2165,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/bookmark/fetch-favicons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time.
+         * @description Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time.
+         */
+        post: operations["system_bookmark_fetch_favicons"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/bookmark/folder": {
         parameters: {
             query?: never;
@@ -18117,6 +18137,16 @@ export interface components {
          */
         WorkspaceInstalledVersion: {
             /**
+             * Channel
+             * @description The update channel this installation follows; null if unknown.
+             */
+            channel?: ("stable" | "edge" | "main") | null;
+            /**
+             * Source
+             * @description Where the uv tool receipt installs Core from, without its ref; null if unknown.
+             */
+            source?: ("pypi" | "release" | "edge" | "url" | "git" | "local") | null;
+            /**
              * Updated At
              * @description Unknown unless an installation event is verified.
              */
@@ -22911,6 +22941,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_bookmark_fetch_favicons: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookmarkList"];
                 };
             };
         };

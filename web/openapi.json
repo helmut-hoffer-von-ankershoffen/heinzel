@@ -22995,6 +22995,43 @@
       "WorkspaceInstalledVersion": {
         "description": "The separately inspected installation, not a guess from the web server's imported package.",
         "properties": {
+          "channel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stable",
+                  "edge",
+                  "main"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The update channel this installation follows; null if unknown.",
+            "title": "Channel"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pypi",
+                  "release",
+                  "edge",
+                  "url",
+                  "git",
+                  "local"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the uv tool receipt installs Core from, without its ref; null if unknown.",
+            "title": "Source"
+          },
           "updated_at": {
             "anyOf": [
               {
@@ -29863,6 +29900,28 @@
           }
         },
         "summary": "Keep the small icon a bookmarked site showed, per origin.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/bookmark/fetch-favicons": {
+      "post": {
+        "description": "Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time.",
+        "operationId": "system_bookmark_fetch_favicons",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookmarkList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time.",
         "tags": [
           "system"
         ]

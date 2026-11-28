@@ -10,6 +10,12 @@ proof. Email addresses never reach the agent: the context,
 the transcript and every tool result are redacted.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.runner.chat._models",
+    "heinzel.modules.system.runner.chat._policy",
+    "heinzel.modules.system.runner.chat._store",
+]
+
 import contextlib
 import logging
 import sys

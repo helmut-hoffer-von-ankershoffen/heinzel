@@ -4,6 +4,10 @@ The pipe itself (standard input and output) belongs to the entry point, `heinzel
 the bytes and returns the answer, so it writes nothing to a terminal.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.lifecycle._authority",
+]
+
 from heinzel import HeinzelError
 from heinzel.modules.system.lifecycle._authority import Request, execute
 

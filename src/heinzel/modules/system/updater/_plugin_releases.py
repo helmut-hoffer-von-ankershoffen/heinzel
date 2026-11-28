@@ -10,6 +10,11 @@ the tagged commit): a plugin moves only together with the plugins its new releas
 one line, when one of them can't move. That never holds hz or an unrelated plugin.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.plugin._sources",
+    "heinzel.modules.system.updater._announced",
+]
+
 import re
 import urllib.parse
 from collections.abc import Callable, Iterable

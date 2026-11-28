@@ -1,0 +1,259 @@
+// Owner reports on the 0.9.58 album player, mounted in Chromium and WebKit, desktop and phone, on a private Vite
+// server (never a live app): a track chosen in the menu moves playback (raws4), a truncated track name shows in full on
+// hover and focus (q95ko), the floating player resizes by its border instead of a slider (030f4), and the speaker's
+// Sound popover lies fully inside the window with the sidebar collapsed and after expanding it (xccg5, ylm0k).
+// Usage: node e2e/owner-player.mjs [SCREENSHOT_DIR]   (prints one JSON object)
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { chromium, webkit } from "playwright-core";
+import { journeyServer } from "./vite-server.mjs";
+
+const [shots] = process.argv.slice(2);
+if (shots) mkdirSync(shots, { recursive: true });
+const LONG = "Paris Interlude: Afternoon to Evening Along the Seine";
+const VIEWPORTS = {
+  desktop: { viewport: { width: 1280, height: 800 } },
+  phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+};
+
+const server = await journeyServer("owner-player");
+await server.listen();
+const address = server.httpServer.address();
+assert(address && typeof address !== "string");
+const results = [];
+
+/** The element's box lies inside the window and its centre is not covered by anything else. */
+async function inWindow(locator, where) {
+  const facts = await locator.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + Math.min(box.height / 2, 40));
+    return {
+      box: { left: box.left, top: box.top, right: box.right, bottom: box.bottom },
+      width: document.documentElement.clientWidth,
+      height: document.documentElement.clientHeight,
+      visible: element.contains(hit),
+    };
+  });
+  const { box, width, height } = facts;
+  assert.ok(
+    box.left >= 0 && box.top >= 0 && box.right <= width + 0.5 && box.bottom <= height + 0.5,
+    `${where}: outside the window ${JSON.stringify(facts)}`,
+  );
+  assert.ok(facts.visible, `${where}: covered`);
+}
+
+try {
+  for (const [engineName, engine] of [
+    ["chromium", chromium],
+    ["webkit", webkit],
+  ]) {
+    const browser = await engine.launch();
+    try {
+      for (const [form, options] of Object.entries(VIEWPORTS)) {
+        const where = `${engineName} ${form}`;
+        const context = await browser.newContext({ ...options, serviceWorkers: "block" });
+        const page = await context.newPage();
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(String(error)));
+        // The video host's player: it answers the embed API and records every command and every load.
+        await context.route("https://www.youtube-nocookie.com/embed/**", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><body style="margin:0;background:#123"><script>
+              window.commands = [];
+              window.loads = Number(sessionStorage.getItem("loads") ?? 0) + 1;
+              sessionStorage.setItem("loads", String(window.loads));
+              addEventListener("message", (event) => {
+                let message; try { message = JSON.parse(event.data); } catch { return; }
+                if (message.event === "listening") parent.postMessage(JSON.stringify({ event: "onReady" }), event.origin);
+                if (message.event !== "command") return;
+                window.commands.push(message.func);
+                if (message.func === "playVideo")
+                  parent.postMessage(JSON.stringify({ event: "onStateChange", info: 1 }), event.origin);
+              });
+            </script></body>`,
+          }),
+        );
+        await page.goto(`http://127.0.0.1:${address.port}/e2e/owner-player.html`);
+        const player = page.getByRole("region", { name: "Dreaming of Electric Snow player" });
+        const shot = async (name) => {
+          if (shots) await page.screenshot({ path: join(shots, `${engineName}-${form}-${name}.png`) });
+        };
+        if (form === "phone") {
+          // The phone starts in the compact rail: its speaker popover must fit the narrow window too (xccg5).
+          await page.getByRole("button", { name: "Expand navigation" }).waitFor();
+          await page.getByRole("button", { name: /^Choose a soundscape/ }).click();
+          const sound = page.getByRole("dialog", { name: "Sound", exact: true });
+          await sound.getByRole("slider").first().waitFor();
+          await inWindow(sound, `${where} rail popover`);
+          await shot("popover-rail");
+          await page.keyboard.press("Escape");
+          await sound.waitFor({ state: "hidden" });
+          await page.getByRole("button", { name: "Expand navigation" }).click();
+        }
+        await player.waitFor();
+        // 8n26m: the docked artwork has rounded corners, inset from the panel.
+        const corner = await player
+          .locator("[data-player-stage]")
+          .evaluate((element) => Number.parseFloat(getComputedStyle(element).borderTopLeftRadius));
+        assert.ok(corner >= 6, `${where}: rounded docked artwork (${corner}px)`);
+        await shot("docked-artwork");
+
+        // raws4: the menu's choice reaches the host as `select` for that track, and the card follows it.
+        await player.getByRole("combobox", { name: "Choose album track" }).selectOption({ label: LONG });
+        await player.locator("p", { hasText: LONG }).waitFor();
+        const calls = await page.evaluate(() => window.albumCalls);
+        assert.ok(
+          calls.some(([action, options]) => action === "select" && options?.trackID === "paris-afternoon-to-evening"),
+          `${where}: select reached the host`,
+        );
+        assert.equal(await page.evaluate(() => window.albumState.positionSeconds), 0, `${where}: playback moved`);
+        assert.equal(await page.evaluate(() => window.albumState.playing), true, `${where}: the chosen track plays`);
+
+        // q95ko: the truncated name carries the full name as its tooltip and shows it in full on keyboard focus.
+        const name = player.locator("p", { hasText: LONG });
+        assert.equal(await name.getAttribute("title"), LONG);
+        const clipped = await name.evaluate((element) => element.scrollWidth > element.clientWidth);
+        assert.ok(clipped, `${where}: the fixture name is truncated`);
+        await name.focus();
+        await page.waitForTimeout(50);
+        assert.equal(
+          await name.evaluate(
+            (element) => element.scrollWidth <= element.clientWidth && element === document.activeElement,
+          ),
+          true,
+          `${where}: focus reveals the whole name`,
+        );
+        await shot("track-focus");
+        await name.blur();
+
+        // myc3g: Full screen shows the same artwork element over the whole window; leaving it changes no playback.
+        const before = await page.evaluate(() => [window.albumCalls.length, window.albumState.positionSeconds]);
+        await player.getByRole("button", { name: "Full screen", exact: true }).click();
+        const stage = player.locator("[data-player-stage]");
+        await page.waitForFunction(() => {
+          // WebKit sizes the element before it reports the change: wait for both.
+          const stage = document.querySelector("[data-player-stage]");
+          const element = stage?.getBoundingClientRect();
+          return (
+            stage?.hasAttribute("data-fullscreen") &&
+            element.width >= window.innerWidth - 1 &&
+            element.height >= window.innerHeight - 1
+          );
+        });
+        assert.equal(await stage.getAttribute("data-fullscreen"), "true", `${where}: full screen`);
+        await shot("full-screen");
+        // A headless browser keeps Escape for its own full screen UI, so leave with the same button here; the
+        // window-filling fallback's Escape is covered by AlbumControls.test.tsx.
+        await player.getByRole("button", { name: "Exit full screen", exact: true }).click();
+        await page.waitForFunction(
+          () => !document.querySelector("[data-player-stage]")?.hasAttribute("data-fullscreen"),
+        );
+        const after = await page.evaluate(() => [
+          window.albumCalls.slice(0).filter(([action]) => action !== "status").length,
+          window.albumState.positionSeconds,
+        ]);
+        const transport = await page.evaluate(
+          (from) => window.albumCalls.slice(from).filter(([action]) => action !== "status"),
+          before[0],
+        );
+        assert.deepEqual(transport, [], `${where}: no transport command around full screen`);
+        assert.equal(after[1], before[1], `${where}: same position`);
+
+        if (form === "desktop") {
+          // xccg5: the collapsed rail's speaker opens a complete popover inside the window.
+          const speaker = page.getByRole("button", { name: /^Choose a soundscape/ });
+          const sound = page.getByRole("dialog", { name: "Sound", exact: true });
+          await page.getByRole("button", { name: "Collapse navigation" }).click();
+          await speaker.click();
+          await sound.getByRole("slider").first().waitFor();
+          await inWindow(sound, `${where} collapsed popover`);
+          await shot("popover-collapsed");
+          await page.keyboard.press("Escape");
+          await sound.waitFor({ state: "hidden" });
+          // ylm0k: after expanding, the popover is placed afresh and is not hidden under the docked player.
+          await page.getByRole("button", { name: "Expand navigation" }).click();
+          await speaker.click();
+          await sound.getByRole("slider").first().waitFor();
+          await inWindow(sound, `${where} expanded popover`);
+          await inWindow(sound.getByRole("slider").first(), `${where} expanded volume`);
+          await shot("popover-expanded");
+          await page.keyboard.press("Escape");
+
+          // 030f4: no width slider; the corner drags like a window's and the width is remembered.
+          await player.getByRole("button", { name: "Pop the player out of the sidebar" }).click();
+          assert.equal(await player.getByRole("slider", { name: /width/i }).count(), 0, `${where}: no width slider`);
+          const corner = player.getByRole("button", { name: "Resize the player (drag, or arrow keys)" });
+          const before = await player.boundingBox();
+          await shot("floating-before");
+          const grip = await corner.boundingBox();
+          await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(grip.x + grip.width / 2 + 120, grip.y + grip.height / 2, { steps: 6 });
+          await page.mouse.up();
+          const after = await player.boundingBox();
+          await shot("floating-dragged");
+          assert.ok(
+            Math.abs(after.width - (before.width + 120)) <= 2,
+            `${where}: dragged ${before.width} -> ${after.width}`,
+          );
+          // The artwork keeps its aspect: it grows in both directions with the card.
+          const art = await player
+            .locator("img")
+            .first()
+            .evaluate((image) => [image.clientWidth, image.clientHeight]);
+          assert.ok(Math.abs(art[0] / art[1] - 16 / 9) < 0.02 && art[0] > before.width, `${where}: artwork ${art}`);
+          const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("hz.sound.player")).width);
+          assert.ok(Math.abs(stored - after.width) <= 2, `${where}: width persisted`);
+          await corner.focus();
+          await page.keyboard.press("Home");
+          assert.equal(Math.round((await player.boundingBox()).width), 202, `${where}: Home is the minimum`);
+          await page.keyboard.press("Shift+ArrowRight");
+          assert.equal(Math.round((await player.boundingBox()).width), 266, `${where}: keyboard steps`);
+          await inWindow(player, `${where} floating player`);
+          await shot("floating-resized");
+
+          // myc3g on a YouTube soundscape: the video's container goes full screen with the same frame inside it.
+          await page.getByRole("button", { name: /^Choose a soundscape/ }).click();
+          await page
+            .getByRole("dialog", { name: "Sound", exact: true })
+            .getByRole("radio", { name: /^Example FM/ })
+            .click();
+          const fm = page.getByRole("region", { name: "Example FM player" });
+          const frame = fm.locator("iframe");
+          await frame.waitFor();
+          const video = await (await frame.elementHandle()).contentFrame();
+          await video.waitForFunction(() => window.commands?.includes("playVideo"));
+          await frame.evaluate((element) => {
+            window.fmFrame = element;
+          });
+          await fm.getByRole("button", { name: "Full screen", exact: true }).click();
+          await page.waitForFunction(() => {
+            const box = window.fmFrame.getBoundingClientRect();
+            return box.width >= window.innerWidth - 1 && box.height >= window.innerHeight - 1;
+          });
+          await shot("youtube-full-screen");
+          await fm.getByRole("button", { name: "Exit full screen", exact: true }).click();
+          await page.waitForFunction(() => !window.fmFrame.closest("[data-fullscreen]"));
+          assert.equal(await frame.evaluate((element) => element === window.fmFrame), true, `${where}: same frame`);
+          const commands = await video.evaluate(() => window.commands);
+          assert.deepEqual(
+            commands.filter((name) => /seekTo|pauseVideo|stopVideo|loadVideo/.test(name)),
+            [],
+            `${where}: the stream was neither sought nor paused`,
+          );
+          assert.equal(await video.evaluate(() => window.loads), 1, `${where}: the frame never reloaded`);
+        }
+        assert.deepEqual(errors, [], `${where}: page errors`);
+        results.push({ engine: engineName, form, ok: true });
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+    }
+  }
+} finally {
+  await server.close();
+}
+console.log(JSON.stringify({ results }));

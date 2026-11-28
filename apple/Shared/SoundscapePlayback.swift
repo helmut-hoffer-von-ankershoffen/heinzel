@@ -422,8 +422,12 @@ final class SoundscapePlayback {
         } catch { fail(error.localizedDescription); throw error }
     }
 
-    func cycleRepeat() {
-        repeatMode = repeatMode == "Off" ? "Album" : repeatMode == "Album" ? "Track" : "Off"
+    func cycleRepeat() { setRepeat(SoundscapeRepeat.next(after: repeatMode)) }
+
+    /// Off, repeat all (the album) or repeat one (the current track, replayed by the end observer).
+    func setRepeat(_ mode: String) {
+        guard SoundscapeRepeat.modes.contains(mode) else { return }
+        repeatMode = mode
         publishWidgetState()
     }
 
@@ -789,6 +793,15 @@ final class SoundscapePlayback {
         }
         if let nowPlayingArtwork { info[MPMediaItemPropertyArtwork] = nowPlayingArtwork }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        MPRemoteCommandCenter.shared().changeRepeatModeCommand.currentRepeatType = Self.systemRepeat(repeatMode)
+    }
+
+    static func systemRepeat(_ mode: String) -> MPRepeatType {
+        switch mode {
+        case "Album": .all
+        case "Track": .one
+        default: .off
+        }
     }
 
     /// MediaPlayer asks for artwork on its own queue. A handler formed in this main-actor
@@ -823,6 +836,23 @@ final class SoundscapePlayback {
         bind(center.nextTrackCommand) { try await $0.nextApp() }
         bind(center.previousTrackCommand) { try await $0.previousApp() }
         bind(center.stopCommand) { $0.releasePlayback() }
+        // The system player's repeat control offers the same three modes as the app and the widget.
+        let repeatCommand = center.changeRepeatModeCommand
+        repeatCommand.isEnabled = true
+        let repeatTarget = repeatCommand.addTarget { [weak self] event in
+            guard let self, let change = event as? MPChangeRepeatModeCommandEvent else { return .commandFailed }
+            let mode = switch change.repeatType {
+            case .all: "Album"
+            case .one: "Track"
+            default: "Off"
+            }
+            Task { @MainActor [weak self] in
+                guard let self, self.nowPlayingSession == session, self.hasActiveSession else { return }
+                self.setRepeat(mode)
+            }
+            return .success
+        }
+        remoteTargets.append((repeatCommand, repeatTarget))
     }
 
     private func clearNowPlaying() {

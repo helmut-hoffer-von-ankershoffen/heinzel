@@ -1,5 +1,9 @@
 """Settings, the files of a team repository, and the results of `hz team` (proposed onboarding ADR)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.team._repo",
+]
+
 import re
 import unicodedata
 from datetime import date

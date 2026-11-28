@@ -1,5 +1,16 @@
 """Registered owner CLI and normal confirmation actions for the bounded release-draft journey."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._draft_workflow_journal",
+    "heinzel.modules.heinzel._draft_workflow_models",
+    "heinzel.modules.heinzel._draft_workflow_notice",
+    "heinzel.modules.heinzel._draft_workflow_publication",
+    "heinzel.modules.heinzel._draft_workflow_runtime",
+    "heinzel.modules.heinzel._draft_workflow_share",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._user_chat",
+]
+
 import asyncio
 import json
 import re

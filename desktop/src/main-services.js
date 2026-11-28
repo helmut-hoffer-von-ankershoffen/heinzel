@@ -43,6 +43,12 @@ export function createServices() {
     openExternal: (url, window) => activations.get(window.webContents)?.open(url) ?? false,
     // A page's icon becomes a 32-pixel PNG: small enough for a tab, a bookmark and the navigation.
     faviconImage: (buffer) => smallFavicon(buffer, (bytes) => nativeImage.createFromBuffer(bytes)),
+    // "Open in Safari": the app the system opens https links with (macOS and Windows), with its icon at 32 pixels.
+    externalBrowser: async () => {
+      if (process.platform !== "darwin" && process.platform !== "win32") return null;
+      const { name, icon } = await app.getApplicationInfoForProtocol("https://example.com/");
+      return { name, icon: icon?.isEmpty() ? null : icon?.resize({ width: 32, height: 32, quality: "best" }).toDataURL() };
+    },
   });
   // The media player's embed shares the sidebar browser's website partition, so one sign-in counts in both.
   ctx.mediaPlayer = createMediaPlayer({

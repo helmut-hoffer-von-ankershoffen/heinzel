@@ -32,7 +32,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private var enrollmentTask: Task<Void, Never>?
     private var attemptedEnrollment = false
     private var widgetRefreshRevision = 0
-    private var lastChatRequest: HeinzelChatRequest?
+    private var chatLink = ChatDeepLink()
 
     func sendPrompt(_ request: NativePromptRequest) async -> NativePromptOutcome {
         guard request.isValid, let workspace,
@@ -79,16 +79,31 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     func openChat(_ request: HeinzelChatRequest) {
-        guard lastChatRequest != request, NativeRoute.isSessionID(request.id), let workspace,
+        guard NativeRoute.isSessionID(request.id),
+              let ready = chatLink.offer(request, ready: chatDestination(for: request) != nil) else { return }
+        load(chat: ready)
+    }
+
+    /// A chat link that arrived while the page was reloading or not yet current opens once the page is ready.
+    private func openQueuedChat() {
+        guard let queued = chatLink.queued, let ready = chatLink.retry(ready: chatDestination(for: queued) != nil) else { return }
+        load(chat: ready)
+    }
+
+    private func load(chat request: HeinzelChatRequest) {
+        guard let workspace, let destination = chatDestination(for: request) else { return }
+        if workspace.url != destination { workspace.load(URLRequest(url: destination)) }
+    }
+
+    private func chatDestination(for request: HeinzelChatRequest) -> URL? {
+        guard let workspace,
               request.workspaceScope == ActivityWidgetData.currentScope(for: endpoint.origin), isWidgetWorkspaceCurrent(), widgetContextCurrent,
               hasCommittedWorkspace, case .idle = provisionalLoad,
               workspace.url.map(endpoint.owns) == true,
-              var url = URLComponents(url: endpoint.origin, resolvingAgainstBaseURL: false) else { return }
+              var url = URLComponents(url: endpoint.origin, resolvingAgainstBaseURL: false) else { return nil }
         url.path = "/heinzel"
         url.queryItems = [URLQueryItem(name: "chat", value: request.id)]
-        guard let destination = url.url else { return }
-        lastChatRequest = request
-        if workspace.url != destination { workspace.load(URLRequest(url: destination)) }
+        return url.url
     }
 
     func setWidgetActivityEnabled(_ enabled: Bool, revision: Int = 0) {
@@ -940,6 +955,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard webView === workspace, let navigation, currentNavigation === navigation else { return }
         endProvisionalLoad(navigation)
         guard isSelected() || requiresVerification() else { return }
+        openQueuedChat()
         if requiresVerification() {
             let revision = documentRevision
             Task {
@@ -947,7 +963,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     self.requiresVerification() && self.workspace === webView && revision == self.documentRevision &&
                         self.currentNavigation === navigation
                 } completed: { issue in
-                    if let issue { self.reportError(issue) } else { self.ready() }
+                    if let issue { self.reportError(issue) } else { self.ready(); self.openQueuedChat() }
                 }
                 guard isSelected(), !requiresVerification() else { return }
                 #if os(macOS)

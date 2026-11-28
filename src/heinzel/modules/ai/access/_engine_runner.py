@@ -14,6 +14,14 @@ models report tokens, not dollars, so a dollar budget is not enforced and the re
 the usage, as for every runner.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.ai.access._engine_history",
+    "heinzel.modules.ai.access._file_tools",
+    "heinzel.modules.ai.access._mcp_stdio",
+    "heinzel.modules.ai.access._models",
+    "heinzel.modules.ai.access._pydantic",
+]
+
 import asyncio
 import concurrent.futures
 import tempfile

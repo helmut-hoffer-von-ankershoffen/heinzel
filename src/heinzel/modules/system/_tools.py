@@ -1,5 +1,9 @@
 """The reference of every operation and tool: one renderer for `hz system tools` and the generated documents."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+]
+
 import json
 from collections.abc import Iterable
 from typing import Any, Literal, cast

@@ -1,5 +1,13 @@
 """The update service's install: one `uv tool install` of hz and its plugins, converged and verified."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system.plugin._sources",
+    "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._update_agreed",
+    "heinzel.modules.system.updater._update_rules",
+]
+
 import importlib.metadata
 import re
 import tempfile

@@ -6,6 +6,10 @@ never-list and refused. Nothing here reads the page, the model's words or a sett
 the answer.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.ui.browser._words",
+]
+
 import re
 import unicodedata
 from dataclasses import dataclass

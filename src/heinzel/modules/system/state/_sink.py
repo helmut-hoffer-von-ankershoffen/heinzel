@@ -11,6 +11,10 @@ environment, a timeout), with hooks off and a fixed identity, so a commit names 
 Credentials are git's own (a credential helper such as `gh auth setup-git`, or ssh); hz never reads or keeps one.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.state._streams",
+]
+
 import json
 import os
 import re

@@ -1,5 +1,11 @@
 """Render and validate the exact web service registration and launcher payloads."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.lifecycle._historical_launcher",
+    "heinzel.modules.system.lifecycle._profile",
+    "heinzel.modules.system.lifecycle._recovery_launcher",
+]
+
 import plistlib
 import re
 import shlex

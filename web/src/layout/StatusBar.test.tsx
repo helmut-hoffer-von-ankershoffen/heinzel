@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "@/app/providers";
 import { releaseTime } from "@/lib/releaseTime";
+import { zoneDateTime } from "@/lib/zoneTime";
 import { shell } from "@/test/fixtures";
 import { expectPane } from "@/test/pane";
 import { expectAccessible, mockApi } from "@/test/render";
@@ -337,7 +338,9 @@ describe("Footer items are icons with a state and a pane", () => {
     const panel = await screen.findByRole("region", { name: "Calendar" });
     expect(screen.queryByRole("region", { name: "Calendar summary" })).not.toBeInTheDocument();
     expect(await within(panel).findByText("No calendar connected.")).toBeInTheDocument();
-    expect(await within(panel).findByText(/Meeting reminders are not on for this computer yet/)).toBeInTheDocument();
+    expect(
+      await within(panel).findByText("Meeting reminders need the background service on this computer."),
+    ).toBeInTheDocument();
     await user.click(within(panel).getByRole("button", { name: "Connect a calendar…" }));
     expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Calendar write permissions" })).not.toBeInTheDocument();
@@ -559,6 +562,48 @@ describe("Footer items are icons with a state and a pane", () => {
         await within((await screen.findByRole("contentinfo")) as HTMLElement).findByRole("button", { name: "v0.4.0" }),
       );
       expect(await screen.findByText("Desktop app v0.9.38")).toBeInTheDocument();
+    } finally {
+      Reflect.deleteProperty(window, "heinzelDesktop");
+    }
+  });
+
+  it("shows the native app's version, build and first-seen time apart from the backend's install time", async () => {
+    mockApi(states);
+    window.innerWidth = 1280;
+    const user = userEvent.setup();
+    const open = async () => {
+      await user.click(
+        await within((await screen.findByRole("contentinfo")) as HTMLElement).findByRole("button", { name: "v0.4.0" }),
+      );
+      return screen.findByRole("region", { name: "v0.4.0" });
+    };
+    const first = renderAt("/doctor");
+    let pane = await open();
+    expect(within(pane).getByText("Backend installed unknown")).toBeInTheDocument();
+    expect(within(pane).queryByText(/^App v/)).not.toBeInTheDocument();
+    first.unmount();
+    const seen = "2026-11-27T08:15:00Z";
+    mockApi({ ...states, "/api/system/info": { ...states["/api/system/info"], installed: "2026-11-20T10:00:00Z" } });
+    Object.defineProperty(window, "heinzelDesktop", {
+      value: { clientFlavor: "native", appBuild: { version: "0.1.0", build: "7", observedSince: seen } },
+      configurable: true,
+    });
+    try {
+      const second = renderAt("/doctor");
+      pane = await open();
+      expect(within(pane).getByText("App v0.1.0 (build 7)")).toBeInTheDocument();
+      expect(within(pane).getByText(`App build first seen ${zoneDateTime(new Date(seen))}`)).toBeInTheDocument();
+      expect(
+        await within(pane).findByText(`Backend installed ${zoneDateTime(new Date("2026-11-20T10:00:00Z"))}`),
+      ).toBeInTheDocument();
+      second.unmount();
+      Object.defineProperty(window, "heinzelDesktop", {
+        value: { clientFlavor: "native", appBuild: { version: "0.1.0", build: "7", observedSince: null } },
+        configurable: true,
+      });
+      renderAt("/doctor");
+      pane = await open();
+      expect(within(pane).getByText("App build first seen unknown")).toBeInTheDocument();
     } finally {
       Reflect.deleteProperty(window, "heinzelDesktop");
     }

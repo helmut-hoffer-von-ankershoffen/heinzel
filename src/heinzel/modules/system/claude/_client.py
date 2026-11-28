@@ -8,6 +8,10 @@ Every answer is bounded in size and time. Calls on one connection run one at a t
 logged, and a failure's message names the server and what went wrong, never its output.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.claude._launch",
+]
+
 import contextlib
 import http.client
 import json

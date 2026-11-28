@@ -4,6 +4,11 @@ The `graph` module holds the team to these promises; it reads them through this 
 so it never parses a contract and never sees a body.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._graph",
+    "heinzel.modules.heinzel._service",
+]
+
 from typing import override
 
 from heinzel.kernel import TeamPromise, TeamPromises

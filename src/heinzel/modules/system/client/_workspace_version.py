@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from math import isfinite
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
@@ -37,6 +37,12 @@ class WorkspaceInstalledVersion(BaseModel):
 
     version: str | None = Field(default=None, description="Verified installed Core version, or null if unavailable.")
     updated_at: datetime | None = Field(default=None, description="Unknown unless an installation event is verified.")
+    source: Literal["pypi", "release", "edge", "url", "git", "local"] | None = Field(
+        default=None, description="Where the uv tool receipt installs Core from, without its ref; null if unknown."
+    )
+    channel: Literal["stable", "edge", "main"] | None = Field(
+        default=None, description="The update channel this installation follows; null if unknown."
+    )
 
 
 class WorkspaceDaemonVersion(BaseModel):
@@ -73,11 +79,42 @@ class WorkspaceVersion(BaseModel):
     daemon: WorkspaceDaemonVersion
 
 
+_SOURCES: dict[str, Literal["pypi", "release", "url", "git", "local"]] = {
+    "index": "pypi",
+    "release": "release",
+    "url": "url",
+    "ref": "git",
+    "commit": "git",
+    "default": "git",
+    "local": "local",
+}
+
+
+def _source(installation: Installation) -> Literal["pypi", "release", "edge", "url", "git", "local"] | None:
+    """The receipt's kind only: a local path or private URL never leaves the host."""
+    try:
+        pin = installation.core_pin()
+    except (AttributeError, HeinzelError, OSError, ValueError, KeyError, TypeError):
+        return None
+    if pin is None:
+        return None
+    return "edge" if pin.is_edge else _SOURCES.get(pin.kind)
+
+
+def _channel(kernel: object) -> Literal["stable", "edge", "main"] | None:
+    try:
+        channel = kernel.settings.update_channel  # type: ignore[attr-defined] # every head kernel has settings
+    except (AttributeError, HeinzelError, OSError, ValueError):
+        return None
+    return channel if channel in {"stable", "edge", "main"} else None
+
+
 def _installed(kernel: "_kernel_view.KernelView") -> WorkspaceInstalledVersion:
     try:
         installation = kernel.resolve(Installation)
         if installation.is_tool:
-            return WorkspaceInstalledVersion(version=installation.installed_core_version())
+            version = installation.installed_core_version()
+            return WorkspaceInstalledVersion(version=version, source=_source(installation), channel=_channel(kernel))
     except (HeinzelError, OSError, ValueError):
         pass
     return WorkspaceInstalledVersion()

@@ -6,6 +6,13 @@ work in progress. Started by launchd or systemd it also completes a pending upda
 tick did, once per process. SIGTERM drains: no new runs, running children get a minute, then are killed.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._jobs",
+    "heinzel.modules.system.daemon._ledger",
+    "heinzel.modules.system.daemon._models",
+    "heinzel.modules.system.daemon._runtime",
+]
+
 import contextlib
 import hashlib
 import io

@@ -43,6 +43,7 @@ struct SoundDock: View {
                         : AlbumLibrary.shared.approvedSavedPoster(for: playback.selectedID) {
                         AsyncImage(url: poster) { image in
                             image.resizable().scaledToFit()
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         } placeholder: { Color.clear }
                     }
                     HStack(spacing: 4) {
@@ -63,7 +64,9 @@ struct SoundDock: View {
                         Text(message).foregroundStyle(.red).accessibilityAddTraits(.updatesFrequently)
                     }
                     if total > 0 && verified == total && phase == "ready" {
-                        Label("Offline", systemImage: "checkmark.circle")
+                        Label("Downloaded", systemImage: "arrow.down.circle.fill")
+                            .help("Saved on this device, plays without a connection")
+                            .accessibilityHint("Saved on this device, plays without a connection")
                     } else if total > 0 {
                         Text("\(verified) of \(total) files saved · \(phase)")
                         if totalBytes > 0 {
@@ -97,7 +100,9 @@ struct SoundDock: View {
                             performAsync { try await playback.nextApp() }
                         }
                     }
-                    Button("Repeat: \(playback.repeatMode)", systemImage: "repeat") { playback.cycleRepeat() }
+                    Button(SoundscapeRepeat.label(playback.repeatMode),
+                           systemImage: SoundscapeRepeat.symbol(playback.repeatMode)) { playback.cycleRepeat() }
+                        .accessibilityHint("Cycles off, repeat all, repeat one")
                     Button("Watch", systemImage: "video") { playback.openVideo() }
                     if playback.showingPicker {
                         if tracks.isEmpty { Text("No tracks available.") }

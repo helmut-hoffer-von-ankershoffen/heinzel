@@ -1,5 +1,10 @@
 """The checklist of one `hz system update`: its rows, told as the update happens (ADR 0056)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system.updater._update_rules",
+]
+
 from collections.abc import Sequence
 
 from heinzel import Progress
