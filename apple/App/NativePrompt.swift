@@ -11,6 +11,31 @@ struct HeinzelChatRequest: Equatable {
     let request = UUID()
 }
 
+/// A widget's chat link waits until its workspace page can open it, then opens once. Opening the app from a widget
+/// often reloads or replaces the page first; the newest link wins.
+struct ChatDeepLink {
+    private(set) var queued: HeinzelChatRequest?
+    private var opened: HeinzelChatRequest?
+
+    /// The request to open now; nil when it was opened already or waits for `ready`.
+    mutating func offer(_ request: HeinzelChatRequest, ready: Bool) -> HeinzelChatRequest? {
+        guard opened != request else { return nil }
+        guard ready else {
+            queued = request
+            return nil
+        }
+        queued = nil
+        opened = request
+        return request
+    }
+
+    /// The waiting request, once its page is ready.
+    mutating func retry(ready: Bool) -> HeinzelChatRequest? {
+        guard let queued else { return nil }
+        return offer(queued, ready: ready)
+    }
+}
+
 struct NativePromptRequest: Codable, Equatable {
     let workspaceScope: String
     let recipientID: String
