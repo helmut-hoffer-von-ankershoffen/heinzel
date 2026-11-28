@@ -25,7 +25,7 @@ from rich.console import RenderableType
 from heinzel.kernel._config import ModuleSettings
 from heinzel.kernel._text import clean_text as _clean_text
 from heinzel.kernel.ai._agent_writes import AGENT_WRITES, AgentWrites, ByArguments
-from heinzel.kernel.ai._capabilities import Mode, Requirement
+from heinzel.kernel.ai._capabilities import CAPABILITIES, MODES, NO_ADAPTER, Mode, Requirement
 from heinzel.spec._basic_lets import (
     SETUP_PHASES as _SETUP_PHASES,
 )
@@ -352,6 +352,29 @@ class JobLet(Let):
         if writes := [str(r) for r in self.requires if "write" in r.modes]:
             msg = f"Job {self.name!r} can't require {', '.join(writes)}: writes happen only in publish operations"
             raise ValueError(msg)
+
+
+def served_modes(capability: str, modes: Iterable[Mode], adapter: str) -> frozenset[Mode]:
+    """The modes an adapter named `adapter` declares for `capability`, checked against the capability (ADR 0028).
+
+    Raises:
+        ValueError: If the capability or a mode is unknown, or the adapter name is malformed or reserved.
+    """
+    spec = CAPABILITIES.get(capability)
+    if spec is None:
+        msg = f"Unknown capability {capability!r}; known: {', '.join(sorted(CAPABILITIES))}"
+        raise ValueError(msg)
+    served = frozenset(modes)
+    if not served or not served <= spec.modes or not served <= set(MODES):
+        msg = f"Adapter of {capability} must serve some of {sorted(spec.modes)}, not {sorted(served)}"
+        raise ValueError(msg)
+    if not NAME_PATTERN.fullmatch(adapter):
+        msg = f"Adapter name {adapter!r} must match {NAME_PATTERN.pattern}"
+        raise ValueError(msg)
+    if adapter == NO_ADAPTER:
+        msg = f"Adapter name {NO_ADAPTER!r} is reserved: `[capabilities] <capability> = {NO_ADAPTER!r}` binds nothing"
+        raise ValueError(msg)
+    return served
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

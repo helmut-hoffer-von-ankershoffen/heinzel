@@ -26,7 +26,7 @@ from importlib.metadata import Distribution, distributions, entry_points
 from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal, cast
-from urllib.parse import quote, unquote, urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
@@ -92,6 +92,9 @@ from heinzel.modules.system.plugin._needs import need_step as _need_step
 from heinzel.modules.system.plugin._needs import require_trusted_need as _require_trusted_need
 from heinzel.modules.system.plugin._needs import satisfies as _satisfies
 from heinzel.modules.system.plugin._needs import step_of as _step
+from heinzel.modules.system.plugin._provenance import is_first_party as _is_first_party
+from heinzel.modules.system.plugin._provenance import source_of as _source_of
+from heinzel.modules.system.plugin._provenance import source_path as _source_path
 from heinzel.modules.system.plugin._receipts import PluginReceipts
 from heinzel.modules.system.plugin._showcase import public_showcase, raw_showcase
 from heinzel.modules.system.plugin._sources import (
@@ -104,7 +107,6 @@ from heinzel.modules.system.plugin._sources import (
     Origin,
     PluginSource,
     Sibling,
-    browser_url,
     dependents,
     from_github,
     from_local,
@@ -2491,76 +2493,6 @@ def _matches_candidate(plugin: PluginInfo, candidate: PluginCandidate) -> bool:
 
 def _same(a: str, b: str) -> bool:
     return canonicalize_name(a) == canonicalize_name(b)
-
-
-SourceKind = Literal["pypi", "git", "path"]
-
-
-def _is_first_party(url: str | None) -> bool:
-    """Only exact maintainer repositories establish provenance, never a package name."""
-    if not url:
-        return False
-    try:
-        parsed = urlsplit(url)
-        path = parsed.path[1:].lower().split("/")
-        return (
-            parsed.scheme == "https"
-            and parsed.hostname == "github.com"
-            and parsed.port in {None, 443}
-            and parsed.username is None
-            and parsed.password is None
-            and len(path) > 1
-            and (path[0], path[1].removesuffix(".git"))
-            in {("helmut-hoffer-von-ankershoffen", "heinzel"), ("helmut-hoffer-von-ankershoffen", "heinzel-plugins")}
-        )
-    except ValueError:
-        return False
-
-
-def _source_path(dist: Distribution | None) -> str | None:
-    """The directory of the local git repository a distribution was installed from (`file://` in `direct_url.json`)."""
-    if dist is None:
-        return None
-    try:
-        data = json.loads(dist.read_text("direct_url.json") or "null")
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict) or "vcs_info" not in data:
-        return None
-    parts = urlsplit(str(cast("dict[str, Any]", data).get("url") or ""))
-    return unquote(parts.path) if parts.scheme == "file" else None
-
-
-def _source_of(
-    dist: Distribution | None, homepage: str | None = None
-) -> tuple[SourceKind | None, str | None, str | None]:
-    """Where a distribution was installed from, per its `direct_url.json` (PEP 610), and where a browser shows it.
-
-    No `direct_url.json` means an index (PyPI): its repository from the Project-URL metadata (`homepage`), else its
-    PyPI page. Returns the kind, the browser URL (https, no credentials) and the git commit.
-    """
-    if dist is None:
-        return None, None, None
-    try:
-        text = dist.read_text("direct_url.json")
-    except OSError:
-        text = None
-    if not text:
-        return "pypi", browser_url(homepage) or f"https://pypi.org/project/{canonicalize_name(dist.name)}/", None
-    try:
-        data = cast("dict[str, Any]", json.loads(text))
-    except ValueError:
-        return None, None, None
-    url = str(data.get("url") or "") or None
-    subdirectory = str(data.get("subdirectory") or "") or None
-    if vcs := cast("dict[str, Any] | None", data.get("vcs_info")):
-        commit = str(vcs.get("commit_id") or "") or None
-        # The commit before a requested branch, which may have moved since: the link opens the code installed.
-        ref = commit or str(vcs.get("requested_revision") or "") or None
-        return "git", installed_repository_url(url, ref, subdirectory), commit
-    if url is not None and url.startswith("file:"):
-        return "path", None, None
-    return None, browser_url(url), None
 
 
 def _offered(
