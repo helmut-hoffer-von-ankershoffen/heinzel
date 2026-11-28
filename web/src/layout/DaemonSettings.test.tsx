@@ -401,10 +401,20 @@ describe("Daemon Settings", () => {
 
   it("explains a daemon version mismatch and restarts without a confirmation", async () => {
     const { user } = show({ version: "1.0.0", installed_version: "2.0.0", version_mismatch: true });
-    expect(await screen.findByText("An older version is still running. Restart to switch.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("1.0.0 is still running; 2.0.0 is installed. Restart to switch."),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Restart" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(await screen.findByText("Restart sent. Waiting for the daemon's next check-in.")).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ version: null, installed_version: "2.0.0" }, "The running version isn't known yet. Restart to switch to 2.0.0."],
+    [{ version: "2.0.0", installed_version: "2.0.0" }, "The daemon hasn't switched to 2.0.0 yet. Restart to switch."],
+  ])("names the versions it knows in a mismatch: %o", async (versions, words) => {
+    show({ ...versions, version_mismatch: true });
+    expect(await screen.findByText(words)).toBeInTheDocument();
   });
 
   it("names the exact pause command in its confirmation only in Expert mode", async () => {

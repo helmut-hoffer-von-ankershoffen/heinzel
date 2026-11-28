@@ -61,7 +61,9 @@ export function DaemonSettings() {
                 <dt className="text-muted-foreground">{t("daemon.lastTick")}</dt>
                 <dd>{daemon.last_tick ? new Date(daemon.last_tick).toLocaleString() : t("daemon.never")}</dd>
               </dl>
-              {daemon.version_mismatch && <p className="text-warn">{t("daemon.mismatch")}</p>}
+              {daemon.version_mismatch && (
+                <p className="text-warn">{mismatch(daemon.version, daemon.installed_version)}</p>
+              )}
               {!supported && <p>{t("daemon.unsupported")}</p>}
               <PaneActions>
                 {supported &&
@@ -167,4 +169,12 @@ export function DaemonSettings() {
       )}
     </section>
   );
+}
+
+/** Why the daemon isn't running the installed version, with the versions it knows. */
+function mismatch(running: string | null | undefined, installed: string | null | undefined): string {
+  if (!installed) return t("daemon.mismatchUnrecorded");
+  if (!running) return t("daemon.mismatchUnknown", { installed });
+  if (running === installed) return t("daemon.mismatchPending", { installed });
+  return t("daemon.mismatch", { running, installed });
 }

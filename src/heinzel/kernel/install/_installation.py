@@ -1497,10 +1497,25 @@ class Installation:
         kept = _installation_continuity.kept_records(self.prefix) if command[1:3] == ["tool", "install"] else {}
         with self._progress.task(activity):
             try:
-                return self._runner(command, environment) if environment else self._runner(command)
-            finally:
-                if kept:  # uv recreates the tool folder for another interpreter, deleting them
-                    _installation_continuity.put_back_records(self.prefix, kept)
+                result = self._runner(command, environment) if environment else self._runner(command)
+            except BaseException as exc:
+                if lost := self._put_back(kept):
+                    exc.add_note(lost)
+                raise
+            if lost := self._put_back(kept):  # uv's outcome stands; the lost record is said, not raised over it
+                stderr = f"{result.stderr}\n" if result.stderr else ""
+                result = subprocess.CompletedProcess(result.args, result.returncode, result.stdout, stderr + lost)
+            return result
+
+    def _put_back(self, kept: dict[str, bytes]) -> str:
+        """Put back the records uv deleted when it recreated the tool folder; why not, or empty when they are back."""
+        if not kept:
+            return ""
+        try:
+            _installation_continuity.put_back_records(self.prefix, kept)
+        except OSError as exc:
+            return f"Heinzel couldn't put back its startup record in {self.prefix} ({exc}); uv's result stands."
+        return ""
 
     def hz(self, *args: str) -> str:
         """Run `hz` in a fresh interpreter and return its output; this process still has the old environment loaded.
