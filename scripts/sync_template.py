@@ -70,6 +70,7 @@ def _without_desktop_recipes(text: str) -> str:
         "desktop-electron-test",
         "desktop-electron-sandbox",
         "desktop-electron-native",
+        "desktop-browser-journey",
         "desktop-electron-package",
         "test-apple-ci",
         "build-apple-ci",
@@ -139,7 +140,11 @@ def makefile() -> str:
     text = text.replace("scripts/docs_record.py --intro $(if", "scripts/docs_record.py $(if")
     # Steps only Heinzelmännchen has: import contracts, the template, demo tape, ATTRIBUTIONS.md, the release policy
     # manifest (never a last step).
-    text = re.sub(r'\n\t\t"&?(contracts|template|demo|attributions|docs-check|design|release-policy)=[^\n]*', "", text)
+    text = re.sub(
+        r'\n\t\t"&?(contracts|template|demo|attributions|docs-check|design|release-policy|main-schedule-policy)=[^\n]*',
+        "",
+        text,
+    )
     text = text.replace("uv build --all-packages", "uv build")
     text = text.replace("lint, import contracts, types, tests", "lint, types, tests")
     text = text.replace(
@@ -148,9 +153,13 @@ def makefile() -> str:
     text = text.replace("check with coverage, template, build", "check with coverage, build")
     text = text.replace("lint, architecture contracts and workflows", "lint and workflows")
     # Public product catalog and its browser suite are core website tooling, not plugin template dependencies.
-    text = text.replace(" docs-stage-apple-association docs-catalog docs-site-check", "").replace(" design-check", "")
+    text = text.replace(" docs-stage-apple-association docs-catalog docs-vendor docs-site-check", "").replace(
+        " design-check", ""
+    )
     text = re.sub(
-        r"\n(docs-stage-apple-association|docs-catalog|docs-site-check|design-check):.*?\n(?:\t.*\n)+", "\n", text
+        r"\n(docs-stage-apple-association|docs-catalog|docs-vendor|docs-site-check|design-check):.*?\n(?:\t.*\n)+",
+        "\n",
+        text,
     )
     # The web head's app (web/, ADR 0039): plugins bring operations, not UI.
     text = text.replace(" web-build web-dev test-web test-site", "").replace(" test-browser-deps", "")

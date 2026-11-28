@@ -4869,6 +4869,11 @@ export interface components {
              */
             status: "signed in" | "not signed in" | "not tested" | "tested" | "test failed" | "needs setup" | "error";
             /**
+             * Suggested
+             * @description Models its set-up offers, newest first: the key's last listing, else current defaults.
+             */
+            suggested?: string[];
+            /**
              * Summary
              * @description One sentence on how it reaches AI.
              */

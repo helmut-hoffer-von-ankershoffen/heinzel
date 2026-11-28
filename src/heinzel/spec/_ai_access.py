@@ -66,6 +66,11 @@ class AccessStatus(BaseModel):
         default_factory=list[str],
         description="Models in `models` that didn't answer when last probed: shown marked unavailable, still pickable.",
     )
+    suggested: list[str] = Field(
+        default_factory=list[str],
+        description="Models to offer when one is picked, newest first: the key's last listing, else current defaults; "
+        "any other one can still be typed.",
+    )
 
 
 class AccessTest(BaseModel):

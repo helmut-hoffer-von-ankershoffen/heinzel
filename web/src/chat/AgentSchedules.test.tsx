@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { expect, it } from "vitest";
 import { mockApi } from "@/test/render";
+import { typeDuringCommit } from "@/test/typing";
 import { AgentSchedules } from "./AgentSchedules";
 
 it("requires an explicit choice before including a connected read in a new schedule", async () => {
@@ -122,4 +123,39 @@ it.each([false, true])("proposes the chosen interval with quiet hours enabled: %
   await user.click(screen.getByRole("button", { name: "Refresh suggestion" }));
   expect(await screen.findByText(/Calendar schedules are not supported here/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Use interval in preview" })).not.toBeInTheDocument();
+});
+
+it("keeps what is typed into the schedule fields when an unrelated render commits mid-keystroke", async () => {
+  const session = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+  const contract = {
+    session_id: session,
+    request_id: "contract",
+    preview_sha256: "d",
+    timeout_seconds: 60,
+    max_usd: null,
+  };
+  mockApi({
+    "/api/heinzel/latest-scheduled-agent-proposal": () => contract,
+    "/api/heinzel/agent-contract-review": () => ({ proposal: contract, accepted: true }),
+    "/api/heinzel/connected-read-state": () => ({ session_id: session, status: "none", proposal: null }),
+    "/api/heinzel/agent-schedules": () => ({ session_id: session, items: [], next_cursor: null }),
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const at = () => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <AgentSchedules sessionId={session} />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(at());
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Recurring Heinzel turns"));
+  const minutes = await screen.findByLabelText("Every (minutes)");
+  typeDuringCommit(minutes, "15", () => rerender(at()));
+  expect(minutes).toHaveValue(15);
+  await user.click(screen.getByRole("checkbox", { name: "Skip scheduled turns during quiet hours" }));
+  const zone = screen.getByLabelText("Time zone");
+  typeDuringCommit(zone, "Europe/Paris", () => rerender(at()));
+  expect(zone).toHaveValue("Europe/Paris");
 });

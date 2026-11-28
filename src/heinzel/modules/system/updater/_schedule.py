@@ -64,6 +64,7 @@ from heinzel.modules.system.updater._schedule_plan import (
     AutoUpdateStatus,
     Plan,
     PluginHold,
+    UpdateFailure,
     done,
     failed,
     failure_message,
@@ -553,9 +554,7 @@ class Schedule:
         except Exception as exc:  # noqa: BLE001 - every failure leaves the old version running and is reported once
             log.warning("automatic update failed: %s", exc)
             self._error = error_reason(exc)
-            self._fail(
-                failure_message(self._version)
-            )  # the stored words stay as 0.9.21 wrote them: recovery reads them
+            self._fail(failure_message(self._version), reason=self._error)  # 0.9.21's words: recovery reads them
             return
         after = getattr(result, "after", None)
         message = getattr(result, "message", None) or failure_message(self._version)
@@ -624,9 +623,10 @@ class Schedule:
             return f"{message} Reason: {self._error}"
         return message
 
-    def _fail(self, message: str) -> None:
+    def _fail(self, message: str, *, reason: str | None = None) -> None:
         with self._editing() as plan:
-            failed(plan, message, self._clock(), self._version)
+            failed(plan, message, self._clock(), self._version, reason)
+        log_event(events, "update.auto.failed", level=logging.WARNING, outcome="error", reason=self.plan.failed_reason)
         _unlock(self._applying)
         self._applying = None
 
@@ -694,6 +694,7 @@ class Schedule:
                 development=self.development,
                 held=self.development or (reason if reason == CHECKS_OFF else None),
                 error=None if self.development is not None else self._error,
+                last_failure=None if self.development else UpdateFailure.of(plan.failed_at, plan.failed_reason),
                 by_hand=[] if self.development is not None else self.by_hand(),
                 holds=[] if self.development is not None else self.holds(),
                 checked_at=self._looked[0] if self._looked else None,

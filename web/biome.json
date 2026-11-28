@@ -7,7 +7,10 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
-      "a11y": { "preset": "recommended" },
+      "a11y": {
+        "preset": "recommended",
+        "noLabelWithoutControl": { "level": "error", "options": { "inputComponents": ["StableInput"] } }
+      },
       "correctness": { "noUnusedImports": "error", "noUnusedVariables": "error" },
       "style": { "noNonNullAssertion": "error" },
       "suspicious": { "noExplicitAny": "error" }

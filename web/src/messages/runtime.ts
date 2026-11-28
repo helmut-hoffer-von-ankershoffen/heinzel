@@ -120,6 +120,7 @@ export const runtime = {
   "updates.desktopRestartRequired": "Desktop app out of date · restart required",
   "updates.desktopRestartAction": "Restart to update",
   "updates.desktopRestartManual": "Restart the app to finish updating it.",
+  "updates.lastFailed": "Last automatic update failed · {when}",
   "updates.coreHeld": "Heinzelmännchen {version} is held back; update by hand",
   "updates.coreUnknown": "Couldn't check for updates right now",
   "updates.lastGood": "Last successful check: {when}",

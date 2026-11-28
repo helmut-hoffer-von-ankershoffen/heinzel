@@ -109,6 +109,7 @@ jobs:
       homepage_only: ${{ steps.paths.outputs.homepage_only }}
       surface_only: ${{ steps.paths.outputs.surface_only }}
       upgrade: ${{ steps.paths.outputs.upgrade }} # Core upgrade lane
+      apple_only: ${{ steps.paths.outputs.apple_only }}
       macos_full: ${{ steps.paths.outputs.macos_full }}
       scheduled_maintenance: ${{ steps.maintenance.outputs.selected }}
       full_release: ${{ steps.release.outputs.full_release }}
@@ -236,6 +237,13 @@ jobs:
             surface_only=true
           fi
           echo "surface_only=$surface_only" >> "$GITHUB_OUTPUT"
+          # The template and its Core wheel also read some prose. Skip only changes that stay inside apple/.
+          apple_only=false
+          if [ "$surface_only" = true ] && apple_paths=$(grep -xE 'apple/.+' <<< "$changed") \
+            && [ "$apple_paths" = "$changed" ]; then
+            apple_only=true
+          fi
+          echo "apple_only=$apple_only" >> "$GITHUB_OUTPUT"
           if [ "$prose_push" = true ] || [ "$surface_only" = true ]; then
             echo "core=false" >> "$GITHUB_OUTPUT"
             core_work=false
@@ -284,6 +292,7 @@ jobs:
           # Keep ordinary full-workload evidence compatible with the verifier on the current protected base.
           if [ "$upgrade" = false ]; then echo "selector-output: upgrade=false"; fi
           if [ "$homepage_only" = true ]; then echo "selector-output: homepage_only=true"; fi
+          if [ "$apple_only" = true ]; then echo "selector-output: apple_only=true"; fi
 
   macos-main: # main lanes
     permissions:
@@ -434,10 +443,14 @@ jobs:
           cache-dependency-glob: uv.lock
           save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
       - run: make setup
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only (job permissions), for the gh release-asset fallback only
       - run: make doctor
       - name: Every pinned tool, for every platform, still downloads and matches its checksum
         if: matrix.os == 'ubuntu-24.04'
         run: make tools-verify
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only (job permissions), for the gh release-asset fallback only
 
   audit:
     permissions:
@@ -678,7 +691,8 @@ jobs:
       contents: read
     name: Plugin template
     needs: changes # starts with the Linux jobs; lint gates the merge through CI OK
-    if: needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.site_only != 'true' && needs.changes.outputs.lane != 'macos'
+    # Apple-only PRs affect neither the generated plugin nor its Linux Core wheel.
+    if: needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_release != 'false' || needs.changes.outputs.apple_only != 'true') && needs.changes.outputs.lane != 'macos'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -857,6 +871,44 @@ jobs:
         env:
           HZ_DISPOSABLE_NATIVE_CI: '1'
         run: make desktop-electron-native
+
+
+  # ADR 0162: a press raced inside another site's frame is provable only with a really shown window. Xvfb on the hosted
+  # runner replaces the local Docker run. Candidate lane only and not in ci-ok for one release (9h8l), then required.
+  # Core-only: the template drops it with the electron job (scripts/sync_template.py).
+  browser-journey:
+    permissions:
+      contents: read
+    name: Browser journey (Xvfb)
+    needs: changes
+    if: needs.changes.outputs.full_release == 'true' && needs.changes.outputs.electron == 'true' # candidate-only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.19.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.15.0
+          run_install: false
+      - name: Install this checkout's Python environment and build the web app it serves
+        run: |
+          make install
+          make web-build
+      - name: Browser journeys with a shown window under Xvfb (in-frame press proof)
+        env:
+          HZ_DISPOSABLE_NATIVE_CI: '1'
+          HZ_JOURNEY_TALLY: ${{ runner.temp }}/journey-in-frame
+        run: make desktop-browser-journey
 
   build:
     permissions:

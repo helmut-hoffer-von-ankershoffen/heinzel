@@ -514,6 +514,26 @@ describe("Footer items are icons with a state and a pane", () => {
     );
   });
 
+  it("shows a release entry's change-log screenshot as a thumbnail in the Versions pane", async () => {
+    mockApi({
+      ...states,
+      "/api/system/changelog":
+        "## [0.4.0] - 2026-10-24 06:10 UTC\n\n### Features\n\n- Something new\n\n" +
+        "  ![The new pane](/changelog-media/0.4.0/new-pane.png)\n",
+    });
+    window.innerWidth = 1280;
+    const user = userEvent.setup();
+    renderAt("/doctor");
+    const bar = (await screen.findByRole("contentinfo")) as HTMLElement;
+    await user.click(await within(bar).findByRole("button", { name: "v0.4.0" }));
+    const pane = await screen.findByRole("region", { name: "v0.4.0" });
+    const thumbnail = await within(pane).findByRole("button", { name: "Enlarge: The new pane" });
+    expect(within(thumbnail).getByRole("img", { name: "The new pane" })).toHaveAttribute(
+      "src",
+      "/changelog-media/0.4.0/new-pane.png",
+    );
+  });
+
   it("shows the backend version, and the desktop app's only inside the desktop app", async () => {
     mockApi(states);
     window.innerWidth = 1280;

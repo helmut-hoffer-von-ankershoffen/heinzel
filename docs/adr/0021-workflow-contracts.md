@@ -284,6 +284,26 @@ doesn't run, and a calendar asked for the coming week (`tests/unit/modules/heinz
 graph` as text, JSON and Mermaid (`tests/integration/heinzel_test.py`). No test runs a real agent. Still planned:
 golden tests for fingerprints and `hz workflow check` in a team repository's CI template.
 
+## Amendment: input wakes on `tracker.issues_updated`
+
+Point 2 of the Decision Outcome deferred input wakes, and the first one is needed now: a bead that changes state
+reaches its Heinzel only when a schedule happens to poll the tracker. This amendment builds input wakes for one input,
+`tracker.issues_updated`, as this ADR describes them (by fingerprint, not by a separate event system). It changes the
+deferred list in these ways only:
+
+- Input `recheck` (`5m` to `7d`) is accepted on a `tracker.issues_updated` input. It says how often the daemon may
+  look; looking never wakes anyone by itself. Other inputs keep refusing it with `HZC023`, and `facet` stays refused
+  until a tracker row can be named.
+- Each look fingerprints every row it gets by `(key, updated_at, state)`. A durable cursor per contract and input
+  (the newest `updated_at` seen plus the keys at that instant) lives in the Heinzel state folder, written atomically.
+- A row whose fingerprint moved past the cursor wakes the contract with cause `input`. The dedupe key is
+  `(contract, key, updated_at)`: a wake is recorded before the cursor moves, so a restart mid-look repeats no wake.
+- The owner hears of an input wake through the existing Notifications; no new REST, MCP or event source.
+
+Rejected: a `WatchLet` or webhooks (a new let and a network listener need their own ADR), and polling in the
+coordinator (it runs outside hz and has no dedupe). Coupled to ADR 0049 step 6, which builds `recheck` and `facet`
+for every input.
+
 ## More Information
 
 - Amends [ADR 0010](0010-towards-a-reactive-workflow-engine.md) (contract format) and replaces the `ContractLet` of
