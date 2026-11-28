@@ -10,7 +10,6 @@ the key is the operating system's. Other systems have no cipher here; the import
 """
 
 import ctypes
-import ctypes.util
 import hashlib
 import hmac
 from collections.abc import Callable
@@ -30,6 +29,7 @@ _HASH: Final = 32
 _DECRYPT: Final = 1
 _AES: Final = 0
 _PKCS7: Final = 1
+SYSTEM: Final = "/usr/lib/libSystem.B.dylib"
 
 
 class UnreadableValueError(ValueError):
@@ -79,8 +79,7 @@ def common_crypto() -> Cipher:
     Raises:
         OSError: If this system has no CommonCrypto (any system but macOS).
     """
-    path = ctypes.util.find_library("System") or "/usr/lib/libSystem.B.dylib"
-    library = ctypes.CDLL(path)
+    library = ctypes.CDLL(SYSTEM)  # a fixed path: no search a changed environment could redirect
     crypt = library.CCCrypt
     crypt.restype = ctypes.c_int32
     crypt.argtypes = [

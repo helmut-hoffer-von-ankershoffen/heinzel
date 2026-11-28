@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BridgeError } from "../src/browser-agent.js";
-import { COOKIE_AGENT, cookieDetails, createCookieImport, withCookieImport } from "../src/cookie-import.js";
+import {
+  AGENTS_ACT, ALWAYS_ALLOW, COOKIE_AGENT, GRANT_MS, askConsent, consentDialog, cookieDetails, createCookieImport, inSites,
+  websiteCookies, withCookieImport,
+} from "../src/cookie-import.js";
+import { BROWSER_PARTITION } from "../src/mini-browser.js";
 
 const PERSON = { id: COOKIE_AGENT, name: "cookie-import", kind: "person" };
 const SECRET = "made-up-session-value";
@@ -44,29 +48,123 @@ test("a cookie of the wrong shape, scheme or domain is refused", () => {
   ]) assert.equal(cookieDetails(bad), null, JSON.stringify(bad));
 });
 
-test("cookies go into the website partition; a refused one is named by index, values are never answered", async () => {
-  const cookies = store();
-  const engine = createCookieImport({ cookies: () => cookies });
-  const answer = await engine.handle({ command: "cookies_set", agent: PERSON,
-    args: { cookies: [HOST_ONLY, { ...DOMAIN, name: "refused" }, { ...HOST_ONLY, url: "ftp://x/" }, DOMAIN] } });
+const SITES = [{ site: "example.org", cookies: 2, kind: null }];
+const consent = (purpose, sites = SITES) => ({ command: "cookies_consent", agent: PERSON,
+  args: { purpose, profile: "Default", sites, seconds: 100 } });
+let tokens = 0;
+const madeToken = () => `${String(++tokens).padStart(3, "0")}${"g".repeat(40)}`;
+
+/** An engine whose dialog answers `allow` and records what it showed. */
+function engine({ allow = true, cookies = store(), clock = { now: 1000 } } = {}) {
+  const asked = [];
+  const made = createCookieImport({ cookies: () => cookies, now: () => clock.now, token: madeToken,
+    ask: async (options, seconds) => { asked.push({ options, seconds }); return allow; } });
+  return { made, asked, cookies, clock };
+}
+
+test("cookies go into the website partition only under the dialog's grant; values are never answered", async () => {
+  const { made, asked, cookies } = engine();
+  const { grant, allowed } = await made.handle(consent("import"));
+  assert.equal(allowed, true);
+  assert.equal(asked.length, 1);
+  const answer = await made.handle({ command: "cookies_set", agent: PERSON,
+    args: { grant, cookies: [HOST_ONLY, { ...DOMAIN, name: "refused" }, { ...HOST_ONLY, url: "ftp://x/" }, DOMAIN] } });
   assert.deepEqual(answer, { set: 2, failed: [1, 2] });
   assert.equal(JSON.stringify(answer).includes(SECRET), false);
   assert.equal(cookies.kept.get("https://mail.example.org/|sid").value, SECRET);
-  assert.deepEqual(await engine.handle({ command: "cookies_remove", agent: PERSON,
-    args: { cookies: [{ url: "https://mail.example.org/", name: "sid" }] } }), { removed: 1 });
-  assert.equal(cookies.kept.has("https://mail.example.org/|sid"), false);
-  assert.deepEqual(await engine.handle({ command: "cookies_probe", agent: PERSON, args: {} }), {});
-  for (const args of [{}, { cookies: [] }, { cookies: "x" }, { cookies: [HOST_ONLY], more: 1 }]) {
-    await assert.rejects(engine.handle({ command: "cookies_set", agent: PERSON, args }), BridgeError);
+  assert.deepEqual(await made.handle({ command: "cookies_probe", agent: PERSON, args: {} }), {});
+  for (const args of [{ grant }, { grant, cookies: [] }, { grant, cookies: "x" }, { grant, cookies: [HOST_ONLY], more: 1 }]) {
+    await assert.rejects(made.handle({ command: "cookies_set", agent: PERSON, args }), BridgeError);
   }
-  await assert.rejects(engine.handle({ command: "cookies_remove", agent: PERSON,
-    args: { cookies: [{ url: "https://example.org/", name: "n", value: "v" }] } }), BridgeError);
+  await made.handle({ command: "cookies_end", agent: PERSON, args: { grant } });
+  await assert.rejects(made.handle({ command: "cookies_set", agent: PERSON, args: { grant, cookies: [DOMAIN] } }),
+    /no grant/, "a grant is one-time: ended with its hand-over");
+  const removal = await made.handle(consent("remove"));
+  assert.deepEqual(await made.handle({ command: "cookies_remove", agent: PERSON,
+    args: { grant: removal.grant, cookies: [{ url: "https://mail.example.org/", name: "sid" }] } }), { removed: 1 });
+  assert.equal(cookies.kept.has("https://mail.example.org/|sid"), false);
+  await assert.rejects(made.handle({ command: "cookies_remove", agent: PERSON,
+    args: { grant: removal.grant, cookies: [{ url: "https://example.org/", name: "n", value: "v" }] } }), BridgeError);
+});
+
+test("a forged hand-over without the person's click is refused, whatever it carries", async () => {
+  const { made, cookies } = engine();
+  const forged = "f".repeat(43);
+  for (const args of [{ cookies: [HOST_ONLY] }, { grant: forged, cookies: [HOST_ONLY] }, { grant: "", cookies: [HOST_ONLY] }]) {
+    await assert.rejects(made.handle({ command: "cookies_set", agent: PERSON, args }), BridgeError);
+    await assert.rejects(made.handle({ command: "cookies_remove", agent: PERSON,
+      args: { ...args, cookies: [{ url: "https://mail.example.org/", name: "sid" }] } }), BridgeError);
+  }
+  assert.deepEqual(cookies.calls, []);
+  const { grant } = await made.handle(consent("import"));
+  // The grant is bound to its sites and its purpose.
+  await assert.rejects(made.handle({ command: "cookies_set", agent: PERSON,
+    args: { grant, cookies: [{ ...HOST_ONLY, url: "https://www.mybank.de/" }] } }), /outside the grant/);
+  await assert.rejects(made.handle({ command: "cookies_set", agent: PERSON,
+    args: { grant, cookies: [{ ...DOMAIN, url: "http://example.org.evil.test/", domain: ".example.org.evil.test" }] } }), /outside/);
+  await assert.rejects(made.handle({ command: "cookies_remove", agent: PERSON,
+    args: { grant, cookies: [{ url: "https://mail.example.org/", name: "sid" }] } }), /no grant/);
+  assert.deepEqual(cookies.calls, []);
+});
+
+test("no click, a closed dialog or an expired grant imports nothing; each hand-over asks again", async () => {
+  const declined = engine({ allow: false });
+  assert.deepEqual(await declined.made.handle(consent("import")), { allowed: false });
+  const { made, asked, clock } = engine();
+  const first = await made.handle(consent("import"));
+  const second = await made.handle(consent("import"));
+  assert.equal(asked.length, 2);
+  assert.notEqual(first.grant, second.grant);
+  await assert.rejects(made.handle({ command: "cookies_set", agent: PERSON, args: { grant: first.grant, cookies: [DOMAIN] } }),
+    /no grant/, "a new question ends the earlier grant");
+  clock.now += GRANT_MS;
+  await assert.rejects(made.handle({ command: "cookies_set", agent: PERSON, args: { grant: second.grant, cookies: [DOMAIN] } }),
+    /no grant/);
+  for (const args of [{}, { purpose: "import", sites: [], seconds: 100 }, { purpose: "steal", sites: SITES, seconds: 100 },
+    { purpose: "import", sites: SITES, seconds: 1000 }, { purpose: "import", sites: [{ site: "a b", cookies: 1, kind: null }], seconds: 9 }]) {
+    await assert.rejects(made.handle({ command: "cookies_consent", agent: PERSON, args }), BridgeError);
+  }
+});
+
+test("the native dialog names the sites, the sensitive kinds, that agents act as the person, and Always Allow", () => {
+  const options = consentDialog({ purpose: "import", profile: "Default",
+    sites: [{ site: "example.org", cookies: 3, kind: null }, { site: "mybank.de", cookies: 1, kind: "money" }] });
+  assert.match(options.detail, /example\.org: 3 cookies/);
+  assert.match(options.detail, /mybank\.de: 1 cookie \(bank or payments\)/);
+  assert.ok(options.detail.includes(AGENTS_ACT));
+  assert.ok(options.detail.includes(ALWAYS_ALLOW));
+  assert.equal(AGENTS_ACT, "Heinzels and other agents that use the built-in browser can then act as you on these sites.");
+  assert.deepEqual([options.buttons, options.defaultId, options.cancelId], [["Cancel", "Import"], 0, 0]);
+  const removal = consentDialog({ purpose: "remove", profile: null, sites: [{ site: "example.org", cookies: 3, kind: null }] });
+  assert.deepEqual(removal.buttons, ["Cancel", "Remove"]);
+  assert.match(removal.detail, /signed out/);
+});
+
+test("the dialog counts only the second button, in time", async () => {
+  const shown = [];
+  const fake = (response, wait = 0) => ({ showMessageBox: (...args) => { shown.push(args); return new Promise((done) => setTimeout(() => done({ response }), wait)); } });
+  const app = { focus: () => {} };
+  assert.equal(await askConsent({ app, dialog: fake(1), window: null, options: { buttons: [] }, seconds: 5 }), true);
+  assert.equal(await askConsent({ app, dialog: fake(0), window: null, options: { buttons: [] }, seconds: 5 }), false);
+  assert.equal(await askConsent({ app, dialog: fake(1, 30), window: null, options: { buttons: [] }, seconds: 0.001 }), false);
+  assert.equal(await askConsent({ app, dialog: { showMessageBox: () => Promise.reject(new Error("x")) }, window: null, options: {}, seconds: 5 }), false);
+  assert.ok(shown.every((args) => args.at(-1).signal instanceof AbortSignal));
+});
+
+test("cookies go to the built-in browser's partition, never the default session", () => {
+  const asked = [];
+  const session = { fromPartition: (name) => { asked.push(name); return { cookies: "website" }; }, defaultSession: { cookies: "product" } };
+  assert.equal(websiteCookies(session), "website");
+  assert.deepEqual(asked, [BROWSER_PARTITION]);
+  assert.equal(BROWSER_PARTITION, "persist:hz-browser");
+  assert.equal(inSites(".mail.example.org", ["example.org"]), true);
+  assert.equal(inSites("badexample.org", ["example.org"]), false);
 });
 
 test("only the person's import may set cookies, and the person drives no tab", async () => {
   const handled = [];
   const engine = withCookieImport({ handle: (call) => { handled.push(call.command); return {}; } },
-    createCookieImport({ cookies: () => store() }));
+    createCookieImport({ cookies: () => store(), ask: async () => true }));
   for (const agent of [{ id: "heinzel:chat-1", name: "Ada", kind: "heinzel" }, { id: "external:local", name: "x", kind: "external" },
     { id: "person:other", name: "x", kind: "person" }]) {
     assert.throws(() => engine.handle({ command: "cookies_set", agent, args: { cookies: [HOST_ONLY] } }), BridgeError);
@@ -74,4 +172,12 @@ test("only the person's import may set cookies, and the person drives no tab", a
   assert.throws(() => engine.handle({ command: "open", agent: PERSON, args: {} }), BridgeError);
   engine.handle({ command: "tabs", agent: { id: "heinzel:chat-1", name: "Ada", kind: "heinzel" }, args: {} });
   assert.deepEqual(handled, ["tabs"]);
+});
+
+test("the main process wires the import to the website partition and the native dialog", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/main-services.js", import.meta.url), "utf8");
+  assert.match(source, /cookies: \(\) => websiteCookies\(session\)/);
+  assert.match(source, /return askConsent\(\{ app, dialog, window, options, seconds \}\)/);
+  assert.doesNotMatch(source, /defaultSession\.cookies/);
 });

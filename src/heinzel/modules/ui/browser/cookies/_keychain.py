@@ -4,6 +4,10 @@
 item's access list, so macOS asks the person first, in its own dialog, naming the app that asks; Deny ends the import
 with nothing read. The password is returned as a `bytearray` the caller wipes; it is never stored, logged or cached,
 and asked for again on every import. No other process (`security`) and no shell is involved.
+
+macOS grants the program that asks, which is the Python interpreter hz runs in. "Always Allow" would let every script
+that interpreter runs read the password again without a prompt, so every consent asks the person to choose "Allow".
+This is asked only after the person allowed the import in the desktop app's own dialog (ADR 0173).
 """
 
 import ctypes
@@ -25,8 +29,10 @@ class KeychainRefusedError(HeinzelError):
     """The person said no to macOS's question, or Chrome's password is not in this Mac's Keychain."""
 
 
-def chrome_password() -> bytearray:
+def chrome_password(service_name: str = SERVICE, account_name: str = ACCOUNT) -> bytearray:
     """Ask macOS for Chrome's Safe Storage password; macOS shows its own prompt to the person.
+
+    The names are parameters for the tests alone, which ask for an item that does not exist (no prompt, no secret).
 
     Raises:
         KeychainRefusedError: If the person denied or cancelled, or Chrome never stored a password here.
@@ -50,9 +56,12 @@ def chrome_password() -> bytearray:
     def constant(library: ctypes.CDLL, name: str) -> int | None:
         return pointer.in_dll(library, name).value
 
-    service = foundation.CFStringCreateWithCString(None, SERVICE.encode(), _UTF8)
-    account = foundation.CFStringCreateWithCString(None, ACCOUNT.encode(), _UTF8)
+    service = foundation.CFStringCreateWithCString(None, service_name.encode(), _UTF8)
+    account = foundation.CFStringCreateWithCString(None, account_name.encode(), _UTF8)
     try:
+        if not service or not account:
+            msg = "CoreFoundation could not make the Keychain query."
+            raise OSError(msg)
         pairs = [
             (constant(security, "kSecClass"), constant(security, "kSecClassGenericPassword")),
             (constant(security, "kSecAttrService"), service),
@@ -70,14 +79,18 @@ def chrome_password() -> bytearray:
             ctypes.addressof(pointer.in_dll(foundation, "kCFTypeDictionaryKeyCallBacks")),
             ctypes.addressof(pointer.in_dll(foundation, "kCFTypeDictionaryValueCallBacks")),
         )
+        if not query:
+            msg = "CoreFoundation could not make the Keychain query."
+            raise OSError(msg)
         try:
             found = pointer()
             status = security.SecItemCopyMatching(query, ctypes.byref(found))
         finally:
             foundation.CFRelease(query)
     finally:
-        foundation.CFRelease(service)
-        foundation.CFRelease(account)
+        for made in (service, account):
+            if made:
+                foundation.CFRelease(made)
     if status != 0 or not found.value:
         raise KeychainRefusedError(_refusal(status))
     try:

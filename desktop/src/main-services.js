@@ -3,10 +3,10 @@ import path from "node:path";
 import { BrowserWindow, WebContentsView, app, dialog, nativeImage, session, shell } from "electron";
 import { createBrowserAgent } from "./browser-agent.js";
 import { createBrowserBridge, newBridgeToken } from "./browser-bridge.js";
-import { createCookieImport, withCookieImport } from "./cookie-import.js";
+import { askConsent, createCookieImport, websiteCookies, withCookieImport } from "./cookie-import.js";
 import { lifecycle } from "./connection.js";
 import { createMediaPlayer } from "./media-player.js";
-import { BROWSER_PARTITION, createMiniBrowser, deviceDialog, smallFavicon } from "./mini-browser.js";
+import { createMiniBrowser, deviceDialog, smallFavicon } from "./mini-browser.js";
 import { createOwnedCli, developmentCli, installedCli } from "./owned-cli.js";
 import { createSettingsStore } from "./settings-store.js";
 import { activations, ctx, windows } from "./main-state.js";
@@ -69,8 +69,16 @@ export function createServices() {
         return focused && windows.has(focused) && !focused.isDestroyed() ? focused : ownedWindows()[0] ?? null;
       },
     }),
-    // The person's Chrome import (ADR 0173) writes into the website partition only, never the product's session.
-    createCookieImport({ cookies: () => session.fromPartition(BROWSER_PARTITION).cookies })),
+    // The person's Chrome import (ADR 0173) writes into the website partition only, never the product's session, and
+    // only under a grant from this native dialog, which no hz process, script or web page can answer.
+    createCookieImport({
+      cookies: () => websiteCookies(session),
+      ask: (options, seconds) => {
+        const focused = BrowserWindow.getFocusedWindow();
+        const window = focused && windows.has(focused) && !focused.isDestroyed() ? focused : ownedWindows()[0] ?? null;
+        return askConsent({ app, dialog, window, options, seconds });
+      },
+    })),
     listen: ctx.miniBrowser.agents.listen,
   });
   ctx.managedMac = app.isPackaged && process.platform === "darwin";

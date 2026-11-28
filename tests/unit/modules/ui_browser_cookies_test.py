@@ -1,39 +1,74 @@
 """Chrome cookie import (ADR 0173) on a synthetic Chrome folder and a fake desktop: no real profile, no Keychain."""
 
+import importlib
 import json
 import logging
 import sys
 from contextlib import contextmanager
 
 import pytest
+from typer.testing import CliRunner
 
 from heinzel import HeinzelError
-from heinzel.kernel import Caller, CallIdentity, CurrentUser, OperationLet, calling, chat_tools
-from heinzel.kernel._browser import BrowserBridge, BrowserCommand
+from heinzel.heads.cli import build
+from heinzel.kernel import Caller, CallIdentity, CurrentUser, OperationLet, Prompter, calling, chat_tools
+from heinzel.kernel._browser import BrowserBridge, BrowserCommand, BrowserError
+from heinzel.kernel._browser_relay import relay
 from heinzel.kernel._exposure import API_PRIVATE, MCP_HTTP, MCP_STDIO, exposed
 from heinzel.kernel._identity import LOCAL_PERMISSIONS
 from heinzel.modules.system.runner.chat._service import ChatService
-from heinzel.modules.ui.browser.cookies import _chrome, _crypto
-from heinzel.modules.ui.browser.cookies._service import CookieImport, NotThePersonError, forward, wire_cookie
+from heinzel.modules.ui.browser.cookies import _chrome, _crypto, _keychain
+from heinzel.modules.ui.browser.cookies import consent_list as cli_consent_list
+from heinzel.modules.ui.browser.cookies._service import (
+    AGENTS_ACT,
+    ALWAYS_ALLOW,
+    CookieImport,
+    NotGrantedError,
+    NotThePersonError,
+    forward,
+    wire_cookie,
+)
 from heinzel.modules.ui.browser.cookies._sites import category_of, site_of
-from tests._fake_chrome import EXPIRES, NOW, PASSWORD, SECRETS, encrypt, fixture_cipher, make_chrome
+from tests._fake_chrome import EXPIRES, FUTURE, NOW, PASSWORD, SECRETS, encrypt, fixture_cipher, make_chrome
 
 pytestmark = pytest.mark.unit
+
+_service = importlib.import_module("heinzel.modules.ui.browser.cookies._service")  # the package names a function so
 
 QUALNAME = "ui.browser.cookies"
 
 
+GRANT = "g" * 43
+
+
 class Desktop:
-    """The desktop's cookie end of the bridge: keeps what it was given, refuses what `refuse` names."""
+    """The desktop's cookie end of the bridge: its dialog answers `allow`; keeps what it was given, refuses `refuse`.
+
+    It checks nothing of the grant itself, so every refusal the tests see is this process's own.
+    """
 
     def __init__(self) -> None:
         self.commands: list[BrowserCommand] = []
         self.store: dict[tuple[str, str], dict] = {}
         self.refuse: set[str] = set()
+        self.allow = True
+        self.asked: list[dict] = []
+        self.fail_after: int | None = None
+
+    def handed(self, action: str = "cookies_set") -> list[BrowserCommand]:
+        return [command for command in self.commands if command.action == action]
 
     def __call__(self, command: BrowserCommand) -> dict:
         self.commands.append(command)
         assert command.kind == "person"
+        if command.action == "cookies_consent":
+            self.asked.append(dict(command.arguments))
+            return {"allowed": True, "grant": GRANT} if self.allow else {"allowed": False}
+        if command.action in {"cookies_end", "cookies_probe"}:
+            return {}
+        if self.fail_after is not None and len(self.handed()) > self.fail_after:
+            msg = "The desktop app did not answer in time."
+            raise BrowserError(msg, code="timeout")
         cookies = command.arguments["cookies"]
         if command.action == "cookies_set":
             failed = []
@@ -168,6 +203,18 @@ def test_mail_money_and_sign_in_sites_are_named():
     assert category_of("example.org") is None
 
 
+@pytest.mark.parametrize(
+    "site",
+    [
+        "ing.de", "dkb.de", "comdirect.de", "chase.com", "hsbc.com", "schwab.com", "amazon.de", "google.de",
+        "apple.de", "office.com", "live.de", "t-online.de", "elster.de", "gitlab.com", "linkedin.com",
+        "amazon.co.uk", "paypal.co.uk",
+    ],
+)  # fmt: skip
+def test_known_sensitive_names_are_named_on_every_ending(site):
+    assert category_of(site) is not None
+
+
 # --- profiles and the dry run ---
 
 
@@ -221,8 +268,19 @@ def test_an_import_brings_only_the_chosen_sites_with_their_attributes(kernel, se
     }
     assert password.asked == 1
     assert password.given[0] == bytearray(len(PASSWORD))  # wiped after use
-    [command] = desktop.commands
-    assert (command.action, command.kind, command.actor) == ("cookies_set", "person", "cookie-import")
+    assert [command.action for command in desktop.commands] == ["cookies_consent", "cookies_set", "cookies_end"]
+    [asked] = desktop.asked
+    assert asked == {
+        "purpose": "import",
+        "profile": "Default",
+        "sites": [
+            {"site": "example.co.uk", "cookies": 1, "kind": None},
+            {"site": "example.org", "cookies": 3, "kind": None},
+        ],
+        "seconds": 100,
+    }
+    [command] = desktop.handed()
+    assert (command.kind, command.actor, command.arguments["grant"]) == ("person", "cookie-import", GRANT)
     sent = {cookie["name"]: cookie for cookie in command.arguments["cookies"]}
     assert set(sent) == {"sid", "pref", "__Host-token", "cart"}
     assert sent["sid"] == {
@@ -374,8 +432,13 @@ def test_each_site_is_taken_out_again_on_its_own(kernel, service, desktop):
         assert run(kernel, "remove", every=True).sites == ["example.co.uk"]
         assert not desktop.store
         assert not run(kernel, "imported").sites
-    assert desktop.commands[-1].action == "cookies_remove"
-    assert desktop.commands[-1].arguments == {"cookies": [{"url": "https://shop.example.co.uk/basket", "name": "cart"}]}
+    last = desktop.handed("cookies_remove")[-1]
+    assert last.arguments == {"grant": GRANT, "cookies": [{"url": "https://shop.example.co.uk/basket", "name": "cart"}]}
+    assert desktop.asked[-1] == {
+        "purpose": "remove",
+        "sites": [{"site": "example.co.uk", "cookies": 1, "kind": None}],
+        "seconds": 100,
+    }
 
 
 # --- the terminal's hand-over through the relay ---
@@ -394,24 +457,230 @@ def test_the_terminal_hands_the_cookies_to_the_process_with_the_desktop(make_ker
     assert not desktop.store
 
 
+GOOD = wire_cookie(
+    _chrome.ChromeCookie(
+        host=".example.org", name="n", path="/", expires=None, secure=True, http_only=False, same_site=1,
+        partitioned=False,
+    ),
+    "v",
+)  # fmt: skip
+SITE = [{"site": "example.org", "cookies": 1, "kind": None}]
+
+
+def consent(kernel, purpose="import", sites=SITE):
+    return forward(kernel, "cookies_consent", {"purpose": purpose, "sites": sites, "seconds": 100})
+
+
 def test_the_relay_end_passes_only_well_formed_cookie_hand_overs(kernel, desktop):
-    good = wire_cookie(
-        _chrome.ChromeCookie(
-            host=".example.org", name="n", path="/", expires=None, secure=True, http_only=False, same_site=1,
-            partitioned=False,
-        ),
-        "v",
-    )  # fmt: skip
-    assert forward(kernel, "cookies_set", {"cookies": [good]})["set"] == 1
     assert forward(kernel, "cookies_probe", {}) == {}
+    grant = consent(kernel)["grant"]
+    assert forward(kernel, "cookies_set", {"grant": grant, "cookies": [GOOD]})["set"] == 1
     for action, arguments in [
         ("click", {}),
-        ("cookies_set", {"cookies": [good | {"url": "javascript:alert(1)"}]}),
-        ("cookies_set", {"cookies": [good | {"extra": 1}]}),
-        ("cookies_set", {"cookies": []}),
-        ("cookies_remove", {"cookies": [{"url": "https://example.org/", "name": "n", "value": "v"}]}),
+        ("cookies_set", {"grant": grant, "cookies": [GOOD | {"url": "javascript:alert(1)"}]}),
+        ("cookies_set", {"grant": grant, "cookies": [GOOD | {"extra": 1}]}),
+        ("cookies_set", {"grant": grant, "cookies": []}),
+        ("cookies_remove", {"grant": grant, "cookies": [{"url": "https://example.org/", "name": "n", "value": "v"}]}),
+        ("cookies_consent", {"purpose": "import", "sites": [], "seconds": 100}),
+        ("cookies_consent", {"purpose": "import", "sites": SITE, "seconds": 1000}),
     ]:
         with pytest.raises(HeinzelError):
             forward(kernel, action, arguments)
-    assert len(desktop.commands) == 1
-    assert json.dumps(desktop.commands[0].arguments)
+    assert [command.action for command in desktop.commands] == ["cookies_probe", "cookies_consent", "cookies_set"]
+    assert json.dumps(desktop.commands[-1].arguments)
+
+
+@pytest.mark.parametrize(
+    ("action", "arguments"),
+    [
+        ("cookies_set", {"cookies": [GOOD]}),  # no grant at all
+        ("cookies_set", {"grant": "f" * 43, "cookies": [GOOD]}),  # a made-up one
+        ("cookies_remove", {"cookies": [{"url": "https://example.org/", "name": "n"}]}),
+        ("cookies_remove", {"grant": "f" * 43, "cookies": [{"url": "https://example.org/", "name": "n"}]}),
+    ],
+)
+def test_a_forged_local_hand_over_over_the_relay_socket_is_refused(kernel, desktop, action, arguments):
+    """Any process of this user reaches the relay socket; without the dialog's grant it changes nothing."""
+    answer = relay(kernel.settings.state_dir, "cookies", "", action, arguments)
+    assert answer is not None
+    assert "error" in answer
+    assert "result" not in answer
+    assert not desktop.handed("cookies_set")
+    assert not desktop.handed("cookies_remove")
+    assert not desktop.store
+
+
+def test_a_grant_covers_only_its_sites_its_purpose_and_one_hand_over(kernel, desktop):
+    grant = consent(kernel)["grant"]
+    bank = GOOD | {"url": "https://www.mybank.de/"}
+    del bank["domain"]
+    for arguments in (
+        {"grant": grant, "cookies": [bank]},  # another site
+        {
+            "grant": grant,
+            "cookies": [GOOD | {"url": "https://example.org.evil.test/", "domain": ".example.org.evil.test"}],
+        },
+    ):
+        with pytest.raises(NotGrantedError):
+            forward(kernel, "cookies_set", arguments)
+    with pytest.raises(NotGrantedError):  # an import grant removes nothing
+        forward(kernel, "cookies_remove", {"grant": grant, "cookies": [{"url": "https://example.org/", "name": "n"}]})
+    forward(kernel, "cookies_end", {"grant": grant})
+    with pytest.raises(NotGrantedError):  # one-time: gone with its hand-over
+        forward(kernel, "cookies_set", {"grant": grant, "cookies": [GOOD]})
+    assert not desktop.handed("cookies_set")
+    # Also through the relay socket, a refused grant is an error, never a result.
+    answer = relay(kernel.settings.state_dir, "cookies", "", "cookies_set", {"grant": grant, "cookies": [GOOD]})
+    assert answer == {"error": _service.NO_GRANT}
+
+
+def test_a_grant_ends_after_its_time(kernel, desktop, monkeypatch):
+    grant = consent(kernel)["grant"]
+    now = _service.time.monotonic()
+    monkeypatch.setattr(_service.time, "monotonic", lambda: now + _service.GRANT_SECONDS + 1)
+    with pytest.raises(NotGrantedError):
+        forward(kernel, "cookies_set", {"grant": grant, "cookies": [GOOD]})
+
+
+def test_a_no_in_the_desktop_dialog_imports_and_removes_nothing(kernel, service, desktop, password):
+    desktop.allow = False
+    with person(kernel), pytest.raises(HeinzelError, match="did not allow it in the desktop app"):
+        run(kernel, "import", site=["example.org"])
+    assert password.asked == 0  # the Keychain is asked only after the person's click
+    assert not desktop.handed()
+    desktop.allow = True
+    with person(kernel):
+        run(kernel, "import", site=["example.org"])
+    desktop.allow = False
+    with person(kernel), pytest.raises(HeinzelError, match="Nothing was removed"):
+        run(kernel, "remove", every=True)
+    assert not desktop.handed("cookies_remove")
+    assert len(desktop.store) == 3
+
+
+def test_a_typed_yes_on_a_terminal_does_not_complete_an_import(kernel, service, desktop, password):
+    """A script that answers the terminal's y/N still meets the desktop's dialog, which it cannot answer."""
+    desktop.allow = False
+    with person(kernel, "cli"), pytest.raises(HeinzelError, match="did not allow it in the desktop app"):
+        service.import_sites("Default", ["example.org"], lambda _chosen: True)
+    assert password.asked == 0
+    assert not desktop.store
+
+
+def test_a_hand_over_that_fails_half_way_keeps_an_undo_for_what_came_in(kernel, service, desktop, monkeypatch):
+    monkeypatch.setattr(_service, "BATCH_BYTES", 1)  # one cookie per batch
+    desktop.fail_after = 2  # the third batch times out
+    with person(kernel), pytest.raises(BrowserError, match="in time"):
+        run(kernel, "import", site=["example.org"])
+    assert len(desktop.store) == 2
+    desktop.fail_after = None
+    with person(kernel):
+        [entry] = run(kernel, "imported").sites
+        assert (entry.site, entry.cookies) == ("example.org", 2)
+        assert run(kernel, "remove", site=["example.org"]).cookies == 2
+    assert not desktop.store
+    assert desktop.commands[-1].action == "cookies_end"
+
+
+def test_the_key_and_the_password_are_wiped_after_an_import(kernel, service, desktop, password, monkeypatch):
+    keys: list[bytearray] = []
+    derive = _crypto.derive_key
+
+    def kept(given):
+        keys.append(derive(given))
+        return keys[-1]
+
+    monkeypatch.setattr(_crypto, "derive_key", kept)
+    with person(kernel):
+        run(kernel, "import", site=["example.org"])
+    assert keys == [bytearray(_crypto.KEY_LENGTH)]
+    assert password.given == [bytearray(len(PASSWORD))]
+
+
+def test_every_consent_says_agents_then_act_as_the_person_and_what_always_allow_means(kernel, service, desktop):
+    assert AGENTS_ACT == "Heinzels and other agents that use the built-in browser can then act as you on these sites."
+    assert '"Allow", not "Always Allow"' in ALWAYS_ALLOW
+    assert cli_consent_list(["example.org", "mybank.de", "google.de", "gmail.com"]) == (
+        "example.org, mybank.de (bank or payments), google.de (sign-in provider), gmail.com (email)"
+    )
+    said: list[str] = []
+
+    class Terminal(Prompter):
+        interactive = True
+
+        def say(self, text: str) -> None:
+            said.append(text)
+
+        def confirm(self, question: str, *, default: bool = False) -> bool:
+            said.append(question)
+            return False
+
+    [operation] = [
+        let for record, let in kernel.lets(OperationLet) if record.qualname == QUALNAME and let.name == "import"
+    ]
+    with person(kernel, "cli"), pytest.raises(HeinzelError, match="Nothing was imported"):
+        operation.func(service, Terminal(), ["example.org", "mybank.de"], "Default")
+    text = "\n".join(said)
+    assert AGENTS_ACT in text
+    assert ALWAYS_ALLOW in text
+    assert "mybank.de (bank or payments)" in text
+    assert not desktop.commands
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the macOS Keychain")
+def test_the_keychain_answers_a_missing_item_with_a_clean_refusal():
+    """A made-up item that does not exist: no prompt, no secret; never Chrome's own."""
+    with pytest.raises(_keychain.KeychainRefusedError, match="no Safe Storage password"):
+        _keychain.chrome_password("hz test item that does not exist 7f3c", "hz-test")
+
+
+@pytest.mark.parametrize(
+    ("status", "words"),
+    [(-25300, "no Safe Storage password"), (-128, "did not allow"), (-25293, "did not allow"), (-1, "status -1")],
+)
+def test_each_keychain_status_has_its_own_refusal(status, words):
+    assert words in _keychain._refusal(status)
+
+
+@pytest.mark.parametrize(
+    ("host", "site"),
+    [
+        ("www.kcb.co.ke", "kcb.co.ke"),
+        ("shop.duka.co.ke", "duka.co.ke"),
+        ("login.sars.gov.gh", "sars.gov.gh"),
+        ("co.ke", None),  # a public suffix is nobody's site
+        ("a.b.ck", "a.b.ck"),  # a wildcard rule, *.ck
+        ("www.ck", "www.ck"),  # its exception, !www.ck
+    ],
+)
+def test_no_site_groups_two_owners_under_a_public_suffix(host, site):
+    assert site_of(host) == site
+
+
+def test_two_owners_under_one_generic_second_level_are_two_sites(kernel, tmp_path, password, desktop):
+    chrome = make_chrome(
+        tmp_path,
+        rows=[
+            ("www.kcb.co.ke", "sid", "made-up-1", "/", FUTURE, 1, 1, 1, False),
+            ("shop.duka.co.ke", "sid", "made-up-2", "/", FUTURE, 1, 1, 1, False),
+        ],
+    )
+    made = CookieImport(
+        kernel, chrome=chrome, system="darwin", password=password, cipher=fixture_cipher, clock=lambda: NOW
+    )
+    kernel.bind(CookieImport, made)
+    with person(kernel):
+        sites = {item.site for item in run(kernel, "preview").sites}
+        assert {"kcb.co.ke", "duka.co.ke"} <= sites
+        assert "co.ke" not in sites
+        run(kernel, "import", site=["kcb.co.ke"])
+    assert {url for url, _name in desktop.store} == {"https://www.kcb.co.ke/"}
+
+
+def test_the_cli_head_with_a_piped_yes_imports_nothing(kernel, service, desktop, password):
+    """`hz ui browser cookies import` with `y` on a pipe: no terminal, so the courtesy question already says no."""
+    result = CliRunner().invoke(build(kernel), ["ui", "browser", "cookies", "import", "example.org"], input="y\n")
+    assert result.exit_code != 0
+    assert "Nothing was imported" in result.output
+    assert password.asked == 0
+    assert not desktop.commands

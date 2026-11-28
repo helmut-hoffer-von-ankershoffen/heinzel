@@ -16,7 +16,7 @@ import pytest
 
 from heinzel import Config
 from heinzel.heads import web
-from heinzel.modules.ui.browser.cookies._service import CookieImport
+from heinzel.modules.ui.browser.cookies._service import AGENTS_ACT, CookieImport
 from tests._fake_chrome import EXPIRES, PASSWORD, SECRETS, fixture_cipher, make_chrome
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
@@ -67,6 +67,9 @@ def test_the_person_imports_ticked_chrome_sites_and_removes_one_in_settings(make
     assert len(result["sites"]) == 4
     assert result["leaked"] == []
     assert result["afterRemove"] == ["cart"]
+    # Each step was decided in the desktop's own native dialog: one for the import, one for the removal.
+    assert [dialog["buttons"] for dialog in result["dialogs"]] == [["Cancel", "Import"], ["Cancel", "Remove"]]
+    assert AGENTS_ACT in result["dialogs"][0]["detail"]
     stored = {cookie["name"]: cookie for cookie in result["stored"]}
     assert set(stored) == {"sid", "pref", "__Host-token", "cart"}
     assert all(cookie["value"] for cookie in stored.values())  # each arrived with its own decrypted value
