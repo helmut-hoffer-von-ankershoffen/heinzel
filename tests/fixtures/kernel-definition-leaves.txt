@@ -35,9 +35,4 @@ src/heinzel/kernel/ai/_agent_writes.py
 src/heinzel/kernel/ai/_agents.py
 src/heinzel/kernel/ai/_ai_models.py
 src/heinzel/kernel/recent_clients.py
-src/heinzel/kernel/session/_chat.py
-src/heinzel/kernel/session/_chat_services.py
 src/heinzel/kernel/session/_chat_tools.py
-src/heinzel/kernel/session/_presence.py
-src/heinzel/kernel/session/_presence_marks.py
-src/heinzel/kernel/session/_self_chat.py

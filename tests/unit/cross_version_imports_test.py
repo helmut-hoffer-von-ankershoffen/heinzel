@@ -65,9 +65,7 @@ KNOWN_BROKEN: dict[str, set[str]] = {
 # list may only shrink; nothing may be added to it.
 _MOVED_BY_895 = {
     "heinzel.kernel.ai._ai_models",
-    "heinzel.kernel.session._chat",
     "heinzel.kernel.session._chat_tools",
-    "heinzel.kernel.session._presence",
 }
 KNOWN_SPLIT: dict[str, set[str]] = {
     "0.9.52": _MOVED_BY_895,
