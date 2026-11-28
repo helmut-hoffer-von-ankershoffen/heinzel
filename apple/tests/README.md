@@ -66,3 +66,14 @@ sm gate run -- python3 apple/tests/run_soundscape_repeat.py --iphoneos-build-onl
 ```
 
 The second command compiles the probe for arm64 iPhoneOS. Exercise the same transitions with the signed iPhone app and both widget sizes for device acceptance.
+
+## Now Playing artwork off the main actor
+
+MediaPlayer requests Now Playing artwork on its own queue. Build the probe for the iOS Simulator with the app's
+`HEINZEL_APP_INTENTS` condition and run it in a booted simulator; a main-actor artwork handler traps (signal 5):
+
+```sh
+printf 'import Foundation\nenum ActivityWidgetData { static func sharedCatalogURL() -> URL? { nil } }\n' > apple/.build/GroupURL.swift
+xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 6 -D HEINZEL_APP_INTENTS -target arm64-apple-ios18.0-simulator apple/Shared/AlbumLibrary.swift apple/Shared/SoundscapePlayback.swift apple/tests/NowPlayingArtworkTests.swift apple/.build/GroupURL.swift -o apple/.build/now-playing-artwork-tests
+xcrun simctl spawn booted apple/.build/now-playing-artwork-tests
+```

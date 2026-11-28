@@ -784,11 +784,17 @@ final class SoundscapePlayback {
             artworkURL = approved
             nowPlayingArtwork = nil
             if let approved, approved.isFileURL, let image = UIImage(contentsOfFile: approved.path) {
-                nowPlayingArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                nowPlayingArtwork = Self.nowPlayingArtwork(image)
             }
         }
         if let nowPlayingArtwork { info[MPMediaItemPropertyArtwork] = nowPlayingArtwork }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    /// MediaPlayer asks for artwork on its own queue. A handler formed in this main-actor
+    /// class would inherit that isolation and trap there, so it is built nonisolated.
+    nonisolated static func nowPlayingArtwork(_ image: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
     }
 
     private func installRemoteCommands(session: UUID) {
