@@ -1,6 +1,7 @@
 """Moved head entry points still resolve their historical facade hooks at call time (refactor K6, K7)."""
 
 import inspect
+import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -238,8 +239,6 @@ def test_mcp_schedule_authorization_calls_the_patched_terminal_challenge(monkeyp
 
 
 def test_mcp_terminal_challenge_resolves_its_helpers_and_timeout_per_call(monkeypatch):
-    import os
-
     from heinzel.heads import mcp
 
     read_end, write_end = os.pipe()
@@ -262,7 +261,6 @@ def test_mcp_terminal_challenge_resolves_its_helpers_and_timeout_per_call(monkey
 
 
 def test_mcp_challenge_reader_honours_the_patched_input_limit(monkeypatch):
-    import os
     import time
 
     from heinzel.heads import mcp
@@ -569,3 +567,125 @@ def test_web_build_resolves_the_moved_facade_hooks(make_kernel, monkeypatch):
     with harness.client() as client:
         client.get("/api/openapi.json", headers={"Authorization": "Bearer session-token"})
     assert "secure" in seen
+
+
+# K7c: web serve and its listener and session helpers
+
+
+def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monkeypatch, tmp_path):
+    import socket
+
+    from heinzel.heads import web
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    seen, executed = [], []
+    restart_hook = []
+
+    class Updater:
+        def start(self):
+            seen.append("updater-start")
+
+        def stop(self):
+            seen.append("updater-stop")
+
+    app = SimpleNamespace(
+        state=SimpleNamespace(lifecycle=SimpleNamespace(instance="i", version="v"), auto_update=Updater())
+    )
+
+    class Server:
+        started = True
+        should_exit = False
+
+        def run(self, sockets):
+            seen.append(("run", sockets == [listener]))
+            restart_hook[0]()
+
+    class Publication:
+        def __init__(self, state, *args, register_bridge):
+            seen.append(("publication", state.name, args[4]))
+
+        def publish(self, announce, *, browser):
+            seen.append(("publish", browser))
+
+        def close(self):
+            seen.append("publication-close")
+
+    monkeypatch.delenv(web.RESUME, raising=False)
+    monkeypatch.delenv(web.BROWSER_BRIDGE, raising=False)
+    monkeypatch.setattr(web, "_session", lambda handed, port, waiting: (listener, "t" * 32, False))
+    monkeypatch.setattr(
+        web, "restart_when_settled", lambda restart, **kwargs: restart_hook.append(restart) or "restart-server"
+    )
+    monkeypatch.setattr(web, "build", lambda kernel, **kwargs: seen.append(("build", kwargs["restart"])) or app)
+    monkeypatch.setattr(web, "stopping_server", lambda config, stopping: Server())
+    monkeypatch.setattr(web, "session_url", lambda port, token, base: f"fixture-url:{base}")
+    monkeypatch.setattr(
+        web,
+        "Config",
+        SimpleNamespace(load=lambda home: SimpleNamespace(settings=lambda *a: SimpleNamespace(state_dir=tmp_path))),
+    )
+    monkeypatch.setattr(web, "WebPublication", Publication)
+    monkeypatch.setattr(web.threading, "Thread", lambda target, daemon: SimpleNamespace(start=target))
+    monkeypatch.setattr(sys, "argv", ["hz", "ui", "serve"])
+    kernel = SimpleNamespace(settings=SimpleNamespace(state_dir=tmp_path))
+    web.serve(kernel, static=None, base="b", execute=lambda *args: executed.append(args))
+    assert seen == [
+        ("build", "restart-server"),
+        ("publication", "ui", "fixture-url:b"),
+        ("publish", True),
+        "updater-start",
+        ("run", True),
+        "updater-stop",
+        "publication-close",
+    ]
+    ((executable, command, environment),) = executed
+    assert executable == sys.executable
+    assert command == [sys.executable, "-m", "heinzel", "ui", "serve"]
+    assert environment[web.RESUME].endswith(":" + "t" * 32)
+    os.close(int(environment[web.RESUME].partition(":")[0]))
+
+
+def test_web_serve_refuses_an_unbuilt_app_through_the_facade_error(monkeypatch, tmp_path):
+    from heinzel.heads import web
+
+    monkeypatch.setattr(web, "NOT_BUILT", "fixture not built")
+    monkeypatch.setattr(web, "_session", lambda *args: pytest.fail("no port is bound for an unbuilt app"))
+    with pytest.raises(web.HeinzelError, match="fixture not built"):
+        web.serve(SimpleNamespace(), static=tmp_path)
+
+
+def test_web_free_socket_and_session_resolve_their_helpers(monkeypatch):
+    import socket
+
+    from heinzel.heads import web
+
+    probed = []
+    monkeypatch.setattr(web, "_listener_on", lambda host, port: probed.append(port) or True)
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        port = taken.getsockname()[1]
+    with web.free_socket("127.0.0.1", port) as sock:
+        assert sock.getsockname()[1] == port
+    assert probed == [port]
+    made = []
+    monkeypatch.setattr(web, "wait_for_port", lambda bind, port, waiting: made.append(port) or "fresh-socket")
+    sock, token, resumed = web._session(None, 4242)
+    assert (sock, resumed, made) == ("fresh-socket", False, [4242])
+    assert web.TOKEN_PATTERN.match(token)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        duplicate = os.dup(listener.fileno())
+        monkeypatch.setattr(web, "_listening_on_loopback", lambda actual: False)
+        sock, _, resumed = web._session(f"{duplicate}:{'t' * 32}", 0)
+        assert (sock, resumed) == ("fresh-socket", False)
+        os.close(duplicate)
+
+
+def test_web_session_url_resolves_the_host(monkeypatch):
+    from heinzel.heads import web
+
+    monkeypatch.setattr(web, "HOST", "fixture.host")
+    assert web.session_url(1, "t") == "http://fixture.host:1/#token=t"

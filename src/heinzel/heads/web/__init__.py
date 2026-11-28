@@ -37,12 +37,12 @@ Ctrl-C stops `hz ui serve` at once: the notice stream and the terminals end befo
 """
 
 import mimetypes
-import os
+import os as os
 import re
-import secrets
-import socket
-import sys
-import threading
+import secrets as secrets
+import socket as socket
+import sys as sys
+import threading as threading
 import webbrowser as webbrowser
 from collections.abc import Callable
 from pathlib import Path
@@ -53,8 +53,9 @@ from fastapi import Response
 
 from heinzel.heads import _kit as _kit
 from heinzel.heads import api as api
-from heinzel.heads.web import _browser_bridge, _middleware
+from heinzel.heads.web import _browser_bridge as _browser_bridge
 from heinzel.heads.web import _factory as _factory
+from heinzel.heads.web import _middleware, _serve, _shutdown
 from heinzel.heads.web import _terminal as _terminal
 from heinzel.heads.web._assets import FONT_FILE as FONT_FILE
 from heinzel.heads.web._assets import FONT_THEME as FONT_THEME
@@ -77,13 +78,14 @@ from heinzel.heads.web._lifecycle import add_lifecycle as add_lifecycle
 from heinzel.heads.web._mcp import McpEndpoint as McpEndpoint
 from heinzel.heads.web._mcp import add_endpoint as add_endpoint
 from heinzel.heads.web._mcp import add_routes as add_routes
-from heinzel.heads.web._ports import wait_for_port
+from heinzel.heads.web._ports import wait_for_port as wait_for_port
 from heinzel.heads.web._recent_clients import add_recent_clients as add_recent_clients
-from heinzel.heads.web._shutdown import GRACE_SECONDS, KEEP_ALIVE_SECONDS
+from heinzel.heads.web._shutdown import GRACE_SECONDS as GRACE_SECONDS
+from heinzel.heads.web._shutdown import KEEP_ALIVE_SECONDS as KEEP_ALIVE_SECONDS
 from heinzel.heads.web._shutdown import Stopping as Stopping
-from heinzel.heads.web._shutdown import server as stopping_server
 from heinzel.heads.web._stream import add_stream as add_stream
-from heinzel.heads.web._supervision import WebPublication, restart_when_settled
+from heinzel.heads.web._supervision import WebPublication as WebPublication
+from heinzel.heads.web._supervision import restart_when_settled as restart_when_settled
 from heinzel.heads.web._updates import add_updates
 from heinzel.heads.web._widget import add_widget as add_widget
 from heinzel.heads.web._workspace_version import add_workspace_version as add_workspace_version
@@ -112,6 +114,7 @@ else:
     HeadKernel = getattr(_kernel, "HeadKernel", _kernel.Kernel)
 
 
+stopping_server = _shutdown.server
 HEAD = "web"
 WEB_LIFECYCLE_WAIT_SECONDS = 10.0
 """A web request's daemon or plugin change waits this long for a running tick or update; with the manager's own
@@ -240,11 +243,11 @@ def secure(response: Response, path: str) -> None:
     _middleware.secure(response, path)
 
 
-def _listener_on(host: str, port: int) -> bool:
-    """Whether something accepts connections on `host:port` right now."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.settimeout(1.0)
-        return probe.connect_ex((host, port)) == 0
+# Historical names of the moved listener and session helpers. The implementations look these up here at call time,
+# so a patch of `heinzel.heads.web.<name>` still takes effect.
+_listener_on = _serve.listener_on
+_listening_on_loopback = _serve.listening_on_loopback
+_session = _serve.session
 
 
 def free_socket(host: str = HOST, port: int = 0) -> socket.socket:
@@ -258,23 +261,12 @@ def free_socket(host: str = HOST, port: int = 0) -> socket.socket:
     Raises:
         OSError: If the port is taken.
     """
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        # Never on Windows: there SO_REUSEADDR lets another process bind a port in use (a hijack), so it keeps the
-        # exclusive default. Elsewhere it only frees TIME_WAIT ports, and the probe above guards macOS.
-        if port and sys.platform != "win32" and not _listener_on(host, port):
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind((host, port))
-        sock.listen(128)
-    except OSError:
-        sock.close()
-        raise
-    return sock
+    return _serve.free_socket(host, port)
 
 
 def session_url(port: int, token: str, base: str | None = None) -> str:
     """The URL that opens the app with its token in the fragment, which browsers never send to a server."""
-    return f"{base or f'http://{HOST}:{port}'}/#token={token}"
+    return _serve.session_url(port, token, base)
 
 
 def _update_busy(updater: AutoUpdater) -> Callable[[], bool]:
@@ -327,126 +319,15 @@ def serve(  # noqa: PLR0913 - all but the kernel by keyword
     Raises:
         HeinzelError: If the app isn't built.
     """
-    import uvicorn  # noqa: PLC0415 - only needed when serving
-
-    if static is not None and not (static / "index.html").is_file():
-        raise HeinzelError(NOT_BUILT)  # before binding a port, so nothing is left open
-    # Read and removed at once, so nothing this process starts inherits the token.
-    sock, token, resumed = _session(os.environ.pop(RESUME, None), port, waiting)
-    bridge = _browser_bridge.BridgeSlot(token, os.environ.pop(BROWSER_BRIDGE, None))
-    browser = browser and not resumed
-    bound = int(sock.getsockname()[1])
-    handover: list[int] = []
-
-    def restart() -> None:
-        # A duplicate of the listening socket survives uvicorn closing its own and the exec: connections wait in its
-        # backlog until the new process accepts them, so the tab sees a slow answer, never a refused connection.
-        if not handover:
-            duplicate = os.dup(sock.fileno())
-            os.set_inheritable(duplicate, True)  # noqa: FBT003 - os API
-            handover.append(duplicate)
-        server.should_exit = True
-
-    restart_server = restart_when_settled(
-        restart,
-        prefix=Path(sys.prefix),
-        state=kernel.settings.state_dir,
-        supervised=supervised is not None,
+    _serve.serve(
+        kernel,
+        port=port,
+        browser=browser,
+        announce=announce,
+        static=static,
+        base=base,
+        restartable=restartable,
+        execute=execute,
+        supervised=supervised,
+        waiting=waiting,
     )
-    stopping = Stopping()
-    try:
-        app = build(
-            kernel,
-            port=bound,
-            token=token,
-            static=static,
-            restart=restart_server if restartable else None,
-            stopping=stopping,
-            bridge_token=bridge.current,
-        )
-    except BaseException:
-        sock.close()
-        raise
-    config = uvicorn.Config(
-        app,
-        log_level="warning",
-        access_log=False,  # a loopback OAuth redirect carries a one-time authorization code
-        lifespan="off",
-        timeout_graceful_shutdown=GRACE_SECONDS,
-        timeout_keep_alive=KEEP_ALIVE_SECONDS,
-    )
-    server = stopping_server(config, stopping)
-    url = session_url(bound, token, base)
-    lifecycle = app.state.lifecycle
-    publication = WebPublication(
-        Config.load(Path.home()).settings(Settings, KERNEL_SECTION).state_dir / "ui",
-        supervised,
-        bound,
-        lifecycle.instance,
-        lifecycle.version,
-        url,
-        restart_server,
-        lambda: setattr(server, "should_exit", True),
-        register_bridge=bridge.register,
-    )
-
-    def when_started() -> None:
-        while not server.started and not server.should_exit:
-            threading.Event().wait(0.05)
-        if server.started:
-            publication.publish(announce, browser=browser)
-
-    threading.Thread(target=when_started, daemon=True).start()
-    updater: AutoUpdater = app.state.auto_update
-    updater.start()
-    try:
-        server.run(sockets=[sock])
-    finally:
-        updater.stop()
-        publication.close()
-        sock.close()
-    if handover and not stopping.interrupted:  # Ctrl-C while restarting stops it
-        command = [sys.executable, "-m", "heinzel", *sys.argv[1:]]
-        # The desktop app does not start the new process, so its bridge token travels with the socket and the token.
-        resume = {RESUME: f"{handover[0]}:{token}"} | ({BROWSER_BRIDGE: given} if (given := bridge.current()) else {})
-        execute(sys.executable, command, {**os.environ, **resume})
-
-
-def _listening_on_loopback(sock: socket.socket) -> bool:
-    """Whether a handed-over socket is what `hz ui serve` listens on: TCP on 127.0.0.1, accepting connections."""
-    try:
-        if sock.family != socket.AF_INET or sock.type != socket.SOCK_STREAM or sock.getsockname()[0] != HOST:
-            return False
-    except OSError:
-        return False
-    try:
-        return bool(sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN))
-    except OSError:  # macOS has no SO_ACCEPTCONN; a listening socket is at least not connected to a peer
-        try:
-            sock.getpeername()
-        except OSError:
-            return True
-        return False
-
-
-def _session(
-    handed_over: str | None, port: int, waiting: Callable[[str], None] = print
-) -> tuple[socket.socket, str, bool]:
-    """The listening socket and token: those a restarting `hz ui serve` handed over, else new ones; and whether resumed.
-
-    Raises:
-        HeinzelError: If a fixed port stays busy after the bounded wait.
-        OSError: If binding fails for another reason.
-    """
-    fd, _, token = (handed_over or "").partition(":")
-    if fd.isdigit() and TOKEN_PATTERN.match(token):
-        try:
-            sock = socket.socket(fileno=int(fd))
-        except OSError:
-            pass  # not a socket after all: start a fresh session
-        else:
-            if _listening_on_loopback(sock):
-                os.set_inheritable(sock.fileno(), False)  # noqa: FBT003 - os API; a restart hands it on explicitly
-                return sock, token, True
-            sock.detach()  # not ours to close: whatever handed it over keeps it
-    return wait_for_port(lambda: free_socket(HOST, port), port, waiting), secrets.token_urlsafe(32), False
