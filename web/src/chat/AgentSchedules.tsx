@@ -16,6 +16,7 @@ import { RefreshGlyph } from "@/components/RefreshGlyph";
 import { StableInput } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { TimeZonePicker } from "@/layout/TimeZonePicker";
 import { refreshName } from "@/lib/refreshFeedback";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
@@ -404,13 +405,15 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
                     onValue={(end) => setQuietHours({ ...quietHours, end })}
                   />
                 </label>
-                <label>
-                  Time zone{" "}
-                  <StableInput
+                <span className="flex min-w-56 items-center gap-1">
+                  <span aria-hidden>Time zone</span>
+                  <TimeZonePicker
+                    label="Time zone"
                     value={pending?.quiet_hours?.timezone ?? quietHours.timezone}
-                    onValue={(timezone) => setQuietHours({ ...quietHours, timezone })}
+                    disabled={!!pending || busy}
+                    onChange={(timezone) => setQuietHours({ ...quietHours, timezone })}
                   />
-                </label>
+                </span>
               </div>
             )}
             {((includeQuietHours && !pending && !availableTimeZone(quietHours.timezone)) || quietHoursRejected) && (

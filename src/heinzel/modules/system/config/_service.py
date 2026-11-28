@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system.config._models",
+    "heinzel.modules.system.config._options",
     "heinzel.modules.system.config._reveal",
     "heinzel.modules.system.config._schema",
 ]
@@ -44,6 +45,7 @@ from heinzel.modules.system.config._models import (
     SettingInfo,
     SettingRevealed,
 )
+from heinzel.modules.system.config._options import apply, lookup
 from heinzel.modules.system.config._reveal import Revealer
 from heinzel.modules.system.config._schema import reference_hints, setting_schemas
 
@@ -75,8 +77,11 @@ class ConfigService(ConfigEditor):
         self.revealer = Revealer(sys.platform, shutil.which, os.environ)
         """This machine's file manager; tests replace it so nothing opens."""
 
-    def report(self) -> ConfigReport:
-        """The files Heinzelmännchen reads, every setting in effect, and whether a file can be revealed here."""
+    def report(self, *, options: bool = False) -> ConfigReport:
+        """The files Heinzelmännchen reads, every setting in effect, and whether a file can be revealed here.
+
+        With `options`, each setting a module offers values for (`module.options`) lists them, as Settings shows.
+        """
         # Read now, not as booted: `hz ui serve` keeps running while it and terminals change the files.
         config = self._kernel.config.reread()
         sections = [(section, _fresh(config, section, settings)) for section, settings in self._kernel.settings_of()]
@@ -84,6 +89,13 @@ class ConfigService(ConfigEditor):
         for section, settings in sections:
             if section == "hz" and "features" in schemas[type(settings)]:
                 schemas[type(settings)]["features"]["x-feature-catalog"] = feature_catalog()
+        if options:
+            by_key = {
+                f"{section}.{key}": schemas[type(settings)].get(key)
+                for section, settings in sections
+                for key in type(settings).model_fields
+            }
+            apply(by_key, lookup(self._kernel))
         return ConfigReport(
             files=[self._file(file) for file in config.files],
             can_reveal=self.revealer.unsupported() is None,

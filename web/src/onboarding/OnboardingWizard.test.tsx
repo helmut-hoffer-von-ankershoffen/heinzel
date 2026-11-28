@@ -241,6 +241,31 @@ describe("Onboarding", { timeout: 20_000 }, () => {
     expect(JSON.parse(localStorage.getItem("hz.onboarding") ?? "{}")).toMatchObject({ step: "team", closed: true });
   });
 
+  it("shows a stored team layer that is not installed as it is, and saves nothing", async () => {
+    const stored = {
+      section: "team",
+      key: "layer",
+      value: "gone-layer",
+      default: null,
+      source: "user",
+      env: "HZ_TEAM__LAYER",
+      description: "The layer plugin your team uses.",
+    };
+    const { calls } = mockApi({
+      ...answers,
+      "/api/system/config/show": { ...config, settings: [...config.settings, stored] },
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor?onboarding=");
+    const dialog = await screen.findByRole("dialog", { name: "Set up hz" });
+    const steps = within(dialog).getByRole("navigation", { name: "Setup steps" });
+    await user.click(within(steps).getByRole("button", { name: /Your team/ }));
+    const select = await within(dialog).findByLabelText("Team or org layer");
+    await within(dialog).findByRole("option", { name: "gone-layer (not installed)" });
+    expect(select).toHaveValue("gone-layer");
+    expect(calls.some((call) => call.url.includes("team.layer"))).toBe(false);
+  });
+
   it("walks every step to the end, meeting the first Heinzel at step 7", async () => {
     mockApi({ ...answers, "/api/heinzel/sessions": { sessions: [] } });
     const user = userEvent.setup();

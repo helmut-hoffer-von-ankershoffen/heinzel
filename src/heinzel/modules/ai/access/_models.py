@@ -88,7 +88,7 @@ class AccessSettings(ModuleSettings):
         description="The agent runner that serves the gateway's chat and coding, such as your own "
         "command runner set to the gateway's agent CLI. Choosing the gateway as your "
         "AI access binds it.",
-        json_schema_extra={"x-expert": True},
+        json_schema_extra={"x-expert": True, "x-options": {"source": "adapters", "capability": "agent-runner"}},
     )
     gateway_hosts: list[str] = Field(
         default_factory=list[str],
@@ -116,7 +116,7 @@ class AccessSettings(ModuleSettings):
         pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
         title="ChatGPT model",
         description="The model used with your ChatGPT plan, one it offers through Sign in with ChatGPT; sign in first.",
-        json_schema_extra={"x-expert": True},
+        json_schema_extra={"x-expert": True, "x-options": {"source": "provider", "free": True}},
     )
     api: Literal["openai", "anthropic"] | None = Field(
         default=None,
@@ -132,7 +132,12 @@ class AccessSettings(ModuleSettings):
         title="Plugin model",
         description="The model hz runs chat, drafts and schedules on when your AI access is a plugin's models, one it "
         "lists; its first available one when not set.",
-        json_schema_extra={"x-expert": True, "x-live": True},  # read again before every turn
+        # The plugin's models; one it no longer lists stays shown, as Settings shows every stored value.
+        json_schema_extra={
+            "x-expert": True,
+            "x-live": True,
+            "x-options": {"source": "provider", "free": False},
+        },  # read again before every turn
     )
     plugin_effort: Effort | None = Field(
         default=None,
@@ -149,7 +154,7 @@ class AccessSettings(ModuleSettings):
         description="The model Pydantic AI uses: vendor:model for a vendor's API, or the name your endpoint knows when "
         "a base address is set. Its key is the credential ai.access/api-key or the vendor's own variable.",
         examples=["anthropic:claude-sonnet-4-5"],
-        json_schema_extra={"x-expert": True},
+        json_schema_extra={"x-expert": True, "x-options": {"source": "provider", "free": True}},
     )
     base_url: str | None = Field(
         default=None,
@@ -159,7 +164,16 @@ class AccessSettings(ModuleSettings):
         description="The address of an OpenAI-compatible endpoint, such as Ollama, LM Studio, vLLM or OpenRouter. "
         "A key is optional and goes only over https, or over http to this computer.",
         examples=["http://localhost:11434/v1"],
-        json_schema_extra={"x-expert": True},
+        json_schema_extra={
+            "x-expert": True,
+            # Presets for the endpoints people run on this computer; any other address can be typed.
+            "x-options": {
+                "source": "values",
+                "values": ["http://localhost:11434/v1"],
+                "labels": {"http://localhost:11434/v1": "Ollama on this computer"},
+                "free": True,
+            },
+        },
     )
 
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(

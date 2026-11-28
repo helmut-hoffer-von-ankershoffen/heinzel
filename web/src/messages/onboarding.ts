@@ -42,6 +42,7 @@ export const onboarding = {
   "onboarding.team.layer": "Team or org layer",
   "onboarding.team.noLayer": "None",
   "onboarding.team.none": "No layer installed",
+  "onboarding.team.notInstalled": "{layer} (not installed)",
   "onboarding.team.brings": "{layer} brings",
   "onboarding.team.plugins": "Install the plugins your layer recommends",
   "onboarding.look.title": "Look",

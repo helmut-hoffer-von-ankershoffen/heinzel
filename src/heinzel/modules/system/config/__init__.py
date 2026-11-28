@@ -37,7 +37,7 @@ module.service(ConfigEditor, ConfigService)  # how setup steps write settings (A
 @module.operation(render=render_report)
 def show(service: ConfigService) -> ConfigReport:
     """Show the configuration files Heinzelmännchen reads and every setting in effect."""
-    return service.report()
+    return service.report(options=True)
 
 
 @module.operation(read_only=False, agents="approve")

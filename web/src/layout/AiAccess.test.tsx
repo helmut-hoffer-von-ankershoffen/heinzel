@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { SchemaAccessList, SchemaAccessOption } from "@/api/client";
-import { shell } from "@/test/fixtures";
+import { config, shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -93,10 +93,11 @@ function chatGptListing(signedIn = false): SchemaAccessList {
 }
 
 /** The API with an AI access list that follows `hz ai access use` and answers `hz ai access test`. */
-function accessApi(restartRequired = true) {
+function accessApi(restartRequired = true, extra: Record<string, unknown> = {}) {
   let selected = "claude-code";
   return mockApi({
     ...shell,
+    ...extra,
     get "/api/ai/access/list"() {
       return listing(selected);
     },
@@ -305,6 +306,28 @@ describe("AI access", () => {
     await within(dialog).findByText("Saved. Restart Heinzel before testing these settings.");
     const set = calls.find((call) => call.url.includes("/system/config/set"));
     expect(new URL(set?.url ?? "").searchParams.get("value")).toBe("openai:my-own-model");
+  });
+
+  it("starts the model field from the stored model, even one not suggested, and saves nothing unchanged", async () => {
+    const model = {
+      section: "ai.access",
+      key: "model",
+      value: "vendor:not-suggested",
+      default: null,
+      source: "user",
+      env: "HZ_AI_ACCESS__MODEL",
+      description: "The model Pydantic AI uses.",
+    };
+    const { calls } = accessApi(true, {
+      "/api/system/config/show": { ...config, settings: [...config.settings, model] },
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor?settings=ai");
+    await user.click(await screen.findByRole("button", { name: "Set up Model API" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set up Model API" });
+    await waitFor(() => expect(within(dialog).getByLabelText("Model")).toHaveValue("vendor:not-suggested"));
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(calls.some((call) => call.url.includes("/system/config/set"))).toBe(false);
   });
 
   it("saves the Model API setup and waits for a restart before testing", async () => {

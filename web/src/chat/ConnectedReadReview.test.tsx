@@ -36,6 +36,12 @@ function show() {
   );
 }
 
+/** Pick `zone` in the display time zone picker, as a person does: open it, search, take the match. */
+async function pickZone(user: ReturnType<typeof userEvent.setup>, zone: string) {
+  await user.click(screen.getByRole("button", { name: /^Display time zone:/ }));
+  await user.type(screen.getByRole("combobox", { name: "Search time zones" }), `${zone}{Enter}`);
+}
+
 it("discovers a recorded owner proposal and requires an exact action review", async () => {
   const action = {
     id: "a1",
@@ -153,7 +159,7 @@ it("requires explicit rolling bounds and sends a separately reviewed window poli
   await user.click(screen.getByRole("checkbox", { name: /Use a rolling window/ }));
   await user.type(screen.getByLabelText("Lookback seconds"), "60");
   await user.type(screen.getByLabelText("Lookahead seconds"), "600");
-  await user.type(screen.getByLabelText("Display timezone (IANA)"), "Europe/Berlin");
+  await pickZone(user, "Europe/Berlin");
   await user.click(screen.getByRole("button", { name: "Prepare review" }));
   expect(submitted).toMatchObject({
     session_id: session,
@@ -213,9 +219,10 @@ it("keeps a typed value when an unrelated render commits before the app reads th
   const lookahead = screen.getByLabelText("Lookahead seconds");
   typed(lookahead, "600", false);
   expect(lookahead).toHaveValue(600);
-  const timezone = screen.getByLabelText("Display timezone (IANA)");
-  typed(timezone, "Europe/Berlin", true);
-  expect(timezone).toHaveValue("Europe/Berlin");
+  await pickZone(user, "Europe/Berlin");
+  rerender(at(true));
+  expect(screen.getByRole("button", { name: /^Display time zone: Berlin/ })).toBeInTheDocument();
+  rerender(at(false));
   const fixed = screen.getByLabelText("Fixed arguments (JSON)");
   typed(fixed, "{ }", false);
   expect(fixed).toHaveValue("{ }");
@@ -260,7 +267,7 @@ it("shows the entered rolling bounds again when the rolling fields mount anew", 
   await user.click(screen.getByRole("checkbox", { name: /Use a rolling window/ }));
   await user.type(screen.getByLabelText("Lookback seconds"), "60");
   await user.type(screen.getByLabelText("Lookahead seconds"), "600");
-  await user.type(screen.getByLabelText("Display timezone (IANA)"), "Europe/Berlin");
+  await pickZone(user, "Europe/Berlin");
   await user.click(screen.getByRole("checkbox", { name: /Use a rolling window/ }));
   expect(screen.queryByLabelText("Lookahead seconds")).not.toBeInTheDocument();
   await user.click(screen.getByRole("checkbox", { name: /Use a rolling window/ }));
@@ -270,7 +277,7 @@ it("shows the entered rolling bounds again when the rolling fields mount anew", 
   await user.selectOptions(operation, "example.read");
   expect(screen.getByRole("checkbox", { name: /Use a rolling window/ })).toBeChecked();
   expect(screen.getByLabelText("Lookback seconds")).toHaveValue(60);
-  expect(screen.getByLabelText("Display timezone (IANA)")).toHaveValue("Europe/Berlin");
+  expect(screen.getByRole("button", { name: /^Display time zone: Berlin · Europe\/Berlin/ })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Prepare review" }));
   expect(submitted).toMatchObject({
     window_policy: { parameter: "period", lookback_seconds: 60, lookahead_seconds: 600, timezone: "Europe/Berlin" },

@@ -98,18 +98,19 @@ it.each([false, true])("proposes the chosen interval with quiet hours enabled: %
   expect(submitted).toBeNull();
   if (quiet) {
     await user.click(screen.getByRole("checkbox", { name: "Skip scheduled turns during quiet hours" }));
-    const zone = screen.getByLabelText("Time zone");
-    await user.clear(zone);
-    await user.type(zone, "Europe/Berln");
-    expect(screen.getByRole("button", { name: "Propose recurring turns" })).toBeDisabled();
+    // A zone is picked from the list: a misspelt one can't be entered.
+    await user.click(screen.getByRole("button", { name: /^Time zone:/ }));
+    await user.type(screen.getByRole("combobox", { name: "Search time zones" }), "Europe/Berln");
+    expect(screen.getByText("No time zone matches.")).toBeInTheDocument();
+    await user.clear(screen.getByRole("combobox", { name: "Search time zones" }));
+    await user.type(screen.getByRole("combobox", { name: "Search time zones" }), "Europe/Berlin{Enter}");
+    expect(screen.getByRole("button", { name: /^Time zone: Berlin · Europe\/Berlin/ })).toBeInTheDocument();
     expect(submitted).toBeNull();
-    await user.clear(zone);
-    await user.type(zone, "Europe/Berlin");
   }
   await user.click(screen.getByRole("button", { name: "Propose recurring turns" }));
   if (quiet) {
     expect(await screen.findByText("Enter a valid time zone such as Europe/Berlin.")).toHaveAttribute("role", "alert");
-    expect(screen.getByLabelText("Time zone")).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Time zone:/ })).toBeEnabled();
     expect(sessionStorage.getItem(`hz.agent-schedule.proposal.${session}`)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Propose recurring turns" }));
   }
@@ -155,7 +156,8 @@ it("keeps what is typed into the schedule fields when an unrelated render commit
   typeDuringCommit(minutes, "15", () => rerender(at()));
   expect(minutes).toHaveValue(15);
   await user.click(screen.getByRole("checkbox", { name: "Skip scheduled turns during quiet hours" }));
-  const zone = screen.getByLabelText("Time zone");
-  typeDuringCommit(zone, "Europe/Paris", () => rerender(at()));
-  expect(zone).toHaveValue("Europe/Paris");
+  await user.click(screen.getByRole("button", { name: /^Time zone:/ }));
+  await user.type(screen.getByRole("combobox", { name: "Search time zones" }), "Europe/Paris{Enter}");
+  rerender(at());
+  expect(screen.getByRole("button", { name: /^Time zone: Paris · Europe\/Paris/ })).toBeInTheDocument();
 });

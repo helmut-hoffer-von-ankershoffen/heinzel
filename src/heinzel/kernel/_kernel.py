@@ -36,6 +36,7 @@ from heinzel.kernel._lets import (
     JobLet,
     Let,
     OperationLet,
+    OptionsLet,
     ProviderLet,
     RequirementLet,
     ServiceLet,
@@ -924,7 +925,7 @@ class Kernel:
                     # collision, reported where services are registered.
                     case ServiceLet() | ProviderLet():
                         owners.setdefault(let.factory, module)
-                    case InfoLet() | HealthLet():
+                    case InfoLet() | HealthLet() | OptionsLet():
                         owners.setdefault(let.provider, module)
                     case SetupLet():
                         owners.setdefault(let.func, module)
