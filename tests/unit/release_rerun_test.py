@@ -263,3 +263,33 @@ def test_tests_must_be_node_ids(rerun):
     broken = REGISTRY.replace('note = "slow CLI start"', 'tests = ["readme"]')
     with pytest.raises(rerun.RegistryError, match="node ids"):
         rerun.load_registry(broken, TODAY)
+
+
+# Real lines of the failed job logs of candidate 46134258755 (attempt 1), timestamps as GitHub writes them.
+MCP_LOG = (
+    "2026-11-28T10:22:31.3485460Z E       AssertionError: Can't check: The MCP endpoint could not be authenticated"
+    " and initialized.\n"
+    "2026-11-28T10:22:31.3523190Z FAILED tests/integration/mcp_http_check_test.py::"
+    "test_cli_reads_token_only_from_stdin_and_reports_ownership_unverified - AssertionError: Can't check\n"
+)
+README_LOG = (
+    "2026-11-28T10:34:00.3423890Z E           Failed: README command exceeded its shared budget:\n"
+    "2026-11-28T10:34:00.3424000Z FAILED tests/e2e/docs_test.py::test_readme_instructions - Failed: README command"
+    " exceeded its shared budget:\n"
+)
+
+
+def test_the_committed_registry_reruns_the_known_omr0c_candidate_flakes(rerun):
+    entries = rerun.load_registry(rerun.REGISTRY.read_text(encoding="utf-8"), dt.date(2026, 11, 29))
+    jobs = [
+        _job(1, "Test (macos-latest, Python 3.15, integration)", "failure"),
+        _job(2, "End-to-end cli (macos-latest)", "failure"),
+        _job(5, "CI OK", "failure"),
+    ]
+    logs = {1: MCP_LOG, 2: README_LOG}
+    decision = rerun.decide(_run(), jobs, entries, logs.__getitem__)
+    assert decision.rerun
+    assert set(decision.known.values()) == {"omr0c"}
+    # Another failing test in the same job is UNKNOWN.
+    other = MCP_LOG + "2026-11-28T10:22:32Z FAILED tests/integration/mcp_http_check_test.py::test_other - boom\n"
+    assert not rerun.decide(_run(), jobs[:1], entries, lambda job: other).rerun
