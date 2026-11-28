@@ -2,7 +2,11 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""Bind one full release-candidate CI run to its exact source tree and complete first-attempt job inventory."""
+"""Bind one full release-candidate CI run to its exact source tree and complete latest-attempt job inventory.
+
+A run may have at most MAX_ATTEMPTS attempts: every job of its latest attempt is green, and a job that did not pass
+on attempt 1 passed on a later attempt of the same run, head and tree. A competing run on the head is never chosen.
+"""
 
 from __future__ import annotations
 
@@ -37,6 +41,13 @@ DIGEST = re.compile(r"[0-9a-f]{64}")
 MAX_JOBS = 1000
 PR_PAGE_SIZE = 100
 MAX_PROOF = 64 * 1024
+# The original attempt plus at most two reruns of its failed jobs, all of the same run on the same head and tree.
+MAX_ATTEMPTS = 3
+# An attempt-1 conclusion a later attempt of the same run may replace: a failure, a cancel, or a dependent's skip.
+RERUN_FROM = frozenset({"failure", "cancelled", "skipped"})
+SOURCE_JOB = "Release candidate source"
+# The macOS apps Publish promotes, each bound to the job attempt that uploaded it (scripts/release_apps.py).
+APP_ARTIFACTS = {"notifier": "Heinzel Notifier (macOS app)", "release-desktop-macos-arm64": "Electron (macos-latest)"}
 CONSUMERS = (
     "atlassian",
     "clock",
@@ -288,13 +299,13 @@ QUARANTINE_RUNS = frozenset({"Quarantine (ubuntu-24.04)", "Quarantine (macos-lat
 QUARANTINE_IDLE = "Quarantine (${{ matrix.os }})"
 
 
-def quarantine_lane(jobs: list[dict[str, Any]], run_id: object, head: str) -> list[dict[str, Any]]:
+def quarantine_lane(jobs: list[dict[str, Any]], run_id: object, head: str, attempt: int = 1) -> list[dict[str, Any]]:
     """Check the quarantine lane's jobs and return the others for the exact inventory.
 
     The lane (tests/quarantine.toml, scripts/quarantine.py) is absent from a workflow that predates it. Otherwise the
-    required registry check passed, and the non-blocking plan and lane jobs ran on this run's first attempt: both OS
+    required registry check passed, and the non-blocking plan and lane jobs are in the inventory of `attempt`: both OS
     jobs, whatever their tests did, or the one skipped placeholder when nothing is quarantined. A lane failure never
-    refuses a candidate; a missing, extra or rerun lane job does.
+    refuses a candidate; a missing, extra or foreign-attempt lane job does.
 
     Raises:
         CandidateError: The lane's jobs are incomplete, duplicated, rerun or the registry check did not pass.
@@ -319,7 +330,7 @@ def quarantine_lane(jobs: list[dict[str, Any]], run_id: object, head: str) -> li
             allowed = {"skipped"}
         require(
             job.get("run_id") == run_id
-            and job.get("run_attempt") == 1
+            and job.get("run_attempt") == attempt
             and job.get("head_sha") == head
             and job.get("status") == "completed"
             and job.get("conclusion") in allowed,
@@ -328,8 +339,8 @@ def quarantine_lane(jobs: list[dict[str, Any]], run_id: object, head: str) -> li
     return [job for job in jobs if job.get("name") not in names]
 
 
-def job_inventory(get: Callable[[str], Any], run_id: int) -> list[dict[str, Any]]:
-    """Exhaust the immutable first-attempt job pages and refuse inconsistent totals or duplicate IDs.
+def job_inventory(get: Callable[[str], Any], run_id: int, attempt: int = 1) -> list[dict[str, Any]]:
+    """Exhaust the immutable job pages of one attempt and refuse inconsistent totals or duplicate IDs.
 
     Raises:
         CandidateError: The complete bounded inventory cannot be collected.
@@ -337,7 +348,7 @@ def job_inventory(get: Callable[[str], Any], run_id: int) -> list[dict[str, Any]
     rows: list[Any] = []
     total = None
     for page in range(1, 11):
-        data = get(f"actions/runs/{run_id}/attempts/1/jobs?per_page=100&page={page}")
+        data = get(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100&page={page}")
         require(
             isinstance(data, dict) and type(data.get("total_count")) is int and isinstance(data.get("jobs"), list),
             "malformed candidate job page",
@@ -356,8 +367,104 @@ def job_inventory(get: Callable[[str], Any], run_id: int) -> list[dict[str, Any]
     raise CandidateError(message)
 
 
+def by_name(jobs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Index one attempt's jobs by their unique name.
+
+    Raises:
+        CandidateError: A job is unnamed or a name repeats.
+    """
+    names = [job.get("name") for job in jobs]
+    require(all(isinstance(name, str) for name in names) and len(set(names)) == len(names), "ambiguous job names")
+    return {job["name"]: job for job in jobs}
+
+
+def moment(value: object) -> datetime:
+    """Parse one GitHub timestamp, refusing a missing one."""
+    require(isinstance(value, str), "candidate timestamp missing")
+    return datetime.fromisoformat(str(value))
+
+
+def same_execution(earlier: dict[str, Any], later: dict[str, Any]) -> bool:
+    """A later attempt lists a passed job it did not rerun with the original execution's timestamps and runner."""
+    keys = ("conclusion", "started_at", "completed_at", "runner_id", "runner_name")
+    return earlier.get("conclusion") == "success" and all(earlier.get(key) == later.get(key) for key in keys)
+
+
+def rerun_history(
+    run: dict[str, Any], jobs: list[dict[str, Any]], attempts: dict[int, dict[str, Any]], head: str
+) -> tuple[dict[str, int], list[dict[str, Any]]]:
+    """Find the attempt each passed job of the latest inventory ran in, and which jobs a rerun replaced.
+
+    GitHub lists every job in every attempt: a job a rerun did not repeat keeps its original timestamps and runner
+    under the new attempt. Each earlier attempt must be a failed attempt of the same run, head, branch and workflow
+    with the same job names, and a job that ran again must have been red (or skipped behind a red need) before.
+
+    Returns:
+        The executing attempt per passed job, and the rerun jobs with their attempt and attempt-1 conclusion.
+
+    Raises:
+        CandidateError: An earlier attempt is missing, foreign or contradicts the latest inventory.
+    """
+    final = run["run_attempt"]
+    require(set(attempts) == set(range(1, final)), "candidate rerun lacks the evidence of an earlier attempt")
+    latest = by_name(jobs)
+    history = {final: latest}
+    starts = {final: run.get("run_started_at")}
+    for number in range(1, final):
+        meta, rows = attempts[number].get("run") or {}, attempts[number].get("jobs") or []
+        require(
+            meta.get("id") == run["id"]
+            and meta.get("run_attempt") == number
+            and meta.get("head_sha") == head
+            and meta.get("path") == WORKFLOW
+            and meta.get("event") == run.get("event")
+            and meta.get("head_branch") == run.get("head_branch")
+            and meta.get("status") == "completed"
+            and meta.get("conclusion") in ("failure", "cancelled"),
+            "an earlier candidate attempt is not a failed attempt of the same run and head",
+        )
+        require(
+            all(
+                row.get("run_id") == run["id"]
+                and row.get("run_attempt") == number
+                and row.get("head_sha") == head
+                and row.get("status") == "completed"
+                for row in rows
+            ),
+            "an earlier candidate attempt has an unbound or incomplete job",
+        )
+        history[number] = by_name(rows)
+        require(set(history[number]) == set(latest), "an earlier candidate attempt ran a different job inventory")
+        starts[number] = meta.get("run_started_at")
+    if final > 1:
+        require(
+            all(moment(starts[number]) < moment(starts[number + 1]) for number in range(1, final)),
+            "candidate attempts are out of order",
+        )
+    executed: dict[str, int] = {}
+    reruns: list[dict[str, Any]] = []
+    for name, row in sorted(latest.items()):
+        if row.get("conclusion") != "success":
+            continue
+        attempt = final
+        while attempt > 1 and same_execution(history[attempt - 1][name], row):
+            attempt -= 1
+        executed[name] = attempt
+        if attempt > 1:
+            require(
+                history[attempt - 1][name].get("conclusion") in RERUN_FROM
+                and moment(row.get("started_at")) >= moment(starts[attempt]),
+                "a rerun repeated a passed job or ran outside its attempt",
+            )
+            reruns.append({"job": name, "attempt": attempt, "first_conclusion": history[1][name].get("conclusion")})
+    return executed, reruns
+
+
 def validate(evidence: dict[str, Any], expected: ExpectedCandidate, approved_sources: dict[str, str]) -> dict[str, Any]:
-    """Consume real completed first-attempt evidence only, without aliasing checks or replacing any main gate."""
+    """Consume a real completed attempt's evidence only, without aliasing checks or replacing any main gate.
+
+    `jobs` is the latest attempt's complete inventory; `attempts` holds every earlier attempt's run and inventory.
+    """
     run, jobs, proof, pr, source, head = (evidence[key] for key in ("run", "jobs", "proof", "pr", "source", "head"))
     expected_head = expected.head
     expected_tree = expected.tree
@@ -371,12 +478,12 @@ def validate(evidence: dict[str, Any], expected: ExpectedCandidate, approved_sou
         "missing reviewed CI source pins",
     )
     require(
-        type(run.get("id")) is int
-        and run["id"] == expected.run_id
-        and run["id"] > 0
-        and type(run.get("run_attempt")) is int
-        and run["run_attempt"] == 1,
-        "candidate must be the original attempt",
+        type(run.get("id")) is int and run["id"] == expected.run_id and run["id"] > 0,
+        "candidate is not the expected run; never substitute a competing run",
+    )
+    require(
+        type(run.get("run_attempt")) is int and 1 <= run["run_attempt"] <= MAX_ATTEMPTS,
+        f"candidate must be one of the run's first {MAX_ATTEMPTS} attempts",
     )
     require(
         run.get("repository", {}).get("full_name") == REPOSITORY
@@ -413,7 +520,7 @@ def validate(evidence: dict[str, Any], expected: ExpectedCandidate, approved_sou
         and proof.get("repository") == REPOSITORY
         and proof.get("event") == event
         and proof.get("run_id") == run["id"]
-        and proof.get("run_attempt") == 1
+        and type(proof.get("run_attempt")) is int
         and proof.get("head") == expected_head
         and proof.get("tree") == expected_tree
         and proof.get("version") == version
@@ -442,7 +549,8 @@ def validate(evidence: dict[str, Any], expected: ExpectedCandidate, approved_sou
             proof.get("pr") is None and proof.get("source_commit") == expected_head,
             "dispatch source differs from the exact release head",
         )
-    jobs = quarantine_lane(jobs, run["id"], expected_head)
+    complete = jobs
+    jobs = quarantine_lane(jobs, run["id"], expected_head, run["run_attempt"])
     inventory = expected_jobs(event)
     require(
         len(jobs) == len(inventory) and {job.get("name") for job in jobs} == set(inventory),
@@ -452,7 +560,7 @@ def validate(evidence: dict[str, Any], expected: ExpectedCandidate, approved_sou
     for job in jobs:
         require(
             job.get("run_id") == run["id"]
-            and job.get("run_attempt") == 1
+            and job.get("run_attempt") == run["run_attempt"]
             and job.get("head_sha") == expected_head
             and job.get("status") == "completed"
             and job.get("conclusion") == inventory[job["name"]],
@@ -463,6 +571,11 @@ def validate(evidence: dict[str, Any], expected: ExpectedCandidate, approved_sou
                 type(job.get("runner_id")) is int and job["runner_id"] > 0 and job.get("steps"),
                 "candidate workload never acquired a runner",
             )
+    executed, reruns = rerun_history(run, complete, evidence.get("attempts") or {}, expected_head)
+    require(
+        proof["run_attempt"] == executed.get(SOURCE_JOB),
+        "candidate source artifact was not recorded by its job's executing attempt",
+    )
     created, finished = run.get("created_at"), run.get("updated_at")
     require(isinstance(created, str) and isinstance(finished, str), "candidate timestamps missing")
     duration = (datetime.fromisoformat(finished) - datetime.fromisoformat(created)).total_seconds()
@@ -470,7 +583,8 @@ def validate(evidence: dict[str, Any], expected: ExpectedCandidate, approved_sou
     return {
         "schema": 1,
         "run_id": run["id"],
-        "run_attempt": 1,
+        "run_attempt": run["run_attempt"],
+        "reruns": reruns,
         "event": event,
         "head": expected_head,
         "tree": expected_tree,
@@ -485,7 +599,9 @@ def validate(evidence: dict[str, Any], expected: ExpectedCandidate, approved_sou
 
 
 def discover(get: Callable[[str], Any], expected_head: str) -> int:
-    """Require one original CI run on this exact head; never select a later green from competing attempts.
+    """Require one CI run on this exact head; never select a later green from a competing run.
+
+    The run may be at any of its first MAX_ATTEMPTS attempts; verify() checks what each rerun replaced.
 
     Raises:
         CandidateError: Run identity is ambiguous, incomplete or outside the bounded listing.
@@ -512,8 +628,9 @@ def discover(get: Callable[[str], Any], expected_head: str) -> int:
                 and type(rows[0].get("id")) is int
                 and rows[0]["id"] > 0
                 and rows[0].get("head_sha") == expected_head
-                and rows[0].get("run_attempt") == 1,
-                "ambiguous, changed or rerun candidate; retain all original runs",
+                and type(rows[0].get("run_attempt")) is int
+                and 1 <= rows[0]["run_attempt"] <= MAX_ATTEMPTS,
+                "ambiguous, changed or too often rerun candidate; retain all original runs",
             )
             return int(rows[0]["id"])
         require(data["workflow_runs"], "truncated candidate run listing")
@@ -532,13 +649,41 @@ def source_bytes(get: Callable[[str], Any], path: str, ref: str) -> bytes:
     return base64.b64decode("".join(data["content"].split()), validate=True)
 
 
+def produced_artifact(artifacts: list[Any], name: str, job: dict[str, Any] | None) -> dict[str, Any]:
+    """The one unexpired same-name artifact uploaded while its producer job's latest execution ran.
+
+    An artifact has no attempt of its own; a rerun job's upload falls inside the rerun's window, an earlier attempt's
+    upload does not.
+
+    Raises:
+        CandidateError: The producer is missing, or not exactly one upload falls inside its window.
+    """
+    if job is None:
+        message = f"no producer job for the {name} artifact"
+        raise CandidateError(message)
+    start, end = moment(job.get("started_at")), moment(job.get("completed_at"))
+    matches = [
+        row
+        for row in artifacts
+        if isinstance(row, dict)
+        and row.get("name") == name
+        and isinstance(row.get("created_at"), str)
+        and start <= moment(row["created_at"]) <= end
+    ]
+    require(
+        len(matches) == 1 and matches[0].get("expired") is False,
+        f"{name} artifact absent, duplicated or not from its job's latest attempt",
+    )
+    return matches[0]
+
+
 def verify(
     get: Callable[[str], Any],
     download: Callable[[int], bytes],
     expected: ExpectedCandidate,
     approved_sources: dict[str, str],
 ) -> dict[str, Any]:
-    """Read every original job and the unique same-run source artifact, then re-fetch the terminal run identity."""
+    """Read every attempt's jobs and the same-run artifacts of each producer's latest attempt, then re-fetch the run."""
     run_id, pr_number, expected_head = expected.run_id, expected.pr_number, expected.head
     require(
         type(run_id) is int
@@ -551,21 +696,42 @@ def verify(
     )
     run = get(f"actions/runs/{run_id}")
     require(isinstance(run, dict) and run.get("status") == "completed", "candidate run is not terminal")
-    inventory = job_inventory(get, run_id)
+    final = run.get("run_attempt")
+    require(
+        type(final) is int and 1 <= final <= MAX_ATTEMPTS, f"candidate must be one of the first {MAX_ATTEMPTS} attempts"
+    )
+    inventory = job_inventory(get, run_id, final)
+    attempts = {
+        number: {"run": get(f"actions/runs/{run_id}/attempts/{number}"), "jobs": job_inventory(get, run_id, number)}
+        for number in range(1, final)
+    }
+    latest = {job.get("name"): job for job in inventory}
     data = get(f"actions/runs/{run_id}/artifacts?per_page=100")
     require(
         isinstance(data, dict) and data.get("total_count") == len(data.get("artifacts", [])),
         "truncated artifact inventory",
     )
-    matches = [a for a in data["artifacts"] if a.get("name") == ARTIFACT]
-    require(len(matches) == 1 and matches[0].get("expired") is False, "candidate source artifact absent or duplicated")
-    artifact = matches[0]
+    artifact = produced_artifact(data["artifacts"], ARTIFACT, latest.get(SOURCE_JOB))
     require(
         artifact.get("workflow_run", {}).get("id") == run_id
         and artifact.get("workflow_run", {}).get("head_sha") == expected_head,
         "artifact belongs to another run or head",
     )
     require(type(artifact.get("id")) is int and artifact["id"] > 0, "malformed source artifact ID")
+    apps = {}
+    for name, producer in APP_ARTIFACTS.items():
+        if not any(row.get("name") == name for row in data["artifacts"] if isinstance(row, dict)):
+            continue  # Publish then builds the apps itself
+        app = produced_artifact(data["artifacts"], name, latest.get(producer))
+        require(
+            app.get("workflow_run", {}).get("id") == run_id
+            and app.get("workflow_run", {}).get("head_sha") == expected_head
+            and type(app.get("id")) is int
+            and app["id"] > 0
+            and re.fullmatch(r"sha256:[0-9a-f]{64}", str(app.get("digest", ""))),
+            f"{name} artifact is not bound to the candidate run and head",
+        )
+        apps[name] = {"id": app["id"], "digest": app["digest"], "job": producer}
     archive = download(artifact["id"])
     require(len(archive) <= 1024 * 1024, "candidate source artifact exceeds bound")
     with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
@@ -589,11 +755,16 @@ def verify(
             "executed CI source differs from independent review",
         )
     require(get(f"actions/runs/{run_id}") == run, "candidate run changed during evidence collection")
-    return validate(
-        {"run": run, "jobs": inventory, "proof": proof, "pr": pr, "source": source, "head": head},
+    result = validate(
+        {"run": run, "jobs": inventory, "attempts": attempts, "proof": proof, "pr": pr, "source": source, "head": head},
         expected,
         approved_sources,
     )
+    reran = {row["job"]: row["attempt"] for row in result["reruns"]}
+    result["artifacts"] = {
+        name: binding | {"attempt": reran.get(binding["job"], 1)} for name, binding in apps.items()
+    } | {ARTIFACT: {"id": artifact["id"], "job": SOURCE_JOB, "attempt": proof["run_attempt"]}}
+    return result
 
 
 def main() -> int:

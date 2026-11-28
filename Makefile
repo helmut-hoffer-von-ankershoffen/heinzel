@@ -173,7 +173,7 @@ desktop-electron-package: ## Build and verify an unsigned Electron artifact for 
 	pnpm --dir desktop build
 	pnpm --dir desktop verify:package
 
-desktop-swift-admit-release: ## Admit the reviewed original candidate on the protected Mac signing path
+desktop-swift-admit-release: ## Admit the reviewed candidate run (at most 3 attempts) on the protected Mac signing path
 	@bash apple/scripts/admit-macos-release
 
 desktop-swift-sign-release: ## Sign and notarize the Swift desktop app on the authorized Mac runner

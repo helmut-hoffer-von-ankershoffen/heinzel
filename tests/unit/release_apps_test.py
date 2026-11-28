@@ -133,7 +133,10 @@ def test_a_different_manifested_commit_with_the_same_tree_is_not_reused(tmp_path
         )
 
 
-@pytest.mark.parametrize("defect", ["", "digest", "foreign-file", "producer", "head", "expired"])
+@pytest.mark.parametrize(
+    "defect",
+    ["", "digest", "foreign-file", "producer", "head", "expired", "unadmitted", "admitted-digest", "unknown-id"],
+)
 def test_notifier_is_bound_to_the_approved_run_and_github_archive_digest(tmp_path, monkeypatch, defect):
     archive = tmp_path / "artifact.zip"
     with zipfile.ZipFile(archive, "w") as bundle:
@@ -145,12 +148,25 @@ def test_notifier_is_bound_to_the_approved_run_and_github_archive_digest(tmp_pat
         "digest": "sha256:" + ("0" * 64 if defect == "digest" else apps.file_sha256(archive)),
         "workflow_run": {"id": 8 if defect == "producer" else 7, "head_sha": "a" * 40 if defect == "head" else BUILT},
     }
-    monkeypatch.setattr(apps, "gh_json", lambda path: {"total_count": 1, "artifacts": [row]})
+    # A rerun producer leaves its earlier attempt's upload beside the admitted one.
+    stale = row | {"id": 54, "digest": "sha256:" + "1" * 64}
+    rows = [stale, row]
+    monkeypatch.setattr(apps, "gh_json", lambda path: {"total_count": len(rows), "artifacts": rows})
+    admitted = {
+        "ids": {apps.NOTIFIER: 56 if defect == "unknown-id" else 55},
+        "digests": {apps.NOTIFIER: stale["digest"] if defect == "admitted-digest" else row["digest"]},
+    }
+    if defect != "unadmitted":
+        monkeypatch.setenv("APPROVED_ARTIFACTS", json.dumps(admitted))
+    else:
+        monkeypatch.delenv("APPROVED_ARTIFACTS", raising=False)
     monkeypatch.setenv("APPROVED_HEAD", BUILT)
     monkeypatch.setenv("TAG", TAG)
 
     def downloaded(argv, *, stdout, **_kwargs):
-        assert argv == ["gh", "api", f"repos/{apps.REPOSITORY}/actions/artifacts/55/zip"]
+        if argv != ["gh", "api", f"repos/{apps.REPOSITORY}/actions/artifacts/55/zip"]:
+            stdout.write(b"stale")
+            return
         stdout.write(archive.read_bytes())
 
     monkeypatch.setattr(apps.subprocess, "run", downloaded)

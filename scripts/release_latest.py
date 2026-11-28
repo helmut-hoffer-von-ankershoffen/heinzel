@@ -204,7 +204,7 @@ def defer_latest(
 
 
 def signing_candidate(tag: str, sha: str, message: str, *, read: Callable[[str], Any], configured_run: str) -> dict:
-    """Verify the selected original candidate against the merged PR before releasing signing authority."""
+    """Verify the pinned candidate run, at most 3 attempts, against the merged PR before releasing signing authority."""
     number, head = merged_release_head(tag, sha, read)
     squash = read(f"commits/{sha}") or {}
     tree = (squash.get("commit") or {}).get("tree", {}).get("sha", "")
@@ -222,7 +222,7 @@ def signing_candidate(tag: str, sha: str, message: str, *, read: Callable[[str],
     defer_latest(tag, sha, message, read, lambda _: proof)
     selected = str(proof.get("candidate_run", "")) if chain_run is not None else configured_run
     if not re.fullmatch(r"[1-9][0-9]{0,18}", selected):
-        msg = "no original candidate run was pinned for this protected release"
+        msg = "no candidate run was pinned for this protected release"
         raise ChainError(msg)
 
     candidate = chain.load_candidate_module()
@@ -245,6 +245,38 @@ def signing_candidate(tag: str, sha: str, message: str, *, read: Callable[[str],
     return evidence
 
 
+def provenance(evidence: dict[str, Any]) -> str:
+    """One plain sentence for the release notes when the candidate passed on a rerun, else empty."""
+    reruns = evidence.get("reruns") or []
+    if not reruns:
+        return ""
+    jobs = "; ".join(
+        f"{row['job']} ({row['first_conclusion']} on attempt 1, passed on attempt {row['attempt']})" for row in reruns
+    )
+    return (
+        f"Release candidate: CI run {evidence['run_id']} attempt {evidence['run_attempt']} of the same head and tree, "
+        f"{evidence['job_count']} jobs. Rerun jobs: {jobs}."
+    )
+
+
+def signing_outputs(evidence: dict[str, Any]) -> str:
+    """The `$GITHUB_OUTPUT` lines of the admitted candidate: run, attempt, sources, artifacts and provenance."""
+    artifacts = {name: row["id"] for name, row in (evidence.get("artifacts") or {}).items()}
+    digests = {name: row["digest"] for name, row in (evidence.get("artifacts") or {}).items() if "digest" in row}
+    lines = {
+        "candidate_run": evidence["run_id"],
+        "candidate_attempt": evidence["run_attempt"],
+        "candidate_checkout": evidence["source_commit"],
+        "candidate_head": evidence["head"],
+        "candidate_artifacts": json.dumps(
+            {"ids": artifacts, "digests": digests}, sort_keys=True, separators=(",", ":")
+        ),
+        "candidate_reruns": json.dumps(evidence.get("reruns") or [], sort_keys=True, separators=(",", ":")),
+        "candidate_provenance": " ".join(provenance(evidence).split()),
+    }
+    return "".join(f"{key}={value}\n" for key, value in lines.items())
+
+
 def main(tag: str, sha: str, mode: str = "") -> int:
     """Print the producer mode after the caller verifies the exact tag and protected main ancestry."""
     try:
@@ -256,13 +288,14 @@ def main(tag: str, sha: str, mode: str = "") -> int:
             if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
                 with Path(summary).open("a", encoding="utf-8") as output:
                     output.write(
-                        f"Approved candidate run {evidence['run_id']} attempt 1, {evidence['job_count']} jobs, "
-                        f"head {evidence['head']}, tested checkout {evidence['source_commit']}, "
-                        f"tree {evidence['tree']}, protected squash {sha}.\n"
+                        f"Approved candidate run {evidence['run_id']} attempt {evidence['run_attempt']}, "
+                        f"{evidence['job_count']} jobs, head {evidence['head']}, "
+                        f"tested checkout {evidence['source_commit']}, tree {evidence['tree']}, "
+                        f"protected squash {sha}.\n"
                     )
-            print(
-                f"candidate_run={evidence['run_id']}\ncandidate_checkout={evidence['source_commit']}\ncandidate_head={evidence['head']}"
-            )
+                    if line := provenance(evidence):
+                        output.write(line + "\n")
+            sys.stdout.write(signing_outputs(evidence))
             return 0
         if mode:
             return 2
