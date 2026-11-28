@@ -15,6 +15,18 @@ struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View
     @State private var contentHeight: CGFloat?
 
     var body: some View {
+        #if os(iOS)
+        // The whole page pulls to refresh: the rows alone do not bounce while they fit, and may be empty.
+        ScrollView {
+            page.containerRelativeFrame(.vertical)
+        }
+        .scrollBounceBehavior(.always, axes: .vertical)
+        #else
+        page
+        #endif
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             brand()
                 .frame(maxWidth: 440).padding(.horizontal, 16).padding(.vertical, 8)

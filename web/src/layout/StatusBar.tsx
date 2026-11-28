@@ -15,7 +15,7 @@ import { Prose } from "@/components/Prose";
 import { AutoUpdate } from "@/features/runtime/updates/AutoUpdate";
 import { t } from "@/i18n";
 import { releaseTime } from "@/lib/releaseTime";
-import { zoneTime } from "@/lib/zoneTime";
+import { installedTime, zoneDateTime, zoneTime } from "@/lib/zoneTime";
 import { UpdateStatus } from "../features/runtime/UpdateStatus";
 import { useAgenda } from "./agenda";
 import { CalendarGlyph } from "./CalendarGlyph";
@@ -56,7 +56,19 @@ function installedReleaseNotes(changelog: string, version: string): string | nul
 }
 
 type DesktopAbout = { version: string; path?: string };
-type DesktopBridge = { about?: () => Promise<DesktopAbout> };
+/** The native shell's own build and when this device first ran it (its install or update), or null when unknown. */
+type NativeBuild = { version: string; build: string; observedSince?: string | null };
+type DesktopBridge = { about?: () => Promise<DesktopAbout>; appBuild?: NativeBuild };
+
+const nativeBuild = (): NativeBuild | null => {
+  const build = (window as Window & { heinzelDesktop?: DesktopBridge }).heinzelDesktop?.appBuild;
+  return build && typeof build.version === "string" && typeof build.build === "string" ? build : null;
+};
+
+const knownTime = (value: string | null | undefined, format: (value: string) => string) => {
+  if (!value || Number.isNaN(Date.parse(value))) return t("status.unknown");
+  return format(value);
+};
 
 /**
  * The desktop app's own version, only inside the desktop app (the bridge `about`); null in a plain browser. The About
@@ -78,6 +90,8 @@ function useDesktopVersion() {
 function ReleaseNotes({ version }: { version: string }) {
   const changelog = useChangelog(false);
   const desktop = useDesktopVersion().data;
+  const installed = useInfo().data?.installed;
+  const native = nativeBuild();
   const response = useReleased(version).data;
   const time = response?.version === version ? response : undefined;
   const publication = time?.source === "github";
@@ -99,7 +113,18 @@ function ReleaseNotes({ version }: { version: string }) {
           </p>
           <div className="mt-1 text-[10px] leading-tight font-medium text-muted-foreground">
             <span className="block">{t("status.backend", { version })}</span>
+            <span className="block">{t("status.backendInstalled", { when: knownTime(installed, installedTime) })}</span>
             {desktop && <span className="block">{t("status.desktop", { version: desktop })}</span>}
+            {native && (
+              <>
+                <span className="block">{t("status.nativeApp", { version: native.version, build: native.build })}</span>
+                <span className="block">
+                  {t("status.nativeObserved", {
+                    when: knownTime(native.observedSince, (value) => zoneDateTime(new Date(value))),
+                  })}
+                </span>
+              </>
+            )}
             {when && (
               <span className="block">{t(publication ? "status.released" : "status.changelogDate", { when })}</span>
             )}
