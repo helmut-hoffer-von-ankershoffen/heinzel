@@ -4073,3 +4073,93 @@ def test_site_tests_guard_requires_site_and_workload_independent_of_maintenance(
         }
     }
     assert _evaluate_job_if(_ci_jobs()["site-tests"]["if"], event, outputs, lambda _: "success") is selected
+
+
+@pytest.mark.parametrize(
+    ("event", "changed", "release", "expected"),
+    [
+        ("pull_request", "apple/App/Info.plist\n", False, False),
+        ("pull_request", "apple/App/Info.plist\ndocs/help.md\n", False, True),
+        ("pull_request", "apple/App/Info.plist\ndocs/CODING_STANDARDS.md\n", False, True),
+        ("pull_request", "apple/App/Info.plist\ndocs/adr/0000-template.md\n", False, True),
+        ("pull_request", "apple/App/Info.plist\nPYPI.md\n", False, True),
+        ("pull_request", "apple/App/Info.plist\nATTRIBUTIONS.md\n", False, True),
+        ("pull_request", "docs/help.md\n", False, False),
+        ("pull_request", "apple/App/Info.plist\npyproject.toml\n", False, True),
+        ("pull_request", "plugins/heinzel-x/src/plugin.py\n", False, True),
+        ("pull_request", "template/Makefile\n", False, True),
+        ("pull_request", "scripts/template-test.sh\n", False, True),
+        ("pull_request", "unknown.file\n", False, True),
+        ("pull_request", "", False, True),
+        ("pull_request", "apple/App/Info.plist\n", True, True),
+        ("push", "apple/App/Info.plist\n", False, True),
+        ("schedule", "apple/App/Info.plist\n", False, True),
+        ("workflow_dispatch", "apple/App/Info.plist\n", False, True),
+    ],
+)
+def test_template_runs_when_the_change_can_affect_its_inputs(  # noqa: PLR0913, PLR0917 - independent test axes
+    tmp_path, ci_contexts_paths, event, changed, release, expected
+):
+    selected = dict(
+        line.split("=", 1)
+        for line in _changes_outputs(tmp_path, ci_contexts_paths, event, changed, release=release)
+        if "=" in line
+    )
+    workflow = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    outputs = {
+        "changes": {
+            **selected,
+            "full_ci": "true",
+            "full_release": str(release).lower(),
+            "lane": "linux" if event == "push" else "all",
+        }
+    }
+    assert _evaluate_job_if(workflow["jobs"]["template"]["if"], event, outputs, None) is expected
+
+
+def test_renaming_a_build_input_into_apple_keeps_its_original_scope(tmp_path):
+    env = {
+        "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "GIT_AUTHOR_NAME": "Fixture",
+        "GIT_AUTHOR_EMAIL": "fixture@example.test",
+        "GIT_COMMITTER_NAME": "Fixture",
+        "GIT_COMMITTER_EMAIL": "fixture@example.test",
+    }
+
+    def git(*args):
+        return subprocess.run(
+            ["git", *args], env=env, cwd=tmp_path, check=True, capture_output=True, text=True, timeout=scaled(30)
+        ).stdout.strip()
+
+    git("init", "-b", "main")
+    git("config", "diff.renames", "true")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\n')
+    git("add", "pyproject.toml")
+    git("commit", "-m", "base")
+    base = git("rev-parse", "HEAD")
+    (tmp_path / "apple").mkdir()
+    git("mv", "pyproject.toml", "apple/Metadata.toml")
+    git("commit", "-m", "move wheel metadata into Apple")
+    assert git("diff", "--name-only", f"{base}...HEAD") == "apple/Metadata.toml"
+    (tmp_path / "scripts").symlink_to(REPO / "scripts", target_is_directory=True)
+    output = tmp_path / "output"
+    jobs = _ci_jobs()
+    script = next(step["run"] for step in jobs["changes"]["steps"] if step.get("id") == "paths")
+    subprocess.run(
+        ["bash", "-c", script],
+        env=env | {"EVENT": "pull_request", "BASE": base, "GITHUB_OUTPUT": str(output)},
+        cwd=tmp_path,
+        check=True,
+        timeout=scaled(30),
+    )
+    selected = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert {key: selected[key] for key in ("apple_only", "surface_only", "core", "contracts", "notifier")} == {
+        "apple_only": "false",
+        "surface_only": "false",
+        "core": "true",
+        "contracts": "true",
+        "notifier": "true",
+    }
+    outputs = {"changes": selected | {"full_ci": "true", "full_release": "false", "lane": "all"}}
+    assert _evaluate_job_if(jobs["template"]["if"], "pull_request", outputs, None)

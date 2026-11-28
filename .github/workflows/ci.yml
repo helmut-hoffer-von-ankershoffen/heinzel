@@ -109,6 +109,7 @@ jobs:
       homepage_only: ${{ steps.paths.outputs.homepage_only }}
       surface_only: ${{ steps.paths.outputs.surface_only }}
       upgrade: ${{ steps.paths.outputs.upgrade }} # Core upgrade lane
+      apple_only: ${{ steps.paths.outputs.apple_only }}
       macos_full: ${{ steps.paths.outputs.macos_full }}
       scheduled_maintenance: ${{ steps.maintenance.outputs.selected }}
       full_release: ${{ steps.release.outputs.full_release }}
@@ -236,6 +237,13 @@ jobs:
             surface_only=true
           fi
           echo "surface_only=$surface_only" >> "$GITHUB_OUTPUT"
+          # The template and its Core wheel also read some prose. Skip only changes that stay inside apple/.
+          apple_only=false
+          if [ "$surface_only" = true ] && apple_paths=$(grep -xE 'apple/.+' <<< "$changed") \
+            && [ "$apple_paths" = "$changed" ]; then
+            apple_only=true
+          fi
+          echo "apple_only=$apple_only" >> "$GITHUB_OUTPUT"
           if [ "$prose_push" = true ] || [ "$surface_only" = true ]; then
             echo "core=false" >> "$GITHUB_OUTPUT"
             core_work=false
@@ -682,7 +690,8 @@ jobs:
       contents: read
     name: Plugin template
     needs: changes # starts with the Linux jobs; lint gates the merge through CI OK
-    if: needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.site_only != 'true' && needs.changes.outputs.lane != 'macos'
+    # Apple-only PRs affect neither the generated plugin nor its Linux Core wheel.
+    if: needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_release != 'false' || needs.changes.outputs.apple_only != 'true') && needs.changes.outputs.lane != 'macos'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
