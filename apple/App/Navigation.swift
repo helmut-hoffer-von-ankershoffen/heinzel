@@ -1098,13 +1098,8 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     private func resolveWorkspaceVersion(in view: WKWebView) async -> WorkspaceVersionObservation? {
         guard view.url.map(endpoint.owns) == true else { return nil }
-        #if os(macOS)
-        let machine = ProcessInfo.processInfo.hostName
-        let identity = ClientIdentity.header(appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                                             backendVersion: ClientIdentity.backendVersion, machine: machine)
-        #else
-        let identity = ""
-        #endif
+        // The iOS app sends the same self-reported identity as the Mac app (5kx2d).
+        let identity = ClientIdentity.current()
         let revision = documentRevision
         for attempt in 0..<5 {
             guard !Task.isCancelled, workspace === view, revision == documentRevision,

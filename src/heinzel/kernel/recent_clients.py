@@ -24,14 +24,31 @@ MAX_FIELD = 64
 class ClientLabels(BaseModel):
     """Bounded request claims, never authentication or authoritative platform."""
 
-    flavor: Literal["native", "electron", "unknown"] = "unknown"
+    flavor: Literal["native", "electron", "ios", "unknown"] = "unknown"
     machine: str = Field(default="unknown", max_length=MAX_FIELD)
     app_version: str = Field(default="unknown", max_length=MAX_FIELD)
     backend_version: str = Field(default="unknown", max_length=MAX_FIELD)
+    platform: Literal["mac", "iphone", "ipad", "unknown"] = "unknown"
+
+
+Platform = Literal["mac", "iphone", "ipad", "electron", "unknown"]
+# The platforms each client kind can claim; "native" is the Swift Mac app, which named no platform before 0.9.59.
+_PLATFORMS: dict[str, frozenset[str]] = {"native": frozenset({"mac"}), "ios": frozenset({"iphone", "ipad"})}
+
+
+def platform_of(labels: ClientLabels) -> Platform:
+    """The platform a client's kind and claim agree on; a claim that contradicts the kind is unknown."""
+    if labels.flavor == "electron":
+        return "electron"
+    if labels.flavor == "native" and labels.platform == "unknown":
+        return "mac"
+    if labels.platform in _PLATFORMS.get(labels.flavor, frozenset()):
+        return labels.platform
+    return "unknown"
 
 
 def parse_client_labels(headers: Mapping[str, str]) -> ClientLabels | None:
-    """Read the historical desktop header grammar, without guessing from user agents."""
+    """Read the client header grammar (Mac, iOS and Electron apps), without guessing from user agents."""
     text = headers.get("x-heinzel-client", "")
     if not text or len(text) > MAX_HEADER:
         return None
@@ -52,13 +69,22 @@ def parse_client_labels(headers: Mapping[str, str]) -> ClientLabels | None:
             and not re.search(r"[a-z0-9_-]{32,}", value, re.IGNORECASE)
         ):
             values[key] = value
-    if values.get("flavor") not in {"native", "electron"}:
+    flavor = values.get("flavor")
+    if flavor not in {"native", "electron", "ios"}:
         return None
+    platform = values.get("platform", "unknown")
     return ClientLabels(
-        flavor="native" if values["flavor"] == "native" else "electron",
+        flavor="native" if flavor == "native" else "ios" if flavor == "ios" else "electron",
         machine=values.get("machine", "unknown"),
         app_version=values.get("app", "unknown"),
         backend_version=values.get("backend", "unknown"),
+        platform="mac"
+        if platform == "mac"
+        else "iphone"
+        if platform == "iphone"
+        else "ipad"
+        if platform == "ipad"
+        else "unknown",
     )
 
 
@@ -69,7 +95,7 @@ class ClientObservation(BaseModel):
     label_provenance: Literal["self-reported"] = "self-reported"
     identity_provenance: Literal["device-credential", "session-observation"]
     device_id: str | None = None
-    platform: Literal["unknown"] = "unknown"
+    platform: Platform = "unknown"
     last_seen: AwareDatetime
     age_seconds: int = Field(ge=0)
     presence: Literal["fresh", "stale"]
@@ -125,6 +151,7 @@ class RecentUse:
                     labels=labels,
                     identity_provenance="device-credential" if device_id else "session-observation",
                     device_id=device_id,
+                    platform=platform_of(labels),
                     last_seen=seen,
                     age_seconds=int((now - seen).total_seconds()),
                     presence="fresh" if now - seen <= FRESH_FOR else "stale",
