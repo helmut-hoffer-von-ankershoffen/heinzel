@@ -1094,7 +1094,7 @@ def uninstall(case, label):
 
 
 FIXTURE = r"""
-import json, os, plistlib, shutil, stat, subprocess, sys
+import inspect, json, os, plistlib, shutil, stat, subprocess, sys
 from datetime import timedelta
 from pathlib import Path
 from heinzel import Config, Progress, Settings
@@ -1179,7 +1179,9 @@ service = DaemonService(
     quiescence_probe=capture if action == "install" else read_only_probe, profile_config=config,
 )
 if action == "install":
-    service.install(timedelta(minutes=5))
+    # The fixture checks the timer unit; since 0.9.59 the default is the resident service, so ask for the timer.
+    timer = {"mode": "tick"} if "mode" in inspect.signature(service.install).parameters else {}
+    service.install(timedelta(minutes=5), **timer)
     service.pause()
     print(json.dumps({"calls": capture.calls, "reads": capture.reads}))
 else:
