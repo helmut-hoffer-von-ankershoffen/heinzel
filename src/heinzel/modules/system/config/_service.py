@@ -220,6 +220,62 @@ class ConfigService(ConfigEditor):
         with _serialized(self._scope_file(scope)):
             return self._write(key, value, scope)
 
+    def set_many(self, assign: Iterable[str], unset: Iterable[str] = (), scope: Scope = "user") -> Path:
+        """Write several settings as one change: validated together, then saved in one write or not at all.
+
+        Each of `assign` is `KEY=VALUE` with the value as `set` reads it; each of `unset` is a key whose default
+        applies again (already done when the file doesn't hold it). This is how Settings applies every change that
+        waits for one restart.
+
+        Raises:
+            HeinzelError: If nothing is given, a key is unknown or named twice, or any value (alone or together with
+                the others) is invalid; then nothing is written.
+        """
+        changes = _changes(assign, unset)
+        with _serialized(self._scope_file(scope)):
+            config = self._kernel.config.reread()
+            tables: dict[str, tuple[type[ModuleSettings], dict[str, Any]]] = {}
+            writes: list[tuple[str, str, object | None]] = []
+            for key, value in changes:
+                section, name, model = self._locate(key, old=value is None)
+                self._require(model.model_fields[name], write=True)
+                parsed = None if value is None else self._checked_value(key, section, name, model, value)
+                _, table = tables.setdefault(section, (model, dict(config.section(section))))
+                if parsed is None:
+                    table.pop(name, None)
+                else:
+                    table[name] = parsed
+                writes.append((section, name, parsed))
+            for section, (model, table) in tables.items():
+                self._validate_together(section, model, table)
+            path = self._scope_file(scope)
+            document = _load(path)
+            for section, name, parsed in writes:
+                target = _table(document, section)
+                if parsed is not None:
+                    target[name] = parsed
+                elif name in target:
+                    del target[name]
+            _save(path, document)
+            return path
+
+    def _validate_together(self, section: str, model: type[ModuleSettings], table: dict[str, Any]) -> None:
+        """Refuse a section whose values, with every change of one batch applied, don't validate.
+
+        Raises:
+            HeinzelError: Naming the setting (or the section, for a rule across settings) and what fits.
+        """
+        try:
+            Config(files=(), data=_nest(section, table)).settings(model, section)
+        except ValidationError as exc:
+            error = exc.errors()[0]
+            where = ".".join(str(part) for part in error.get("loc", ()))
+            key = f"{section}.{where}" if where else section
+            msg = f"Invalid value for {key}: {error['msg']}"
+            if where in model.model_fields:
+                msg += f"\n{self._example(key, section, where, model)}"
+            raise HeinzelError(msg) from exc
+
     def change_list(
         self,
         key: str,
@@ -271,6 +327,25 @@ class ConfigService(ConfigEditor):
         """
         section, name, model = self._locate(key)
         self._require(model.model_fields[name], write=True)
+        parsed = self._checked_value(key, section, name, model, value)
+        table = {**self._kernel.config.reread().section(section), name: parsed}
+        try:
+            Config(files=(), data=_nest(section, table)).settings(model, section)
+        except ValidationError as exc:
+            msg = f"Invalid value for {key}: {exc.errors()[0]['msg']}\n{self._example(key, section, name, model)}"
+            raise HeinzelError(msg) from exc
+        path = self._scope_file(scope)
+        document = _load(path)
+        _table(document, section)[name] = parsed
+        _save(path, document)
+        return path
+
+    def _checked_value(self, key: str, section: str, name: str, model: type[ModuleSettings], value: object) -> Any:  # noqa: ANN401 - any TOML value
+        """`value` as TOML can hold it, refusing null and values no longer offered.
+
+        Raises:
+            HeinzelError: If the value is null or no longer offered.
+        """
         parsed = _without_none(jsonable(value))
         if parsed is None:
             msg = f"TOML has no null; to let {key} take its default, run `hz system config unset {key}`."
@@ -283,17 +358,7 @@ class ConfigService(ConfigEditor):
             offered = f"; one of: {', '.join(choices)}" if choices else ""
             msg = f"Invalid value for {key}: {parsed!r} is no longer offered{offered}.\n"
             raise HeinzelError(msg + self._example(key, section, name, model))
-        table = {**self._kernel.config.reread().section(section), name: parsed}
-        try:
-            Config(files=(), data=_nest(section, table)).settings(model, section)
-        except ValidationError as exc:
-            msg = f"Invalid value for {key}: {exc.errors()[0]['msg']}\n{self._example(key, section, name, model)}"
-            raise HeinzelError(msg) from exc
-        path = self._scope_file(scope)
-        document = _load(path)
-        _table(document, section)[name] = parsed
-        _save(path, document)
-        return path
+        return parsed
 
     def unset(self, key: str, scope: Scope = "user") -> Path:
         """Remove one setting under the shared configuration lock.
@@ -393,6 +458,32 @@ class ConfigService(ConfigEditor):
     @staticmethod
     def _file(file: ConfigFile) -> ConfigFileInfo:
         return ConfigFileInfo(scope=file.scope, path=file.path, exists=file.exists)
+
+
+def _changes(assign: Iterable[str], unset: Iterable[str]) -> list[tuple[str, object | None]]:
+    """The keys and parsed values of one batch, None for a removal, each key once.
+
+    Raises:
+        HeinzelError: If a change is not KEY=VALUE, a key is named twice, or there is nothing to change.
+    """
+    pairs: list[tuple[str, object | None]] = []
+    for item in assign:
+        key, equals, text = item.partition("=")
+        if not equals or not key.strip():
+            msg = f"Write each change as KEY=VALUE, e.g. hz.log_level=DEBUG; got {item!r}."
+            raise HeinzelError(msg)
+        pairs.append((key.strip(), _parse_value(text)))
+    pairs.extend((key.strip(), None) for key in unset)
+    changes: dict[str, object | None] = {}
+    for key, value in pairs:
+        if key in changes:
+            msg = f"{key} more than once in one change; name each setting once."
+            raise HeinzelError(msg)
+        changes[key] = value
+    if not changes:
+        msg = "Nothing to change: give at least one KEY=VALUE or a key to unset."
+        raise HeinzelError(msg)
+    return list(changes.items())
 
 
 def _string_collection(value: object) -> TypeGuard[list[str] | tuple[str, ...] | set[str] | frozenset[str]]:

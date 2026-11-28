@@ -72,6 +72,22 @@ def set_(
 
 
 @module.operation(read_only=False, agents="approve")
+def set_many(
+    service: ConfigService,
+    assign: Annotated[
+        list[str] | None,
+        Field(description="A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each."),
+    ] = None,
+    unset: Annotated[
+        list[str] | None, Field(description="A setting to remove so its default applies again; repeat for each.")
+    ] = None,
+    scope: ScopeOption = "user",
+) -> Path:
+    """Change several settings at once: validated together, then written in one save or not at all."""
+    return service.set_many(assign or [], unset or [], scope)
+
+
+@module.operation(read_only=False, agents="approve")
 def unset(service: ConfigService, key: Key, scope: ScopeOption = "user") -> Path:
     """Remove a setting from the user or project configuration file, so its default applies again."""
     return service.unset(key, scope)
