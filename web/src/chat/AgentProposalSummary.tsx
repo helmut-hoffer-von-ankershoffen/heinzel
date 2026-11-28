@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, problem } from "@/api/client";
+import { keys } from "@/api/keys";
 import { AgentContractAcceptance } from "@/chat/AgentContractAcceptance";
 
 /** The stored proposal is a draft, never a claim that the agent or its tools are enabled. */
 export function AgentProposalSummary({ sessionId }: { sessionId: string }) {
   const query = useQuery({
-    queryKey: ["heinzel", "agent-proposal", sessionId],
+    queryKey: keys.heinzel.agentProposal(sessionId),
     queryFn: async () => {
       const { data, error, response } = await api.GET("/heinzel/latest-scheduled-agent-proposal", {
         params: { query: { session_id: sessionId } },

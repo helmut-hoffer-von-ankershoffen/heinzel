@@ -54,6 +54,135 @@ describe("query keys", () => {
     ["ui all", keys.ui.all, ["ui"]],
     ["ui status", keys.ui.status, ["ui", "status"]],
     ["changelog", keys.system.changelog(false), ["system", "changelog", false]],
+    ["notify list", keys.system.notify.list, ["system", "notify", "list"]],
+    [
+      "runner chat durable",
+      keys.system.runner.chat.durable("c", 2, "s"),
+      ["system", "runner", "chat", "show", "c", "durable", 2, "s"],
+    ],
+    ["sessions", keys.heinzel.sessions, ["heinzel", "sessions"]],
+    ["session", keys.heinzel.session("s"), ["heinzel", "session", "s"]],
+    ["session page", keys.heinzel.session("s", "p"), ["heinzel", "session", "s", "p"]],
+    [
+      "agent contract review",
+      keys.heinzel.agentContractReview("s", "r"),
+      ["heinzel", "agent-contract-review", "s", "r"],
+    ],
+    ["agent proposal", keys.heinzel.agentProposal("s"), ["heinzel", "agent-proposal", "s"]],
+    ["agent schedule", keys.heinzel.agentSchedule("s", "r"), ["heinzel", "agent-schedule", "s", "r"]],
+    [
+      "agent schedule contract reviews",
+      keys.heinzel.agentScheduleContractReview.all("s"),
+      ["heinzel", "agent-schedule-contract-review", "s"],
+    ],
+    [
+      "agent schedule contract review",
+      keys.heinzel.agentScheduleContractReview.show("s", undefined),
+      ["heinzel", "agent-schedule-contract-review", "s", undefined],
+    ],
+    ["agent schedules", keys.heinzel.agentSchedules.all("s"), ["heinzel", "agent-schedules", "s"]],
+    ["agent schedules page", keys.heinzel.agentSchedules.page("s", 0), ["heinzel", "agent-schedules", "s", 0]],
+    ["captured write activity", keys.heinzel.capturedWriteActivity.all, ["heinzel", "captured-write-activity"]],
+    [
+      "captured write activity view",
+      keys.heinzel.capturedWriteActivity.show("v", "s", null),
+      ["heinzel", "captured-write-activity", "v", "s", null],
+    ],
+    ["chat turn state", keys.heinzel.chatTurnState("s", "r"), ["heinzel", "chat-turn-state", "s", "r"]],
+    ["connected read options", keys.heinzel.connectedReadOptions("s"), ["heinzel", "connected-read-options", "s"]],
+    [
+      "connected read review",
+      keys.heinzel.connectedReadReview("s", null),
+      ["heinzel", "connected-read-review", "s", null],
+    ],
+    ["connected read set", keys.heinzel.connectedReadSet.all("s"), ["heinzel", "connected-read-set", "s"]],
+    [
+      "connected read set owner",
+      keys.heinzel.connectedReadSet.owner("s", "o"),
+      ["heinzel", "connected-read-set", "s", "o"],
+    ],
+    [
+      "connected read set proposal",
+      keys.heinzel.connectedReadSet.proposal("s", "o"),
+      ["heinzel", "connected-read-set", "s", "o", "proposal"],
+    ],
+    [
+      "connected read set suggestion",
+      keys.heinzel.connectedReadSet.suggestion("s", "o"),
+      ["heinzel", "connected-read-set", "s", "o", "suggestion"],
+    ],
+    [
+      "connected read set options",
+      keys.heinzel.connectedReadSet.options("s", "o"),
+      ["heinzel", "connected-read-set", "s", "o", "options"],
+    ],
+    [
+      "connected read set approval",
+      keys.heinzel.connectedReadSet.approval("s", "o"),
+      ["heinzel", "connected-read-set", "s", "o", "approval"],
+    ],
+    [
+      "connected read set review",
+      keys.heinzel.connectedReadSet.review("s", "o", null),
+      ["heinzel", "connected-read-set", "s", "o", "review", null],
+    ],
+    [
+      "connected read set chat",
+      keys.heinzel.connectedReadSet.chat("s", "o", "c"),
+      ["heinzel", "connected-read-set", "s", "o", "chat", "c"],
+    ],
+    [
+      "connected read set context",
+      keys.heinzel.connectedReadSetContext("s"),
+      ["heinzel", "connected-read-set-context", "s"],
+    ],
+    ["connected read state", keys.heinzel.connectedReadState("s"), ["heinzel", "connected-read-state", "s"]],
+    ["input snapshot history", keys.heinzel.inputSnapshotHistory("s"), ["heinzel", "input-snapshot-history", "s"]],
+    [
+      "latest schedule suggestion",
+      keys.heinzel.latestScheduleSuggestion("s"),
+      ["heinzel", "latest-schedule-suggestion", "s"],
+    ],
+    [
+      "latest source suggestion",
+      keys.heinzel.latestSourceSuggestion("s"),
+      ["heinzel", "latest-source-suggestion", "s"],
+    ],
+    [
+      "notification proposal",
+      keys.heinzel.notificationProposal("s", "r"),
+      ["heinzel", "notification-proposal", "s", "r"],
+    ],
+    ["notification proposals", keys.heinzel.notificationProposals.all("s"), ["heinzel", "notification-proposals", "s"]],
+    [
+      "notification proposals page",
+      keys.heinzel.notificationProposals.page("s", 0),
+      ["heinzel", "notification-proposals", "s", 0],
+    ],
+    ["profile proposal", keys.heinzel.profileProposal("s"), ["heinzel", "profile-proposal", "s"]],
+    ["release draft activity", keys.heinzel.releaseDraftActivity.all, ["heinzel", "release-draft-activity"]],
+    [
+      "release draft activity view",
+      keys.heinzel.releaseDraftActivity.show(3, "s"),
+      ["heinzel", "release-draft-activity", 3, "s"],
+    ],
+    [
+      "scheduled notification attempts",
+      keys.heinzel.scheduledNotificationAttempts.all("s"),
+      ["heinzel", "scheduled-notification-attempts", "s"],
+    ],
+    [
+      "scheduled notification attempts page",
+      keys.heinzel.scheduledNotificationAttempts.page("s", 0),
+      ["heinzel", "scheduled-notification-attempts", "s", 0],
+    ],
+    [
+      "scheduled notification attempts to review",
+      keys.heinzel.scheduledNotificationAttempts.needsReview("s"),
+      ["heinzel", "scheduled-notification-attempts", "s", "needs-review"],
+    ],
+    ["tool activity", keys.heinzel.toolActivity.all("s"), ["heinzel", "tool-activity", "s"]],
+    ["tool activity limit", keys.heinzel.toolActivity.limit("s", 20), ["heinzel", "tool-activity", "s", 20]],
   ])("keeps the %s key as it was", (_name, key, before) => {
     expect(key).toEqual(before);
   });
@@ -77,7 +206,9 @@ describe("query keys", () => {
   it("makes every `all` entry a strict prefix of each key beside and below it", () => {
     const wrong: string[] = [];
     for (const [path, branch] of branches(keys)) {
-      const all = branch.all;
+      // A function `all` (one session's keys) is sampled with the same "x" its siblings get.
+      const all =
+        typeof branch.all === "function" ? (branch.all as (arg: unknown) => readonly unknown[])("x") : branch.all;
       if (!Array.isArray(all)) continue;
       for (const [id, value] of leaves(branch, path)) {
         if (id === [...path, "all"].join(".")) continue;
