@@ -1,24 +1,13 @@
-"""Durable mutation gates sampled before a supervised cold start or restart (ADR 0117)."""
+"""Historical path of the durable mutation gates (ADR 0117), sharing the host service module's globals."""
 
-from pathlib import Path
+import sys
 
-from heinzel.kernel.install._host_maintenance import host_maintenance_gate
-from heinzel.services.install import _installation_mutations
+from heinzel.services.install import _host_maintenance, _mutation_gates
 
+host_maintenance_gate = _host_maintenance.host_maintenance_gate
+installation_mutation_paths = _mutation_gates.installation_mutation_paths
+installation_mutation_pending = _mutation_gates.installation_mutation_pending
 
-def installation_mutation_paths(prefix: Path, state: Path) -> tuple[Path, ...]:
-    """Return unresolved package-mutation gates, excluding ordinary verified daemon handover requests."""
-    return _installation_mutations.installation_mutation_paths(prefix, state, host_maintenance_gate(prefix))
-
-
-def installation_mutation_pending(prefix: Path, state: Path) -> bool:
-    """Refuse an observed pending entry, dangling link or unreadable gate; this sample is not an atomic fence."""
-    for path in installation_mutation_paths(prefix, state):
-        try:
-            path.lstat()
-        except FileNotFoundError:
-            continue
-        except OSError:
-            return True
-        return True
-    return False
+# Explicit re-exports advertise the historical API to static consumers. Runtime imports share the service module's
+# globals, so a patch set at either path reaches every caller.
+sys.modules[__name__] = _mutation_gates
