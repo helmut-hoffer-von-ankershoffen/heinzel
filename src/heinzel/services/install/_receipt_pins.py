@@ -26,8 +26,8 @@ from packaging.utils import (
 )
 from packaging.version import InvalidVersion, Version
 
-from heinzel.services.install._installation import ToolConstraintPolicy, published
-from heinzel.services.install._installation import validate_receipt_policy as _validate_receipt_policy
+from heinzel.services.install._receipt_policy import ToolConstraintPolicy, published
+from heinzel.services.install._receipt_policy import validate_receipt_policy as _validate_receipt_policy
 from heinzel.spec._errors import HeinzelError
 
 CORE_DISTRIBUTION = "heinzel"

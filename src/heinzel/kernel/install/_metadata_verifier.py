@@ -1,17 +1,11 @@
-"""Host-verifier seam for the built-in metadata operation."""
+"""Historical path of the host-verifier seam for the built-in metadata operation, sharing the service module."""
 
-from heinzel.kernel._errors import HeinzelError
-from heinzel.kernel._exposure import Exposed
+import sys
 
+from heinzel.services.install import _metadata_verifier
 
-class CoreMetadataVerifier:
-    """Independent verifier supplied by the owner of the core metadata operation."""
+CoreMetadataVerifier = _metadata_verifier.CoreMetadataVerifier
 
-    def __call__(self, _item: Exposed) -> str:
-        """Refuse unimplemented verification.
-
-        Raises:
-            HeinzelError: Always, unless an owning module supplies a verifier.
-        """
-        msg = "Core metadata verification is unavailable"
-        raise HeinzelError(msg)
+# Explicit re-exports advertise the historical API to static consumers. Runtime imports share the service module's
+# globals, so a patch set at either path reaches every caller.
+sys.modules[__name__] = _metadata_verifier

@@ -1,19 +1,14 @@
 # Kernel leaves that still define classes or functions (refactor plan 0.9.59). Remove entries as code moves to
 # spec or services behind a re-export facade; never add one.
 src/heinzel/kernel/_api_access.py
-src/heinzel/kernel/_approval.py
 src/heinzel/kernel/_bindings.py
 src/heinzel/kernel/_boot.py
 src/heinzel/kernel/_bounded_process.py
-src/heinzel/kernel/_browser.py
-src/heinzel/kernel/_browser_relay.py
 src/heinzel/kernel/_calendar_reminders.py
 src/heinzel/kernel/_captured_source.py
 src/heinzel/kernel/_captured_write.py
 src/heinzel/kernel/_claude_code.py
-src/heinzel/kernel/_compose.py
 src/heinzel/kernel/_connected_read.py
-src/heinzel/kernel/_credentials.py
 src/heinzel/kernel/_daemon_attestation.py
 src/heinzel/kernel/_daemon_recovery.py
 src/heinzel/kernel/_desktop_app.py
@@ -22,10 +17,8 @@ src/heinzel/kernel/_directory.py
 src/heinzel/kernel/_discovery.py
 src/heinzel/kernel/_draft_append.py
 src/heinzel/kernel/_exposure.py
-src/heinzel/kernel/_git.py
 src/heinzel/kernel/_head_refresh.py
 src/heinzel/kernel/_head_view.py
-src/heinzel/kernel/_identity.py
 src/heinzel/kernel/_injection_types.py
 src/heinzel/kernel/_jobs.py
 src/heinzel/kernel/_kernel.py
@@ -41,12 +34,6 @@ src/heinzel/kernel/_source_loading.py
 src/heinzel/kernel/ai/_agent_writes.py
 src/heinzel/kernel/ai/_agents.py
 src/heinzel/kernel/ai/_ai_models.py
-src/heinzel/kernel/install/_host_maintenance.py
-src/heinzel/kernel/install/_installation.py
-src/heinzel/kernel/install/_installation_mutations.py
-src/heinzel/kernel/install/_metadata_verifier.py
-src/heinzel/kernel/install/_offline_uv.py
-src/heinzel/kernel/install/_uninstall_journal.py
 src/heinzel/kernel/look/_contributions.py
 src/heinzel/kernel/look/_soundscapes.py
 src/heinzel/kernel/look/_theme_signals.py
