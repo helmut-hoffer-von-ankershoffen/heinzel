@@ -16,6 +16,7 @@ from heinzel import ChatDraftTemplate, CurrentUser, Module
 from heinzel.heads import web
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._user_chat import UserChatService
+from heinzel.testing import scaled
 from tests._fake_claude import CLAUDE_PRELUDE
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e.docs_test import GuardedCommand
@@ -112,7 +113,7 @@ print(json.dumps({{'type':'result','subtype':'success','is_error':False,
     thread = threading.Thread(target=lambda: web.serve(kernel, port=0, browser=False, announce=announce), daemon=True)
     thread.start()
     try:
-        assert ready.wait(15)
+        assert ready.wait(scaled(15))
         token = parse_qs(urlsplit(urls[0]).fragment).get("token", [""])[0]
         assert token
         command = [
@@ -137,5 +138,5 @@ print(json.dumps({{'type':'result','subtype':'success','is_error':False,
     finally:
         if RecordedServer.instances:
             RecordedServer.instances[0].should_exit = True
-        thread.join(15)
+        thread.join(scaled(15))
         assert not thread.is_alive()

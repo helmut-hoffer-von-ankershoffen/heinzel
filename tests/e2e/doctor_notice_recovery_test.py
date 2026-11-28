@@ -15,6 +15,7 @@ from heinzel.heads import web
 from heinzel.modules.system.doctor import doctor
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._watch import doctor_problems, watch
+from heinzel.testing import scaled
 from tests.e2e._browser_result import require_browser, run_browser
 from tests.e2e.durable_five_minute_journey_test import BROWSER_CACHE, REPO, web_build
 
@@ -78,7 +79,7 @@ def test_doctor_notice_resolves_in_mounted_browser(make_kernel, tmp_path, monkey
     def recover():
         deadline = time.monotonic() + 90
         while not marker.exists() and time.monotonic() < deadline:
-            time.sleep(0.1)
+            time.sleep(scaled(0.1))
         if marker.exists():
             recovered.set()
             resolved.append(service.resolve())
@@ -86,7 +87,7 @@ def test_doctor_notice_resolves_in_mounted_browser(make_kernel, tmp_path, monkey
     worker = threading.Thread(target=recover, daemon=True)
     worker.start()
     try:
-        assert ready.wait(15)
+        assert ready.wait(scaled(15))
         token = parse_qs(urlsplit(urls[0]).fragment).get("token", [""])[0]
         assert token
         run = require_browser(
@@ -103,13 +104,13 @@ def test_doctor_notice_resolves_in_mounted_browser(make_kernel, tmp_path, monkey
                 cwd=REPO,
                 capture_output=True,
                 text=True,
-                timeout=120,
+                timeout=scaled(120),
             )
         )
         if run.returncode:
             pytest.fail((run.stderr + "\n" + run.stdout).replace(token, "<redacted-session>"))
         assert json.loads(run.stdout.strip().splitlines()[-1])["resolved"] is True
-        worker.join(5)
+        worker.join(scaled(5))
         assert resolved == [1]
         assert [item.title for item in service.listing(50).notices] == ["A newer notice"]
         history = service.listing(50, resolved=True).notices
@@ -117,6 +118,6 @@ def test_doctor_notice_resolves_in_mounted_browser(make_kernel, tmp_path, monkey
     finally:
         if RecordedServer.instances:
             RecordedServer.instances[0].should_exit = True
-        server.join(15)
-        worker.join(95)
+        server.join(scaled(15))
+        worker.join(scaled(95))
         assert not server.is_alive()

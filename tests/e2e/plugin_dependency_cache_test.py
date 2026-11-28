@@ -10,6 +10,7 @@ from heinzel import Progress
 from heinzel.kernel import Installation
 from heinzel.modules.system.plugin._models import PluginSettings
 from heinzel.modules.system.plugin._service import PluginService
+from heinzel.testing import scaled
 from tests.e2e.tool_install_test import Sandbox
 from tests.e2e.uv_tool_collision_test import _fixture_wheel
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
@@ -82,7 +83,7 @@ def test_a_new_plugin_keeps_fresh_dependency_cache_when_its_server_is_unavailabl
             assert installation.requirements() == [f"heinzel @ {core.as_uri()}", f"fixture-plugin @ {plugin.as_uri()}"]
         finally:
             server.shutdown()
-            thread.join(5)
+            thread.join(scaled(5))
             assert not thread.is_alive()
 
 

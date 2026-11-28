@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = [pytest.mark.e2e, pytest.mark.real_system]
 
 REPO = Path(__file__).resolve().parents[2]
@@ -37,7 +39,11 @@ def test_countdown_postpone_and_apply_with_a_fake_newer_release(tmp_path):
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
     subprocess.run(
-        [*run, "exec", "playwright-core", "install", "chromium"], cwd=REPO, check=True, timeout=900, capture_output=True
+        [*run, "exec", "playwright-core", "install", "chromium"],
+        cwd=REPO,
+        check=True,
+        timeout=scaled(900),
+        capture_output=True,
     )
     fake = tmp_path / "fake-release"
     fake.mkdir()
@@ -89,15 +95,15 @@ def test_countdown_postpone_and_apply_with_a_fake_newer_release(tmp_path):
             capture_output=True,
             text=True,
             check=False,
-            timeout=400,
+            timeout=scaled(400),
         )
     finally:
         ui.send_signal(signal.SIGINT)
         try:
-            ui.wait(30)
+            ui.wait(scaled(30))
         except subprocess.TimeoutExpired:
             ui.kill()
-            ui.wait(30)
+            ui.wait(scaled(30))
         for stream in (ui.stdout, log_file):
             if stream is not None:
                 stream.close()

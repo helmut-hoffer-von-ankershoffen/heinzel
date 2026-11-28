@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = [pytest.mark.e2e, pytest.mark.real_system]
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -44,7 +46,9 @@ def test_standalone_make_build_prepares_a_cold_cache_for_sdist_and_wheel(tmp_pat
     env.pop("VIRTUAL_ENV", None)
 
     def run(*command):
-        result = subprocess.run(command, cwd=project, env=env, capture_output=True, text=True, timeout=60, check=False)
+        result = subprocess.run(
+            command, cwd=project, env=env, capture_output=True, text=True, timeout=scaled(60), check=False
+        )
         assert result.returncode == 0, result.stdout + result.stderr
 
     run("uv", "lock")
@@ -94,7 +98,7 @@ def test_wheel_preparation_also_supplies_the_isolated_editable_backend(tmp_path)
             capture_output=True,
             text=True,
             check=False,
-            timeout=60,
+            timeout=scaled(60),
         )
         if check:
             assert result.returncode == 0, result.stdout + result.stderr
