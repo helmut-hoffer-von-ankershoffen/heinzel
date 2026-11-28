@@ -68,6 +68,20 @@ export function smallPng(buffer) {
   return `data:image/png;base64,${buffer.toString("base64")}`;
 }
 
+// The system's default browser, named on the panel's "Open in …"; asked again at most once a minute.
+const DEFAULT_BROWSER_MS = 60_000;
+const MAX_BROWSER_NAME = 80;
+
+/** `{ name, icon }` of the default browser as the panel shows it, or null for what names none. */
+export function defaultBrowserInfo(info) {
+  const raw = typeof info?.name === "string" ? info.name : "";
+  const name = raw.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\.app$/i, "").trim().slice(0, MAX_BROWSER_NAME);
+  if (!name) return null;
+  const icon = typeof info.icon === "string" && info.icon.length <= MAX_FAVICON_DATA_URL
+    && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(info.icon) ? info.icon : null;
+  return { name, icon };
+}
+
 /** A vendor or product id as Electron sends it: a number, or a decimal or 0x-hex string. */
 function numeric(value) {
   if (typeof value === "number" && Number.isInteger(value)) return value;
@@ -128,7 +142,8 @@ export function deviceDialog({ host, devices }) {
  */
 export function createMiniBrowser({ windows, fromWebContents, connection, createSession, createView,
   createNetwork = createGuestNetwork, chooseDevice = async () => null, openExternal = async () => false,
-  faviconImage = smallPng, faviconTimeout = FAVICON_TIMEOUT_MS, now = () => Date.now(), platform = process.platform }) {
+  faviconImage = smallPng, faviconTimeout = FAVICON_TIMEOUT_MS, now = () => Date.now(), platform = process.platform,
+  externalBrowser = async () => null }) {
   // A website session fetches nothing on its own (ADR 0140). Chromium's own spell checker downloads its dictionaries
   // from a server; the macOS one is the system's and downloads nothing. So websites get spell check on macOS only.
   const spellcheck = platform === "darwin";
@@ -588,14 +603,25 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       commit: guest.commit ? { summary: guest.commit.summary, id: guest.commit.id } : null,
       title: String(guest.view.webContents.getTitle?.() ?? "").slice(0, 200), favicon: icons.get(originOf(url)) ?? null };
   };
+  // What the system opens https links with; a failed or empty answer leaves the panel's generic words.
+  let defaultBrowser = null;
+  let browserAsked = -Infinity;
+  const askBrowser = () => {
+    if (now() - browserAsked < DEFAULT_BROWSER_MS) return;
+    browserAsked = now();
+    Promise.resolve().then(externalBrowser).then((info) => { defaultBrowser = defaultBrowserInfo(info); }, () => { defaultBrowser = null; });
+  };
   // The selected tab's state, plus the whole strip.
   const state = (window, target) => {
+    askBrowser();
+    const named = defaultBrowser ? { externalBrowser: defaultBrowser } : {};
     const surface = surfaces.get(window);
     const tabs = [...(surface?.tabs.values() ?? [])].map((guest) => tabInfo(guest, guest.id === surface.selected));
     const guest = target ?? surface?.tabs.get(surface.selected);
     const link = surface?.link ?? null;
-    if (!guest) return { status: "empty", url: "", canGoBack: false, canGoForward: false, notice: null, tabs, selected: null, link, revision: surface?.revision ?? 0 };
+    if (!guest) return { status: "empty", url: "", canGoBack: false, canGoForward: false, notice: null, tabs, selected: null, link, revision: surface?.revision ?? 0, ...named };
     return {
+      ...named,
       revision: surface?.revision ?? 0,
       status: guest.status,
       url: guest.view.webContents.getURL(),

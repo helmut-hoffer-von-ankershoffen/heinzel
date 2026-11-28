@@ -343,6 +343,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         if let selected { result["selected"] = selected.id }
         if status != "unavailable", let url = surface?.url { result["url"] = url.absoluteString }
+        if let browser = DefaultBrowser.current() { result["externalBrowser"] = browser }
         if clearFailed { result["notice"] = "clear-failed" }
         return result
     }

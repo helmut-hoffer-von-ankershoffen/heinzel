@@ -49,7 +49,10 @@ WebAuthn is not refused. Electron serves no platform passkey (iCloud Keychain, T
 needs a signed app whose identifier each relying party lists in its `apple-app-site-association`. The page then only
 sees `NotAllowedError`, so a passkey step or WebAuthn failure shows a visible note that passkeys may not work, with
 the choice of another sign-in option or "Open in browser", which hands the guest's current public HTTPS address to the
-default browser after the person's click, under the window's external-link rate limit.
+default browser after the person's click, under the window's external-link rate limit. The button names that browser
+with its icon, "Open in Safari", as the system reports the app for https links (macOS `NSWorkspace`, Electron's
+`getApplicationInfoForProtocol` on macOS and Windows); where nothing names it, as on iOS and Linux, it says "Open in
+default browser".
 
 In the desktop the media player's YouTube embed is a guest on the same partition, so a sign-in in the browser counts
 in the player and the other way round; the web app keeps its iframe and the browser's own cookies. The embed is a
