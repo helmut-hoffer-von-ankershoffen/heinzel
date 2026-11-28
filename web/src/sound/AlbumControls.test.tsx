@@ -562,3 +562,21 @@ it("uses the browser's element full screen where it exists (myc3g)", async () =>
     Reflect.deleteProperty(document, "fullscreenElement");
   }
 });
+
+it("rounds the artwork concentric with the card when docked and when floating (8n26m)", async () => {
+  const album = vi.fn(async (_action: AlbumAction) => downloading);
+  vi.stubGlobal("heinzelDesktop", { album });
+  const { user, dialog } = await open();
+  await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
+  const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+  const stage = () => player.querySelector("[data-player-stage]") as HTMLElement;
+  expect(player).toHaveAttribute("data-dock", "docked");
+  // Inset from the panel's edges and clipped with its own continuous radius: no square corners in the sidebar.
+  expect(stage()).toHaveClass("overflow-hidden", "rounded-lg");
+  expect(stage().parentElement).toHaveClass("px-2", "pt-2");
+  await user.click(within(player).getByRole("button", { name: "Pop the player out of the sidebar" }));
+  expect(player).toHaveAttribute("data-dock", "floating");
+  // The 12px card corner minus a 4px inset gives the 8px art corner.
+  expect(stage()).toHaveClass("overflow-hidden", "rounded-lg");
+  expect(stage().parentElement).toHaveClass("px-1", "pt-1");
+});

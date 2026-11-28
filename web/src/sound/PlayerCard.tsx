@@ -353,7 +353,13 @@ export function PlayerCard({
       {/* Keep this wrapper mounted through every mode: moving an iframe would restart playback. Native guests
           outside the viewport are hidden by useNativeSurface; their existing header help remains reachable here. */}
       <div style={subminimum ? { minWidth: 200 } : undefined}>
-        {artwork && <ArtworkStage>{artwork}</ArtworkStage>}
+        {artwork && (
+          // Inset from the panel and rounded concentric with it: 8px art corners in the square-edged dock, and in the
+          // floating card's 12px corner minus its 4px inset.
+          <div className={docked ? "px-2 pt-2" : "px-1 pt-1"}>
+            <ArtworkStage className="overflow-hidden rounded-lg">{artwork}</ArtworkStage>
+          </div>
+        )}
         <header
           onPointerDown={down}
           onPointerMove={move}
@@ -469,7 +475,14 @@ export function floatingPlayerGeometry(available: number, requestedWidth = WIDTH
  * element full screen where it exists, else it fills the window), so nothing remounts and playback goes on at the same
  * position; Escape or the button leaves it.
  */
-function ArtworkStage({ children }: { children: ReactNode }) {
+export function ArtworkStage({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  /** Classes while not full screen: the frame's rounding, a hover group. */
+  className?: string;
+}) {
   const stage = useRef<HTMLDivElement>(null);
   const [native, setNative] = useState(false);
   const [filled, setFilled] = useState(false);
@@ -512,8 +525,9 @@ function ArtworkStage({ children }: { children: ReactNode }) {
       data-fullscreen={full ? "true" : undefined}
       className={cn(
         "group/stage relative",
+        !full && className,
         full &&
-          "flex items-center justify-center bg-black [&_img]:aspect-auto [&_img]:size-full [&_img]:object-contain [&_video]:size-full",
+          "flex items-center justify-center bg-black [&_iframe]:size-full [&_img]:aspect-auto [&_img]:size-full [&_img]:object-contain [&_video]:size-full",
         filled && "fixed inset-0 z-(--layer-popover)",
       )}
     >
