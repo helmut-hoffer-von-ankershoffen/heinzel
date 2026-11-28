@@ -445,6 +445,39 @@ test("a stalled UI load times out, destroys its window and cannot show on late s
   }));
 });
 
+test("a meeting's join link opens in the system's browser, which hands it to the meeting app (pp0x)", async () => {
+  const contents = new EventEmitter();
+  let open;
+  contents.setWindowOpenHandler = (handler) => { open = handler; };
+  const system = [], inBrowser = [];
+  let clock = 0;
+  const activation = guardUiNavigation(contents, connection, (url) => { system.push(url); }, {
+    now: () => clock, log: () => {}, browserOn: () => true, browser: (url) => { inBrowser.push(url); },
+  });
+  const click = (url) => { clock += 5000; activation.grant("frame"); open({ url }); };
+  // The built-in browser refuses zoommtg: and the like, so a join link there never reaches the meeting app.
+  for (const url of [
+    "https://zoom.us/j/12345678901",
+    "https://acme.zoom.us/j/123?pwd=abc",
+    "https://meet.google.com/abc-defg-hij",
+    "https://teams.microsoft.com/l/meetup-join/19%3a",
+    "https://acme.webex.com/meet/someone",
+  ]) click(url);
+  // Look-alikes stay in the built-in browser; without a gesture nothing opens.
+  click("https://zoom.us.example.com/j/1");
+  click("https://notzoom.us/j/1");
+  clock += 5000; open({ url: "https://zoom.us/j/scripted" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(system, [
+    "https://zoom.us/j/12345678901",
+    "https://acme.zoom.us/j/123?pwd=abc",
+    "https://meet.google.com/abc-defg-hij",
+    "https://teams.microsoft.com/l/meetup-join/19%3a",
+    "https://acme.webex.com/meet/someone",
+  ]);
+  assert.deepEqual(inBrowser, ["https://zoom.us.example.com/j/1", "https://notzoom.us/j/1"]);
+});
+
 test("the window's own open (sidebar Open in browser) needs the person's gesture and shares the rate limit", async () => {
   const contents = new EventEmitter();
   contents.setWindowOpenHandler = () => {};
