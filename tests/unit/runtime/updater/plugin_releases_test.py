@@ -457,3 +457,22 @@ def test_pinned_files_an_installed_version_it_cannot_compare_as_ahead_so_it_stay
     receipt = Receipt(pins, {"heinzel-acme": "not-a-version"})
     found = PyPIPluginReleases(receipt, lambda url, timeout: {"releases": {"1.2.0": [UPLOAD]}}).pinned(5.0)
     assert (found.newer, found.current, found.ahead) == ({}, [], {"heinzel-acme": "1.2.0"})
+
+
+def test_an_exactly_pinned_plugin_with_a_newer_release_is_held_with_the_update_that_moves_it():
+    pins = [CorePin("index", "heinzel-clock==0.9.7"), CorePin("index", "heinzel-capped<2")]
+    versions = {"heinzel-clock": "0.9.7", "heinzel-capped": "1.0.0"}
+    latest = {"heinzel-clock": "0.9.8", "heinzel-capped": "2.0.0"}
+
+    def fetch(url, timeout):
+        return {"releases": {"0.9.7": [UPLOAD], latest[url.split("/")[-2]]: [UPLOAD]}}
+
+    releases = PyPIPluginReleases(Receipt(pins, versions), fetch, requires=lambda name: [])
+    news = releases.announceable(5.0, lambda release: True)
+    assert news.releases == {}  # an exact pin never moves by itself
+    assert news.held == [
+        (
+            "heinzel-clock 0.9.8 waits: it is pinned to 0.9.7; `hz system update` moves it and then it follows the "
+            "package index."
+        )
+    ]  # a range the person wrote (<2) stays silent

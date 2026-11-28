@@ -76,6 +76,8 @@ class PyPIPluginReleases(PluginReleases):
         self._requires = requires or self._installed_requires
         self._followed: list[str] = []
         """The plugins pinned to a GitHub commit whose repository tags their releases, at the last look."""
+        self._pinned_out: list[str] = []
+        """One line for each exactly pinned index plugin with a newer stable release, at the last look."""
 
     def _installed_requires(self, name: str) -> list[str]:
         return plugin_requires(self._installation.prefix.resolve(strict=True), name)
@@ -106,6 +108,7 @@ class PyPIPluginReleases(PluginReleases):
         """The newer releases, and the plugins pinned to a GitHub commit whose repository tags their releases."""
         indexed: dict[str, Requirement] = {}
         tagged: dict[str, tuple[str, str]] = {}
+        self._pinned_out = []
         for pin in self._installation.plugin_pins():
             try:
                 requirement = Requirement(pin.requirement)
@@ -207,15 +210,24 @@ class PyPIPluginReleases(PluginReleases):
     def _indexed(
         self, indexed: dict[str, Requirement], installed: dict[str, str], timeout: float
     ) -> dict[str, PluginRelease]:
-        """Each index plugin whose latest stable release is newer than the installed one and allowed by its pin."""
+        """Each index plugin whose latest stable release is newer than the installed one and allowed by its pin.
+
+        An exact pin that keeps a newer release out gets one held line, naming the update that moves it.
+        """
         newer: dict[str, PluginRelease] = {}
         for name, requirement in indexed.items():
             current = installed.get(name)
             latest = self._latest(name, timeout)
-            if current is None or latest is None or not requirement.specifier.contains(latest.version):
+            if current is None or latest is None or not _newer(latest.version, current):
                 continue
-            if _newer(latest.version, current):
-                newer[name] = latest
+            if not requirement.specifier.contains(latest.version):
+                if (pinned := exact_version(requirement)) is not None:
+                    self._pinned_out.append(
+                        f"{name} {latest.version} waits: it is pinned to {pinned}; `hz system update` moves it and "
+                        "then it follows the package index."
+                    )
+                continue
+            newer[name] = latest
         return newer
 
     def _newest_tag(self, base: str, tags: dict[Version, dict[str, Any]], current: str | None) -> PluginRelease | None:
@@ -308,7 +320,7 @@ class PyPIPluginReleases(PluginReleases):
         found = self.newer_releases(timeout)
         followed = list(self._followed)
         moving = {name: release for name, release in found.items() if old_enough(release)}
-        held: list[str] = []
+        held: list[str] = list(self._pinned_out)  # an exact pin never moves by itself: say which update moves it
         needs: dict[str, list[str]] = {}
         for name, release in list(moving.items()):
             lines = self.release_requires(name, release, timeout)
