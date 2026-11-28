@@ -512,6 +512,19 @@ describe("AudioVisualizer", () => {
     expect(captureAudio).not.toHaveBeenCalled();
   });
 
+  it("in a browser asks for the microphone before a tab share, whose sharing bar comes last (h2a)", () => {
+    render(<AudioVisualizer />);
+    act(() => publishOwnAudio({ mode: "frame", label: "Hyper Focus" }));
+    const prompt = within(screen.getByRole("complementary", { name: "Let Heinzel see the music" }));
+    expect(prompt.getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "Use microphone",
+      "Share this tab",
+      "Not now",
+    ]);
+    expect(captureAudio).not.toHaveBeenCalled();
+    expect(captureMicrophone).not.toHaveBeenCalled();
+  });
+
   it("makes quiet frequency bins visible without letting levels exceed the scale", () => {
     expect(spectrumLevel(16)).toBeCloseTo(0.25, 2);
     expect(spectrumLevel(255)).toBe(1);
