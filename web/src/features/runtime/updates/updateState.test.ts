@@ -132,6 +132,40 @@ it("gives Heinzel and each plugin its own line when they differ", () => {
   expect(view.tone).toBe("warn");
 });
 
+it("groups plugins Heinzel doesn't update by source into one line with the one command", () => {
+  const view = describe({
+    ...base,
+    plan: {
+      ...plan,
+      holds: [
+        { name: "heinzel-a", why: "source", how: "git" },
+        { name: "heinzel-b", why: "source", how: "git" },
+        { name: "heinzel-c", why: "source", how: "git" },
+        { name: "heinzel-d", why: "source", how: "git" },
+        { name: "heinzel-e", why: "source", how: "folder" },
+      ],
+    },
+  });
+  const held = view.rows.filter((row) => row.id.startsWith("hold"));
+  expect(held).toEqual([
+    {
+      id: "hold:git",
+      tone: "off",
+      text: "4 plugins from git aren't updated by Heinzel",
+      detail: "heinzel-a, heinzel-b, heinzel-c, heinzel-d. Re-add one to update it: hz system plugin add",
+      unpin: undefined,
+    },
+    {
+      id: "hold:heinzel-e",
+      tone: "off",
+      text: "heinzel-e from a folder isn't updated by Heinzel",
+      detail: undefined,
+      unpin: undefined,
+    },
+  ]);
+  for (const row of held) expect(row.text.length).toBeLessThanOrEqual(60);
+});
+
 it("keeps core current and a held plugin from showing green", () => {
   const view = describe({
     ...base,

@@ -131,6 +131,8 @@ export const runtime = {
   "updates.unpinPreviewAgain": "Review the change again",
   "updates.unpinFailed": "Couldn't change the pin. Try again.",
   "updates.bySource": "{name} {where} isn't updated by Heinzel",
+  "updates.bySourceMany": "{count} plugins {where} aren't updated by Heinzel",
+  "updates.bySourceManyDetail": "{names}. Re-add one to update it: hz system plugin add",
   "updates.fromGit": "from git",
   "updates.fromFolder": "from a folder",
   "updates.fromLink": "from a link",

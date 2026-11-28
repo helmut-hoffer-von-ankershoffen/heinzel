@@ -125,7 +125,23 @@ export function describe(input: Inputs): View {
   // Plugins: only the ones that differ from "current" get a line.
   for (const [name, version] of plugins)
     rows.push({ id: `plugin:${name}`, tone: "warn", text: t("updates.pluginAvailable", { name, version }) });
+  // Several plugins from the same kind of source share one line; their names and the command go to its detail.
+  const bySource = new Map<string, PluginHold[]>();
   for (const hold of holds)
+    if (hold.why === "source") bySource.set(hold.how ?? "link", [...(bySource.get(hold.how ?? "link") ?? []), hold]);
+  for (const hold of holds) {
+    const group = hold.why === "source" ? (bySource.get(hold.how ?? "link") ?? [hold]) : [hold];
+    if (group.length > 1) {
+      if (group[0] !== hold) continue;
+      rows.push({
+        id: `hold:${hold.how ?? "link"}`,
+        tone: "off",
+        text: t("updates.bySourceMany", { count: String(group.length), where: wherePhrase(hold) }),
+        detail: t("updates.bySourceManyDetail", { names: group.map((entry) => entry.name).join(", ") }),
+        unpin: undefined,
+      });
+      continue;
+    }
     rows.push({
       id: `hold:${hold.name}`,
       tone: "off",
@@ -135,6 +151,7 @@ export function describe(input: Inputs): View {
           : t("updates.bySource", { name: hold.name, where: wherePhrase(hold) }),
       unpin: hold.why === "pinned" ? hold.name : undefined,
     });
+  }
   let pluginsUnknown = false;
   if (plan === undefined) {
     pluginsUnknown = status !== undefined;
