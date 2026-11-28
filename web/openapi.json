@@ -32030,7 +32030,7 @@
     },
     "/system/plugin/restore": {
       "post": {
-        "description": "Add back the plugins the history records that the environment lacks, as after a rebuilt tool environment.\n\n`uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to\nit. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one\nrun, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. It never signs\nin. Running servers load them after a restart.",
+        "description": "Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.\n\n`uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to\nit. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one\nrun, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. It never signs\nin. Running servers load them after a restart.",
         "operationId": "system_plugin_restore",
         "parameters": [
           {
@@ -32068,7 +32068,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Add back the plugins the history records that the environment lacks, as after a rebuilt tool environment.",
+        "summary": "Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.",
         "tags": [
           "system"
         ]

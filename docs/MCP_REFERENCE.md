@@ -3797,7 +3797,7 @@ Module `system.plugin`. Changes state. Result: `PluginRepair {needs: list[Plugin
 
 ## `system_plugin_restore`
 
-Add back the plugins the history records that the environment lacks, as after a rebuilt tool environment.
+Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.
 
 Module `system.plugin`. Changes state. Result: `PluginRestore {missing: list[RecordedPlugin], done: boolean, restart_required: boolean, next: list[string], message: string}`.
 

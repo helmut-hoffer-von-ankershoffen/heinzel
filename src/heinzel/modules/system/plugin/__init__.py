@@ -228,7 +228,7 @@ def restore(
         bool, Field(description="Add them back. Without it, only show which recorded plugins are missing.")
     ] = False,
 ) -> PluginRestore:
-    """Add back the plugins the history records that the environment lacks, as after a rebuilt tool environment.
+    """Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.
 
     `uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to
     it. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one
