@@ -303,7 +303,7 @@ private struct ActivityWidgetView: View {
     }
 }
 
-private struct HeinzelChoice: AppEntity {
+struct HeinzelChoice: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Heinzel"
     static let defaultQuery = HeinzelChoiceQuery()
 
@@ -315,7 +315,7 @@ private struct HeinzelChoice: AppEntity {
     }
 }
 
-private struct HeinzelChoiceQuery: EntityStringQuery {
+struct HeinzelChoiceQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [HeinzelChoice] {
         guard let snapshot = ActivityWidgetData.read(), let scope = snapshot.workspaceScope, let generation = snapshot.generation else { return [] }
         return identifiers.prefix(50).compactMap { identifier in
@@ -336,7 +336,7 @@ private struct HeinzelChoiceQuery: EntityStringQuery {
     }
 }
 
-private struct SelectHeinzelIntent: WidgetConfigurationIntent {
+struct SelectHeinzelIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Choose a Heinzel"
 
     @Parameter(title: "Heinzel")
