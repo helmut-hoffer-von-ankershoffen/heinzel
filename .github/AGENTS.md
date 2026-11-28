@@ -44,7 +44,7 @@ Constraints per workflow:
    PRs trigger none). A maintainer reviews all checks before merging. The owner decisions of 2026-11-22 in the root
    AGENTS.md allow replacing this review and the macOS PR lanes once #907 and #933 merge and the hosted chain is active.
 - `release-chain.yml` ("Release", core only): the whole Core release in CI (`scripts/release_chain.py`): cut on a
-  first-attempt green main tip, candidate CI (full, first attempt), merge as the owner (secret `RELEASE_TOKEN`) only
+  first-attempt green main tip, candidate CI (full, at most 3 attempts), merge as the owner (secret `RELEASE_TOKEN`) only
   if main has not moved since the candidate base, tag and Publish, PyPI, compose, the sharded `acceptance.yml` on both
   OSes (`workflow_call`), the `acceptance.json` marker, then Latest. Publish creates a Core release with `--latest=false`; nothing is Latest
   before its marker. Dispatch again to resume; a rerun of failed jobs never counts as acceptance. Auto-cut and resume

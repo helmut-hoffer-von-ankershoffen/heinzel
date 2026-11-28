@@ -15,7 +15,8 @@ Order and rules (they are the rules the local driver kept):
 - scope: the release commit is one commit on that tip and changes only the release files.
 - notes: the new CHANGELOG.md section names every commit since the last tag (a combine by all its members).
 - freeze: while a release PR is open, the check "Release freeze" fails on every other open PR.
-- candidate: the release PR's one CI run, first attempt, full job inventory (scripts/release_candidate.py).
+- candidate: the release PR's one CI run at its latest of at most 3 attempts, full job inventory, every rerun job
+  red before and green on the same run, head and tree (scripts/release_candidate.py).
 - merge: only when main has not moved since the candidate base and every check main's rules require has passed on
   the head (the merge state is never read); squash, pinned to the verified head.
 - compose: dispatched once PyPI and the tag agree on the published Core wheel.
@@ -1252,7 +1253,7 @@ def main_moved(read: Callable[[str], Any], head: str) -> str | None:
 
 
 def verify_candidate(read: Callable[[str], Any], number: int, version: str) -> dict[str, Any]:
-    """The release PR's CI: one run, first attempt, full inventory, the executed sources those of its head.
+    """The release PR's CI: one run, at most 3 attempts, full inventory, the executed sources those of its head.
 
     Raises:
         Wait: CI has not finished.
@@ -1327,7 +1328,8 @@ def dry_candidate(read: Callable[[str], Any], version: str, cut: str) -> tuple[b
         return True, [f"candidate #{number}: not finished: {exc}"]
     except ChainError as exc:
         return False, [f"candidate #{number}: REFUSED: {exc}"]
-    lines = [f"candidate #{number}: OK, run {evidence['run_id']} on {evidence['head'][:9]}: full, first attempt"]
+    attempt = (evidence.get("evidence") or {}).get("run_attempt", 1)
+    lines = [f"candidate #{number}: OK, run {evidence['run_id']} on {evidence['head'][:9]}: full, attempt {attempt}"]
     base = candidate_base(read, evidence["head"])
     if cut and base != cut:
         lines.append(f"candidate #{number}: REFUSED: it ran on {base[:9]}, not on the cut SHA {cut[:9]}")
@@ -1455,7 +1457,7 @@ def merge(  # noqa: PLR0913 - includes the optional chain run bound to the candi
     checks_pass(read, head, required_checks(read))
     fresh = verify_candidate(read, number, version)
     if (fresh["head"], fresh["tree"], str(fresh["run_id"])) != proof:
-        msg = "candidate head, tree or first-attempt run moved after verification"
+        msg = "candidate head, tree or run moved after verification"
         raise ChainError(msg)
     base = candidate_base(read, head)
     if refusal := main_moved(read, head):
@@ -2100,7 +2102,8 @@ def cmd_candidate(args: argparse.Namespace) -> int:
         say("error: candidate needs --pr")
         return 1
     evidence = poll("candidate CI", lambda: verify_candidate(get, args.pr, args.version), args.wait)
-    say(f"ok   candidate run {evidence['run_id']} on {evidence['head'][:9]}: full, first attempt")
+    attempt = (evidence.get("evidence") or {}).get("run_attempt", 1)
+    say(f"ok   candidate run {evidence['run_id']} on {evidence['head'][:9]}: full, attempt {attempt}")
     output({"run_id": str(evidence["run_id"]), "head": evidence["head"], "tree": evidence["tree"]})
     return 0
 

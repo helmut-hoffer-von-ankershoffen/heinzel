@@ -279,3 +279,24 @@ def test_unknown_guardian_identity_fails_closed_without_group_signal(tmp_path, m
             with contextlib.suppress(ProcessLookupError):
                 original_killpg(command.process.pid, signal.SIGKILL)
             command.process.wait(timeout=scaled(3))
+
+
+def test_guardian_child_receives_sigint_when_its_ready_byte_arrives_late(tmp_path, monkeypatch):
+    # The guardian writes its ready byte after starting the child; a fast child can print before it.
+    late = docs_test._GUARDIAN.replace('os.write(fd, b"R")', 'import time; time.sleep(0.5); os.write(fd, b"R")')
+    assert late != docs_test._GUARDIAN
+    monkeypatch.setattr(docs_test, "_GUARDIAN", late)
+    command = docs_test.GuardedCommand(
+        [sys.executable, "-I", "-c", "import time; print('READY',flush=True); time.sleep(60)"],
+        env=None,
+        cwd=tmp_path,
+    )
+    try:
+        deadline = time.monotonic() + scaled(3)
+        while "READY" not in command.capture.text("stdout") and time.monotonic() < deadline:
+            command.capture.pump(0.05)
+        assert "READY" in command.capture.text("stdout")
+        assert not command.ready
+    finally:
+        command.stop()
+    assert command.returncode == -signal.SIGINT
