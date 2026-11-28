@@ -60,9 +60,12 @@ Chosen option: **CI chain with bounded self-healing and policy-approved signing*
    operator-set `HEINZEL_MAC_CANDIDATE_RUN`, which stays an override.
 3. **Publish** (`publish.yml`). The Swift app and the Electron app are both signed with the Developer ID identity,
    hardened runtime and explicit entitlements, notarized with the notary key, stapled and checked with
-   `codesign --verify --deep --strict` and `spctl --assess` after extraction. Electron gets only
-   `com.apple.security.cs.allow-jit` (V8 maps JIT pages under the hardened runtime); it loads no unsigned native code,
-   so it needs neither `allow-unsigned-executable-memory` nor `disable-library-validation`. Notarization is
+   `codesign --verify --deep --strict` and `spctl --assess` after extraction. Electron's helpers get only
+   `com.apple.security.cs.allow-jit` (V8 maps JIT pages under the hardened runtime, `@electron/osx-sign`'s renderer and
+   GPU default); the main app adds `device.audio-input` (the microphone visualizer), `device.usb` and
+   `device.bluetooth` (devices a site may use in the mini browser). It loads no plugin and no unsigned native code, so
+   it needs neither `allow-unsigned-executable-memory` nor `disable-library-validation` (osx-sign's plugin-helper
+   defaults). Notarization is
    resumable (`apple/scripts/notary.py`): the submission id is recorded before any wait, a wait that outlives its
    budget (45 minutes) exits 75 and keeps the signed bytes and the record as an artifact, and a resume job waits for
    that same submission (90 minutes, rerunnable as failed jobs), keyed on the submission id and the zip's SHA-256,

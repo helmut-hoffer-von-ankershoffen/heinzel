@@ -34,6 +34,7 @@ TEAM = "ABCDEFGHIJ"
 CREDS = ["--keychain-profile", "heinzel-release"]
 MACHO = bytes.fromhex("cffaedfe") + b"fixture"
 JIT = {"com.apple.security.cs.allow-jit": True}
+MAIN = {**JIT, **{f"com.apple.security.device.{name}": True for name in ("audio-input", "bluetooth", "usb")}}
 
 
 class Clock:
@@ -54,7 +55,7 @@ class FakeApple:
         self.calls = []
         self.statuses = list(statuses)
         self.clock = clock
-        self.entitlements = JIT if entitlements is None else entitlements
+        self.entitlements = entitlements
         self.details = details or f"Authority=Developer ID Application: Fixture ({TEAM})\nTeamIdentifier={TEAM}\n"
         self.details += "" if details else "CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+1\n"
         self.gatekeeper = gatekeeper if gatekeeper is not None else "accepted\nsource=Notarized Developer ID\n"
@@ -89,7 +90,9 @@ class FakeApple:
 
     def codesign(self, argv):
         if argv[:2] == ["-d", "--entitlements"]:
-            return notary.Result(0, plistlib.dumps(self.entitlements).decode())
+            main = argv[-1].endswith(f"/{signer.APP}")
+            found = self.entitlements if self.entitlements is not None else (MAIN if main else JIT)
+            return notary.Result(0, plistlib.dumps(found).decode())
         if argv[0] == "-dv":
             return notary.Result(0, "", self.details)
         return notary.Result(0)
@@ -304,6 +307,7 @@ def _args(tmp_path, **overrides):
         "keychain_profile": "heinzel-release",
         "keychain": "/fixture/signing.keychain-db",
         "entitlements": signer.ENTITLEMENTS,
+        "helper_entitlements": signer.HELPER_ENTITLEMENTS,
         "budget": 1500.0,
         "pending": tmp_path / "pending",
         "resume": None,
@@ -317,8 +321,15 @@ def _release(tmp_path, fake, **overrides):
     return signer.release(_args(tmp_path, **overrides), fake, clock=clock, sleep=clock.sleep)
 
 
-def test_entitlements_allow_only_jit():
-    assert plistlib.loads(signer.ENTITLEMENTS.read_bytes()) == JIT
+def test_entitlements_are_the_minimal_documented_set():
+    """Electron's documented minimum is allow-jit; the main app adds only the devices it uses (ADR 0172)."""
+    assert plistlib.loads(signer.ENTITLEMENTS.read_bytes()) == MAIN
+    assert plistlib.loads(signer.HELPER_ENTITLEMENTS.read_bytes()) == JIT
+    for path in (signer.ENTITLEMENTS, signer.HELPER_ENTITLEMENTS):
+        granted = plistlib.loads(path.read_bytes())
+        assert "com.apple.security.cs.allow-unsigned-executable-memory" not in granted
+        assert "com.apple.security.cs.disable-library-validation" not in granted
+        assert "com.apple.security.get-task-allow" not in granted
 
 
 def test_electron_release_is_signed_inside_out_notarized_stapled_and_bound(tmp_path):
@@ -336,6 +347,11 @@ def test_electron_release_is_signed_inside_out_notarized_stapled_and_bound(tmp_p
     for call in fake.named("--force"):
         assert call[1:7] == ["--force", "--timestamp", "--options", "runtime", "--sign", "Developer ID Application"]
         assert ("--entitlements" in call) == call[-1].endswith(".app")
+        if call[-1].endswith(".app"):
+            main = call[-1].endswith(f"/{signer.APP}")
+            assert call[call.index("--entitlements") + 1] == str(
+                signer.ENTITLEMENTS if main else signer.HELPER_ENTITLEMENTS
+            )
     assert len(fake.named("submit")) == 1
     stapled = fake.named("stapler", "staple")
     assert stapled
@@ -367,7 +383,8 @@ def test_electron_release_refuses_a_foreign_source_before_signing(tmp_path, setu
 @pytest.mark.parametrize(
     ("fake", "message"),
     [
-        (FakeApple(entitlements={**JIT, "com.apple.security.get-task-allow": True}), "entitlements other than"),
+        (FakeApple(entitlements={**MAIN, "com.apple.security.get-task-allow": True}), "entitlements other than"),
+        (FakeApple(entitlements=MAIN), "entitlements other than"),  # a helper with the main app's devices
         (FakeApple(entitlements={}), "entitlements other than"),
         (
             FakeApple(details=f"Authority=Developer ID Application: X\nTeamIdentifier={TEAM}\nflags=0x0(none)\n"),

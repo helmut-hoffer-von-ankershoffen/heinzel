@@ -7,8 +7,9 @@
 
 SOURCE holds the ad-hoc sealed archive and its desktop-artifact-manifest.json (the candidate's promoted bytes or the
 tag's build). The archive must match its manifest. Every nested Mach-O file, framework and helper app is signed inside
-out with the Developer ID identity, the hardened runtime and a secure timestamp; the apps get only the entitlements of
-apple/distribution/Electron.entitlements. The signature, team, runtime flag and entitlements are checked before the
+out with the Developer ID identity, the hardened runtime and a secure timestamp; the main app gets only the
+entitlements of apple/distribution/Electron.entitlements, every helper app only those of Electron-helper.entitlements.
+The signature, team, runtime flag and entitlements are checked before the
 app is submitted with apple/scripts/notary.py. A wait past --budget exits 75 after copying the signed zip and the
 submission record to --pending; --resume DIR continues with those bytes and that submission. After Accepted the
 ticket is stapled, Gatekeeper and the seal are checked on the app and on its extracted archive, and OUTPUT gets the
@@ -44,6 +45,7 @@ _SPEC.loader.exec_module(notary)
 APP = "Heinzelmaennchen.app"
 BUNDLE_ID = "org.heinzelmaennchen.desktop"
 ENTITLEMENTS = HERE.parent / "distribution" / "Electron.entitlements"
+HELPER_ENTITLEMENTS = HERE.parent / "distribution" / "Electron-helper.entitlements"
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 SHA = re.compile(r"[0-9a-f]{40}")
 TEAM = re.compile(r"[A-Z0-9]{10}")
@@ -152,7 +154,7 @@ def signing_order(app: Path) -> list[Path]:
 
 
 def sign(
-    app: Path, team: str, keychain: str, entitlements: Path, run: Callable[[Sequence[str], float], Outcome]
+    app: Path, team: str, keychain: str, entitlements: tuple[Path, Path], run: Callable[[Sequence[str], float], Outcome]
 ) -> None:
     """Sign every piece of code with the Developer ID identity and the hardened runtime."""
     identity = "Developer ID Application"
@@ -160,19 +162,21 @@ def sign(
     if keychain:
         base += ["--keychain", keychain]
     for path in signing_order(app):
-        extra = ["--entitlements", str(entitlements)] if path.suffix == ".app" else []
+        extra = ["--entitlements", str(entitlements[path != app])] if path.suffix == ".app" else []
         must(run([*base, *extra, str(path)], TIMEOUT), f"codesign {path.relative_to(app.parent)}")
     print(f"signed {APP} for team {team} with the hardened runtime", file=sys.stderr)
 
 
-def check_signature(app: Path, team: str, entitlements: Path, run: Callable[[Sequence[str], float], Outcome]) -> None:
+def check_signature(
+    app: Path, team: str, entitlements: tuple[Path, Path], run: Callable[[Sequence[str], float], Outcome]
+) -> None:
     """The app and every helper app carry the release team's Developer ID, the runtime flag and only our entitlements.
 
     Raises:
         SigningError: Any of them does not.
     """
     must(run([CODESIGN, "--verify", "--deep", "--strict", "--verbose=2", str(app)], TIMEOUT), "codesign --verify")
-    expected = plistlib.loads(entitlements.read_bytes())
+    main_app, helper = (plistlib.loads(path.read_bytes()) for path in entitlements)
     for bundle in [path for path in signing_order(app) if path.suffix == ".app"]:
         details = must(run([CODESIGN, "-dv", "--verbose=4", str(bundle)], TIMEOUT), "codesign -dv")
         text = details.err + details.out
@@ -189,8 +193,9 @@ def check_signature(app: Path, team: str, entitlements: Path, run: Callable[[Seq
         except plistlib.InvalidFileException as exc:
             msg = f"unreadable entitlements of {bundle.name}"
             raise SigningError(msg) from exc
+        expected, name = (main_app, entitlements[0].name) if bundle == app else (helper, entitlements[1].name)
         if found != expected:
-            msg = f"{bundle.name} is signed with entitlements other than {entitlements.name}: {sorted(found)}"
+            msg = f"{bundle.name} is signed with entitlements other than {name}: {sorted(found)}"
             raise SigningError(msg)
 
 
@@ -253,8 +258,8 @@ def release(
         else:
             must(run([TAR, "-xzf", str(source), "-C", str(stage)], TIMEOUT), "tar -x")
             check_identity(app, args.version)
-            sign(app, args.team, args.keychain, args.entitlements, run)
-        check_signature(app, args.team, args.entitlements, run)
+            sign(app, args.team, args.keychain, (args.entitlements, args.helper_entitlements), run)
+        check_signature(app, args.team, (args.entitlements, args.helper_entitlements), run)
         if not args.resume:
             must(run([DITTO, "-c", "-k", "--keepParent", str(app), str(zipped)], TIMEOUT), "ditto -c")
         submission = notary.submit(zipped, record, creds, run)
@@ -274,7 +279,7 @@ def release(
         unpacked = stage / "verified"
         unpacked.mkdir()
         must(run([TAR, "-xzf", str(archive), "-C", str(unpacked)], TIMEOUT), "tar -x of the release archive")
-        check_signature(unpacked / APP, args.team, args.entitlements, run)
+        check_signature(unpacked / APP, args.team, (args.entitlements, args.helper_entitlements), run)
         check_notarized(unpacked / APP, run)
         manifest = manifest_for(args.version, args.commit, archive)
         (args.output / "desktop-artifact-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -303,6 +308,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--keychain-profile", required=True)
     cmd.add_argument("--keychain", default="")
     cmd.add_argument("--entitlements", type=Path, default=ENTITLEMENTS)
+    cmd.add_argument("--helper-entitlements", type=Path, default=HELPER_ENTITLEMENTS)
     cmd.add_argument("--budget", type=float, default=1500)
     cmd.add_argument("--pending", type=Path)
     cmd.add_argument("--resume", type=Path)
