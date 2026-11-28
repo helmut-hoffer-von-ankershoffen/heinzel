@@ -269,12 +269,21 @@ class JobLet(Let):
 
     The kernel checks the shape of the cron expression (five fields, or an alias like `@daily`) when the job is
     declared; `hz system daemon` checks the values and computes the slots, since the kernel has no cron library.
+    A job has exactly one trigger: `schedule` (cron), `every` (an interval) or `resident` (ADR 0167).
     """
 
     func: Callable[..., Any]
     summary: str
-    schedule: str
-    """A five-field cron expression in local time, e.g. `0 9 * * MON`."""
+    schedule: str = ""
+    """A five-field cron expression in local time, e.g. `0 9 * * MON`; empty for an interval or resident job."""
+    every: timedelta | None = None
+    """Run at slots this far apart, on a fixed grid from the Unix epoch (ADR 0167)."""
+    resident: bool = False
+    """Keep one run going: the resident service starts it again whenever it exits (ADR 0167)."""
+    max_parallel: int = 1
+    """How many runs of this job the resident service runs at once."""
+    overlap: Literal["skip", "queue"] = "skip"
+    """A due slot while `max_parallel` runs are going: `skip` records it as skipped, `queue` runs it after them."""
     scope: Literal["personal"] = "personal"
     """`personal` jobs run on their owner's daemon; team jobs follow with the shared state repository."""
     timeout: timedelta = timedelta(minutes=15)
@@ -292,6 +301,35 @@ class JobLet(Let):
     requires: tuple[Requirement, ...] = ()
     """Capabilities the job asks for by type, besides its module's (ADR 0028); always read-only."""
 
+    def _check_trigger(self) -> None:
+        """Refuse a job without exactly one valid trigger (ADR 0167).
+
+        Raises:
+            ValueError: If the trigger, its interval, `max_parallel` or `overlap` is invalid.
+        """
+        if sum([bool(self.schedule), self.every is not None, self.resident]) != 1:
+            msg = f"Job {self.name!r} needs exactly one trigger: a schedule, an interval (every) or resident=True"
+            raise ValueError(msg)
+        if self.schedule and (problem := schedule_problem(self.schedule)):
+            msg = f"Job {self.name!r}: {problem}"
+            raise ValueError(msg)
+        if self.every is not None and self.every < timedelta(seconds=1):
+            msg = f"Job {self.name!r}: the interval must be at least one second, not {self.every}"
+            raise ValueError(msg)
+        if self.max_parallel < 1:
+            msg = f"Job {self.name!r}: max_parallel must be 1 or more, not {self.max_parallel}"
+            raise ValueError(msg)
+        if self.overlap not in {"skip", "queue"}:
+            msg = f"Job {self.name!r}: overlap must be skip or queue, not {self.overlap!r}"
+            raise ValueError(msg)
+
+    @property
+    def trigger(self) -> Literal["cron", "every", "resident"]:
+        """Which trigger starts the job."""
+        if self.resident:
+            return "resident"
+        return "every" if self.every is not None else "cron"
+
     def __post_init__(self) -> None:
         """Refuse a job the daemon could never run.
 
@@ -301,9 +339,7 @@ class JobLet(Let):
         if not NAME_PATTERN.fullmatch(self.name):
             msg = f"Job name {self.name!r} must match {NAME_PATTERN.pattern}"
             raise ValueError(msg)
-        if problem := schedule_problem(self.schedule):
-            msg = f"Job {self.name!r}: {problem}"
-            raise ValueError(msg)
+        self._check_trigger()
         if self.max_tick_interval is not None and self.max_tick_interval <= timedelta(0):
             msg = f"Job {self.name!r}: maximum tick interval must be positive"
             raise ValueError(msg)

@@ -374,6 +374,9 @@ Run modules' jobs in the background, supervised by launchd or systemd.
 | Check-ins need a resumed daemon with 5m ticks and a matching service version. | `hz system daemon status` | `system_daemon_status` | `GET /system/daemon/status` | `GET /api/system/daemon/status` |  | expert |
 | Show the latest lines of the daemon's log. | `hz system daemon logs` | `system_daemon_logs` | `GET /system/daemon/logs` | `GET /api/system/daemon/logs` |  | expert |
 | Run the jobs that are due and write a receipt for each; exits with 1 if any job failed. | `hz system daemon tick` | `system_daemon_tick` | — | — | yes | expert |
+| Run the resident background service: start each due task as its own process until stopped. | `hz system daemon serve` | — | — | — | yes | expert |
+| Run one job once and write its receipt; what the background service starts for each run. | `hz system daemon run-job` | — | — | — | yes | expert |
+| Let a job the background service stopped after repeated failures run again. | `hz system daemon resume-job` | `system_daemon_resume_job` | `POST /system/daemon/resume-job` | `POST /api/system/daemon/resume-job` | yes | expert |
 | Pause the daemon: ticks run no job until resumed. | `hz system daemon pause` | `system_daemon_pause` | `POST /system/daemon/pause` | `POST /api/system/daemon/pause` | yes | expert |
 | Resume a paused daemon. | `hz system daemon resume` | `system_daemon_resume` | `POST /system/daemon/resume` | `POST /api/system/daemon/resume` | yes | expert |
 | List every job with its schedule, next slot and last run. | `hz system daemon jobs` | `system_daemon_jobs` | `GET /system/daemon/jobs` | `GET /api/system/daemon/jobs` |  | expert |

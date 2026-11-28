@@ -1,11 +1,12 @@
 """The daemon module: run modules' jobs in the background, supervised by launchd or systemd (ADR 0020)."""
 
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import Check, Kernel, Module
+from heinzel import Check, HeinzelError, Kernel, Module
 from heinzel.kernel import (
     DaemonAttestation,
     DaemonInstallationLifecycle,
@@ -23,14 +24,17 @@ from heinzel.modules.system.daemon._models import (
     Disposition,
     Installed,
     JobInfo,
+    JobRun,
     LogLine,
     Receipt,
     Restarted,
+    ServeReport,
     TickReport,
     Toggled,
     Uninstalled,
 )
 from heinzel.modules.system.daemon._overview import DaemonOverviewService
+from heinzel.modules.system.daemon._resident import exit_code as _run_exit_code
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.daemon._status_item import status_item
 
@@ -196,6 +200,53 @@ def tick(
 ) -> TickReport:
     """Run the jobs that are due and write a receipt for each; exits with 1 if any job failed."""
     return service.tick(dry_run=dry_run, job=job)
+
+
+# What launchd or systemd runs in resident mode (ADR 0167); a person runs it with --foreground. The CLI only: it
+# supervises processes until SIGTERM.
+@module.operation(read_only=False, heads={"cli"})
+def serve(
+    service: DaemonService,
+    foreground: Annotated[
+        bool, Field(description="Run the background service in this terminal instead of under launchd or systemd.")
+    ] = False,
+) -> ServeReport:
+    """Run the resident background service: start each due task as its own process until stopped."""
+    return service.serve(foreground=foreground)
+
+
+# One run of one job, as the resident service's child (ADR 0167). The CLI only, like the tick.
+@module.operation(name="run-job", read_only=False, exit_code=_run_exit_code, heads={"cli"})
+def run_job(
+    service: DaemonService,
+    job: Annotated[str, Field(description="The job, as `<module>:<job>` from `hz system daemon jobs`.")],
+    slot: Annotated[
+        str | None, Field(description="The schedule slot this run covers, as ISO 8601; none for a resident job.")
+    ] = None,
+) -> JobRun:
+    """Run one job once and write its receipt; what the background service starts for each run.
+
+    Raises:
+        HeinzelError: If the slot is not an ISO 8601 time with an offset.
+    """
+    try:
+        moment = datetime.fromisoformat(slot) if slot else None
+    except ValueError as exc:
+        msg = f"The slot {slot!r} is not an ISO 8601 time."
+        raise HeinzelError(msg) from exc
+    if moment is not None and moment.tzinfo is None:
+        msg = f"The slot {slot!r} needs a time zone offset."
+        raise HeinzelError(msg)
+    return service.run_job(job, moment)
+
+
+@module.operation(name="resume-job", read_only=False, agents="approve")
+def resume_job(
+    service: DaemonService,
+    job: Annotated[str, Field(description="The job, as `<module>:<job>` from `hz system daemon jobs`.")],
+) -> list[str]:
+    """Let a job the background service stopped after repeated failures run again."""
+    return service.resume_job(job)
 
 
 @module.operation(read_only=False, agents="approve")

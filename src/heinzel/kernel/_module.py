@@ -290,7 +290,11 @@ class Module:
     def job[F: Callable[..., Any]](  # noqa: PLR0913 - keyword-only options of a decorator
         self,
         *,
-        schedule: str,
+        schedule: str = "",
+        every: str | timedelta | None = None,
+        resident: bool = False,
+        max_parallel: int = 1,
+        overlap: Literal["skip", "queue"] = "skip",
         name: str | None = None,
         scope: Literal["personal"] = "personal",
         timeout: str | timedelta = "15m",
@@ -299,12 +303,17 @@ class Module:
         idempotency: Callable[[datetime], str] | None = None,
         requires: Iterable[str] = (),
     ) -> Callable[[F], F]:
-        """Advertise a function as a job the daemon runs on a schedule (ADR 0020). Its docstring is required.
+        """Advertise a function as a job the daemon runs on a schedule (ADR 0020, 0167). Its docstring is required.
 
-        The function asks for services by type, like an operation, returns its result and never prints.
+        The function asks for services by type, like an operation, returns its result and never prints. Give exactly
+        one trigger: `schedule`, `every` or `resident`.
 
         Args:
             schedule: Five-field cron expression in local time, e.g. `0 9 * * MON`.
+            every: Run at slots this far apart, e.g. `30s` or `10m`.
+            resident: Keep one run going; the resident service starts it again whenever it exits.
+            max_parallel: How many runs of this job may run at once.
+            overlap: A slot due while `max_parallel` runs are going: `skip` it or `queue` it.
             name: Job name; defaults to the function name with underscores as dashes.
             scope: Who runs it; only `personal` (the owner's daemon) for now.
             timeout: How long one run may take, e.g. `15m`.
@@ -318,6 +327,7 @@ class Module:
                 requirement is malformed or writes.
         """
         duration = parse_duration(timeout)
+        interval = parse_duration(every) if every is not None else None
         requirements = self._requirements(requires)
 
         def decorate(target: F) -> F:
@@ -331,6 +341,10 @@ class Module:
                     func=target,
                     summary=summary.splitlines()[0],
                     schedule=schedule,
+                    every=interval,
+                    resident=resident,
+                    max_parallel=max_parallel,
+                    overlap=overlap,
                     scope=scope,
                     timeout=duration,
                     retries=retries,

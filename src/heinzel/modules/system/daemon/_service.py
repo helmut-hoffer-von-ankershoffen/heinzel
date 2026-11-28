@@ -19,7 +19,6 @@ import time
 import tomllib
 from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager, suppress
-from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -87,6 +86,7 @@ from heinzel.modules.system.daemon._handover_request import (
 from heinzel.modules.system.daemon._handover_request import (
     heartbeat_covers as _heartbeat_covers,
 )
+from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._manager_commands import (
     linux_user_manager_identity as _linux_user_manager_identity,
@@ -121,6 +121,7 @@ from heinzel.modules.system.daemon._ownership import (
 )
 from heinzel.modules.system.daemon._quiescence import QuiescenceChecks as _Quiescence
 from heinzel.modules.system.daemon._removal import OfflineRemoval as _Removal
+from heinzel.modules.system.daemon._resident import ResidentService as _Resident
 from heinzel.modules.system.daemon._runtime import (
     Outcome,
     Runner,
@@ -164,23 +165,6 @@ LIFECYCLE_POLL_SECONDS = 2.0
 UUID_TEXT_LENGTH = 36
 LINUX_BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 MACOS_BOOT_ID_COMMAND = "/usr/sbin/sysctl"
-
-
-@dataclass(frozen=True, slots=True)
-class Job:
-    """A registered job under its id, `<module>:<job>`."""
-
-    id: str
-    let: JobLet
-
-
-@dataclass(frozen=True, slots=True)
-class Due:
-    """A slot to handle in this tick: run it, or record why it is skipped."""
-
-    slot: datetime
-    wake: Wake
-    skip: str | None = None
 
 
 def notifier_in_applications() -> bool:
@@ -234,7 +218,7 @@ def _budget(seconds: float) -> str:
     return f"{seconds:g} s" if seconds < _SECONDS_SHOWN_BELOW else f"{round(seconds / 60)} min"
 
 
-class DaemonService(_Quiescence, _HandoverRequest, _Removal):
+class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
     """Installs, inspects and pauses the daemon, and runs ticks."""
 
     def __init__(  # noqa: PLR0913, PLR0917 - the seams tests replace, all defaulted
@@ -320,6 +304,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal):
         self.compile_error: str | None = None
         """Why compiling jobs failed the last time they were listed; None when it worked."""
         self._profile = profile_environment(settings, daemon, profile_config or Config.empty())
+        self._daemon = daemon
         self.unit_dir = daemon.unit_dir
         self.receipts_dir = settings.data_dir / "receipts"
         self.state_dir = settings.state_dir / "daemon"
@@ -1126,7 +1111,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal):
         now = self._clock()
         infos: list[JobInfo] = []
         for job in self._jobs():
-            problem = schedule.problem(job.let.schedule)
+            problem = _problem(job)
             try:
                 last = ledger.last(job.id)
             except HeinzelError as exc:
@@ -1141,8 +1126,11 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal):
                     retries=job.let.retries,
                     catch_up=job.let.catch_up,
                     next_run=None
-                    if schedule.problem(job.let.schedule)
-                    else schedule.next_slot(job.let.schedule, now, self._zone),
+                    if _problem(job) or job.let.resident
+                    else schedule.next_due(job.let.schedule, job.let.every, now, self._zone),
+                    trigger=job.let.trigger,
+                    every_seconds=job.let.every.total_seconds() if job.let.every else None,
+                    max_parallel=job.let.max_parallel,
                     last_disposition=last.disposition if last else None,
                     last_as_of=last.as_of if last else None,
                     problem=problem,
@@ -1509,7 +1497,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal):
             log.write(logging.WARNING, f"receipt file {name} is unreadable and was ignored")
         runs: list[JobRun] = []
         for job in jobs:
-            problem = schedule.problem(job.let.schedule)
+            problem = _problem(job)
             if problem and manual is None:
                 log.write(logging.ERROR, problem, job=job.id)
                 runs.append(_failed(job, now, problem))
@@ -1577,8 +1565,10 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal):
         """
         if manual is not None:
             skip = "this job only runs on its scheduled slots" if job.let.scheduled_only else None
+            if job.let.resident:
+                skip = "a resident job runs only in the resident background service"
             return [Due(now, Wake.MANUAL, skip)]
-        if schedule.problem(job.let.schedule):
+        if _problem(job) or job.let.resident:
             return []
         interval = timedelta(minutes=self._interval())
         cadence = tick_interval() or interval
@@ -1599,10 +1589,10 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal):
             after = now - interval
         else:
             after = last.as_of if last is not None else start
-        rule = job.let.schedule
+        rule, every = job.let.schedule, job.let.every
         if job.let.catch_up is CatchUp.ALL:
-            return [Due(slot, Wake.SCHEDULE) for slot in schedule.slots(rule, after, now, self._zone)]
-        slot = schedule.latest(rule, after, now, self._zone)
+            return [Due(slot, Wake.SCHEDULE) for slot in schedule.due_slots(rule, every, after, now, self._zone)]
+        slot = schedule.latest_due(rule, every, after, now, self._zone)
         if slot is None:
             return []
         if job.let.catch_up is CatchUp.SKIP and now - slot > interval:
@@ -1764,6 +1754,11 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal):
 
     def _write_state(self, name: str, data: dict[str, str | int]) -> None:
         write_private(self.state_dir / name, json.dumps(data, indent=2) + "\n")
+
+
+def _problem(job: Job) -> str | None:
+    """Why a cron job's schedule can't be used; interval and resident jobs have none to check."""
+    return schedule.problem(job.let.schedule) if job.let.trigger == "cron" else None
 
 
 def _failed(job: Job, now: datetime, error: str) -> JobRun:

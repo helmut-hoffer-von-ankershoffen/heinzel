@@ -1,0 +1,596 @@
+"""The resident scheduler: which task runs when, each run a child process, with caps, backoff and quarantine (ADR 0167).
+
+The supervisor never runs job code. It asks a spawner for a child per run and only watches it: a crash, a hang or a
+memory spike stays in that child. Everything here takes its clocks and its spawner as arguments, so tests drive it
+with a fake clock and fake children; `ProcessSpawner` is the real one.
+
+Time follows two clocks. Slots are wall-clock (cron means local time), so the scheduler computes them from the wall
+clock; the monotonic clock measures how long a child has run. A wall clock that moved much further than the monotonic
+one means the machine slept; that is logged, and missed slots follow the task's `catch_up` like after a tick.
+"""
+
+import contextlib
+import json
+import logging
+import os
+import signal
+import subprocess
+from collections import deque
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, tzinfo
+from pathlib import Path
+from typing import IO, Literal, Protocol
+
+from heinzel import CatchUp
+from heinzel.modules.system.daemon import _schedule as schedule
+from heinzel.modules.system.daemon._runtime import write_private
+
+logger = logging.getLogger(__name__)
+
+MAX_SLEEP = 30.0
+"""The loop wakes at least this often (seconds), so pause, drift and a new day are noticed."""
+MAX_CHILDREN = 4
+"""Default cap on children running at once (`daemon.max_children`)."""
+BACKOFF_FIRST = timedelta(seconds=1)
+BACKOFF_MAX = timedelta(minutes=15)
+QUARANTINE_AFTER = 5
+"""Failed runs in a row after which a task stops until the next version or `resume-job`."""
+MEMORY_LIMIT_MB = 512.0
+"""A child above this resident memory is killed and its run recorded as failed."""
+DRAIN_SECONDS = 60.0
+"""How long running children may finish after SIGTERM before they are killed."""
+KILL_GRACE = timedelta(seconds=30)
+"""A scheduled child gets its job's timeout plus this, so its own timeout can still write a receipt."""
+RESIDENT_THROTTLE = timedelta(seconds=10)
+"""A resident task that exited sooner than this after its start waits this long before it starts again."""
+RESIDENT_INACTIVE = timedelta(minutes=5)
+"""A resident task that reported it has nothing to do starts again after this."""
+OVERDUE = timedelta(minutes=2)
+"""A due run still waiting this long (for the cap, or a busy lock) counts as overdue."""
+WAKE_DRIFT = timedelta(seconds=60)
+"""Wall-clock movement beyond the monotonic clock's that counts as a wake from sleep."""
+SKIP_WINDOW = timedelta(seconds=90)
+"""`catch_up=skip` runs a slot only this close to it; older ones were missed."""
+EXIT_INACTIVE = 4
+"""Exit code of a run that had nothing to do (its job returned `JobInactive`)."""
+STATE_VERSION = 1
+
+
+class Child(Protocol):
+    """One running child process, as the scheduler sees it."""
+
+    @property
+    def pid(self) -> int:
+        """Its process id."""
+        ...
+
+    def poll(self) -> int | None:
+        """Its exit code once it ended, else None."""
+        ...
+
+    def terminate(self) -> None:
+        """Ask its process group to stop (SIGTERM)."""
+        ...
+
+    def kill(self) -> None:
+        """Kill its process group (SIGKILL) and reap it."""
+        ...
+
+    def rss_mb(self) -> float | None:
+        """Its resident memory with its descendants, in MB; None when unknown."""
+        ...
+
+
+Spawner = Callable[[str, datetime | None], Child]
+"""Start a child for a task id and its slot (None for a resident task)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Task:
+    """What the scheduler needs to know about one job."""
+
+    id: str
+    trigger: Literal["cron", "every", "resident"]
+    schedule: str = ""
+    every: timedelta | None = None
+    max_parallel: int = 1
+    overlap: Literal["skip", "queue"] = "skip"
+    timeout: timedelta = timedelta(minutes=15)
+    catch_up: CatchUp = CatchUp.LATEST
+
+
+@dataclass(slots=True)
+class TaskState:
+    """What the scheduler remembers about one task, durably in `scheduler.json`."""
+
+    last_slot: datetime | None = None
+    failures: int = 0
+    backoff_until: datetime | None = None
+    quarantined: str | None = None
+    """The version that quarantined it; a new version lifts it."""
+    last_start: datetime | None = None
+    last_end: datetime | None = None
+    last_exit: int | None = None
+    last_error: str | None = None
+    skipped: int = 0
+    restart_at: datetime | None = None
+
+    def dump(self) -> dict[str, str | int | None]:
+        """As JSON."""
+        return {
+            "last_slot": _iso(self.last_slot),
+            "failures": self.failures,
+            "backoff_until": _iso(self.backoff_until),
+            "quarantined": self.quarantined,
+            "last_start": _iso(self.last_start),
+            "last_end": _iso(self.last_end),
+            "last_exit": self.last_exit,
+            "last_error": self.last_error,
+            "skipped": self.skipped,
+            "restart_at": _iso(self.restart_at),
+        }
+
+    @classmethod
+    def load(cls, data: Mapping[str, object]) -> "TaskState":
+        """From JSON; what is missing or malformed falls back to its default."""
+        failures, skipped, last_exit = data.get("failures"), data.get("skipped"), data.get("last_exit")
+        quarantined, error = data.get("quarantined"), data.get("last_error")
+        return cls(
+            last_slot=_parse(data.get("last_slot")),
+            failures=failures if type(failures) is int and failures >= 0 else 0,
+            backoff_until=_parse(data.get("backoff_until")),
+            quarantined=quarantined if isinstance(quarantined, str) else None,
+            last_start=_parse(data.get("last_start")),
+            last_end=_parse(data.get("last_end")),
+            last_exit=last_exit if type(last_exit) is int else None,
+            last_error=error if isinstance(error, str) else None,
+            skipped=skipped if type(skipped) is int and skipped >= 0 else 0,
+            restart_at=_parse(data.get("restart_at")),
+        )
+
+
+@dataclass(slots=True)
+class Running:
+    """A child the scheduler started and still watches."""
+
+    child: Child
+    slot: datetime | None
+    started: datetime
+    started_monotonic: float
+    rss_mb: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TaskStatus:
+    """One task in the heartbeat and in `hz system daemon status`."""
+
+    id: str
+    trigger: str
+    next: datetime | None
+    running: int
+    last: datetime | None
+    failing: bool
+    rss_mb: float | None
+    quarantined: bool
+    overdue: bool
+    error: str | None
+
+    def dump(self) -> dict[str, object]:
+        """As JSON."""
+        return {
+            "id": self.id,
+            "trigger": self.trigger,
+            "next": _iso(self.next),
+            "running": self.running,
+            "last": _iso(self.last),
+            "failing": self.failing,
+            "rss_mb": self.rss_mb,
+            "quarantined": self.quarantined,
+            "overdue": self.overdue,
+            "error": self.error,
+        }
+
+
+@dataclass(slots=True)
+class Scheduler:
+    """Decides which task runs when and watches its children; `step` is one loop, `drain` the end."""
+
+    tasks: Sequence[Task]
+    spawner: Spawner
+    clock: Callable[[], datetime]
+    monotonic: Callable[[], float]
+    zone: tzinfo
+    version: str
+    state_path: Path | None = None
+    max_children: int = MAX_CHILDREN
+    seed: Callable[[str], datetime | None] = lambda _task: None
+    """The last scheduled slot a task ran before the scheduler knew it, e.g. from the ledger of the tick."""
+    admit: Callable[[], bool] = lambda: True
+    """Called before the first child starts while none runs: whether children may start (takes `tick.lock`)."""
+    release: Callable[[], None] = lambda: None
+    """Called when the last running child ended (releases `tick.lock`)."""
+    memory_limit_mb: float = MEMORY_LIMIT_MB
+    kill_grace: timedelta = KILL_GRACE
+    states: dict[str, TaskState] = field(default_factory=dict)
+    running: dict[str, list[Running]] = field(default_factory=dict)
+    queue: dict[str, deque[datetime]] = field(default_factory=dict)
+    queued_at: dict[str, datetime] = field(default_factory=dict)
+    paused: bool = False
+    draining: bool = False
+    wakes: int = 0
+    _last_wall: datetime | None = None
+    _last_monotonic: float | None = None
+    _admitted: bool = False
+
+    def __post_init__(self) -> None:
+        """Load the durable state; a quarantine from another version is lifted."""
+        stored: dict[str, object] = {}
+        if self.state_path is not None:
+            try:
+                data = json.loads(self.state_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                data = {}
+            raw = data.get("tasks") if isinstance(data, dict) else None
+            stored = raw if isinstance(raw, dict) else {}
+        for task in self.tasks:
+            item = stored.get(task.id)
+            state = TaskState.load(item) if isinstance(item, dict) else TaskState()
+            if state.quarantined is not None and state.quarantined != self.version:
+                state.quarantined, state.failures, state.backoff_until = None, 0, None
+            self.states[task.id] = state
+            self.running[task.id] = []
+            self.queue[task.id] = deque()
+
+    # The loop ---------------------------------------------------------------------------------------------------------
+
+    def step(self) -> float:
+        """Reap ended children, kill overdue ones, start what is due; return how long to sleep (seconds)."""
+        now, mono = self.clock(), self.monotonic()
+        self._notice_wake(now, mono)
+        self._reap(now, mono)
+        if not self.draining and not self.paused:
+            for task in self.tasks:
+                self._plan(task, now)
+            self._start_queued(now, mono)
+        self._release_if_idle()
+        self.save()
+        return self._sleep_for(self.clock())
+
+    def request_drain(self) -> None:
+        """Start no new runs; resident tasks are asked to stop."""
+        if self.draining:
+            return
+        self.draining = True
+        for runs in self.running.values():
+            for run in runs:
+                if run.slot is None:
+                    _quietly(run.child.terminate)
+
+    def drain(self, sleep: Callable[[float], None], seconds: float = DRAIN_SECONDS) -> list[str]:
+        """Let running children finish for `seconds`, then kill the rest; return the tasks that were killed."""
+        self.request_drain()
+        deadline = self.monotonic() + seconds
+        while self._busy() and self.monotonic() < deadline:
+            self._reap(self.clock(), self.monotonic())
+            if self._busy():
+                sleep(min(0.2, max(0.0, deadline - self.monotonic())))
+        killed: list[str] = []
+        now = self.clock()
+        for task_id, runs in self.running.items():
+            for run in list(runs):
+                if run.child.poll() is None:
+                    _quietly(run.child.kill)
+                    killed.append(task_id)
+                    self._ended(task_id, run, now, -signal.SIGKILL, "stopped: the background service shut down")
+                    runs.remove(run)
+        self._release_if_idle()
+        self.save()
+        return killed
+
+    def resume(self, task_id: str) -> bool:
+        """Lift a task's quarantine and backoff; False if no such task."""
+        state = self.states.get(task_id)
+        if state is None:
+            return False
+        state.quarantined, state.failures, state.backoff_until = None, 0, None
+        self.save()
+        return True
+
+    # Status -----------------------------------------------------------------------------------------------------------
+
+    def snapshot(self) -> list[TaskStatus]:
+        """Every task's state, for the heartbeat."""
+        now = self.clock()
+        result: list[TaskStatus] = []
+        for task in self.tasks:
+            state, runs = self.states[task.id], self.running[task.id]
+            waiting = self.queued_at.get(task.id)
+            overdue = waiting is not None and now - waiting > OVERDUE
+            if task.trigger == "resident" and not runs and not state.quarantined:
+                due = max(filter(None, (state.restart_at, state.backoff_until)), default=None)
+                overdue = overdue or (not self.paused and (due is None or now - due > OVERDUE) and not self.draining)
+            known = [run.rss_mb for run in runs if run.rss_mb is not None]
+            result.append(
+                TaskStatus(
+                    id=task.id,
+                    trigger=task.trigger,
+                    next=self._next(task, now),
+                    running=len(runs),
+                    last=state.last_end,
+                    failing=state.failures > 0 or state.quarantined is not None,
+                    rss_mb=round(sum(known), 1) if known else None,
+                    quarantined=state.quarantined is not None,
+                    overdue=overdue,
+                    error=state.last_error,
+                )
+            )
+        return result
+
+    def save(self) -> None:
+        """Write the durable state, if it has a file."""
+        if self.state_path is None:
+            return
+        data = {"version": STATE_VERSION, "tasks": {key: state.dump() for key, state in self.states.items()}}
+        write_private(self.state_path, json.dumps(data, indent=2, sort_keys=True) + "\n")
+
+    # Planning ---------------------------------------------------------------------------------------------------------
+
+    def _plan(self, task: Task, now: datetime) -> None:
+        state = self.states[task.id]
+        if state.quarantined is not None or (state.backoff_until is not None and now < state.backoff_until):
+            return
+        if task.trigger == "resident":
+            if (
+                not self.running[task.id]
+                and not self.queue[task.id]
+                and (state.restart_at is None or now >= state.restart_at)
+            ):
+                self.queue[task.id].append(now)
+                self.queued_at.setdefault(task.id, now)
+            return
+        if state.last_slot is None:  # the cursor starts at the task's last run, or now: history is never replayed
+            state.last_slot = self.seed(task.id) or now
+        after = state.last_slot
+        if after > now + timedelta(days=1):  # the clock went back a long way: start again from now
+            logger.warning("%s: last slot %s is in the future; the clock went back", task.id, after.isoformat())
+            after = state.last_slot = now
+        if task.catch_up is CatchUp.ALL:
+            slots = schedule.due_slots(task.schedule, task.every, after, now, self.zone)
+        else:
+            latest = schedule.latest_due(task.schedule, task.every, after, now, self.zone)
+            slots = [latest] if latest is not None else []
+            if latest is not None and task.catch_up is CatchUp.SKIP and now - latest > SKIP_WINDOW:
+                state.last_slot, state.skipped, slots = latest, state.skipped + 1, []
+                logger.info("%s: missed slot %s; catch_up is skip", task.id, latest.isoformat())
+        for slot in slots:
+            state.last_slot = slot
+            busy = len(self.running[task.id]) + len(self.queue[task.id])
+            if busy >= task.max_parallel and task.overlap == "skip":
+                state.skipped += 1
+                logger.info("%s: slot %s skipped; %d run(s) still going", task.id, slot.isoformat(), busy)
+                continue
+            self.queue[task.id].append(slot)
+            self.queued_at.setdefault(task.id, now)
+
+    def _start_queued(self, now: datetime, mono: float) -> None:
+        pending = sorted(
+            ((slot, task) for task in self.tasks for slot in self.queue[task.id]), key=lambda item: item[0]
+        )
+        for _slot, task in pending:
+            if self._total() >= self.max_children:
+                return
+            if len(self.running[task.id]) >= task.max_parallel:
+                continue
+            if not self._admitted:
+                if not self.admit():
+                    return
+                self._admitted = True
+            slot = self.queue[task.id].popleft()
+            if not self.queue[task.id]:
+                self.queued_at.pop(task.id, None)
+            self._spawn(task, None if task.trigger == "resident" else slot, now, mono)
+
+    def _spawn(self, task: Task, slot: datetime | None, now: datetime, mono: float) -> None:
+        state = self.states[task.id]
+        try:
+            child = self.spawner(task.id, slot)
+        except OSError as exc:
+            self._failed(task.id, state, now, f"could not start: {exc}")
+            return
+        state.last_start = now
+        self.running[task.id].append(Running(child, slot, now, mono))
+        logger.info("%s: started pid %d for %s", task.id, child.pid, _iso(slot) or "resident")
+
+    # Watching ---------------------------------------------------------------------------------------------------------
+
+    def _reap(self, now: datetime, mono: float) -> None:
+        by_id = {task.id: task for task in self.tasks}
+        for task_id, runs in self.running.items():
+            task = by_id[task_id]
+            for run in list(runs):
+                error: str | None = None
+                code = run.child.poll()
+                if code is None:
+                    run.rss_mb = run.child.rss_mb()
+                    if run.rss_mb is not None and run.rss_mb > self.memory_limit_mb:
+                        _quietly(run.child.kill)
+                        code, error = -signal.SIGKILL, f"killed: {run.rss_mb:.0f} MB above {self.memory_limit_mb:.0f}"
+                    elif (
+                        task.trigger != "resident"
+                        and mono - run.started_monotonic > (task.timeout + self.kill_grace).total_seconds()
+                    ):
+                        _quietly(run.child.kill)
+                        code, error = -signal.SIGKILL, f"killed: ran longer than {task.timeout}"
+                    else:
+                        continue
+                else:
+                    error = None if code in {0, EXIT_INACTIVE} else f"exited with {code}"
+                self._ended(task_id, run, now, code, error)
+                runs.remove(run)
+
+    def _ended(self, task_id: str, run: Running, now: datetime, code: int, error: str | None) -> None:
+        state = self.states[task_id]
+        state.last_end, state.last_exit = now, code
+        if error is not None:
+            self._failed(task_id, state, now, error)
+            return
+        state.failures, state.backoff_until, state.last_error = 0, None, None
+        if run.slot is None:  # a resident task: start it again, throttled
+            wait = timedelta(0)
+            if code == EXIT_INACTIVE:
+                wait = RESIDENT_INACTIVE
+            elif now - run.started < RESIDENT_THROTTLE:
+                wait = RESIDENT_THROTTLE
+            state.restart_at = now + wait
+
+    def _failed(self, task_id: str, state: TaskState, now: datetime, error: str) -> None:
+        state.failures += 1
+        state.last_error = error
+        backoff = min(BACKOFF_FIRST * 2 ** (state.failures - 1), BACKOFF_MAX)
+        state.backoff_until = now + backoff
+        if state.failures >= QUARANTINE_AFTER:
+            state.quarantined = self.version
+            logger.error("%s: quarantined after %d failures in a row: %s", task_id, state.failures, error)
+        else:
+            logger.warning("%s: %s; next try after %s", task_id, error, backoff)
+
+    # Helpers ----------------------------------------------------------------------------------------------------------
+
+    def _notice_wake(self, now: datetime, mono: float) -> None:
+        if self._last_wall is not None and self._last_monotonic is not None:
+            drift = (now - self._last_wall) - timedelta(seconds=mono - self._last_monotonic)
+            if abs(drift) > WAKE_DRIFT:
+                self.wakes += 1
+                logger.info("the wall clock moved %s beyond the monotonic clock: woke from sleep or was set", drift)
+        self._last_wall, self._last_monotonic = now, mono
+
+    def _release_if_idle(self) -> None:
+        if self._admitted and not self._busy():
+            self._admitted = False
+            self.release()
+
+    def _busy(self) -> bool:
+        return self._total() > 0
+
+    def _total(self) -> int:
+        return sum(len(runs) for runs in self.running.values())
+
+    def _next(self, task: Task, now: datetime) -> datetime | None:
+        state = self.states[task.id]
+        if state.quarantined is not None:
+            return None
+        if self.queue[task.id]:
+            return now
+        if task.trigger == "resident":
+            return None if self.running[task.id] else max(filter(None, (state.restart_at, state.backoff_until, now)))
+        upcoming = schedule.next_due(task.schedule, task.every, now, self.zone)
+        return max(upcoming, state.backoff_until) if state.backoff_until else upcoming
+
+    def _sleep_for(self, now: datetime) -> float:
+        if self._busy():
+            return 1.0  # watch children closely: timeouts and memory
+        times = [moment for task in self.tasks if (moment := self._next(task, now)) is not None]
+        if not times or self.paused or self.draining:
+            return MAX_SLEEP
+        return max(0.05, min(MAX_SLEEP, (min(times) - now).total_seconds()))
+
+
+class ProcessChild:
+    """A real child in its own process group."""
+
+    def __init__(self, process: subprocess.Popen[bytes]) -> None:
+        """Watch `process`."""
+        self._process = process
+
+    @property
+    def pid(self) -> int:
+        """Its process id, which is also its process group id."""
+        return self._process.pid
+
+    def poll(self) -> int | None:
+        """Its exit code once it ended."""
+        return self._process.poll()
+
+    def terminate(self) -> None:
+        """SIGTERM to its process group."""
+        _signal_group(self._process.pid, signal.SIGTERM)
+
+    def kill(self) -> None:
+        """SIGKILL to its process group, then reap it."""
+        _signal_group(self._process.pid, signal.SIGKILL)
+        try:
+            self._process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            logger.warning("child %d did not end after SIGKILL", self._process.pid)
+
+    def rss_mb(self) -> float | None:
+        """Resident memory of the child and its descendants."""
+        import psutil  # noqa: PLC0415 - only the resident service measures children
+
+        try:
+            parent = psutil.Process(self._process.pid)
+            processes = [parent, *parent.children(recursive=True)]
+            return sum(process.memory_info().rss for process in processes) / 1_000_000
+        except psutil.Error:
+            return None
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessSpawner:
+    """Starts `<command> system daemon run-job ID [--slot ISO]`, each in its own session and process group."""
+
+    command: Sequence[str]
+    """How to run hz: the shim, or `python -m heinzel`."""
+    environment: Mapping[str, str] | None = None
+    stderr: Path | None = None
+
+    def __call__(self, task_id: str, slot: datetime | None) -> Child:
+        """Start the child for one run.
+
+        Raises:
+            OSError: If it can't be started.
+        """
+        argv = [*self.command, "system", "daemon", "run-job", task_id, *(["--slot", slot.isoformat()] if slot else [])]
+        if self.stderr is None:
+            return self._start(argv, subprocess.DEVNULL)
+        with self.stderr.open("ab") as errors:
+            return self._start(argv, errors)
+
+    def _start(self, argv: list[str], errors: int | IO[bytes]) -> Child:
+        process = subprocess.Popen(  # noqa: S603 - the fixed hz command and a registered job id, no shell
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=errors,
+            env=dict(self.environment) if self.environment is not None else None,
+            start_new_session=True,
+            close_fds=True,
+        )
+        return ProcessChild(process)
+
+
+def _signal_group(pid: int, sig: signal.Signals) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pid, sig)
+
+
+def _quietly(action: Callable[[], None]) -> None:
+    try:
+        action()
+    except OSError:
+        logger.warning("signalling a child failed", exc_info=True)
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return moment.isoformat() if moment is not None else None
+
+
+def _parse(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None

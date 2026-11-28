@@ -1,0 +1,497 @@
+"""The resident scheduler with a fake wall clock, a fake monotonic clock and fake children (ADR 0167)."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from heinzel import CatchUp
+from heinzel.modules.system.daemon._scheduler import (
+    BACKOFF_MAX,
+    EXIT_INACTIVE,
+    QUARANTINE_AFTER,
+    RESIDENT_INACTIVE,
+    RESIDENT_THROTTLE,
+    Scheduler,
+    Task,
+)
+
+pytestmark = pytest.mark.unit
+
+BERLIN = ZoneInfo("Europe/Berlin")
+T0 = datetime(2026, 10, 5, 10, 0, 30, tzinfo=BERLIN)
+
+
+class Clocks:
+    """A wall clock and a monotonic clock that move together, unless `sleep_machine` moves only the wall."""
+
+    def __init__(self, now: datetime = T0) -> None:
+        self.now = now
+        self.mono = 1000.0
+
+    def wall(self) -> datetime:
+        return self.now
+
+    def monotonic(self) -> float:
+        return self.mono
+
+    def advance(self, seconds: float) -> None:
+        self.now += timedelta(seconds=seconds)
+        self.mono += seconds
+
+    def sleep_machine(self, seconds: float) -> None:
+        self.now += timedelta(seconds=seconds)
+
+
+class FakeChild:
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+        self.code: int | None = None
+        self.memory: float | None = 40.0
+        self.killed = False
+        self.terminated = False
+
+    def poll(self) -> int | None:
+        return self.code
+
+    def terminate(self) -> None:
+        self.terminated = True
+
+    def kill(self) -> None:
+        self.killed = True
+        self.code = -9
+
+    def rss_mb(self) -> float | None:
+        return self.memory
+
+
+class Spawner:
+    def __init__(self) -> None:
+        self.started: list[tuple[str, datetime | None, FakeChild]] = []
+
+    def __call__(self, task: str, slot: datetime | None) -> FakeChild:
+        child = FakeChild(100 + len(self.started))
+        self.started.append((task, slot, child))
+        return child
+
+    def ids(self) -> list[str]:
+        return [task for task, _slot, _child in self.started]
+
+    def live(self, task: str | None = None) -> list[FakeChild]:
+        return [c for t, _s, c in self.started if c.code is None and (task is None or t == task)]
+
+    def finish(self, task: str | None = None, code: int = 0) -> None:
+        for child in self.live(task):
+            child.code = code
+
+
+@pytest.fixture
+def clocks() -> Clocks:
+    return Clocks()
+
+
+@pytest.fixture
+def spawner() -> Spawner:
+    return Spawner()
+
+
+@pytest.fixture
+def make(clocks, spawner, tmp_path):
+    def build(*tasks: Task, **options) -> Scheduler:
+        options.setdefault("state_path", tmp_path / "scheduler.json")
+        return Scheduler(
+            tasks=tasks,
+            spawner=spawner,
+            clock=clocks.wall,
+            monotonic=clocks.monotonic,
+            zone=BERLIN,
+            version="1.0",
+            **options,
+        )
+
+    return build
+
+
+MINUTELY = Task(id="example:minutely", trigger="cron", schedule="* * * * *")
+
+
+def test_a_new_cron_task_waits_for_its_next_slot_and_never_replays_history(make, clocks, spawner):
+    scheduler = make(MINUTELY)
+    scheduler.step()
+    assert spawner.started == []
+    clocks.advance(30)
+    scheduler.step()
+    assert spawner.started[0][:2] == ("example:minutely", datetime(2026, 10, 5, 10, 1, tzinfo=BERLIN))
+
+
+def test_an_interval_task_runs_on_a_fixed_grid(make, clocks, spawner):
+    every = Task(id="example:often", trigger="every", every=timedelta(seconds=20))
+    scheduler = make(every)
+    for _ in range(6):
+        scheduler.step()
+        spawner.finish()
+        clocks.advance(10)
+    slots = [slot for _task, slot, _child in spawner.started]
+    assert slots == [
+        datetime(2026, 10, 5, 10, 0, 40, tzinfo=BERLIN),
+        datetime(2026, 10, 5, 10, 1, tzinfo=BERLIN),
+        datetime(2026, 10, 5, 10, 1, 20, tzinfo=BERLIN),
+    ]
+    assert all(slot is not None and slot.second % 20 == 0 for slot in slots)
+
+
+def test_the_sleep_is_until_the_next_slot_and_at_most_thirty_seconds(make, clocks):
+    clocks.now += timedelta(seconds=15)
+    assert make(MINUTELY).step() == pytest.approx(15)
+    hourly = Task(id="example:hourly", trigger="cron", schedule="0 * * * *")
+    assert make(hourly).step() == 30.0
+
+
+def test_a_slot_due_while_the_task_runs_is_skipped_by_default(make, clocks, spawner):
+    scheduler = make(MINUTELY)
+    scheduler.step()
+    clocks.advance(30)
+    scheduler.step()
+    clocks.advance(60)
+    scheduler.step()
+    assert spawner.ids() == ["example:minutely"]
+    assert scheduler.states["example:minutely"].skipped == 1
+
+
+def test_overlap_queue_runs_the_slot_after_the_running_one(make, clocks, spawner):
+    queued = Task(id="example:queued", trigger="cron", schedule="* * * * *", overlap="queue")
+    scheduler = make(queued)
+    scheduler.step()
+    clocks.advance(30)
+    scheduler.step()
+    clocks.advance(60)
+    scheduler.step()
+    assert len(spawner.started) == 1
+    spawner.finish()
+    clocks.advance(1)
+    scheduler.step()
+    assert [slot.minute for _t, slot, _c in spawner.started if slot] == [1, 2]
+
+
+def test_max_parallel_lets_runs_of_one_task_overlap(make, clocks, spawner):
+    wide = Task(id="example:wide", trigger="cron", schedule="* * * * *", max_parallel=2)
+    scheduler = make(wide)
+    for _ in range(4):
+        scheduler.step()
+        clocks.advance(30)
+    assert len(spawner.live()) == 2
+
+
+def test_the_global_cap_holds_tasks_back_until_a_child_ends(make, clocks, spawner):
+    tasks = [Task(id=f"example:t{index}", trigger="cron", schedule="* * * * *") for index in range(3)]
+    scheduler = make(*tasks, max_children=2)
+    scheduler.step()
+    clocks.advance(30)
+    scheduler.step()
+    assert len(spawner.live()) == 2
+    spawner.finish("example:t0")
+    clocks.advance(1)
+    scheduler.step()
+    assert sorted(spawner.ids()) == ["example:t0", "example:t1", "example:t2"]
+
+
+def test_a_task_held_back_by_the_cap_becomes_overdue(make, clocks, spawner):
+    tasks = [Task(id=f"example:t{index}", trigger="cron", schedule="0 11 * * *") for index in range(2)]
+    scheduler = make(*tasks, max_children=1)
+    scheduler.step()
+    clocks.advance(3600)
+    scheduler.step()
+    clocks.advance(180)
+    scheduler.step()
+    overdue = {task.id: task.overdue for task in scheduler.snapshot()}
+    assert sorted(overdue.values()) == [False, True]
+
+
+def test_a_crash_backs_off_doubling_up_to_fifteen_minutes(make, clocks, spawner):
+    every = Task(id="example:often", trigger="every", every=timedelta(seconds=1))
+    scheduler = make(every)
+    scheduler.step()
+    waits = []
+    for _ in range(QUARANTINE_AFTER - 1):
+        clocks.advance(1)
+        scheduler.step()
+        spawner.finish(code=3)
+        clocks.advance(0.5)
+        scheduler.step()
+        state = scheduler.states["example:often"]
+        assert state.backoff_until is not None
+        waits.append((state.backoff_until - clocks.now).total_seconds())
+        clocks.advance(waits[-1])
+    assert waits == [1, 2, 4, 8]
+    assert scheduler.states["example:often"].last_error == "exited with 3"
+    scheduler.states["example:often"].failures = 30
+    clocks.advance(1)
+    scheduler.step()
+    spawner.finish(code=1)
+    scheduler.step()
+    assert scheduler.states["example:often"].backoff_until == clocks.now + BACKOFF_MAX
+
+
+def test_five_crashes_in_a_row_quarantine_a_task_until_the_next_version(make, clocks, spawner, tmp_path):
+    resident = Task(id="org:resident", trigger="resident")
+    scheduler = make(resident)
+    for _ in range(QUARANTINE_AFTER):
+        scheduler.step()
+        spawner.finish(code=1)
+        clocks.advance(1)
+        scheduler.step()
+        clocks.advance(BACKOFF_MAX.total_seconds())
+    assert scheduler.states["org:resident"].quarantined == "1.0"
+    count = len(spawner.started)
+    scheduler.step()
+    assert len(spawner.started) == count
+    assert scheduler.snapshot()[0].quarantined
+    assert make(resident).states["org:resident"].quarantined == "1.0"
+    later = Scheduler(
+        tasks=[resident],
+        spawner=spawner,
+        clock=clocks.wall,
+        monotonic=clocks.monotonic,
+        zone=BERLIN,
+        version="1.1",
+        state_path=tmp_path / "scheduler.json",
+    )
+    assert later.states["org:resident"].quarantined is None
+
+
+def test_resume_lifts_a_quarantine(make, clocks, spawner):
+    scheduler = make(Task(id="org:resident", trigger="resident"))
+    scheduler.states["org:resident"].quarantined = "1.0"
+    assert scheduler.resume("org:resident")
+    assert not scheduler.resume("org:nothing")
+    scheduler.step()
+    assert spawner.ids() == ["org:resident"]
+
+
+def test_a_resident_task_is_started_again_when_it_exits_throttled(make, clocks, spawner):
+    scheduler = make(Task(id="org:resident", trigger="resident"))
+    scheduler.step()
+    assert spawner.started[0][1] is None
+    clocks.advance(2)
+    spawner.finish()
+    scheduler.step()
+    assert len(spawner.started) == 1
+    clocks.advance(RESIDENT_THROTTLE.total_seconds())
+    scheduler.step()
+    assert len(spawner.started) == 2
+    clocks.advance(60)
+    spawner.finish()
+    scheduler.step()
+    assert len(spawner.started) == 3
+
+
+def test_a_resident_task_with_nothing_to_do_waits_five_minutes(make, clocks, spawner):
+    scheduler = make(Task(id="org:resident", trigger="resident"))
+    scheduler.step()
+    clocks.advance(60)
+    spawner.finish(code=EXIT_INACTIVE)
+    scheduler.step()
+    clocks.advance(RESIDENT_INACTIVE.total_seconds() - 1)
+    scheduler.step()
+    assert len(spawner.started) == 1
+    clocks.advance(1)
+    scheduler.step()
+    assert len(spawner.started) == 2
+    assert not scheduler.snapshot()[0].failing
+
+
+def test_a_hung_child_is_killed_after_its_timeout_and_the_others_go_on(make, clocks, spawner):
+    slow = Task(id="example:slow", trigger="cron", schedule="* * * * *", timeout=timedelta(seconds=10))
+    resident = Task(id="org:resident", trigger="resident")
+    scheduler = make(slow, resident)
+    scheduler.step()
+    clocks.advance(30)
+    scheduler.step()
+    clocks.advance(41)
+    scheduler.step()
+    hung = spawner.started[1][2]
+    assert hung.killed
+    assert scheduler.states["example:slow"].last_error == "killed: ran longer than 0:00:10"
+    assert spawner.live("org:resident")
+
+
+def test_a_child_over_the_memory_limit_is_killed_and_recorded(make, clocks, spawner):
+    scheduler = make(Task(id="org:resident", trigger="resident"), memory_limit_mb=100)
+    scheduler.step()
+    spawner.started[0][2].memory = 600
+    clocks.advance(1)
+    scheduler.step()
+    assert spawner.started[0][2].killed
+    assert scheduler.states["org:resident"].last_error == "killed: 600 MB above 100"
+
+
+def test_drain_starts_nothing_new_and_kills_what_outlasts_it(make, clocks, spawner):
+    every = Task(id="example:often", trigger="every", every=timedelta(seconds=1))
+    resident = Task(id="org:resident", trigger="resident")
+    scheduler = make(every, resident)
+    scheduler.step()
+    clocks.advance(1)
+    scheduler.step()
+    killed = scheduler.drain(sleep=clocks.advance, seconds=5)
+    by_task = {task: child for task, _slot, child in spawner.started}
+    assert by_task["org:resident"].terminated  # the resident one is asked to stop
+    assert not by_task["example:often"].terminated
+    assert sorted(killed) == ["example:often", "org:resident"]
+    count = len(spawner.started)
+    clocks.advance(5)
+    scheduler.step()
+    assert len(spawner.started) == count
+
+
+def test_drain_ends_early_when_the_children_finish(make, clocks, spawner):
+    scheduler = make(Task(id="org:resident", trigger="resident"))
+    scheduler.step()
+
+    def sleep(seconds):
+        clocks.advance(seconds)
+        spawner.finish()
+
+    assert scheduler.drain(sleep=sleep, seconds=60) == []
+    assert clocks.mono < 1001
+
+
+def test_children_start_only_while_admitted_and_release_when_idle(make, clocks, spawner):
+    calls = []
+    admitted = [False]
+
+    def admit():
+        calls.append("admit")
+        return admitted[0]
+
+    scheduler = make(Task(id="org:resident", trigger="resident"), admit=admit, release=lambda: calls.append("free"))
+    scheduler.step()
+    assert spawner.started == []
+    admitted[0] = True
+    scheduler.step()
+    scheduler.step()
+    spawner.finish(code=EXIT_INACTIVE)
+    scheduler.step()
+    assert calls == ["admit", "admit", "free"]
+
+
+def test_a_paused_scheduler_starts_nothing(make, spawner):
+    scheduler = make(Task(id="org:resident", trigger="resident"))
+    scheduler.paused = True
+    scheduler.step()
+    assert spawner.started == []
+
+
+def test_a_wake_from_sleep_is_noticed_and_catch_up_latest_runs_once(make, clocks, spawner):
+    scheduler = make(MINUTELY)
+    scheduler.step()
+    clocks.sleep_machine(3600)
+    scheduler.step()
+    assert scheduler.wakes == 1
+    assert len(spawner.started) == 1
+    assert spawner.started[0][1] == datetime(2026, 10, 5, 11, 0, tzinfo=BERLIN)
+
+
+def test_catch_up_all_replays_every_missed_slot_in_order(make, clocks, spawner):
+    every = Task(id="example:all", trigger="cron", schedule="*/10 * * * *", catch_up=CatchUp.ALL, overlap="queue")
+    scheduler = make(every)
+    scheduler.step()
+    clocks.sleep_machine(1800)
+    for _ in range(4):
+        scheduler.step()
+        spawner.finish()
+    assert [slot.minute for _t, slot, _c in spawner.started if slot] == [10, 20, 30]
+
+
+def test_catch_up_skip_drops_a_slot_missed_during_sleep(make, clocks, spawner):
+    on_time = Task(id="example:on-time", trigger="cron", schedule="*/10 * * * *", catch_up=CatchUp.SKIP)
+    scheduler = make(on_time)
+    scheduler.step()
+    clocks.sleep_machine(15 * 60)
+    scheduler.step()
+    assert spawner.started == []
+    assert scheduler.states["example:on-time"].skipped == 1
+
+
+def test_the_seed_continues_from_the_ledger_after_the_tick(make, clocks, spawner):
+    scheduler = make(MINUTELY, seed=lambda _task: datetime(2026, 10, 5, 9, 58, tzinfo=BERLIN))
+    scheduler.step()
+    assert spawner.started[0][1] == datetime(2026, 10, 5, 10, 0, tzinfo=BERLIN)
+
+
+@pytest.mark.parametrize(
+    ("start", "expected"),
+    [
+        # Spring forward: 02:30 does not exist on 2026-03-29 and runs at 03:30.
+        (datetime(2026, 3, 29, 1, 59, tzinfo=BERLIN), [datetime(2026, 3, 29, 3, 30, tzinfo=BERLIN)]),
+        # Fall back: 02:30 happens twice on 2026-10-25 and runs once.
+        (datetime(2026, 10, 25, 1, 59, tzinfo=BERLIN), [datetime(2026, 10, 25, 2, 30, tzinfo=BERLIN)]),
+    ],
+)
+def test_daylight_saving_time_runs_a_wall_clock_slot_once(make, clocks, spawner, start, expected):
+    clocks.now = start
+    scheduler = make(Task(id="example:night", trigger="cron", schedule="30 2 * * *"))
+    scheduler.step()
+    for _ in range(4 * 6):
+        clocks.advance(600)
+        scheduler.step()
+        spawner.finish()
+    assert [slot for _t, slot, _c in spawner.started] == expected
+
+
+def test_the_state_survives_a_restart(make, clocks, spawner, tmp_path):
+    scheduler = make(MINUTELY)
+    scheduler.step()
+    clocks.advance(30)
+    scheduler.step()
+    spawner.finish(code=2)
+    scheduler.step()
+    stored = json.loads((tmp_path / "scheduler.json").read_text())["tasks"]["example:minutely"]
+    assert stored["failures"] == 1
+    assert stored["last_slot"] == datetime(2026, 10, 5, 10, 1, tzinfo=BERLIN).isoformat()
+    again = make(MINUTELY)
+    assert again.states["example:minutely"].failures == 1
+    assert again.states["example:minutely"].last_slot == datetime(2026, 10, 5, 10, 1, tzinfo=BERLIN)
+
+
+def test_a_damaged_state_file_starts_afresh(make, tmp_path):
+    (tmp_path / "scheduler.json").write_text("not json")
+    assert make(MINUTELY).states["example:minutely"].failures == 0
+    (tmp_path / "scheduler.json").write_text(json.dumps({"tasks": {"example:minutely": {"failures": "x"}}}))
+    assert make(MINUTELY).states["example:minutely"].failures == 0
+
+
+def test_a_spawn_that_fails_counts_as_a_failed_run(make, clocks):
+    def broken(_task, _slot):
+        msg = "no such file"
+        raise OSError(msg)
+
+    scheduler = Scheduler(
+        tasks=[Task(id="org:resident", trigger="resident")],
+        spawner=broken,
+        clock=clocks.wall,
+        monotonic=clocks.monotonic,
+        zone=BERLIN,
+        version="1.0",
+    )
+    scheduler.step()
+    assert scheduler.states["org:resident"].last_error == "could not start: no such file"
+
+
+def test_the_snapshot_reports_running_memory_and_next(make, clocks, spawner):
+    scheduler = make(MINUTELY, Task(id="org:resident", trigger="resident"))
+    scheduler.step()
+    scheduler.step()
+    minutely, resident = scheduler.snapshot()
+    assert (resident.running, resident.rss_mb, resident.next) == (1, 40.0, None)
+    assert minutely.next == datetime(2026, 10, 5, 10, 1, tzinfo=BERLIN)
+    assert minutely.dump()["next"] == "2026-10-05T10:01:00+02:00"
+
+
+def test_a_clock_set_far_back_restarts_the_cursor_from_now(make, clocks, spawner):
+    scheduler = make(MINUTELY)
+    scheduler.states["example:minutely"].last_slot = datetime(2027, 1, 1, tzinfo=UTC)
+    scheduler.step()
+    clocks.advance(30)
+    scheduler.step()
+    assert spawner.started[0][1] == datetime(2026, 10, 5, 10, 1, tzinfo=BERLIN)

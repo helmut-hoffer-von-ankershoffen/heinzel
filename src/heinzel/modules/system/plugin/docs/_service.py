@@ -562,7 +562,7 @@ def _job(record: ModuleRecord, let: JobLet) -> JobDoc:
         name=let.name,
         module=record.qualname,
         summary=let.summary,
-        schedule=let.schedule,
+        schedule=let.schedule or (f"every {format_duration(let.every)}" if let.every else "resident"),
         catch_up=let.catch_up.value,
         timeout=format_duration(timedelta(seconds=let.timeout.total_seconds())),
         requires=[str(r) for r in let.requires],

@@ -141,6 +141,7 @@ does not inherit it.
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `unit_dir` | `HZ_SYSTEM_DAEMON__UNIT_DIR` | platform-specific | Where installing the daemon writes its LaunchAgent on macOS, or its systemd user units on Linux. |
+| `max_children` | `HZ_SYSTEM_DAEMON__MAX_CHILDREN` | `4` | How many tasks the resident background service runs at once, each in its own process. |
 
 ## `[system.directory]`
 

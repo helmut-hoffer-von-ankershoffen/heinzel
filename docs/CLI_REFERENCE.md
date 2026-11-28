@@ -3153,6 +3153,9 @@ $ hz system daemon [OPTIONS] COMMAND [ARGS]...
 * `pause`: (expert) Pause the daemon: ticks run no...
 * `restart`: (expert) Restart the daemon so it runs...
 * `resume`: (expert) Resume a paused daemon.
+* `resume-job`: (expert) Let a job the background service...
+* `run-job`: (expert) Run one job once and write its...
+* `serve`: (expert) Run the resident background...
 * `status`: (expert) Check-ins need a resumed daemon...
 * `tick`: (expert) Run the jobs that are due and...
 * `uninstall`: (expert) Unload and remove the daemon&#x27;s...
@@ -3253,6 +3256,64 @@ $ hz system daemon resume [OPTIONS]
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system daemon resume-job`
+
+(expert) Let a job the background service stopped after repeated failures run again.
+
+**Usage**:
+
+```console
+$ hz system daemon resume-job [OPTIONS] {job}
+```
+
+**Arguments**:
+
+* `job <str>`: The job, as `&lt;module&gt;:&lt;job&gt;` from `hz system daemon jobs`.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system daemon run-job`
+
+(expert) Run one job once and write its receipt; what the background service starts for each run.
+
+**Usage**:
+
+```console
+$ hz system daemon run-job [OPTIONS] {job}
+```
+
+**Arguments**:
+
+* `job <str>`: The job, as `&lt;module&gt;:&lt;job&gt;` from `hz system daemon jobs`.  [required]
+
+**Options**:
+
+* `--slot <str>`: The schedule slot this run covers, as ISO 8601; none for a resident job.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system daemon serve`
+
+(expert) Run the resident background service: start each due task as its own process until stopped.
+
+**Usage**:
+
+```console
+$ hz system daemon serve [OPTIONS]
+```
+
+**Options**:
+
+* `--foreground / --no-foreground`: Run the background service in this terminal instead of under launchd or systemd.  [default: no-foreground]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

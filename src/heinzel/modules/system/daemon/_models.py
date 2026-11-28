@@ -29,6 +29,14 @@ class DaemonSettings(ModuleSettings):
         description="Where installing the daemon writes its LaunchAgent on macOS, or its systemd user units on Linux.",
         json_schema_extra={"x-expert": True},
     )
+    max_children: int = Field(
+        default=4,
+        ge=1,
+        le=64,
+        title="Parallel tasks",
+        description="How many tasks the resident background service runs at once, each in its own process.",
+        json_schema_extra={"x-expert": True},
+    )
 
 
 class Wake(StrEnum):
@@ -36,6 +44,8 @@ class Wake(StrEnum):
 
     SCHEDULE = "schedule"
     MANUAL = "manual"
+    RESIDENT = "resident"
+    """A run of a resident job, which the resident service starts again whenever it exits (ADR 0167)."""
 
 
 class Disposition(StrEnum):
@@ -95,6 +105,9 @@ class JobInfo(BaseModel):
     last_disposition: Disposition | None = Field(description="How its last run ended; None if it never ran.")
     last_as_of: datetime | None = Field(description="The slot or time of its last run.")
     problem: str | None = Field(default=None, description="Why the job can't run, e.g. an invalid schedule.")
+    trigger: str = Field(default="cron", description="What starts it: cron, every (an interval) or resident.")
+    every_seconds: float | None = Field(default=None, description="Seconds between its slots, for an interval job.")
+    max_parallel: int = Field(default=1, description="How many of its runs the resident service runs at once.")
 
 
 class Installed(BaseModel):
@@ -122,6 +135,47 @@ class Uninstalled(BaseModel):
 
     removed: list[Path] = Field(description="Unit files removed.")
     commands: list[list[str]] = Field(description="Commands run to unload the unit.")
+
+
+class Supervisor(BaseModel):
+    """The resident background service's process, from its heartbeat."""
+
+    pid: int = Field(description="Its process id.")
+    since: datetime = Field(description="When it started.")
+    version: str = Field(description="The hz version it runs.")
+    rss_mb: float | None = Field(default=None, description="Its own resident memory, in MB.")
+
+
+class TaskInfo(BaseModel):
+    """One task of the resident background service, from its heartbeat."""
+
+    id: str = Field(description="The job, as `<module>:<job>`.")
+    trigger: str = Field(description="cron, every or resident.")
+    next: datetime | None = Field(default=None, description="When it is due next; None while it runs or is stopped.")
+    running: int = Field(default=0, description="How many of its runs are going.")
+    last: datetime | None = Field(default=None, description="When its last run ended.")
+    failing: bool = Field(default=False, description="Whether its last run failed or it is quarantined.")
+    rss_mb: float | None = Field(default=None, description="Memory of its running children, in MB.")
+    quarantined: bool = Field(default=False, description="Stopped after repeated failures; `resume-job` lifts it.")
+    overdue: bool = Field(default=False, description="Due for longer than two minutes without running.")
+    error: str | None = Field(default=None, description="What went wrong in its last failed run.")
+
+
+class Keeping(BaseModel):
+    """Why the background service keeps running: a resident task (e9g0)."""
+
+    label: str = Field(description="What it keeps running for, in plain words.")
+    memory_mb: float | None = Field(default=None, description="Memory it uses now, in MB.")
+    since: datetime | None = Field(default=None, description="Since when its current run goes.")
+
+
+class ServeReport(BaseModel):
+    """How a run of the resident background service ended."""
+
+    started: datetime = Field(description="When it started.")
+    stopped: datetime = Field(description="When it stopped.")
+    loops: int = Field(description="How many scheduling loops it ran.")
+    killed: list[str] = Field(description="Tasks whose runs were killed at the end of the drain.")
 
 
 class DaemonStatus(BaseModel):
@@ -158,6 +212,18 @@ class DaemonStatus(BaseModel):
         default=None,
         description="When `install` last loaded the unit, from its marker; tells a daemon still waiting for its first "
         "tick from one that stopped ticking.",
+    )
+    mode: str | None = Field(
+        default=None, description="How the service runs: resident (one supervisor) or tick (a timer); None if absent."
+    )
+    supervisor: Supervisor | None = Field(
+        default=None, description="The resident supervisor, while its heartbeat is fresh."
+    )
+    tasks: list[TaskInfo] = Field(default_factory=list, description="The resident supervisor's tasks.")
+    keeping: list[Keeping] = Field(default_factory=list, description="Why the service keeps running, per reason.")
+    overdue: list[str] = Field(default_factory=list, description="Tasks due for over two minutes without running.")
+    leftovers: list[str] = Field(
+        default_factory=list, description="Old units the migration kept because they were changed outside Heinzel."
     )
     version_mismatch: bool = Field(
         default=False,

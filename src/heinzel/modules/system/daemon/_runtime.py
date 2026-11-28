@@ -153,6 +153,25 @@ def lock(path: Path) -> Generator[bool]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def acquire(path: Path, *, wait: bool = False) -> io.TextIOWrapper | None:
+    """Take an exclusive lock on `path` and keep it until `release`; None, without waiting, if another holds it."""
+    handle = os.fdopen(_open_private(path, os.O_WRONLY | os.O_APPEND), "a")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    except BaseException:
+        handle.close()
+        raise
+    return handle
+
+
+def release(handle: io.TextIOWrapper) -> None:
+    """Give back a lock `acquire` took."""
+    _release_lock(handle)
+
+
 def held(path: Path) -> bool:
     """Whether another process holds the lock on `path` right now; never waits and never creates the file.
 

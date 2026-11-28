@@ -107,3 +107,41 @@ def next_slot(schedule: str, now: datetime, zone: tzinfo) -> datetime:
     while slot <= now:
         slot = _place(iterator.get_next(datetime), zone)
     return slot
+
+
+EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+"""Interval slots lie on a fixed grid from here, so every process computes the same slots (ADR 0167)."""
+
+
+def grid_slots(
+    every: timedelta, after: datetime, until: datetime, zone: tzinfo, limit: int = MAX_SLOTS_PER_TICK
+) -> list[datetime]:
+    """Interval slots `s` with `after < s <= until`, oldest first, at most `limit`."""
+    first = (after - EPOCH) // every + 1
+    last = (until - EPOCH) // every
+    return [(EPOCH + every * index).astimezone(zone) for index in range(first, min(last, first + limit - 1) + 1)]
+
+
+def grid_next(every: timedelta, now: datetime, zone: tzinfo) -> datetime:
+    """The first interval slot after `now`."""
+    return (EPOCH + every * ((now - EPOCH) // every + 1)).astimezone(zone)
+
+
+def due_slots(rule: str, every: timedelta | None, after: datetime, until: datetime, zone: tzinfo) -> list[datetime]:
+    """Slots of a cron rule or an interval with `after < s <= until`, oldest first, at most `MAX_SLOTS_PER_TICK`."""
+    if every is not None:
+        return grid_slots(every, after, until, zone)
+    return slots(rule, after, until, zone)
+
+
+def latest_due(rule: str, every: timedelta | None, after: datetime, until: datetime, zone: tzinfo) -> datetime | None:
+    """The most recent slot of a cron rule or an interval with `after < slot <= until`, or None."""
+    if every is not None:
+        found = (EPOCH + every * ((until - EPOCH) // every)).astimezone(zone)
+        return found if found > after else None
+    return latest(rule, after, until, zone)
+
+
+def next_due(rule: str, every: timedelta | None, now: datetime, zone: tzinfo) -> datetime:
+    """The first slot of a cron rule or an interval after `now`."""
+    return grid_next(every, now, zone) if every is not None else next_slot(rule, now, zone)

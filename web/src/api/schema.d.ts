@@ -3109,6 +3109,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/daemon/resume-job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let a job the background service stopped after repeated failures run again.
+         * @description Let a job the background service stopped after repeated failures run again.
+         */
+        post: operations["system_daemon_resume_job"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/daemon/status": {
         parameters: {
             query?: never;
@@ -8421,6 +8441,11 @@ export interface components {
              */
             jobs: number;
             /**
+             * Keeping
+             * @description Why the service keeps running, per reason.
+             */
+            keeping?: components["schemas"]["Keeping"][];
+            /**
              * Last Tick
              * @description When the last tick ran.
              */
@@ -8431,10 +8456,25 @@ export interface components {
              */
             last_tick_interval_minutes?: number | null;
             /**
+             * Leftovers
+             * @description Old units the migration kept because they were changed outside Heinzel.
+             */
+            leftovers?: string[];
+            /**
              * Loaded
              * @description Whether launchd or systemd has the unit loaded.
              */
             loaded: boolean;
+            /**
+             * Mode
+             * @description How the service runs: resident (one supervisor) or tick (a timer); None if absent.
+             */
+            mode?: string | null;
+            /**
+             * Overdue
+             * @description Tasks due for over two minutes without running.
+             */
+            overdue?: string[];
             /**
              * Owned
              * @description Whether exact selected-profile files, tool and loaded manager identity were verified.
@@ -8451,6 +8491,13 @@ export interface components {
              * @description The platform's service manager: darwin (launchd) or linux (systemd).
              */
             platform: string;
+            /** @description The resident supervisor, while its heartbeat is fresh. */
+            supervisor?: components["schemas"]["Supervisor"] | null;
+            /**
+             * Tasks
+             * @description The resident supervisor's tasks.
+             */
+            tasks?: components["schemas"]["TaskInfo"][];
             /**
              * Version
              * @description The hz version observed in the last tick whose PID matched the installed service manager; none when the process manager could not verify the invocation.
@@ -10279,6 +10326,11 @@ export interface components {
             /** @description What happens to missed slots: latest, all or skip. */
             catch_up: components["schemas"]["CatchUp"];
             /**
+             * Every Seconds
+             * @description Seconds between its slots, for an interval job.
+             */
+            every_seconds?: number | null;
+            /**
              * Job
              * @description The job, as `<module>:<job>`; pass it to `tick --job`.
              */
@@ -10290,6 +10342,12 @@ export interface components {
             last_as_of: string | null;
             /** @description How its last run ended; None if it never ran. */
             last_disposition: components["schemas"]["Disposition"] | null;
+            /**
+             * Max Parallel
+             * @description How many of its runs the resident service runs at once.
+             * @default 1
+             */
+            max_parallel: number;
             /**
              * Next Run
              * @description The next slot; None if the schedule is invalid.
@@ -10325,8 +10383,35 @@ export interface components {
              * @description How long one run may take.
              */
             timeout_seconds: number;
+            /**
+             * Trigger
+             * @description What starts it: cron, every (an interval) or resident.
+             * @default cron
+             */
+            trigger: string;
         };
         JsonValue: unknown;
+        /**
+         * Keeping
+         * @description Why the background service keeps running: a resident task (e9g0).
+         */
+        Keeping: {
+            /**
+             * Label
+             * @description What it keeps running for, in plain words.
+             */
+            label: string;
+            /**
+             * Memory Mb
+             * @description Memory it uses now, in MB.
+             */
+            memory_mb?: number | null;
+            /**
+             * Since
+             * @description Since when its current run goes.
+             */
+            since?: string | null;
+        };
         /**
          * KeyState
          * @description Whether the Model API's key is stored in the credentials store; never the key itself.
@@ -16132,6 +16217,33 @@ export interface components {
             timezone: string;
         };
         /**
+         * Supervisor
+         * @description The resident background service's process, from its heartbeat.
+         */
+        Supervisor: {
+            /**
+             * Pid
+             * @description Its process id.
+             */
+            pid: number;
+            /**
+             * Rss Mb
+             * @description Its own resident memory, in MB.
+             */
+            rss_mb?: number | null;
+            /**
+             * Since
+             * Format: date-time
+             * @description When it started.
+             */
+            since: string;
+            /**
+             * Version
+             * @description The hz version it runs.
+             */
+            version: string;
+        };
+        /**
          * SystemInfo
          * @description The state of this Heinzelmännchen installation.
          */
@@ -16210,6 +16322,66 @@ export interface components {
              * @description Installed Heinzelmännchen version.
              */
             version: string;
+        };
+        /**
+         * TaskInfo
+         * @description One task of the resident background service, from its heartbeat.
+         */
+        TaskInfo: {
+            /**
+             * Error
+             * @description What went wrong in its last failed run.
+             */
+            error?: string | null;
+            /**
+             * Failing
+             * @description Whether its last run failed or it is quarantined.
+             * @default false
+             */
+            failing: boolean;
+            /**
+             * Id
+             * @description The job, as `<module>:<job>`.
+             */
+            id: string;
+            /**
+             * Last
+             * @description When its last run ended.
+             */
+            last?: string | null;
+            /**
+             * Next
+             * @description When it is due next; None while it runs or is stopped.
+             */
+            next?: string | null;
+            /**
+             * Overdue
+             * @description Due for longer than two minutes without running.
+             * @default false
+             */
+            overdue: boolean;
+            /**
+             * Quarantined
+             * @description Stopped after repeated failures; `resume-job` lifts it.
+             * @default false
+             */
+            quarantined: boolean;
+            /**
+             * Rss Mb
+             * @description Memory of its running children, in MB.
+             */
+            rss_mb?: number | null;
+            /**
+             * Running
+             * @description How many of its runs are going.
+             * @default 0
+             */
+            running: number;
+            /**
+             * Trigger
+             * @description cron, every or resident.
+             */
+            trigger: string;
         };
         /**
          * TeamGraphDocument
@@ -19218,6 +19390,7 @@ export type SchemaItemNotificationPolicy = components['schemas']['ItemNotificati
 export type SchemaJobDoc = components['schemas']['JobDoc'];
 export type SchemaJobInfo = components['schemas']['JobInfo'];
 export type SchemaJsonValue = components['schemas']['JsonValue'];
+export type SchemaKeeping = components['schemas']['Keeping'];
 export type SchemaKeyState = components['schemas']['KeyState'];
 export type SchemaLastTest = components['schemas']['LastTest'];
 export type SchemaLayerDoc = components['schemas']['LayerDoc'];
@@ -19387,7 +19560,9 @@ export type SchemaStreamStatus = components['schemas']['StreamStatus'];
 export type SchemaSuggestedInterval = components['schemas']['SuggestedInterval'];
 export type SchemaSuggestedRead = components['schemas']['SuggestedRead'];
 export type SchemaSuggestedTrigger = components['schemas']['SuggestedTrigger'];
+export type SchemaSupervisor = components['schemas']['Supervisor'];
 export type SchemaSystemInfo = components['schemas']['SystemInfo'];
+export type SchemaTaskInfo = components['schemas']['TaskInfo'];
 export type SchemaTeamGraphDocument = components['schemas']['TeamGraphDocument'];
 export type SchemaTeamShow = components['schemas']['TeamShow'];
 export type SchemaTemplateView = components['schemas']['TemplateView'];
@@ -24221,6 +24396,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Toggled"];
+                };
+            };
+        };
+    };
+    system_daemon_resume_job: {
+        parameters: {
+            query: {
+                /** @description The job, as `<module>:<job>` from `hz system daemon jobs`. */
+                job: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

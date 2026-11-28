@@ -6167,6 +6167,14 @@
             "title": "Jobs",
             "type": "integer"
           },
+          "keeping": {
+            "description": "Why the service keeps running, per reason.",
+            "items": {
+              "$ref": "#/components/schemas/Keeping"
+            },
+            "title": "Keeping",
+            "type": "array"
+          },
           "last_tick": {
             "anyOf": [
               {
@@ -6192,10 +6200,38 @@
             "description": "Interval recorded by that manager-bound tick; none if it was not recorded.",
             "title": "Last Tick Interval Minutes"
           },
+          "leftovers": {
+            "description": "Old units the migration kept because they were changed outside Heinzel.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Leftovers",
+            "type": "array"
+          },
           "loaded": {
             "description": "Whether launchd or systemd has the unit loaded.",
             "title": "Loaded",
             "type": "boolean"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the service runs: resident (one supervisor) or tick (a timer); None if absent.",
+            "title": "Mode"
+          },
+          "overdue": {
+            "description": "Tasks due for over two minutes without running.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Overdue",
+            "type": "array"
           },
           "owned": {
             "default": false,
@@ -6212,6 +6248,25 @@
             "description": "The platform's service manager: darwin (launchd) or linux (systemd).",
             "title": "Platform",
             "type": "string"
+          },
+          "supervisor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Supervisor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The resident supervisor, while its heartbeat is fresh."
+          },
+          "tasks": {
+            "description": "The resident supervisor's tasks.",
+            "items": {
+              "$ref": "#/components/schemas/TaskInfo"
+            },
+            "title": "Tasks",
+            "type": "array"
           },
           "version": {
             "anyOf": [
@@ -9451,6 +9506,18 @@
             "$ref": "#/components/schemas/CatchUp",
             "description": "What happens to missed slots: latest, all or skip."
           },
+          "every_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds between its slots, for an interval job.",
+            "title": "Every Seconds"
+          },
           "job": {
             "description": "The job, as `<module>:<job>`; pass it to `tick --job`.",
             "title": "Job",
@@ -9479,6 +9546,12 @@
               }
             ],
             "description": "How its last run ended; None if it never ran."
+          },
+          "max_parallel": {
+            "default": 1,
+            "description": "How many of its runs the resident service runs at once.",
+            "title": "Max Parallel",
+            "type": "integer"
           },
           "next_run": {
             "anyOf": [
@@ -9529,6 +9602,12 @@
             "description": "How long one run may take.",
             "title": "Timeout Seconds",
             "type": "number"
+          },
+          "trigger": {
+            "default": "cron",
+            "description": "What starts it: cron, every (an interval) or resident.",
+            "title": "Trigger",
+            "type": "string"
           }
         },
         "required": [
@@ -9547,6 +9626,46 @@
         "type": "object"
       },
       "JsonValue": {},
+      "Keeping": {
+        "description": "Why the background service keeps running: a resident task (e9g0).",
+        "properties": {
+          "label": {
+            "description": "What it keeps running for, in plain words.",
+            "title": "Label",
+            "type": "string"
+          },
+          "memory_mb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Memory it uses now, in MB.",
+            "title": "Memory Mb"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when its current run goes.",
+            "title": "Since"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "Keeping",
+        "type": "object"
+      },
       "KeyState": {
         "description": "Whether the Model API's key is stored in the credentials store; never the key itself.",
         "properties": {
@@ -19344,6 +19463,46 @@
         "title": "SuggestedTrigger",
         "type": "object"
       },
+      "Supervisor": {
+        "description": "The resident background service's process, from its heartbeat.",
+        "properties": {
+          "pid": {
+            "description": "Its process id.",
+            "title": "Pid",
+            "type": "integer"
+          },
+          "rss_mb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its own resident memory, in MB.",
+            "title": "Rss Mb"
+          },
+          "since": {
+            "description": "When it started.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "version": {
+            "description": "The hz version it runs.",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pid",
+          "since",
+          "version"
+        ],
+        "title": "Supervisor",
+        "type": "object"
+      },
       "SystemInfo": {
         "description": "The state of this Heinzelmännchen installation.",
         "properties": {
@@ -19477,6 +19636,101 @@
           "latest_release"
         ],
         "title": "SystemInfo",
+        "type": "object"
+      },
+      "TaskInfo": {
+        "description": "One task of the resident background service, from its heartbeat.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What went wrong in its last failed run.",
+            "title": "Error"
+          },
+          "failing": {
+            "default": false,
+            "description": "Whether its last run failed or it is quarantined.",
+            "title": "Failing",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The job, as `<module>:<job>`.",
+            "title": "Id",
+            "type": "string"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its last run ended.",
+            "title": "Last"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it is due next; None while it runs or is stopped.",
+            "title": "Next"
+          },
+          "overdue": {
+            "default": false,
+            "description": "Due for longer than two minutes without running.",
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "quarantined": {
+            "default": false,
+            "description": "Stopped after repeated failures; `resume-job` lifts it.",
+            "title": "Quarantined",
+            "type": "boolean"
+          },
+          "rss_mb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Memory of its running children, in MB.",
+            "title": "Rss Mb"
+          },
+          "running": {
+            "default": 0,
+            "description": "How many of its runs are going.",
+            "title": "Running",
+            "type": "integer"
+          },
+          "trigger": {
+            "description": "cron, every or resident.",
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "trigger"
+        ],
+        "title": "TaskInfo",
         "type": "object"
       },
       "TeamGraphDocument": {
@@ -31836,6 +32090,55 @@
           }
         },
         "summary": "Resume a paused daemon.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/daemon/resume-job": {
+      "post": {
+        "description": "Let a job the background service stopped after repeated failures run again.",
+        "operationId": "system_daemon_resume_job",
+        "parameters": [
+          {
+            "description": "The job, as `<module>:<job>` from `hz system daemon jobs`.",
+            "in": "query",
+            "name": "job",
+            "required": true,
+            "schema": {
+              "description": "The job, as `<module>:<job>` from `hz system daemon jobs`.",
+              "title": "Job",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response System Daemon Resume Job",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let a job the background service stopped after repeated failures run again.",
         "tags": [
           "system"
         ]
