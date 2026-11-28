@@ -20,7 +20,17 @@ import { requestOperation } from "@/lib/operationRun";
 import { cn } from "@/lib/utils";
 import { nativeNotices, notificationStateKey, setDesktop, useDesktopState } from "@/notifications/desktop";
 import { NotificationTest } from "@/notifications/NotificationTest";
-import { loadProgress, type Progress, ROLES, STEPS, type StepId, saveProgress, setupIncomplete } from "./progress";
+import {
+  loadProgress,
+  type Progress,
+  publishOnboardingOpen,
+  ROLES,
+  STEPS,
+  type StepId,
+  saveProgress,
+  setupIncomplete,
+  wizardOpen,
+} from "./progress";
 
 /** The wizard where the Shell mounts it: open while `?onboarding` is in the URL, or by itself on a first run. */
 /** How long the first profile read may take before an unknown profile gates the app. */
@@ -58,13 +68,20 @@ export function Onboarding() {
     saveProgress(required);
     setProgress(required);
   }, [first, progress]);
-  if (
-    params.has("settings") ||
-    (temporarilyHidden && unknown) ||
-    (unknown && !asked && !waited && !profile.isError) ||
-    (!asked && !first && !unknown && !auto && !unfinished)
-  )
-    return null;
+  const shown = wizardOpen({
+    settings: params.has("settings"),
+    asked,
+    first,
+    unknown,
+    waited,
+    failed: profile.isError,
+    temporarilyHidden,
+    auto,
+    unfinished,
+  });
+  useEffect(() => publishOnboardingOpen(shown), [shown]);
+  useEffect(() => () => publishOnboardingOpen(false), []);
+  if (!shown) return null;
   const ready = profile.isSuccess && profile.data.complete;
   const current = ready ? progress : { ...progress, step: "you" as const };
   const update = (next: Progress) => {

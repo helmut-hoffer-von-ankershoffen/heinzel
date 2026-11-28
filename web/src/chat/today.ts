@@ -27,6 +27,10 @@ export type TodayCard = {
   kind?: string;
 };
 
+/** A Doctor finding in warn tone: setup can still fix it, so it waits behind the open wizard (c2s.4). */
+const setupFinding = (card: TodayCard) =>
+  card.tone === "warn" && (card.id.startsWith("doctor:") || card.kind === "doctor");
+
 const KEY = "hz.today.dismissed";
 
 export function doctorCards(report: SchemaHealthReport | undefined): TodayCard[] {
@@ -82,7 +86,8 @@ export function eventCards(list: SchemaNoticeList | undefined, now = Date.now())
     .map((notice) => ({
       id: `event:${notice.id}`,
       kind: notice.kind,
-      tone: TONE[notice.kind] ?? "info",
+      // A doctor notice's key says its status: `doctor:<status>:…`.
+      tone: notice.kind === "doctor" && notice.key.startsWith("doctor:down:") ? "bad" : (TONE[notice.kind] ?? "info"),
       title: notice.title,
       detail: notice.body,
       route: notice.route,
@@ -105,7 +110,8 @@ function loadDismissed(): Set<string> {
   }
 }
 
-export function useToday() {
+/** `deferSetup`: the setup wizard is open, so warn-tone Doctor cards wait until it closes; nothing is dismissed. */
+export function useToday({ deferSetup = false }: { deferSetup?: boolean } = {}) {
   const doctor = useDoctor();
   const jobs = useJobs();
   const profile = useProfile();
@@ -130,7 +136,7 @@ export function useToday() {
     }
   };
   return {
-    cards: all.filter((card) => !dismissed.has(card.id)),
+    cards: all.filter((card) => !dismissed.has(card.id) && !(deferSetup && setupFinding(card))),
     loading: doctor.isLoading || jobs.isLoading || profile.isLoading,
     dismiss,
   };

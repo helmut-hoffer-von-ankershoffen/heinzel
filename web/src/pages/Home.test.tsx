@@ -16,6 +16,128 @@ afterEach(() => {
 const [doctorCard] = doctorCards(doctor) as [TodayCard];
 
 describe("Home", () => {
+  // c2s.4: behind the setup wizard a warn-tone Doctor card waits; a down one and other cards stay.
+  const degraded = (count: number) => ({
+    status: "degraded" as const,
+    checks: {
+      "system.doctor": Array.from({ length: count }, (_, n) => ({
+        name: `check${n}`,
+        status: "degraded" as const,
+        detail: "not set up yet",
+        fix: "Run `hz setup`",
+      })),
+    },
+  });
+  const failedJob = {
+    job: "workflow:me-weekly",
+    catch_up: "skip",
+    last_as_of: null,
+    last_disposition: "failed",
+    next_run: null,
+    problem: "the tracker refused",
+    retries: 0,
+    schedule: "0 9 * * 1",
+    scope: "user",
+  };
+  const doctorNotice = (id: string, title: string, key: string) => {
+    const now = new Date().toISOString();
+    return {
+      id,
+      kind: "doctor",
+      title,
+      body: "Doctor found something",
+      route: "/doctor",
+      command: "hz system doctor",
+      key,
+      urgent: false,
+      at: now,
+      due: now,
+      popup: true,
+      held: null,
+      delivered_by: null,
+      delivered_at: null,
+    };
+  };
+
+  it("hides a warn Doctor card with 11 findings while setup is open, and brings it back on close", async () => {
+    const { calls } = mockApi({
+      ...base,
+      "/api/system/doctor": degraded(11),
+      "/api/system/daemon/jobs": [failedJob],
+    });
+    const user = userEvent.setup();
+    renderAt("/?onboarding");
+    const dialog = await screen.findByRole("dialog", { name: "Set up hz" });
+    await waitFor(() => expect(calls.some((call) => new URL(call.url).pathname === "/api/system/doctor")).toBe(true));
+    // Every other card stays.
+    expect(await screen.findByRole("heading", { name: "A run failed: workflow:me-weekly" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Doctor: 11 checks need attention" })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Close setup" }));
+    const card = (await screen.findByRole("heading", { name: "Doctor: 11 checks need attention" })).closest(
+      "li",
+    ) as HTMLElement;
+    expect(within(card).getByText(/system\.doctor check0/)).toBeInTheDocument();
+  });
+
+  it("keeps a down Doctor card visible while setup is open", async () => {
+    mockApi({
+      ...base,
+      "/api/system/doctor": {
+        status: "down",
+        checks: { "system.doctor": [{ name: "disk", status: "down", detail: "full", fix: "" }] },
+      },
+    });
+    renderAt("/?onboarding");
+    await screen.findByRole("dialog", { name: "Set up hz" });
+    expect(await screen.findByRole("heading", { name: "Doctor: 1 checks need attention" })).toBeInTheDocument();
+  });
+
+  it("shows the warn Doctor card while setup is closed", async () => {
+    mockApi({ ...base, "/api/system/doctor": degraded(11) });
+    renderAt("/");
+    expect(await screen.findByRole("heading", { name: "Doctor: 11 checks need attention" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument();
+  });
+
+  it("keeps an earlier dismissal of the Doctor card after setup closes", async () => {
+    const report = degraded(11);
+    const [card] = doctorCards(report) as [TodayCard];
+    localStorage.setItem("hz.today.dismissed", JSON.stringify([card.id]));
+    mockApi({ ...base, "/api/system/doctor": report, "/api/system/daemon/jobs": [failedJob] });
+    const user = userEvent.setup();
+    renderAt("/?onboarding");
+    const dialog = await screen.findByRole("dialog", { name: "Set up hz" });
+    await user.click(within(dialog).getByRole("button", { name: "Close setup" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument());
+    expect(await screen.findByRole("heading", { name: "A run failed: workflow:me-weekly" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Doctor: 11 checks need attention" })).not.toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem("hz.today.dismissed") ?? "[]")).toEqual([card.id]);
+  });
+
+  it("defers warn Doctor notices behind setup but keeps a down one and the notification center", async () => {
+    mockApi({
+      ...base,
+      "/api/system/doctor": degraded(1),
+      "/api/system/notify/list": {
+        notices: [
+          doctorNotice("setup-profile", "Profile needs attention", "doctor:degraded:org: profile"),
+          doctorNotice("disk-doctor", "Storage is down", "doctor:down:system.disk: storage"),
+        ],
+        waiting: 0,
+        native: "",
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/?onboarding");
+    const dialog = await screen.findByRole("dialog", { name: "Set up hz" });
+    expect(await screen.findByRole("heading", { name: "Storage is down" })).toBeInTheDocument();
+    await screen.findByText("Profile needs attention"); // The notification center still lists it.
+    expect(screen.queryByRole("heading", { name: "Profile needs attention" })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Close setup" }));
+    expect(await screen.findByRole("heading", { name: "Profile needs attention" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Storage is down" })).toBeInTheDocument();
+  });
+
   it("has Today on top and one chat beside it, with a Heinzel: the first start while there is none", async () => {
     mockApi(base);
     const { container } = renderAt("/");
