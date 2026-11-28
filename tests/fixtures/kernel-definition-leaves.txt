@@ -34,7 +34,6 @@ src/heinzel/kernel/_source_loading.py
 src/heinzel/kernel/ai/_agent_writes.py
 src/heinzel/kernel/ai/_agents.py
 src/heinzel/kernel/ai/_ai_models.py
-src/heinzel/kernel/look/_contributions.py
 src/heinzel/kernel/look/_soundscapes.py
 src/heinzel/kernel/look/_theme_signals.py
 src/heinzel/kernel/look/_theme_svg.py

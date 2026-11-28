@@ -1,13 +1,32 @@
-"""Pure contribution text and fixed argument values (ADR 0056)."""
+"""Pure contribution text, fixed argument values, links and effects (ADR 0056).
+
+`heinzel.kernel.look._contributions` stays the published path: every class and function here keeps it as its
+`__module__`, and a process that holds a class there (or, through 0.9.53, in `heinzel.kernel._contributions`) keeps
+its own after a wheel swap.
+"""
 
 import json
 import re
 import sys
 from datetime import timedelta
 from typing import Annotated, Literal, Self, cast, get_args
+from urllib.parse import urlsplit
+from zoneinfo import available_timezones
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, JsonValue, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    model_validator,
+)
 
+from heinzel.spec._lets import NAME_PATTERN, host_of
 from heinzel.spec._text import clean_text
 
 MAX_ARGUMENT_DEPTH = 8
@@ -381,4 +400,186 @@ __all__ += [
     "Text",
     "Value",
     "_Data",
+]
+
+
+_SEGMENT = r"[a-z0-9](?:-?[a-z0-9])*"
+_QUERY = r"\?[a-z](?:-?[a-z0-9])*=[a-z0-9](?:[a-z0-9.:-]*[a-z0-9])?"
+IN_APP_PATH = re.compile(rf"^/(?:{_SEGMENT}(?:/{_SEGMENT})*)?(?:{_QUERY})?$")
+"""An in-app path: `/`, dash-separated lowercase segments, at most one `?name=value`; never `//`, `\\` or `..`."""
+_UNSAFE = re.compile(r"[\s\\\"'<>`\x00-\x1f\x7f-\x9f]")
+COMMAND = re.compile(r"^hz(?: +(?:[\w./:=@,+-]+|'(?:[^'\\\x00-\x1f\x7f-\x9f]|'\\'')*'))+$", re.ASCII)
+"""An `hz` command the terminal panel runs as typed: plain words, or single-quoted arguments without control
+characters, which a terminal would act on (Ctrl-C, Enter, escape sequences) even inside quotes."""
+MAX_COMMAND = 300
+Scalar = (
+    StrictBool
+    | StrictInt
+    | Annotated[StrictFloat, Field(allow_inf_nan=False)]
+    | Annotated[str, Field(max_length=MAX_BODY)]
+)
+
+
+def link_problem(value: str) -> str | None:
+    """Why `value` is neither an https link nor an in-app path, or None."""
+    if IN_APP_PATH.fullmatch(value):
+        return None
+    if value.startswith("/"):
+        return f"{value!r} isn't an in-app path: `/` and lowercase, dash-separated segments, at most one `?name=value`"
+    return _https_problem(value)
+
+
+def _https_problem(value: str) -> str | None:
+    if len(value) > MAX_URL or _UNSAFE.search(value):
+        return f"{value[:60]!r}… isn't a link: too long, or with spaces, quotes, backslashes or control characters"
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        return f"{value!r} isn't a link"
+    if parts.scheme != "https":
+        return f"{value!r} isn't an https link"
+    if parts.username is not None or parts.password is not None or "@" in parts.netloc:
+        return f"{value!r} carries user information; a link never holds credentials"
+    host = parts.hostname or ""
+    if not host or host_of(host) != host or port == 0:
+        return f"{value!r} doesn't name a valid host"
+    return None
+
+
+def _link(value: str) -> str:
+    if problem := link_problem(value):
+        raise ValueError(problem)
+    return value
+
+
+def _url(value: str) -> str:
+    if value.startswith("/"):
+        msg = f"{value!r} is an in-app path; open it with `navigate`"
+        raise ValueError(msg)
+    if problem := link_problem(value):
+        raise ValueError(problem)
+    return value
+
+
+def _path(value: str) -> str:
+    if not IN_APP_PATH.fullmatch(value):
+        raise ValueError(link_problem(value) or f"{value!r} isn't an in-app path")
+    return value
+
+
+def _zone(value: str) -> str:
+    if value not in available_timezones():
+        msg = f"{value!r} isn't an IANA time zone, e.g. Europe/Berlin"
+        raise ValueError(msg)
+    return value
+
+
+def _command(value: str) -> str:
+    if len(value) > MAX_COMMAND or not COMMAND.fullmatch(value):
+        msg = f"{value[:60]!r} isn't an `hz` command of plain words or single-quoted arguments"
+        raise ValueError(msg)
+    return value
+
+
+Link = Annotated[str, AfterValidator(_link)]
+"""An https link without user information, or an in-app path such as `/doctor` or `/?settings=clock`."""
+
+
+@_published_data
+class Navigate(_Data):
+    """Open a screen of the app."""
+
+    kind: Literal["navigate"] = Field(default="navigate", description="Open a screen of the app.")
+    path: Annotated[str, AfterValidator(_path)] = Field(description="An in-app path, e.g. `/doctor`.")
+
+
+@_published_data
+class OpenUrl(_Data):
+    """Open an https link in a new tab."""
+
+    kind: Literal["open"] = Field(default="open", description="Open an https link in a new tab.")
+    url: Annotated[str, AfterValidator(_url)] = Field(description="An https link without user information.")
+
+
+@_published_data
+class OperationCall(_Data):
+    """How the app runs an `operation` effect, built by `system.ui` from the operation itself, never by a plugin."""
+
+    method: Literal["GET", "POST"] = Field(description="`GET` for a read-only operation, `POST` for one that writes.")
+    path: str = Field(description="The operation's path under `/api`, e.g. `/clock`.")
+    query: dict[str, Scalar] = Field(description="Validated query arguments; empty for private mutations.")
+    body: dict[str, JsonArgument] | None = Field(
+        default=None, description="Validated flat JSON arguments for a private mutation; never a query fallback."
+    )
+    command: str = Field(description="The same call as a person reads it, e.g. `hz clock`.")
+    summary: str = Field(description="What the operation does: the first line of its docstring.")
+    read_only: bool = Field(description="Whether it only reads; the app asks before running one that doesn't.")
+
+
+@_published_data
+class RunOperation(_Data):
+    """Run an operation of the contributing module with fixed arguments; one that writes only after confirmation."""
+
+    kind: Literal["operation"] = Field(default="operation", description="Run an operation of the module.")
+    operation: str = Field(pattern=NAME_PATTERN.pattern, description="The operation's name in its module, e.g. `sync`.")
+    arguments: dict[Annotated[str, Field(pattern=r"^[a-z_][a-z0-9_]*$")], JsonArgument] = Field(
+        default_factory=dict[str, JsonArgument],
+        max_length=32,
+        description="Fixed JSON arguments by parameter name; structured values require a private mutation.",
+    )
+    inputs: tuple[Annotated[str, Field(pattern=r"^[a-z_][a-z0-9_]*$")], ...] = Field(
+        default=(),
+        max_length=8,
+        description="Parameters the person fills in, in a view's form, e.g. `text`; only for a private mutation, "
+        "and still confirmed before it runs.",
+    )
+    call: OperationCall | None = Field(
+        default=None, description="Filled in by `system.ui`; whatever a plugin sets here is replaced."
+    )
+
+
+@_published_data
+class RunCommand(_Data):
+    """Open the terminal with an `hz` command."""
+
+    kind: Literal["command"] = Field(default="command", description="Open the terminal with an `hz` command.")
+    command: Annotated[str, AfterValidator(_command)] = Field(description="e.g. `hz clock`.")
+    runs: bool = Field(
+        default=False,
+        description="Filled in by `system.ui`: whether it names a read-only operation, so the terminal may press "
+        "Enter; otherwise the person does.",
+    )
+
+
+Effect = Annotated[Navigate | OpenUrl | RunOperation | RunCommand, Field(discriminator="kind")]
+"""What a click does: exactly one of navigate, open, operation and command."""
+
+
+for _function in (link_problem, _https_problem, _link, _url, _path, _zone, _command):
+    _function.__module__ = "heinzel.kernel.look._contributions"
+
+__all__ += [
+    "COMMAND",
+    "IN_APP_PATH",
+    "MAX_COMMAND",
+    "_QUERY",
+    "_SEGMENT",
+    "_UNSAFE",
+    "Effect",
+    "Link",
+    "Navigate",
+    "OpenUrl",
+    "OperationCall",
+    "RunCommand",
+    "RunOperation",
+    "Scalar",
+    "_command",
+    "_https_problem",
+    "_link",
+    "_path",
+    "_published_data",
+    "_url",
+    "_zone",
+    "link_problem",
 ]
