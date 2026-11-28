@@ -262,3 +262,81 @@ def test_the_harness_routes_need_the_apps_own_token_and_a_known_client(client, h
     assert client.post("/api/_web/mcp/harness/plan", json={"client": "claude"}).status_code == 401
     assert client.post("/api/_web/mcp/harness/plan", json={"client": "vim"}, headers=APP).status_code == 422
     assert list(home.iterdir()) == []
+
+
+READY = {
+    "generation": "g-fictional",
+    "endpoint": "http://127.0.0.1:8123/mcp",
+    "state": "ready",
+    "readiness": "authenticated-initialized",
+    "ownership": "retained-child",
+    "descendants": "unverified",
+    "tools": 3,
+}
+
+
+@pytest.fixture
+def owner_answers(monkeypatch):
+    """A fictional native owner on a short socket path (macOS limits it to about 104 bytes); records each request."""
+    import shutil
+    import socket
+    import tempfile
+    import threading
+    from pathlib import Path
+
+    folder = Path(tempfile.mkdtemp(prefix="hzo-"))
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(folder))
+    (folder / "mcp-owner").mkdir(mode=0o700)
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(folder / "mcp-owner" / "control.sock"))
+    (folder / "mcp-owner" / "control.sock").chmod(0o600)
+    server.listen()
+    answers: list[dict] = []
+    received: list[bytes] = []
+
+    def serve() -> None:
+        while True:
+            try:
+                connection, _ = server.accept()
+            except OSError:
+                return
+            with connection:
+                received.append(connection.recv(512))
+                connection.sendall(json.dumps(answers.pop(0)).encode() + b"\n")
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    yield answers, received
+    server.close()
+    thread.join(timeout=5)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_the_app_asks_the_native_owner_and_shows_only_its_receipt(client, owner_answers):
+    answers, received = owner_answers
+    answers.append({"version": 1, "op": "check", "receipt": READY})
+    checked = client.post("/api/_web/mcp/owned", json={"op": "check"}, headers=APP)
+    assert checked.status_code == 200
+    assert checked.json() == {"op": "check", "state": "ready", "receipt": READY}
+    assert received == [b'{"version": 1, "op": "check"}\n']
+    # The preview is off in this kernel: start is refused before the owner is asked.
+    started = client.post("/api/_web/mcp/owned", json={"op": "start"}, headers=APP)
+    assert started.json() == {"op": "start", "state": "refused", "reason": "preview-off"}
+    assert len(received) == 1
+
+
+def test_the_owned_server_route_needs_the_apps_token_and_takes_only_an_operation(client, owner_answers):
+    _, received = owner_answers
+    assert client.post("/api/_web/mcp/owned", json={"op": "check"}).status_code == 401
+    for body in ({"op": "quit"}, {"op": "start", "executable": "/fictional/hz"}, {"op": "stop", "port": 8123}):
+        assert client.post("/api/_web/mcp/owned", json=body, headers=APP).status_code == 422
+    assert received == []
+
+
+def test_with_no_owner_the_app_says_unavailable(client, monkeypatch):
+    import tempfile
+
+    folder = tempfile.mkdtemp(prefix="hzo-")
+    monkeypatch.setenv("HZ_CONFIG_HOME", folder)
+    answer = client.post("/api/_web/mcp/owned", json={"op": "stop"}, headers=APP)
+    assert answer.json() == {"op": "stop", "state": "unavailable", "folder": folder}

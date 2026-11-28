@@ -1,5 +1,10 @@
 """The team module's `OrgContext`: your team's checkout, as `[team]` names it, and the layer your team is."""
 
+__lazy_modules__ = [
+    "heinzel.modules.team._models",
+    "heinzel.modules.team._service",
+]
+
 from pathlib import Path
 from typing import override
 

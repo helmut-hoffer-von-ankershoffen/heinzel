@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
-import { BROWSER_PARTITION, MAX_FAVICON_BYTES, MAX_FAVICON_DOWNLOAD, createMiniBrowser, deviceDialog, smallFavicon, smallPng } from "../src/mini-browser.js";
+import { BROWSER_PARTITION, MAX_FAVICON_BYTES, MAX_FAVICON_DOWNLOAD, createMiniBrowser, defaultBrowserInfo, deviceDialog, smallFavicon, smallPng } from "../src/mini-browser.js";
 
 function fixture(configure = async () => {}, extra = {}) {
   const frame = { processId: 1, frameToken: "main", url: "http://127.0.0.1:8737/", detached: false, isDestroyed: () => false };
@@ -370,6 +370,29 @@ test("Open in browser hands only the guest's own public HTTPS location to the OS
     await assert.rejects(f.invoke({ action: "external" }));
   }
   assert.deepEqual(opened, ["https://example.com/page?q=1"]);
+});
+
+test("the panel names the system's default browser once known, asks again at most once a minute, else nothing", async () => {
+  const icon = `data:image/png;base64,${Buffer.from("icon").toString("base64")}`;
+  let clock = 0, asked = 0, answer = { name: "Firefox.app", icon };
+  const f = fixture(undefined, { now: () => clock, externalBrowser: async () => { asked += 1; return answer; } });
+  await f.invoke({ action: "state" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual((await f.invoke({ action: "state" })).externalBrowser, { name: "Firefox", icon });
+  assert.equal(asked, 1);
+  answer = null;
+  clock = 61_000;
+  await f.invoke({ action: "state" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(asked, 2);
+  assert.equal("externalBrowser" in (await f.invoke({ action: "state" })), false);
+});
+
+test("a default browser without a usable name is none; an icon that is not a small PNG is dropped", () => {
+  assert.equal(defaultBrowserInfo(null), null);
+  assert.equal(defaultBrowserInfo({ name: " \u0007 " }), null);
+  assert.deepEqual(defaultBrowserInfo({ name: "Safari", icon: "https://example.com/i.png" }), { name: "Safari", icon: null });
+  assert.deepEqual(defaultBrowserInfo({ name: "Chrome", icon: `data:image/png;base64,${"A".repeat(9000)}` }), { name: "Chrome", icon: null });
 });
 
 test("sign-ins persist across close and reopen; Clear browsing data empties the shared partition", async () => {

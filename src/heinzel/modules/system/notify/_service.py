@@ -8,6 +8,16 @@ The service reads only user-scope configuration, as the daemon does: a project's
 interrupts you or where notices are kept.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.notify",
+    "heinzel.modules.system.notify._channels",
+    "heinzel.modules.system.notify._macos",
+    "heinzel.modules.system.notify._models",
+    "heinzel.modules.system.notify._native",
+    "heinzel.modules.system.notify._store",
+    "heinzel.modules.system.notify._watch",
+]
+
 import logging
 import os
 import re

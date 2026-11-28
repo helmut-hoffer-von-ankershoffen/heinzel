@@ -1,5 +1,11 @@
 """Inert, owner-scoped connected-read set proposals; they do not grant or execute reads."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._connected_grants",
+    "heinzel.modules.heinzel._session_bodies",
+    "heinzel.modules.heinzel._session_crud",
+]
+
 import secrets
 from typing import Literal
 

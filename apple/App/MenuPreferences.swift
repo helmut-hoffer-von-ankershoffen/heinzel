@@ -157,7 +157,7 @@ struct ShortcutRecorder: NSViewRepresentable {
             super.init(frame: .zero)
             placeholderString = "Click, then press shortcut"
             isEditable = false
-            setAccessibilityLabel("Record Quick Chat shortcut")
+            setAccessibilityLabel("Record the global shortcut for the menu bar panel")
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
         override var acceptsFirstResponder: Bool { true }

@@ -133,3 +133,49 @@ export function useHarnessChange(action: "install" | "uninstall") {
     onSuccess: () => client.invalidateQueries({ queryKey: keys._web.mcpHarness }),
   });
 }
+
+/** The app's own MCP server (ADR 0175): the native controller owns it; this page only names an operation. */
+export type OwnedOp = "start" | "check" | "stop";
+export type OwnedReceipt =
+  | {
+      generation: string;
+      endpoint: string;
+      state: "ready";
+      readiness: "authenticated-initialized";
+      ownership: "retained-child";
+      descendants: "unverified";
+      tools: number;
+    }
+  | {
+      generation: string | null;
+      state: "stopped" | "unverified";
+      ownedServer: "not-created" | "closed" | "unverified";
+      descendants: "not-created" | "unverified";
+      forced: boolean;
+      termination: "not-created" | "graceful" | "forced" | "unexpected" | "unverified";
+    };
+export type OwnedAnswer = {
+  op: OwnedOp;
+  state: "unavailable" | "unverified" | "refused" | "ready" | "stopped";
+  reason?: "failed" | "busy" | "not-running" | "invalid" | "preview-off";
+  receipt?: OwnedReceipt;
+};
+
+const askOwner = (op: OwnedOp) => call<OwnedAnswer>("/owned", { method: "POST", body: JSON.stringify({ op }) });
+
+/** Checked once when shown, never polled: a check is a real authenticated MCP exchange. */
+export const useOwnedMcp = () =>
+  useQuery({
+    queryKey: keys._web.mcpOwned,
+    queryFn: () => askOwner("check"),
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+
+export function useAskOwnedMcp() {
+  const client = useQueryClient();
+  return useMutation<OwnedAnswer, ApiError, OwnedOp>({
+    mutationFn: askOwner,
+    onSuccess: (answer) => client.setQueryData(keys._web.mcpOwned, answer),
+  });
+}

@@ -1,5 +1,10 @@
 """Stage and use a sealed recovery runtime for a supervised automatic update."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._recovery_boot",
+    "heinzel.modules.system.updater._announced",
+]
+
 import json
 import shutil
 import stat

@@ -1,5 +1,11 @@
 """Durable personal identity, appearance and inbox acceptance shared by every protected head."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._activity",
+    "heinzel.modules.heinzel._session_bodies",
+    "heinzel.modules.heinzel._session_protocol",
+]
+
 import base64
 import hashlib
 import json

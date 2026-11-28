@@ -1,5 +1,9 @@
 """The plugin module: find, add, remove, enable, disable, list and scaffold plugins."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.plugin._setup_models",
+]
+
 import json
 from pathlib import Path
 from typing import Annotated, Literal, cast

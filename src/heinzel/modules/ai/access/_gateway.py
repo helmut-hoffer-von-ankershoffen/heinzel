@@ -7,6 +7,10 @@ which its whole process group is killed, and with its output cut at a limit. A c
 own option instead (`module.provides("ai-access", name="acme")`).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.ai.access._models",
+]
+
 import contextlib
 import json
 import os

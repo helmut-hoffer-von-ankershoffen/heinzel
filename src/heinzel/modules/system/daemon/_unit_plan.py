@@ -3,6 +3,11 @@
 A mixin of DaemonService: its state lives on the service.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._ownership",
+    "heinzel.modules.system.daemon._units",
+]
+
 from pathlib import Path
 from typing import TYPE_CHECKING
 

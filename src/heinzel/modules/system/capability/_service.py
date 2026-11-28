@@ -1,5 +1,9 @@
 """Service of the capability module: the report and its health checks."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.capability._models",
+]
+
 from heinzel import Check, CheckAction, Status
 from heinzel.kernel import CAPABILITIES, CORE_DISTRIBUTION, MODES, CapabilityView
 from heinzel.modules.system.capability._models import AdapterInfo, CapabilityInfo, CapabilityReport, CapabilityUse

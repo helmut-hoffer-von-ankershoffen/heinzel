@@ -18,6 +18,10 @@ Every write is remembered with the module that recommended it and the operation,
 exactly those that still hold what setup wrote.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.plugin._setup_models",
+]
+
 import contextlib
 import json
 import logging

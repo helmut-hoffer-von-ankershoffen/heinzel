@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { addressUrl, BrowserPanel, externalBrowserUrl } from "./BrowserPanel";
+import { addressUrl, BrowserPanel, externalBrowserLabel, externalBrowserUrl } from "./BrowserPanel";
 
 afterEach(() => {
   Reflect.deleteProperty(window, "heinzelDesktop");
@@ -171,7 +171,7 @@ it("hides the native surface while a product popover is open and restores it whe
   }
 });
 
-it("Open in browser is available only once a page is open", async () => {
+it("Open in default browser is available only once a page is open", async () => {
   let url = "";
   const browser = vi.fn(async ({ action }: Record<string, unknown>) => {
     if (action === "navigate") url = "https://example.com/page";
@@ -180,9 +180,9 @@ it("Open in browser is available only once a page is open", async () => {
   Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });
   render(<BrowserPanel active={false} onClose={vi.fn()} />);
   const tools = screen.getByRole("button", { name: "More browser actions" });
-  expect(screen.queryByRole("button", { name: "Open in browser" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open in default browser" })).toBeNull();
   fireEvent.click(tools);
-  const open = screen.getByRole("button", { name: "Open in browser" });
+  const open = screen.getByRole("button", { name: "Open in default browser" });
   expect(open).toHaveAttribute("data-heinzel-browser-external");
   expect(open).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Clear browsing data" })).toBeNull();
@@ -194,9 +194,36 @@ it("Open in browser is available only once a page is open", async () => {
   fireEvent.click(open);
   expect(browser).toHaveBeenCalledWith({ action: "external" });
   fireEvent.keyDown(open, { key: "Escape" });
-  expect(screen.queryByRole("button", { name: "Open in browser" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open in default browser" })).toBeNull();
   expect(tools).toHaveFocus();
   expect(screen.queryByText(/Sign-ins stay until you clear browsing data/)).toBeNull();
+});
+it("names the default browser the desktop reports, with its icon", async () => {
+  const icon = "data:image/png;base64,iVBORw0KGgo=";
+  const browser = vi.fn(async () => ({
+    status: "ready",
+    url: "https://example.com/page",
+    externalBrowser: { name: "Firefox", icon },
+  }));
+  Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });
+  render(<BrowserPanel active={false} onClose={vi.fn()} />);
+  await waitFor(() => expect(browser).toHaveBeenCalledWith({ action: "state" }));
+  fireEvent.click(screen.getByRole("button", { name: "More browser actions" }));
+  const open = await screen.findByRole("button", { name: "Open in Firefox" });
+  expect(open.querySelector("img[data-browser-icon]")).toHaveAttribute("src", icon);
+  expect(screen.queryByRole("button", { name: "Open in default browser" })).toBeNull();
+});
+
+it("the external browser label falls back to the default browser when it cannot be detected", () => {
+  expect(externalBrowserLabel(undefined)).toEqual({ label: "Open in default browser", icon: null });
+  expect(externalBrowserLabel(null)).toEqual({ label: "Open in default browser", icon: null });
+  expect(externalBrowserLabel({ name: "  " })).toEqual({ label: "Open in default browser", icon: null });
+  expect(externalBrowserLabel({ name: "Safari" })).toEqual({ label: "Open in Safari", icon: null });
+  // Only a small PNG data URL becomes the icon; anything else keeps the generic one.
+  expect(externalBrowserLabel({ name: "Safari", icon: "https://tracker.example/icon.png" })).toEqual({
+    label: "Open in Safari",
+    icon: null,
+  });
 });
 
 it("the address shows the active page after navigation without duplicating it below the toolbar", async () => {

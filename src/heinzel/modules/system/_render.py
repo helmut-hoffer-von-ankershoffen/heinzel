@@ -1,5 +1,10 @@
 """How the CLI head presents system results."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system.updater._plugin_standing",
+]
+
 import json
 from typing import TYPE_CHECKING, Any, cast
 

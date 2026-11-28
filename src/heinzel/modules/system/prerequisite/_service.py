@@ -1,5 +1,9 @@
 """A generic external-tool engine; every executable and package recipe comes from its owning module (ADR 0112)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.prerequisite._host",
+]
+
 import re
 from collections.abc import Callable
 from pathlib import Path

@@ -32,18 +32,31 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private var enrollmentTask: Task<Void, Never>?
     private var attemptedEnrollment = false
     private var widgetRefreshRevision = 0
-    private var lastChatRequest: HeinzelChatRequest?
+    private var chatLink = ChatDeepLink()
+    var answer = NativeChatAnswer()
 
-    func sendPrompt(_ request: NativePromptRequest) async -> NativePromptOutcome {
+    func sendPrompt(_ request: NativePromptRequest,
+                    onDelivered: (@MainActor () -> Void)? = nil) async -> NativePromptOutcome {
         guard request.isValid, let workspace,
               request.workspaceScope == ActivityWidgetData.currentScope(for: endpoint.origin), isWidgetWorkspaceCurrent(), widgetContextCurrent,
               hasCommittedWorkspace, case .idle = provisionalLoad,
               workspace.url.map(endpoint.owns) == true else { return .unavailable }
         let revision = documentRevision
+        let arguments: [String: Any] = [
+            "sessionID": request.recipientID, "requestID": request.requestID, "prompt": request.text
+        ]
+        let current = { [self] in
+            revision == documentRevision && isWidgetWorkspaceCurrent() && widgetContextCurrent &&
+                workspace.url.map(endpoint.owns) == true
+        }
         do {
-            let result = try await inspectWorkspace(in: workspace, arguments: [
-                "sessionID": request.recipientID, "requestID": request.requestID, "prompt": request.text
-            ], body: """
+            // The reply is awaited by the app, not the page, so it needs the page's credential before the send.
+            guard let token = try await inspectWorkspace(in: workspace, body: "return token;") as? String else {
+                return .unavailable
+            }
+            guard token.wholeMatch(of: /[A-Za-z0-9_-]{32,}/) != nil else { return .signIn }
+            guard current() else { return .unavailable }
+            let inbox = try await inspectWorkspace(in: workspace, arguments: arguments, body: """
                 const response = await fetch('/api/heinzel/chat', {
                     ...options, method: 'POST',
                     headers: { ...options.headers, 'Content-Type': 'application/json' },
@@ -56,39 +69,66 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 if (answer.session_id !== sessionID || answer.request_id !== requestID ||
                     !['started', 'queued', 'steered'].includes(answer.disposition) ||
                     !Number.isInteger(answer.inbox_position) || answer.inbox_position <= 0) return 'unconfirmed';
-                // Acceptance only writes the inbox. The answer operation runs or safely recovers this exact turn.
-                const reply = await fetch('/api/heinzel/answer-chat', {
-                    ...options, method: 'POST', signal: AbortSignal.timeout(300000),
-                    headers: { ...options.headers, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ session_id: sessionID, request_id: requestID })
-                });
-                if (!reply.ok) return 'unconfirmed';
-                const result = await reply.json();
-                return result.session_id === sessionID && result.request_id === requestID &&
-                    result.message?.role === 'assistant' ? 'accepted' : 'unconfirmed';
+                return 'delivered';
                 """) as? String
-            guard revision == documentRevision, isWidgetWorkspaceCurrent(), widgetContextCurrent,
-                  workspace.url.map(endpoint.owns) == true else { return .unconfirmed }
-            if result == "accepted" { return .accepted }
-            if result == "sign-in" || result == "" { return .signIn }
-            if result == "rejected" { return .rejected }
-            return .unconfirmed
+            guard current() else { return .unconfirmed }
+            switch inbox {
+            case "delivered": onDelivered?()
+            case "sign-in", "": return .signIn
+            case "rejected": return .rejected
+            default: return .unconfirmed
+            }
+            // Acceptance only writes the inbox. The answer operation runs or safely recovers this exact turn; the
+            // app waits for it, so a reload of this page (Open chat) or a closed window does not cut it off.
+            return await answer.answer(origin: endpoint.origin, token: token,
+                                       sessionID: request.recipientID, requestID: request.requestID)
         } catch {
             return .unconfirmed
         }
     }
 
+    #if os(macOS)
+    /// The calendar surface of this workspace with its current session, for the menu bar panel's own view.
+    func menuBarCalendarURL() async -> URL? {
+        guard let workspace, isWidgetWorkspaceCurrent(), widgetContextCurrent, hasCommittedWorkspace,
+              case .idle = provisionalLoad, workspace.url.map(endpoint.owns) == true,
+              let token = try? await inspectWorkspace(in: workspace, body: "return token;") as? String,
+              token.wholeMatch(of: /[A-Za-z0-9_-]{32,}/) != nil,
+              workspace.url.map(endpoint.owns) == true,
+              var url = URLComponents(url: endpoint.origin, resolvingAgainstBaseURL: false) else { return nil }
+        url.path = "/"
+        url.queryItems = [URLQueryItem(name: "surface", value: "menubar-calendar")]
+        url.fragment = "token=" + token
+        return url.url
+    }
+    #endif
+
     func openChat(_ request: HeinzelChatRequest) {
-        guard lastChatRequest != request, NativeRoute.isSessionID(request.id), let workspace,
+        guard NativeRoute.isSessionID(request.id),
+              let ready = chatLink.offer(request, ready: chatDestination(for: request) != nil) else { return }
+        load(chat: ready)
+    }
+
+    /// A chat link that arrived while the page was reloading or not yet current opens once the page is ready.
+    private func openQueuedChat() {
+        guard let queued = chatLink.queued, let ready = chatLink.retry(ready: chatDestination(for: queued) != nil) else { return }
+        load(chat: ready)
+    }
+
+    private func load(chat request: HeinzelChatRequest) {
+        guard let workspace, let destination = chatDestination(for: request) else { return }
+        if workspace.url != destination { workspace.load(URLRequest(url: destination)) }
+    }
+
+    private func chatDestination(for request: HeinzelChatRequest) -> URL? {
+        guard let workspace,
               request.workspaceScope == ActivityWidgetData.currentScope(for: endpoint.origin), isWidgetWorkspaceCurrent(), widgetContextCurrent,
               hasCommittedWorkspace, case .idle = provisionalLoad,
               workspace.url.map(endpoint.owns) == true,
-              var url = URLComponents(url: endpoint.origin, resolvingAgainstBaseURL: false) else { return }
+              var url = URLComponents(url: endpoint.origin, resolvingAgainstBaseURL: false) else { return nil }
         url.path = "/heinzel"
         url.queryItems = [URLQueryItem(name: "chat", value: request.id)]
-        guard let destination = url.url else { return }
-        lastChatRequest = request
-        if workspace.url != destination { workspace.load(URLRequest(url: destination)) }
+        return url.url
     }
 
     func setWidgetActivityEnabled(_ enabled: Bool, revision: Int = 0) {
@@ -251,7 +291,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private weak var noticeAlert: UIAlertController?
     #endif
     private let reportError: (WorkspaceProblem) -> Void
-    private let isWidgetWorkspaceCurrent: () -> Bool
+    var isWidgetWorkspaceCurrent: () -> Bool
     private let isMenuWorkspaceCurrent: () -> Bool
     private let openWorkspaceChooser: () -> Bool
     private let selectedWorkspaceName: () -> String?
@@ -287,6 +327,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         for name in [AlbumLibrary.changed, AlbumLibrary.progress, SoundscapePlayback.changed] {
             NotificationCenter.default.addObserver(self, selector: #selector(albumChanged), name: name, object: nil)
         }
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        NotificationCenter.default.addObserver(self, selector: #selector(webNowPlayingCommand(_:)),
+                                               name: SoundscapePlayback.webCommandRequested, object: nil)
+        #endif
         NotificationCenter.default.addObserver(
             self, selector: #selector(nativeNoticeOpened), name: WorkspaceNotifications.opened, object: nil
         )
@@ -521,6 +565,29 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         workspace.evaluateJavaScript("window.dispatchEvent(new Event('heinzel-album-change'))")
     }
 
+    #if os(iOS) && HEINZEL_APP_INTENTS
+    /// The page's report: `{title, artist, playing}` for its player, or `null` once it is gone.
+    /// The outer optional is a malformed report; the inner nil clears the page's Now Playing.
+    static func webNowPlaying(_ body: Any) -> SoundscapePlayback.WebNowPlaying?? {
+        if body is NSNull { return .some(nil) }
+        guard let body = body as? [String: Any], Set(body.keys) == Set(["title", "artist", "playing"]),
+              let title = body["title"] as? String, !title.isEmpty, title.utf8.count <= 256,
+              let artist = body["artist"] as? String, artist.utf8.count <= 256,
+              let playing = body["playing"] as? NSNumber, CFGetTypeID(playing) == CFBooleanGetTypeID() else { return nil }
+        return .some(SoundscapePlayback.WebNowPlaying(title: title, artist: artist, playing: playing.boolValue))
+    }
+
+    /// A system transport command for the page's own player.
+    @objc private func webNowPlayingCommand(_ note: Notification) {
+        guard let action = note.userInfo?["action"] as? String, ["play", "pause", "stop"].contains(action),
+              isSelected(), hasCommittedWorkspace, case .idle = provisionalLoad,
+              let workspace, workspace.url.map(endpoint.owns) == true else { return }
+        workspace.evaluateJavaScript(
+            "window.dispatchEvent(new CustomEvent('heinzel-now-playing-command', { detail: { action: '\(action)' } }))"
+        )
+    }
+    #endif
+
     @objc private func widgetAlbumPlaybackRequested() {
         guard isSelected(), hasCommittedWorkspace, case .idle = provisionalLoad,
               let workspace, workspace.url.map(endpoint.owns) == true else { return }
@@ -613,22 +680,20 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     return (nil, "Workspace command unavailable")
                 }
                 snapshot["media"] = library.mediaSnapshot(selectedID: playback.selectedID)
-                snapshot["positionSeconds"] = playback.playbackPosition
-                snapshot["durationSeconds"] = playback.albumDuration
-                #if os(iOS)
-                snapshot["active"] = playback.hasActiveSession
-                snapshot["advancing"] = playback.isAdvancing
-                snapshot["albumArtwork"] = playback.showsAlbumArtwork
-                #endif
-                snapshot["playing"] = playback.isPlaying
-                snapshot["volume"] = playback.volume
-                snapshot["muted"] = playback.muted
-                snapshot["effectiveGain"] = playback.effectiveGain
-                snapshot["title"] = playback.currentTitle
-                snapshot["repeatMode"] = playback.repeatMode
+                snapshot.merge(playback.transportSnapshot()) { _, transport in transport }
                 return (snapshot, nil)
             } catch { return (nil, "Album action failed. Check Sound for download status.") }
         }
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        if message.name == "heinzelNowPlaying" {
+            guard revision == documentRevision, case .idle = provisionalLoad else {
+                return (nil, "Workspace command unavailable")
+            }
+            guard let state = Self.webNowPlaying(message.body) else { return (nil, "Now Playing state unavailable") }
+            SoundscapePlayback.shared.publishWebNowPlaying(state)
+            return (true, nil)
+        }
+        #endif
         if message.name == "heinzelNotices", let request = message.body as? [String: Any] {
             guard revision == documentRevision, case .idle = provisionalLoad else {
                 return (nil, "Workspace command unavailable")
@@ -899,8 +964,13 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     func close(_ view: WKWebView) {
         NotificationCenter.default.removeObserver(self, name: SoundscapePlayback.dockRequested, object: nil)
         NotificationCenter.default.removeObserver(self, name: SoundscapePlayback.widgetPlaybackRequested, object: nil)
+        NotificationCenter.default.removeObserver(self, name: SoundscapePlayback.webCommandRequested, object: nil)
         if workspace === view { reportWidgetBackendUnsupported(false); workspace = nil }
         documentRevision &+= 1
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        // A new or lost document has no web player; only its replacement may report one.
+        SoundscapePlayback.shared.publishWebNowPlaying(nil)
+        #endif
         versionRefresh.cancel()
         enrollmentTask?.cancel()
         NotificationCenter.default.removeObserver(self, name: WorkspaceNotifications.opened, object: nil)
@@ -910,6 +980,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         }
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelWorkspaces", contentWorld: .page)
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelAlbum", contentWorld: .page)
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelNowPlaying", contentWorld: .page)
+        #endif
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelNotices", contentWorld: .page)
         view.configuration.userContentController.removeScriptMessageHandler(
             forName: "heinzelExternalLink", contentWorld: .defaultClient
@@ -937,6 +1010,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         reportWidgetBackendUnsupported(false)
         currentNavigation = navigation
         documentRevision &+= 1
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        // A new or lost document has no web player; only its replacement may report one.
+        SoundscapePlayback.shared.publishWebNowPlaying(nil)
+        #endif
         versionRefresh.cancel()
         #if os(iOS)
         noticeAlert?.dismiss(animated: false)
@@ -961,6 +1038,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard webView === workspace, let navigation, currentNavigation === navigation else { return }
         endProvisionalLoad(navigation)
         guard isSelected() || requiresVerification() else { return }
+        openQueuedChat()
         if requiresVerification() {
             let revision = documentRevision
             Task {
@@ -968,7 +1046,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     self.requiresVerification() && self.workspace === webView && revision == self.documentRevision &&
                         self.currentNavigation === navigation
                 } completed: { issue in
-                    if let issue { self.reportError(issue) } else { self.ready() }
+                    if let issue { self.reportError(issue) } else { self.ready(); self.openQueuedChat() }
                 }
                 guard isSelected(), !requiresVerification() else { return }
                 #if os(macOS)
@@ -1119,6 +1197,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard webView === workspace else { return }
         reportWidgetBackendUnsupported(false)
         documentRevision &+= 1
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        // A new or lost document has no web player; only its replacement may report one.
+        SoundscapePlayback.shared.publishWebNowPlaying(nil)
+        #endif
         versionRefresh.cancel()
         currentNavigation = nil
         provisionalLoad = .idle

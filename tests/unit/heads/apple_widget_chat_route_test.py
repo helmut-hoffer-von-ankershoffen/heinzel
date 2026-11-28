@@ -1,0 +1,33 @@
+"""A widget's chat link reaches the page with the workspace view's current state, not the state it was created with.
+
+The coordinator kept the `isWidgetWorkspaceCurrent` closure from when its page was made. After the app opened from a
+Heinzel widget that closure still answered for the old view state, so `openChat` refused and the app showed Today
+instead of the chat (iOS Simulator, 0.9.59 sweep).
+"""
+
+import re
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+APP = Path(__file__).resolve().parents[3] / "apple/App"
+VIEW = (APP / "WorkspaceView.swift").read_text(encoding="utf-8")
+NAVIGATION = (APP / "Navigation.swift").read_text(encoding="utf-8")
+
+
+def update_body() -> str:
+    start = VIEW.index("private func updateWidgetActivity(_ coordinator: Navigation) {")
+    return VIEW[start : VIEW.index("\n    }", start)]
+
+
+def test_each_update_hands_the_coordinator_the_current_workspace_check_before_opening_a_chat() -> None:
+    body = update_body()
+    refresh = "coordinator.isWidgetWorkspaceCurrent = isWidgetWorkspaceCurrent"
+    assert refresh in body
+    assert body.index(refresh) < body.index("guard isSelected()") < body.index("coordinator.openChat(chatRequest)")
+
+
+def test_the_coordinator_check_can_be_replaced() -> None:
+    assert not re.search(r"\blet isWidgetWorkspaceCurrent: \(\) -> Bool", NAVIGATION)
+    assert re.search(r"\bvar isWidgetWorkspaceCurrent: \(\) -> Bool", NAVIGATION)

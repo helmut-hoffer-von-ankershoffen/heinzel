@@ -5,6 +5,10 @@ whatever the umask, and every file is written to a temporary name, flushed to di
 disk never leaves half a file.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._models",
+]
+
 import contextvars
 import fcntl
 import io

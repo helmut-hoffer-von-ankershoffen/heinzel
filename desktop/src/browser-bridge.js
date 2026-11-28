@@ -8,7 +8,7 @@
  *             daemon:  {"ready": true, "version": 1}, or it closes the socket. Nothing else is read before that.
  *   Command   daemon:  {"id": "<1-64 chars>", "command": "<name>", "agent": {"id", "name", "kind"}, "args": {...}}
  *             `agent.id` matches [A-Za-z0-9_.:-]{1,80}; `name` (1-60 chars) is shown on the tab; `kind` is
- *             "heinzel" or "external". Commands and their args: browser-agent.js.
+ *             "heinzel" or "external" (browser-agent.js), or "person" for the cookie import alone (cookie-import.js).
  *   Answer    desktop: {"id", "ok": true, "result": {...}} or {"id", "ok": false, "error": {"code", "message"}}
  *   Event     desktop: {"event": "take-over" | "hand-back" | "stop" | "closed", "agent": "<id>", "tab": "<id>" | null}
  *
@@ -19,6 +19,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { BridgeError, COMMANDS } from "./browser-agent.js";
+import { COOKIE_COMMANDS } from "./cookie-import.js";
 import { hasExactKeys } from "./mini-browser-policy.js";
 
 export const BRIDGE_PATH = "/api/browser-bridge";
@@ -29,7 +30,7 @@ export const BRIDGE_TOKEN_ENV = "HEINZEL_UI_BROWSER_BRIDGE";
 export const newBridgeToken = () => randomBytes(32).toString("base64url");
 const MAX_FRAME = 2 * 1024 * 1024;
 const MAX_RUNNING = 64;
-const KNOWN = new Set(COMMANDS);
+const KNOWN = new Set([...COMMANDS, ...COOKIE_COMMANDS]);
 
 const plain = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 

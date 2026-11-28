@@ -87,6 +87,11 @@ struct WorkspaceView: WebRepresentable {
         configuration.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .page, name: "heinzelWorkspaces"
         )
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        configuration.userContentController.addScriptMessageHandler(
+            context.coordinator, contentWorld: .page, name: "heinzelNowPlaying"
+        )
+        #endif
         var audioMember = ""
         #if os(macOS) || canImport(ScreenCaptureKit)
         if #available(iOS 27, *), offersSystemAudio {
@@ -119,7 +124,12 @@ struct WorkspaceView: WebRepresentable {
             \(localCommands)
             """
         #else
+        #if HEINZEL_APP_INTENTS
+        // The page reports its own player (YouTube) so iOS shows it in Now Playing and the Dynamic Island.
+        let chrome = "mobileWorkspace: true, albumRelease: true, nowPlaying: state => window.webkit.messageHandlers.heinzelNowPlaying.postMessage(state),"
+        #else
         let chrome = "mobileWorkspace: true, albumRelease: true,"
+        #endif
         #endif
         configuration.userContentController.addUserScript(WKUserScript(
             source: WorkspaceLegacyProfileMenu.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true
@@ -316,9 +326,13 @@ struct WorkspaceView: WebRepresentable {
 
     private func updateWidgetActivity(_ coordinator: Navigation) {
         coordinator.reportWidgetBackendUnsupported = reportWidgetBackendUnsupported
+        coordinator.isWidgetWorkspaceCurrent = isWidgetWorkspaceCurrent
         guard isSelected() else { return }
         coordinator.refreshWorkspaceVersion(revision: versionRefreshRevision)
         promptComposer?.navigation = coordinator
+        #if os(macOS)
+        MenuBarWorkspaceLink.shared.navigation = coordinator
+        #endif
         coordinator.setWidgetActivityEnabled(reportsWidgetActivity, revision: widgetRefreshRevision)
         if let chatRequest { coordinator.openChat(chatRequest) }
     }

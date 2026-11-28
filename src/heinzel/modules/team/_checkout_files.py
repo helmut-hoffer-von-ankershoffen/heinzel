@@ -1,5 +1,9 @@
 """Files of a team checkout: read, parse and write them, never through a symbolic link."""
 
+__lazy_modules__ = [
+    "heinzel.modules.team._yaml",
+]
+
 import os
 from pathlib import Path
 

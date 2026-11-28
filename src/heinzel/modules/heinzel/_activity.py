@@ -5,6 +5,10 @@ so a listing stays one journal read per Heinzel. Absent or malformed data counts
 error, so an unknown Heinzel shows as idle.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._turn_activity",
+]
+
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta

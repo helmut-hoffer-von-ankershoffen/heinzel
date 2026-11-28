@@ -45,6 +45,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`team`](#team) | Your team's repository: create one (`hz team new`), join one by its URL (`hz team join`), add people to it. |
 | [`ui`](#ui) | Open the web workspace or manage its optional persistent service. |
 | [`ui.browser`](#uibrowser) | Let a Heinzel or an outside agent use its own tabs in the desktop app's browser. |
+| [`ui.browser.cookie`](#uibrowsercookie) | Bring your Chrome sign-ins into the built-in browser, one site at a time. |
 
 ## `ai`
 
@@ -274,6 +275,7 @@ Keep the built-in browser's bookmarks: a tree of folders and bookmarks.
 | Remove a bookmark, or a folder with everything in it; `restore` brings it back. | `hz system bookmark remove` | `system_bookmark_remove` | — | `POST /api/system/bookmark/remove` | yes | expert |
 | Bring back a removed bookmark or folder to where it was. | `hz system bookmark restore` | `system_bookmark_restore` | — | `POST /api/system/bookmark/restore` | yes | expert |
 | Keep the small icon a bookmarked site showed, per origin. | — | — | — | `POST /api/system/bookmark/favicon` | yes | expert |
+| Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time. | — | — | — | `POST /api/system/bookmark/fetch-favicons` | yes | expert |
 
 ## `system.capability`
 
@@ -659,3 +661,15 @@ Let a Heinzel or an outside agent use its own tabs in the desktop app's browser.
 | Click an element by ref or a point; sending, buying, posting or deleting waits for the person's yes. | — | `ui_browser_click` | — | — | yes |  |
 | Type text into the element at a ref or the focused one, never into password, code or card fields. | — | `ui_browser_type` | — | — | yes |  |
 | Press one key or chord in the focused element; Enter in a form waits for the person's yes. | — | `ui_browser_key` | — | — | yes |  |
+
+## `ui.browser.cookie`
+
+Bring your Chrome sign-ins into the built-in browser, one site at a time.
+
+| Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
+| --- | --- | --- | --- | --- | --- | --- |
+| List the Chrome profiles on this Mac you can import sign-ins from. | `hz ui browser cookie profiles` | — | — | `GET /api/ui/browser/cookie/profiles` |  | expert |
+| Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported. | `hz ui browser cookie preview` | — | — | `GET /api/ui/browser/cookie/preview` |  | expert |
+| Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first. | `hz ui browser cookie import` | — | — | `POST /api/ui/browser/cookie/import` | yes | expert |
+| List the sites whose Chrome cookies are in the built-in browser. | `hz ui browser cookie imported` | — | — | `GET /api/ui/browser/cookie/imported` |  | expert |
+| Take a site's imported cookies out of the built-in browser again; the desktop app asks you first. | `hz ui browser cookie remove` | — | — | `POST /api/ui/browser/cookie/remove` | yes | expert |

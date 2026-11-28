@@ -6,6 +6,10 @@ the owner allowed to run directly. A plugin operation that is not in it is propo
 plugin nor an update that turns an operation `direct` starts writing before the owner said yes (ADR 0162).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.write._models",
+]
+
 import fcntl
 import json
 import os

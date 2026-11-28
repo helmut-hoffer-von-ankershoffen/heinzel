@@ -6,6 +6,20 @@ Host tools are denied by default, except for bounded private proposal operations
 usage remains unpriced: tokens are recorded, with no dollar cost.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._connected_grants",
+    "heinzel.modules.heinzel._connected_read_set_approvals",
+    "heinzel.modules.heinzel._connected_read_set_reviews",
+    "heinzel.modules.heinzel._connected_read_sets",
+    "heinzel.modules.heinzel._levels",
+    "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._scheduled_notifications",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._session_models",
+    "heinzel.modules.heinzel._subscription_slots",
+    "heinzel.modules.heinzel._turn_activity",
+]
+
 import asyncio
 import shutil
 import time

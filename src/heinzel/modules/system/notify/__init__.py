@@ -7,6 +7,10 @@ kept on this machine only (the state directory, bounded, pruned); nothing is sen
 as an extra place: then notices, and a Heinzel's questions, also go to your own direct messages (ADR 0160).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.notify._native",
+]
+
 import os
 import sys
 from typing import Annotated

@@ -228,6 +228,7 @@ struct HeinzelApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(LocalService.self) private var service
     @State private var menu = MacStatusMenu()
+    @AppStorage(MenuBarPreferenceKey.showStatusItem) private var showStatusItem = true
     #else
     @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
     #endif
@@ -250,7 +251,7 @@ struct HeinzelApp: App {
         .commands {
             WorkspaceCommands()
         }
-        MenuBarExtra {
+        MenuBarExtra(isInserted: $showStatusItem) {
             MacStatusMenuView(menu: menu)
         } label: {
             MacStatusLabel(menu: menu, service: service)
@@ -301,9 +302,28 @@ private final class MacWorkspaceHostingView: NSHostingView<AnyView> {
         }
         updateVisibility()
     }
+    private var defaultsObserver: NSObjectProtocol?
+    private var workspaceWindowShown = false
     private func updateVisibility(closing: Bool = false) {
         MacMenuHostSource.scheduler.setVisible(!closing && window?.isVisible == true && window?.isMiniaturized == false,
                                               surface: visibilityID)
+        // The parking window is borderless and never shown; only the titled workspace window counts.
+        workspaceWindowShown = !closing && window?.styleMask.contains(.titled) == true
+        if defaultsObserver == nil {
+            defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
+                                                                      object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateDockPresence() }
+            }
+        }
+        updateDockPresence()
+    }
+    /// While the menu bar item is on, closing the window leaves Heinzel running as an accessory without a Dock icon.
+    private func updateDockPresence() {
+        let shown = UserDefaults.standard.object(forKey: MenuBarPreferenceKey.showStatusItem) as? Bool ?? true
+        let policy: NSApplication.ActivationPolicy =
+            MacDockPresence.policy(statusItemShown: shown, workspaceWindowVisible: workspaceWindowShown) == .accessory
+            ? .accessory : .regular
+        if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
     }
 }
 
@@ -323,10 +343,10 @@ private struct MacStatusLabel: View {
     let service: LocalService
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Image(systemName: menu.status.symbol)
-            .foregroundStyle(menu.status == .attention ? Color.orange : Color.primary)
-            .symbolEffect(.pulse, isActive: menu.status == .working)
-            .accessibilityLabel(menu.status.label)
+        // A template image: macOS draws it for light, dark and tinted menu bars. The status stays in its label.
+        Image("MenuBarIcon")
+            .renderingMode(.template)
+            .accessibilityLabel("Heinzelmännchen, \(menu.status.label)")
             .task {
                 _ = menu.host(service: service)
                 menu.preferences.start {
@@ -444,78 +464,93 @@ private struct MacStatusMenuView: View {
     var quickChatWindow = false
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
+    @AppStorage(MenuBarPreferenceKey.showStatusItem) private var showStatusItem = true
     @State private var visibilityID = UUID().uuidString
-    @State private var showingQuickChat = false
+    @State private var showingSettings = false
     private func open(_ route: NativeRoute) {
         menu.pending = route
         openWindow(id: "workspace")
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    private func close() {
+        // SwiftUI has no dismissal for a menu bar extra's panel; closing its key window is the supported route.
+        if quickChatWindow { dismissWindow(id: "quick-chat") } else { NSApp.keyWindow?.close() }
+    }
+
     var body: some View {
         ScrollView {
         VStack(alignment: .leading, spacing: 12) {
+            if let composer = menu.quickChat, let scope = menu.snapshot?.workspaceScope {
+                MenuBarQuickEntry(composer: composer, scope: scope, openChat: { request in
+                    open(.chat(workspace: request.workspaceScope, id: request.recipientID))
+                }, close: close)
+                .onChange(of: composer.search) { _, _ in menu.prepareQuickChat?() }
+                .onChange(of: composer.page) { _, _ in menu.prepareQuickChat?() }
+            } else {
+                Text("Open a workspace to write to a Heinzel. Your drafts are kept for each workspace.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            if menu.available {
+                MenuBarCalendar(openCalendar: openCalendar)
+                    .id(menu.scope)
+            }
+            Divider()
             if let snapshot = menu.snapshot, snapshot.expiresAt > .now, let scope = snapshot.workspaceScope {
-                Text("\(snapshot.awake) awake · \(snapshot.waiting) waiting")
-                if snapshot.roster.isEmpty { Text("No Heinzels yet") }
-                let attention = snapshot.menuNeedsAttention
-                if !attention.isEmpty {
-                    Text("NEEDS ATTENTION").font(.caption)
-                    statusRows(attention, scope: scope)
+                DisclosureGroup("\(snapshot.awake) awake · \(snapshot.waiting) waiting") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if snapshot.roster.isEmpty { Text("No Heinzels yet") }
+                        let attention = snapshot.menuNeedsAttention
+                        if !attention.isEmpty {
+                            Text("NEEDS ATTENTION").font(.caption).accessibilityAddTraits(.isHeader)
+                            statusRows(attention, scope: scope)
+                        }
+                        Text("ALL").font(.caption).accessibilityAddTraits(.isHeader)
+                        statusRows(snapshot.roster, scope: scope)
+                    }
                 }
-                Text("ALL").font(.caption)
-                statusRows(snapshot.roster, scope: scope)
             } else {
                 Text(menu.status == .offline ? "Workspace offline" : "Workspace status out of date")
             }
-            Divider()
-            Menu("Switch Workspace") {
-                MacWorkspaceSwitcher(menu: menu) { choice in
-                    guard menu.canSwitchWorkspace, menu.pendingWorkspace == nil else { return }
-                    menu.pendingWorkspace = choice
-                    openWindow(id: "workspace")
-                    NSApp.activate(ignoringOtherApps: true)
+            HStack {
+                Button("Open Heinzel") { open(.workspace) }
+                Menu("Switch Workspace") {
+                    MacWorkspaceSwitcher(menu: menu) { choice in
+                        guard menu.canSwitchWorkspace, menu.pendingWorkspace == nil else { return }
+                        menu.pendingWorkspace = choice
+                        openWindow(id: "workspace")
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
+                }
+                .fixedSize()
+                .disabled(!menu.canSwitchWorkspace || menu.pendingWorkspace != nil)
+                .help("Finish or clear your workspace link before switching workspaces.")
+            }
+            DisclosureGroup("Menu bar settings", isExpanded: $showingSettings) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Show Heinzel in the menu bar", isOn: Binding(get: { showStatusItem }, set: { shown in
+                        showStatusItem = shown
+                        // Without the item and the window the app would be unreachable: bring the window back.
+                        if !shown { open(.workspace) }
+                    }))
+                    Text("Global shortcut · Default ⌥Space").font(.caption)
+                    if let shortcut = menu.preferences.shortcut {
+                        Text("Saved shortcut: \(shortcut.label)").font(.caption)
+                    }
+                    ShortcutRecorder { menu.preferences.apply($0) }.frame(height: 28)
+                    HStack {
+                        Button("Use ⌥Space") { menu.preferences.apply(.standard) }
+                        Button("Turn Shortcut Off") { menu.preferences.apply(nil) }
+                    }
+                    Text(menu.preferences.shortcutMessage).font(.caption)
+                    Text("Launch at login: \(menu.preferences.loginStatus)").font(.caption)
+                    HStack {
+                        Button("Enable at Login") { menu.preferences.setLogin(true) }
+                        Button("Disable at Login") { menu.preferences.setLogin(false) }
+                    }
+                    if let error = menu.preferences.loginError { Text(error).font(.caption) }
                 }
             }
-            .disabled(!menu.canSwitchWorkspace || menu.pendingWorkspace != nil)
-            .help("Finish or clear your workspace link before switching workspaces.")
-            Button("Quick Chat…") {
-                menu.prepareQuickChat?()
-                showingQuickChat.toggle()
-            }
-            if showingQuickChat || quickChatWindow {
-                if let composer = menu.quickChat {
-                    NativePromptSheet(composer: composer, openWorkspace: { open(.workspace) }, openChat: { request in
-                        open(.chat(workspace: request.workspaceScope, id: request.recipientID))
-                    }, inline: true, closeInline: {
-                        showingQuickChat = false
-                        if quickChatWindow { dismissWindow(id: "quick-chat") }
-                    })
-                    .onChange(of: composer.search) { _, _ in menu.prepareQuickChat?() }
-                    .onChange(of: composer.page) { _, _ in menu.prepareQuickChat?() }
-                } else {
-                    Text("Open a workspace to choose a Heinzel. Your drafts are kept for each workspace.")
-                        .font(.callout)
-                }
-            }
-            Button("Open Heinzel") { open(.workspace) }
-            Divider()
-            Text("Quick Chat shortcut · Default ⌥Space").font(.caption)
-            if let shortcut = menu.preferences.shortcut {
-                Text("Saved shortcut: \(shortcut.label)").font(.caption)
-            }
-            ShortcutRecorder { menu.preferences.apply($0) }.frame(height: 28)
-            HStack {
-                Button("Use ⌥Space") { menu.preferences.apply(.standard) }
-                Button("Turn Shortcut Off") { menu.preferences.apply(nil) }
-            }
-            Text(menu.preferences.shortcutMessage).font(.caption)
-            Text("Launch at login: \(menu.preferences.loginStatus)").font(.caption)
-            HStack {
-                Button("Enable at Login") { menu.preferences.setLogin(true) }
-                Button("Disable at Login") { menu.preferences.setLogin(false) }
-            }
-            if let error = menu.preferences.loginError { Text(error).font(.caption) }
         }
         .padding(16)
         }
@@ -523,6 +558,19 @@ private struct MacStatusMenuView: View {
         .frame(maxHeight: 640)
         .onAppear { MacMenuHostSource.scheduler.setVisible(true, surface: visibilityID); menu.restart(); menu.prepareQuickChat?(); menu.preferences.refreshLogin() }
         .onDisappear { MacMenuHostSource.scheduler.setVisible(false, surface: visibilityID) }
+    }
+
+    /// Opens the main window, then asks its page for the calendar panel once the window can take the request.
+    private func openCalendar() {
+        open(.workspace)
+        Task { @MainActor in
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(250))
+                var handled = true
+                WorkspaceMenuRequest.send(.calendar) { handled = false }
+                if handled { return }
+            }
+        }
     }
 
     private func statusRows(_ rows: [WidgetHeinzel], scope: String) -> some View {
@@ -535,6 +583,7 @@ private struct MacStatusMenuView: View {
                     }
                 }
             }
+            .accessibilityHint("Opens the chat")
         }
     }
 }
@@ -561,6 +610,7 @@ private extension FocusedValues {
 private struct WorkspaceCommands: Commands {
     @FocusedValue(\.workspaceMenuAvailable) private var workspaceAvailable
     @FocusedValue(\.connectionMenuAvailable) private var connectionAvailable
+    @AppStorage(MenuBarPreferenceKey.showStatusItem) private var showStatusItem = true
     private let website = "https://heinzel.team"
     private let repository = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel"
 
@@ -580,6 +630,7 @@ private struct WorkspaceCommands: Commands {
             }
             .keyboardShortcut(",", modifiers: [.command, .shift])
             .disabled(connectionAvailable != true)
+            Toggle("Show in Menu Bar", isOn: $showStatusItem)
         }
         CommandGroup(replacing: .newItem) {
             command("New Chat", .newChat).keyboardShortcut("n")

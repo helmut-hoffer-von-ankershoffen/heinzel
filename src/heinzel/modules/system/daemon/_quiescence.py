@@ -1,5 +1,14 @@
 """The daemon's quiescence: proof that no unit runs or is queued before an install or removal touches it."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._abandoned_mutation",
+    "heinzel.modules.system.daemon._handover_files",
+    "heinzel.modules.system.daemon._manager_commands",
+    "heinzel.modules.system.daemon._ownership",
+    "heinzel.modules.system.daemon._runtime",
+    "heinzel.modules.system.daemon._units",
+]
+
 import json
 import os
 import re

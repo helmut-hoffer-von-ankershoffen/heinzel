@@ -1,5 +1,6 @@
 // The bookmarks' data: `hz system bookmark` operations. The tree is owner data in hz, never in the browser's storage.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { api, type SchemaBookmarkList, unwrap } from "@/api/client";
 import type { Place } from "./tree";
 
@@ -37,7 +38,39 @@ export const bookmarkCalls = {
   restore: (entry: string) => unwrap(api.POST("/system/bookmark/restore", { params: { query: { entry } } })),
   favicon: (input: { origin: string; image: string }) =>
     unwrap(api.POST("/system/bookmark/favicon", { params: { query: input } })),
+  fetchFavicons: () => unwrap(api.POST("/system/bookmark/fetch-favicons")),
 };
+
+/** Origins already handed to hz in this page: each is asked once, whether hz found an icon or not. */
+const asked = new Set<string>();
+/** hz asks this many sites per call, the first in order; the answer re-renders and the next call takes the rest. */
+const FETCH_PER_CALL = 6;
+
+/**
+ * hz fetches the icons of bookmarked sites that have none yet from each site itself (never a favicon service, never a
+ * request from this browser); the navigation shows a globe meanwhile and for sites without one.
+ */
+export function useFetchMissingFavicons(list: SchemaBookmarkList | undefined) {
+  const fetchIcons = useBookmarkCall(bookmarkCalls.fetchFavicons);
+  const { mutate } = fetchIcons;
+  const missing = (list?.bookmarks ?? [])
+    .map((entry) => entry.origin)
+    .filter(
+      (origin): origin is string =>
+        Boolean(origin) && !list?.favicons?.[origin as string] && !asked.has(origin as string),
+    );
+  const key = [...new Set(missing)].sort().join(" ");
+  useEffect(() => {
+    if (!key) return;
+    for (const origin of key.split(" ").slice(0, FETCH_PER_CALL)) asked.add(origin);
+    mutate(undefined);
+  }, [key, mutate]);
+}
+
+/** Tests start each case with a page that asked nothing yet. */
+export function forgetAskedFavicons() {
+  asked.clear();
+}
 
 /** Run one bookmark call; its answer is the whole new tree, shown at once everywhere. */
 export function useBookmarkCall<Input>(call: (input: Input) => Promise<SchemaBookmarkList>) {

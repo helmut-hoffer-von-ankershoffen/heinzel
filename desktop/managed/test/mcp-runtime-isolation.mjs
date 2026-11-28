@@ -7,7 +7,15 @@ import { openProfile } from "../build/src/profile.js";
 
 const [root, executable] = process.argv.slice(2);
 const profile = openProfile(join(root, "profiles"), { name: "fictional", channel: "development" });
-const runtime = new OwnedMcpRuntime({ profile, executable: () => executable });
+// A stopped generation's profile is removed with its server: read the audits while it is still there.
+let records = [];
+const runtime = new OwnedMcpRuntime({
+  profile,
+  executable: () => executable,
+  record: (running) => {
+    if (running === null) records = audits(profile.directory);
+  },
+});
 let ready, stopped;
 try {
   ready = await runtime.start();
@@ -23,8 +31,8 @@ function audits(folder) {
     return entry.name.startsWith(".fixture-audit-") ? [JSON.parse(readFileSync(path, "utf8"))] : [];
   });
 }
-const records = audits(profile.directory);
 assert(records.length >= 4);
+assert.deepEqual(audits(profile.directory), [], "the stopped generation's profile is gone");
 process.stdout.write(
   JSON.stringify({
     audits: records.length,

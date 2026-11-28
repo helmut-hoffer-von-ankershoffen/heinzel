@@ -16,6 +16,8 @@ _PUBLISHED_MODULE = "heinzel.kernel.ai._features"
 
 FEATURES: dict[str, str] = {
     "native_audio": "Music tracks from media.heinzel.team in the sound player; a project's hz.toml can't switch it.",
+    "managed_mcp": "Start the Heinzel app's own MCP server from the CLI and the web app (ADR 0175); check and stop "
+    "always work.",
     "push_notices": "Notices also pushed to the iPhone, iPad and Mac apps, end-to-end encrypted through the Heinzel "
     "push relay (ADR 0176); a project's hz.toml can't switch it.",
 }

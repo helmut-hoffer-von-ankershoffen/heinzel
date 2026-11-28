@@ -4,6 +4,10 @@ Tracks are dark behind the feature `native_audio` (ADR 0166): with it off they a
 tracks isn't offered, and the page's CSP admits no media origin.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.sound._models",
+]
+
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import ClassVar

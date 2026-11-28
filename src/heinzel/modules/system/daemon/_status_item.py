@@ -7,6 +7,13 @@ they happen (the CLI and the web app are the heads that install, ADR 0020); paus
 operations the same way.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._models",
+    "heinzel.modules.system.daemon._resident",
+    "heinzel.modules.system.daemon._service",
+    "heinzel.modules.system.daemon._units",
+]
+
 from datetime import UTC, datetime, timedelta
 
 from heinzel import DetailLine, LiveTime, RunCommand, RunOperation, StatusItem, WidgetAction, __version__

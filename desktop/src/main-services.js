@@ -3,8 +3,10 @@ import path from "node:path";
 import { BrowserWindow, WebContentsView, app, dialog, nativeImage, session, shell } from "electron";
 import { createBrowserAgent } from "./browser-agent.js";
 import { createBrowserBridge, newBridgeToken } from "./browser-bridge.js";
+import { askConsent, createCookieImport, websiteCookies, withCookieImport } from "./cookie-import.js";
 import { lifecycle } from "./connection.js";
 import { createMediaPlayer } from "./media-player.js";
+import { createMcpOwner } from "./mcp-owner.js";
 import { createMiniBrowser, deviceDialog, smallFavicon } from "./mini-browser.js";
 import { createOwnedCli, developmentCli, installedCli } from "./owned-cli.js";
 import { createSettingsStore } from "./settings-store.js";
@@ -42,6 +44,12 @@ export function createServices() {
     openExternal: (url, window) => activations.get(window.webContents)?.open(url) ?? false,
     // A page's icon becomes a 32-pixel PNG: small enough for a tab, a bookmark and the navigation.
     faviconImage: (buffer) => smallFavicon(buffer, (bytes) => nativeImage.createFromBuffer(bytes)),
+    // "Open in Safari": the app the system opens https links with (macOS and Windows), with its icon at 32 pixels.
+    externalBrowser: async () => {
+      if (process.platform !== "darwin" && process.platform !== "win32") return null;
+      const { name, icon } = await app.getApplicationInfoForProtocol("https://example.com/");
+      return { name, icon: icon?.isEmpty() ? null : icon?.resize({ width: 32, height: 32, quality: "best" }).toDataURL() };
+    },
   });
   // The media player's embed shares the sidebar browser's website partition, so one sign-in counts in both.
   ctx.mediaPlayer = createMediaPlayer({
@@ -61,15 +69,30 @@ export function createServices() {
   ctx.browserBridge = createBrowserBridge({
     connection: () => (ctx.stopping || ctx.quitting ? null : ctx.instance.currentConnection()),
     token: ctx.bridgeToken,
-    engine: createBrowserAgent({
+    engine: withCookieImport(createBrowserAgent({
       tabs: ctx.miniBrowser.agents,
       window: () => {
         const focused = BrowserWindow.getFocusedWindow();
         return focused && windows.has(focused) && !focused.isDestroyed() ? focused : ownedWindows()[0] ?? null;
       },
     }),
+    // The person's Chrome import (ADR 0173) writes into the website partition only, never the product's session, and
+    // only under a grant from this native dialog, which no hz process, script or web page can answer.
+    createCookieImport({
+      cookies: () => websiteCookies(session),
+      ask: (options, seconds) => {
+        const focused = BrowserWindow.getFocusedWindow();
+        const window = focused && windows.has(focused) && !focused.isDestroyed() ? focused : ownedWindows()[0] ?? null;
+        return askConsent({ app, dialog, window, options, seconds });
+      },
+    })),
     listen: ctx.miniBrowser.agents.listen,
   });
   ctx.managedMac = app.isPackaged && process.platform === "darwin";
   ctx.ownedCli = createOwnedCli({ executable: app.isPackaged ? installedCli : () => developmentCli(), bridgeToken: ctx.bridgeToken, probe: (connection) => ctx.probeLocal ? ctx.probeLocal(connection) : lifecycle(connection), probeContext: () => ctx.foreground === false ? null : ctx.probeEpoch ?? 0, env: { HZ_CALLER: "desktop-app" } });
+  // The one owner of the app's MCP server (ADR 0175): the CLI it runs is the app's choice, never a page's.
+  ctx.mcpOwner = createMcpOwner({
+    profileRoot: () => path.join(app.getPath("userData"), "mcp-owner"),
+    executable: app.isPackaged ? installedCli : () => developmentCli(),
+  });
 }

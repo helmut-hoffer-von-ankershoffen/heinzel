@@ -5,10 +5,11 @@ import { useNavigate } from "react-router";
 import type { SchemaBookmark } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { NAV_LIST, RAIL_LIST } from "@/layout/navRows";
 import { cn } from "@/lib/utils";
 import { Favicon } from "./Favicon";
 import { openBookmark } from "./open";
-import { useBookmarks } from "./queries";
+import { useBookmarks, useFetchMissingFavicons } from "./queries";
 import { entries, shownEntries, type TreeKey, topLevel, treeStep } from "./tree";
 
 type Props = Readonly<{
@@ -51,6 +52,7 @@ export function BookmarkNavigation({ compact = false, linkClass }: Props) {
   const [focused, setFocused] = useState<string | null>(null);
   const tree = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  useFetchMissingFavicons(bookmarks.data);
   const all = entries(bookmarks.data);
   if (!all.length) return null;
   const icon = (entry: SchemaBookmark) => (
@@ -61,13 +63,14 @@ export function BookmarkNavigation({ compact = false, linkClass }: Props) {
     const top = topLevel(bookmarks.data);
     if (!top.length) return null;
     return (
-      <ul aria-label={t("bookmarks.title")} className="mt-2 flex flex-col items-center gap-0.5">
+      <ul aria-label={t("bookmarks.title")} className={cn(RAIL_LIST, "mt-2")}>
         {top.map((entry) => (
           <li key={entry.id}>
             <Button
               type="button"
               variant="ghost"
-              className={cn(linkClass, "h-auto px-[inherit]")}
+              size="icon"
+              className={linkClass}
               title={entry.title}
               aria-label={entry.title}
               onClick={() => openBookmark(entry.url)}
@@ -113,7 +116,7 @@ export function BookmarkNavigation({ compact = false, linkClass }: Props) {
         role="tree"
         aria-label={t("bookmarks.title")}
         onKeyDown={onKeyDown}
-        className="flex max-h-64 flex-col gap-0.5 overflow-y-auto"
+        className={cn(NAV_LIST, "max-h-64 overflow-y-auto")}
       >
         {shown.map((entry) => {
           const depth = entry.depth ?? 0;
@@ -123,7 +126,8 @@ export function BookmarkNavigation({ compact = false, linkClass }: Props) {
             "data-bookmark": entry.id,
             tabIndex: entry.id === tabStop ? 0 : -1,
             onFocus: () => setFocused(entry.id),
-            className: cn(linkClass, "h-auto w-full justify-start text-left font-normal"),
+            // The navigation's own row: its height, padding and touch target; only the indent is the tree's.
+            className: cn(linkClass, "w-full justify-start text-left font-normal"),
             style: { paddingLeft: `${0.625 + depth * 0.875}rem` },
           } as const;
           return entry.kind === "folder" ? (

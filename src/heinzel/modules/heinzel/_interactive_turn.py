@@ -4,6 +4,34 @@ This is not a registered operation: selecting a model and granting external tool
 Only the deterministic local tool below can execute. Other requests become private proposals, never effects.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._budget_reservation",
+    "heinzel.modules.heinzel._claude_subscription_model",
+    "heinzel.modules.heinzel._connected_grants",
+    "heinzel.modules.heinzel._connected_read_set_approvals",
+    "heinzel.modules.heinzel._connected_read_set_inputs",
+    "heinzel.modules.heinzel._connected_read_set_preview",
+    "heinzel.modules.heinzel._direct_tools",
+    "heinzel.modules.heinzel._engine",
+    "heinzel.modules.heinzel._host_tools",
+    "heinzel.modules.heinzel._input_receipts",
+    "heinzel.modules.heinzel._model_admission",
+    "heinzel.modules.heinzel._model_grants",
+    "heinzel.modules.heinzel._playbook_adoption",
+    "heinzel.modules.heinzel._priced_model",
+    "heinzel.modules.heinzel._schedule_suggestions",
+    "heinzel.modules.heinzel._scheduled_notifications",
+    "heinzel.modules.heinzel._session_bodies",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._session_models",
+    "heinzel.modules.heinzel._source_set_suggestions",
+    "heinzel.modules.heinzel._source_suggestions",
+    "heinzel.modules.heinzel._turn_activity",
+    "heinzel.modules.heinzel._turn_authority_fence",
+    "heinzel.modules.heinzel._turn_skill_adapter",
+    "heinzel.modules.heinzel._user_proposal_tools",
+]
+
 import contextlib
 import hashlib
 import json

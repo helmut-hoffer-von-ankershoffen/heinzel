@@ -1,5 +1,10 @@
 """Internal human-proof lifecycle for a whole read set; no provider execution or registered operation."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._connected_read_set_reviews",
+    "heinzel.modules.heinzel._session_bodies",
+]
+
 import json
 import secrets
 from datetime import timedelta

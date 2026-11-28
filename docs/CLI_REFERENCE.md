@@ -4365,6 +4365,9 @@ $ hz system serve [OPTIONS] COMMAND [ARGS]...
 * `mcp-check-project`: (expert) Say whether a harness&#x27;s MCP...
 * `mcp-install`: (expert) Add hz&#x27;s stdio server to a...
 * `mcp-install-project`: (expert) Create a new project MCP config;...
+* `mcp-owned-check`: (expert) Ask the Heinzel app whether its...
+* `mcp-owned-start`: (expert) Ask the Heinzel app to start its...
+* `mcp-owned-stop`: (expert) Ask the Heinzel app to stop its...
 * `mcp-start`: (expert) Serve MCP to other agents at /mcp...
 * `mcp-status`: (expert) Say whether MCP is on, where it...
 * `mcp-stop`: (expert) Stop serving MCP at /mcp; open...
@@ -4501,6 +4504,52 @@ $ hz system serve mcp-install-project [OPTIONS]
 
 * `--client <claude|codex|cursor>`: Client whose project configuration to create.  [required]
 * `--project <path>`: Existing project directory other than home; no global configuration is changed.  [required]
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-owned-check`
+
+(expert) Ask the Heinzel app whether its MCP server answers an authenticated initialize.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-owned-check [OPTIONS]
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-owned-start`
+
+(expert) Ask the Heinzel app to start its own MCP server: a fresh profile and read token each time.
+
+The app chooses which hz runs; nothing here can change that.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-owned-start [OPTIONS]
+```
+
+**Options**:
+
+* `-y, --yes`: Don&#x27;t ask; for scripts.
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-owned-stop`
+
+(expert) Ask the Heinzel app to stop its MCP server; processes the server started are not checked.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-owned-stop [OPTIONS]
+```
+
+**Options**:
+
+* `-y, --yes`: Don&#x27;t ask; for scripts.
 * `--help`: Show this message and exit.
 
 #### `hz system serve mcp-start`
@@ -5400,6 +5449,7 @@ $ hz ui [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `attach`: Start the owned web service if needed and...
+* `browser`: (expert) Let a Heinzel or an outside agent...
 * `install`: Install web availability after login,...
 * `open`: Open the owned web service, or run in the...
 * `restart`: Restart the owned web service with its...
@@ -5421,6 +5471,134 @@ $ hz ui attach [OPTIONS]
 
 * `--json`: Print JSON.
 * `--bridge-token-stdin`: Read the desktop app&#x27;s browser-bridge token from standard input and register it.
+* `--help`: Show this message and exit.
+
+### `hz ui browser`
+
+(expert) Let a Heinzel or an outside agent use its own tabs in the desktop app&#x27;s browser.
+
+**Usage**:
+
+```console
+$ hz ui browser [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `cookie`: (expert) Bring your Chrome sign-ins into...
+
+#### `hz ui browser cookie`
+
+(expert) Bring your Chrome sign-ins into the built-in browser, one site at a time.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `import`: (expert) Import the chosen sites&#x27; Chrome...
+* `imported`: (expert) List the sites whose Chrome...
+* `preview`: (expert) Show which sites a Chrome profile...
+* `profiles`: (expert) List the Chrome profiles on this...
+* `remove`: (expert) Take a site&#x27;s imported cookies...
+
+##### `hz ui browser cookie import`
+
+(expert) Import the chosen sites&#x27; Chrome cookies into the built-in browser; the desktop app asks you first.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie import [OPTIONS] {site}...
+```
+
+**Arguments**:
+
+* `site... <list[str]>`: A site as the dry run lists it, such as example.org; repeat for each.  [required]
+
+**Options**:
+
+* `--profile <str>`: Chrome&#x27;s profile folder, such as Default or Profile 1.  [default: Default]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+##### `hz ui browser cookie imported`
+
+(expert) List the sites whose Chrome cookies are in the built-in browser.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie imported [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+##### `hz ui browser cookie preview`
+
+(expert) Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie preview [OPTIONS]
+```
+
+**Options**:
+
+* `--profile <str>`: Chrome&#x27;s profile folder, such as Default or Profile 1.  [default: Default]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+##### `hz ui browser cookie profiles`
+
+(expert) List the Chrome profiles on this Mac you can import sign-ins from.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie profiles [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+##### `hz ui browser cookie remove`
+
+(expert) Take a site&#x27;s imported cookies out of the built-in browser again; the desktop app asks you first.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie remove [OPTIONS]
+```
+
+**Options**:
+
+* `--site <list[str]>`: An imported site to take out again; repeat for each.
+* `--every / --no-every`: Remove the imported cookies of every site.  [default: no-every]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
 ### `hz ui install`

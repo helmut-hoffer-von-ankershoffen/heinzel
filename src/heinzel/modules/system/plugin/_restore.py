@@ -3,6 +3,10 @@
 `PluginService.recorded`, `missing_check` and `restore` use these; the install itself stays in the service.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.plugin._models",
+]
+
 import contextlib
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path

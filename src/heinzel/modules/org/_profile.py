@@ -7,6 +7,12 @@ is configured as the defaults. The answers go to your user configuration, `[org]
 step can't write what `hz system config set` would refuse.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.org",
+    "heinzel.modules.org._discovery",
+    "heinzel.modules.org._models",
+]
+
 from contextlib import suppress
 from pathlib import Path
 from zoneinfo import available_timezones
