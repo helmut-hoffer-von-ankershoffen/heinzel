@@ -250,6 +250,7 @@ does not inherit it.
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `name` | `HZ_TEAM__NAME` | `None` | What your team is called here, e.g. Payments. Shown in the team graph and on your profile. Example: "Payments". Never read from a project's hz.toml. |
+| `short_name` | `HZ_TEAM__SHORT_NAME` | `None` | A compact team label, up to 16 characters. Leave it empty to use a suggestion from the team name. Example: "DS". Never read from a project's hz.toml. |
 | `repository` | `HZ_TEAM__REPOSITORY` | `None` | Your team repository's address, the invite others join with; empty for a team repository that exists only on this computer. Example: "https://github.com/example/team.git". Never read from a project's hz.toml. |
 | `checkout` | `HZ_TEAM__CHECKOUT` | `None` | The folder your team repository is checked out in; its workflows folder holds the team's contracts. Never read from a project's hz.toml. |
 | `layer` | `HZ_TEAM__LAYER` | `None` | The layer plugin your team uses, by module name, when your team repository names none or you want another. Never read from a project's hz.toml. |

@@ -58,6 +58,7 @@ from heinzel.modules.team._models import (
     check_login,
     check_name,
     check_role,
+    suggest_team_short_name,
 )
 from heinzel.modules.team._repo import (
     GITHUB_REPOSITORY,
@@ -554,7 +555,10 @@ class TeamService:
         """Your team as configured, and what its repository says; problems are listed, never raised."""
         checkout = self.checkout
         exists = bool(checkout and checkout.is_dir())
-        show = TeamShow(repository=self._settings.repository, checkout=checkout, exists=exists)
+        short = self._settings.short_name or suggest_team_short_name(self._settings.name or "") or None
+        show = TeamShow(
+            repository=self._settings.repository, checkout=checkout, exists=exists, short_name_effective=short
+        )
         if checkout is None:
             show.next = [
                 "Join the team you were invited to: hz team join <url>",

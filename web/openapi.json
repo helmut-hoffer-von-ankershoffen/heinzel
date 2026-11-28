@@ -19609,6 +19609,18 @@
             ],
             "description": "The team repository's URL.",
             "title": "Repository"
+          },
+          "short_name_effective": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The compact team label to show: `team.short_name` when set, else the suggestion from `team.name` (initials, or the first 8 characters of one word); none without either.",
+            "title": "Short Name Effective"
           }
         },
         "required": [

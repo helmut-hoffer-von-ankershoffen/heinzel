@@ -4874,7 +4874,7 @@ Module `team`. Changes state. Result: `TeamPlan {operation: 'new' \| 'join' \| '
 
 Show your team: its repository, checkout and members, and what is wrong with them.
 
-Module `team`. Read-only. Result: `TeamShow {repository: string \| null, checkout: string \| null, exists: boolean, name: string \| null, plugin: string \| null, members: list[MemberView], problems: list[string], next: list[string]}`.
+Module `team`. Read-only. Result: `TeamShow {repository: string \| null, checkout: string \| null, exists: boolean, name: string \| null, short_name_effective: string \| null, plugin: string \| null, members: list[MemberView], problems: list[string], next: list[string]}`.
 
 ```json
 {

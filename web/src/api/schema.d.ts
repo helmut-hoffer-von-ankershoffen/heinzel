@@ -16279,6 +16279,11 @@ export interface components {
              * @description The team repository's URL.
              */
             repository: string | null;
+            /**
+             * Short Name Effective
+             * @description The compact team label to show: `team.short_name` when set, else the suggestion from `team.name` (initials, or the first 8 characters of one word); none without either.
+             */
+            short_name_effective?: string | null;
         };
         /**
          * TemplateView

@@ -379,39 +379,57 @@ describe("Onboarding focus and answers", { timeout: 20_000 }, () => {
 });
 
 describe("Onboarding team name", { timeout: 20_000 }, () => {
-  const named = (name: string) => ({
-    ...config,
-    settings: [
-      ...config.settings,
-      {
-        section: "team",
-        key: "name",
-        value: name,
-        default: null,
-        source: "user",
-        env: "HZ_TEAM__NAME",
-        description: "Team name.",
+  it("suggests a short name while typing and keeps the saved override after a rename and reopen", async () => {
+    let name = "";
+    let shortName = "";
+    const api = {
+      ...answers,
+      "/api/system/config/show": () => ({
+        ...config,
+        settings: [
+          ...config.settings,
+          { section: "team", key: "name", value: name || null, source: name ? "user" : "default" },
+          { section: "team", key: "short_name", value: shortName || null, source: shortName ? "user" : "default" },
+        ],
+      }),
+      "/api/system/config/set": (request: Request) => {
+        const params = new URL(request.url).searchParams;
+        const value = params.get("value") ?? "";
+        if (params.get("key") === "team.name") name = value;
+        if (params.get("key") === "team.short_name") shortName = JSON.parse(value);
+        return "/tmp/x";
       },
-    ],
-  });
-
-  it("saves the team name through hz when the field is left, and shows it again after a reload", async () => {
-    const { calls } = mockApi(answers);
+    };
+    const { calls } = mockApi(api);
     const user = userEvent.setup();
     const first = renderAt("/doctor?onboarding=");
     const dialog = await screen.findByRole("dialog", { name: "Set up hz" });
     await user.click(within(dialog).getByRole("button", { name: /Your team/ }));
-    await user.type(await within(dialog).findByLabelText("Team name"), "Payments{Enter}");
+    const full = await within(dialog).findByLabelText("Team name");
+    const short = within(dialog).getByLabelText("Team short name");
+    await user.type(full, "Design Systems");
+    expect(short).toHaveAttribute("placeholder", "DS");
+    expect(short).toHaveValue("");
+    await user.tab();
     await waitFor(() => {
       const set = calls.find((call) => call.url.includes("/api/system/config/set") && call.url.includes("team.name"));
-      expect(new URL(set?.url ?? "http://x").searchParams.get("value")).toBe("Payments");
+      expect(new URL(set?.url ?? "http://x").searchParams.get("value")).toBe("Design Systems");
     });
+    await user.tab();
+    expect(calls.some((call) => call.url.includes("team.short_name") && call.method === "POST")).toBe(false);
+    await user.type(short, "Studio{Enter}");
+    await waitFor(() => expect(shortName).toBe("Studio"));
+    await user.clear(full);
+    await user.type(full, "Product Studio{Enter}");
+    await waitFor(() => expect(name).toBe("Product Studio"));
+    expect(short).toHaveValue("Studio");
+
     first.unmount();
-    // A reload: hz now reports the saved name.
-    mockApi({ ...answers, "/api/system/config/show": named("Payments") });
     renderAt("/doctor");
     const again = await screen.findByRole("dialog", { name: "Set up hz" });
-    expect(await within(again).findByLabelText("Team name")).toHaveValue("Payments");
+    await userEvent.setup().click(within(again).getByRole("button", { name: /Your team/ }));
+    expect(await within(again).findByLabelText("Team name")).toHaveValue("Product Studio");
+    expect(within(again).getByLabelText("Team short name")).toHaveValue("Studio");
   });
 });
 

@@ -34,6 +34,8 @@ export const onboarding = {
   "onboarding.team.intro": "Join your team's repository, and pick the layer your team or org ships, if there is one.",
   "onboarding.team.name": "Team name",
   "onboarding.team.nameHint": "What your team is called here. You can change it later in Settings.",
+  "onboarding.team.shortName": "Team short name",
+  "onboarding.team.shortNameHint": "Leave this empty to use the suggested short name.",
   "onboarding.team.repository": "Team repository",
   "onboarding.team.repositoryHint": "The invite URL a teammate shared; leave it empty to start alone.",
   "onboarding.team.join": "Join this team",
