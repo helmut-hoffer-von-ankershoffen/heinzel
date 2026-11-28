@@ -68,8 +68,8 @@ owner and the CLI and web app become thin clients that can only ask it.
 
 `make managed-backend-check` runs the control socket against a fake runtime and the real Python client: strict request
 parsing, refused overrides, a second host, a foreign or loose folder, busy, and that no answer carries a token.
-Python unit tests check the client's folder and socket checks, receipt validation, the flag and the CLI and web
-answers. Activating the host in the desktop app, packaged acceptance and real clients remain open.
+Python unit and integration tests check the client's folder and socket checks, receipt validation, the flag and
+the CLI and web answers. Activating the host in the desktop app, packaged acceptance and real clients remain open.
 
 ## More Information
 
