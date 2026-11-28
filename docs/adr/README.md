@@ -151,6 +151,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0164](0164-discover-external-chat-tools-on-demand.md) Discover external chat tools on demand | proposed · 15 Nov<br>built |  |
 | [0165](0165-electron-workspace-switching-and-remote-isolation.md) Electron workspace switching and remote isolation | accepted · 15 Nov<br>partial |  |
 | [0166](0166-soundscapes-may-play-native-tracks-from-an-allowlisted-media-host.md) Soundscapes may play native tracks from an allowlisted media host | proposed · 22 Nov<br>partial | [#950](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/950) |
+| [0167](0167-sonar-ratings-judge-pr-new-code-main-carries-the-overall-bar.md) Sonar ratings judge a pull request's new code; main carries the overall bar | proposed · 28 Nov<br>built |  |
 
 </div>
 <!-- adr-index:end -->
