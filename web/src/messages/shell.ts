@@ -51,6 +51,7 @@ export const shell = {
   "prose.copyCode": "Copy the code",
   "prose.image": "Image: {alt}",
   "prose.untitled": "untitled",
+  "prose.enlarge": "Enlarge: {alt}",
   "copy.done": "Copied",
   "copy.aria": "Copy the command {command}",
   "doctor.title": "Doctor",

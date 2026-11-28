@@ -1,9 +1,20 @@
 // Markdown as the app shows it, GitHub-flavoured (remark-gfm): headings, emphasis, strikethrough, inline and fenced
 // code, quotes, nested and task lists, tables, rules, links and line breaks, in the theme's tokens. The chat's answers,
 // the changelog and help all use it. No raw HTML is rendered; links go only to http(s), mailto or a screen of the app;
-// images are never loaded (the CSP and your privacy), they show as a link with their alt text, as a terminal would.
-import { Check, Copy, SquareTerminal } from "lucide-react";
-import { type ComponentProps, isValidElement, type ReactNode, useState } from "react";
+// images are not loaded (the CSP and your privacy), they show as a link with their alt text, as a terminal would. The
+// one exception: a change-log screenshot this app ships itself under /changelog-media/ (same origin, `img-src 'self'`),
+// with alt text, shown as a thumbnail that enlarges in a dialog.
+import { Check, Copy, SquareTerminal, X } from "lucide-react";
+import {
+  type ComponentProps,
+  isValidElement,
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import Markdown, { type Components } from "react-markdown";
 import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
@@ -14,6 +25,8 @@ import { appCallFor } from "@/lib/operationCalls";
 import { cn } from "@/lib/utils";
 
 const OUTSIDE = /^(https?:|mailto:)/i;
+/** A change-log screenshot the app serves itself: /changelog-media/<version>/<name>.png, nothing else. */
+const CHANGELOG_MEDIA = /^\/changelog-media\/\d+\.\d+\.\d+\/[a-z0-9][a-z0-9.-]{0,79}\.png$/;
 const SHELLS = new Set(["sh", "bash", "shell", "zsh", "console", "terminal"]);
 
 /** The text of a rendered node tree, e.g. a code block's children. */
@@ -65,6 +78,73 @@ export function CodeBlock({ code, language }: { code: string; language: string }
   );
 }
 
+/** A change-log screenshot as a thumbnail; pressing it shows it full size in a modal dialog. */
+function ChangelogShot({ src, alt }: { src: string; alt: string }) {
+  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button
+        ref={opener}
+        type="button"
+        aria-label={t("prose.enlarge", { alt })}
+        title={t("prose.enlarge", { alt })}
+        onClick={() => setOpen(true)}
+        className="my-1 block max-w-full rounded-md border border-border"
+      >
+        <img src={src} alt={alt} loading="lazy" className="max-h-40 max-w-full rounded-md" />
+      </button>
+      {open && <ShotDialog src={src} alt={alt} opener={opener} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function ShotDialog({
+  src,
+  alt,
+  opener,
+  onClose,
+}: {
+  src: string;
+  alt: string;
+  opener: RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
+    return () => {
+      if (element?.open) element.close();
+      opener.current?.focus();
+    };
+  }, [opener]);
+  return createPortal(
+    <dialog
+      ref={dialog}
+      aria-label={alt}
+      className="viewport-overlay fixed z-(--layer-modal) m-0 flex max-h-none max-w-none items-center justify-center border-0 bg-transparent p-4 text-foreground backdrop:bg-black/50"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <div className="relative max-w-full rounded-lg border border-border bg-background p-2">
+        <img src={src} alt={alt} className="max-h-[80vh] max-w-full rounded-md" />
+        <PaneChrome>
+          <PaneAction ghost icon={X} onClick={onClose} aria-label={t("op.close")} title={t("op.close")}>
+            {t("op.close")}
+          </PaneAction>
+        </PaneChrome>
+      </div>
+    </dialog>,
+    document.body,
+  );
+}
+
 const components: Components = {
   a: ({ href = "", children }) =>
     OUTSIDE.test(href) ? (
@@ -79,6 +159,8 @@ const components: Components = {
       <span>{children}</span>
     ),
   img: ({ src, alt }) => {
+    if (typeof src === "string" && alt?.trim() && CHANGELOG_MEDIA.test(src))
+      return <ChangelogShot src={src} alt={alt} />;
     const label = t("prose.image", { alt: alt || t("prose.untitled") });
     return typeof src === "string" && OUTSIDE.test(src) ? (
       <a href={src} target="_blank" rel="noreferrer noopener" className="text-primary underline">
