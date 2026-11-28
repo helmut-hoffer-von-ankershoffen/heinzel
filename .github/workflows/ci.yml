@@ -292,6 +292,7 @@ jobs:
           # Keep ordinary full-workload evidence compatible with the verifier on the current protected base.
           if [ "$upgrade" = false ]; then echo "selector-output: upgrade=false"; fi
           if [ "$homepage_only" = true ]; then echo "selector-output: homepage_only=true"; fi
+          if [ "$apple_only" = true ]; then echo "selector-output: apple_only=true"; fi
 
   macos-main: # main lanes
     permissions:

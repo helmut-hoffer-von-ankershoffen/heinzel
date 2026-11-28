@@ -622,8 +622,9 @@ def selector_output(log: bytes) -> dict[str, bool]:
         len(found) == len(values)
         and all(value in (b"true", b"false") for _, value in found)
         and keys >= SELECTOR_KEYS
-        and keys <= SELECTOR_KEYS | {"homepage_only", "upgrade"}
-        and values.get("homepage_only", True),
+        and keys <= SELECTOR_KEYS | {"homepage_only", "upgrade", "apple_only"}
+        and values.get("homepage_only", True)
+        and values.get("apple_only", True),
         "missing or ambiguous selector output",
     )
     return values
@@ -645,6 +646,8 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
         or (site and not any(selected[key] for key in ("release", "notifier", "contracts", "electron", "plugins"))),
         "contradictory homepage selector output",
     )
+    apple = selected.get("apple_only", False)  # printed only when true: changes inside apple/ alone (fy713)
+    require(not apple or (surface and not core and not site and not homepage), "contradictory apple selector output")
     if selected["release"]:
         return inventory
     full = not homepage
@@ -678,7 +681,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
         "Coverage": tested,
         "Coverage floor": full,
         "Performance tests": tested,
-        "Plugin template": full and not site,
+        "Plugin template": full and not site and not apple,
         "Heinzel Notifier (macOS app)": full and selected["notifier"],
         "macOS-specific tests": full and (selected["macos_full"] or surface) and (core or surface) and not site,
         "Build": full and core,
