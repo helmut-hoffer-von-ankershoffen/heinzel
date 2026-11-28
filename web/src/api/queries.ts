@@ -319,6 +319,22 @@ const SIGN_IN_ENDED = new Set(["succeeded", "failed", "cancelled", "timed-out"])
 /** The server no longer knows this flow, for example because hz restarted. */
 export const signInFlowMissing = (error: unknown): boolean => error instanceof ApiError && error.status === 400;
 
+/** `hz system connector access`: which permissions a connector holds, needs or can ask for. */
+export const useConnectorAccess = (name: string | null, epoch: number) =>
+  useQuery({
+    queryKey: keys.system.connector.access(name, epoch),
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET("/system/connector/access", {
+          params: { query: { name: name ?? "" } },
+          middleware: authorityMiddleware(epoch),
+          signal,
+        }),
+      ),
+    enabled: Boolean(name),
+    retry: false,
+  });
+
 /** `hz system connector flow`: a running sign-in, polled every second and a half until it ends. */
 export const useSignInFlow = (flow: string | null, epoch: number) =>
   useQuery({
