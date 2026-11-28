@@ -150,7 +150,7 @@ def test_help_lists_only_everyday_commands_and_says_how_many_are_hidden(app, mak
         for _, let in kernel.lets(OperationLet)
         if kernel.available(let.func) and not restricts(let.heads, "cli")
     )
-    hidden = expert + 11  # The expert commands mounted directly under hz system serve.
+    hidden = expert + 14  # The expert commands mounted directly under hz system serve (+3: mcp-owned-*, 4pih.3).
     last = screen.strip().splitlines()[-1].strip()
     headline = re.search(r"(\d+) more commands for experts are hidden; hz system expert on lists them\.", screen)
     assert headline is not None

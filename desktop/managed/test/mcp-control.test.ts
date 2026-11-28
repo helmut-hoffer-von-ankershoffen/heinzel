@@ -348,7 +348,16 @@ test("the desktop owner runs the real Core server for the real hz CLI", { timeou
     new Promise<{ code: number; answer: Record<string, unknown> }>((resolve, reject) => {
       execFile(
         resolve_("../../.venv/bin/python"),
-        ["-I", "-m", "heinzel", "system", "serve", command, ...(command === "mcp-owned-check" ? [] : ["--yes"])],
+        [
+          "-I",
+          "-m",
+          "heinzel",
+          "system",
+          "serve",
+          command,
+          "--json",
+          ...(command === "mcp-owned-check" ? [] : ["--yes"]),
+        ],
         {
           env: {
             PATH: "/usr/bin:/bin",

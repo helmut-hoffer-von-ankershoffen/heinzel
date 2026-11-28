@@ -4538,6 +4538,7 @@ $ hz system serve mcp-owned-check [OPTIONS]
 
 **Options**:
 
+* `--json`: Print JSON.
 * `--help`: Show this message and exit.
 
 #### `hz system serve mcp-owned-start`
@@ -4555,6 +4556,7 @@ $ hz system serve mcp-owned-start [OPTIONS]
 **Options**:
 
 * `-y, --yes`: Don&#x27;t ask; for scripts.
+* `--json`: Print JSON.
 * `--help`: Show this message and exit.
 
 #### `hz system serve mcp-owned-stop`
@@ -4570,6 +4572,7 @@ $ hz system serve mcp-owned-stop [OPTIONS]
 **Options**:
 
 * `-y, --yes`: Don&#x27;t ask; for scripts.
+* `--json`: Print JSON.
 * `--help`: Show this message and exit.
 
 #### `hz system serve mcp-start`

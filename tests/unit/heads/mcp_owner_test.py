@@ -193,30 +193,43 @@ def test_cli_commands_ask_the_owner_and_confirm_start_and_stop(make_kernel, sett
             line({"version": 1, "op": "start", "receipt": READY}),
             line({"version": 1, "op": "check", "receipt": READY}),
             line({"version": 1, "op": "stop", "receipt": STOPPED}),
+            line({"version": 1, "op": "check", "receipt": READY}),
+            line({"version": 1, "op": "stop", "receipt": STOPPED}),
         ],
     )
     declined = cli.invoke(["system", "serve", "mcp-owned-start"], stdin="n\n")
     assert declined.exit_code == 1
     assert running.received == []
-    started = cli.invoke(["system", "serve", "mcp-owned-start", "--yes"])
+    started = cli.invoke(["system", "serve", "mcp-owned-start", "--yes", "--json"])
     assert started.exit_code == 0, started.output
     assert json.loads(started.stdout) == {"op": "start", "state": "ready", "receipt": READY}
-    checked = cli.invoke(["system", "serve", "mcp-owned-check"])
+    checked = cli.invoke(["system", "serve", "mcp-owned-check", "--json"])
     assert json.loads(checked.stdout)["state"] == "ready"
-    stopped = cli.invoke(["system", "serve", "mcp-owned-stop"], stdin="y\n")
+    stopped = cli.invoke(["system", "serve", "mcp-owned-stop", "--json"], stdin="y\n")
     assert stopped.exit_code == 0, stopped.output
     assert json.loads(stopped.stdout.splitlines()[-1])["receipt"]["descendants"] == "unverified"
+    # Without --json a person reads one line, which never claims the server's own processes were stopped.
+    plain = cli.invoke(["system", "serve", "mcp-owned-check"])
+    assert (
+        plain.stdout.strip()
+        == "Running at http://127.0.0.1:8123/mcp with 3 tools; processes it started are not checked."
+    )
+    plain = cli.invoke(["system", "serve", "mcp-owned-stop", "--yes"])
+    assert plain.stdout.strip() == "Stopped; processes it started are not checked."
 
 
 def test_cli_exits_non_zero_when_the_owner_is_unavailable_or_refuses(make_kernel, config):
     cli = CliHarness(make_kernel(builtins=True))
-    unavailable = cli.invoke(["system", "serve", "mcp-owned-check"])
+    unavailable = cli.invoke(["system", "serve", "mcp-owned-check", "--json"])
     assert unavailable.exit_code == 1
     assert json.loads(unavailable.stdout)["state"] == "unavailable"
     assert "No Heinzel app answers in" in unavailable.stderr
-    off = cli.invoke(["system", "serve", "mcp-owned-start", "--yes"])
+    off = cli.invoke(["system", "serve", "mcp-owned-start", "--yes", "--json"])
     assert off.exit_code == 1
     assert json.loads(off.stdout)["reason"] == "preview-off"
+    plain = cli.invoke(["system", "serve", "mcp-owned-start", "--yes"])
+    assert (plain.exit_code, plain.stdout) == (1, "")
+    assert "Starting it is a preview" in plain.stderr
 
 
 @pytest.mark.parametrize(
