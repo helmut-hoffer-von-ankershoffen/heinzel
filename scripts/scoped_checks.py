@@ -39,8 +39,9 @@ Mixed local plans instead run the bounded selector/partition assertions without 
 real-inventory partition proof and full E2E/integration execution remain explicit hosted obligations. Nested Make
 guards require the same reviewed scope, pushed refs and guard-plan binding; nonmixed guards are unchanged.
 The fixed partition runner verifies all six expected parametrized bodies exactly once, without missing or skipped cases.
-Mixed child checks drop inherited Git environment variables so disposable test repositories cannot target the hook's
-index. Parent source/ref validation retains the original hook environment; nested checks rediscover this worktree.
+Every child check drops inherited Git environment variables (GIT_DIR, GIT_INDEX_FILE, ...) so disposable test
+repositories cannot target the hook's index. Parent source/ref validation retains the original hook environment; nested
+checks rediscover this worktree from their working directory.
 """
 
 import argparse
@@ -721,6 +722,11 @@ def mixed_child_environment() -> dict[str, str] | None:
     return local_check_environment()
 
 
+def hook_free_environment() -> dict[str, str]:
+    """This process's environment without the GIT_* variables a git hook exports for the pushing repository."""
+    return {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+
 def run_check(
     command: list[str],
     *,
@@ -736,7 +742,8 @@ def run_check(
             print("HZ_REQUIRE_GATE=1 but `sm` is not on PATH, so checks would run unqueued.", file=sys.stderr)
             sys.exit(2)
         gate = None
-    child_environment = mixed_child_environment()
+    mixed_environment = mixed_child_environment()
+    env = mixed_environment if mixed_environment is not None else hook_free_environment()
     if gate is None:
         return subprocess.run(  # noqa: S603 - fixed check commands and validated operands
             command,
@@ -744,9 +751,8 @@ def run_check(
             timeout=timeout,
             capture_output=capture_output,
             text=True,
-            **({"env": child_environment} if child_environment is not None else {}),
+            env=env,
         )
-    env = child_environment if child_environment is not None else os.environ.copy()
     lane = ["--light"] if light else []
     # sm enforces separate queue and runtime limits; the outer watchdog allows both plus launcher startup.
     queued = [gate, "gate", "run", *lane, "--timeout", str(timeout), "--max-wait", str(GATE_MAX_WAIT), "--", *command]
