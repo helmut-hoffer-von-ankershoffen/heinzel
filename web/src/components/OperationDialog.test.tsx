@@ -64,9 +64,11 @@ const LABELS: Record<string, string> = {
   verify: "Checking that it is loaded",
 };
 
-function mount() {
+function mount({ expert = false }: { expert?: boolean } = {}) {
   sessionStorage.setItem("hz.token", "test-token");
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Expert mode as another view already loaded it: the dialog reads only the cache.
+  if (expert) client.setQueryData(["system", "expert"], { expert: true });
   const invalidate = vi.spyOn(client, "invalidateQueries");
   const view = render(
     <QueryClientProvider client={client}>
@@ -136,6 +138,19 @@ describe("OperationDialog", () => {
     await expectAccessible(container);
     await userEvent.setup().click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the exact daemon call in Expert mode, and still runs nothing until the person confirms", async () => {
+    const { fetchMock } = liveStream();
+    mount({ expert: true });
+    act(() => requestOperation(DAEMON_INSTALL));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Keep my Heinzelmännchen working while the app is closed.",
+    });
+    expect(dialog).toHaveTextContent("hz system daemon install");
+    expect(fetchMock).not.toHaveBeenCalled();
+    await userEvent.setup().click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
