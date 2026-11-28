@@ -743,6 +743,66 @@ def test_the_log_says_what_holds_the_countdown_off_and_when_it_opens(make_kernel
     assert lines.index("automatic update waits for nothing") < lines.index("automatic update countdown opened")
 
 
+def _skips(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelname == "WARNING" and "automatic update" in r.getMessage()]
+
+
+@pytest.mark.parametrize(
+    ("options", "words"),
+    [
+        ({"on": False}, "Automatic updates are off."),
+        ({"checks": False}, "check"),
+        ({"channel": "edge"}, "stable channel only"),
+        ({"restart": False}, "can't restart"),
+        ({"pin": "commit"}, "pinned"),
+    ],
+)
+def test_every_reason_to_skip_is_kept_in_the_log_once(make_kernel, tmp_path, caplog, options, words):
+    made, clock, _, _ = updater(make_kernel, tmp_path, **options)
+    with caplog.at_level("WARNING", logger=routes.__name__):
+        for _ in range(3):
+            advance(made, clock, 10 * 60)
+    lines = _skips(caplog)
+    assert len(lines) == 1, lines
+    assert lines[0].startswith("automatic update skipped: ")
+    assert words in lines[0]
+
+
+def test_a_skip_that_ends_says_so_once(make_kernel, tmp_path, caplog):
+    made, clock, _, _ = updater(make_kernel, tmp_path)
+    on = [False]
+    made._read_settings = lambda: Settings(
+        state_dir=tmp_path / "state", cache_dir=tmp_path / "cache", auto_update=on[0], update_check=True
+    )
+    with caplog.at_level("WARNING", logger=routes.__name__):
+        advance(made, clock, 60)
+        on[0] = True
+        advance(made, clock, 60)
+        advance(made, clock, 60)
+    lines = _skips(caplog)
+    assert lines[0].startswith("automatic update skipped: Automatic updates are off.")
+    assert lines[1:] == ["automatic updates run again"]
+
+
+def test_a_failed_check_and_a_held_release_are_kept_in_the_log_once(make_kernel, tmp_path, caplog):
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    kernel.bind(ReleaseSource, GitHubDown())
+    with caplog.at_level("WARNING", logger=routes.__name__):
+        advance(made, clock, 5 * 60)
+        advance(made, clock, 31 * 60)
+    failed = [line for line in _skips(caplog) if line.startswith("automatic update check failed: hz: ")]
+    assert len(failed) == 1, _skips(caplog)
+
+    made, clock, _, kernel = updater(make_kernel, tmp_path / "held")
+    kernel.bind(ReleaseSource, Releases(accepted=False))
+    caplog.clear()
+    with caplog.at_level("WARNING", logger=routes.__name__):
+        advance(made, clock, 5 * 60)
+        advance(made, clock, 31 * 60)
+    held = [line for line in _skips(caplog) if "holds hz" in line]
+    assert held == ["automatic update holds hz 9.9.9 back: its release is not accepted yet"]
+
+
 def test_turning_automatic_updates_on_checks_at_once_not_at_the_next_half_hour(make_kernel, tmp_path):
     made, clock, _, _ = updater(make_kernel, tmp_path)
     advance(made, clock, 5 * 60)  # the first check: nothing announced yet would wait half an hour for the next
