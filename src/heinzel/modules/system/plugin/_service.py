@@ -32,7 +32,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
-from heinzel import Check, HeinzelError, Kernel, NoticeKind, Notifications, Progress, ResolveWhen, Status, __version__
+from heinzel import Check, HeinzelError, Kernel, NoticeKind, Notifications, Progress, ResolveWhen, __version__
 from heinzel._phases import Phases
 from heinzel.kernel import (
     CORE_DISTRIBUTION,
@@ -54,7 +54,7 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._logging import get_logger, log_event, step
 from heinzel.modules.system._github import GITHUB_API, RateLimitedError
-from heinzel.modules.system.plugin import _documents
+from heinzel.modules.system.plugin import _documents, _restore
 from heinzel.modules.system.plugin._feed import feed_showcase, load_feed, raw_image_size, raw_text, soundscape_hints
 from heinzel.modules.system.plugin._models import (
     Action,
@@ -81,6 +81,15 @@ from heinzel.modules.system.plugin._models import (
     Source,
     plugin_kinds,
 )
+from heinzel.modules.system.plugin._needs import MAX_NEED_DEPTH, NEEDS_FILE
+from heinzel.modules.system.plugin._needs import NeedsMemory as _NeedsMemory
+from heinzel.modules.system.plugin._needs import bind_detail as _bind_detail
+from heinzel.modules.system.plugin._needs import need_label as _need_label
+from heinzel.modules.system.plugin._needs import need_name as _need_name
+from heinzel.modules.system.plugin._needs import need_step as _need_step
+from heinzel.modules.system.plugin._needs import require_trusted_need as _require_trusted_need
+from heinzel.modules.system.plugin._needs import satisfies as _satisfies
+from heinzel.modules.system.plugin._needs import step_of as _step
 from heinzel.modules.system.plugin._receipts import PluginReceipts
 from heinzel.modules.system.plugin._showcase import public_showcase, raw_showcase
 from heinzel.modules.system.plugin._sources import (
@@ -142,8 +151,6 @@ KEPT_NEEDS = frozenset({"installed", "updated", "present"})
 """States of a needed plugin that is installed after the add: its playbook's bindings are set too."""
 """Seconds to wait for GitHub before searching without it."""
 HISTORY = "plugins.jsonl"
-RESTORE = "hz system plugin restore"
-"""The command that adds back the recorded plugins the environment lacks (25i3)."""
 
 
 def distributions_in_spec(spec: str) -> set[str]:
@@ -445,76 +452,17 @@ class PluginService:
     # The recorded set: what the history says is installed, read back after a rebuilt environment dropped it (25i3).
 
     def recorded(self) -> dict[str, str] | None:
-        """The history folded into `{distribution: requirement}`: the last add wins and a remove deletes the entry.
-
-        None when there is no history or a line of it can't be parsed: nothing is guessed then.
-        """
-        path = self._history_path()
-        try:
-            lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else None
-        except (OSError, UnicodeError):
-            return None
-        if lines is None:
-            return None
-        found: dict[str, str] = {}
-        for line in filter(str.strip, lines):
-            try:
-                event = PluginEvent.model_validate_json(line)
-            except ValueError:
-                return None
-            if event.distribution is None:
-                continue
-            name = str(canonicalize_name(event.distribution))
-            if event.action == "remove":
-                found.pop(name, None)
-            elif event.action in {"add", "unpin"} and event.requirement:
-                found[name] = event.requirement
-            elif event.action == "develop" and event.requirement:
-                found[name] = f"{name} @ {Path(event.requirement).as_uri()}"
-        return found
+        """The history folded into `{distribution: requirement}`; None without a readable history (`_restore`)."""
+        return _restore.recorded(self._history_path())
 
     def _missing(self, recorded: Mapping[str, str]) -> list[RecordedPlugin]:
         """Each recorded plugin the environment doesn't have, with the requirement a restore adds it with."""
-        present = self._present()
-        return [
-            RecordedPlugin(distribution=name, requirement=_as_floor(requirement))
-            for name, requirement in recorded.items()
-            if name not in present
-        ]
-
-    def _present(self) -> set[str]:
-        """The plugins in the environment: the uv receipt's, or the loaded ones outside a uv tool."""
-        requirements = self._installation.requirements()
-        if requirements is None:
-            return {str(canonicalize_name(p.distribution)) for p in self.installed()}
-        present: set[str] = set()
-        for item in requirements[1:]:
-            with contextlib.suppress(InvalidRequirement):
-                present.add(str(canonicalize_name(Requirement(item).name)))
-        return present
+        return _restore.missing(recorded, _restore.present(self._installation.requirements(), self.installed))
 
     def missing_check(self) -> Check:
         """Health: every plugin the history records is in the environment; else each one and the fix."""
-        name = "recorded plugins"
         recorded = self.recorded()
-        if recorded is None:
-            detail = (
-                "the plugin history can't be read, so nothing is compared"
-                if self._history_path().is_file()
-                else "no plugin history, so nothing is compared"
-            )
-            return Check(name=name, status=Status.UP, detail=detail)
-        if not (missing := self._missing(recorded)):
-            return Check(name=name, status=Status.UP, detail="every recorded plugin is installed")
-        names = ", ".join(p.distribution for p in missing)
-        verb = "is" if len(missing) == 1 else "are"
-        return Check(
-            name=name,
-            status=Status.DEGRADED,
-            detail=f"{names} {verb} recorded but not installed",
-            fix=f"Run `{RESTORE}`",
-            cause="Plugins dropped from the environment",
-        )
+        return _restore.missing_check(self._history_path(), recorded, lambda: self._missing(recorded or {}))
 
     def restore(self, *, confirm: bool = False) -> PluginRestore:
         """Show the recorded plugins the environment lacks; with `confirm`, add them all back in one add run.
@@ -530,19 +478,9 @@ class PluginService:
             msg = "The plugin history is missing or can't be read, so there is nothing to restore from."
             raise HeinzelError(msg)
         missing = self._missing(recorded)
-        if not missing:
-            return PluginRestore(
-                missing=[], done=confirm, restart_required=False, message="Every recorded plugin is installed."
-            )
+        if (answer := _restore.preview(missing, confirm=confirm)) is not None:
+            return answer
         names = ", ".join(p.distribution for p in missing)
-        if not confirm:
-            return PluginRestore(
-                missing=missing,
-                done=False,
-                restart_required=False,
-                next=[f"{RESTORE} --confirm"],
-                message=f"Recorded but not installed: {names}.",
-            )
         with (
             step(log, "plugin.restore.run", operation="restore", plugins=[p.distribution for p in missing]),
             self._mutation() as mutation,
@@ -2612,34 +2550,6 @@ def _source_of(
     return None, browser_url(url), None
 
 
-MAX_NEED_DEPTH = 8
-"""How deep plugins may require plugins that require plugins: a bound, not a design target."""
-NEEDS_FILE = "plugin-needs.json"
-"""In the state folder: what each installed plugin version requires, and which the automatic repair already tried."""
-
-
-@contextlib.contextmanager
-def _step(phases: Phases | None, id_: str, label: str) -> Generator[None]:
-    """`phases.step`, or nothing when the steps aren't told (a required plugin's own add, inside its one step)."""
-    if phases is None:
-        yield
-        return
-    with phases.step(id_, label):
-        yield
-
-
-def _satisfies(requirement: Requirement, version: str) -> bool:
-    """Whether an installed `version` (empty: not installed) meets `requirement`; an unreadable one meets no range."""
-    if not version:
-        return False
-    if not requirement.specifier:
-        return True
-    try:
-        return requirement.specifier.contains(Version(version), prereleases=True)
-    except InvalidVersion:
-        return False
-
-
 def _offered(
     recommends: Sequence[str], requirer: str, seen: set[str], installed: Mapping[str, str | None]
 ) -> list[PluginNeed]:
@@ -2662,59 +2572,6 @@ def _offered(
             )
         )
     return offered
-
-
-def _need_name(declared: str) -> str:
-    return canonicalize_name(Requirement(declared).name)
-
-
-def _owner(url: str) -> str | None:
-    """The GitHub owner of a repository URL, lower-cased; None for anything else."""
-    parts = urlsplit(url)
-    if (parts.hostname or "").lower() != "github.com":
-        return None
-    owner = parts.path.strip("/").split("/", 1)[0]
-    return owner.lower() or None
-
-
-def _require_trusted_need(requirer: PluginCandidate, found: PluginCandidate, needed_by: str) -> None:
-    """A required plugin is installed only from a first-party catalog or the requirer's own GitHub owner.
-
-    Raises:
-        HeinzelError: If the catalog entry comes from anyone else.
-    """
-    if found.first_party or (_owner(found.url) is not None and _owner(found.url) == _owner(requirer.url)):
-        return
-    msg = (
-        f"{needed_by} needs {found.distribution or found.spec}, but the catalog's {found.url or 'entry'} is neither "
-        "first-party nor from the same publisher; install it yourself if you trust it. Nothing was installed."
-    )
-    raise HeinzelError(msg)
-
-
-def _need_label(need: PluginNeed) -> str:
-    verb = "Installing" if need.state == "install" else "Updating"
-    return f"{verb} {need.distribution}, which {need.needed_by} {'needs' if need.required else 'recommends'}"
-
-
-def _need_step(need: PluginNeed) -> str:
-    return f"{'requires' if need.required else 'recommends'}:{need.distribution}"
-
-
-def _bind_detail(bindings: Sequence[PluginBinding], *, decline: bool) -> str:
-    """The bind step's detail: `Tracker → atlassian, …; kept code-host (yours)`."""
-    if decline:
-        return "Not asked to: no binding set"
-    if not bindings:
-        return "No playbook recommends a connector"
-    parts: list[str] = []
-    if written := [f"{b.capability} → {b.adapter}" for b in bindings if b.state == "written"]:
-        parts.append(", ".join(written))
-    if kept := [b.capability for b in bindings if b.state == "kept"]:
-        parts.append(f"kept {', '.join(kept)} (yours)")
-    if conflicts := [b.capability for b in bindings if b.state == "conflict"]:
-        parts.append(f"choose {', '.join(conflicts)}")
-    return "; ".join(parts) or "Nothing to set"
 
 
 def _also(candidate: PluginCandidate, needs: Sequence[PluginNeed]) -> str:
@@ -2765,64 +2622,3 @@ def _bare_candidate(plugin: PluginInfo) -> dict[str, object]:
         "installed_version": plugin.version,
         "warnings": [],
     }
-
-
-class _NeedsMemory:
-    """What each installed plugin version requires, read once from its catalog, and the automatic repairs tried."""
-
-    def __init__(self, path: Path) -> None:
-        self._path = path
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
-        table = cast("dict[str, object]", data) if isinstance(data, dict) else {}
-        requires, tried = table.get("requires"), table.get("tried")
-        self._requires: dict[str, list[str]] = {
-            str(k): [str(v) for v in cast("list[object]", vs)]
-            for k, vs in (cast("dict[str, object]", requires) if isinstance(requires, dict) else {}).items()
-            if isinstance(vs, list)
-        }
-        self._tried: set[str] = {str(k) for k in cast("list[object]", tried)} if isinstance(tried, list) else set()
-
-    def requires(self, key: str) -> list[str] | None:
-        return self._requires.get(key)
-
-    def remember(self, key: str, declared: list[str]) -> None:
-        self._requires[key] = declared
-        self._save()
-
-    def tried(self, key: str) -> bool:
-        return key in self._tried
-
-    def try_once(self, key: str) -> None:
-        self._tried.add(key)
-        self._save()
-
-    def _save(self) -> None:
-        with contextlib.suppress(OSError):
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = self._path.with_suffix(".tmp")
-            temporary.write_text(
-                json.dumps({"requires": self._requires, "tried": sorted(self._tried)}, indent=2), encoding="utf-8"
-            )
-            temporary.replace(self._path)
-
-
-def _as_floor(requirement: str) -> str:
-    """An exact index pin (`name==1.2`) as a floor (`name>=1.2`), so a restored plugin follows releases again.
-
-    Everything else stays as recorded: a git spec at its commit, a range, a path.
-    """
-    try:
-        parsed = Requirement(requirement)
-    except InvalidRequirement:
-        return requirement
-    specifiers = list(parsed.specifier)
-    if parsed.url is not None or parsed.marker is not None or len(specifiers) != 1:
-        return requirement
-    only = specifiers[0]
-    if only.operator != "==" or only.version.endswith(".*"):
-        return requirement
-    extras = f"[{','.join(sorted(parsed.extras))}]" if parsed.extras else ""
-    return f"{parsed.name}{extras}>={only.version}"
