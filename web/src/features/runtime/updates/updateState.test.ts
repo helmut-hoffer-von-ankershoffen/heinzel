@@ -161,7 +161,7 @@ it("groups plugins Heinzel doesn't update by source into one line with the one c
       id: "hold:git",
       tone: "off",
       text: "4 plugins from git aren't updated by Heinzel",
-      detail: "heinzel-a, heinzel-b, heinzel-c, heinzel-d. Re-add one to update it: hz system plugin add",
+      detail: "heinzel-a, heinzel-b, heinzel-c, heinzel-d. To update one, add it again under Plugins.",
       unpin: undefined,
     },
     {
