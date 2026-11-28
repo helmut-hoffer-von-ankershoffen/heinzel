@@ -34,6 +34,8 @@ from heinzel.spec._contributions import (
 from heinzel.spec._lets import NAME_PATTERN
 
 _CONTRIBUTIONS = "heinzel.kernel.look._contributions"
+MAX_REPLACES = 4
+"""How many earlier names one widget may take over."""
 """The published path of the contribution lets."""
 
 
@@ -129,15 +131,31 @@ class WidgetLet(ContributionLet):
 
     source: str
     view: View
+    replaces: tuple[str, ...] = ()
+    """Names this module's widget had before, e.g. `("forecast-today",)`: what the person chose for the old id (hidden
+    from Today, say) carries over to this one, so a renamed or merged widget is neither lost nor shown twice."""
 
     def __post_init__(self) -> None:
-        """Refuse a name, order, refresh or source that can't work.
+        """Refuse a name, order, refresh, source or replaced name that can't work.
 
         Raises:
             ValueError: If one of them is invalid.
         """
         self._check("widget", WIDGET_REFRESH)
         _source("widget", self.name, self.source)
+        raw: object = self.replaces
+        replaces: tuple[object, ...] | None = tuple(raw) if isinstance(raw, list | tuple) else None
+        if replaces is None or len(replaces) > MAX_REPLACES:
+            msg = f"The widget {self.name!r}: replaces is up to {MAX_REPLACES} earlier names of this module's widgets"
+            raise ValueError(msg)
+        for old in replaces:
+            if not isinstance(old, str) or not NAME_PATTERN.fullmatch(old) or old == self.name:
+                msg = f"The widget {self.name!r}: it can't replace {old!r}; name an earlier widget of this module"
+                raise ValueError(msg)
+        if len(set(replaces)) != len(replaces):
+            msg = f"The widget {self.name!r}: replaces names each earlier widget once"
+            raise ValueError(msg)
+        object.__setattr__(self, "replaces", replaces)
 
 
 @_published_let
@@ -225,6 +243,7 @@ _source.__module__ = _CONTRIBUTIONS
 
 __all__ = [
     "MAX_EVERY",
+    "MAX_REPLACES",
     "MIN_EVERY",
     "ActionLet",
     "ContributionLet",

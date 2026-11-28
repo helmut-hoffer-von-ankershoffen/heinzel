@@ -108,9 +108,15 @@ def render_actions(entries: list[ActionEntry]) -> RenderableType:
 
 def _widget_line(widget: object) -> str:
     """One widget as a line: its label and value, or its kind and title."""
-    if isinstance(widget, GraphicWidget | MetricWidget):
-        extra = widget.caption if isinstance(widget, GraphicWidget) else widget.delta
-        return f"{widget.label}: {widget.value}" + (f" ({extra})" if extra else "")
+    if isinstance(widget, GraphicWidget):
+        extra = "; ".join(filter(None, (widget.caption, widget.detail)))
+        rows = "; ".join(
+            " ".join(filter(None, (f"{row.label}:", row.icon_label, row.value, row.detail and f"({row.detail})")))
+            for row in widget.rows
+        )
+        return f"{widget.label}: {widget.value}" + (f" ({extra})" if extra else "") + (f" | {rows}" if rows else "")
+    if isinstance(widget, MetricWidget):
+        return f"{widget.label}: {widget.value}" + (f" ({widget.delta})" if widget.delta else "")
     if isinstance(widget, ProgressWidget):
         return f"{widget.label}: {widget.done}/{widget.total}"
     if isinstance(widget, ChartWidget):

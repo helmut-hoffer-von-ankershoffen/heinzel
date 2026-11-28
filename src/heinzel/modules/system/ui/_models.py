@@ -81,6 +81,10 @@ class ContributionInfo(BaseModel):
     title: str = Field(description="What people know it by: the action's label, or its name in words.")
     slots: dict[Slot, bool] = Field(description="Each slot it may show in, and whether it does now.")
     defaults: dict[Slot, bool] = Field(description="Each slot and whether it shows there unless the person decides.")
+    replaces: list[str] = Field(
+        default_factory=list[str],
+        description="Ids of earlier widgets this one took over, e.g. `weather:forecast-today`; their choices are its.",
+    )
 
 
 class NavEntry(BaseModel):

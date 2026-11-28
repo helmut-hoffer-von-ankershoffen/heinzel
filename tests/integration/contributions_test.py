@@ -143,3 +143,51 @@ def test_the_rest_head_has_none_of_them(kernel):
             operate("api", kernel, f"system.ui.{path}")
     with pytest.raises(OperationNotExposedError):
         operate("api", kernel, "system.ui.hide", item="org:meeting")
+
+
+def weather() -> Module:
+    """A module whose merged Today card shows a graphic with compact rows and took over an older card's id."""
+    from heinzel import GraphicRow, GraphicWidget
+
+    module = Module("weather", "Weather.")
+
+    @module.operation
+    def forecast() -> int:
+        """The forecast."""
+        return -3
+
+    @module.widget(source="forecast", replaces=("forecast-today",))
+    def weather_today(result: int) -> GraphicWidget:
+        return GraphicWidget(
+            label="Weather today",
+            value=f"{result}°C",
+            caption="Berlin",
+            detail="Partly cloudy · feels like -7°C, wear a scarf",
+            rows=[
+                GraphicRow(label="Sun", icon="cloud-snow", icon_label="Snow", value="-4 to 0°C", detail="0% rain"),
+                GraphicRow(label="Mon", value="-2 to 3°C", hint="Dry and bright"),
+            ],
+        )
+
+    return module
+
+
+def test_a_graphic_with_rows_reads_the_same_on_the_cli_mcp_and_web_heads(make_kernel):
+    kernel = make_kernel(builtins=True, weather=weather())
+    payloads = {}
+    for head in ("cli", "mcp", "web"):
+        result = operate(head, kernel, "system.ui.widgets", item="weather:forecast-today")  # the old id
+        assert result.status in {0, 200}, result.detail
+        payload = result.payload
+        # MCP wraps a list result as structured content's `result`.
+        payloads[head] = payload["result"] if isinstance(payload, dict) and set(payload) == {"result"} else payload
+    assert payloads["cli"] == payloads["mcp"] == payloads["web"]
+    (entry,) = payloads["web"]  # type: ignore[misc]
+    assert entry["id"] == "weather:weather-today"
+    widget = entry["widget"]
+    assert widget["detail"] == "Partly cloudy · feels like -7°C, wear a scarf"
+    assert [row["label"] for row in widget["rows"]] == ["Sun", "Mon"]
+    assert widget["rows"][0]["icon_label"] == "Snow"
+    listed = operate("web", kernel, "system.ui.list").payload
+    info = next(i for i in listed if i["module"] == "weather")  # type: ignore[union-attr]
+    assert info["replaces"] == ["weather:forecast-today"]

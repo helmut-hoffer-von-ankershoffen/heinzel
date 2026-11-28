@@ -397,6 +397,7 @@ def test_chart_bars_refuse_non_finite_values(value):
         "ChartRange",
         "ChartWidget",
         "Avatar",
+        "GraphicRow",
         "GraphicWidget",
     ],
 )
@@ -450,6 +451,7 @@ def test_rendered_spec_resident_reload():
         "ChartRange",
         "ChartWidget",
         "Avatar",
+        "GraphicRow",
         "GraphicWidget",
     ):
         assert getattr(loaded, name) is getattr(leaf, name)
