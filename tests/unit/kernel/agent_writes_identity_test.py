@@ -95,22 +95,6 @@ def _execute_published_path():
     return fresh
 
 
-def test_a_resident_052_module_serves_the_fresh_published_path(monkeypatch):
-    # A 0.9.52 or 0.9.53 process holds every name at the old path; after a swap the new file reuses them.
-    resident = ModuleType("heinzel.kernel._agent_writes")
-    for name in published._EXPORTS:
-        setattr(resident, name, object())
-    monkeypatch.setitem(sys.modules, resident.__name__, resident)
-    monkeypatch.setitem(sys.modules, published.__name__, published)
-    fresh = _execute_published_path()
-    for name in published._EXPORTS:
-        assert getattr(fresh, name) is getattr(resident, name), name
-    marker = object()
-    fresh.ATTENDED = marker
-    assert resident.ATTENDED is marker
-    assert runtime.ATTENDED is policy.ATTENDED
-
-
 def test_an_incomplete_resident_module_uses_the_whole_new_contract(monkeypatch):
     resident = ModuleType("heinzel.kernel._agent_writes")
     resident.Caller = object()
@@ -122,6 +106,6 @@ def test_an_incomplete_resident_module_uses_the_whole_new_contract(monkeypatch):
 
 
 def test_the_leaf_selection_stays_reachable_at_the_published_path():
-    assert published._leaves() == {"policy": policy, "runtime": runtime}
+    assert published._sources == {"policy": policy, "runtime": runtime}
     assert published._export("Caller") is policy.Caller
     assert published._export("_caller") is runtime.caller_variable

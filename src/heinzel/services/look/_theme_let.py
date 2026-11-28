@@ -1,7 +1,7 @@
 """The theme let: a theme a module offers, checked with its font, logo and avatar files (ADR 0044).
 
 `heinzel.kernel.look._themes` stays its published path: `ThemeLet` keeps it as its `__module__`, a process that holds
-the class there (or, through 0.9.53, in `heinzel.kernel._themes`) keeps its own after a wheel swap, and the checks read
+the class there keeps its own after a wheel swap, and the checks read
 the helpers here at call time, which the published facade forwards a patch to.
 """
 
@@ -25,7 +25,7 @@ from heinzel.spec._basic_lets import Let
 from heinzel.spec._look_lets import published_at
 from heinzel.spec._themes import DEFAULT, Theme, ThemeFont
 
-_published = published_at("heinzel.kernel.look._themes", "heinzel.kernel._themes")
+_published = published_at("heinzel.kernel.look._themes")
 
 
 @_published

@@ -97,7 +97,7 @@ def test_a_resident_generation_keeps_its_playbook_classes(monkeypatch):
     )  # an independent generation, as an older wheel would have built it
     assert generation["PlaybookLet"] is not declarations.PlaybookLet
     held = {name: generation[name] for name in ("DiscoveryHint", "PlaybookLet")}
-    monkeypatch.setitem(sys.modules, "heinzel.kernel._playbooks", SimpleNamespace(**held))
+    monkeypatch.setitem(sys.modules, published.__name__, SimpleNamespace(**held))
     fresh = runpy.run_path(declarations.__file__)
     assert fresh["DiscoveryHint"] is held["DiscoveryHint"]
     assert fresh["PlaybookLet"] is held["PlaybookLet"]

@@ -1,7 +1,7 @@
 """The soundscape let: a soundscape a module offers, checked with its audio files (ADR 0058, ADR 0166).
 
 `heinzel.kernel.look._soundscapes` stays its published path: `SoundscapeLet` keeps it as its `__module__`, a process
-that holds the class there (or, through 0.9.53, in `heinzel.kernel._soundscapes`) keeps its own after a wheel swap,
+that holds the class there keeps its own after a wheel swap,
 and the checks read the helpers here at call time, which the published facade forwards a patch to.
 """
 
@@ -22,7 +22,7 @@ from heinzel.services.look._soundscapes import (
 from heinzel.spec._basic_lets import Let
 from heinzel.spec._look_lets import published_at
 
-_published = published_at("heinzel.kernel.look._soundscapes", "heinzel.kernel._soundscapes")
+_published = published_at("heinzel.kernel.look._soundscapes")
 
 
 @_published

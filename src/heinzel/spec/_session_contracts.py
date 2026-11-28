@@ -1,9 +1,9 @@
 """The base classes chat and presence providers subclass, for the kernel to inject by type (ADR 0045, 0081).
 
 `ProposedCall` and `ActionGate` keep `heinzel.kernel.session._chat` as their published path, `Presence` keeps
-`heinzel.kernel.session._presence`. A process that holds a class at that path, or through 0.9.53 at the flat kernel
-path, keeps its own after a wheel swap, so a provider registered before the swap stays reachable by its type. This
-module imports nothing of Heinzel's: loading it fresh beneath an older process defines nothing else again.
+`heinzel.kernel.session._presence`. A process that holds a class at that path keeps its own after a wheel swap, so
+a provider registered before the swap stays reachable by its type. This module imports nothing of Heinzel's:
+loading it fresh beneath an older process defines nothing else again.
 """
 
 import sys
@@ -14,12 +14,10 @@ from typing import cast
 from pydantic import JsonValue
 
 _CHAT = "heinzel.kernel.session._chat"
-_FLAT_CHAT = "heinzel.kernel._chat"
 _PRESENCE = "heinzel.kernel.session._presence"
-_FLAT_PRESENCE = "heinzel.kernel._presence"
 
 
-def _published[T](published: str, flat: str) -> Callable[[type[T]], type[T]]:
+def _published[T](published: str) -> Callable[[type[T]], type[T]]:
     """Give a class its published `__module__` and keep a resident generation's class authoritative."""
 
     def publish(contract: type[T]) -> type[T]:
@@ -28,7 +26,7 @@ def _published[T](published: str, flat: str) -> Callable[[type[T]], type[T]]:
             if callable(value) and getattr(value, "__module__", None) == home:
                 value.__module__ = published
         contract.__module__ = published
-        for path in (published, flat):
+        for path in (published,):
             resident = sys.modules.get(path)
             if resident is not None and contract.__name__ in vars(resident):
                 return cast("type[T]", vars(resident)[contract.__name__])
@@ -37,7 +35,7 @@ def _published[T](published: str, flat: str) -> Callable[[type[T]], type[T]]:
     return publish
 
 
-@_published(_CHAT, _FLAT_CHAT)
+@_published(_CHAT)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ProposedCall:
     """An operation an agent asked to run in a chat session, held until the person confirms it."""
@@ -56,7 +54,7 @@ class ProposedCall:
     """The call as a person reads it: `hz system config set --key ... --value ...`."""
 
 
-@_published(_CHAT, _FLAT_CHAT)
+@_published(_CHAT)
 class ActionGate:
     """Holds what an agent in a chat asked to change until the person decides; a module provides a subclass.
 
@@ -72,7 +70,7 @@ class ActionGate:
         raise NotImplementedError
 
 
-@_published(_PRESENCE, _FLAT_PRESENCE)
+@_published(_PRESENCE)
 class Presence:
     """Notes that hz was used today on this machine; a module provides a subclass (`system.state` in the core).
 

@@ -4,7 +4,6 @@ import gzip
 import importlib.util
 import pickle
 import re
-import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -56,15 +55,9 @@ def _fresh(leaf: ModuleType) -> ModuleType:
     return loaded
 
 
-@pytest.mark.parametrize("flat", [False, True], ids=["nested", "pre-0.9.54"])
 @pytest.mark.parametrize("leaf", LEAVES, ids=lambda leaf: leaf.__name__)
-def test_a_leaf_loaded_after_a_swap_reuses_every_resident_class(
-    leaf: ModuleType, flat: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A process holding the published module (or the flat one through 0.9.53) keeps one class per name."""
-    if flat:
-        monkeypatch.delitem(sys.modules, facade.__name__)
-        monkeypatch.setitem(sys.modules, "heinzel.kernel._contributions", facade)
+def test_a_leaf_loaded_after_a_swap_reuses_every_resident_class(leaf: ModuleType) -> None:
+    """A process holding the published module keeps one class per name."""
     loaded = _fresh(leaf)
     moved = [
         name for name, value in vars(leaf).items() if isinstance(value, type) and value.__module__ == facade.__name__

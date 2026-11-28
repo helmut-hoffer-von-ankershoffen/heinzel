@@ -115,24 +115,6 @@ def _execute_published_path():
     return fresh
 
 
-def test_a_resident_052_module_serves_the_fresh_published_path(monkeypatch):
-    # A 0.9.52 or 0.9.53 process holds every name at the flat path; after a swap the new file reuses them all.
-    resident = ModuleType("heinzel.kernel._chat_tools")
-    for name in published._EXPORTS:
-        setattr(resident, name, object())
-    resident.Exposed = object()
-    monkeypatch.setitem(sys.modules, resident.__name__, resident)
-    monkeypatch.setitem(sys.modules, published.__name__, published)
-    fresh = _execute_published_path()
-    for name in published._EXPORTS:
-        assert getattr(fresh, name) is getattr(resident, name), name
-    marker = object()
-    fresh.ChatTool = marker
-    assert resident.ChatTool is marker
-    assert policy.ChatTool is published.ChatTool
-    assert writes.Exposed is _exposure.Exposed
-
-
 def test_an_incomplete_resident_module_uses_the_whole_new_contract(monkeypatch):
     resident = ModuleType("heinzel.kernel._chat_tools")
     resident.ChatTool = object()

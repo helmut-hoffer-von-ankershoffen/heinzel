@@ -35,13 +35,14 @@ from collections import deque
 from collections.abc import Callable, Generator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
-from functools import partial
 from types import ModuleType as _ModuleType
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
 from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._logging import get_logger, log_event
-from heinzel.spec._published import keep_patch_points, published_leaves
+from heinzel.services.ai import _callers as _runtime
+from heinzel.spec import _agent_write_policy as _policy
+from heinzel.spec._published import keep_patch_points
 
 if TYPE_CHECKING:
     from heinzel.services.ai._callers import (
@@ -75,9 +76,6 @@ if TYPE_CHECKING:
         stricter,
         target_of,
     )
-
-_RESIDENT_PATH = "heinzel.kernel._agent_writes"
-"""Where 0.9.52 and 0.9.53 defined these names; such a process still holds that module after a wheel swap."""
 
 # Each name of this path: which leaf serves it, and under which name.
 _EXPORTS: dict[str, tuple[str, str]] = {
@@ -143,29 +141,15 @@ _READ_AT_CALL: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
-# The modules behind this path: the resident 0.9.52 or 0.9.53 one when a process holds it, else spec and services. A
-# process of those releases keeps one `Caller`, one context variable and one write log type across the swap.
-_leaves = partial(
-    published_leaves,
-    _RESIDENT_PATH,
-    _EXPORTS,
-    {"policy": "heinzel.spec._agent_write_policy", "runtime": "heinzel.services.ai._callers"},
-)
-_sources: dict[str, _ModuleType] = _leaves()
-if _sources["policy"] is _sources["runtime"]:
-    _sources["resident"] = _sources["policy"]
-# Where setting a historical name must land: the resident module under its own name, else each leaf that reads it.
-_PATCH_POINTS: dict[str, tuple[tuple[_ModuleType, str], ...]] = (
-    {name: ((_sources["resident"], name),) for name in _READ_AT_CALL}
-    if "resident" in _sources
-    else {name: tuple((_sources[kind], target) for kind, target in found) for name, found in _READ_AT_CALL.items()}
-)
-
-# The object behind each name of this path, from the resident module or the leaf that now defines it.
-_EXPORTED: dict[str, object] = {
-    name: vars(_sources["resident"])[name] if "resident" in _sources else vars(_sources[kind])[target]
-    for name, (kind, target) in _EXPORTS.items()
+# The modules behind this path.
+_sources: dict[str, _ModuleType] = {"policy": _policy, "runtime": _runtime}
+# Where setting a historical name must land: each leaf that reads it.
+_PATCH_POINTS: dict[str, tuple[tuple[_ModuleType, str], ...]] = {
+    name: tuple((_sources[kind], target) for kind, target in found) for name, found in _READ_AT_CALL.items()
 }
+
+# The object behind each name of this path, from the leaf that now defines it.
+_EXPORTED: dict[str, object] = {name: vars(_sources[kind])[target] for name, (kind, target) in _EXPORTS.items()}
 _export = _EXPORTED.__getitem__
 
 if not TYPE_CHECKING:

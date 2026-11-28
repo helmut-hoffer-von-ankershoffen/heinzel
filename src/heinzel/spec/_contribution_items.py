@@ -1,7 +1,7 @@
 """Contributions: the items, details and widgets a contribution view returns, as data (ADR 0056).
 
 `heinzel.kernel.look._contributions` stays the published path: every class and function here keeps it as its
-`__module__`, and a process that holds a class there (or, through 0.9.53, in `heinzel.kernel._contributions`) keeps
+`__module__`, and a process that holds a class there keeps
 its own after a wheel swap.
 """
 

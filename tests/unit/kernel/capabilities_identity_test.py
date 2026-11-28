@@ -86,7 +86,7 @@ def test_patched_schema_limits_and_flags_on_the_published_paths_apply(monkeypatc
         features_facade.feature_enabled(settings, "native_audio")
 
 
-@pytest.mark.parametrize("path", ["heinzel.kernel.ai._capabilities", "heinzel.kernel._capabilities"])
+@pytest.mark.parametrize("path", ["heinzel.kernel.ai._capabilities"])
 def test_a_resident_generation_keeps_its_capability_classes(monkeypatch, path):
     monkeypatch.delitem(sys.modules, facade.__name__)
     generation = runpy.run_path(types.__file__)  # an independent generation, as an older wheel would have built it
