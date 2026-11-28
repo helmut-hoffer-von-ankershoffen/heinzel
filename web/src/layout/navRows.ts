@@ -12,7 +12,7 @@ export const navLink = ({ isActive }: { isActive: boolean }) =>
 /** An icon of the collapsed rail. */
 export const railLink = ({ isActive }: { isActive: boolean }) =>
   cn(
-    "nav-row flex size-9 shrink-0 items-center justify-center rounded-lg text-icon transition-colors hover:bg-accent/70 [&_svg]:size-(--icon) [&_svg]:stroke-[1.75]",
+    "flex size-9 shrink-0 items-center justify-center rounded-lg text-icon transition-colors hover:bg-accent/70 [&_svg]:size-(--icon) [&_svg]:stroke-[1.75]",
     isActive && "bg-accent text-accent-foreground",
   );
 
