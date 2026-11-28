@@ -5,8 +5,17 @@ from collections.abc import Callable, Sequence
 
 from heinzel.spec._errors import HeinzelError
 
-_BROADCAST = re.compile(r"(?<![\w@])@+(here|channel|everyone|all|room)\b", re.IGNORECASE)
-"""A broadcast written out, such as `@here` or `@@here`: chats that turn typed names into pings would page everyone."""
+_AT = "@\ufe6b"
+"""The at sign and its small look-alike, which a chat that NFKC-normalises reads as `@`."""
+_BROADCAST = re.compile(
+    rf"(?<![\w{_AT}])[{_AT}]+(here|channel|everyone|all|room)\b|(?<=\w)[{_AT}]{{2,}}(here|channel|everyone|all|room)\b",
+    re.IGNORECASE,
+)
+"""A broadcast written out, such as `@here`, `@@here` or `a@@here`: chats that turn typed names into pings would
+page everyone. One `@` after a word character (`ann@here.com`) is an e-mail address and stays. Each alternative starts
+only at the first at sign of a run, so the pass stays linear."""
+_JOINED_AT = re.compile(rf"([{_AT}])[\u200c\u200d\u00ad]+")
+"""An at sign followed by joiners or soft hyphens, which a chat may drop to read `@here`; joiners in emoji stay."""
 _ESCAPED = re.compile(r"<[@!#]([^<>\s|]*)(?:\|([^<>]*))?>")
 """An innermost mention in angle brackets, such as `<!here>` or `<@U123>`, with an optional `|label`, of any length."""
 _TAGGED = re.compile(r"<at\b[^<>]*>([^<>]*)</at>", re.IGNORECASE)
@@ -93,5 +102,5 @@ def inert_mentions(text: str, *, inert_at: str) -> str:
         if undone == text:
             break
         text = undone
-    text = _OPENER.sub(inert_at, text)
-    return _BROADCAST.sub(lambda match: inert_at + match.group(1), text)
+    text = _OPENER.sub(inert_at, _JOINED_AT.sub(r"\1", text))
+    return _BROADCAST.sub(lambda match: inert_at + (match.group(1) or match.group(2)), text)
