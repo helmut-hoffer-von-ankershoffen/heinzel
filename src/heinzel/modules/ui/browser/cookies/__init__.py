@@ -61,7 +61,7 @@ CATEGORY_WORDS = {"email": "email", "money": "bank or payments", "sign-in": "sig
 
 def consent_list(sites: list[str]) -> str:
     """The sites for a consent question, each sensitive one marked with its kind: `mybank.de (bank or payments)`."""
-    marked = []
+    marked: list[str] = []
     for site in sites:
         kind = CATEGORY_WORDS.get(category_of(site) or "")
         marked.append(f"{site} ({kind})" if kind else site)
