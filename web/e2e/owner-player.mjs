@@ -100,6 +100,34 @@ try {
         assert.ok(corner >= 6, `${where}: rounded docked artwork (${corner}px)`);
         await shot("docked-artwork");
 
+        // q0h28: pop-out and close share the title's first line; Share beside the byline adds no height.
+        const head = player.locator("header");
+        const layout = await head.evaluate((header) => {
+          const box = (element) => element.getBoundingClientRect();
+          const title = header.querySelector("[data-player-title-row] p");
+          const close = header.querySelector('[aria-label="Stop and close the player"]');
+          const share = header.querySelector('[aria-label="Share"]');
+          const withShare = box(header).height;
+          share.style.display = "none";
+          const without = box(header).height;
+          share.style.display = "";
+          return {
+            titleTop: box(title).top,
+            closeTop: box(close).top,
+            closeBottom: box(close).bottom,
+            withShare,
+            without,
+          };
+        });
+        assert.equal(layout.withShare, layout.without, `${where}: Share adds no height ${JSON.stringify(layout)}`);
+        assert.ok(layout.closeTop <= layout.titleTop + 2, `${where}: close is on the title's first line`);
+        await player.getByRole("button", { name: "Share", exact: true }).click();
+        assert.deepEqual(await page.evaluate(() => window.shared.at(-1)), {
+          title: "Berlin Morning",
+          url: "https://soundcloud.com/latentheinzels/berlin-morning-riemanns",
+        });
+        await shot("header-share");
+
         // x1oma: the host's current track title shows from the restored start, after Next, and after a change made
         // outside the page (the widget or the system player), paused too.
         const trackTitle = (text) => player.locator("p", { hasText: text }).first();

@@ -13,6 +13,7 @@ import { isIOS } from "@/lib/browser";
 import { AlbumControls } from "./AlbumControls";
 import { AlbumVisual } from "./AlbumVisual";
 import { ALBUM_TITLE, nativeAlbum, restoreAlbumFromHost, useAlbum } from "./album";
+import { albumShareTarget } from "./album-links";
 import { setDocked } from "./dock";
 import { type Inputs, rampSeconds, type Signals, targetGain, type Why, why } from "./machine";
 import { type EarconView, type LayerView, Mixer } from "./mixer";
@@ -164,6 +165,7 @@ export function SoundEngine() {
         host="Latent Heinzels"
         sourceUrl="https://latentheinzels.heinzel.team/"
         artwork={<AlbumVisual album={sound.albumCover ? null : album} />}
+        share={albumShareTarget(album?.media?.selectedTrackID, album?.title ?? ALBUM_TITLE)}
         onClose={() => {
           setShowTrackPicker(false);
           void closeAlbum();

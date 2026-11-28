@@ -620,3 +620,59 @@ describe("the current track title follows real playback (x1oma)", () => {
     await waitFor(() => expect(soundState().albumCover).toBe(false));
   });
 });
+
+describe("Share in the player header (q0h28)", () => {
+  const playing = async () => {
+    const album = vi.fn(async (_action: AlbumAction) => downloading);
+    return album;
+  };
+  const header = (player: HTMLElement) => player.querySelector("header") as HTMLElement;
+
+  it("puts pop-out and close on the title's line and Share beside the byline", async () => {
+    vi.stubGlobal("heinzelDesktop", { album: await playing() });
+    await open();
+    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+    const top = header(player).querySelector("[data-player-title-row]") as HTMLElement;
+    const byline = header(player).querySelector("[data-player-byline-row]") as HTMLElement;
+    expect(within(top).getByText(ALBUM_TITLE)).toBeInTheDocument();
+    expect(within(top).getByRole("button", { name: "Pop the player out of the sidebar" })).toBeInTheDocument();
+    expect(within(top).getByRole("button", { name: "Stop and close the player" })).toBeInTheDocument();
+    expect(within(byline).getByText(/Latent Heinzels/)).toBeInTheDocument();
+    const share = within(byline).getByRole("button", { name: "Share" });
+    expect(share).toHaveAttribute("title", "Share");
+    // It overlaps the header's padding so the byline row keeps its text height.
+    expect(share.className).toMatch(/-my-2/);
+  });
+
+  it("hands the current track's page to the native host's share sheet", async () => {
+    const share = vi.fn(async () => true);
+    vi.stubGlobal("heinzelDesktop", { album: await playing(), share });
+    const { user } = await open();
+    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+    await user.click(within(player).getByRole("button", { name: "Share" }));
+    expect(share).toHaveBeenCalledWith({
+      title: "Berlin Morning",
+      url: "https://soundcloud.com/latentheinzels/berlin-morning-riemanns",
+    });
+  });
+
+  it("uses the browser's share sheet, else copies the link and says so", async () => {
+    vi.stubGlobal("heinzelDesktop", { album: await playing() });
+    const webShare = vi.fn(async () => {});
+    Object.defineProperty(navigator, "share", { value: webShare, configurable: true });
+    const { user } = await open();
+    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+    await user.click(within(player).getByRole("button", { name: "Share" }));
+    expect(webShare).toHaveBeenCalledWith({
+      title: "Berlin Morning",
+      url: "https://soundcloud.com/latentheinzels/berlin-morning-riemanns",
+    });
+    Reflect.deleteProperty(navigator, "share");
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await user.click(within(player).getByRole("button", { name: "Share" }));
+    expect(writeText).toHaveBeenCalledWith("https://soundcloud.com/latentheinzels/berlin-morning-riemanns");
+    expect(await screen.findByRole("status", { name: "Link copied" })).toHaveTextContent("Link copied");
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
+});

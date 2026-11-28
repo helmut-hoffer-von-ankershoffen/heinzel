@@ -38,10 +38,16 @@ const host = window as unknown as {
   heinzelDesktop: unknown;
 };
 host.albumCalls = [];
+(window as unknown as { shared: unknown[] }).shared = [];
 host.albumState = state;
 host.heinzelDesktop = {
   clientFlavor: "native",
   clientOS: "macOS",
+  // The host's share sheet: records what it was given.
+  share: async (request: { title: string; url: string }) => {
+    (window as unknown as { shared: unknown[] }).shared.push(request);
+    return true;
+  },
   album: async (action: string, options?: { trackID?: string; seconds?: number; gain?: number }) => {
     host.albumCalls.push([action, options ?? null]);
     if (action === "select" && options?.trackID) {

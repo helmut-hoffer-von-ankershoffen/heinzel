@@ -22,3 +22,18 @@ def test_a_trusted_track_menu_change_records_the_activation_the_album_gate_consu
 def test_the_web_track_menu_carries_the_marker() -> None:
     select = CONTROLS[CONTROLS.index("<select") : CONTROLS.index("</select>")]
     assert "data-album-track" in select
+
+
+def test_share_reaches_the_system_sheet_only_after_input_and_for_a_vetted_link() -> None:
+    navigation = (ROOT / "apple/App/Navigation.swift").read_text(encoding="utf-8")
+    gate = navigation[navigation.index('if message.name == "heinzelShare" {') :]
+    assert gate.index("externalLinks.consumeActivation()") < gate.index("replyHandler(false, nil)")
+    handled = navigation[
+        navigation.index('if message.name == "heinzelShare" {', navigation.index("private func handle(")) :
+    ]
+    assert "ShareTarget(message.body)" in handled[:400]
+    assert "NSSharingServicePicker" in navigation
+    assert "UIActivityViewController" in navigation
+    assert 'name: "heinzelShare"' in SCRIPT
+    assert "share, workspaceAudio" in SCRIPT
+    assert 'removeScriptMessageHandler(forName: "heinzelShare"' in navigation
