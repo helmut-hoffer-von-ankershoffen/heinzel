@@ -4,7 +4,7 @@ import { assert, beforeEach, expect, it, vi } from "vitest";
 import { requestMenuAction } from "@/about/menu";
 import { Providers, queryClient } from "@/app/providers";
 import { KEY } from "@/features/runtime/updates/autoUpdateApi";
-import { readUpdatePlan, startUpdate, updateDesktopApp } from "@/features/runtime/updates/controller";
+import { PlanChanged, readUpdatePlan, startUpdate, updateDesktopApp } from "@/features/runtime/updates/controller";
 import { type Phase, type PhaseState, resetOperationRun } from "@/lib/operationRun";
 import { zoneDateTime } from "@/lib/zoneTime";
 import { shell } from "@/test/fixtures";
@@ -618,6 +618,20 @@ it("says that the plan changed when the server installs nothing because a releas
     expect(screen.getAllByRole("alert").some((alert) => alert.textContent?.includes("The plan changed"))).toBe(true),
   );
   expect(startUpdate).toHaveBeenCalledTimes(1);
+});
+
+it("shows the server's new plan when a release appeared after the plan was read", async () => {
+  const user = await openUpdates();
+  const changed = { ...updatePlan, latest: "0.3.0", core: "hz 0.1.0 → 0.3.0.", token: "server-plan" };
+  vi.mocked(readUpdatePlan).mockResolvedValueOnce(updatePlan).mockResolvedValue(changed);
+  vi.mocked(startUpdate).mockRejectedValueOnce(
+    new PlanChanged("The plan changed since it was shown, so nothing was changed. This is the plan now.", changed),
+  );
+  await user.click(screen.getByRole("button", { name: "Update now" }));
+  expect(await screen.findByText("Heinzel: 0.1.0 → 0.3.0")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Update now" }));
+  await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(startUpdate).mock.calls[1]?.[4]).toEqual({ plan: "server-plan", desktop: true });
 });
 
 it("says when the desktop app is older than Heinzel and updates it with one button", async () => {

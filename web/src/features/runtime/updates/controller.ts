@@ -99,6 +99,17 @@ export async function updateDesktopApp(signal: AbortSignal, automatic = false): 
   }
 }
 
+/** The server installed nothing because the plan changed; `plan` is the new one, to show before another click. */
+export class PlanChanged extends Error {
+  constructor(
+    message: string,
+    readonly plan: SchemaUpdatePlan | null,
+  ) {
+    super(message);
+    this.name = "PlanChanged";
+  }
+}
+
 /** What an update would change (hz, each plugin, the desktop app); it only asks, nothing is installed. */
 export async function readUpdatePlan(signal: AbortSignal): Promise<SchemaUpdatePlan> {
   const result = await stream<SchemaUpdateResult>("/system/update", { preview: true }, () => {}, signal);
@@ -299,7 +310,7 @@ export async function startUpdate(
   if (result.previewed) {
     // A release appeared after the plan was shown: nothing was installed, and the person must see the new plan.
     sessionStorage.removeItem(KEY);
-    throw new Error(result.message);
+    throw new PlanChanged(result.message, result.plan?.token ? result.plan : null);
   }
   if (!result.updated) {
     sessionStorage.removeItem(KEY);

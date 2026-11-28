@@ -14,6 +14,7 @@ import {
   canVerifyUpdate,
   finishUpdate,
   loadInstalledCore,
+  PlanChanged,
   pendingUpdate,
   readUpdatePlan,
   readUpdateStatus,
@@ -201,6 +202,7 @@ export function UpdateStatus() {
           setRecovery("inspect");
         }
       }
+      if (manual && error instanceof PlanChanged && error.plan && mounted.current) manual.showChangedPlan(error.plan);
       if (manual) throw error; // the same dialog shows why, with the steps so far
     } finally {
       active.current = null;

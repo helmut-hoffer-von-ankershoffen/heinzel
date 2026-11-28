@@ -62,6 +62,8 @@ def test_durable_composer_survives_update_reload_and_stays_session_scoped(tmp_pa
         "HZ_STATE_DIR": str(tmp_path / "state"),
         "HZ_LOG_DIR": str(tmp_path / "log"),
         "HZ_SYSTEM_DAEMON__UNIT_DIR": str(tmp_path / "units"),
+        # HOME stays the real one here, so the MCP server switches must not be read from or written to it (ADR 0146).
+        "HZ_CLAUDE_SWITCH_DIR": str(tmp_path / "switch"),
         "HZ_SYSTEM_CREDENTIAL__BACKEND": "environment",
         "HZ_PLUGINS_ENABLED": "false",
         "HZ_HEINZEL__USER_DIR": str(user_dir),
