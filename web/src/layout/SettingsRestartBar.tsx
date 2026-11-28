@@ -76,7 +76,8 @@ export function SettingsRestartBar({ start, onApplied }: Props) {
             >
               {t("settings.pending.review")}
             </Button>
-            <div className="ml-auto min-w-0 max-sm:ml-0 max-sm:w-full">
+            {/* The confirmation opens under the actions: it takes the bar's whole width then. */}
+            <div className="ml-auto min-w-0 max-sm:ml-0 max-sm:w-full has-[[role=alertdialog]]:basis-full">
               <RestartAndApply
                 target="hz ui"
                 changes={changes.map((change) => change.title)}
@@ -99,6 +100,7 @@ export function SettingsRestartBar({ start, onApplied }: Props) {
                   onClick: () => pendingSettings.discard(),
                 }}
                 start={start}
+                bare
               />
             </div>
           </div>
