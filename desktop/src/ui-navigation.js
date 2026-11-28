@@ -165,6 +165,22 @@ export function builtInBrowserLink(target, connection) {
   }
 }
 
+// The meeting services whose join pages hand off to their own app (zoommtg:, msteams: and the like). The built-in
+// browser refuses every address but public https, so a join link opened there never reaches the meeting app (pp0x).
+const MEETING_HOSTS = [
+  /(^|\.)zoom\.(us|com)$/i, /^meet\.google\.com$/i, /(^|\.)teams\.(microsoft|live)\.com$/i, /(^|\.)webex\.com$/i,
+];
+
+/** Whether `target` is an https join link of a known meeting service. */
+export function isMeetingLink(target) {
+  try {
+    const url = new URL(target);
+    return url.protocol === "https:" && MEETING_HOSTS.some((host) => host.test(url.hostname));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Electron has no popup blocker and window-open details carry no user activation, so any frame
  * (e.g. a sandboxed embed with allow-popups) could open the browser in a loop. Allow one external
@@ -266,9 +282,10 @@ export function guardUiNavigation(contents, connection, openExternal, options = 
   let refusedLogged = false;
   let lastBrowser = Number.NEGATIVE_INFINITY;
   const now = options.now ?? Date.now;
-  // `toBrowser` is false for the window's own "Open in browser" button, which always goes to the system.
+  // `toBrowser` is false for the window's own "Open in browser" button, which always goes to the system, as do
+  // meeting join links: the system's browser hands them to the meeting app.
   const openWith = (target, toBrowser) => {
-    const inBrowser = toBrowser && typeof browser === "function" && browserOn?.() !== false ? builtInBrowserLink(target, connection) : null;
+    const inBrowser = toBrowser && !isMeetingLink(target) && typeof browser === "function" && browserOn?.() !== false ? builtInBrowserLink(target, connection) : null;
     const link = inBrowser ? null : classifyUiLink(target, connection);
     if (link && link.kind !== "external") return false;
     if (!activation.consume(link?.url.startsWith("mailto:") === true)) {

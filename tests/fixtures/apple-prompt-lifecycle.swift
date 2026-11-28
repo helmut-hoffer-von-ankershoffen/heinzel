@@ -22,7 +22,8 @@ enum NativeRoute {
     var calls: [NativePromptRequest] = []
     var continuation: CheckedContinuation<NativePromptOutcome, Never>?
     var wasCancelled = false
-    func sendPrompt(_ request: NativePromptRequest) async -> NativePromptOutcome {
+    func sendPrompt(_ request: NativePromptRequest,
+                    onDelivered: (@MainActor () -> Void)? = nil) async -> NativePromptOutcome {
         calls.append(request)
         let outcome: NativePromptOutcome = await withCheckedContinuation { continuation = $0 }
         wasCancelled = Task.isCancelled

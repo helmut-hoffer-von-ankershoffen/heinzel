@@ -194,6 +194,17 @@ export const calendar = {
   "signIn.openPage": "Open {title}’s sign-in page",
   "signIn.enterCode": "Enter this code on {title}’s sign-in page:",
   "signIn.cancel": "Cancel",
+  "signIn.googleReadWrite": "Sign in to Google with read and write access",
+  "signIn.googleSelected": "Sign in to Google with selected permissions",
+  "signIn.googleCustomize": "Customize permissions",
+  "signIn.googleUseReadWrite": "Use read and write access instead",
+  "signIn.googleReadWriteHint":
+    "The read and write option requests access to Google Docs, Sheets, Slides, Drive, Calendar and Gmail. Google will ask you to approve access in its own consent page.",
+  "signIn.googleSelectHint":
+    "Heinzel can’t see all the permissions you previously approved in Google. Select any optional permissions you want to keep.",
+  "signIn.permissions": "Permissions for {title}",
+  "signIn.accessLoading": "Loading sign-in options…",
+  "signIn.accessFailed": "Could not load sign-in options.",
   "signIn.couldNotStart": "The sign-in to {title} could not start. Try again.",
   "signIn.otherDevice": "Sign in to {title} on the computer running Heinzel.",
   "signIn.ended.succeeded": "Signed in.",

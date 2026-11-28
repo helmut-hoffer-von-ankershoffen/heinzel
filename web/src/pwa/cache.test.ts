@@ -24,8 +24,9 @@ it("activation removes only old hz shell caches and preserves unrelated applicat
   expect(activate).toBeDefined();
   activate?.({ waitUntil: (promise) => pending.push(promise) });
   await Promise.all(pending);
-  // The constant name every earlier build used (hz-shell-v4) is another build's cache too.
-  expect(cache.delete.mock.calls).toEqual([["hz-shell-v4"], ["hz-shell-old"]]);
+  // The constant name every earlier build used (hz-shell-v4) is another build's cache too. They go after activation:
+  // page requests wait while a worker is "activating", so the drop must not hold it (bounds.test.ts).
+  await vi.waitFor(() => expect(cache.delete.mock.calls).toEqual([["hz-shell-v4"], ["hz-shell-old"]]));
 });
 
 type Handler = (event: Record<string, unknown>) => void;
