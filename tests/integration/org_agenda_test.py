@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from heinzel import CalendarSource, Config, Event, FreeBusy, HeinzelError, Module, Window
 from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
+from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -54,7 +55,8 @@ def test_the_web_head_exposes_the_agenda_and_the_rest_head_does_not(make_kernel)
     kernel = make_kernel(builtins=True)
     assert "org_agenda" in {item.name for item in exposed(kernel, web.HEAD)}
     assert "org_agenda" not in {item.name for item in exposed(kernel, api.HEAD)}
-    assert TestClient(api.build(kernel, port=8000), base_url=BASE).get("/org/agenda").status_code == 404
+    with pytest.raises(OperationNotExposedError):
+        operate("api", kernel, "org.agenda")
 
 
 def test_the_agenda_needs_the_session_token(make_kernel):

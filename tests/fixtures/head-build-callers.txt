@@ -3,12 +3,8 @@ api tests/integration/ai_access_key_test.py
 api tests/integration/chat_test.py
 api tests/integration/expert_test.py
 api tests/integration/heads_test.py
-api tests/integration/heinzel_test.py
 api tests/integration/notify_stream_test.py
-api tests/integration/notify_test.py
-api tests/integration/org_agenda_test.py
 api tests/integration/plugin_docs_test.py
-api tests/integration/plugin_extensions_test.py
 api tests/integration/plugin_web_test.py
 api tests/integration/private_api_test.py
 api tests/integration/read_set_adversarial_test.py
@@ -50,8 +46,6 @@ cli tests/integration/mcp_http_check_test.py
 cli tests/integration/notify_test.py
 cli tests/integration/org_sync_test.py
 cli tests/integration/playbook_test.py
-cli tests/integration/plugin_docs_test.py
-cli tests/integration/plugin_extensions_test.py
 cli tests/integration/plugin_unpin_cli_test.py
 cli tests/integration/plugin_web_test.py
 cli tests/integration/private_api_test.py
