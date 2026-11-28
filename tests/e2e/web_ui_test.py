@@ -743,6 +743,40 @@ def test_theme_image_viewports_preserve_the_cap_hinge_in_actual_chromium(tmp_pat
     assert result == {"comparisons": 27, "reduced": True, "errors": []}
 
 
+@pytest.mark.timeout(600)
+def test_sidebar_heinzels_hop_on_the_album_beat_in_chromium_and_webkit(tmp_path):
+    """Each figure hops at its own rate on the track's measured grid, phased by the host's position; still when
+    paused, in step after a seek, a gentle bob without a grid, and no hop under reduced motion."""
+    run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
+    subprocess.run(
+        [*run, "exec", "playwright-core", "install", "chromium", "webkit"],
+        cwd=REPO,
+        check=True,
+        timeout=scaled(600),
+        capture_output=True,
+    )
+    shots = Path(os.environ.get("HZ_SCREENSHOTS", tmp_path / "screenshots"))
+    driven = subprocess.run(
+        [*run, "exec", "node", "e2e/beat-hops.mjs", str(shots)],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=scaled(110),
+    )
+    assert driven.returncode == 0, driven.stderr
+    result = json.loads(driven.stdout.strip().splitlines()[-1])
+    assert result == {
+        "engines": ["chromium", "webkit"],
+        "synced": [True, True],
+        "paused": [True, True],
+        "seek": [True, True],
+        "bob": [True, True],
+        "reduced": [True, True],
+        "errors": [],
+    }
+
+
 # The sections of web/e2e/mobile-responsive.mjs: viewports, phone flows, and share on both browser engines.
 # Each runs in its own driver child against its own `hz ui` and isolated directories, so the cases are independent.
 MOBILE_VIEWPORTS = (
