@@ -172,7 +172,7 @@ export function ConnectorsSection({ connectors, loading = false, open, settings,
                 >
                   <span className="flex items-center gap-2">
                     <Plug aria-hidden className="size-(--icon) shrink-0 text-icon" />
-                    <span className="truncate text-ui font-medium">{connector.title}</span>
+                    <span className="min-w-0 text-ui font-medium [overflow-wrap:anywhere]">{connector.title}</span>
                     {!connector.plugin.enabled && (
                       <span className="ml-auto shrink-0 text-ui-sm text-muted-foreground">{t("plugins.disabled")}</span>
                     )}
