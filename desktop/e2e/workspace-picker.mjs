@@ -247,7 +247,7 @@ try {
   assert.equal(await picker.locator("#workspace").getByText("120 s").count(), 0);
   await picker.getByRole("button", { name: "Back", exact: true }).click();
   console.log("Paired Information refreshed the backend address; unavailable metadata cleared the address, uptime and installed version");
-  await picker.getByRole("button", { name: /This Mac.*Local backend/ }).click();
+  await picker.getByRole("button", { name: /This Mac.*Local workspace/ }).click();
   const returned = await pageAt(localURL, product);
   await waitForBridge(returned, async () => (await window.heinzelDesktop.lifecycle()).instance === "local-instance", "restored local instance");
   assert.equal(await returned.evaluate(() => sessionStorage.getItem("hz.token")) === token, true);

@@ -2291,7 +2291,7 @@ struct ConnectionView: View {
             let localOrigin = endpoint?.origin.scheme == "http" ? endpoint?.origin : nil
             let localSession = WorkspaceDirectoryRow.Session(origin: localOrigin, retained: endpoint?.origin, confirmed: confirmedOrigin)
             WorkspaceDirectoryRow(name: "This Mac", detail: service.recovery?.detail ??
-                (localBackend == nil ? "Open local workspace" : "Running · Local backend"),
+                (localBackend == nil ? "Open local workspace" : "Running · Local workspace"),
                 version: localBackend?.version ?? localVersion?.version,
                 symbol: "desktopcomputer", session: localSession, localBackend: true, userAdded: false, busy: connecting,
                 recoveryControl: localRecoveryControl, open: {
