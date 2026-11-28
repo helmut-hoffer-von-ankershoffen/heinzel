@@ -21,7 +21,7 @@ LOGGER_SPELLINGS = LOGGER_NAMES | {"getLogger", "get_logger"}
 FORMATTED_ALLOWED: dict[str, int] = {
     # Formatted logger calls from before ADR 0138; migrate to `log_event`/`step` and lower the count. Never add.
     "src/heinzel/heads/web/_auto_update.py": 2,
-    "src/heinzel/modules/heinzel/_service.py": 2,
+    "src/heinzel/modules/heinzel/_service.py": 1,
     "src/heinzel/modules/system/updater/_schedule.py": 12,
 }
 SOURCE_PATHS = {path.relative_to(REPO).as_posix() for path in SOURCE.rglob("*.py")}

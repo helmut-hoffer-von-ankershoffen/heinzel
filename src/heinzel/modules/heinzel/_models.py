@@ -42,6 +42,7 @@ from heinzel.kernel import (
     schedule_problem,
     user_config_dir,
 )
+from heinzel.modules.heinzel._input_cursor import RECHECK_MAX, RECHECK_MIN, WATCHED
 
 SCHEMA_VERSION = 1
 """The version of the frontmatter format this Heinzelmännchen reads (`hz.schema`)."""
@@ -157,6 +158,11 @@ class Input(_Strict):
         description="For a contract's output: `draft` reads its newest local draft. Required, since nothing is "
         "published yet; published truth comes with `hz inbox`.",
     )
+    recheck: Duration | None = Field(
+        default=None,
+        description="For `tracker.issues_updated`: how often the daemon looks for issues that moved, `5m` to `7d`; "
+        "a moved issue wakes the contract with cause `input`, once (ADR 0021).",
+    )
 
     @property
     def upstream(self) -> tuple[str, str, str] | None:
@@ -176,6 +182,11 @@ class Input(_Strict):
 
     @model_validator(mode="after")
     def _method_and_arguments(self) -> Self:
+        if self.recheck is not None:
+            if self.read != WATCHED:
+                raise at(("recheck",), f"only {WATCHED} wakes a contract on a change: remove `recheck`")
+            if not RECHECK_MIN <= self.recheck <= RECHECK_MAX:
+                raise at(("recheck",), "recheck must be between 5m and 7d")
         if (upstream := self.upstream) is not None:
             return self._contract_input(upstream)
         if self.stage is not None:

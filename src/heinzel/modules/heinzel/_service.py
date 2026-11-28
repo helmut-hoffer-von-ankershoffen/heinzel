@@ -20,7 +20,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
-from urllib.parse import quote
 
 from pydantic import BaseModel, JsonValue
 from pydantic_core import to_jsonable_python
@@ -35,8 +34,6 @@ from heinzel import (
     HeinzelError,
     JobLet,
     Kernel,
-    NoticeKind,
-    Notifications,
     OperationLet,
     Participant,
     PlaybookLet,
@@ -66,6 +63,8 @@ from heinzel.modules.heinzel._graph import CODES as GRAPH_CODES
 from heinzel.modules.heinzel._graph import asset as asset_id
 from heinzel.modules.heinzel._graph import build as build_graph
 from heinzel.modules.heinzel._graph import problems as graph_problems
+from heinzel.modules.heinzel._input_cursor import InputCursors
+from heinzel.modules.heinzel._input_wake import input_job, watched
 from heinzel.modules.heinzel._measure import Sent
 from heinzel.modules.heinzel._models import (
     DRAFT_NAME,
@@ -77,6 +76,7 @@ from heinzel.modules.heinzel._models import (
     HeinzelSettings,
     Input,
 )
+from heinzel.modules.heinzel._notices import fingerprint, tell
 from heinzel.modules.heinzel._results import (
     CheckReport,
     CompiledContract,
@@ -125,12 +125,6 @@ RUNNER_TOOLS = {"claude-code": "read_only_tools", "command": "command_read_only_
 """The `[system.runner]` setting that lists the read-only tools each core runner accepts (ADR 0029)."""
 
 
-def fingerprint(value: object) -> str:
-    """SHA-256 of a JSON value's canonical form: sorted keys, no whitespace, UTF-8."""
-    text = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
-
-
 class HeinzelService:
     """Finds, checks, compiles and wakes your Heinzelmännchen: one per contract (ADR 0051)."""
 
@@ -160,6 +154,11 @@ class HeinzelService:
         """The service with user-scope kernel settings: a project's `hz.toml` can't move the drafts."""
         config = Config.load(Path.home())  # as the daemon does: user scope, never the project's
         return cls(kernel, workflow, config.settings(Settings, KERNEL_SECTION))
+
+    @property
+    def kernel(self) -> Kernel:
+        """The kernel that hands out this service's handles and notifications."""
+        return self._kernel
 
     # Finding and checking --------------------------------------------------------------------------------------------
 
@@ -501,11 +500,14 @@ class HeinzelService:
         """Why the daemon doesn't run `contract` on a schedule, or None if it does."""
         return reason[1] if (reason := self._why_not_scheduled(contract)) else None
 
-    def _why_not_scheduled(self, contract: Contract) -> tuple[str, str] | None:
-        """The kind of reason and the reason, ending in what to do, or None when the daemon runs the contract."""
+    def _why_not_scheduled(self, contract: Contract, *, schedule: bool = True) -> tuple[str, str] | None:
+        """The kind of reason and the reason, ending in what to do, or None when the daemon runs the contract.
+
+        `schedule=False` asks only whether your daemon may run it at all (an input wake needs no schedule).
+        """
         if not contract.valid or contract.frontmatter is None:
             return NOT_SCHEDULED, f"it has errors: {_recheck(contract)}"
-        if contract.frontmatter.hz.schedule is None:
+        if schedule and contract.frontmatter.hz.schedule is None:
             return NOT_SCHEDULED, (
                 f'it has no schedule: add `schedule: "0 7 * * MON"` under `hz:` in {contract.path}, '
                 f"or run it by hand: hz heinzel wake {contract.qualified}"
@@ -546,6 +548,13 @@ class HeinzelService:
                 jobs.append(self._job_let(contract))
             except Exception:
                 logger.exception("compiling %s failed; the other contracts still run", contract.qualified)
+        jobs.extend(
+            input_job(
+                self, c, InputCursors(self.data_dir / DRAFTS[0]), self._clock, _valid(c).hz.timeout + FETCH_MARGIN
+            )
+            for c in self.contracts()
+            if watched(c) and self._why_not_scheduled(c, schedule=False) is None
+        )
         jobs.extend(session_jobs(self._kernel, sessions, schedules))
         return CompiledJobs(jobs=tuple(jobs))
 
@@ -574,45 +583,14 @@ class HeinzelService:
             try:
                 rendered = self.render(contract, scheduled=True)
             except Exception as exc:
-                self._notify(contract, failed=exc)
+                tell(self._kernel, contract, failed=exc)
                 raise
-            self._notify(contract, rendered=rendered)
+            tell(self._kernel, contract, rendered=rendered)
             return cast("JsonValue", rendered.model_dump(mode="json", exclude={"agent": {"draft"}}))
 
         render.__qualname__ = f"{MODULE}:{self.job_name(contract)}"
         render.__doc__ = f"Render the workflow contract {contract.qualified}."
         return render
-
-    def _notify(self, contract: Contract, *, rendered: Rendered | None = None, failed: Exception | None = None) -> None:
-        """Tell the person a scheduled render left a draft to read, or failed (ADR 0043); never fails the job."""
-        if not self._kernel.provides(Notifications):
-            return
-        title = contract.frontmatter.hz.title if contract.frontmatter is not None else contract.name
-        route = f"/contracts/{quote(contract.qualified, safe='')}"
-        try:
-            notifications = self._kernel.resolve(Notifications)
-            if rendered is not None:
-                notifications.emit(
-                    NoticeKind.DRAFT,
-                    f"Draft ready: {title}",
-                    "Read it, edit what is wrong, then send it.",
-                    route=route,
-                    command=shlex.join(["hz", "heinzel", "drafts", "--name", contract.qualified, "--latest"]),
-                    key=f"draft:{contract.qualified}:{rendered.sha256}",
-                )
-            elif failed is not None:
-                text = str(failed) if isinstance(failed, HeinzelError) else ""
-                error = (text.strip() or type(failed).__name__).splitlines()[0]
-                notifications.emit(
-                    NoticeKind.FAILED,
-                    f"Run failed: {title}",
-                    error,
-                    route=route,
-                    command=shlex.join(["hz", "heinzel", "show", contract.qualified]),
-                    key=f"failed:{contract.qualified}:{fingerprint(error)}",
-                )
-        except Exception:
-            logger.exception("notifying about %s failed", contract.qualified)
 
     def budget(self, contract: Contract, *, scheduled: bool) -> float:
         """What one attempt may cost: the lower of your cap and the contract's, split across a slot's retries.
@@ -1350,6 +1328,22 @@ class HeinzelService:
                 raise HeinzelError(msg) from exc
         return text
 
+    def fetch(self, contract: Contract, name: str, spec: Input, as_of: datetime) -> object:
+        """What the capability read of input `name` answers for a run at `as_of`, through the contract's handle.
+
+        Raises:
+            HeinzelError: If the capability isn't served or the read fails.
+        """
+        handle = self._kernel.handle_for(self.requester(contract), spec.capability)
+        try:
+            return getattr(handle, spec.method)(**spec.arguments(as_of))
+        except HeinzelError:
+            raise
+        except Exception as exc:  # isolation boundary: an adapter's failure is the run's error, not a crash
+            why = clean_text(f"{type(exc).__name__}: {exc}")
+            msg = f"{contract.qualified}: input {name!r} ({spec.read}) failed: {why}"
+            raise HeinzelError(msg) from exc
+
     def packet(self, contract: Contract, *, scheduled: bool) -> tuple[Packet, AgentRunner]:
         """Check the runner, fetch the inputs through the contract's handles and build what the agent session gets.
 
@@ -1366,18 +1360,11 @@ class HeinzelService:
         inputs: dict[str, FetchedInput] = {}
         for name, spec in hz.inputs.items():
             arguments = spec.arguments(as_of)
-            if spec.upstream is not None:
-                result = self._upstream_draft(contract, name, spec)
-            else:
-                handle = self._kernel.handle_for(requester, spec.capability)
-                try:
-                    result = getattr(handle, spec.method)(**arguments)
-                except HeinzelError:
-                    raise
-                except Exception as exc:  # isolation boundary: an adapter's failure is the run's error, not a crash
-                    why = clean_text(f"{type(exc).__name__}: {exc}")
-                    msg = f"{contract.qualified}: input {name!r} ({spec.read}) failed: {why}"
-                    raise HeinzelError(msg) from exc
+            result: object = (
+                self._upstream_draft(contract, name, spec)
+                if spec.upstream is not None
+                else self.fetch(contract, name, spec, as_of)
+            )
             data = cast("JsonValue", _minimised(jsonable(_without_emails(result))))
             size = len(json.dumps(data, ensure_ascii=False).encode())
             if size > MAX_INPUT_BYTES:
