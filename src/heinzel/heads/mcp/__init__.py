@@ -21,11 +21,11 @@ import functools
 import inspect
 import json
 import logging
-import os
-import secrets
-import select
-import stat
-import time
+import os as os
+import secrets as secrets
+import select as select
+import stat as stat
+import time as time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from threading import Lock
@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from mcp import server as sdk
 from mcp.server.auth.middleware.auth_context import get_access_token
-from mcp.server.auth.provider import AccessToken
+from mcp.server.auth.provider import AccessToken as AccessToken
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.utilities.types import Image
 from mcp.server.transport_security import TransportSecuritySettings
@@ -48,11 +48,9 @@ else:
     HeadKernel = getattr(_kernel, "HeadKernel", _kernel.Kernel)
 
 
-if TYPE_CHECKING:
-    from pydantic import JsonValue
-
 from heinzel.heads import _exposure
 from heinzel.heads._presence import mark_authenticated_presence
+from heinzel.heads.mcp import _auth, _schedule_approval
 from heinzel.heads.mcp._app import build as build
 from heinzel.heads.mcp._app import http_security
 from heinzel.kernel import (
@@ -61,18 +59,19 @@ from heinzel.kernel import (
     Kernel,
     boot,
 )
-from heinzel.kernel._approval import ApprovalIssuer
+from heinzel.kernel._approval import ApprovalIssuer as ApprovalIssuer
 from heinzel.kernel._browser import BROWSER_MODULE, BrowserBridge, BrowserCaller, PageImage, browser_caller
 from heinzel.kernel._browser_relay import relay
-from heinzel.kernel._logging import get_logger, log_event, step
+from heinzel.kernel._logging import get_logger, step
+from heinzel.kernel._logging import log_event as log_event
 from heinzel.kernel.ai import _agents
 from heinzel.kernel.ai._agent_writes import AgentWrites, Caller, calling
 from heinzel.kernel.session._chat_tools import ChatTool, ChatToolError, agent_write, note_write
 from heinzel.modules.system.client import (
     READ as READ,
 )
+from heinzel.modules.system.client import SCOPES as SCOPES
 from heinzel.modules.system.client import (
-    SCOPES,
     WRITE,
     McpTokens,
     require_reachable_only_as_asked,
@@ -109,16 +108,16 @@ publishes no protected-resource metadata: agents send a token made with `hz syst
 
 Transport = Literal["stdio", "streamable-http"]
 
-
-def _verifier(transport: Transport, tokens: McpTokens | None) -> TokenVerifier | None:
-    """The bearer check HTTP requires; stdio has none, its client started hz as the person.
-
-    HTTP always gets the SDK's auth middleware: without `tokens` it refuses every bearer, so an app built that way
-    (a test listing the HTTP tools, a plugin's contract check) is shut over the wire, not open.
-    """
-    if transport == "stdio":
-        return None
-    return TokenVerifier(tokens)
+# Historical names of the moved bearer check and schedule challenge. The implementations look these up here at call
+# time, so a patch of `heinzel.heads.mcp.<name>` still takes effect.
+TokenVerifier = _auth.TokenVerifier
+_verifier = _auth.verifier
+_is_schedule_approval = _schedule_approval.is_schedule_approval
+_authorize_mcp_schedule = _schedule_approval.authorize_mcp_schedule
+_write_tty_text = _schedule_approval.write_tty_text
+_read_tty_challenge = _schedule_approval.read_tty_challenge
+_require_controlling_tty = _schedule_approval.require_controlling_tty
+_confirm_schedule_on_tty = _schedule_approval.confirm_schedule_on_tty
 
 
 def verifier_for(transport: Transport, tokens: McpTokens | None) -> TokenVerifier | None:
@@ -219,31 +218,6 @@ def _invoke(kernel: HeadKernel, item: Exposed, arguments: dict[str, Any]) -> Any
     return kernel.invoke(item.operation, **arguments) if relayed is None else relayed
 
 
-class TokenVerifier:
-    """The MCP SDK's bearer check against the owner's MCP tokens: every HTTP request, before any MCP message."""
-
-    def __init__(self, tokens: McpTokens | None) -> None:
-        """Check presented tokens against `tokens`; with none, every token is refused."""
-        self.tokens = tokens
-
-    async def verify_token(self, token: str) -> AccessToken | None:
-        """The verified access of an unexpired token, or None, which the SDK answers with HTTP 401.
-
-        A refusal is logged as `mcp.http.auth` with its reason; the token and its digest never are.
-        """
-        record, reason = (None, "no-tokens") if self.tokens is None else self.tokens.verify(token)
-        if record is None:
-            log_event(audit, "mcp.http.auth", level=logging.WARNING, outcome="refused", reason=reason)
-            return None
-        return AccessToken(
-            token=token,
-            client_id=record.id,
-            subject=record.actor,
-            scopes=list(SCOPES[record.scope]),
-            expires_at=int(record.expires.timestamp()),
-        )
-
-
 def _authorized_http_call(kernel: HeadKernel, item: Exposed, arguments: dict[str, Any]) -> Any:  # noqa: ANN401
     """Run one HTTP tool call for the token's actor if its scope allows it; one audited step per call.
 
@@ -280,160 +254,6 @@ def _authorized_http_call(kernel: HeadKernel, item: Exposed, arguments: dict[str
                 return _content(_run_for_agent(kernel, item, arguments, caller))
         except HeinzelError as exc:
             raise ToolError(str(exc)) from exc
-
-
-def _is_schedule_approval(item: Exposed, arguments: dict[str, Any]) -> bool:
-    return (
-        item.record.qualname == "heinzel"
-        and item.operation.name == "schedule-control"
-        and arguments.get("action") in {"activate", "resume"}
-    )
-
-
-def _authorize_mcp_schedule(
-    kernel: HeadKernel, item: Exposed, arguments: dict[str, Any], *, local: bool
-) -> dict[str, Any]:
-    """Issue an internal proof only after an exact MCP request is approved on its controlling terminal.
-
-    Raises:
-        HeinzelError: If this is not a local, human-confirmed schedule action.
-    """
-    if not local:
-        msg = "Schedule approval requires a trusted local stdio MCP connection"
-        raise HeinzelError(msg)
-    if arguments.get("approval_proof") is not None:
-        msg = "MCP cannot accept approval proofs; confirm this exact action on the controlling terminal"
-        raise HeinzelError(msg)
-    approval_arguments: dict[str, JsonValue] = {
-        name: to_jsonable_python(arguments[name], fallback=str)
-        for name in (
-            "session_id",
-            "request_id",
-            "expected_revision",
-            "action",
-            "expected_contract_version",
-            "expected_preview_hash",
-        )
-        if name in arguments
-    }
-    issuer = kernel.resolve(ApprovalIssuer)
-    # A tool response can be lost after the owner journal commits. Resolve that exact request before prompting
-    # again; the operation will return the recorded disposition without requiring or consuming another proof.
-    if issuer.applied(item.record.qualname, item.operation.name, approval_arguments):
-        return arguments
-    current_schedule = issuer.review(item.record.qualname, item.operation.name, approval_arguments)
-    _confirm_schedule_on_tty({"requested_control": approval_arguments, "current_schedule": current_schedule})
-    proof = issuer.issue(
-        item.record.qualname,
-        item.operation.name,
-        approval_arguments,
-        "human-mcp-terminal-confirmation",
-    )
-    return arguments | {"approval_proof": proof}
-
-
-def _confirm_schedule_on_tty(arguments: dict[str, Any]) -> None:
-    """Require an explicit local-terminal challenge; never fall back to MCP stdin or protocol output.
-
-    Raises:
-        HeinzelError: If no controlling terminal exists, the challenge is declined or its 60-second window expires.
-    """
-    deadline = time.monotonic() + _SCHEDULE_APPROVAL_TIMEOUT_SECONDS
-    if not _SCHEDULE_APPROVAL_LOCK.acquire(timeout=_SCHEDULE_APPROVAL_TIMEOUT_SECONDS):
-        msg = "MCP schedule approval was not confirmed before its deadline"
-        raise HeinzelError(msg)
-    descriptor = -1
-    try:
-        challenge = f"approve schedule {secrets.token_hex(3)}"
-        # ASCII JSON escapes C1, bidi and other non-ASCII code points so profile text cannot reorder or control
-        # the terminal. The owner can still inspect the exact code points shown in the escaped representation.
-        review = json.dumps(arguments, ensure_ascii=True, sort_keys=True, indent=2)
-        descriptor = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY | os.O_CLOEXEC)
-        _require_controlling_tty(descriptor)
-        # Output can also block on a full or flow-controlled terminal queue. Make the descriptor nonblocking before
-        # writing, then wait for writability and write bounded chunks against the same absolute deadline as reading.
-        os.set_blocking(descriptor, False)
-        prompt = (
-            "Human approval requested for this exact schedule action:\n"
-            f"{review}\nPress Ctrl-D or enter any other text to cancel.\n\nType exactly: {challenge}\n> "
-        )
-        confirmed = _write_tty_text(descriptor, prompt, deadline) and _read_tty_challenge(
-            descriptor, challenge, deadline
-        )
-    except (OSError, UnicodeError):
-        msg = "MCP schedule approval needs a controlling terminal; use the paired web review instead"
-        raise HeinzelError(msg) from None
-    finally:
-        try:
-            if descriptor >= 0:
-                os.close(descriptor)
-        finally:
-            _SCHEDULE_APPROVAL_LOCK.release()
-    if not confirmed:
-        msg = "MCP schedule approval was not confirmed"
-        raise HeinzelError(msg)
-
-
-def _write_tty_text(descriptor: int, text: str, deadline: float) -> bool:
-    """Write terminal text incrementally, returning false once the shared deadline expires.
-
-    Raises:
-        OSError: If writing the controlling terminal fails.
-    """
-    encoded = text.encode("ascii")
-    offset = 0
-    while offset < len(encoded):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return False
-        _, writable, _ = select.select([], [descriptor], [], remaining)
-        if not writable:
-            return False
-        try:
-            written = os.write(descriptor, encoded[offset:])
-        except BlockingIOError:
-            continue
-        if written <= 0:
-            return False
-        offset += written
-    return True
-
-
-def _read_tty_challenge(descriptor: int, challenge: str, deadline: float) -> bool:
-    expected = challenge.encode("ascii")
-    answer = bytearray()
-    while len(answer) <= _SCHEDULE_APPROVAL_INPUT_LIMIT:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return False
-        ready, _, _ = select.select([descriptor], [], [], remaining)
-        if not ready:
-            return False
-        try:
-            chunk = os.read(descriptor, _SCHEDULE_APPROVAL_INPUT_LIMIT + 1 - len(answer))
-        except BlockingIOError:
-            continue
-        if not chunk:
-            return False
-        terminators = [position for position in (chunk.find(b"\n"), chunk.find(b"\r")) if position >= 0]
-        if terminators:
-            position = min(terminators)
-            answer.extend(chunk[:position])
-            return not chunk[position + 1 :] and secrets.compare_digest(bytes(answer), expected)
-        answer.extend(chunk)
-    return False
-
-
-def _require_controlling_tty(descriptor: int) -> None:
-    """Verify the descriptor is a real controlling terminal.
-
-    Raises:
-        OSError: If the descriptor is not a character terminal.
-    """
-    info = os.fstat(descriptor)
-    if not stat.S_ISCHR(info.st_mode) or not os.isatty(descriptor):
-        msg = "no controlling terminal"
-        raise OSError(msg)
 
 
 def chat_tool(chat_item: ChatTool) -> Callable[..., Any]:

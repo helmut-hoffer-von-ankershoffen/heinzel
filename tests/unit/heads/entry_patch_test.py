@@ -156,3 +156,132 @@ def test_cli_main_uninstall_parses_before_boot(monkeypatch):
         cli.main()
     assert exits == [7]
     assert cli.sys is not sys
+
+
+# K7a: MCP bearer check and schedule approval
+
+
+def test_mcp_verifier_resolves_the_patched_token_verifier(monkeypatch):
+    from heinzel.heads import mcp
+
+    class Verifier:
+        def __init__(self, tokens):
+            self.tokens = tokens
+
+    monkeypatch.setattr(mcp, "TokenVerifier", Verifier)
+    assert mcp.verifier_for("stdio", None) is None
+    made = mcp.verifier_for("streamable-http", "tokens")
+    assert isinstance(made, Verifier)
+    assert made.tokens == "tokens"
+
+
+def test_mcp_token_refusal_uses_the_patched_audit_hooks(monkeypatch):
+    import anyio
+
+    from heinzel.heads import mcp
+
+    logged = []
+    monkeypatch.setattr(mcp, "audit", "fixture-audit")
+    monkeypatch.setattr(mcp, "log_event", lambda logger, event, **fields: logged.append((logger, event, fields)))
+    assert anyio.run(mcp.TokenVerifier(None).verify_token, "hzmcp_fixture") is None
+    assert logged == [("fixture-audit", "mcp.http.auth", {"level": 30, "outcome": "refused", "reason": "no-tokens"})]
+
+
+def test_mcp_token_acceptance_uses_the_patched_scopes_and_access_type(monkeypatch):
+    import anyio
+
+    from heinzel.heads import mcp
+
+    record = SimpleNamespace(id="t1", actor="agent", scope="read", expires=datetime(2030, 1, 1, tzinfo=UTC))
+    tokens = SimpleNamespace(verify=lambda token: (record, None))
+    monkeypatch.setattr(mcp, "SCOPES", {"read": ("fixture-scope",)})
+    monkeypatch.setattr(mcp, "AccessToken", lambda **fields: fields)
+    access = anyio.run(mcp.TokenVerifier(tokens).verify_token, "secret")
+    assert access["scopes"] == ["fixture-scope"]
+    assert access["client_id"] == "t1"
+
+
+def _schedule_item():
+    return SimpleNamespace(
+        record=SimpleNamespace(qualname="heinzel"), operation=SimpleNamespace(name="schedule-control")
+    )
+
+
+def test_mcp_schedule_authorization_calls_the_patched_terminal_challenge(monkeypatch):
+    from heinzel.heads import mcp
+
+    reviewed = []
+    key = object()
+
+    class Issuer:
+        def applied(self, *args):
+            return False
+
+        def review(self, *args):
+            return {"state": "paused"}
+
+        def issue(self, qualname, operation, arguments, reason):
+            return f"proof:{reason}"
+
+    kernel = SimpleNamespace(resolve=lambda wanted: Issuer() if wanted is key else pytest.fail("wrong key"))
+    monkeypatch.setattr(mcp, "ApprovalIssuer", key)
+    monkeypatch.setattr(mcp, "_confirm_schedule_on_tty", reviewed.append)
+    arguments = {"action": "activate", "session_id": "s1"}
+    assert mcp._is_schedule_approval(_schedule_item(), arguments)
+    result = mcp._authorize_mcp_schedule(kernel, _schedule_item(), arguments, local=True)
+    assert result["approval_proof"] == "proof:human-mcp-terminal-confirmation"
+    assert reviewed == [
+        {"requested_control": {"session_id": "s1", "action": "activate"}, "current_schedule": {"state": "paused"}}
+    ]
+    with pytest.raises(mcp.HeinzelError, match="trusted local stdio"):
+        mcp._authorize_mcp_schedule(kernel, _schedule_item(), arguments, local=False)
+
+
+def test_mcp_terminal_challenge_resolves_its_helpers_and_timeout_per_call(monkeypatch):
+    import os
+
+    from heinzel.heads import mcp
+
+    read_end, write_end = os.pipe()
+    os.close(write_end)
+    seen = []
+    monkeypatch.setattr(mcp.os, "open", lambda *args, **kwargs: read_end)
+    monkeypatch.setattr(mcp, "_SCHEDULE_APPROVAL_TIMEOUT_SECONDS", 5)
+    monkeypatch.setattr(mcp, "_require_controlling_tty", lambda descriptor: seen.append(("tty", descriptor)))
+    monkeypatch.setattr(mcp, "_write_tty_text", lambda descriptor, text, deadline: seen.append("prompt") or True)
+    monkeypatch.setattr(mcp, "_read_tty_challenge", lambda descriptor, challenge, deadline: seen.append("read") or True)
+    mcp._confirm_schedule_on_tty({"action": "activate"})
+    assert seen == [("tty", read_end), "prompt", "read"]
+    assert mcp._SCHEDULE_APPROVAL_LOCK.acquire(blocking=False)
+    mcp._SCHEDULE_APPROVAL_LOCK.release()
+    monkeypatch.setattr(mcp, "_read_tty_challenge", lambda descriptor, challenge, deadline: False)
+    read_end, write_end = os.pipe()
+    os.close(write_end)
+    with pytest.raises(mcp.HeinzelError, match="was not confirmed"):
+        mcp._confirm_schedule_on_tty({"action": "activate"})
+
+
+def test_mcp_challenge_reader_honours_the_patched_input_limit(monkeypatch):
+    import os
+    import time
+
+    from heinzel.heads import mcp
+
+    read_end, write_end = os.pipe()
+    try:
+        os.write(write_end, b"approve schedule abcdef\n")
+        monkeypatch.setattr(mcp, "_SCHEDULE_APPROVAL_INPUT_LIMIT", 4)
+        assert not mcp._read_tty_challenge(read_end, "approve schedule abcdef", time.monotonic() + 5)
+    finally:
+        os.close(read_end)
+        os.close(write_end)
+
+
+def test_moved_mcp_hooks_keep_their_published_identity():
+    import pickle
+
+    from heinzel.heads import mcp
+
+    for value in (mcp._confirm_schedule_on_tty, mcp.TokenVerifier):
+        assert value.__module__ == "heinzel.heads.mcp"
+        assert pickle.loads(pickle.dumps(value)) is value  # noqa: S301 - locally serialized
