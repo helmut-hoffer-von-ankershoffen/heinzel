@@ -87,3 +87,16 @@ Build the probe for the iOS Simulator and run it in a booted simulator:
 xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 6 -target arm64-apple-ios18.0-simulator apple/App/WorkspaceInformationSurface.swift apple/tests/WorkspaceStartRefreshTests.swift -o apple/.build/workspace-start-refresh-tests
 xcrun simctl spawn booted apple/.build/workspace-start-refresh-tests
 ```
+
+## Menu bar quick entry
+
+From the repository root, compile and run the quick entry probe with a new, nonexistent scratch directory:
+
+```sh
+xcrun swiftc -parse-as-library -swift-version 6 apple/App/NativePrompt.swift apple/App/MenuBarQuickEntryModel.swift apple/tests/MenuBarQuickEntryTests.swift -o apple/.build/menubar-quick-entry-tests
+apple/.build/menubar-quick-entry-tests "${TMPDIR:-/tmp}/menubar-proof-$(uuidgen)"
+```
+
+It checks the default target, per-workspace recents, the Sent, replied and failed states of the send path through
+an injected transport, Return and Shift-Return, and the Dock presence rule. It never contacts a host or launches
+the app; the panel's layout, VoiceOver and the calendar view still need a signed build.

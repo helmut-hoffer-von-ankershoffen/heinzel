@@ -576,8 +576,12 @@ function Layout() {
     }
   };
   // View menu toggles can close panels in either layout. The narrow top bar navigates to them.
-  const menu = useRef({ toggleChat, toggleBrowser, toggleTerminal, browserEnabled });
-  menu.current = { toggleChat, toggleBrowser, toggleTerminal, browserEnabled };
+  const openCalendar = () => {
+    setCalendarOpen(true);
+    selectPanel("calendar");
+  };
+  const menu = useRef({ toggleChat, toggleBrowser, toggleTerminal, browserEnabled, openCalendar });
+  menu.current = { toggleChat, toggleBrowser, toggleTerminal, browserEnabled, openCalendar };
   useEffect(
     () =>
       onMenuAction(
@@ -590,12 +594,15 @@ function Layout() {
           "chat",
           "notifications",
           "help",
+          "calendar",
           ...Object.keys(GO),
         ] as MenuAction[],
         (action) => {
           if (action === "search") setSearchOpen(true);
           else if (action === "sidebar") setNavOpen((open) => !open);
           else if (action === "terminal") menu.current.toggleTerminal(true);
+          // The Mac menu bar panel's Open calendar.
+          else if (action === "calendar") menu.current.openCalendar();
           else if (action === "browser-show") {
             // A link opened a tab: show the panel without toggling it shut.
             if (menu.current.browserEnabled) menu.current.toggleBrowser(false);
@@ -863,10 +870,7 @@ function Layout() {
             onOpenNavigation={compact ? openNavigation : undefined}
             audioSlot={compact && showAudioVisualizer ? audioSlot : undefined}
             calendarOpen={calendarOpen && selectedPanel === "calendar"}
-            onOpenCalendar={() => {
-              setCalendarOpen(true);
-              selectPanel("calendar");
-            }}
+            onOpenCalendar={openCalendar}
             chatOpen={chatOpen && selectedPanel === "chat"}
             onToggleChat={() => toggleChat(beside)}
             browserOpen={browserOpen && selectedPanel === "browser"}
@@ -878,15 +882,7 @@ function Layout() {
           headerHost,
         )}
         {/* Moving the mounted controls preserves their state when the side panel moves below. */}
-        {createPortal(
-          <StatusBar
-            onOpenCalendar={() => {
-              setCalendarOpen(true);
-              selectPanel("calendar");
-            }}
-          />,
-          footerHost,
-        )}
+        {createPortal(<StatusBar onOpenCalendar={openCalendar} />, footerHost)}
       </div>
       {showAudioVisualizer && !compact && (
         <section
