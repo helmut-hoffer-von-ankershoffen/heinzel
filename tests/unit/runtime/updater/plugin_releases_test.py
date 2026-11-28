@@ -6,7 +6,9 @@ from datetime import UTC, datetime
 import pytest
 
 from heinzel.kernel import CorePin, Installation, PluginRelease
-from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases, closure
+from heinzel.modules.system.plugin._provenance import is_first_party
+from heinzel.modules.system.updater._plugin_releases import FIRST_PARTY, PinnedPlugins, PyPIPluginReleases, closure
+from heinzel.modules.system.updater._update_rules import plugin_plan
 
 pytestmark = pytest.mark.unit
 UPLOAD = {"upload_time_iso_8601": "2026-10-01T08:00:00.000000Z", "yanked": False}
@@ -520,3 +522,99 @@ def test_an_exactly_pinned_plugin_with_a_newer_release_is_held_with_the_update_t
             "package index."
         )
     ]  # a range the person wrote (<2) stays silent
+
+
+# A first-party plugin installed from git before its releases went to PyPI moves to PyPI (kuvbh) ----------------------
+
+OWN = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins"
+OWN_API = "repos/helmut-hoffer-von-ankershoffen/heinzel-plugins"
+WHEEL, SDIST = "1" * 64, "2" * 64
+
+
+def own_pin(name):
+    return CorePin("commit", f"{name} @ git+{OWN}@{OLD}#subdirectory=plugins/{name}", OLD, name, OWN, f"plugins/{name}")
+
+
+def on_pypi(version, *digests):
+    """PyPI's JSON for a plugin with one stable release `version` whose files have `digests`."""
+
+    def fetch(url, timeout):
+        if url.endswith(f"/{version}/json"):
+            files = [{**UPLOAD, "digests": {"sha256": digest}} for digest in digests]
+            return {"urls": files}
+        return {"releases": {version: [UPLOAD]}}
+
+    return fetch
+
+
+def own_release(version, *digests, draft=False):
+    """The plugin repository's GitHub Release `heinzel-weather/v<version>` with files of `digests`."""
+    answers = {
+        f"{OWN_API}/releases/tags/heinzel-weather/v{version}": {
+            "draft": draft,
+            "prerelease": False,
+            "assets": [{"name": f"file-{d[:4]}", "digest": f"sha256:{d}"} for d in digests],
+        },
+        f"{OWN_API}/git/matching-refs/tags/heinzel-weather/v": [],
+    }
+
+    def get(path):
+        if path not in answers:
+            raise LookupError(path)
+        return answers[path]
+
+    return get
+
+
+@pytest.mark.parametrize("installed", ["0.4.0", "0.5.0"])
+def test_a_first_party_plugin_from_git_moves_to_its_release_on_pypi_when_the_files_are_its_github_release(installed):
+    receipt = Receipt([own_pin("heinzel-weather")], {"heinzel-weather": installed})
+    releases = PyPIPluginReleases(receipt, on_pypi("0.5.0", WHEEL, SDIST), github=own_release("0.5.0", WHEEL, SDIST))
+    found = releases.pinned(5.0)
+    assert found.to_index == {"heinzel-weather": PluginRelease("0.5.0", datetime(2026, 10, 1, 8, tzinfo=UTC))}
+    assert (found.newer, found.current, found.unasked) == ({}, [], {})
+
+
+@pytest.mark.parametrize(
+    ("pin", "fetch", "github"),
+    [
+        pytest.param(
+            own_pin("heinzel-weather"),
+            on_pypi("0.5.0", WHEEL, "3" * 64),
+            own_release("0.5.0", WHEEL, SDIST),
+            id="file-not-released",
+        ),
+        pytest.param(
+            own_pin("heinzel-weather"),
+            on_pypi("0.5.0", WHEEL),
+            own_release("0.5.0", WHEEL, draft=True),
+            id="draft-release",
+        ),
+        pytest.param(own_pin("heinzel-weather"), on_pypi("0.5.0", WHEEL), own_release("0.4.9", WHEEL), id="no-release"),
+        pytest.param(own_pin("heinzel-weather"), on_pypi("0.3.0", WHEEL), own_release("0.3.0", WHEEL), id="older"),
+        pytest.param(own_pin("heinzel-weather"), on_pypi("0.5.0"), own_release("0.5.0"), id="no-files"),
+        pytest.param(
+            tagged_pin("heinzel-weather"), on_pypi("0.5.0", WHEEL), own_release("0.5.0", WHEEL), id="other-repo"
+        ),
+    ],
+)
+def test_a_plugin_stays_on_git_unless_pypi_has_the_very_files_of_its_first_party_release(pin, fetch, github):
+    receipt = Receipt([pin], {"heinzel-weather": "0.4.0"})
+    found = PyPIPluginReleases(receipt, fetch, github=github).pinned(5.0)
+    assert found.to_index == {}
+
+
+def test_the_plan_moves_a_first_party_plugin_from_git_to_the_package_index_keeping_its_settings():
+    found = PinnedPlugins(to_index={"heinzel-weather": PluginRelease("0.5.0", None)})
+    plan = plugin_plan(own_pin("heinzel-weather"), {"heinzel-weather": "0.4.0"}, found, {})
+    assert (plan.action, plan.target, plan.moves_to) == ("update", "0.5.0", "heinzel-weather>=0.5.0")
+    assert "on PyPI" in plan.detail
+    same = plugin_plan(own_pin("heinzel-weather"), {"heinzel-weather": "0.5.0"}, found, {})
+    assert (same.action, same.target, same.moves_to) == ("current", None, "heinzel-weather>=0.5.0")
+
+
+def test_the_first_party_repositories_are_those_plugin_provenance_trusts():
+    for owner, name in FIRST_PARTY:
+        assert is_first_party(f"https://github.com/{owner}/{name}")
+    assert is_first_party(OWN)
+    assert not is_first_party(REPO)
