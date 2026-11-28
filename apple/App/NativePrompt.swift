@@ -47,17 +47,30 @@ final class NativePromptComposer {
     private(set) var pending: NativePromptRequest?
     private(set) var sending = false
     private(set) var accepted = false
+    /// The host wrote this request to the Heinzel's inbox; its reply may still be running.
+    private(set) var delivered = false
     private(set) var message: String?
     @ObservationIgnored weak var navigation: Navigation?
     @ObservationIgnored private var sendTask: Task<Void, Never>?
 
     @ObservationIgnored private let storageRoot: URL?
-    @ObservationIgnored private let deliver: (@MainActor (NativePromptRequest) async -> NativePromptOutcome)?
+    typealias StagedDelivery = @MainActor (NativePromptRequest, @escaping @MainActor () -> Void) async -> NativePromptOutcome
+    @ObservationIgnored private let deliver: StagedDelivery?
 
     init(storageRoot: URL? = nil,
          deliver: (@MainActor (NativePromptRequest) async -> NativePromptOutcome)? = nil) {
         self.storageRoot = storageRoot
-        self.deliver = deliver
+        if let deliver {
+            self.deliver = { request, _ in await deliver(request) }
+        } else {
+            self.deliver = nil
+        }
+    }
+
+    /// A transport that also reports when the host accepted the request into the inbox, before the reply.
+    init(storageRoot: URL? = nil, stagedDelivery: @escaping StagedDelivery) {
+        self.storageRoot = storageRoot
+        self.deliver = stagedDelivery
     }
 
     var canSend: Bool {
@@ -76,6 +89,7 @@ final class NativePromptComposer {
         text = ""
         message = nil
         accepted = false
+        delivered = false
         guard let newScope else { return }
         do {
             let directory = try draftDirectory(scope: newScope)
@@ -155,10 +169,15 @@ final class NativePromptComposer {
             return
         }
         sending = true
+        delivered = false
         message = nil
+        let inbox: @MainActor () -> Void = { [weak self] in
+            guard let self, self.pending == request, self.sending else { return }
+            self.delivered = true
+        }
         let outcome: NativePromptOutcome
-        if let deliver { outcome = await deliver(request) }
-        else if let navigation { outcome = await navigation.sendPrompt(request) }
+        if let deliver { outcome = await deliver(request, inbox) }
+        else if let navigation { outcome = await navigation.sendPrompt(request, onDelivered: inbox) }
         else { outcome = .unavailable }
         // A delayed transport result must only finish the request it started.
         guard self.scope == request.workspaceScope, pending == request else { return }
@@ -176,7 +195,9 @@ final class NativePromptComposer {
         case .signIn:
             message = "Sign in to the workspace, then retry this saved prompt."
         case .unconfirmed:
-            message = "The response wasn’t confirmed. Retry this saved prompt or open the chat to check its status."
+            message = delivered
+                ? "Sent. The reply wasn’t confirmed here. Open the chat to read it."
+                : "The response wasn’t confirmed. Retry this saved prompt or open the chat to check its status."
         case .rejected:
             if removePendingFile() {
                 reloadPending()
@@ -210,10 +231,13 @@ final class NativePromptComposer {
     }
 
     func newPrompt() {
-        guard accepted, !sending else { return }
+        guard accepted || delivered, !sending else { return }
+        // A delivered request is in the Heinzel's inbox; the chat recovers its reply, so no retry copy is kept.
+        if !accepted, !removePendingFile() { return }
         let previousScope = scope
         scope = nil
         accepted = false
+        delivered = false
         pending = nil
         text = ""
         message = nil

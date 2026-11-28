@@ -25,12 +25,14 @@ struct MenuPreferencesTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let adapter = FakeMenuSystem()
         let model = MenuPreferences(defaults: defaults, system: adapter)
-        precondition(model.shortcut == .standard)
+        precondition(model.shortcut == nil, "No global shortcut until the user records one")
         model.start {}
         model.start {}
-        precondition(adapter.calls == ["unregister", "register"])
+        precondition(adapter.calls == ["unregister"], "The default registers no global hot key")
         precondition(model.loginStatus == "Off")
-        print("PASS default-option-space-single-handler-login-off")
+        model.apply(.standard)
+        precondition(Array(adapter.calls.suffix(2)) == ["unregister", "register"])
+        print("PASS default-off-single-handler-login-off")
 
         let alternative = QuickChatShortcut(key: 40, modifiers: 256)
         model.apply(alternative)
