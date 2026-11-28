@@ -1,10 +1,12 @@
 // Query and mutation keys have one home, `api/keys.ts` (see the web construction ADR): outside it a key is read from
 // `keys`, never written as an array, a spread, a local constant or an old alias such as `daemonStatusKey`.
-// NOT_CONVERTED only shrinks: every entry needs a reason, and an entry whose file now passes must be deleted.
+// NOT_CONVERTED only shrinks: every entry needs a reason, a listed file never gains a site, and an entry whose file
+// now passes must be deleted. Lower `sites` when you convert some of a file's keys.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { keys } from "@/api/keys";
 
 const SRC = join(__dirname, "..");
 const KEY_PROPERTIES = new Set(["queryKey", "mutationKey"]);
@@ -14,59 +16,63 @@ const KEY_FIRST_ARGUMENT = new Set([
   "getQueryState",
   "setQueriesData",
   "getQueriesData",
+  "setQueryDefaults",
+  "getQueryDefaults",
+  "setMutationDefaults",
+  "getMutationDefaults",
 ]);
 
-const NOT_CONVERTED: Record<string, string> = {
-  "about/AboutDialog.tsx": "slice 3: about",
-  "about/RecentClients.tsx": "slice 3: about",
-  "bookmarks/queries.ts": "slice 3: bookmarks",
-  "chat/AgentContractAcceptance.tsx": "slice 2: chat",
-  "chat/AgentProposalSummary.tsx": "slice 2: chat",
-  "chat/AgentScheduleReview.tsx": "slice 2: chat",
-  "chat/AgentSchedules.tsx": "slice 2: chat",
-  "chat/ConnectedReadReview.tsx": "slice 2: chat",
-  "chat/ConnectedReadSetReview.tsx": "slice 2: chat",
-  "chat/DurableSession.tsx": "slice 2: chat",
-  "chat/HeinzelActions.tsx": "slice 2: chat",
-  "chat/MeetHeinzel.tsx": "slice 2: chat",
-  "chat/NotificationPanel.tsx": "slice 2: chat",
-  "chat/ReleaseDraftActivity.tsx": "slice 2: chat",
-  "chat/ScheduledNotificationAttempts.tsx": "slice 2: chat",
-  "chat/UncertainTurnRecovery.tsx": "slice 2: chat",
-  "chat/today.ts": "slice 2: chat",
-  "components/Contributions.tsx": "slice 3: components",
-  "components/HiddenWidgets.tsx": "slice 3: components",
-  "components/OperationDialog.tsx": "slice 3: components",
-  "features/runtime/LifecycleSection.tsx": "slice 3: features",
-  "features/runtime/UpdateStatus.tsx": "slice 3: features",
-  "features/runtime/updates/AutoUpdate.tsx": "slice 3: features",
-  "features/runtime/updates/PluginUnpin.tsx": "slice 3: features",
-  "features/runtime/updates/autoUpdateApi.ts": "slice 3: features",
-  "heinzel/HeinzelPage.tsx": "slice 3: heinzel",
-  "heinzel/PersonalHeinzels.tsx": "slice 3: heinzel",
-  "heinzel/page/LookSection.tsx": "slice 3: heinzel",
-  "heinzel/page/MissionSection.tsx": "slice 3: heinzel",
-  "heinzel/useNoticeLook.ts": "slice 3: heinzel",
-  "layout/AiAccessSetting.tsx": "slice 3: layout",
-  "layout/CalendarPanel.tsx": "slice 3: layout",
-  "layout/CalendarSummary.tsx": "slice 3: layout",
-  "layout/ChannelStatement.tsx": "slice 3: layout",
-  "layout/ConnectorSignIn.tsx": "slice 3: layout",
-  "layout/DurableHeinzelStatus.tsx": "slice 3: layout",
-  "layout/FromClaudeSection.tsx": "slice 3: layout",
-  "layout/PluginsPending.tsx": "slice 3: layout",
-  "layout/PluginsSection.tsx": "slice 3: layout",
-  "layout/StatusBar.tsx": "slice 3: layout",
-  "layout/TopBar.tsx": "slice 3: layout",
-  "layout/agenda.ts": "slice 3: layout",
-  "notifications/ChatChannelSettings.tsx": "slice 3: notifications",
-  "onboarding/OnboardingWizard.tsx": "slice 3: onboarding",
-  "pages/Contracts.tsx": "slice 3: pages",
-  "pages/graph/GraphView.tsx": "slice 3: pages",
-  "plugins/Views.tsx": "slice 3: plugins",
-  "sound/SoundEngine.tsx": "slice 3: sound",
-  "sound/queries.ts": "slice 3: sound",
-  "splash/Splash.tsx": "slice 3: splash",
+const NOT_CONVERTED: Record<string, { sites: number; reason: string }> = {
+  "about/AboutDialog.tsx": { sites: 1, reason: "slice 3: about" },
+  "about/RecentClients.tsx": { sites: 2, reason: "slice 3: about" },
+  "bookmarks/queries.ts": { sites: 2, reason: "slice 3: bookmarks" },
+  "chat/AgentContractAcceptance.tsx": { sites: 9, reason: "slice 2: chat" },
+  "chat/AgentProposalSummary.tsx": { sites: 1, reason: "slice 2: chat" },
+  "chat/AgentScheduleReview.tsx": { sites: 9, reason: "slice 2: chat" },
+  "chat/AgentSchedules.tsx": { sites: 7, reason: "slice 2: chat" },
+  "chat/ConnectedReadReview.tsx": { sites: 11, reason: "slice 2: chat" },
+  "chat/ConnectedReadSetReview.tsx": { sites: 12, reason: "slice 2: chat" },
+  "chat/DurableSession.tsx": { sites: 34, reason: "slice 2: chat" },
+  "chat/HeinzelActions.tsx": { sites: 2, reason: "slice 2: chat" },
+  "chat/MeetHeinzel.tsx": { sites: 3, reason: "slice 2: chat" },
+  "chat/NotificationPanel.tsx": { sites: 4, reason: "slice 2: chat" },
+  "chat/ReleaseDraftActivity.tsx": { sites: 1, reason: "slice 2: chat" },
+  "chat/ScheduledNotificationAttempts.tsx": { sites: 3, reason: "slice 2: chat" },
+  "chat/UncertainTurnRecovery.tsx": { sites: 1, reason: "slice 2: chat" },
+  "chat/today.ts": { sites: 1, reason: "slice 2: chat" },
+  "components/Contributions.tsx": { sites: 11, reason: "slice 3: components" },
+  "components/HiddenWidgets.tsx": { sites: 4, reason: "slice 3: components" },
+  "components/OperationDialog.tsx": { sites: 3, reason: "slice 3: components" },
+  "features/runtime/LifecycleSection.tsx": { sites: 3, reason: "slice 3: features" },
+  "features/runtime/UpdateStatus.tsx": { sites: 4, reason: "slice 3: features" },
+  "features/runtime/updates/AutoUpdate.tsx": { sites: 2, reason: "slice 3: features" },
+  "features/runtime/updates/PluginUnpin.tsx": { sites: 1, reason: "slice 3: features" },
+  "features/runtime/updates/autoUpdateApi.ts": { sites: 2, reason: "slice 3: features" },
+  "heinzel/HeinzelPage.tsx": { sites: 1, reason: "slice 3: heinzel" },
+  "heinzel/PersonalHeinzels.tsx": { sites: 9, reason: "slice 3: heinzel" },
+  "heinzel/page/LookSection.tsx": { sites: 4, reason: "slice 3: heinzel" },
+  "heinzel/page/MissionSection.tsx": { sites: 1, reason: "slice 3: heinzel" },
+  "heinzel/useNoticeLook.ts": { sites: 1, reason: "slice 3: heinzel" },
+  "layout/AiAccessSetting.tsx": { sites: 2, reason: "slice 3: layout" },
+  "layout/CalendarPanel.tsx": { sites: 2, reason: "slice 3: layout" },
+  "layout/CalendarSummary.tsx": { sites: 1, reason: "slice 3: layout" },
+  "layout/ChannelStatement.tsx": { sites: 1, reason: "slice 3: layout" },
+  "layout/ConnectorSignIn.tsx": { sites: 6, reason: "slice 3: layout" },
+  "layout/DurableHeinzelStatus.tsx": { sites: 1, reason: "slice 3: layout" },
+  "layout/FromClaudeSection.tsx": { sites: 3, reason: "slice 3: layout" },
+  "layout/PluginsPending.tsx": { sites: 2, reason: "slice 3: layout" },
+  "layout/PluginsSection.tsx": { sites: 4, reason: "slice 3: layout" },
+  "layout/StatusBar.tsx": { sites: 1, reason: "slice 3: layout" },
+  "layout/TopBar.tsx": { sites: 2, reason: "slice 3: layout" },
+  "layout/agenda.ts": { sites: 1, reason: "slice 3: layout" },
+  "notifications/ChatChannelSettings.tsx": { sites: 2, reason: "slice 3: notifications" },
+  "onboarding/OnboardingWizard.tsx": { sites: 3, reason: "slice 3: onboarding" },
+  "pages/Contracts.tsx": { sites: 1, reason: "slice 3: pages" },
+  "pages/graph/GraphView.tsx": { sites: 1, reason: "slice 3: pages" },
+  "plugins/Views.tsx": { sites: 4, reason: "slice 3: plugins" },
+  "sound/SoundEngine.tsx": { sites: 1, reason: "slice 3: sound" },
+  "sound/queries.ts": { sites: 10, reason: "slice 3: sound" },
+  "splash/Splash.tsx": { sites: 1, reason: "slice 3: splash" },
 };
 
 const isTest = (path: string) => /\.test\.tsx?$/.test(path) || path.startsWith("test/");
@@ -81,15 +87,25 @@ function sources(dir = SRC): string[] {
   });
 }
 
-function leftmost(node: ts.Expression): ts.Expression {
-  let at = node;
-  for (;;) {
-    if (ts.isPropertyAccessExpression(at) || ts.isCallExpression(at) || ts.isNonNullExpression(at)) at = at.expression;
-    else if (ts.isParenthesizedExpression(at)) at = at.expression;
-    // `keys["workspace-version"]`: a quoted entry name, never a computed one.
-    else if (ts.isElementAccessExpression(at) && ts.isStringLiteral(at.argumentExpression)) at = at.expression;
-    else return at;
-  }
+/** A `keys` path resolved against the real object: an array leaf, a function leaf, a branch, or nothing. */
+function resolve(node: ts.Expression): unknown {
+  if (ts.isIdentifier(node)) return node.text === "keys" ? keys : undefined;
+  // `keys["workspace-version"]`: a quoted entry name reads like a property, never a computed one.
+  const name = ts.isPropertyAccessExpression(node)
+    ? node.name.text
+    : ts.isElementAccessExpression(node) && ts.isStringLiteral(node.argumentExpression)
+      ? node.argumentExpression.text
+      : undefined;
+  if (name === undefined) return undefined;
+  const base = resolve((node as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression);
+  if (base === null || typeof base !== "object" || Array.isArray(base)) return undefined;
+  return Object.hasOwn(base, name) ? (base as Record<string, unknown>)[name] : undefined;
+}
+
+/** A path that ends on an array leaf, or on a function leaf called exactly once: nothing chained after it. */
+function isKeysEntry(node: ts.Expression): boolean {
+  if (ts.isCallExpression(node)) return typeof resolve(node.expression) === "function";
+  return Array.isArray(resolve(node));
 }
 
 function isParameterOfEnclosingFunction(name: ts.Identifier): boolean {
@@ -99,26 +115,54 @@ function isParameterOfEnclosingFunction(name: ts.Identifier): boolean {
   return false;
 }
 
-/** Whether `node` is a key read from `keys` (or, under `api/`, a parameter of the function it is in). */
-function allowed(node: ts.Expression, inApi: boolean): boolean {
-  const root = leftmost(node);
-  if (!ts.isIdentifier(root)) return false;
-  if (root.text === "keys" && root !== node) return true;
-  return inApi && root === node && isParameterOfEnclosingFunction(root);
+/** Whether the file reads `keys` from `@/api/keys` (or `./keys` under api/) and binds that name nowhere else. */
+function importsKeys(file: ts.SourceFile, inApi: boolean): boolean {
+  let imported = false;
+  let shadowed = false;
+  const visit = (node: ts.Node) => {
+    if (ts.isImportSpecifier(node) && node.name.text === "keys") {
+      const from = (node.parent.parent.parent.moduleSpecifier as ts.StringLiteral).text;
+      const home = from === "@/api/keys" || (inApi && from === "./keys");
+      if (home && !node.propertyName && !node.isTypeOnly) imported = true;
+      else shadowed = true;
+    } else if (
+      (ts.isVariableDeclaration(node) ||
+        ts.isParameter(node) ||
+        ts.isBindingElement(node) ||
+        ts.isFunctionDeclaration(node) ||
+        ts.isClassDeclaration(node) ||
+        ts.isImportClause(node) ||
+        ts.isNamespaceImport(node)) &&
+      node.name &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === "keys"
+    )
+      shadowed = true;
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return imported && !shadowed;
 }
+
+const propertyName = (name: ts.PropertyName) =>
+  ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name) ? name.text : "";
 
 /** Every key written somewhere other than `keys`, as `path:line`. */
 function violations(path: string, text: string): string[] {
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const inApi = path.startsWith("api/");
+  const fromKeys = importsKeys(file, inApi);
+  // Under api/ a parameter may carry a key in: a helper's callers are then not checked here (no such helper today).
+  const allowed = (node: ts.Expression) =>
+    (fromKeys && isKeysEntry(node)) || (inApi && ts.isIdentifier(node) && isParameterOfEnclosingFunction(node));
   const found: string[] = [];
   const report = (node: ts.Node) =>
     found.push(`${path}:${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}`);
   const visit = (node: ts.Node) => {
-    if (ts.isPropertyAssignment(node) && KEY_PROPERTIES.has(node.name.getText(file))) {
-      if (!allowed(node.initializer, inApi)) report(node.initializer);
+    if (ts.isPropertyAssignment(node) && KEY_PROPERTIES.has(propertyName(node.name))) {
+      if (!allowed(node.initializer)) report(node.initializer);
     } else if (ts.isShorthandPropertyAssignment(node) && KEY_PROPERTIES.has(node.name.text)) {
-      if (!allowed(node.name, inApi)) report(node);
+      if (!allowed(node.name)) report(node);
     } else if (ts.isCallExpression(node) && node.arguments.length > 0) {
       const callee = node.expression;
       const name = ts.isPropertyAccessExpression(callee)
@@ -127,7 +171,7 @@ function violations(path: string, text: string): string[] {
           ? callee.text
           : "";
       const first = node.arguments[0];
-      if (KEY_FIRST_ARGUMENT.has(name) && first && !ts.isObjectLiteralExpression(first) && !allowed(first, inApi))
+      if (KEY_FIRST_ARGUMENT.has(name) && first && !ts.isObjectLiteralExpression(first) && !allowed(first))
         report(first);
     }
     ts.forEachChild(node, visit);
@@ -146,24 +190,52 @@ function failing(): Map<string, string[]> {
   return result;
 }
 
+const IMPORT = 'import { keys } from "@/api/keys";';
+
 describe("query keys standard", () => {
   it.each([
-    ["an array literal", "useQuery({ queryKey: ['a'] });"],
-    ["a spread into an array", "useQuery({ queryKey: [...keys.ui.all, 'b'] });"],
+    ["an array literal", `${IMPORT} useQuery({ queryKey: ['a'] });`],
+    ["a spread into an array", `${IMPORT} useQuery({ queryKey: [...keys.ui.all, 'b'] });`],
+    ["an array method on a key", `${IMPORT} useQuery({ queryKey: keys.ui.all.concat(['b']) });`],
+    ["a slice of a key", `${IMPORT} useQuery({ queryKey: keys.system.plugin.list.slice(1) });`],
+    ["a function key not called", `${IMPORT} useQuery({ queryKey: keys.heinzel.show });`],
+    ["a branch, not a key", `${IMPORT} useQuery({ queryKey: keys.system.plugin });`],
+    ["an unknown path", `${IMPORT} useQuery({ queryKey: keys.ui.nothing });`],
+    ["a local keys object", "const keys = { a: ['a'] }; useQuery({ queryKey: keys.a });"],
+    ["keys that are not imported", "useQuery({ queryKey: keys.ui.status });"],
+    [
+      "an imported keys shadowed in the file",
+      `${IMPORT} const onKey = () => { const keys = { ui: { status: ['a'] } }; useQuery({ queryKey: keys.ui.status }); };`,
+    ],
+    ["keys from another module", "import { keys } from '@/lib/keys'; useQuery({ queryKey: keys.ui.status });"],
+    [
+      "a renamed import",
+      "import { keys as k } from '@/api/keys'; const keys = k; useQuery({ queryKey: keys.ui.status });",
+    ],
     ["a local constant", "const KEY = ['a'] as const; useQuery({ queryKey: KEY });"],
     ["an old alias", "import { daemonStatusKey } from '@/api/daemon'; useQuery({ queryKey: daemonStatusKey });"],
     ["a literal cache write", "client.setQueryData(['a'], 1);"],
     ["a literal mutation key", "useMutation({ mutationKey: ['a'] });"],
+    ["a quoted property name", "useQuery({ 'queryKey': ['a'] });"],
+    ["literal query defaults", "client.setQueryDefaults(['a'], {});"],
+    ["a literal query defaults read", "client.getQueryDefaults(['a']);"],
+    ["literal mutation defaults", "client.setMutationDefaults(['a'], {});"],
+    ["a literal mutation defaults read", "client.getMutationDefaults(['a']);"],
     ["a shorthand outside api/", "const queryKey = ['a']; useQuery({ queryKey });"],
+    ["a computed entry name", `${IMPORT} const at = "ui"; useQuery({ queryKey: keys[at].status });`],
   ])("reports %s", (_name, text) => {
     expect(violations("layout/Example.tsx", text)).toHaveLength(1);
   });
 
   it.each([
-    ["a key from keys", "layout/Example.tsx", "useQuery({ queryKey: keys.ui.status });"],
-    ["a key with a value", "layout/Example.tsx", "useQuery({ queryKey: keys.heinzel.show(name) });"],
-    ["a mutation key", "layout/Example.tsx", "useMutation({ mutationKey: keys.system.plugin.change });"],
-    ["a cache filter object", "layout/Example.tsx", "client.setQueriesData({ queryKey: keys.ui.all }, f);"],
+    ["a key from keys", "layout/Example.tsx", `${IMPORT} useQuery({ queryKey: keys.ui.status });`],
+    ["a key with a value", "layout/Example.tsx", `${IMPORT} useQuery({ queryKey: keys.heinzel.show(name) });`],
+    ["a mutation key", "layout/Example.tsx", `${IMPORT} useMutation({ mutationKey: keys.system.plugin.change });`],
+    ["a quoted entry name", "layout/Example.tsx", `${IMPORT} useQuery({ queryKey: keys["workspace-version"] });`],
+    ["a quoted key from keys", "layout/Example.tsx", `${IMPORT} useQuery({ 'queryKey': keys.ui.status });`],
+    ["a cache filter object", "layout/Example.tsx", `${IMPORT} client.setQueriesData({ queryKey: keys.ui.all }, f);`],
+    ["query defaults by key", "layout/Example.tsx", `${IMPORT} client.setQueryDefaults(keys.ui.all, {});`],
+    ["./keys under api/", "api/example.ts", "import { keys } from './keys'; useQuery({ queryKey: keys.ui.status });"],
     ["a parameter under api/", "api/example.ts", "const read = (key: Key) => useQuery({ queryKey: key });"],
   ])("accepts %s", (_name, path, text) => {
     expect(violations(path, text)).toEqual([]);
@@ -171,6 +243,11 @@ describe("query keys standard", () => {
 
   it("does not accept a parameter as a key outside api/", () => {
     expect(violations("layout/Example.tsx", "const read = (key: Key) => useQuery({ queryKey: key });")).toHaveLength(1);
+  });
+
+  it("does not accept ./keys outside api/", () => {
+    const text = "import { keys } from './keys'; useQuery({ queryKey: keys.ui.status });";
+    expect(violations("layout/Example.tsx", text)).toHaveLength(1);
   });
 
   it("writes no key literal under api/", () => {
@@ -183,8 +260,16 @@ describe("query keys standard", () => {
     expect(Object.keys(NOT_CONVERTED).filter((path) => !found.has(path))).toEqual([]);
   });
 
+  it("lets no listed file write more keys of its own than the list records", () => {
+    const found = failing();
+    const grown = Object.entries(NOT_CONVERTED)
+      .filter(([path, { sites }]) => (found.get(path)?.length ?? 0) > sites)
+      .map(([path, { sites }]) => `${path}: ${found.get(path)?.length} sites, listed with ${sites}`);
+    expect(grown).toEqual([]);
+  });
+
   it("gives every listed file a reason and lists nothing under api/", () => {
-    expect(Object.entries(NOT_CONVERTED).filter(([, reason]) => reason.trim().length < 10)).toEqual([]);
+    expect(Object.entries(NOT_CONVERTED).filter(([, { reason }]) => reason.trim().length < 10)).toEqual([]);
     expect(Object.keys(NOT_CONVERTED).filter((path) => path.startsWith("api/"))).toEqual([]);
   });
 });
