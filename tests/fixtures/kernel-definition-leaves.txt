@@ -5,8 +5,6 @@ src/heinzel/kernel/_approval.py
 src/heinzel/kernel/_bindings.py
 src/heinzel/kernel/_boot.py
 src/heinzel/kernel/_bounded_process.py
-src/heinzel/kernel/_browser.py
-src/heinzel/kernel/_browser_relay.py
 src/heinzel/kernel/_calendar_reminders.py
 src/heinzel/kernel/_calendar_sources.py
 src/heinzel/kernel/_captured_source.py
