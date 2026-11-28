@@ -29,6 +29,7 @@ from heinzel.kernel import (
 )
 from heinzel.modules.system.lifecycle._service import LABEL, WebService
 from heinzel.modules.system.runner.chat._policy import refusal
+from tests._ports import ephemeral_range, unallocated_port
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 TOKEN = "t" * 43
@@ -130,10 +131,8 @@ def service_factory(tmp_path):
             verify=lambda: True,
         )
         manager.service = service
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            port = listener.getsockname()[1]
-        return service, manager, port
+        # Never a released bind(0) port: another worker or an outgoing connection could hold it when the server binds.
+        return service, manager, unallocated_port()
 
     return create
 
@@ -141,6 +140,13 @@ def service_factory(tmp_path):
 @pytest.fixture(params=["darwin", "linux"])
 def service(service_factory, request):
     return service_factory(request.param)
+
+
+def test_the_service_port_is_never_one_the_kernel_allocates_by_itself(service):
+    """A released bind(0) port let another worker's socket take it first; the server then missed attach's deadline."""
+    _, _, port = service
+    low, high = ephemeral_range()
+    assert not low <= port <= high
 
 
 def start_control(service, port, *, restart=lambda: None):

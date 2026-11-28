@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, problem } from "@/api/client";
+import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { AgentScheduleReview } from "@/chat/AgentScheduleReview";
 import { ScheduledNotificationAttempts } from "@/chat/ScheduledNotificationAttempts";
@@ -102,7 +103,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
   const [noticeCooldown, setNoticeCooldown] = useState(3600);
   const [noticeMode, setNoticeMode] = useState<NotificationMode>("topic");
   const suggestion = useQuery({
-    queryKey: ["heinzel", "latest-schedule-suggestion", sessionId],
+    queryKey: keys.heinzel.latestScheduleSuggestion(sessionId),
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/latest-schedule-suggestion-view", { params: { query: { session_id: sessionId } } }),
@@ -158,7 +159,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
   });
   const [pending, setPending] = useState(saved.pending);
   const proposal = useQuery({
-    queryKey: ["heinzel", "agent-proposal", sessionId],
+    queryKey: keys.heinzel.agentProposal(sessionId),
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/latest-scheduled-agent-proposal", { params: { query: { session_id: sessionId } } }),
@@ -169,7 +170,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
     retry: false,
   });
   const contract = useQuery({
-    queryKey: ["heinzel", "agent-schedule-contract-review", sessionId, proposal.data?.request_id],
+    queryKey: keys.heinzel.agentScheduleContractReview.show(sessionId, proposal.data?.request_id),
     queryFn: async () => {
       if (!proposal.data) throw new Error("No contract");
       const value = await result(
@@ -189,7 +190,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
     retry: false,
   });
   const connected = useQuery({
-    queryKey: ["heinzel", "connected-read-state", sessionId],
+    queryKey: keys.heinzel.connectedReadState(sessionId),
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/connected-read-state", { params: { query: { session_id: sessionId } } }),
@@ -201,7 +202,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
     retry: false,
   });
   const schedules = useQuery({
-    queryKey: ["heinzel", "agent-schedules", sessionId, cursor],
+    queryKey: keys.heinzel.agentSchedules.page(sessionId, cursor),
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/agent-schedules", { params: { query: { session_id: sessionId, cursor, limit: 20 } } }),
@@ -270,7 +271,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
       sessionStorage.removeItem(key);
       setPending(null);
       setCursor(0);
-      await client.invalidateQueries({ queryKey: ["heinzel", "agent-schedules", sessionId] });
+      await client.invalidateQueries({ queryKey: keys.heinzel.agentSchedules.all(sessionId) });
     } catch {
       setError(true);
     } finally {
@@ -290,7 +291,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
     } catch {
       setError(true);
     } finally {
-      await client.invalidateQueries({ queryKey: ["heinzel", "agent-schedules", sessionId] });
+      await client.invalidateQueries({ queryKey: keys.heinzel.agentSchedules.all(sessionId) });
       setBusy(false);
     }
   };

@@ -168,6 +168,56 @@ class SwitchRequest(BaseModel):
     enabled: bool = Field(description="Whether `/mcp` serves.")
 
 
+class HarnessRequest(BaseModel):
+    """A coding harness to show, install hz into, or take hz out of, at user level (ADR 0171)."""
+
+    client: Literal["claude", "codex", "cursor"] = Field(description="Claude Code, Codex or Cursor.")
+    confirm: str | None = Field(default=None, max_length=80, description="The digest the change was shown with.")
+
+
+CONFLICT = 409
+
+
+def add_harness_routes(app: FastAPI) -> None:
+    """Add `/_web/mcp/harness`: hz in each harness's user configuration, the change an install makes, and both writes.
+
+    The same library as `hz system serve mcp-install`, `mcp-check-project` and `mcp-uninstall-project` (head parity):
+    an install writes only with the digest of the change the page showed.
+    """
+    from heinzel.heads import _harness_check as harness  # noqa: PLC0415 - only when the routes are added
+    from heinzel.heads import _harness_install as installer  # noqa: PLC0415 - as above
+    from heinzel.heads._harness_project import StandardClient  # noqa: PLC0415 - as above
+
+    def answer(work: Callable[[], object]) -> JSONResponse:
+        try:
+            result = work()
+        except HeinzelError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=CONFLICT)
+        return JSONResponse(getattr(result, "as_json")())  # noqa: B009 - a check or a change, both say themselves
+
+    def shown(client: StandardClient) -> dict[str, str]:
+        try:
+            return harness.check(client).as_json()
+        except HeinzelError as exc:
+            return {"client": client.value, "scope": "user", "path": str(harness.user_path(client)), "error": str(exc)}
+
+    @app.get("/_web/mcp/harness", include_in_schema=False)
+    def harnesses() -> JSONResponse:
+        return JSONResponse({"clients": [shown(client) for client in StandardClient]})
+
+    @app.post("/_web/mcp/harness/plan", include_in_schema=False)
+    def plan(body: HarnessRequest) -> JSONResponse:
+        return answer(lambda: installer.plan(StandardClient(body.client)))
+
+    @app.post("/_web/mcp/harness/install", include_in_schema=False)
+    def install(body: HarnessRequest) -> JSONResponse:
+        return answer(lambda: installer.install(StandardClient(body.client), confirm=body.confirm))
+
+    @app.post("/_web/mcp/harness/uninstall", include_in_schema=False)
+    def uninstall(body: HarnessRequest) -> JSONResponse:
+        return answer(lambda: harness.uninstall(StandardClient(body.client)))
+
+
 def _public(record: McpToken) -> dict[str, object]:
     return record.model_dump(mode="json", exclude={"sha256"})
 
@@ -208,3 +258,5 @@ def add_routes(app: FastAPI, kernel: "_head_view.HeadKernel", tokens: McpTokens,
         gone = tokens.revoke(which)
         status_code = 200 if gone else NOT_FOUND
         return JSONResponse({"revoked": [_public(record) for record in gone]}, status_code=status_code)
+
+    add_harness_routes(app)

@@ -23,7 +23,8 @@ from heinzel.kernel import (
     jsonable,
     toml_value,
 )
-from heinzel.modules.heinzel._models import Input, Step
+from heinzel.modules.heinzel._models import Input
+from heinzel.modules.heinzel._results import Step
 
 MAX_CANDIDATES = 20
 """Candidates kept per hint: a proposal lists what a person can choose from, not a search result."""

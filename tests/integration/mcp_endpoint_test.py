@@ -219,3 +219,46 @@ def test_an_unauthenticated_request_below_mcp_never_ends_an_open_session(client,
     assert client.post("/mcp/x", json={}).status_code == 404
     result = call(client, headers, "system_info", {})
     assert not result.get("isError")
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """A fictional home: the harness routes never see this machine's own Claude Code, Codex or Cursor files."""
+    from pathlib import Path
+
+    home = tmp_path / "fictional-home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    return home
+
+
+def test_the_app_shows_installs_and_removes_hz_in_a_harness_at_user_level(client, home):
+    listed = client.get("/api/_web/mcp/harness", headers=APP).json()["clients"]
+    assert [(item["client"], item["scope"], item["configuration"]) for item in listed] == [
+        ("claude", "user", "missing"),
+        ("codex", "user", "missing"),
+        ("cursor", "user", "missing"),
+    ]
+    (home / ".claude.json").write_text(json.dumps({"theme": "dark"}))
+    change = client.post("/api/_web/mcp/harness/plan", json={"client": "claude"}, headers=APP).json()
+    assert (change["path"], change["action"], change["server"]) == (str(home / ".claude.json"), "add", "heinzel")
+    assert json.loads((home / ".claude.json").read_text()) == {"theme": "dark"}  # showing writes nothing
+    stale = client.post("/api/_web/mcp/harness/install", json={"client": "claude", "confirm": "sha256:0"}, headers=APP)
+    assert stale.status_code == 409
+    assert "changed" in stale.json()["error"]
+    done = client.post(
+        "/api/_web/mcp/harness/install", json={"client": "claude", "confirm": change["confirm"]}, headers=APP
+    )
+    assert done.json()["configuration"] == "matching"
+    assert json.loads((home / ".claude.json").read_text())["theme"] == "dark"
+    gone = client.post("/api/_web/mcp/harness/uninstall", json={"client": "claude"}, headers=APP)
+    assert gone.json()["configuration"] == "missing"
+    assert json.loads((home / ".claude.json").read_text()) == {"theme": "dark", "mcpServers": {}}
+
+
+def test_the_harness_routes_need_the_apps_own_token_and_a_known_client(client, home):
+    assert client.get("/api/_web/mcp/harness").status_code == 401
+    assert client.post("/api/_web/mcp/harness/plan", json={"client": "claude"}).status_code == 401
+    assert client.post("/api/_web/mcp/harness/plan", json={"client": "vim"}, headers=APP).status_code == 422
+    assert list(home.iterdir()) == []

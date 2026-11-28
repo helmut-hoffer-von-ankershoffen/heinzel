@@ -270,6 +270,30 @@ def _diagnostic_frame(line):
     return label, int(match[2])
 
 
+def port_holders(port, process):
+    """Classify every local TCP socket on `port` by state and owner, never exposing foreign process details."""
+    import psutil
+
+    owned = set()
+    if process is not None and process.poll() is None:
+        try:
+            owned = {process.pid, *(child.pid for child in psutil.Process(process.pid).children(recursive=True))}
+        except psutil.Error:
+            owned = {process.pid}
+    try:
+        connections = psutil.net_connections(kind="tcp")
+    except (OSError, psutil.Error):
+        return "unavailable"
+    return sorted(
+        (
+            str(connection.status),
+            "server" if connection.pid in owned else "this test" if connection.pid == os.getpid() else "other",
+        )
+        for connection in connections
+        if connection.laddr and connection.laddr.port == port
+    )
+
+
 class RunningService:
     """Only the processes this fixture creates may be killed or joined."""
 
@@ -314,6 +338,27 @@ class RunningService:
         self.last_launch = process, started
         self.manager.pid = process.pid
         return process
+
+    def attach(self, port):
+        """Attach through the product, failing with the same owned-child evidence as `ready` when it times out."""
+        self.ready_started = time.monotonic()
+        self.control_failure = None
+        self.control_failure_count = 0
+        try:
+            return self.service.attach(port)
+        except HeinzelError as error:
+            status = self.service.status()  # Diagnostic only, after the product's deadline.
+            process = self.processes[-1] if self.processes else None
+            pytest.fail(
+                f"Attach failed: {error}; last status={status.model_dump_json()}, "
+                f"owned process exit={process.poll() if process is not None else 'not launched'}, "
+                f"wait channel={self.wait_channel() if process is not None else 'not launched'}, "
+                f"control failure={self.control_failure}, failed status calls={self.control_failure_count}, "
+                f"port holders={port_holders(port, process)}, "
+                f"publication evidence={
+                    self.publication_evidence(initial=len(self.processes) == 1) if process is not None else None
+                }."
+            )
 
     def ready(self, previous=None):
         status = None

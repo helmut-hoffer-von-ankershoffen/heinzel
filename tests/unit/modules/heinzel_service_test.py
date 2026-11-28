@@ -41,6 +41,7 @@ from heinzel.kernel._approval import ApprovalIntent, ApprovalRecord, approval_pr
 from heinzel.modules.heinzel import HeinzelService, HeinzelSettings
 from heinzel.modules.heinzel import _service as service_module
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._session_jobs import autonomous_jobs
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, SessionCosts
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 
@@ -1759,8 +1760,8 @@ def test_a_retired_heinzel_compiles_no_agent_schedule_job(make, tmp_path):
         with marker.using("heinzel", "approve-agent-schedule", args):
             schedules.approve(session, "schedule", review, proof, marker)
     with current.local("daemon"):
-        assert len(service._autonomous_jobs(sessions, schedules)) == 1
+        assert len(autonomous_jobs(service._kernel, sessions, schedules)) == 1
     with current.local("cli"):
         sessions.retire(session, "retire-agent")
     with current.local("daemon"):
-        assert service._autonomous_jobs(sessions, schedules) == []
+        assert autonomous_jobs(service._kernel, sessions, schedules) == []

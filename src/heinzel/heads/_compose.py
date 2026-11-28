@@ -144,8 +144,9 @@ def serve_group(
 
     _add_mcp_switch(serve, footer, kernel, err_console)
     _add_mcp_check(serve, footer, err_console)
-    _add_mcp_project_install(serve, footer, err_console)
-    _add_mcp_harness(serve, footer, err_console)
+    from heinzel.heads._compose_harness import add_harness_commands  # noqa: PLC0415 - it imports this module
+
+    add_harness_commands(serve, footer, err_console)
 
     serve.add_typer(_mcp_token_group(group_cls, footer, err_console))
 
@@ -408,103 +409,6 @@ def _devices(paired: "Devices", revoke: str | None, err_console: Console) -> Non
 
 
 _MAX_MCP_TOKEN_LENGTH = 4096
-
-
-def _add_mcp_project_install(serve: typer.Typer, footer: str | None, err_console: Console) -> None:
-    """Register explicit creation of an ordinary client project configuration."""
-
-    @serve.command(name="mcp-install-project", epilog=footer)
-    def mcp_install_project(
-        client: Annotated[ProjectMcpClient, typer.Option(help="Client whose project configuration to create.")],
-        project: Annotated[
-            Path, typer.Option(help="Existing project directory other than home; no global configuration is changed.")
-        ],
-        expected_device: Annotated[int | None, typer.Option(hidden=True)] = None,
-        expected_inode: Annotated[int | None, typer.Option(hidden=True)] = None,
-    ) -> None:
-        """Create a new project MCP config; existing configs are never replaced.
-
-        The client may require project trust or approval. Connection readiness is not verified.
-
-        \f
-
-        Raises:
-            typer.Exit: If the project config already exists or its directory is unavailable.
-        """  # noqa: D301 - Typer ends the help at a real form feed
-        from heinzel.heads.mcp._standard_project import StandardClient, install_project  # noqa: PLC0415
-
-        if (expected_device is None) != (expected_inode is None):
-            err_console.print(message("Can't install:", "The selected project identity is incomplete."))
-            raise typer.Exit(2)
-        identity = (
-            (expected_device, expected_inode) if expected_device is not None and expected_inode is not None else None
-        )
-        try:
-            path = install_project(StandardClient(client.value), project, expected_identity=identity)
-        except HeinzelError as exc:
-            err_console.print(message("Can't install:", str(exc)))
-            raise typer.Exit(1) from None
-        typer.echo(json.dumps({"configuration": "created", "path": str(path), "mcp_readiness": "unverified"}))
-
-
-class HarnessScope(StrEnum):
-    """Where a coding harness keeps its MCP configuration; user level is the default (4pih)."""
-
-    USER = "user"
-    PROJECT = "project"
-
-
-def _add_mcp_harness(serve: typer.Typer, footer: str | None, err_console: Console) -> None:
-    """Register the read-only check and the exact-match removal of hz's entry in a harness configuration."""
-    client_option = typer.Option(help="Client whose configuration to look at.")
-    scope_option = typer.Option(help="Your own configuration (user) or one project's (needs --project).")
-    project_option = typer.Option(help="Project directory other than home, with --scope project.")
-
-    def run(action: str, client: ProjectMcpClient, scope: HarnessScope, project: Path | None) -> None:
-        from heinzel.heads.mcp import _harness_check as harness  # noqa: PLC0415 - imported only for these commands
-        from heinzel.heads.mcp._standard_project import StandardClient  # noqa: PLC0415 - as above
-
-        work = harness.check if action == "check" else harness.uninstall
-        try:
-            result = work(StandardClient(client.value), harness.Scope(scope.value), project)
-        except HeinzelError as exc:
-            err_console.print(message(f"Can't {action}:", str(exc)))
-            raise typer.Exit(1) from None
-        typer.echo(json.dumps(result.as_json()))
-
-    @serve.command(name="mcp-check-project", epilog=footer)
-    def mcp_check_project(
-        client: Annotated[ProjectMcpClient, client_option],
-        scope: Annotated[HarnessScope, scope_option] = HarnessScope.USER,
-        project: Annotated[Path | None, project_option] = None,
-    ) -> None:
-        """Say whether a harness's MCP config has hz: missing, matching or conflicting; reads only.
-
-        Matching means this hz and the fixed stdio command. The file's contents are never printed.
-
-        \f
-
-        Raises:
-            typer.Exit: If the project or the file is unsafe to read.
-        """  # noqa: D301 - Typer ends the help at a real form feed
-        run("check", client, scope, project)
-
-    @serve.command(name="mcp-uninstall-project", epilog=footer)
-    def mcp_uninstall_project(
-        client: Annotated[ProjectMcpClient, client_option],
-        scope: Annotated[HarnessScope, scope_option] = HarnessScope.USER,
-        project: Annotated[Path | None, project_option] = None,
-    ) -> None:
-        """Remove a harness's MCP config only when it holds hz's entry and nothing else.
-
-        A file with other servers or settings is left as it is; the error names it.
-
-        \f
-
-        Raises:
-            typer.Exit: If the file holds more than hz's entry or is unsafe.
-        """  # noqa: D301 - Typer ends the help at a real form feed
-        run("uninstall", client, scope, project)
 
 
 def _add_mcp_check(serve: typer.Typer, footer: str | None, err_console: Console) -> None:

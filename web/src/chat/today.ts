@@ -12,6 +12,7 @@ import {
   type SchemaProfile,
   unwrap,
 } from "@/api/client";
+import { keys } from "@/api/keys";
 import { useDoctor, useJobs, useProfile } from "@/api/queries";
 import { format, t } from "@/i18n";
 
@@ -97,7 +98,7 @@ export function eventCards(list: SchemaNoticeList | undefined, now = Date.now())
 /** The notices the web app may read; none when the notify module is off or not there. */
 const useNotices = () =>
   useQuery({
-    queryKey: ["system", "notify", "list"],
+    queryKey: keys.system.notify.list,
     queryFn: () => unwrap(api.GET("/system/notify/list", { params: { query: { limit: 20 } } })),
     retry: false,
   });
