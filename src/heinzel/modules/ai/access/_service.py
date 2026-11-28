@@ -1,10 +1,12 @@
 """Service of the access module: every installed AI access option, the one in use, live tests and the switch."""
 
+import contextvars
 import fcntl
 import logging
 import os
 import re
 import tempfile
+import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -62,6 +64,12 @@ MAX_MODELS_TESTED = 24
 """The most models one `hz ai access test --all` asks, so a long list never runs for long or spends much."""
 RUN_LOCK = ".test-all.lock"
 """Held while `hz ai access test --all` runs, so a second run, from any head, is refused instead of spending twice."""
+MODEL_TEST_LIMIT = 90.0
+"""Seconds `hz ai access test --all` waits for one model, whatever the option bounds; past it, it is unanswered."""
+MAX_CUT_OFF = 24
+"""How many cut-off model tests may still run before no more start: a hung option holds a bounded set of threads."""
+_cut_off: list[threading.Thread] = []
+_cut_off_lock = threading.Lock()
 
 
 _CLIENT = re.compile(r"heinzel\[([a-z0-9-]+)\]")
@@ -385,10 +393,11 @@ class AccessService:
     def test_all(self, name: str | None, options: Adapters[AiAccess], progress: Progress) -> AccessTestReport:
         """Ask every model of `name`, or of the option in use, one tiny request each, one after another (ADR 0159).
 
-        Only when a person asks. At most `MAX_MODELS_TESTED` models, each bounded by the option itself; the option
-        keeps which answered, so the picker marks the others unavailable until a later test answers. Each request is
-        recorded as usage, cause `test`. Ctrl-C stops between or during models; what was learned so far is kept. One
-        run at a time per profile, whichever head starts it.
+        Only when a person asks. At most `MAX_MODELS_TESTED` models, each bounded by the option and at most
+        `MODEL_TEST_LIMIT` here (a cut-off one is unanswered); the option keeps which answered, so the picker marks
+        the others unavailable until a later test answers. Each request is recorded as usage, cause `test`. Ctrl-C
+        stops between or during models; what was learned so far is kept. One run at a time per profile, whichever
+        head starts it.
 
         Raises:
             HeinzelError: If no installed option has that name, none is in use and none was named, its models can't
@@ -438,13 +447,15 @@ class AccessService:
             HeinzelError: If the option can't test its models one by one.
         """
         try:
-            result = option.test_model(model_id)
+            result = _within(lambda: option.test_model(model_id), MODEL_TEST_LIMIT)
         except NotSupportedError:
             msg = f"{title} can't test its models one by one; `hz ai access test --name {name}` checks the one in use."
             raise HeinzelError(msg) from None
         except Exception as exc:  # noqa: BLE001 - a plugin's failing check is a result
             detail = f"its test failed ({failure(exc)})"
             result = AccessTest(ok=False, detail=detail, model=model_id)
+        if result is None:
+            result = AccessTest(ok=False, detail=f"no answer within {MODEL_TEST_LIMIT:g}s", model=model_id)
         if not result.skipped or result.input_tokens or result.output_tokens:
             self._usage.record(
                 UsageEntry(
@@ -505,6 +516,44 @@ class AccessService:
             fix = listing.next[0] if listing.next else ""
             return [Check(name="ai access", status=Status.DEGRADED, detail=listing.note, fix=fix)]
         return [Check(name="ai access", status=Status.UP, detail=detail)]
+
+
+def _within(call: Callable[[], AccessTest], seconds: float) -> AccessTest | None:
+    """`call()` on a daemon thread, waited for at most `seconds`; None when it didn't return in time.
+
+    A call cut off keeps running on its thread (Python can't stop it); while `MAX_CUT_OFF` of them still run, no
+    call starts and the model is unanswered.
+
+    Raises:
+        BaseException: Whatever `call` raised, in the caller's thread.
+    """
+    with _cut_off_lock:
+        _cut_off[:] = [thread for thread in _cut_off if thread.is_alive()]
+        if len(_cut_off) >= MAX_CUT_OFF:
+            return AccessTest(ok=False, detail=f"{MAX_CUT_OFF} earlier model tests still haven't returned; try later")
+    found: list[AccessTest] = []
+    failed: list[BaseException] = []
+    done = threading.Event()
+
+    def run() -> None:
+        try:
+            found.append(call())
+        except BaseException as exc:  # noqa: BLE001 - raised again in the caller's thread below
+            failed.append(exc)
+        finally:
+            done.set()
+
+    thread = threading.Thread(
+        target=contextvars.copy_context().run, args=(run,), name="ai-access-test-model", daemon=True
+    )
+    thread.start()
+    if not done.wait(seconds):
+        with _cut_off_lock:
+            _cut_off.append(thread)
+        return None
+    if failed:
+        raise failed[0]
+    return found[0]
 
 
 __all__ = ["AccessService", "ResultStore", "state"]

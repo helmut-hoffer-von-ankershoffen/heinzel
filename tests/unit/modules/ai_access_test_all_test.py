@@ -217,6 +217,36 @@ def test_test_all_asks_each_model_in_turn_records_tokens_and_keeps_a_summary(tmp
     assert access._tests.load()["acme"].detail == report.detail, "kept as the option's last test"
 
 
+class Hung(Fake):
+    """An option whose own `test_model` never returns until released: it sets no bound of its own."""
+
+    def __init__(self, answers: dict[str, AccessTest | BaseException], release: threading.Event) -> None:
+        super().__init__(answers)
+        self.release = release
+
+    def test_model(self, model_id: str) -> AccessTest:
+        if model_id == "hangs":
+            self.asked.append(model_id)
+            self.release.wait(scaled(30))
+            return AccessTest(ok=True, detail="late")
+        return super().test_model(model_id)
+
+
+def test_an_option_without_its_own_bound_is_cut_off_and_the_run_lock_released(tmp_path, monkeypatch):
+    monkeypatch.setattr("heinzel.modules.ai.access._service.MODEL_TEST_LIMIT", 0.2)
+    release = threading.Event()
+    fake = Hung({"hangs": AccessTest(ok=True), "ok": AccessTest(ok=True, detail="OK")}, release)
+    access, _usage = service(tmp_path, {"acme": fake})
+    try:
+        report = access.test_all("acme", {"acme": fake}, Progress())  # type: ignore[arg-type]
+        assert [(r.model, r.outcome) for r in report.models] == [("hangs", "unanswered"), ("ok", "answered")]
+        assert report.models[0].detail == "no answer within 0.2s"
+        again = access.test_all("acme", {"acme": fake}, Progress())  # type: ignore[arg-type]
+        assert again.models[1].outcome == "answered", "the run lock was given back after the cut-off"
+    finally:
+        release.set()
+
+
 def test_test_all_is_capped_per_run(tmp_path):
     answers: dict[str, AccessTest | BaseException] = {
         f"m{i}": AccessTest(ok=True, detail="OK") for i in range(MAX_MODELS_TESTED + 3)
