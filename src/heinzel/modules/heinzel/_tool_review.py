@@ -3,6 +3,10 @@
 These views establish no tool approval, code attestation, provider account, or authorization to invoke.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._host_tools",
+]
+
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue

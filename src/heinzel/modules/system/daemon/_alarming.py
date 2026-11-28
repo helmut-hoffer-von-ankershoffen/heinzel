@@ -1,5 +1,11 @@
 """Which failing jobs the doctor and the tray report: one failure right after a good run is a hiccup (t3d2)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon",
+    "heinzel.modules.system.daemon._ledger",
+    "heinzel.modules.system.daemon._models",
+]
+
 from datetime import datetime, timedelta, tzinfo
 
 from heinzel import HeinzelError

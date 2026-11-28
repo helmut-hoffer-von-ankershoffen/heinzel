@@ -1,5 +1,9 @@
 """The config submodule of system: where configuration comes from, what is in effect, and a starter file."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.config._models",
+]
+
 from pathlib import Path
 from typing import Annotated
 

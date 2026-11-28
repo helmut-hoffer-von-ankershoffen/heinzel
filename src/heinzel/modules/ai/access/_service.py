@@ -1,5 +1,9 @@
 """Service of the access module: every installed AI access option, the one in use, live tests and the switch."""
 
+__lazy_modules__ = [
+    "heinzel.modules.ai.access._plugin_models",
+]
+
 import contextvars
 import fcntl
 import logging

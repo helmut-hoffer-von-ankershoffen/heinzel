@@ -1,5 +1,10 @@
 """The update service's heads: the daemon, the web server and the desktop app after an install."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system.updater._update_rules",
+]
+
 import json
 import logging
 import platform

@@ -17,6 +17,10 @@ last listing only. `test` lists the models the API offers (kept for the picker)
 and sends one short request, capped at one request and a few tokens.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.ai.access._models",
+]
+
 import asyncio
 import concurrent.futures
 import importlib.util

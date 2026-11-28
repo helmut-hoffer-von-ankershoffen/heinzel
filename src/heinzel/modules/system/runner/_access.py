@@ -6,6 +6,10 @@ a passing test means chat can run. The option names the runner `claude-code`, so
 claude-code` binds it for the chat and coding handoffs too.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.runner._models",
+]
+
 import logging
 import shutil
 import time

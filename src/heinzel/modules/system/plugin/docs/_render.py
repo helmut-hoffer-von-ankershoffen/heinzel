@@ -4,6 +4,10 @@ The page is written for people first: what the plugin is, how to install it and 
 reference an agent or an integrator needs. Everything comes from the `PluginPage` model; nothing is read here.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.plugin.docs._models",
+]
+
 import json
 from collections.abc import Iterable
 from html import escape

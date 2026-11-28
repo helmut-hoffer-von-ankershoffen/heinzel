@@ -1,5 +1,9 @@
 """Exact profile and loaded-unit identities for the daemon lifecycle (ADR 0020)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._models",
+]
+
 import hashlib
 import json
 import re

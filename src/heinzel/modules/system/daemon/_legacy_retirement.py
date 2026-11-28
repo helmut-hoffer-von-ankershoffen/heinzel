@@ -1,5 +1,13 @@
 """Explicit legacy retirement; never called by ordinary lifecycle operations (ADR 0132)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._models",
+    "heinzel.modules.system.daemon._ownership",
+    "heinzel.modules.system.daemon._recovery_files",
+    "heinzel.modules.system.daemon._runtime",
+    "heinzel.modules.system.daemon._units",
+]
+
 import hashlib
 import json
 import os

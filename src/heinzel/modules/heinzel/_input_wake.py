@@ -6,6 +6,11 @@ are acknowledged after the render, done or failed, so a failing agent is told on
 daemon killed mid-render wakes the contract again on its next tick, once.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._input_cursor",
+    "heinzel.modules.heinzel._notices",
+]
+
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, cast

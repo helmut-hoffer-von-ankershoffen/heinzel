@@ -1,5 +1,9 @@
 """Service of the expert module: reads and writes `[hz] expert`."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.expert._models",
+]
+
 import os
 
 from heinzel import Config, ConfigEditor, Kernel, OperationLet, Settings

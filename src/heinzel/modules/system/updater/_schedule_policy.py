@@ -1,5 +1,9 @@
 """When a server may update itself at all: source checkouts, development runs, pins and switched-off checks."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.updater._schedule_plan",
+]
+
 import importlib.metadata
 import json
 import os

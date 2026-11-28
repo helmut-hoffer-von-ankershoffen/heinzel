@@ -1,5 +1,13 @@
 """The update service's base: its seams, the mutation scope, the generation checks and the interpreter."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system._service",
+    "heinzel.modules.system.updater._adapter_state",
+    "heinzel.modules.system.updater._plugin_releases",
+    "heinzel.modules.system.updater._update_rules",
+]
+
 import logging
 import subprocess
 import sys

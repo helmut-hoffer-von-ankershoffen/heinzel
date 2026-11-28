@@ -1,5 +1,12 @@
 """Restore an interrupted installation from the sealed supervisor runtime."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._abandoned_mutation",
+    "heinzel.modules.system.daemon._recovery_files",
+    "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._recovery_staging",
+]
+
 import sys
 from datetime import UTC, datetime
 from pathlib import Path

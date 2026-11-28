@@ -4,6 +4,11 @@ What is written here lands in other people's repositories, so it names no ADR nu
 what the files are for and how to use them.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.team._models",
+    "heinzel.modules.team._yaml",
+]
+
 from packaging.version import Version
 
 from heinzel import __version__

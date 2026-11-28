@@ -25,6 +25,11 @@ waits where a contract's current promise isn't kept and some of what it reads is
 anything per person.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.graph._models",
+    "heinzel.modules.graph._schedule",
+]
+
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field

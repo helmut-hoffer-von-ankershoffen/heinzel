@@ -1,5 +1,9 @@
 """Where an installed plugin distribution came from (PEP 610), and whether its repository is first-party."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.plugin._sources",
+]
+
 import json
 from importlib.metadata import Distribution
 from typing import Any, Literal, cast

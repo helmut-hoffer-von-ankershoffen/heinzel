@@ -1,5 +1,9 @@
 """Prerequisites modules declare, inspected locally and installed only through explicit setup flows (ADR 0112)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.prerequisite._service",
+]
+
 from typing import Annotated
 
 from pydantic import Field

@@ -1,5 +1,36 @@
 """Private durable-session operations: one declared surface for CLI, stdio MCP, paired web and private API."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._autonomous_schedule",
+    "heinzel.modules.heinzel._connected_grants",
+    "heinzel.modules.heinzel._connected_read_set_approvals",
+    "heinzel.modules.heinzel._connected_read_set_reviews",
+    "heinzel.modules.heinzel._connected_read_sets",
+    "heinzel.modules.heinzel._contract_review",
+    "heinzel.modules.heinzel._cross_history",
+    "heinzel.modules.heinzel._draft_workflow_journal",
+    "heinzel.modules.heinzel._draft_workflow_operations",
+    "heinzel.modules.heinzel._draft_workflow_publication",
+    "heinzel.modules.heinzel._draft_workflow_share",
+    "heinzel.modules.heinzel._history_fts",
+    "heinzel.modules.heinzel._history_search",
+    "heinzel.modules.heinzel._input_receipts",
+    "heinzel.modules.heinzel._level_operations",
+    "heinzel.modules.heinzel._model_grants",
+    "heinzel.modules.heinzel._model_policy_operations",
+    "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._notification_delivery",
+    "heinzel.modules.heinzel._notification_proposals",
+    "heinzel.modules.heinzel._schedule_suggestions",
+    "heinzel.modules.heinzel._scheduled_notifications",
+    "heinzel.modules.heinzel._self_chat_questions",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._session_repository",
+    "heinzel.modules.heinzel._source_set_suggestions",
+    "heinzel.modules.heinzel._source_suggestions",
+    "heinzel.modules.heinzel._user_chat",
+]
+
 import asyncio
 import getpass
 import sys

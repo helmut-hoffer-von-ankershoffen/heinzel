@@ -1,5 +1,9 @@
 """How the CLI head presents `hz report`; targets and descriptions are shown as text, never markup."""
 
+__lazy_modules__ = [
+    "heinzel.modules.telemetry._models",
+]
+
 from rich.console import Group, RenderableType
 from rich.text import Text
 

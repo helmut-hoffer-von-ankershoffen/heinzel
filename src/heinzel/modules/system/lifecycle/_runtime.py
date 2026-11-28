@@ -1,5 +1,9 @@
 """The `runtime` health check: one owned web backend per user, no leftover servers, the served version installed."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.lifecycle._service",
+]
+
 import subprocess
 from collections.abc import Callable
 from pathlib import Path

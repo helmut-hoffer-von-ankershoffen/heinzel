@@ -1,5 +1,11 @@
 """Internal host-selected operation catalog; grants never authorize a write."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._model_grants",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._tool_argument_policy",
+]
+
 import hashlib
 import inspect
 import json

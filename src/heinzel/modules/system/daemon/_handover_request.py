@@ -1,5 +1,14 @@
 """The daemon's handover request: ask the running unit to hand over, then observe and assess it."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon",
+    "heinzel.modules.system.daemon._handover_files",
+    "heinzel.modules.system.daemon._mutation_scope",
+    "heinzel.modules.system.daemon._ownership",
+    "heinzel.modules.system.daemon._runtime",
+    "heinzel.modules.system.daemon._units",
+]
+
 import hashlib
 import os
 import re
