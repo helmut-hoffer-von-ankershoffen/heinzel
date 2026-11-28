@@ -64,3 +64,17 @@ def test_artwork_renders_in_full_colour_on_the_card_background_with_concentric_c
     # No separate panel fill: the bands beside aspect-fit art show the card's own background.
     assert ".fill(" not in art
     assert ".clipShape(ContainerRelativeShape())" in art
+
+
+def test_widget_dock_and_intent_share_the_three_repeat_modes() -> None:
+    root = Path(__file__).resolve().parents[3]
+    assert "SoundscapeRepeat.symbol(repeatMode)" in view("repeatControl")
+    assert "SoundscapeRepeat.label(repeatMode)" in view("repeatControl")
+    dock = (root / "apple/App/SoundDock.swift").read_text(encoding="utf-8")
+    assert "systemImage: SoundscapeRepeat.symbol(playback.repeatMode)" in dock
+    intents = (root / "apple/Shared/SoundscapeIntents.swift").read_text(encoding="utf-8")
+    repeat = intents[intents.index("struct RepeatSoundscapeIntent") :]
+    assert "allowedExecutionTargets: IntentExecutionTargets { .main }" in repeat[: repeat.index("func perform")]
+    playback = (root / "apple/Shared/SoundscapePlayback.swift").read_text(encoding="utf-8")
+    assert "SoundscapeRepeat.next(after: repeatMode)" in playback
+    assert "changeRepeatModeCommand" in playback

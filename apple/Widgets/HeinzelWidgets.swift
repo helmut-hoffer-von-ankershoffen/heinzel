@@ -915,7 +915,7 @@ private struct SoundscapeWidgetView: View {
         state.flatMap { $0.title.isEmpty ? nil : $0.title } ?? "Soundscape"
     }
 
-    private var repeatActive: Bool { repeatMode == "Album" || repeatMode == "Track" }
+    private var repeatActive: Bool { SoundscapeRepeat.isActive(repeatMode) }
 
     private var canControlPlayback: Bool {
         guard let state else { return false }
@@ -1280,7 +1280,7 @@ private struct SoundscapeWidgetView: View {
 
     private var repeatControl: some View {
         Button(intent: RepeatSoundscapeIntent()) {
-            Image(systemName: repeatMode == "Track" ? "repeat.1" : "repeat")
+            Image(systemName: SoundscapeRepeat.symbol(repeatMode))
                 .foregroundStyle(repeatActive ? Color.accentColor : Color.primary)
                 .font(.system(size: 14, weight: repeatActive ? .bold : .regular))
                 .frame(minWidth: 0, maxWidth: .infinity)
@@ -1289,7 +1289,7 @@ private struct SoundscapeWidgetView: View {
         }
         .disabled(!canControlPlayback)
         .accessibilityLabel("Repeat")
-        .accessibilityValue(repeatMode == "—" ? "Unavailable" : repeatMode)
-        .accessibilityHint("Cycles Off, Album, Track")
+        .accessibilityValue(repeatMode == "—" ? "Unavailable" : SoundscapeRepeat.label(repeatMode))
+        .accessibilityHint("Cycles off, repeat all, repeat one")
     }
 }

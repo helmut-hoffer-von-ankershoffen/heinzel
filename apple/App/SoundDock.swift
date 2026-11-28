@@ -100,7 +100,9 @@ struct SoundDock: View {
                             performAsync { try await playback.nextApp() }
                         }
                     }
-                    Button("Repeat: \(playback.repeatMode)", systemImage: "repeat") { playback.cycleRepeat() }
+                    Button(SoundscapeRepeat.label(playback.repeatMode),
+                           systemImage: SoundscapeRepeat.symbol(playback.repeatMode)) { playback.cycleRepeat() }
+                        .accessibilityHint("Cycles off, repeat all, repeat one")
                     Button("Watch", systemImage: "video") { playback.openVideo() }
                     if playback.showingPicker {
                         if tracks.isEmpty { Text("No tracks available.") }
