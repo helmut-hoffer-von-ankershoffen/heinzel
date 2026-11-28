@@ -83,19 +83,19 @@ def render_imported(result: ImportedSites) -> RenderableType:
     return table
 
 
-@module.operation(heads=PERSON, private=True, audience="everyday")
+@module.operation(heads=PERSON, private=True)
 def profiles(service: CookieImport) -> ChromeProfiles:
     """List the Chrome profiles on this Mac you can import sign-ins from."""
     return service.profiles()
 
 
-@module.operation(heads=PERSON, private=True, audience="everyday", render=render_sites)
+@module.operation(heads=PERSON, private=True, render=render_sites)
 def preview(service: CookieImport, profile: Profile = "Default") -> CookieSites:
     """Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported."""
     return service.preview(profile)
 
 
-@module.operation(name="import", heads=PERSON, private=True, read_only=False, audience="everyday", agents="never")
+@module.operation(name="import", heads=PERSON, private=True, read_only=False, agents="never")
 def import_(service: CookieImport, prompter: Prompter, site: Sites, profile: Profile = "Default") -> CookieImportResult:
     """Import the chosen sites' Chrome cookies into the built-in browser; macOS asks for permission first."""
 
@@ -109,13 +109,13 @@ def import_(service: CookieImport, prompter: Prompter, site: Sites, profile: Pro
     return service.import_sites(profile, site, confirm)
 
 
-@module.operation(heads=PERSON, private=True, audience="everyday", render=render_imported)
+@module.operation(heads=PERSON, private=True, render=render_imported)
 def imported(service: CookieImport) -> ImportedSites:
     """List the sites whose Chrome cookies are in the built-in browser."""
     return service.imported()
 
 
-@module.operation(heads=PERSON, private=True, read_only=False, audience="everyday", agents="never")
+@module.operation(heads=PERSON, private=True, read_only=False, agents="never")
 def remove(
     service: CookieImport,
     site: Annotated[

@@ -20,9 +20,12 @@ PASSWORD = b"made-up-safe-storage-password"
 NOW = 1_800_000_000.0
 """The tests' clock: 2027-01-15."""
 EPOCH = 11_644_473_600
-FUTURE = int((NOW + 86_400 * 30 + EPOCH) * 1_000_000)
-"""Chrome time (microseconds since 1601) 30 days after `NOW`."""
-PAST = int((NOW - 86_400 + EPOCH) * 1_000_000)
+EXPIRES = NOW + 86_400 * 3650
+"""Unix seconds ten years after `NOW`: in the future for the unit tests' clock and the e2e journey's real one."""
+FUTURE = int((EXPIRES + EPOCH) * 1_000_000)
+"""`EXPIRES` in Chrome time, microseconds since 1601."""
+PAST = int((1_600_000_000 + EPOCH) * 1_000_000)
+"""September 2020 in Chrome time: expired on every clock."""
 
 COLUMNS = (
     "creation_utc INTEGER, host_key TEXT, top_frame_site_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, "

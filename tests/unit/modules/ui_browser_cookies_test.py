@@ -16,7 +16,7 @@ from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.modules.ui.browser.cookies import _chrome, _crypto
 from heinzel.modules.ui.browser.cookies._service import CookieImport, NotThePersonError, forward, wire_cookie
 from heinzel.modules.ui.browser.cookies._sites import category_of, site_of
-from tests._fake_chrome import NOW, PASSWORD, SECRETS, encrypt, fixture_cipher, make_chrome
+from tests._fake_chrome import EXPIRES, NOW, PASSWORD, SECRETS, encrypt, fixture_cipher, make_chrome
 
 pytestmark = pytest.mark.unit
 
@@ -233,7 +233,7 @@ def test_an_import_brings_only_the_chosen_sites_with_their_attributes(kernel, se
         "secure": True,
         "httpOnly": True,
         "sameSite": "lax",
-        "expirationDate": pytest.approx(NOW + 86_400 * 30),
+        "expirationDate": pytest.approx(EXPIRES),
     }
     stored = {name: cookie for (_url, name), cookie in desktop.store.items()}
     assert stored["sid"]["value"] == "secret-mail-session-1"

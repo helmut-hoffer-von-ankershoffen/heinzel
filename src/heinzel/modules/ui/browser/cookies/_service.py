@@ -224,6 +224,11 @@ def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue]) -> dic
     )
 
 
+def current_system() -> str:
+    """This computer's system, as `sys.platform` names it."""
+    return sys.platform
+
+
 class CookieImport:
     """The dry run, the import, the list and the per-site undo."""
 
@@ -232,17 +237,17 @@ class CookieImport:
         kernel: Kernel,
         *,
         chrome: Path | None = None,
-        system: str = sys.platform,
-        password: PasswordSource = _keychain.chrome_password,
-        cipher: Callable[[], _crypto.Cipher] = _crypto.common_crypto,
+        system: str | None = None,
+        password: PasswordSource | None = None,
+        cipher: Callable[[], _crypto.Cipher] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        """Read Chrome from `chrome` (the person's own Chrome folder by default)."""
+        """Read Chrome from `chrome` (the person's own Chrome folder by default), with the macOS Keychain and cipher."""
         self._kernel = kernel
         self._chrome = chrome if chrome is not None else Path.home() / CHROME_MAC
-        self._system = system
-        self._password = password
-        self._cipher = cipher
+        self._system = system or current_system()
+        self._password = password or _keychain.chrome_password
+        self._cipher = cipher or _crypto.common_crypto
         self._clock = clock
         self._lock = threading.Lock()
 
@@ -344,9 +349,17 @@ class CookieImport:
     def _decrypt(
         self, folder: Path, chosen: frozenset[str]
     ) -> tuple[int, list[tuple[str, _chrome.ChromeCookie, dict[str, JsonValue]]], dict[str, int]]:
-        """Ask macOS for the password, decrypt the chosen sites' cookies, and wipe the key and the password."""
-        cipher = self._cipher()
-        password = self._password()
+        """Ask macOS for the password, decrypt the chosen sites' cookies, and wipe the key and the password.
+
+        Raises:
+            HeinzelError: If the Keychain or CommonCrypto cannot be used; the person's no is a `KeychainRefusedError`.
+        """
+        try:
+            cipher = self._cipher()
+            password = self._password()
+        except OSError:
+            msg = "This Mac's Keychain or CommonCrypto could not be used, so nothing was imported."
+            raise HeinzelError(msg) from None
         key = bytearray()
         try:
             key = _crypto.derive_key(password)
