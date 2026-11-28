@@ -12,13 +12,8 @@ api tests/integration/rest_security_test.py
 api tests/integration/session_crud_test.py
 api tests/integration/setup_test.py
 api tests/integration/state_test.py
-api tests/integration/tracker_test.py
 api tests/integration/ui_navigation_test.py
 api tests/integration/web_origin_test.py
-api tests/integration/web_security_test.py
-cli tests/e2e/multi_documents_test.py
-cli tests/integration/ai_access_test_all_test.py
-cli tests/integration/ai_model_api_test.py
 cli tests/integration/ai_plugin_models_review_test.py
 cli tests/integration/capability_test.py
 cli tests/integration/chat_test.py
@@ -60,7 +55,6 @@ cli tests/integration/sound_test.py
 cli tests/integration/state_test.py
 cli tests/integration/team_test.py
 cli tests/integration/theme_test.py
-cli tests/integration/tracker_test.py
 cli tests/integration/ui_attach_test.py
 cli tests/integration/ui_navigation_test.py
 cli tests/integration/ui_service_test.py
@@ -81,7 +75,6 @@ mcp tests/integration/private_api_test.py
 mcp tests/integration/renamed_module_test.py
 mcp tests/integration/session_crud_test.py
 mcp tests/integration/setup_test.py
-mcp tests/integration/tracker_test.py
 mcp tests/unit/heads/direct_tools_test.py
 mcp tests/unit/heads/mcp_http_auth_test.py
 mcp tests/unit/modules/heinzel_direct_tools_test.py

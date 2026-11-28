@@ -59,7 +59,6 @@ LEGACY = {
     "tests/integration/cli_test.py": 4,
     "tests/integration/durable_daemon_test.py": 2,
     "tests/integration/mcp_http_check_test.py": 3,
-    "tests/integration/state_test.py": 6,
     "tests/integration/team_test.py": 1,
     "tests/integration/theme_test.py": 2,
     "tests/integration/ui_service_test.py": 9,
