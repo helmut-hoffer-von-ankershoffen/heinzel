@@ -73,7 +73,6 @@ LEGACY = {
     "tests/integration/web_auto_update_stream_test.py": 6,
     "tests/integration/web_chatgpt_signin_test.py": 11,
     "tests/integration/web_lifecycle_test.py": 4,
-    "tests/integration/web_packaging_test.py": 3,
     "tests/integration/web_state_directory_test.py": 10,
     "tests/integration/web_widget_apple_contract_test.py": 5,
     "tests/integration/web_widget_fence_test.py": 2,
