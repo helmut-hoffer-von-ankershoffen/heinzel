@@ -45,6 +45,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`team`](#team) | Your team's repository: create one (`hz team new`), join one by its URL (`hz team join`), add people to it. |
 | [`ui`](#ui) | Open the web workspace or manage its optional persistent service. |
 | [`ui.browser`](#uibrowser) | Let a Heinzel or an outside agent use its own tabs in the desktop app's browser. |
+| [`ui.browser.cookies`](#uibrowsercookies) | Bring your Chrome sign-ins into the built-in browser, one site at a time. |
 
 ## `ai`
 
@@ -656,3 +657,15 @@ Let a Heinzel or an outside agent use its own tabs in the desktop app's browser.
 | Click an element by ref or a point; sending, buying, posting or deleting waits for the person's yes. | — | `ui_browser_click` | — | — | yes |  |
 | Type text into the element at a ref or the focused one, never into password, code or card fields. | — | `ui_browser_type` | — | — | yes |  |
 | Press one key or chord in the focused element; Enter in a form waits for the person's yes. | — | `ui_browser_key` | — | — | yes |  |
+
+## `ui.browser.cookies`
+
+Bring your Chrome sign-ins into the built-in browser, one site at a time.
+
+| Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
+| --- | --- | --- | --- | --- | --- | --- |
+| List the Chrome profiles on this Mac you can import sign-ins from. | `hz ui browser cookies profiles` | — | — | `GET /api/ui/browser/cookies/profiles` |  | expert |
+| Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported. | `hz ui browser cookies preview` | — | — | `GET /api/ui/browser/cookies/preview` |  | expert |
+| Import the chosen sites' Chrome cookies into the built-in browser; macOS asks for permission first. | `hz ui browser cookies import` | — | — | `POST /api/ui/browser/cookies/import` | yes | expert |
+| List the sites whose Chrome cookies are in the built-in browser. | `hz ui browser cookies imported` | — | — | `GET /api/ui/browser/cookies/imported` |  | expert |
+| Take a site's imported cookies out of the built-in browser again; you are signed out there. | `hz ui browser cookies remove` | — | — | `POST /api/ui/browser/cookies/remove` | yes | expert |
