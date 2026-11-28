@@ -9,6 +9,7 @@ from heinzel.modules.system.daemon._units import (
     check_interval,
     launchd_plist,
     on_calendar,
+    released_systemd_services,
     systemd_service,
     systemd_timer,
 )
@@ -29,6 +30,21 @@ def test_systemd_units_match_the_golden_files():
         encoding="utf-8"
     )
     assert systemd_timer(5) == (GOLDEN / "hz-daemon.timer").read_text(encoding="utf-8")
+
+
+def test_the_tick_service_lets_detached_helpers_outlive_the_tick():
+    """systemd kills a oneshot's whole cgroup when it ends; the self-chat helper must outlive the tick (re7g)."""
+    assert "KillMode=process\n" in systemd_service(Path("/home/ada/.local/bin/hz"))
+    assert "KillMode=mixed\n" in systemd_service(Path("/home/ada/.local/bin/hz"), resident=True)
+
+
+def test_the_released_tick_service_text_is_still_recognized():
+    """0.9.58 and older wrote the tick service without KillMode; that exact text stays recognized (re7g)."""
+    executable = Path("/home/ada/.local/bin/hz")
+    released = released_systemd_services(executable)
+    assert released == {(GOLDEN / "hz-daemon.service").read_text(encoding="utf-8").replace("KillMode=process\n", "")}
+    assert systemd_service(executable) not in released
+    assert released_systemd_services(executable, resident=True) == set()
 
 
 @pytest.mark.macos_specific

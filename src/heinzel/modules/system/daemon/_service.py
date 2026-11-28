@@ -148,6 +148,7 @@ from heinzel.modules.system.daemon._units import (
     check_interval,
     launchd_plist,
     plist_path,
+    released_systemd_services,
     systemd_paths,
     systemd_resident_timer,
     systemd_service,
@@ -1812,6 +1813,13 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             paths[0]: systemd_service(executable, self._profile, resident=resident),
             paths[1]: systemd_resident_timer() if resident else systemd_timer(minutes),
         }
+
+    def _released_unit_files(self, executable: Path) -> dict[Path, set[str]]:
+        """Older releases' exact unit texts for this executable and profile, accepted as owned so upgrades work."""
+        if self._platform != "linux":
+            return {}
+        service = self._unit_paths()[0]
+        return {service: released_systemd_services(executable, self._profile, resident=self._mode() == "resident")}
 
     def _command(self, executable: str, *args: str) -> list[str]:
         """A command with its executable resolved on PATH.
