@@ -448,6 +448,7 @@ def test_a_graphic_widget_keeps_its_old_shape_and_adds_a_detail_and_compact_rows
         "detail": "0% rain",
         "hint": None,
         "tone": "neutral",
+        "timeline": None,
     }
     refused = [
         {"caption": "x" * 81},  # the caption stays one line of 80
@@ -464,6 +465,44 @@ def test_a_graphic_widget_keeps_its_old_shape_and_adds_a_detail_and_compact_rows
     for fields in refused:
         with pytest.raises(ValidationError):
             GraphicWidget.model_validate({"label": "Weather", "value": "-3°C", **fields})
+
+
+def test_a_row_carries_a_generic_24_hour_timeline_with_words_and_bounds():
+    from pydantic import ValidationError
+
+    from heinzel import GraphicRow, Timeline
+
+    def strip(**fields: object) -> dict[str, object]:
+        return {
+            "summary": "Works 09:00 to 17:00; now 14:20, at work",
+            "segments": [
+                {"start_minute": 0, "end_minute": 420, "kind": "night"},
+                {"start_minute": 540, "end_minute": 1020, "kind": "work"},
+                {"start_minute": 1020, "end_minute": 1440, "kind": "off"},
+            ],
+            "now_minute": 860,
+            **fields,
+        }
+
+    row = GraphicRow.model_validate({"label": "Berlin", "value": "14:20", "timeline": strip()})
+    assert row.timeline is not None
+    assert [s.kind for s in row.timeline.segments] == ["night", "work", "off"]
+    assert Timeline.model_validate(strip(now_minute=None)).now_minute is None
+    one = [{"start_minute": 0, "end_minute": 60, "kind": "work"}]
+    for fields in (
+        {"summary": ""},  # the words are required
+        {"segments": []},
+        {"segments": [{"start_minute": 600, "end_minute": 600, "kind": "work"}]},  # empty
+        {"segments": [{"start_minute": 0, "end_minute": 1441, "kind": "work"}]},  # past the day
+        {"segments": [{"start_minute": -1, "end_minute": 60, "kind": "work"}]},
+        {"segments": [{"start_minute": 0, "end_minute": 60, "kind": "lunch"}]},
+        {"segments": [*one, {"start_minute": 30, "end_minute": 90, "kind": "off"}]},  # overlapping
+        {"segments": [{"start_minute": 120, "end_minute": 180, "kind": "off"}, *one]},  # out of order
+        {"segments": [{"start_minute": n * 60, "end_minute": n * 60 + 30, "kind": "off"} for n in range(13)]},
+        {"now_minute": 1440},
+    ):
+        with pytest.raises(ValidationError):
+            Timeline.model_validate(strip(**fields))
 
 
 def test_a_widget_declares_the_names_it_replaces_and_refuses_ones_that_cannot_work():

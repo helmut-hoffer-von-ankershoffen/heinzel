@@ -9523,6 +9523,8 @@ export interface components {
              * @description What the entry is, up to 16 characters, e.g. `Sun`.
              */
             label: string;
+            /** @description A thin 24-hour strip under the entry, e.g. working hours in its time zone and now. */
+            timeline?: components["schemas"]["Timeline"] | null;
             /**
              * Tone
              * @description How the value reads: neutral, ok, warn or bad.
@@ -17281,6 +17283,49 @@ export interface components {
             weather: ("clear" | "clouds" | "rain" | "drizzle" | "thunder" | "snow" | "fog" | "wind" | "heat" | "cold")[];
         };
         /**
+         * Timeline
+         * @description A 24-hour strip of one local day, e.g. working hours in a time zone, with where now is; `summary` says it all.
+         */
+        Timeline: {
+            /**
+             * Now Minute
+             * @description Where now is in that day, 0 to 1439; none hides it.
+             */
+            now_minute?: number | null;
+            /**
+             * Segments
+             * @description Stretches of the day in order, not overlapping; gaps are drawn as unmarked.
+             */
+            segments: components["schemas"]["TimelineSegment"][];
+            /**
+             * Summary
+             * @description The strip in words for people who can't see it, e.g. `Works 09:00 to 17:00; now 14:20, at work`.
+             */
+            summary: string;
+        };
+        /**
+         * TimelineSegment
+         * @description One stretch of a local day, in minutes after midnight: `540` to `1020` is 09:00 to 17:00.
+         */
+        TimelineSegment: {
+            /**
+             * End Minute
+             * @description Where it ends, after `start_minute`, up to 1440.
+             */
+            end_minute: number;
+            /**
+             * Kind
+             * @description What the stretch is: `work`, `off` or `night`.
+             * @enum {string}
+             */
+            kind: "work" | "off" | "night";
+            /**
+             * Start Minute
+             * @description Where it starts, 0 to 1439.
+             */
+            start_minute: number;
+        };
+        /**
          * ToggleControl
          * @description A provider-owned toggle whose deliberate change authorizes exactly one server-resolved operation.
          */
@@ -19556,6 +19601,8 @@ export type SchemaThemeSignalsView = components['schemas']['ThemeSignalsView'];
 export type SchemaThemeVariant = components['schemas']['ThemeVariant'];
 export type SchemaThemeView = components['schemas']['ThemeView'];
 export type SchemaThemeWhen = components['schemas']['ThemeWhen'];
+export type SchemaTimeline = components['schemas']['Timeline'];
+export type SchemaTimelineSegment = components['schemas']['TimelineSegment'];
 export type SchemaToggleControl = components['schemas']['ToggleControl'];
 export type SchemaToggled = components['schemas']['Toggled'];
 export type SchemaTokenUsage = components['schemas']['TokenUsage'];

@@ -147,7 +147,7 @@ def test_the_rest_head_has_none_of_them(kernel):
 
 def weather() -> Module:
     """A module whose merged Today card shows a graphic with compact rows and took over an older card's id."""
-    from heinzel import GraphicRow, GraphicWidget
+    from heinzel import GraphicRow, GraphicWidget, Timeline, TimelineSegment
 
     module = Module("weather", "Weather.")
 
@@ -165,7 +165,16 @@ def weather() -> Module:
             detail="Partly cloudy · feels like -7°C, wear a scarf",
             rows=[
                 GraphicRow(label="Sun", icon="cloud-snow", icon_label="Snow", value="-4 to 0°C", detail="0% rain"),
-                GraphicRow(label="Mon", value="-2 to 3°C", hint="Dry and bright"),
+                GraphicRow(
+                    label="Mon",
+                    value="-2 to 3°C",
+                    hint="Dry and bright",
+                    timeline=Timeline(
+                        summary="Daylight 08:00 to 16:00; now 14:20",
+                        segments=[TimelineSegment(start_minute=480, end_minute=960, kind="work")],
+                        now_minute=860,
+                    ),
+                ),
             ],
         )
 
@@ -188,6 +197,11 @@ def test_a_graphic_with_rows_reads_the_same_on_the_cli_mcp_and_web_heads(make_ke
     assert widget["detail"] == "Partly cloudy · feels like -7°C, wear a scarf"
     assert [row["label"] for row in widget["rows"]] == ["Sun", "Mon"]
     assert widget["rows"][0]["icon_label"] == "Snow"
+    assert widget["rows"][1]["timeline"] == {
+        "summary": "Daylight 08:00 to 16:00; now 14:20",
+        "segments": [{"start_minute": 480, "end_minute": 960, "kind": "work"}],
+        "now_minute": 860,
+    }
     listed = operate("web", kernel, "system.ui.list").payload
     info = next(i for i in listed if i["module"] == "weather")  # type: ignore[union-attr]
     assert info["replaces"] == ["weather:forecast-today"]

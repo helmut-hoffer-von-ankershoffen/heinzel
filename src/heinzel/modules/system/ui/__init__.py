@@ -111,7 +111,18 @@ def _widget_line(widget: object) -> str:
     if isinstance(widget, GraphicWidget):
         extra = "; ".join(filter(None, (widget.caption, widget.detail)))
         rows = "; ".join(
-            " ".join(filter(None, (f"{row.label}:", row.icon_label, row.value, row.detail and f"({row.detail})")))
+            " ".join(
+                filter(
+                    None,
+                    (
+                        f"{row.label}:",
+                        row.icon_label,
+                        row.value,
+                        row.detail and f"({row.detail})",
+                        f"[{row.timeline.summary}]" if row.timeline else None,
+                    ),
+                )
+            )
             for row in widget.rows
         )
         return f"{widget.label}: {widget.value}" + (f" ({extra})" if extra else "") + (f" | {rows}" if rows else "")

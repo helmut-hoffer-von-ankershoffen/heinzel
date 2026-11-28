@@ -4,6 +4,7 @@
 `__module__`, and a process that holds a class there keeps its own after a wheel swap.
 """
 
+import itertools
 import json
 import re
 import sys
@@ -102,8 +103,10 @@ __all__ = [
     "MAX_PANE_LINE",
     "MAX_PER_MODULE",
     "MAX_TEXT",
+    "MAX_TIMELINE_SEGMENTS",
     "MAX_URL",
     "MAX_VALUE",
+    "MINUTES_PER_DAY",
     "ORDER_DEFAULT",
     "ORDER_MAX",
     "ORDER_MIN",
@@ -377,6 +380,55 @@ class Avatar(_Data):
     )
 
 
+MINUTES_PER_DAY = 1440
+"""The minutes of one local day, the axis of a timeline."""
+MAX_TIMELINE_SEGMENTS = 12
+"""How many stretches one timeline may mark."""
+TimelineKind = Literal["work", "off", "night"]
+"""What a stretch of a day is: working hours, free time awake, or night."""
+
+
+@_published_data
+class TimelineSegment(_Data):
+    """One stretch of a local day, in minutes after midnight: `540` to `1020` is 09:00 to 17:00."""
+
+    start_minute: int = Field(ge=0, lt=MINUTES_PER_DAY, description="Where it starts, 0 to 1439.")
+    end_minute: int = Field(gt=0, le=MINUTES_PER_DAY, description="Where it ends, after `start_minute`, up to 1440.")
+    kind: TimelineKind = Field(description="What the stretch is: `work`, `off` or `night`.")
+
+    @model_validator(mode="after")
+    def _forward(self) -> Self:
+        if self.end_minute <= self.start_minute:
+            msg = f"end_minute ({self.end_minute}) must be after start_minute ({self.start_minute})"
+            raise ValueError(msg)
+        return self
+
+
+@_published_data
+class Timeline(_Data):
+    """A 24-hour strip of one local day, e.g. working hours in a time zone, with where now is; `summary` says it all."""
+
+    summary: Text = Field(
+        description="The strip in words for people who can't see it, e.g. `Works 09:00 to 17:00; now 14:20, at work`."
+    )
+    segments: list[TimelineSegment] = Field(
+        min_length=1,
+        max_length=MAX_TIMELINE_SEGMENTS,
+        description="Stretches of the day in order, not overlapping; gaps are drawn as unmarked.",
+    )
+    now_minute: int | None = Field(
+        default=None, ge=0, lt=MINUTES_PER_DAY, description="Where now is in that day, 0 to 1439; none hides it."
+    )
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        for before, after in itertools.pairwise(self.segments):
+            if after.start_minute < before.end_minute:
+                msg = "segments must be in order and must not overlap"
+                raise ValueError(msg)
+        return self
+
+
 @_published_data
 class GraphicRow(_Data):
     """One compact entry under a graphic, e.g. a day of a forecast: `Sun`, an icon, `-4 to 0°C`, `0% rain`."""
@@ -390,6 +442,9 @@ class GraphicRow(_Data):
     detail: Value | None = Field(default=None, description="A short second figure, e.g. `0% rain`.")
     hint: Text | None = Field(default=None, description="More on the entry, shown as its tooltip.")
     tone: Tone = Field(default="neutral", description="How the value reads: neutral, ok, warn or bad.")
+    timeline: Timeline | None = Field(
+        default=None, description="A thin 24-hour strip under the entry, e.g. working hours in its time zone and now."
+    )
 
     @model_validator(mode="after")
     def _icon_has_words(self) -> Self:
@@ -447,6 +502,9 @@ __all__ += [
     "ProgressWidget",
     "StatusMeter",
     "Text",
+    "Timeline",
+    "TimelineKind",
+    "TimelineSegment",
     "Value",
     "_Data",
 ]
