@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system._models",
+    "heinzel.modules.system.plugin._dependents",
     "heinzel.modules.system.plugin._sources",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._update_agreed",
@@ -28,7 +29,10 @@ from heinzel.kernel import (
     subprocess_environment,
 )
 from heinzel.modules.system._models import UpdateResult
-from heinzel.modules.system.plugin._sources import dependents, git_credentials, required_by
+from heinzel.modules.system.plugin._dependents import dependents, required_by
+from heinzel.modules.system.plugin._sources import (
+    git_credentials,
+)
 from heinzel.modules.system.updater._announced import (
     Announcement,
     ToolSnapshot,
