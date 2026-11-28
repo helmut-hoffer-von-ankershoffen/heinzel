@@ -2685,6 +2685,7 @@ $ hz system config [OPTIONS] COMMAND [ARGS]...
 * `reveal`: (expert) Show a configuration file in...
 * `reveal-setting`: (expert) Show the file or folder a path...
 * `set`: (expert) Change a setting in the user or...
+* `set-many`: (expert) Change several settings at once:...
 * `show`: (expert) Show the configuration files...
 * `unset`: (expert) Remove a setting from the user or...
 
@@ -2783,6 +2784,25 @@ $ hz system config set [OPTIONS] {key} {value}
 
 **Options**:
 
+* `--scope <user|project>`: Which file to change: user, or the project&#x27;s hz.toml.  [default: user]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system config set-many`
+
+(expert) Change several settings at once: validated together, then written in one save or not at all.
+
+**Usage**:
+
+```console
+$ hz system config set-many [OPTIONS]
+```
+
+**Options**:
+
+* `--assign <list[str]>`: A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each.
+* `--unset <list[str]>`: A setting to remove so its default applies again; repeat for each.
 * `--scope <user|project>`: Which file to change: user, or the project&#x27;s hz.toml.  [default: user]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.

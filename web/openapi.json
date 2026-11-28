@@ -30829,6 +30829,100 @@
         ]
       }
     },
+    "/system/config/set-many": {
+      "post": {
+        "description": "Change several settings at once: validated together, then written in one save or not at all.",
+        "operationId": "system_config_set_many",
+        "parameters": [
+          {
+            "description": "A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each.",
+            "in": "query",
+            "name": "assign",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each.",
+              "title": "Assign"
+            }
+          },
+          {
+            "description": "A setting to remove so its default applies again; repeat for each.",
+            "in": "query",
+            "name": "unset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A setting to remove so its default applies again; repeat for each.",
+              "title": "Unset"
+            }
+          },
+          {
+            "description": "Which file to change: user, or the project's hz.toml.",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "user",
+              "description": "Which file to change: user, or the project's hz.toml.",
+              "enum": [
+                "user",
+                "project"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "path",
+                  "title": "Response System Config Set Many",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change several settings at once: validated together, then written in one save or not at all.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/system/config/show": {
       "get": {
         "description": "Show the configuration files Heinzelmännchen reads and every setting in effect.",

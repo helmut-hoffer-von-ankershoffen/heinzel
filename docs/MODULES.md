@@ -322,6 +322,7 @@ Show, get, set and initialize configuration.
 | Write a configuration file with every setting commented out, ready to edit. | `hz system config init` | `system_config_init` | `POST /system/config/init` | `POST /api/system/config/init` | yes | expert |
 | Show one setting in effect, with its environment variable. | `hz system config get` | `system_config_get` | `GET /system/config/get` | `GET /api/system/config/get` |  | expert |
 | Change a setting in the user or project configuration file, after validating it. | `hz system config set` | `system_config_set` | `POST /system/config/set` | `POST /api/system/config/set` | yes | expert |
+| Change several settings at once: validated together, then written in one save or not at all. | `hz system config set-many` | `system_config_set_many` | `POST /system/config/set-many` | `POST /api/system/config/set-many` | yes | expert |
 | Remove a setting from the user or project configuration file, so its default applies again. | `hz system config unset` | `system_config_unset` | `POST /system/config/unset` | `POST /api/system/config/unset` | yes | expert |
 | Show a configuration file in Finder, Explorer or your desktop's file manager; nothing is created. | `hz system config reveal` | — | — | `POST /api/system/config/reveal` | yes | expert |
 | Show the file or folder a path setting names, such as hz.log_dir, in your file manager. | `hz system config reveal-setting` | — | — | `POST /api/system/config/reveal-setting` | yes | expert |
