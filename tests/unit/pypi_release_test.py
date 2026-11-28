@@ -559,8 +559,12 @@ def test_desktop_release_assets_share_the_official_core_attestation():
     steps = publish["steps"]
     index = next(i for i, step in enumerate(steps) if step.get("id") == "attest")
     download, signed_download, bind, attest = steps[index - 3 : index + 1]
-    assert desktop["steps"][-1]["with"]["name"] in download["with"]["name"]
-    assert "promoted-desktop-macos-arm64" in download["with"]["name"]
+    # ADR 0172: Publish binds the notarized Electron archive, signed from the promoted or the tag's built bytes.
+    electron = jobs["electron-developer-id"]
+    assert download["with"]["name"] == electron["steps"][-1]["with"]["name"] == "electron-developer-id-macos-arm64"
+    source = next(step for step in electron["steps"] if (step.get("with") or {}).get("path") == "electron-source")
+    assert desktop["steps"][-1]["with"]["name"] in source["with"]["name"]
+    assert "promoted-desktop-macos-arm64" in source["with"]["name"]
     assert signed_download["with"]["name"] == swift["steps"][-1]["with"]["name"]
     assert signed_download["with"]["path"] == "signed-desktop"
     assert bind["if"] == f"github.repository == '{release.REPOSITORY}'"
@@ -592,13 +596,14 @@ def test_developer_id_signer_waits_for_reviewed_source_and_authorized_artifacts(
     assert jobs["promote"]["outputs"]["reviewed"] == "${{ steps.signing-source.outputs.commit }}"
     assert swift["environment"] == "macos-developer-id"
     assert swift["runs-on"] == "macos-latest"
-    assert swift["permissions"] == {"contents": "read"}
+    assert swift["permissions"] == {"contents": "read", "statuses": "write"}  # the release/<stage> ledger (ADR 0172)
     assert swift["steps"][0]["with"] == desktop["steps"][0]["with"]
     assert swift["steps"][1]["run"] == guard
-    assert swift["steps"][-2]["env"]["HEINZEL_MAC_CERTIFICATE_B64"] == "${{ secrets.HEINZEL_MAC_CERTIFICATE_B64 }}"
-    assert swift["steps"][-2]["run"] == "make desktop-swift-sign-release"
+    sign = next(step for step in swift["steps"] if step.get("id") == "sign")
+    assert sign["env"]["HEINZEL_MAC_CERTIFICATE_B64"] == "${{ secrets.HEINZEL_MAC_CERTIFICATE_B64 }}"
+    assert "make desktop-swift-sign-release" in sign["run"]
     # iCloud sign-in follows the provisioning profiles, never a hard-coded off (apwe2).
-    signing = swift["steps"][-2]["env"]
+    signing = sign["env"]
     assert "HEINZEL_ICLOUD_SIGN_IN" not in signing
     for name in ("HEINZEL_MAC_APP_PROFILE_B64", "HEINZEL_MAC_WIDGET_PROFILE_B64"):
         assert signing[name] == "${{ secrets." + name + " }}"

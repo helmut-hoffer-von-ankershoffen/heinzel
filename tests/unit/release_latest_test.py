@@ -473,3 +473,53 @@ def test_signing_uses_the_derived_run_without_a_configured_one(latest, monkeypat
     monkeypatch.setattr(candidate, "verify", validate)
     assert latest.signing_candidate(TAG, MERGE, TITLE, read=rows.get, configured_run="")["run_id"] == 77
     assert seen == [77]
+
+
+RERUN_EVIDENCE = {
+    "run_id": 46150315101,
+    "run_attempt": 2,
+    "job_count": 65,
+    "head": HEAD,
+    "tree": TREE,
+    "source_commit": MERGE,
+    "reruns": [{"job": "Test (macos-latest, Python 3.15, integration)", "attempt": 2, "first_conclusion": "failure"}],
+    "artifacts": {
+        "notifier": {"id": 30, "digest": "sha256:" + "3" * 64, "job": "Heinzel Notifier (macOS app)", "attempt": 1},
+        "release-candidate-source": {"id": 10, "job": "Release candidate source", "attempt": 1},
+    },
+}
+
+
+def test_signing_outputs_name_the_attempt_reruns_and_admitted_artifacts(latest):
+    lines = dict(line.split("=", 1) for line in latest.signing_outputs(RERUN_EVIDENCE).splitlines())
+    assert lines["candidate_run"] == "46150315101"
+    assert lines["candidate_attempt"] == "2"
+    assert (lines["candidate_checkout"], lines["candidate_head"]) == (MERGE, HEAD)
+    assert json.loads(lines["candidate_artifacts"]) == {
+        "ids": {"notifier": 30, "release-candidate-source": 10},
+        "digests": {"notifier": "sha256:" + "3" * 64},
+    }
+    assert json.loads(lines["candidate_reruns"]) == RERUN_EVIDENCE["reruns"]
+    assert lines["candidate_provenance"] == (
+        "Release candidate: CI run 46150315101 attempt 2 of the same head and tree, 65 jobs. "
+        "Rerun jobs: Test (macos-latest, Python 3.15, integration) (failure on attempt 1, passed on attempt 2)."
+    )
+    original = RERUN_EVIDENCE | {"run_attempt": 1, "reruns": []}
+    assert "candidate_provenance=\n" in latest.signing_outputs(original)
+
+
+@pytest.mark.parametrize("provenance", ["", "Release candidate: CI run 7 attempt 2, rerun jobs: CI OK."])
+def test_release_notes_carry_the_rerun_provenance_only_when_there_was_one(tmp_path, provenance):
+    script = workflow_step("publish.yml", "publish", "Write release notes")
+    uv = tmp_path / "uv"
+    uv.write_text("#!/bin/sh\necho '## Notes'\n", encoding="utf-8")
+    uv.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "TAG": TAG, "CANDIDATE_PROVENANCE": provenance}
+    subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, env=env, check=True, timeout=scaled(15))
+    notes = (tmp_path / "release-notes.md").read_text(encoding="utf-8")
+    assert notes == ("## Notes\n" + (f"\n{provenance}\n" if provenance else ""))
+    jobs = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8"))["jobs"]
+    promote = jobs["promote"]
+    assert promote["outputs"]["candidate_provenance"] == "${{ steps.signing-source.outputs.candidate_provenance }}"
+    step = next(step for step in promote["steps"] if step.get("id") == "promote")
+    assert step["env"]["APPROVED_ARTIFACTS"] == "${{ steps.signing-source.outputs.candidate_artifacts }}"
