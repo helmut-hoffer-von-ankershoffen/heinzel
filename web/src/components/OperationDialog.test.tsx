@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { daemonStatusKey } from "@/api/daemon";
 import { NeedsAttention } from "@/features/runtime/lifecycle/applySteps";
-import { DAEMON_INSTALL, DAEMON_PAUSE, DAEMON_RESTART, DAEMON_UNINSTALL } from "@/lib/operationCalls";
+import { DAEMON_INSTALL, DAEMON_PAUSE, DAEMON_RESTART, DAEMON_RESUME, DAEMON_UNINSTALL } from "@/lib/operationCalls";
 import {
   dismissOperation,
   getRun,
@@ -94,6 +94,33 @@ const plan = async (phase: ReturnType<typeof liveStream>["phase"]) => {
 };
 
 describe("OperationDialog", () => {
+  it.each([
+    [DAEMON_UNINSTALL, "Uninstall", true],
+    [{ ...DAEMON_UNINSTALL, path: "/org/calendar-reminders-uninstall" }, "Turn off reminders", true],
+    [DAEMON_INSTALL, "Install background service", false],
+  ])("marks destructive confirmations for $path", async (call, label, destructive) => {
+    const { fetchMock } = liveStream();
+    mount();
+    act(() => requestOperation(call));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: label }).classList.contains("bg-bad")).toBe(destructive);
+    expect(fetchMock).not.toHaveBeenCalled();
+    act(() => dismissOperation());
+  });
+
+  it.each([
+    [DAEMON_PAUSE, "Pause", "lucide-pause"],
+    [DAEMON_RESUME, "Resume", "lucide-undo-2"],
+    [DAEMON_INSTALL, "Install background service", "lucide-play"],
+  ])("shows the action icon on the confirmation for $path", async (call, label, icon) => {
+    liveStream();
+    mount();
+    act(() => requestOperation(call));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: label }).querySelector(`svg.${icon}`)).toBeInTheDocument();
+    act(() => dismissOperation());
+  });
+
   it("asks first, names the service it registers and runs nothing until the person confirms", async () => {
     const { fetchMock } = liveStream();
     const { container } = mount();

@@ -135,6 +135,16 @@ for (const [name, engine] of [
           "meeting time was clipped",
         );
       }
+      await summary.getByRole("link", { name: "Calendar permissions" }).click();
+      const settings = page.getByRole("dialog", { name: "Settings" });
+      const guidance = settings.getByRole("heading", { name: "Calendar write permissions" });
+      await guidance.waitFor({ state: "visible" });
+      assert.equal(new URL(page.url()).searchParams.get("calendarIntent"), "write");
+      assert.equal(await guidance.evaluate((node) => node === document.activeElement), true);
+      await settings.screenshot({ path: join(shots, `${name}-${size}-write-guidance.png`) });
+      await page.goBack();
+      await settings.waitFor({ state: "hidden" });
+      if (!(await summary.isVisible())) await button.click();
       await summary.getByRole("button", { name: "Open calendar", exact: true }).click({ timeout: 10000 });
       const panel = page.getByRole("region", { name: "Calendar", exact: true });
       await page

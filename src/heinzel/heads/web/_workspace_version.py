@@ -2,10 +2,13 @@
 
 from datetime import UTC, datetime
 from ipaddress import ip_address
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request, Response
 
-from heinzel.kernel import Kernel
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 from heinzel.modules.system.client import WorkspaceVersion, observe_workspace_version
 
 _MAX_PORT = 65_535
@@ -25,7 +28,7 @@ def _backend_ip(server: object) -> str | None:
     return None if address.is_unspecified else str(address)
 
 
-def add_workspace_version(app: FastAPI, kernel: Kernel) -> None:
+def add_workspace_version(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
     """Expose transport status only behind the web API's existing authentication middleware."""
     initialized = datetime.now(UTC)
 

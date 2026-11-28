@@ -21,7 +21,7 @@ import logging
 import time
 from collections.abc import Callable
 from datetime import timedelta
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -31,7 +31,11 @@ from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from heinzel.heads.web._shutdown import Stopping
-from heinzel.kernel import KERNEL_SECTION, ConfigEditor, HeinzelError, Kernel, Settings
+from heinzel.kernel import KERNEL_SECTION, ConfigEditor, HeinzelError, Settings
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 from heinzel.modules.system.client import McpToken, McpTokens
 
 PATH = "/mcp"
@@ -44,7 +48,7 @@ log = logging.getLogger(__name__)
 Reread = Callable[[], bool]
 
 
-def enabled_in(kernel: Kernel) -> bool:
+def enabled_in(kernel: "_head_view.HeadKernel") -> bool:
     """Whether `[hz] mcp_http` is on in the configuration as it is now; an unreadable file keeps this server's own."""
     try:
         return kernel.config.reread().settings(Settings, KERNEL_SECTION).mcp_http
@@ -57,7 +61,7 @@ class McpEndpoint:
 
     def __init__(
         self,
-        kernel: Kernel,
+        kernel: "_head_view.HeadKernel",
         tokens: McpTokens,
         stopping: Stopping,
         *,
@@ -168,7 +172,7 @@ def _public(record: McpToken) -> dict[str, object]:
     return record.model_dump(mode="json", exclude={"sha256"})
 
 
-def add_routes(app: FastAPI, kernel: Kernel, tokens: McpTokens, endpoint: McpEndpoint) -> None:
+def add_routes(app: FastAPI, kernel: "_head_view.HeadKernel", tokens: McpTokens, endpoint: McpEndpoint) -> None:
     """Add `/_web/mcp` to the web head's API app: the switch, and the tokens made, listed and revoked.
 
     Only the person's own web session or paired device reaches these (the API's token check, which an MCP token never

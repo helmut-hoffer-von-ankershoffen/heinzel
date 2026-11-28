@@ -21,8 +21,12 @@ from pydantic import BaseModel, Field
 
 from heinzel import __version__
 from heinzel._adapter_system import SYSTEM_CLOCK, SYSTEM_RUNNER
-from heinzel.kernel import HeinzelError, Installation, Kernel, ReleaseCache, subprocess_environment
+from heinzel.kernel import HeinzelError, Installation, ReleaseCache, subprocess_environment
 from heinzel.kernel._desktop_app import DesktopVariant, desktop_app_here
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 from heinzel.kernel._logging import log_event
 
 if TYPE_CHECKING:
@@ -244,7 +248,7 @@ def _start_desktop_update() -> "RunningProcess":
 
 def add_updates(
     app: FastAPI,
-    kernel: Kernel,
+    kernel: "_head_view.HeadKernel",
     static: Path | None,
     *,
     restartable: bool,
@@ -300,7 +304,9 @@ def add_updates(
         return frontend
 
 
-def _add_desktop_update(app: FastAPI, kernel: Kernel, *, restartable: bool, busy: Callable[[], bool]) -> None:
+def _add_desktop_update(
+    app: FastAPI, kernel: "_head_view.HeadKernel", *, restartable: bool, busy: Callable[[], bool]
+) -> None:
     """Register the detached desktop installer and coalesce concurrent requests."""
     desktop_update_lock = threading.Lock()
     desktop_update_process: RunningProcess | None = None

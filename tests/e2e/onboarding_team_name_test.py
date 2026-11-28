@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -62,3 +63,8 @@ def test_mounted_setup_keeps_the_team_name_after_a_reload(make_kernel, tmp_path,
         assert json.loads(stdout.strip().splitlines()[-1])["team"] == "Payments"
         saved = Path(os.environ["HZ_CONFIG_HOME"]) / "config.toml"  # the isolated user configuration
         assert 'name = "Payments"' in saved.read_text(encoding="utf-8")
+        persisted = tomllib.loads(saved.read_text(encoding="utf-8"))
+        assert persisted["team"]["name"] == "Payments"
+        assert persisted["org"]["handle"] == "mira"
+        assert persisted["org"]["role"] == "engineer"
+        assert persisted["org"]["timezone"]

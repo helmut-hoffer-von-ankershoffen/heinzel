@@ -7,20 +7,77 @@ would turn the same operations into tools and a REST head into endpoints, withou
 import inspect
 import ipaddress
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
+from collections.abc import Mapping as _Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any, Literal, Self, get_args
+from typing import Any, Literal, get_args
+from typing import Self as _Self
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel as _BaseModel
+from pydantic import Field as _Field
+from pydantic import field_validator as _field_validator
+from pydantic import model_validator as _model_validator
 from rich.console import RenderableType
 
 from heinzel.kernel._config import ModuleSettings
-from heinzel.kernel._text import clean_text
+from heinzel.kernel._text import clean_text as _clean_text
 from heinzel.kernel.ai._agent_writes import AGENT_WRITES, AgentWrites, ByArguments
 from heinzel.kernel.ai._capabilities import Mode, Requirement
+from heinzel.spec._basic_lets import (
+    SETUP_PHASES as _SETUP_PHASES,
+)
+from heinzel.spec._basic_lets import (
+    CredentialLet as _CredentialLet,
+)
+from heinzel.spec._basic_lets import (
+    InfoLet as _InfoLet,
+)
+from heinzel.spec._basic_lets import (
+    Let as _Let,
+)
+from heinzel.spec._basic_lets import (
+    ServiceLet as _ServiceLet,
+)
+from heinzel.spec._basic_lets import (
+    SetupLet as _SetupLet,
+)
+from heinzel.spec._basic_lets import (
+    SetupPhase as _SetupPhase,
+)
+from heinzel.spec._health import LOGIN_TEXT as _HEALTH_LOGIN_TEXT
+from heinzel.spec._health import Check as _HealthCheck
+from heinzel.spec._health import CheckAction as _HealthCheckAction
+from heinzel.spec._health import CheckActionKind as _HealthCheckActionKind
+from heinzel.spec._health import HealthLet as _HealthHealthLet
+from heinzel.spec._health import Login as _HealthLogin
+from heinzel.spec._health import Status as _HealthStatus
+
+# Keep the historical star-import namespace, including imported helper types.
+Mapping = _Mapping
+Self = _Self
+BaseModel = _BaseModel
+Field = _Field
+field_validator = _field_validator
+model_validator = _model_validator
+clean_text = _clean_text
+SETUP_PHASES = _SETUP_PHASES
+CredentialLet = _CredentialLet
+InfoLet = _InfoLet
+Let = _Let
+ServiceLet = _ServiceLet
+SetupLet = _SetupLet
+SetupPhase = _SetupPhase
+
+LOGIN_TEXT = _HEALTH_LOGIN_TEXT
+Check = _HealthCheck
+CheckAction = _HealthCheckAction
+CheckActionKind = _HealthCheckActionKind
+HealthLet = _HealthHealthLet
+Login = _HealthLogin
+Status = _HealthStatus
 
 Audience = Literal["everyday", "expert"]
 """Who an operation is for: `everyday` is the small surface newcomers see, `expert` everything else (ADR 0041)."""
@@ -100,13 +157,6 @@ def settings_parameters(func: Callable[..., Any]) -> dict[str, type[ModuleSettin
         msg = f"{name} takes no settings; give a list of hosts instead"
         raise ValueError(msg)
     return found
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Let:
-    """Base class of everything a module can advertise."""
-
-    name: str
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -196,122 +246,10 @@ class OperationLet(Let):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ServiceLet(Let):
-    """A service the kernel injects, by type, into operations, info providers and other services."""
-
-    provides: type[Any]
-    factory: Callable[..., Any]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class SettingsLet(Let):
     """Settings a module declares: read from its TOML table and `HZ_<MODULE>__*` variables, injected by type."""
 
     model: type[ModuleSettings]
-
-
-class Status(StrEnum):
-    """Health of one check, or of everything: DOWN beats DEGRADED beats UP."""
-
-    UP = "up"
-    DEGRADED = "degraded"
-    DOWN = "down"
-
-
-LOGIN_TEXT = 200
-"""Characters kept of a sign-in's account and site: a login, an address or a host name, never a paragraph."""
-
-
-class Login(BaseModel):
-    """What a check found about the sign-in of the tool an adapter goes through, such as a vendor CLI (ADR 0055).
-
-    The tool owns the sign-in (ADR 0035): this says only whether there is one, as whom and where, and the command
-    that makes one, which the person runs in a terminal and where the tool itself asks for any secret.
-    """
-
-    signed_in: bool | None = Field(
-        description="Whether the tool has a sign-in; none when that can't be known without asking the service."
-    )
-    account: str = Field(
-        default="",
-        description="Who it is signed in as, as the tool names them (a login or the person's own address); never a "
-        "secret. Empty when the tool doesn't say.",
-    )
-    site: str = Field(default="", description="Where it is signed in: a host or site name; empty when it doesn't say.")
-    command: str = Field(
-        default="",
-        description="The command line that signs it in, run by the person in a terminal; empty when there is none.",
-    )
-
-    @field_validator("account", "site", "command")
-    @classmethod
-    def _plain(cls, value: str) -> str:
-        """One clean line: a tool's words are data, and a terminal or a prompt shows them (ADR 0028)."""
-        return " ".join(clean_text(value).split())[:LOGIN_TEXT]
-
-
-CheckActionKind = Literal["bind", "sign-in", "install", "settings", "check"]
-"""What the one action of a check does: choose which connector serves a capability, sign in to a connector, install
-a plugin, open its settings, or check again."""
-
-
-class CheckAction(BaseModel):
-    """The one thing to do about a check, as data a head turns into its own button (ADR 0145).
-
-    A web head never shows `command`: it is the same action for a terminal, where `hz system doctor` prints it.
-    """
-
-    kind: CheckActionKind = Field(description="What the action does.")
-    capability: str | None = Field(default=None, description="For `bind`: the capability to choose a connector for.")
-    adapter: str | None = Field(
-        default=None, description="For `bind`: the connector recommended or the only one installed, if any."
-    )
-    connector: str | None = Field(
-        default=None, description="For `sign-in`, `install` and `settings`: the connector or plugin it is about."
-    )
-    command: str = Field(default="", description="The same action as a command line, for a terminal only.")
-
-
-class Check(BaseModel):
-    """The outcome of one health check. Anything but UP must say what is wrong."""
-
-    name: str = Field(description="What was checked.")
-    status: Status = Field(description="Outcome: up, degraded or down.")
-    detail: str = Field(default="", description="What was found; required unless UP.")
-    fix: str = Field(default="", description="What to do about it, when not UP.")
-    login: Login | None = Field(
-        default=None,
-        description="For a check of a sign-in: whether there is one, as whom, and how to make one; left out if none.",
-        exclude_if=lambda login: login is None,  # most checks have none: their JSON stays as it was
-    )
-    cause: str | None = Field(
-        default=None,
-        description="The cause in a few words, e.g. `Nobody serves mail`, so heads group checks by cause; left out "
-        "if none.",
-        exclude_if=lambda cause: cause is None,
-    )
-    action: CheckAction | None = Field(
-        default=None,
-        description="The one action that fixes it, as data; left out if none.",
-        exclude_if=lambda action: action is None,
-    )
-
-    @model_validator(mode="after")
-    def _explain_problems(self) -> Self:
-        if self.status is not Status.UP and not self.detail:
-            msg = f"Check {self.name!r} is {self.status.value} and needs a detail saying why"
-            raise ValueError(msg)
-        return self
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class HealthLet(Let):
-    """Health checks for `hz system doctor`. The provider returns checks and may ask for injected services."""
-
-    provider: Callable[..., list[Check]]
-    live: bool = False
-    """Whether the provider reaches the network to test a connection, as `hz system connector test` does on demand;
-    doctor stays offline and leaves it out (ADR 0055)."""
 
 
 class CatchUp(StrEnum):
@@ -381,25 +319,6 @@ class JobLet(Let):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CredentialLet(Let):
-    """A secret a module needs (ADR 0030); `Credentials` hands out its value, `hz system credential` stores it."""
-
-    purpose: str
-    """What the credential is for and where to get one, shown by `hz system credential list` and doctor."""
-    service: str | None = None
-    """Where it is kept; the qualified name of the declaring module when None. Name another to share one."""
-    required: bool = True
-    """Whether absence itself degrades health; False when the owning feature checks conditional or alternate auth."""
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class InfoLet(Let):
-    """A section contributed to `hz system info`. The provider may ask for injected services."""
-
-    provider: Callable[..., Mapping[str, Any] | BaseModel]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class ProviderLet(Let):
     """An adapter: implements a capability's protocol, in some modes, reaching some hosts (ADR 0028).
 
@@ -459,24 +378,3 @@ class RequirementLet(Let):
     """
 
     requirement: Requirement
-
-
-SetupPhase = Literal["identity", "membership", "connect", "work", "run"]
-"""Who you are, whom you work with, which tools you use, what hz starts doing for you, and whether it runs alone."""
-SETUP_PHASES: tuple[SetupPhase, ...] = get_args(SetupPhase)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SetupLet(Let):
-    """An interactive setup step (ADR 0032), named after its module: `hz setup <module>`, and part of `hz setup`.
-
-    `func` is injected like an operation and asks its questions through `Prompter`; it writes settings through
-    `ConfigEditor` and secrets through `Credentials`. Only interactive heads run it.
-    """
-
-    func: Callable[..., Any]
-    summary: str
-    required: bool = False
-    """Whether `hz setup` runs it without offering to skip it."""
-    phase: SetupPhase = "connect"
-    """Where in `hz setup` it runs: phases run in `SETUP_PHASES` order (ADR 0032, amended)."""

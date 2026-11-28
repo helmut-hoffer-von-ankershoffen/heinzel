@@ -36,8 +36,8 @@ FIXTURE = REPO / "tests/fixtures/legacy_recovery_manager.py"
 VERSIONS = ("0.9.14", "0.9.15", "0.9.52", "0.9.53", "0.9.54", "0.9.55")
 FIXTURE_VERSIONS = ("0.9.14", "0.9.15")
 DEFINING = ("0.9.52", "0.9.53", "0.9.54", "0.9.55")  # recorded with their `define` lines
-# Packages the kernel move (KERNEL-HARNESS-056) fills: only facades import them, so a published process never
-# loads them after a swap, until the facades go with the oldest supported version.
+# Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
+# after a swap bypasses its compatibility facade. Helper and package loads alone are harmless.
 FACADE_ONLY = ("heinzel.spec", "heinzel.services")
 
 # Imports inside functions of a published version that already failed after a swap to a newer tree before the
@@ -66,7 +66,6 @@ _MOVED_BY_895 = {
     "heinzel.kernel.ai._agent_writes",
     "heinzel.kernel.ai._ai_models",
     "heinzel.kernel.session._chat",
-    "heinzel.kernel.session._chat_services",
     "heinzel.kernel.session._chat_tools",
     "heinzel.kernel.session._presence",
 }
@@ -310,14 +309,18 @@ def swap_identity_problems(old: Published, tree: Tree | SourceTree) -> dict[str,
         moved.setdefault(qualified.rpartition(".")[2], set()).add(module)
     problems: dict[str, list[str]] = {}
     for target, fresh in swap_fresh_loads(old, tree).items():
-        found = [f"{module} is facade-only and loads fresh" for module in fresh if module.startswith(FACADE_ONLY)]
-        found += [
-            f"{module} defines {name} again; the process holds it from {held}"
+        splits = {
+            (module, name, held)
             for module in fresh
             for name in tree.classes(module)
             for held in moved.get(name, set())
             if _moved_to(held, name, module, tree)
-        ]
+        }
+        # A fresh service leaf or empty package is not itself a second class definition.
+        # Require the same qualified move evidence as the identity diagnostic.
+        owners = {module for module, _, _ in splits}
+        found = [f"{module} defines {name} again; the process holds it from {held}" for module, name, held in splits]
+        found += [f"{module} is facade-only and loads fresh" for module in owners if module.startswith(FACADE_ONLY)]
         if found:
             problems[target] = sorted(set(found))
     return problems
@@ -553,7 +556,7 @@ def test_a_published_process_cannot_move_agent_models_directly_to_spec(version: 
     legacy = "heinzel.kernel._agents"
     current = "heinzel.kernel.ai._agents"
     spec = "heinzel.spec._agents"
-    tree.modules[spec] = tree.modules["heinzel.kernel._agent_models"]
+    tree.modules[spec] = tree.modules["heinzel.spec._agent_models"]
     facade = ast.parse(f"from {spec} import AgentResult")
     tree.modules[legacy] = tree.modules[current] = (facade, False)
     found = {line for lines in swap_identity_problems(old, tree).values() for line in lines}
@@ -571,3 +574,23 @@ def test_a_published_window_caller_must_keep_using_the_kernel_facades() -> None:
     found = {line for lines in swap_identity_problems(old, tree).values() for line in lines}
     assert "heinzel.spec._window defines Window again; the process holds it from heinzel.kernel._protocols" in found
     assert "heinzel.spec._window defines Span again; the process holds it from heinzel.kernel._duration" in found
+
+
+def test_fresh_service_helpers_are_not_class_identity_splits() -> None:
+    """Package and helper loads alone do not prove that a resident class was replaced."""
+    tree = Tree(SOURCE)
+    helper = "heinzel.services._identity_probe"
+    tree.modules[helper] = (ast.parse("class Unrelated: ..."), False)
+    old = Published(lazy=[("probe", helper, [])])
+    assert swap_identity_problems(old, tree) == {}
+
+
+def test_stale_published_look_class_still_reports_a_split() -> None:
+    """A service importing a moved look definition must not evade the qualified check."""
+    tree = Tree(SOURCE)
+    held = "heinzel.kernel.look._soundscapes"
+    fresh = "heinzel.services.look._soundscapes"
+    old = Published({held: {"Soundscape"}}, {held: {"Soundscape"}}, [("probe", fresh, ["Soundscape"])])
+    found = swap_identity_problems(old, tree)[fresh]
+    assert f"{fresh} defines Soundscape again; the process holds it from {held}" in found
+    assert f"{fresh} is facade-only and loads fresh" in found

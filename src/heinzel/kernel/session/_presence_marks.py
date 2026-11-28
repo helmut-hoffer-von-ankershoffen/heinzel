@@ -6,16 +6,20 @@ In the kernel so that a Heinzel's direct tools (ADR 0162) note it exactly as the
 """
 
 import logging
+from typing import TYPE_CHECKING
 
 from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._identity import CurrentUser
-from heinzel.kernel._kernel import Kernel
 from heinzel.kernel.session._presence import Presence
+
+if TYPE_CHECKING:
+    from heinzel.spec import _kernel_view
+
 
 log = logging.getLogger(__name__)
 
 
-def mark_presence(kernel: Kernel, module: str) -> None:
+def mark_presence(kernel: "_kernel_view.KernelView", module: str) -> None:
     """Tell the kernel's `Presence`, if a module provides one, that an operation of `module` runs now."""
     if not kernel.provides(Presence):
         return
@@ -25,7 +29,7 @@ def mark_presence(kernel: Kernel, module: str) -> None:
         log.debug("noting presence failed", exc_info=True)
 
 
-def mark_authenticated_presence(kernel: Kernel, module: str) -> None:
+def mark_authenticated_presence(kernel: "_kernel_view.KernelView", module: str) -> None:
     """Note activity only when a trusted head authenticated the caller, excluding daemon contexts."""
     try:
         identity = kernel.resolve(CurrentUser).context()

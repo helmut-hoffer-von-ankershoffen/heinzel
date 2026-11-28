@@ -101,7 +101,7 @@ def verify_fixture_plugins(env: dict[str, str]) -> None:
         env={"HOME": env["HZ_CONFIG_HOME"], "PATH": os.defpath, "PYTHONPATH": env["PYTHONPATH"]},
         capture_output=True,
         check=True,
-        timeout=30,
+        timeout=scaled(30),
     )
 
 
@@ -115,12 +115,12 @@ def verify_stream_fixture(url: str) -> None:
     assert len(tokens) == 1
     assert tokens[0]
     origin = f"http://127.0.0.1:{parsed.port}"
-    with urlopen(origin + "/", timeout=10) as response:  # noqa: S310 - validated loopback origin
+    with urlopen(origin + "/", timeout=scaled(10)) as response:  # noqa: S310 - validated loopback origin
         directives = [part.split() for part in response.headers.get("Content-Security-Policy", "").split(";")]
         frames = next((part[1:] for part in directives if part and part[0] == "frame-src"), [])
         assert any(frame == "https://www.youtube-nocookie.com" for frame in frames)
     request = Request(origin + "/api/system/sound/list", headers={"Authorization": f"Bearer {tokens[0]}"})  # noqa: S310 - validated loopback origin
-    with urlopen(request, timeout=10) as response:  # noqa: S310 - validated loopback origin
+    with urlopen(request, timeout=scaled(10)) as response:  # noqa: S310 - validated loopback origin
         sound = json.load(response)
     assert sound["effective"] == "fixture-radio"
     assert any(item["name"] == "fixture-radio" and item["stream"] for item in sound["soundscapes"])
@@ -197,7 +197,7 @@ def test_hz_ui_opens_the_app_and_it_shows_the_doctor_report(environment, tmp_pat
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
     install = [*run, "exec", "playwright-core", "install", "chromium"]
-    subprocess.run(install, cwd=REPO, check=True, timeout=600, capture_output=True)
+    subprocess.run(install, cwd=REPO, check=True, timeout=scaled(600), capture_output=True)
     shots = Path(os.environ.get("HZ_SCREENSHOTS", tmp_path / "screenshots"))
 
     ui = subprocess.Popen(
@@ -222,13 +222,13 @@ def test_hz_ui_opens_the_app_and_it_shows_the_doctor_report(environment, tmp_pat
             capture_output=True,
             text=True,
             check=False,
-            timeout=300,
+            timeout=scaled(300),
         )
         assert driven.returncode == 0, driven.stderr
         result = json.loads(driven.stdout.strip().splitlines()[-1])
     finally:
         ui.terminate()
-        ui.wait(30)
+        ui.wait(scaled(30))
         if ui.stderr is not None:
             ui.stderr.close()
 
@@ -242,7 +242,7 @@ def test_hz_ui_opens_the_app_and_it_shows_the_doctor_report(environment, tmp_pat
     splash = result["splash"]
     assert splash["light"] == {"line": "Connecting to hz…", "background": "rgb(250, 248, 243)", "gone": True}
     assert splash["dark"] == {"line": "Connecting to hz…", "background": "rgb(24, 35, 30)", "gone": True}
-    assert "hz isn't answering" in splash["error"]
+    assert "Connection unavailable" in splash["error"]
     assert "hz ui" in splash["error"]
     assert result["navigation"] == {
         "providerSettings": True,
@@ -275,7 +275,7 @@ def _start_ui(env: dict[str, str], port: int) -> tuple[subprocess.Popen[str], st
     assert ui.stdout is not None
     url = ui.stdout.readline().strip()
     if not url:  # it exited before printing a link: keep why in the failure
-        ui.wait(30)
+        ui.wait(scaled(30))
         assert ui.stderr is not None
         pytest.fail(f"hz ui exited {ui.returncode} without a link: {ui.stderr.read()}")
     assert url.startswith(f"http://127.0.0.1:{port}/#token="), url
@@ -287,7 +287,11 @@ def _browser_ready(engine: str) -> list[str]:
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
     subprocess.run(
-        [*run, "exec", "playwright-core", "install", engine], cwd=REPO, check=True, timeout=900, capture_output=True
+        [*run, "exec", "playwright-core", "install", engine],
+        cwd=REPO,
+        check=True,
+        timeout=scaled(900),
+        capture_output=True,
     )
     return run
 
@@ -300,17 +304,17 @@ def _node(run: list[str], script: str, *args: str) -> subprocess.CompletedProces
         capture_output=True,
         text=True,
         check=False,
-        timeout=200,
+        timeout=scaled(200),
     )
 
 
 def _stop_ui(ui: subprocess.Popen[str]) -> None:
     ui.send_signal(signal.SIGINT)  # Ctrl-C, as in a terminal
     try:
-        ui.wait(30)
+        ui.wait(scaled(30))
     except subprocess.TimeoutExpired:
         ui.kill()
-        ui.wait(30)
+        ui.wait(scaled(30))
     for stream in (ui.stdout, ui.stderr):
         if stream is not None:
             stream.close()
@@ -327,7 +331,11 @@ def test_a_paired_browser_reopens_signed_in_without_a_link_after_hz_ui_restarts(
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
     subprocess.run(
-        [*run, "exec", "playwright-core", "install", engine], cwd=REPO, check=True, timeout=900, capture_output=True
+        [*run, "exec", "playwright-core", "install", engine],
+        cwd=REPO,
+        check=True,
+        timeout=scaled(900),
+        capture_output=True,
     )
     profile = tmp_path / "browser-profile"
     port = _free_port()
@@ -340,7 +348,7 @@ def test_a_paired_browser_reopens_signed_in_without_a_link_after_hz_ui_restarts(
             capture_output=True,
             text=True,
             check=False,
-            timeout=120,
+            timeout=scaled(120),
         )
         progress = ""
         if driven.returncode and receipts.exists():
@@ -372,7 +380,7 @@ def test_a_paired_browser_reopens_signed_in_without_a_link_after_hz_ui_restarts(
             capture_output=True,
             text=True,
             check=False,
-            timeout=60,
+            timeout=scaled(60),
         )
         assert revoked.returncode == 0, revoked.stderr
         refused = drive("open", origin)
@@ -405,8 +413,8 @@ class _WindowDriver:
         assert self.process.stdout is not None
         got = self.process.stdout.readline()
         if not got:  # the driver ended before answering
-            self.process.wait(30)
-            self.reader.join(30)
+            self.process.wait(scaled(30))
+            self.reader.join(scaled(30))
             pytest.fail(f"the browser driver exited {self.process.returncode} without answering: {''.join(self.said)}")
         return got.strip()
 
@@ -421,8 +429,10 @@ class _WindowDriver:
 
     def close(self) -> None:
         self.process.kill()
-        self.process.wait(30)
-        self.reader.join(30)  # stderr is at its end once the driver is gone; close it only after the reader let go
+        self.process.wait(scaled(30))
+        self.reader.join(
+            scaled(30)
+        )  # stderr is at its end once the driver is gone; close it only after the reader let go
         for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
             if stream is not None:
                 stream.close()
@@ -453,10 +463,10 @@ def test_an_open_app_window_reconnects_when_the_daemon_restarts_on_the_same_port
         driver.tell("started")
         result = json.loads(driver.answer())
         if result != {"restarted": True, "stayedSignedIn": True, "askedToSignIn": False, "reopened": True}:
-            driver.process.wait(60)
-            driver.reader.join(30)
+            driver.process.wait(scaled(60))
+            driver.reader.join(scaled(30))
             pytest.fail(f"{result}\nwhat the window went through:\n{''.join(driver.said)}")
-        assert driver.process.wait(60) == 0
+        assert driver.process.wait(scaled(60)) == 0
     finally:
         driver.close()
         _stop_ui(ui)
@@ -503,7 +513,7 @@ def test_an_installed_window_opened_while_hz_is_down_opens_the_app_by_itself_whe
             "openedByItself": True,
             "askedToSignIn": False,
         }, f"{result}\n{''.join(driver.said)}"
-        assert driver.process.wait(60) == 0
+        assert driver.process.wait(scaled(60)) == 0
     finally:
         driver.close()
         _stop_ui(ui)
@@ -516,7 +526,11 @@ def test_plugin_install_asks_once_in_the_operation_dialog_in_view(environment, t
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
     subprocess.run(
-        [*run, "exec", "playwright-core", "install", "chromium"], cwd=REPO, check=True, timeout=600, capture_output=True
+        [*run, "exec", "playwright-core", "install", "chromium"],
+        cwd=REPO,
+        check=True,
+        timeout=scaled(600),
+        capture_output=True,
     )
     shots = Path(os.environ.get("HZ_SCREENSHOTS", tmp_path / "screenshots"))
     ui = subprocess.Popen(
@@ -537,11 +551,11 @@ def test_plugin_install_asks_once_in_the_operation_dialog_in_view(environment, t
             capture_output=True,
             text=True,
             check=False,
-            timeout=200,
+            timeout=scaled(200),
         )
     finally:
         ui.terminate()
-        ui.wait(30)
+        ui.wait(scaled(30))
         for stream in (ui.stdout, ui.stderr):
             if stream is not None:
                 stream.close()
@@ -558,7 +572,11 @@ def test_the_apps_own_restart_keeps_a_paired_browser_signed_in(environment, tmp_
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
     subprocess.run(
-        [*run, "exec", "playwright-core", "install", engine], cwd=REPO, check=True, timeout=900, capture_output=True
+        [*run, "exec", "playwright-core", "install", engine],
+        cwd=REPO,
+        check=True,
+        timeout=scaled(900),
+        capture_output=True,
     )
     profile = tmp_path / "browser-profile"
     port = _free_port()
@@ -570,7 +588,7 @@ def test_the_apps_own_restart_keeps_a_paired_browser_signed_in(environment, tmp_
             capture_output=True,
             text=True,
             check=False,
-            timeout=180,
+            timeout=scaled(180),
         )
         assert driven.returncode == 0, driven.stderr + driven.stdout
         return json.loads(driven.stdout.strip().splitlines()[-1])
@@ -592,7 +610,11 @@ def test_a_plugin_installed_outside_the_running_app_offers_restart_and_apply_in_
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
     subprocess.run(
-        [*run, "exec", "playwright-core", "install", "chromium"], cwd=REPO, check=True, timeout=600, capture_output=True
+        [*run, "exec", "playwright-core", "install", "chromium"],
+        cwd=REPO,
+        check=True,
+        timeout=scaled(600),
+        capture_output=True,
     )
     # A throwaway installation of the built wheel: `hz system plugin develop` changes only this environment.
     wheels = tmp_path / "wheels"
@@ -600,15 +622,15 @@ def test_a_plugin_installed_outside_the_running_app_offers_restart_and_apply_in_
         [sys.executable, str(REPO / "scripts/build.py"), "--quiet", "--wheel", "--out-dir", str(wheels)],
         cwd=REPO,
         check=True,
-        timeout=600,
+        timeout=scaled(600),
     )
     venv = tmp_path / "venv"
-    subprocess.run(["uv", "venv", "--quiet", str(venv)], check=True, timeout=120)
+    subprocess.run(["uv", "venv", "--quiet", str(venv)], check=True, timeout=scaled(120))
     wheel = next(wheels.glob("*.whl"))
     subprocess.run(
         ["uv", "pip", "install", "--quiet", "--python", str(venv / "bin" / "python"), str(wheel)],
         check=True,
-        timeout=600,
+        timeout=scaled(600),
     )
     plugin = tmp_path / "heinzel-sidecar"
     (plugin / "src" / "heinzel_sidecar").mkdir(parents=True)
@@ -646,11 +668,11 @@ def test_a_plugin_installed_outside_the_running_app_offers_restart_and_apply_in_
             capture_output=True,
             text=True,
             check=False,
-            timeout=400,
+            timeout=scaled(400),
         )
     finally:
         ui.terminate()
-        ui.wait(30)
+        ui.wait(scaled(30))
         for stream in (ui.stdout, ui.stderr):
             if stream is not None:
                 stream.close()
@@ -680,7 +702,7 @@ def test_footer_measurement_waits_for_the_navigation_width_transition():
         [*run, "exec", "playwright-core", "install", "chromium"],
         cwd=REPO,
         check=True,
-        timeout=600,
+        timeout=scaled(600),
         capture_output=True,
     )
     driven = subprocess.run(
@@ -689,7 +711,7 @@ def test_footer_measurement_waits_for_the_navigation_width_transition():
         capture_output=True,
         text=True,
         check=False,
-        timeout=110,
+        timeout=scaled(110),
     )
     assert driven.returncode == 0, driven.stderr
     result = json.loads(driven.stdout.strip().splitlines()[-1])
@@ -704,7 +726,7 @@ def test_theme_image_viewports_preserve_the_cap_hinge_in_actual_chromium(tmp_pat
         [*run, "exec", "playwright-core", "install", "chromium"],
         cwd=REPO,
         check=True,
-        timeout=600,
+        timeout=scaled(600),
         capture_output=True,
     )
     shots = Path(os.environ.get("HZ_SCREENSHOTS", tmp_path / "screenshots"))
@@ -714,7 +736,7 @@ def test_theme_image_viewports_preserve_the_cap_hinge_in_actual_chromium(tmp_pat
         capture_output=True,
         text=True,
         check=False,
-        timeout=110,
+        timeout=scaled(110),
     )
     assert driven.returncode == 0, driven.stderr
     result = json.loads(driven.stdout.strip().splitlines()[-1])
@@ -824,7 +846,7 @@ def test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable(envi
         [*run, "exec", "playwright-core", "install", "webkit" if use_webkit else "chromium"],
         cwd=REPO,
         check=True,
-        timeout=600,
+        timeout=scaled(600),
         capture_output=True,
     )
     # One directory per section: workers running other sections in parallel must not overwrite each other's files.
@@ -866,10 +888,10 @@ def test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable(envi
             if ui.poll() is None:
                 ui.terminate()
             try:
-                ui.wait(30)
+                ui.wait(scaled(30))
             except subprocess.TimeoutExpired:
                 ui.kill()
-                ui.wait(5)
+                ui.wait(scaled(5))
                 msg = "Mobile test server required forced cleanup"
                 raise RuntimeError(msg) from None
             capture.close()
@@ -891,7 +913,7 @@ def drive_ui_script(env, tmp_path, script):
         [*run, "exec", "playwright-core", "install", "chromium"],
         cwd=REPO,
         check=True,
-        timeout=600,
+        timeout=scaled(600),
         capture_output=True,
     )
     shots = Path(os.environ.get("HZ_SCREENSHOTS", tmp_path / "screenshots"))
@@ -918,13 +940,13 @@ def drive_ui_script(env, tmp_path, script):
             capture_output=True,
             text=True,
             check=False,
-            timeout=180,
+            timeout=scaled(180),
         )
         assert driven.returncode == 0, driven.stderr
         return json.loads(driven.stdout.strip().splitlines()[-1])
     finally:
         ui.terminate()
-        ui.wait(30)
+        ui.wait(scaled(30))
         if ui.stderr is not None:
             ui.stderr.close()
 
@@ -978,7 +1000,7 @@ def gallery_profile_preflight(backend_env, tmp_path, denied):
         check=True,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=scaled(60),
     )
     assert json.loads(sdk.stdout.strip())
     (tmp_path / "typed-settings.json").write_text(sdk.stdout, encoding="utf-8")
@@ -989,7 +1011,7 @@ def gallery_profile_preflight(backend_env, tmp_path, denied):
         check=False,
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=scaled(120),
     )
     (tmp_path / "offline-doctor.json").write_text(doctor.stdout, encoding="utf-8")
     (tmp_path / "offline-doctor.stderr.txt").write_text(doctor.stderr, encoding="utf-8")
@@ -1024,12 +1046,12 @@ def gallery_profile_preflight(backend_env, tmp_path, denied):
     neutral_env["HZ_GALLERY_INITIALIZED"] = str(neutral / "initialized")
     neutral_env["HZ_GALLERY_DENIAL_LOG"] = str(neutral / "denied")
     neutral_sdk = subprocess.run(
-        sdk.args, env=neutral_env, cwd=REPO, check=True, capture_output=True, text=True, timeout=60
+        sdk.args, env=neutral_env, cwd=REPO, check=True, capture_output=True, text=True, timeout=scaled(60)
     )
     assert json.loads(neutral_sdk.stdout.strip())
     (neutral / "typed-settings.json").write_text(neutral_sdk.stdout, encoding="utf-8")
     neutral_doctor = subprocess.run(
-        doctor.args, env=neutral_env, cwd=REPO, check=False, capture_output=True, text=True, timeout=120
+        doctor.args, env=neutral_env, cwd=REPO, check=False, capture_output=True, text=True, timeout=scaled(120)
     )
     (neutral / "offline-doctor.json").write_text(neutral_doctor.stdout, encoding="utf-8")
     (neutral / "offline-doctor.stderr.txt").write_text(neutral_doctor.stderr, encoding="utf-8")
@@ -1047,17 +1069,19 @@ def gallery_profile_preflight(backend_env, tmp_path, denied):
     # same pipe so the bounded reader drains the exact startup channel.
     neutral_output = MobileServerOutput(SimpleNamespace(stderr=neutral_ui.stdout, poll=neutral_ui.poll), bare_url=True)
     try:
-        neutral_address = urlsplit(neutral_output.wait_url(timeout=30))
+        neutral_address = urlsplit(neutral_output.wait_url(timeout=scaled(30)))
         assert neutral_address.scheme == "http"
         assert neutral_address.hostname == "127.0.0.1"
         assert Path(neutral_env["HZ_GALLERY_INITIALIZED"]).read_text(encoding="utf-8")
         from urllib.request import ProxyHandler, build_opener
 
-        with build_opener(ProxyHandler({})).open(f"http://127.0.0.1:{neutral_address.port}/", timeout=10) as response:
+        with build_opener(ProxyHandler({})).open(
+            f"http://127.0.0.1:{neutral_address.port}/", timeout=scaled(10)
+        ) as response:
             assert response.status == 200
     finally:
         neutral_ui.terminate()
-        neutral_ui.wait(30)
+        neutral_ui.wait(scaled(30))
         neutral_output.close()
         if neutral_ui.stdout is not None:
             neutral_ui.stdout.close()
@@ -1108,7 +1132,7 @@ def test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines(enviro
         "except PermissionError: pass\n"
         "else: raise AssertionError('network denial was not installed')\n"
     )
-    subprocess.run([sys.executable, "-c", canary], env=backend_env, cwd=REPO, check=True, timeout=30)
+    subprocess.run([sys.executable, "-c", canary], env=backend_env, cwd=REPO, check=True, timeout=scaled(30))
     assert initialized.read_text(encoding="utf-8") == "gallery network denial active\n"
     assert denied.read_text(encoding="utf-8") == "blocked outbound request\n"
     initialized.unlink()
@@ -1134,7 +1158,7 @@ def test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines(enviro
             capture_output=True,
             text=True,
             check=False,
-            timeout=180,
+            timeout=scaled(180),
         )
         check_driver(driven.returncode, redact(driven.stderr, token))
         assert json.loads(driven.stdout.strip().splitlines()[-1]) == {
@@ -1145,7 +1169,7 @@ def test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines(enviro
         }
     finally:
         ui.terminate()
-        ui.wait(30)
+        ui.wait(scaled(30))
         output.close()
         if ui.stderr is not None:
             ui.stderr.close()
@@ -1230,7 +1254,7 @@ def test_settings_search_font_floor_precedes_focus_for_phone_input_modes(environ
     """The real search field retains its minimum and enlarged theme size before any autofocus."""
     env, _recorded = environment
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
-    subprocess.run([*run, "exec", "playwright-core", "install", "webkit"], cwd=REPO, check=True, timeout=600)
+    subprocess.run([*run, "exec", "playwright-core", "install", "webkit"], cwd=REPO, check=True, timeout=scaled(600))
     result = drive_ui_script(env, tmp_path, "search-field-font.mjs")
     assert len(result["cases"]) == 8
     assert all(case["fontSize"] >= max(16, case["themeSize"]) for case in result["cases"])
@@ -1241,7 +1265,7 @@ def test_local_chatgpt_sign_in_fits_phone_viewports(environment, tmp_path):
     """Exercise the real Settings UI in both browsers with a fictional sign-in response."""
     env, _recorded = environment
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
-    subprocess.run([*run, "exec", "playwright-core", "install", "webkit"], cwd=REPO, check=True, timeout=600)
+    subprocess.run([*run, "exec", "playwright-core", "install", "webkit"], cwd=REPO, check=True, timeout=scaled(600))
     assert drive_ui_script(env, tmp_path, "chatgpt-sign-in.mjs") == {"engines": ["chromium", "webkit"]}
 
 

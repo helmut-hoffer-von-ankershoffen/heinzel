@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 from heinzel import Settings, __version__
 from heinzel.heads import _desktop_installation as installer
-from heinzel.heads import _desktop_release
+from heinzel.heads import _desktop_release, _desktop_update
 from heinzel.heads.cli import _app
 from heinzel.kernel import CorePin
 
@@ -54,6 +54,32 @@ def test_help_ends_before_the_docstring_sections(command):
     assert "typer.Exit" not in result.output
 
 
+@pytest.mark.parametrize("command", ["install", "update"])
+def test_install_and_update_help_explains_target_and_ownership(command):
+    group, _, _ = _group()
+    result = CliRunner().invoke(group, [command, "--help"])
+    assert result.exit_code == 0, result.output
+    help_text = " ".join(result.output.split())
+    assert ("managed desktop" if command == "update" else "Install or refresh") in help_text
+    for flag in ("--keep-quarantine", "--yes", "-y", "--replace"):
+        assert flag in help_text
+    assert "this hz version" in help_text
+    assert "hz system update" in help_text
+    assert "--flavor" in help_text
+    assert "--restart" in help_text
+
+
+@pytest.mark.parametrize("command", ["install", "update"])
+def test_invalid_flavor_is_actionable_and_does_not_install(monkeypatch, command):
+    install = Mock()
+    monkeypatch.setattr(_app, "_install_app", install)
+    group, _, _ = _group()
+    result = CliRunner().invoke(group, [command, "--flavor", "unknown"])
+    assert result.exit_code != 0
+    assert "native, electron" in result.output
+    install.assert_not_called()
+
+
 def test_the_cli_reference_shows_no_docstring_sections():
     """The generated reference cuts help where `--help` does, for every command."""
     reference = (Path(__file__).resolve().parents[3] / "docs" / "CLI_REFERENCE.md").read_text(encoding="utf-8")
@@ -68,9 +94,10 @@ def _group(kernel=None):
 
 
 @pytest.mark.parametrize("command", ["install", "update"])
-def test_cli_passes_selected_swift_flavor_to_installer(monkeypatch, tmp_path, command):
+def test_cli_passes_selected_swift_flavor_to_its_handler(monkeypatch, tmp_path, command):
     install = Mock(return_value="current")
-    monkeypatch.setattr(installer, "install_desktop", install)
+    target, name = (installer, "install_desktop") if command == "install" else (_desktop_update, "update_desktop")
+    monkeypatch.setattr(target, name, install)
     monkeypatch.setattr(_app, "desktop_executable", lambda _kernel: tmp_path / "hz")
     monkeypatch.setattr(_app, "_located", lambda _error: tmp_path / "Heinzelmaennchen.app")
     monkeypatch.setattr(_desktop_release.sys, "platform", "darwin")  # the native app exists only on macOS
@@ -78,6 +105,27 @@ def test_cli_passes_selected_swift_flavor_to_installer(monkeypatch, tmp_path, co
     result = CliRunner().invoke(group, [command, "--flavor", "swift"])
     assert result.exit_code == 0, result.output
     assert install.call_args.kwargs["flavor"] == installer.DesktopFlavor.NATIVE
+
+
+def test_update_replace_directs_the_person_to_install(monkeypatch):
+    update = Mock()
+    monkeypatch.setattr(_desktop_update, "update_desktop", update)
+    group, _, _ = _group()
+    result = CliRunner().invoke(group, ["update", "--replace", "-y"])
+    assert result.exit_code == 2
+    assert "hz app install --replace --yes" in result.output
+    update.assert_not_called()
+
+
+def test_update_forwards_quarantine_and_restart(monkeypatch, tmp_path):
+    update = Mock(return_value="updated")
+    monkeypatch.setattr(_desktop_update, "update_desktop", update)
+    monkeypatch.setattr(_app, "desktop_executable", lambda _: tmp_path / "hz")
+    group, _, _ = _group()
+    result = CliRunner().invoke(group, ["update", "--keep-quarantine", "--restart", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert update.call_args.kwargs["keep_quarantine"] is True
+    assert update.call_args.kwargs["restart"] is True
 
 
 def test_cli_refuses_the_native_app_off_macos_in_one_line(monkeypatch):

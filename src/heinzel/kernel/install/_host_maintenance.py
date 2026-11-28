@@ -15,8 +15,16 @@ from typing import Never, Self
 from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._private_control import private_directory, private_lock
 from heinzel.kernel._services import ServiceContract
-from heinzel.kernel.install._tool_uninstall import OwnedFile, owned_file, remove_owned_file
-from heinzel.kernel.install._uninstall_recovery import manager_identity_matches, manager_properties
+from heinzel.kernel.install._tool_uninstall import (
+    OwnedFile,
+    owned_file,
+    remove_owned_file,
+)
+from heinzel.kernel.install._uninstall_recovery import (
+    manager_identity_matches,
+    manager_properties,
+)
+from heinzel.services.install._host_maintenance import manager_quiescent
 
 STOP_SECONDS = 5.0
 STOP_POLL_SECONDS = 0.1
@@ -307,7 +315,7 @@ class HostIntegrationRemoval:
             loaded, pid, active = self._observe()
             if self._clock() > deadline:
                 self._refuse()
-            if not active and pid is None and not (self.integration.platform == "darwin" and loaded):
+            if manager_quiescent(self.integration.platform, loaded, pid, active):
                 return loaded
             remaining = deadline - self._clock()
             if remaining <= 0:
@@ -318,7 +326,7 @@ class HostIntegrationRemoval:
         """Recheck exact files and no worker execution immediately before removing its SDK."""
         self._verify_files()
         loaded, pid, active = self._observe()
-        if active or pid is not None or (self.integration.platform == "darwin" and loaded):
+        if not manager_quiescent(self.integration.platform, loaded, pid, active):
             self._refuse()
 
     def finish(self) -> None:
@@ -327,7 +335,7 @@ class HostIntegrationRemoval:
             self._refuse()
         self._verify_files()
         loaded, pid, active = self._observe()
-        if active or pid is not None or (self.integration.platform == "darwin" and loaded):
+        if not manager_quiescent(self.integration.platform, loaded, pid, active):
             self._refuse()
         for file in self.integration.files:
             remove_owned_file(file)

@@ -19,6 +19,7 @@ from heinzel.kernel.install import _uninstall_recovery as recovery
 from heinzel.kernel.install._installation_continuity import tool_python
 from heinzel.kernel.install._offline_uv import VerifiedUV, fsync_directory
 from heinzel.kernel.install._tool_uninstall import OwnedFile, owned_file
+from heinzel.services.install import _uninstall_journal as _policy
 
 
 @dataclass(frozen=True)
@@ -78,28 +79,7 @@ class RemovalJournal:
             "manager_units": manager_units,
             "manager_labels": list(captured.labels),
             "discovery_scopes": [self._scope(scope) for scope in captured.scopes],
-            "integrations": [
-                {
-                    "name": item.name,
-                    "prefix": str(item.prefix),
-                    "platform": item.platform,
-                    "unit": str(item.unit),
-                    "program": str(item.program),
-                    "arguments": list(item.arguments),
-                    "environment": item.environment,
-                    "directory": str(item.directory),
-                    "locks": [str(path) for path in item.locks],
-                    "files": [
-                        {
-                            "path": str(file.path),
-                            "identity": list(file.identity),
-                            "content": file.content.decode("utf-8"),
-                        }
-                        for file in item.files
-                    ],
-                }
-                for item in captured.integrations
-            ],
+            "integrations": _policy.integration_records(captured.integrations),
             "uv": str(executable.path),
             "uv_sha256": executable.digest,
             "uv_identity": list(executable.identity),

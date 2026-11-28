@@ -53,7 +53,6 @@ from heinzel.kernel._browser_relay import relay
 from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._exposure import Exposed, exposed, input_schema
 from heinzel.kernel._identity import CurrentUser
-from heinzel.kernel._kernel import Kernel
 from heinzel.kernel._logging import get_logger, log_event, step
 from heinzel.kernel._text import clean_text, redact_emails
 from heinzel.kernel.ai._agent_writes import (
@@ -72,9 +71,21 @@ from heinzel.kernel.ai._agents import ChatToolSet, ToolProfile
 from heinzel.kernel.session._chat import ActionGate, ProposedCall
 from heinzel.kernel.session._chat_services import FOUND_MODULE, FoundMcpServers, FoundMcpTool, McpChatSessions
 from heinzel.kernel.session._presence_marks import mark_authenticated_presence
+from heinzel.services.session import _tool_presentation
+
+if TYPE_CHECKING:
+    from heinzel.kernel._head_view import HeadKernel
+    from heinzel.spec._kernel_view import KernelView
+else:
+    from heinzel.kernel import _kernel
+
+    HeadKernel = getattr(_kernel, "HeadKernel", _kernel.Kernel)
+    KernelView = getattr(_kernel, "KernelView", _kernel.Kernel)
+
 
 if TYPE_CHECKING:
     from pydantic_ai import Tool
+
 
 log = logging.getLogger(__name__)
 audit = get_logger("mcp.found")
@@ -100,13 +111,7 @@ class ChatToolError(HeinzelError):
 
 def command_line(item: Exposed, arguments: Mapping[str, Any]) -> str:
     """The call as the person would type it: `hz system config set --key a.b --value 1`."""
-    words = ["hz", *item.path]
-    for name, value in arguments.items():
-        if value is None:
-            continue
-        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-        words += [f"--{name.replace('_', '-')}", shlex.quote(text)]
-    return " ".join(words)
+    return _tool_presentation.command_words(item.path, arguments, dumps=json.dumps, quote=shlex.quote)
 
 
 def agent_item(item: Exposed) -> Exposed:
@@ -121,7 +126,7 @@ def agent_item(item: Exposed) -> Exposed:
 class ChatTool:
     """One of hz's operations as a tool of one chat session's agent; `call` is the one policy (ADR 0162)."""
 
-    kernel: Kernel
+    kernel: "HeadKernel"
     item: Exposed
     session: str
     kind: Kind = "operation"
@@ -496,7 +501,7 @@ class FoundTool:
 
 
 def found_tools(
-    kernel: Kernel, session: str, *, attended: bool = False, namespace: str | None = None
+    kernel: "KernelView", session: str, *, attended: bool = False, namespace: str | None = None
 ) -> list[FoundTool]:
     """The tools of every found MCP server that is switched on, for one chat session's agent; none without a client.
 
@@ -568,17 +573,17 @@ def _relayed(answer: Mapping[str, Any]) -> object:
 
 def _result_text(result: object) -> str:
     """A result as the agent gets it: JSON without email addresses, cut at the limit."""
-    # Redacted before it is cut, so no address is cut into something the pattern misses.
-    text = redact_emails(json.dumps(to_jsonable_python(result, fallback=str), ensure_ascii=False))
-    return text[:RESULT_LIMIT] + ("…(cut)" if len(text) > RESULT_LIMIT else "")
+    return _tool_presentation.result_text(
+        result, serialize=to_jsonable_python, dumps=json.dumps, redact=redact_emails, limit=RESULT_LIMIT
+    )
 
 
-def write_log(kernel: Kernel) -> AgentWriteLog:
+def write_log(kernel: "KernelView") -> AgentWriteLog:
     """The owner's record of agents' writes, if a module keeps one; else one that records and allows nothing."""
     return kernel.resolve(AgentWriteLog) if kernel.provides(AgentWriteLog) else AgentWriteLog()
 
 
-def write_policy(kernel: Kernel, item: Exposed, arguments: Mapping[str, Any]) -> AgentWrites:
+def write_policy(kernel: "KernelView", item: Exposed, arguments: Mapping[str, Any]) -> AgentWrites:
     """The operation's policy for this call, with the owner's word on a plugin's direct writes."""
     record, operation = item.record, item.operation
     builtin = record.origin.builtin
@@ -587,7 +592,7 @@ def write_policy(kernel: Kernel, item: Exposed, arguments: Mapping[str, Any]) ->
 
 
 def note_write(  # noqa: PLR0913 - one flat entry
-    kernel: Kernel,
+    kernel: "KernelView",
     caller: Caller,
     item: Exposed,
     arguments: Mapping[str, Any],
@@ -610,15 +615,15 @@ def note_write(  # noqa: PLR0913 - one flat entry
         log_event(log, "agent.write.record_failed", level=logging.ERROR, exc_info=True)
 
 
-_budgets: "weakref.WeakKeyDictionary[Kernel, WriteBudget]" = weakref.WeakKeyDictionary()
+_budgets: "weakref.WeakKeyDictionary[KernelView, WriteBudget]" = weakref.WeakKeyDictionary()
 
 
-def write_budget(kernel: Kernel) -> WriteBudget:
+def write_budget(kernel: "KernelView") -> WriteBudget:
     """The one count of agents' direct writes in this process, shared by every path of this kernel."""
     return _budgets.setdefault(kernel, WriteBudget())
 
 
-def agent_write(kernel: Kernel, item: Exposed, arguments: Mapping[str, Any], caller: Caller) -> AgentWrites:
+def agent_write(kernel: "KernelView", item: Exposed, arguments: Mapping[str, Any], caller: Caller) -> AgentWrites:
     """Decide and account one write an outside agent asks for over MCP; the caller then runs it under `calling`.
 
     `approve` cannot wait for the person here (no chat holds the proposal), so it is refused with the command the
@@ -650,7 +655,7 @@ def agent_write(kernel: Kernel, item: Exposed, arguments: Mapping[str, Any], cal
 
 
 def chat_tools(
-    kernel: Kernel, session: str, tools: ChatToolSet = "everyday", *, attended: bool = False
+    kernel: "HeadKernel", session: str, tools: ChatToolSet = "everyday", *, attended: bool = False
 ) -> list[ChatTool]:
     """The tools of one chat session's agent, on whichever path the turn calls them.
 
@@ -689,7 +694,7 @@ def chat_tools(
     return selected
 
 
-def direct_tools(kernel: Kernel, profile: ToolProfile) -> tuple[ToolProfile, list[TurnTool]]:
+def direct_tools(kernel: "HeadKernel", profile: ToolProfile) -> tuple[ToolProfile, list[TurnTool]]:
     """Split a turn's profile for a runner that calls hz in-process: the profile without hz's pipe, and the tools.
 
     The tools are hz's own operations and the tools of every found MCP server that is switched on (`found_tools`).

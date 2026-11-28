@@ -3,6 +3,7 @@
 import time
 from contextlib import suppress
 from itertools import islice
+from typing import TYPE_CHECKING
 
 from rich.console import Console
 from rich.text import Text
@@ -12,17 +13,20 @@ from heinzel.kernel import (
     CachedOverviewLet,
     DaemonOverview,
     HeinzelError,
-    Kernel,
     LocalObservation,
     Settings,
     WebOverview,
 )
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 from heinzel.kernel._local_overview import MAX_RECORDS, cached_observation
 
 BUDGET = 0.25
 
 
-def show(kernel: Kernel, console: Console) -> None:
+def show(kernel: "_head_view.HeadKernel", console: Console) -> None:
     """Share a 250 ms observation budget; boot time and child cleanup are outside that budget."""
     deadline = time.monotonic() + BUDGET
     observations: list[tuple[str, LocalObservation]] = []

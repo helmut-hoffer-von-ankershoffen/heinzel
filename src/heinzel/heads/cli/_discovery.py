@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from typer._click import Parameter
     from typer._coercion import TypeDescriptor
 
-    from heinzel.kernel import Kernel
+    from heinzel.kernel import _head_view
 
 
 def _descriptor_metadata(descriptor: TypeDescriptor) -> tuple[str, Sequence[object] | None]:
@@ -79,7 +79,7 @@ def _describe_parameter(parameter: Parameter) -> dict[str, Any]:
     }
 
 
-def command_tree(kernel: Kernel, ctx: typer.Context) -> dict[str, Any]:
+def command_tree(kernel: _head_view.HeadKernel, ctx: typer.Context) -> dict[str, Any]:
     """Describe every installed command, including hidden commands, without invoking any of them.
 
     Typer supplies the actual argument and option syntax, including head-only commands and deprecated aliases.

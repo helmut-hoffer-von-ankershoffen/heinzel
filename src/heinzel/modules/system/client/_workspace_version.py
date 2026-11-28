@@ -2,12 +2,19 @@
 
 from datetime import UTC, datetime, timedelta
 from math import isfinite
-from typing import Any
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
 from heinzel import __version__
-from heinzel.kernel import HeinzelError, Installation, Kernel, OperationLet
+from heinzel.kernel import HeinzelError, Installation, OperationLet
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
+if TYPE_CHECKING:
+    from heinzel.spec import _kernel_view
+
 
 MAX_INTERVAL_MINUTES = 1440
 
@@ -66,7 +73,7 @@ class WorkspaceVersion(BaseModel):
     daemon: WorkspaceDaemonVersion
 
 
-def _installed(kernel: Kernel) -> WorkspaceInstalledVersion:
+def _installed(kernel: "_kernel_view.KernelView") -> WorkspaceInstalledVersion:
     try:
         installation = kernel.resolve(Installation)
         if installation.is_tool:
@@ -95,7 +102,7 @@ def _process_started(now: datetime) -> datetime | None:
         return None
 
 
-def _daemon(kernel: Kernel, now: datetime) -> WorkspaceDaemonVersion:
+def _daemon(kernel: "_head_view.OperationKernel", now: datetime) -> WorkspaceDaemonVersion:
     try:
         operation = next(
             (
@@ -113,7 +120,7 @@ def _daemon(kernel: Kernel, now: datetime) -> WorkspaceDaemonVersion:
             or not kernel.available(operation.func)
         ):
             return WorkspaceDaemonVersion()
-        status: Any = kernel.invoke(operation)
+        status = kernel.invoke(operation)
         if status is None:
             return WorkspaceDaemonVersion()
         observed = _past(getattr(status, "last_tick", None), now)
@@ -143,7 +150,7 @@ def _daemon(kernel: Kernel, now: datetime) -> WorkspaceDaemonVersion:
         return WorkspaceDaemonVersion()
 
 
-def observe(kernel: Kernel, initialized: datetime) -> WorkspaceVersion:
+def observe(kernel: "_head_view.OperationKernel", initialized: datetime) -> WorkspaceVersion:
     """The version facts of this server, read now: what it runs, what is installed, what the daemon last said."""
     now = datetime.now(UTC)
     return WorkspaceVersion(

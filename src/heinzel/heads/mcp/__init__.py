@@ -31,26 +31,30 @@ from contextlib import AbstractContextManager, nullcontext
 from threading import Lock
 from typing import TYPE_CHECKING, Any, Literal
 
-from mcp.server import MCPServer  # noqa: TC002 - preserve the facade's runtime server type
+from mcp import server as sdk
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
-from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.utilities.types import Image
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import AnyHttpUrl, TypeAdapter
+from pydantic import TypeAdapter
 from pydantic_core import to_jsonable_python
+
+if TYPE_CHECKING:
+    from heinzel.kernel._head_view import HeadKernel
+else:
+    from heinzel.kernel import _kernel
+
+    HeadKernel = getattr(_kernel, "HeadKernel", _kernel.Kernel)
+
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
 
-    from heinzel.kernel.ai._agents import ChatToolSet
-
-from heinzel.heads._exposure import MCP_HTTP, Exposed
+from heinzel.heads import _exposure
 from heinzel.heads._presence import mark_authenticated_presence
-from heinzel.heads._served_tools import bind_served_tools
-from heinzel.heads.mcp._app import make_server, mount_chat_tools, mount_workspace_tools
-from heinzel.heads.mcp._skills import add_skills
+from heinzel.heads.mcp._app import build as build
+from heinzel.heads.mcp._app import http_security
 from heinzel.kernel import (
     CurrentUser,
     HeinzelError,
@@ -61,17 +65,25 @@ from heinzel.kernel._approval import ApprovalIssuer
 from heinzel.kernel._browser import BROWSER_MODULE, BrowserBridge, BrowserCaller, PageImage, browser_caller
 from heinzel.kernel._browser_relay import relay
 from heinzel.kernel._logging import get_logger, log_event, step
+from heinzel.kernel.ai import _agents
 from heinzel.kernel.ai._agent_writes import AgentWrites, Caller, calling
 from heinzel.kernel.session._chat_tools import ChatTool, ChatToolError, agent_write, note_write
-from heinzel.kernel.session._chat_tools import chat_tools as chat_toolset
 from heinzel.modules.system.client import (
-    READ,
+    READ as READ,
+)
+from heinzel.modules.system.client import (
     SCOPES,
     WRITE,
     McpTokens,
     require_reachable_only_as_asked,
     tokens_for_user,
 )
+
+KernelType = Kernel
+TokenStore = McpTokens
+MCPServer = sdk.MCPServer
+Exposed = _exposure.Exposed
+ChatToolSet = _agents.ChatToolSet
 
 HEAD = "mcp"
 log = logging.getLogger(__name__)
@@ -98,68 +110,6 @@ publishes no protected-resource metadata: agents send a token made with `hz syst
 Transport = Literal["stdio", "streamable-http"]
 
 
-def build(
-    kernel: Kernel,
-    transport: Transport = "stdio",
-    *,
-    chat: str | None = None,
-    chat_tools: ChatToolSet = "everyday",
-    tokens: McpTokens | None = None,
-) -> MCPServer:
-    """An MCP server with one tool per exposed operation; for one chat session's agent when `chat` is given.
-
-    A chat's agent gets the everyday operations only (ADR 0041) unless `chat_tools` is `all`: every tool's schema is
-    sent with every message, so 24 tools instead of 75 halve what a short message costs (ADR 0057).
-
-    Over streamable HTTP the operations restricted to stdio (`mcp-stdio` in their `heads`, such as installing
-    plugins) are left out, every request needs a bearer token from `tokens` (ADR 0142), and a tool that is not
-    read-only needs a token with the write scope; HTTP without `tokens` refuses every request and every tool call.
-    Over stdio, outside a chat, skills are prompts and resources.
-
-    Raises:
-        HeinzelError: If the personal check-in tool profile is requested for a chat without its durable context.
-    """
-    bind_served_tools(kernel)
-    if chat is not None and transport != "stdio":
-        msg = "A chat's tools are served over stdio only, never on a port."
-        raise HeinzelError(msg)
-    verifier = _verifier(transport, tokens)
-    auth = (
-        None
-        if verifier is None
-        else AuthSettings(
-            issuer_url=AnyHttpUrl(NO_ISSUER),
-            resource_server_url=None,
-            validate_token_resource=False,
-            required_scopes=[READ],
-        )
-    )
-    instructions = INSTRUCTIONS if chat is None else CHAT_INSTRUCTIONS
-    server = make_server(instructions, verifier, auth=auth)
-    if chat is not None:
-        # The private pipe of one chat turn: a thin adapter over the turn's direct toolset and its one policy.
-        selected = chat_toolset(kernel, chat, chat_tools)
-        if any(chat_item.heinzel is not None for chat_item in selected):
-            # Only the browser relay rebuilds an actions chat's tools; a pipe for it would be a second way in.
-            msg = "A Heinzel's actions chat has no pipe: its turn calls its tools inside hz (ADR 0162)."
-            raise HeinzelError(msg)
-        mount_chat_tools(server, selected, chat_tool)
-        return server
-    local = transport == "stdio"
-
-    def handler(item: Exposed, legacy: tuple[str, object] | None) -> Callable[..., object]:
-        run = tool(kernel, item, local=local)
-        if legacy is None:
-            return run
-        alias, returns = legacy
-        return _signed(run, item, returns, name=alias)
-
-    mount_workspace_tools(server, kernel, HEAD if local else MCP_HTTP, handler)
-    if local:  # skills may be internal: only for a client that started hz as you
-        add_skills(server, kernel)
-    return server
-
-
 def _verifier(transport: Transport, tokens: McpTokens | None) -> TokenVerifier | None:
     """The bearer check HTTP requires; stdio has none, its client started hz as the person.
 
@@ -171,7 +121,12 @@ def _verifier(transport: Transport, tokens: McpTokens | None) -> TokenVerifier |
     return TokenVerifier(tokens)
 
 
-def tool(kernel: Kernel, item: Exposed, *, local: bool = True) -> Callable[..., Any]:
+def verifier_for(transport: Transport, tokens: McpTokens | None) -> TokenVerifier | None:
+    """Resolve the transport verifier through the historical MCP policy hook."""
+    return _verifier(transport, tokens)
+
+
+def tool(kernel: HeadKernel, item: Exposed, *, local: bool = True) -> Callable[..., Any]:
     """A function with the operation's public signature that runs it through the kernel."""
     # Resolve once at server construction, before concurrent tool calls can race lazy service creation.
     user = kernel.resolve(CurrentUser)
@@ -195,7 +150,7 @@ def tool(kernel: Kernel, item: Exposed, *, local: bool = True) -> Callable[..., 
     return _signed(run, item, _returns(item))
 
 
-def _relayed_browser_call(kernel: Kernel, item: Exposed, arguments: dict[str, Any]) -> object | None:
+def _relayed_browser_call(kernel: HeadKernel, item: Exposed, arguments: dict[str, Any]) -> object | None:
     """Run a browser tool where the desktop is connected, when it is not here (ADR 0162); None to run it here.
 
     `hz system serve mcp` over stdio is its own process; the desktop's bridge is in the web server. The call goes
@@ -238,7 +193,7 @@ def _content(result: object) -> object:
 
 
 def _run_for_agent(
-    kernel: Kernel, item: Exposed, arguments: dict[str, Any], caller: Caller, *, challenged: bool = False
+    kernel: HeadKernel, item: Exposed, arguments: dict[str, Any], caller: Caller, *, challenged: bool = False
 ) -> Any:  # noqa: ANN401 - whatever the operation returns
     """Run one MCP call; a write first passes the operation's own marker and the budget, and leaves an audit line.
 
@@ -258,7 +213,7 @@ def _run_for_agent(
     return result
 
 
-def _invoke(kernel: Kernel, item: Exposed, arguments: dict[str, Any]) -> Any:  # noqa: ANN401 - the operation's result
+def _invoke(kernel: HeadKernel, item: Exposed, arguments: dict[str, Any]) -> Any:  # noqa: ANN401 - the operation's result
     """Run the operation here, or a browser tool where the desktop is connected when it is not here."""
     relayed = _relayed_browser_call(kernel, item, arguments)
     return kernel.invoke(item.operation, **arguments) if relayed is None else relayed
@@ -289,7 +244,7 @@ class TokenVerifier:
         )
 
 
-def _authorized_http_call(kernel: Kernel, item: Exposed, arguments: dict[str, Any]) -> Any:  # noqa: ANN401
+def _authorized_http_call(kernel: HeadKernel, item: Exposed, arguments: dict[str, Any]) -> Any:  # noqa: ANN401
     """Run one HTTP tool call for the token's actor if its scope allows it; one audited step per call.
 
     Raises:
@@ -335,7 +290,9 @@ def _is_schedule_approval(item: Exposed, arguments: dict[str, Any]) -> bool:
     )
 
 
-def _authorize_mcp_schedule(kernel: Kernel, item: Exposed, arguments: dict[str, Any], *, local: bool) -> dict[str, Any]:
+def _authorize_mcp_schedule(
+    kernel: HeadKernel, item: Exposed, arguments: dict[str, Any], *, local: bool
+) -> dict[str, Any]:
     """Issue an internal proof only after an exact MCP request is approved on its controlling terminal.
 
     Raises:
@@ -538,7 +495,7 @@ def serve(  # noqa: PLR0913 - one parameter per option of `hz system serve mcp`
 
 
 def http_server(
-    kernel: Kernel,
+    kernel: HeadKernel,
     host: str,
     *,
     expose: bool = False,
@@ -558,11 +515,21 @@ def http_server(
             "`hz system serve mcp-token create --actor NAME --scope read` (or write)"
         )
         raise HeinzelError(msg)
-    # MCP agents send no Origin; a browser page does, so only a Tailscale Serve name's own HTTPS origin is let in.
-    security = TransportSecuritySettings(
-        enable_dns_rebinding_protection=True,
-        allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", *allowed_hosts],
-        allowed_origins=[f"https://{name}" for name in allowed_hosts],
-    )
+    security = http_security(TransportSecuritySettings, allowed_hosts)
     server = build(kernel, "streamable-http", tokens=tokens)
     return server, security
+
+
+def workspace_tool_handler(
+    kernel: HeadKernel, *, local: bool
+) -> Callable[[Exposed, tuple[str, object] | None], Callable[..., object]]:
+    """Bind historical policy and signatures for the application registrar."""
+
+    def handler(item: Exposed, legacy: tuple[str, object] | None) -> Callable[..., object]:
+        run = tool(kernel, item, local=local)
+        if legacy is None:
+            return run
+        alias, returns = legacy
+        return _signed(run, item, returns, name=alias)
+
+    return handler

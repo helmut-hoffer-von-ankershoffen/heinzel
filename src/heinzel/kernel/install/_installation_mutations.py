@@ -3,17 +3,12 @@
 from pathlib import Path
 
 from heinzel.kernel.install._host_maintenance import host_maintenance_gate
+from heinzel.services.install import _installation_mutations
 
 
 def installation_mutation_paths(prefix: Path, state: Path) -> tuple[Path, ...]:
     """Return unresolved package-mutation gates, excluding ordinary verified daemon handover requests."""
-    return (
-        host_maintenance_gate(prefix),
-        state / "auto-update/before-update",
-        state / "daemon/mutation-pending.json",
-        state / "daemon/standard-install-pending.json",
-        prefix / ".heinzel-startup-pending",
-    )
+    return _installation_mutations.installation_mutation_paths(prefix, state, host_maintenance_gate(prefix))
 
 
 def installation_mutation_pending(prefix: Path, state: Path) -> bool:

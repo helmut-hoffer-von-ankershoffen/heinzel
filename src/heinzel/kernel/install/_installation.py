@@ -20,7 +20,8 @@ import tomllib
 from collections.abc import Callable, Collection, Generator, Mapping, MutableMapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field as _field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
@@ -46,6 +47,11 @@ from heinzel.kernel._progress import Progress
 from heinzel.kernel.install import _installation_continuity, _installed_metadata, _tool_python
 from heinzel.kernel.install._receipt_overrides import OVERRIDE_ERROR, without_verified_overrides
 from heinzel.kernel.install._uv_locate import find_uv, missing_uv_message, with_search_path
+from heinzel.services.install._installation import ToolConstraintPolicy as _ToolConstraintPolicy
+from heinzel.services.install._installation import validate_receipt_policy as _validate_receipt_policy
+
+ToolConstraintPolicy = _ToolConstraintPolicy
+field = _field  # Historical module export.
 
 RECEIPT_FILENAME = "uv-receipt.toml"
 _MAX_RECEIPT_BYTES = 1024 * 1024
@@ -202,37 +208,6 @@ def requirement_from_receipt(entry: dict[str, Any]) -> str:
     return f"{name}{entry.get('specifier', '')}"
 
 
-def _validate_receipt_policy(data: dict[str, Any]) -> dict[str, Any]:
-    tool = data["tool"]
-    if not isinstance(tool, dict):
-        msg = "The receipt policy is malformed."
-        raise TypeError(msg)
-    tool = cast("dict[str, Any]", tool)
-    known = {
-        "requirements",
-        "constraints",
-        "overrides",
-        "excludes",
-        "build-constraint-dependencies",
-        "python",
-        "entrypoints",
-        "options",
-    }
-    if set(tool) - known:
-        msg = "The receipt has an unsupported policy field."
-        raise ValueError(msg)
-    for key in ("overrides", "excludes", "build-constraint-dependencies"):
-        value = tool.get(key, [])
-        if not isinstance(value, list) or value:
-            msg = "The receipt has unsupported resolver policy."
-            raise ValueError(msg)
-    options = tool.get("options", {})
-    if not isinstance(options, dict) or options:
-        msg = "The receipt has unsupported tool options."
-        raise ValueError(msg)
-    return tool
-
-
 def _constraints_from_receipt(data: dict[str, Any]) -> list[str]:
     tool = _validate_receipt_policy(data)
     entries = tool.get("constraints", [])
@@ -271,14 +246,6 @@ def _constraints_from_receipt(data: dict[str, Any]) -> list[str]:
 
 
 _CONSTRAINT_ERROR = "The uv receipt constraints changed unexpectedly; inspect the installation manually."
-
-
-@dataclass(frozen=True, slots=True)
-class ToolConstraintPolicy:
-    """Opaque snapshot of the validated pre-mutation receipt constraints."""
-
-    present: bool
-    entries: tuple[str, ...] = field(repr=False)
 
 
 def _constraint_policy(data: dict[str, Any]) -> ToolConstraintPolicy:

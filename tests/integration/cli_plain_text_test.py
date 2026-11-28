@@ -6,10 +6,9 @@ from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
-from typer.testing import CliRunner
 
 from heinzel import Check, Config, HeinzelError, Module, Status
-from heinzel.heads.cli import build
+from heinzel.testing.transports import CliHarness
 
 pytestmark = pytest.mark.integration
 
@@ -47,7 +46,7 @@ def tricky() -> Module:
 
 
 def output(make_kernel, *args: str, config: Config | None = None) -> str:
-    result = CliRunner().invoke(build(make_kernel(builtins=True, tricky=tricky(), config=config)), list(args))
+    result = CliHarness(make_kernel(builtins=True, tricky=tricky(), config=config)).invoke(list(args))
     return result.output.replace("\n", "").replace("│", "").replace(" ", "")
 
 
@@ -76,7 +75,7 @@ CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
 def raw(make_kernel, *args: str, config: Config | None = None) -> str:
-    result = CliRunner().invoke(build(make_kernel(builtins=True, tricky=tricky(), config=config)), list(args))
+    result = CliHarness(make_kernel(builtins=True, tricky=tricky(), config=config)).invoke(list(args))
     return result.output
 
 

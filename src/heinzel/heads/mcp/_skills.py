@@ -6,18 +6,23 @@ the same checks apply as for a turn: cleaned text, only files the skill lists, n
 is made when the server starts; a skill added later appears once the client restarts the server.
 """
 
+from typing import TYPE_CHECKING
+
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError
 from mcp.server.mcpserver.prompts.base import Prompt
 from mcp.server.mcpserver.resources.types import FunctionResource
 
-from heinzel.kernel import HeinzelError, Kernel, SkillEntry, Skills, clean_text, skill_frame
+from heinzel.kernel import HeinzelError, SkillEntry, Skills, clean_text, skill_frame
+
+if TYPE_CHECKING:
+    from heinzel.spec import KernelView
 
 SCHEME = "skill"
 SKILL_FILE = "SKILL.md"
 
 
-def add_skills(server: MCPServer, kernel: Kernel) -> None:
+def add_skills(server: MCPServer, kernel: "KernelView") -> None:
     """Add a prompt `skill_<name>` per skill and a resource `skill://<name>/<path>` per file, `SKILL.md` too."""
     if not kernel.provides(Skills):
         return

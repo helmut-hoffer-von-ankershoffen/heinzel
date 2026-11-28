@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { PanelRight, ShieldCheck, Video } from "lucide-react";
 import { token } from "@/api/token";
 import { PaneAction } from "@/components/PaneActions";
+import { t } from "@/i18n";
 import { conferenceLink } from "@/lib/conferenceLink";
 import { cn } from "@/lib/utils";
 import { type GlyphModel, spanText } from "./calendarModel";
@@ -186,8 +187,8 @@ export function calendarActions({
         Open calendar
       </PaneAction>
       {full && !writable && (
-        <PaneAction key="allow" icon={ShieldCheck} to={`?settings=${CONNECTORS}`}>
-          Allow your Heinzels to change your calendar
+        <PaneAction key="allow" icon={ShieldCheck} to={`?settings=${CONNECTORS}&calendarIntent=write`}>
+          {t("calendar.writeAction")}
         </PaneAction>
       )}
     </>

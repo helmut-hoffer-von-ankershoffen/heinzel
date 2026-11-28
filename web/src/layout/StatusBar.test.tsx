@@ -338,6 +338,12 @@ describe("Footer items are icons with a state and a pane", () => {
     expect(await within(panel).findByText(/Meeting reminders are not on for this computer yet/)).toBeInTheDocument();
     await user.click(within(panel).getByRole("button", { name: "Connect a calendar…" }));
     expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Calendar write permissions" })).not.toBeInTheDocument();
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Close settings" }),
+    );
+    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Calendar" })).not.toBeInTheDocument();
   });
 
   it("shows current and next meeting together and opens the week", async () => {
@@ -364,7 +370,7 @@ describe("Footer items are icons with a state and a pane", () => {
       },
     });
     const user = userEvent.setup();
-    renderAt("/doctor");
+    const { router } = renderAt("/doctor");
     const footer = await screen.findByRole("contentinfo");
     const calendar = await within(footer).findByRole("button", { name: /^Calendar: In Standup, \d+ min left.*, off$/ });
     expect(calendar).not.toHaveTextContent(/Standup|Review/);
@@ -377,13 +383,25 @@ describe("Footer items are icons with a state and a pane", () => {
     // Read-only: the write actions are not drawn at all, only the way to allow them.
     for (const name of [/^Decline/, /^Extend/, /^Tell the next meeting/])
       expect(within(summary).queryByRole("button", { name })).not.toBeInTheDocument();
-    expect(within(summary).getByRole("link", { name: "Allow your Heinzels to change your calendar" })).toHaveAttribute(
-      "href",
-      expect.stringContaining("settings=connectors"),
-    );
-    await user.click(within(summary).getByRole("button", { name: "Open calendar" }));
+    await user.click(within(summary).getByRole("link", { name: "Calendar permissions" }));
+    const guidance = await screen.findByRole("heading", { name: "Calendar write permissions" });
+    await waitFor(() => expect(guidance).toHaveFocus());
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+    await user.hover(calendar);
+    const reopened = await screen.findByRole("region", { name: "Calendar summary" });
+    await user.click(within(reopened).getByRole("button", { name: "Open calendar" }));
     const panel = await screen.findByRole("region", { name: "Calendar" });
     expect(await within(panel).findByText("Review")).toBeInTheDocument();
+    await user.hover(calendar);
+    const actions = await screen.findByRole("region", { name: "Calendar summary" });
+    await user.click(within(actions).getByRole("link", { name: "Calendar permissions" }));
+    await screen.findByRole("dialog", { name: "Settings" });
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Calendar" })).toBeVisible();
     // The pane that opened the panel closes, so its bottom row never covers the panel's own.
     expect(screen.queryByRole("region", { name: "Calendar summary" })).not.toBeInTheDocument();
   });
@@ -407,7 +425,7 @@ describe("Footer items are icons with a state and a pane", () => {
     // No calendar write operation exists, so no button may promise one.
     for (const name of [/^Decline/, /^Extend/, /^Tell the next meeting/])
       expect(within(summary).queryByRole("button", { name })).not.toBeInTheDocument();
-    expect(within(summary).queryByRole("link", { name: /Allow your Heinzels/ })).not.toBeInTheDocument();
+    expect(within(summary).queryByRole("link", { name: "Calendar permissions" })).not.toBeInTheDocument();
     expect(within(summary).getByRole("button", { name: "Open calendar" })).toBeEnabled();
   });
 

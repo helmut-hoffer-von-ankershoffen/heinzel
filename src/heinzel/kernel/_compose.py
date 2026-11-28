@@ -1,30 +1,19 @@
 """Compose the kernel's built-in service instances and lazy factories."""
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable
 from pathlib import Path
 
 from heinzel.kernel._config import KERNEL_SECTION, Config
+from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._identity import CurrentUser
 from heinzel.kernel._local_web import LocalWebRuntime
 from heinzel.kernel._progress import Progress
 from heinzel.kernel._prompter import Prompter
 from heinzel.kernel._settings import Settings
 from heinzel.kernel.install._installation import Installation
+from heinzel.services.core import _composition
 
-
-@dataclass(frozen=True, slots=True)
-class ServiceSet:
-    """Services supplied by the host, with injectable types as keys.
-
-    Instances take precedence over factories. Factories use the kernel's normal
-    dependency injection and caching. Each kernel copies the supplied mappings.
-    """
-
-    instances: Mapping[type[object], object] = field(default_factory=dict[type[object], object])
-    factories: Mapping[type[object], Callable[..., object]] = field(
-        default_factory=dict[type[object], Callable[..., object]]
-    )
+ServiceSet = _composition.ServiceSet
 
 
 def _current_user() -> CurrentUser:
@@ -42,10 +31,30 @@ def default_services(overrides: ServiceSet) -> ServiceSet:
         LocalWebRuntime: LocalWebRuntime,
         Prompter: Prompter,
     }
-    supplied = overrides.instances.keys() | overrides.factories.keys()
-    instances = {kind: create() for kind, create in eager.items() if kind not in supplied}
     factories: dict[type[object], Callable[..., object]] = {
         Installation: Installation,
         CurrentUser: _current_user,
     }
-    return ServiceSet(instances, factories)
+    return _composition.build_service_set(overrides, eager=eager, lazy=factories)
+
+
+def apply_host_services(
+    services: ServiceSet,
+    instances: dict[type, object],
+    factories: dict[type, Callable[..., object]],
+    providers: dict[type, str],
+    protected: frozenset[type],
+) -> None:
+    """Apply host overrides after module registration, retaining instance precedence.
+
+    Raises:
+        HeinzelError: If an override replaces a kernel-owned binding.
+    """
+    supplied = services.instances.keys() | services.factories.keys()
+    if supplied & protected:
+        msg = "Host services cannot replace the kernel, configuration, settings, or capability view."
+        raise HeinzelError(msg)
+    for kind in supplied:
+        providers.pop(kind, None)
+    factories.update(services.factories)
+    instances.update(services.instances)

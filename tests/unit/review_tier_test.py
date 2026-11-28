@@ -19,6 +19,7 @@ spec.loader.exec_module(review_tier)
         "src/heinzel/kernel/install/_installation.py",
         "src/heinzel/kernel/install/_installation_continuity.py",
         "src/heinzel/kernel/install/_installed_metadata.py",
+        "src/heinzel/services/install/_installed_metadata.py",
         "src/heinzel/kernel/install/_metadata_verifier.py",
         "src/heinzel/heads/install.py",
         "src/heinzel/heads/_tool_install.py",

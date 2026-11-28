@@ -9,21 +9,20 @@ Outside expert mode, help and shell completion list the everyday operations only
 (ADR 0041); every command runs either way.
 """
 
-import inspect
-import json
-import logging
+import inspect as inspect
+import json as json
+import logging as logging
 import platform
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from functools import partial
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING
+from typing import Annotated as Annotated
 
-import typer
+import typer as typer
 from pydantic import ValidationError
 from rich.console import Console
-from rich.logging import RichHandler
+from rich.logging import RichHandler as RichHandler
 from rich.markup import escape
 from rich.text import Text
 from typer.core import TyperGroup
@@ -31,29 +30,42 @@ from typer.core import TyperGroup
 from heinzel import __version__
 from heinzel.heads._compose import UI_HELP as UI_HELP
 from heinzel.heads._compose import attach_command as attach_command
-from heinzel.heads._compose import serve_group
+from heinzel.heads._compose import serve_group as serve_group
 from heinzel.heads._compose import ui_command as ui_command
-from heinzel.heads._exposure import collapses, owns_path, restricts
-from heinzel.heads._served_tools import bind_served_tools
+from heinzel.heads._served_tools import bind_served_tools as bind_served_tools
 from heinzel.heads.cli import _playful, _update
 from heinzel.heads.cli._branding import TAGLINE
-from heinzel.heads.cli._branding import footer as brand_footer
-from heinzel.heads.cli._command import command
-from heinzel.heads.cli._progress import ConsoleProgress
+from heinzel.heads.cli._branding import footer as _brand_footer
+from heinzel.heads.cli._command import command as command
+from heinzel.heads.cli._mount import Count as Count
+from heinzel.heads.cli._progress import ConsoleProgress as ConsoleProgress
 from heinzel.heads.cli._render import TerminalSafe, message, terminal_safe
-from heinzel.heads.cli._serve import register_ui_commands
-from heinzel.heads.cli._update import print_changelog_header, print_notice, start_check
+from heinzel.heads.cli._serve import register_ui_commands as register_ui_commands
+from heinzel.heads.cli._update import print_changelog_header as print_changelog_header
+from heinzel.heads.cli._update import print_notice as print_notice
+from heinzel.heads.cli._update import start_check
 from heinzel.kernel import (
-    DaemonLifecycleWait,
+    DaemonLifecycleWait as DaemonLifecycleWait,
+)
+from heinzel.kernel import (
     HeinzelError,
-    Kernel,
-    ModuleRecord,
-    OperationLet,
     Origin,
-    Progress,
     boot,
 )
+from heinzel.kernel import (
+    Progress as Progress,
+)
 from heinzel.kernel._desktop_app import desktop_app_here
+
+if TYPE_CHECKING:
+    from heinzel.heads.cli._mount import Mount as _Mount
+    from heinzel.kernel._head_view import HeadKernel
+else:
+    from heinzel.heads.cli._mount import _Mount
+    from heinzel.kernel import _kernel
+
+    HeadKernel = getattr(_kernel, "HeadKernel", _kernel.Kernel)
+
 
 console = Console()
 err_console = Console(stderr=True)
@@ -89,7 +101,10 @@ class SortedGroup(TyperGroup):
         return sorted(self.commands)
 
 
-def build(kernel: Kernel, *, plain: bool = False, ui_only: bool = False) -> typer.Typer:
+brand_footer = _brand_footer
+
+
+def build(kernel: HeadKernel, *, plain: bool = False, ui_only: bool = False) -> typer.Typer:
     """Build the `hz` command tree from the modules registered with the kernel.
 
     Args:
@@ -98,126 +113,52 @@ def build(kernel: Kernel, *, plain: bool = False, ui_only: bool = False) -> type
             for experts marked.
         ui_only: Build only the UI subtree for direct UI invocations; root discovery uses the complete tree.
     """
-    bind_served_tools(kernel)
-    app, mount = _root(kernel, plain=plain)
-    if ui_only:
-        mount.ui(app)
-        return app
-    from heinzel.heads.cli._app import desktop_group  # noqa: PLC0415 - only full CLI trees need desktop management
-    from heinzel.heads.cli._chat import CHAT, chat_callback  # noqa: PLC0415 - only full CLI trees need these commands
-    from heinzel.heads.cli._chat import HELP as CHAT_HELP  # noqa: PLC0415 - only full CLI trees need these commands
-    from heinzel.heads.cli._join import HELP as JOIN_HELP  # noqa: PLC0415 - only full CLI trees need these commands
-    from heinzel.heads.cli._join import JoinCommand  # noqa: PLC0415 - only full CLI trees need these commands
-    from heinzel.heads.cli._setup import HELP as SETUP_HELP  # noqa: PLC0415 - only full CLI trees need these commands
-    from heinzel.heads.cli._setup import SetupCommands  # noqa: PLC0415 - only full CLI trees need these commands
+    from heinzel.heads.cli import _factory  # noqa: PLC0415 - construction implementation
 
-    footer = mount.footer
-    progress = mount.progress
-    count = mount(app, None) + Count(commands=5)  # setup, join, ui and two desktop app commands
-    # Top level by the maintainer's decision, the one exception to ADR 0018, and the only way to run a step (ADR 0032).
-    setup = SetupCommands(kernel, console, err_console).command()
-    app.command(name="setup", help=SETUP_HELP, epilog=footer, rich_help_panel=CORE_PANEL)(setup)
-    # The invite line, `uvx heinzel join <team repository>`: the second exception to ADR 0018, by the maintainer.
-    join = JoinCommand(kernel, console, err_console).command()
-    app.command(name="join", help=JOIN_HELP, epilog=footer, rich_help_panel=CORE_PANEL)(join)
-    # Top level too, by the maintainer's decision: the web head is how people who don't live in a terminal start
-    # (ADR 0039, "a web head: a React app served by the API head").
-    _mount_ui(app, mount.groups, kernel, err_console)
-    app.add_typer(desktop_group(kernel, console, err_console), name="app", cls=SortedGroup, rich_help_panel=CORE_PANEL)
-    # `hz chat` at the top level as well, by the maintainer's decision: the chat is what a person talks to, and
-    # without a subcommand it is the interactive chat (ADR 0045).
-    if chat := mount.groups.get(CHAT):
-        chat.callback(invoke_without_command=True, no_args_is_help=False, help=CHAT_HELP)(
-            chat_callback(kernel, console, err_console, progress)
-        )
-        # Only at the top level: one path for one group, so help, docs and messages all say `hz chat`.
-        if runner := mount.groups.get(CHAT.rpartition(".")[0]):
-            runner.registered_groups = [g for g in runner.registered_groups if g.typer_instance is not chat]
-        app.add_typer(chat, name="chat", cls=SortedGroup, rich_help_panel=CORE_PANEL)
-    if system := mount.groups.get("system"):
-        # Starting servers is for experts: agents and scripts are configured once, by someone who knows `hz`.
-        serve = serve_group(SortedGroup, footer, kernel, console, err_console)
-        for info in serve.registered_commands:
-            info.help = mount.help(info.help or inspect.getdoc(info.callback) or "", expert=True)
-        serve.info.help = mount.help(serve.info.help or "", expert=True)
-        system.add_typer(serve, cls=SortedGroup, hidden=mount.hides(expert=True))
-        servers = Count(len(serve.registered_commands), len(serve.registered_commands))
-        count += servers
-        mount.hint(system, mount.counts["system"] + servers)
-    if not plain:  # the generated reference documents the commands to use, not the old ones
-        mount.aliases(app)
-        hidden = 0 if mount.expert else count.expert
-        app.info.epilog = start_screen_footer(kernel, hidden)
-    return app
+    return _factory.build(kernel, plain=plain, ui_only=ui_only)
 
 
-def _root(kernel: Kernel, *, plain: bool) -> tuple[typer.Typer, "_Mount"]:
+def _root(kernel: HeadKernel, *, plain: bool) -> tuple[typer.Typer, "_Mount"]:
     """Construct the shared root options and logging callback before mounting command schemas."""
-    footer = None if plain else brand_footer(console.width)
-    app = typer.Typer(
-        name="hz",
-        help=PLAIN_HELP if plain else HELP,
-        cls=SortedGroup,
-        no_args_is_help=True,
-        pretty_exceptions_show_locals=False,
-        rich_markup_mode="rich",
-        context_settings={"help_option_names": ["-h", "--help"]},
-    )
+    from heinzel.heads.cli import _factory  # noqa: PLC0415 - construction implementation
 
-    def print_version(value: bool) -> None:
-        _print_version(kernel, value)
-
-    def print_command_tree(ctx: typer.Context, value: bool) -> None:
-        if value:
-            from heinzel.heads.cli._discovery import command_tree  # noqa: PLC0415 - only explicit schema discovery
-
-            console.print(
-                json.dumps(command_tree(kernel, ctx), indent=2), markup=False, highlight=False, soft_wrap=True
-            )
-            raise typer.Exit
-
-    @app.callback()
-    def main(
-        discovery: Annotated[  # noqa: ARG001 - handled by the eager callback
-            bool,
-            typer.Option(
-                "--command-tree",
-                help="Print every command, argument, option and operation schema as JSON, including expert commands.",
-                callback=print_command_tree,
-                is_eager=True,
-            ),
-        ] = False,
-        version: Annotated[  # noqa: ARG001 - handled by the eager callback
-            bool,
-            typer.Option(
-                "--version",
-                "-V",
-                help="Show the version and repository, Python, platform, installation and plugins, then exit.",
-                callback=print_version,
-                is_eager=True,
-            ),
-        ] = False,
-    ) -> None:
-        terminal = RichHandler(console=err_console, show_path=False)
-        terminal.addFilter(people_only(kernel.settings.log_level))
-        logging.basicConfig(level=kernel.settings.log_level, format="%(message)s", handlers=[terminal])
-
-    progress = ConsoleProgress(err_console, playful=_playful.allowed(kernel.settings, err_console))
-    kernel.bind(Progress, progress)
-    kernel.bind(DaemonLifecycleWait, DaemonLifecycleWait(CLI_LIFECYCLE_WAIT_SECONDS))
-    mount = _Mount(kernel, progress, footer, plain=plain, expert=kernel.settings.expert)
-    return app, mount
+    return _factory.root(kernel, plain=plain)
 
 
-def _mount_ui(app: typer.Typer, groups: dict[str, typer.Typer], kernel: Kernel, error: Console) -> None:
-    ui = groups.get("ui") or typer.Typer()
+def _mount_ui(app: typer.Typer, groups: dict[str, typer.Typer], kernel: HeadKernel, error: Console) -> None:
+    from heinzel.heads.cli import _factory  # noqa: PLC0415 - construction implementation
 
-    register_ui_commands(ui, kernel, error)
-    if "ui" not in groups:
-        app.add_typer(ui, name="ui", cls=SortedGroup, rich_help_panel=CORE_PANEL)
+    return _factory.mount_ui(app, groups, kernel, error)
 
 
-def show(kernel: Kernel, output: Console) -> None:
+def factory_root(kernel: HeadKernel, *, plain: bool) -> tuple[typer.Typer, "_Mount"]:
+    """Resolve the historical root hook when constructing a command tree."""
+    return _root(kernel, plain=plain)
+
+
+def factory_mount_ui(app: typer.Typer, groups: dict[str, typer.Typer], kernel: HeadKernel, error: Console) -> None:
+    """Resolve the historical UI hook when mounting commands."""
+    _mount_ui(app, groups, kernel, error)
+
+
+def factory_print_version(kernel: HeadKernel, value: bool) -> None:
+    """Resolve the version hook when its registered callback runs."""
+    _print_version(kernel, value)
+
+
+def factory_playful_allowed(kernel: HeadKernel, output: Console) -> bool:
+    """Resolve the terminal art policy through the historical namespace."""
+    return _playful.allowed(kernel.settings, output)
+
+
+def factory_mount(
+    kernel: HeadKernel, progress: ConsoleProgress, footer: str | None, *, plain: bool, expert: bool
+) -> "_Mount":
+    """Resolve the historical mount constructor when building the root."""
+    return _Mount(kernel, progress, footer, plain=plain, expert=expert)
+
+
+def show(kernel: HeadKernel, output: Console) -> None:
     """Render the interactive overview on demand, retaining the CLI's existing call boundary."""
     from heinzel.heads.cli._overview import show as render_overview  # noqa: PLC0415 - only the bare interactive command
 
@@ -262,229 +203,6 @@ def main() -> None:
             check.wait()
 
 
-@dataclass(frozen=True, slots=True)
-class Count:
-    """How many commands a part of the tree holds, and how many of them are for experts only."""
-
-    commands: int = 0
-    expert: int = 0
-
-    def __add__(self, other: "Count") -> "Count":
-        """Both counts together."""
-        return Count(self.commands + other.commands, self.expert + other.expert)
-
-    @property
-    def all_expert(self) -> bool:
-        """Whether every command in it is for experts, so the part as a whole is too."""
-        return self.commands > 0 and self.commands == self.expert
-
-
-@dataclass
-class _Mount:
-    """Adds modules' operations and submodules to command groups, alphabetically, remembering each group.
-
-    Outside expert mode, expert operations, and groups holding nothing else, are hidden: left out of help and shell
-    completion, but they run when typed (ADR 0041). Inside a hidden group nothing is hidden, so its own help lists
-    its commands. `plain` (the generated reference) lists everything and marks what is for experts.
-    """
-
-    kernel: Kernel
-    progress: ConsoleProgress
-    footer: str | None
-    plain: bool = False
-    expert: bool = False
-    groups: dict[str, typer.Typer] = field(default_factory=dict[str, typer.Typer])
-    counts: dict[str, Count] = field(default_factory=dict[str, Count])
-
-    def __call__(self, parent: typer.Typer, qualname: str | None) -> Count:
-        """Mount the operations and submodules of `qualname` (the top level for None) on `parent`; count them."""
-        kernel, footer = self.kernel, self.footer
-        entries: list[tuple[str, OperationLet | ModuleRecord]] = []
-        if qualname is not None:
-            record = kernel.module(qualname)
-            # The operation named like its module is the group's own command, not one of its subcommands.
-            entries += [(op.name, op) for op in _operations(kernel, record) if not owns_path(kernel, record, op)]
-        entries += [(record.module.name, record) for record in kernel.children(qualname)]
-        count = Count()
-        for _, entry in sorted(entries, key=lambda pair: pair[0]):
-            match entry:
-                case OperationLet():
-                    expert = entry.audience == "expert"
-                    summary = self.help(entry.summary, expert=expert)
-                    detail = None
-                    if not self.plain and (qualname, entry.name) == ("system", "update"):
-                        detail = inspect.getdoc(entry.func)
-                    parent.command(
-                        name=entry.name,
-                        help=detail or summary,
-                        short_help=summary if detail else None,
-                        epilog=footer,
-                        hidden=self.hides(expert=expert),
-                    )(self._command(entry, (qualname, entry.name)))
-                    count += _count(entry)
-                case ModuleRecord():
-                    count += self._module(parent, qualname, entry)
-        return count
-
-    def ui(self, app: typer.Typer) -> None:
-        """Mount the complete UI subtree without constructing unrelated operation schemas."""
-        for record in self.kernel.children(None):
-            if record.module.name == "ui":
-                self._module(app, None, record)
-        _mount_ui(app, self.groups, self.kernel, err_console)
-
-    def hides(self, *, expert: bool) -> bool:
-        """Whether a command or group for experts (when `expert`) is hidden in this tree."""
-        return expert and not (self.expert or self.plain)
-
-    def hint(self, group: typer.Typer, count: Count) -> None:
-        """End a visible group's help with how many of its commands are hidden, like the start screen's."""
-        if self.footer is not None and not count.all_expert and self.hides(expert=count.expert > 0):
-            group.info.epilog = f"{self.footer}\n\n{expert_hint(count.expert)}"
-
-    def help(self, text: str, *, expert: bool) -> str:
-        """Help text, marked as for experts in the generated reference."""
-        return f"{EXPERT_MARK} {text}" if expert and self.plain else text
-
-    def _module(self, parent: typer.Typer, qualname: str | None, record: ModuleRecord) -> Count:
-        operations = _operations(self.kernel, record)
-        panel = (CORE_PANEL if record.origin.builtin else PLUGINS_PANEL) if qualname is None else None
-        plugin = None if self.plain or qualname is not None else plugin_line(record.origin)
-        # A setup step never changes the module's command path: it runs as `hz setup <module>` (ADR 0032).
-        if collapses(self.kernel, record) and operations:
-            operation = operations[0]
-            expert = operation.audience == "expert"
-            summary = self.help(operation.summary, expert=expert)
-            parent.command(
-                name=record.module.name,
-                help=summary,
-                short_help=f"{summary}\n{plugin}" if plugin else None,
-                epilog=self.footer,
-                rich_help_panel=panel,
-                hidden=self.hides(expert=expert),
-            )(self._command(operation, (record.qualname, operation.name)))
-            return _count(operation)
-        if not operations and not self.kernel.children(record.qualname):
-            return Count()
-        own = next((op for op in operations if owns_path(self.kernel, record, op)), None)
-        group = typer.Typer(
-            name=record.module.name,
-            epilog=self.footer,
-            cls=SortedGroup,
-            no_args_is_help=own is None,
-            invoke_without_command=own is not None,
-        )
-        self.groups[record.qualname] = group
-        count = self(group, record.qualname)
-        if own is not None:
-            group.callback()(self._own(own, (record.qualname, own.name)))
-            count += _count(own)
-        if count.all_expert:
-            # The group itself is what's hidden; whoever asks for its help or completes in it sees what it holds.
-            for command_info in group.registered_commands:
-                command_info.hidden = False
-            for group_info in group.registered_groups:
-                group_info.hidden = False
-        self.counts[record.qualname] = count
-        self.hint(group, count)
-        summary = self.help(record.module.summary, expert=count.all_expert)
-        short_help = f"{summary}\n{plugin}" if plugin else None
-        parent.add_typer(
-            group,
-            cls=SortedGroup,
-            help=summary,
-            rich_help_panel=panel,
-            short_help=short_help,
-            hidden=self.hides(expert=count.all_expert),
-        )
-        return count
-
-    def aliases(self, app: typer.Typer) -> None:
-        """Mount old command paths of renamed operations as hidden commands that name the new one (ADR 0051).
-
-        A path a module now holds keeps its module's meaning: an alias never shadows a command that exists.
-        """
-        groups: dict[str, typer.Typer] = {}
-        for record, operation in self.kernel.lets(OperationLet):
-            if not operation.aliases or not self.kernel.available(operation.func) or restricts(operation.heads, "cli"):
-                continue
-            path = record.path if owns_path(self.kernel, record, operation) else (*record.path, operation.name)
-            new = " ".join(("hz", *path))
-            for alias in operation.aliases:
-                *words, name = alias.split()
-                if words and words[0] in {r.module.name for r in self.kernel.children(None)}:
-                    continue
-                parent = app
-                for depth, word in enumerate(words):
-                    key = " ".join(words[: depth + 1])
-                    if key not in groups:
-                        groups[key] = typer.Typer(name=word, cls=SortedGroup, no_args_is_help=True)
-                        parent.add_typer(groups[key], name=word, cls=SortedGroup, hidden=True)
-                    parent = groups[key]
-                parent.command(name=name, help=f"Deprecated: {new} runs it now.", epilog=self.footer)(
-                    self._deprecated(operation, (record.qualname, operation.name), f"hz {alias}", new)
-                )
-
-    def _deprecated(
-        self, operation: OperationLet, key: tuple[str | None, str], old: str, new: str
-    ) -> Callable[..., None]:
-        """The command of an old path: one line on stderr naming the new command, then the operation."""
-        run = self._command(operation, key)
-
-        def deprecated(**kwargs: Any) -> None:  # noqa: ANN401 - forwarded to the operation
-            err_console.print(
-                f"{old} is deprecated and goes in the next minor release; use {new}.",
-                style="yellow",
-                highlight=False,
-                soft_wrap=True,
-            )
-            run(**kwargs)
-
-        deprecated.__signature__ = inspect.signature(run)  # type: ignore[attr-defined]  # Typer reads it
-        deprecated.__doc__ = run.__doc__
-        return deprecated
-
-    def _own(self, operation: OperationLet, key: tuple[str | None, str]) -> Callable[..., None]:
-        """The callback of a group that runs its module's own operation when called without a subcommand."""
-        run = self._command(operation, key)
-
-        def own(ctx: typer.Context, **kwargs: Any) -> None:  # noqa: ANN401 - forwarded to the operation
-            if ctx.invoked_subcommand is None:
-                run(**kwargs)
-
-        context = inspect.Parameter("ctx", inspect.Parameter.KEYWORD_ONLY, annotation=typer.Context)
-        own.__signature__ = inspect.Signature([context, *inspect.signature(run).parameters.values()])  # type: ignore[attr-defined]  # Typer reads it
-        own.__doc__ = run.__doc__
-        return own
-
-    def _command(self, operation: OperationLet, key: tuple[str | None, str]) -> Callable[..., None]:
-        # The update notice follows every text output on stderr (ADR 0031); JSON never gets it.
-        epilogue = None if key in QUIET else partial(print_notice, self.kernel, err_console)
-        prologue = partial(print_changelog_header, self.kernel, console) if key == CHANGELOG else None
-        return command(
-            self.kernel,
-            operation,
-            console,
-            err_console,
-            self.progress,
-            prologue=prologue,
-            epilogue=epilogue,
-            module=key[0] or "",
-        )
-
-
-def _count(operation: OperationLet) -> Count:
-    return Count(1, int(operation.audience == "expert"))
-
-
-def _operations(kernel: Kernel, record: ModuleRecord) -> list[OperationLet]:
-    return [
-        let
-        for owner, let in kernel.lets(OperationLet)
-        if owner.qualname == record.qualname and kernel.available(let.func) and not restricts(let.heads, "cli")
-    ]
-
-
 def plugin_line(origin: Origin) -> str | None:
     """A plugin's distribution and version, and its repository below, as escaped markup; None for built-ins."""
     if origin.builtin:
@@ -493,7 +211,7 @@ def plugin_line(origin: Origin) -> str | None:
     return f"[dim]{escape(terminal_safe(text))}[/dim]"
 
 
-def start_screen_footer(kernel: Kernel, hidden: int = 0) -> str:
+def start_screen_footer(kernel: HeadKernel, hidden: int = 0) -> str:
     """The footer of `hz` and `hz --help`, after the expert-mode hint and any update notice (ADR 0041).
 
     The update notice comes before that line when stdout is a terminal and there is one.
@@ -512,7 +230,7 @@ def expert_hint(hidden: int) -> str:
     return f"[dim]{hidden} more {commands} hidden; [bold]hz system expert on[/bold] lists them.[/dim]"
 
 
-def _banner(kernel: Kernel) -> None:
+def _banner(kernel: HeadKernel) -> None:
     """The Heinzelmännchen beside its name and tagline, where a person watches a colour terminal."""
     if "--json" in sys.argv or "json" in sys.argv:
         return  # the flag is parsed later; a script asking for JSON gets no art
@@ -533,7 +251,7 @@ def people_only(level: str) -> Callable[[logging.LogRecord], bool]:
     return lambda record: verbose or not hasattr(record, "event")
 
 
-def _print_version(kernel: Kernel, value: bool) -> None:
+def _print_version(kernel: HeadKernel, value: bool) -> None:
     if not value:
         return
     _banner(kernel)

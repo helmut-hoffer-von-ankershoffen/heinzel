@@ -407,7 +407,7 @@ function agenda(events: object[] = agendaEvents, { local = true, service = "not 
   vi.setSystemTime(new Date(NOW));
   vi.spyOn(browser, "isLocalServer").mockReturnValue(local);
   const scroll = vi.fn();
-  Object.defineProperty(Element.prototype, "scrollIntoView", { value: scroll, configurable: true, writable: true });
+  Object.defineProperty(Element.prototype, "scrollTo", { value: scroll, configurable: true, writable: true });
   mockApi({
     "/api/org/calendar": (request: Request) =>
       new URL(request.url).searchParams.get("offset") === "1" ? nextWeek : thisWeek(events),
@@ -422,7 +422,7 @@ function agenda(events: object[] = agendaEvents, { local = true, service = "not 
   );
   return { scroll, ...view };
 }
-afterEach(() => Reflect.deleteProperty(Element.prototype, "scrollIntoView"));
+afterEach(() => Reflect.deleteProperty(Element.prototype, "scrollTo"));
 
 const headers = () => screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
 const listed = (section: HTMLElement) =>
@@ -543,8 +543,8 @@ it("keeps Today dimmed on this week, enables it after Next week, and scrolls Tod
   const { scroll } = agenda(agendaEvents, { service: "running" });
   await screen.findByText("Standup");
   expect(scroll).toHaveBeenCalledTimes(1);
-  expect(scroll.mock.contexts[0]).toHaveAttribute("aria-current", "date");
-  expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ block: "start" }));
+  expect(scroll.mock.contexts[0]).toHaveAttribute("data-calendar-scroll");
+  expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ top: 0 }));
   const row = screen.getByRole("group", { name: "Actions" });
   const today = within(row).getByRole("button", { name: /Today/ });
   expect(today).toBeDisabled();
@@ -562,7 +562,18 @@ it("keeps Today dimmed on this week, enables it after Next week, and scrolls Tod
   await screen.findByText("Standup");
   expect(today).toBeDisabled();
   expect(scroll).toHaveBeenCalledTimes(2);
-  expect(scroll.mock.contexts[1]).toHaveAttribute("aria-current", "date");
+  expect(scroll.mock.contexts[1]).toHaveAttribute("data-calendar-scroll");
+});
+
+it("scrolls only the agenda by Today's offset within its viewport", async () => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return { top: this.hasAttribute("aria-current") ? 180 : 60 } as DOMRect;
+  });
+  const { scroll } = agenda();
+  await screen.findByText("Standup");
+  expect(scroll).toHaveBeenCalledTimes(1);
+  expect(scroll.mock.contexts[0]).toHaveAttribute("data-calendar-scroll");
+  expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 120 }));
 });
 
 it("says the reminder state in one line with an icon and nothing to press", async () => {

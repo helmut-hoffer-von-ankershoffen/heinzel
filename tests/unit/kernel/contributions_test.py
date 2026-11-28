@@ -385,3 +385,78 @@ def test_chart_bars_refuse_non_finite_values(value):
     points = _points()
     with pytest.raises(ValidationError):
         ChartWidget(title="t", summary="s", series=points, bars=[0, 0, value])
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "StatusMeter",
+        "MetricWidget",
+        "ProgressWidget",
+        "ChartPoint",
+        "ChartRange",
+        "ChartWidget",
+        "Avatar",
+        "GraphicWidget",
+    ],
+)
+def test_rendered_spec_model_identity(name):
+    """The leaf and historical facade expose exactly the same Pydantic contracts."""
+    from heinzel.kernel.look import _contributions as facade
+    from heinzel.spec import _contributions as leaf
+
+    model = getattr(leaf, name)
+    assert model is getattr(facade, name)
+    assert model.__module__ == facade.__name__
+    assert model.__bases__ == (leaf._Data,)
+    assert model.model_json_schema() == getattr(facade, name).model_json_schema()
+
+
+def test_rendered_spec_pickle_and_discriminator():
+    """Moved validators still participate in the actual widget union."""
+    import pickle
+
+    from pydantic import TypeAdapter
+
+    from heinzel.kernel.look._contributions import Widget
+    from heinzel.spec._contributions import ProgressWidget
+
+    adapter = TypeAdapter(Widget)
+    value = adapter.validate_python({"kind": "progress", "label": "Tasks", "done": 1, "total": 2})
+    assert type(value) is ProgressWidget
+    assert pickle.loads(pickle.dumps(value)) == value  # noqa: S301 - generated in this test
+    with pytest.raises(ValidationError, match="can't exceed total"):
+        adapter.validate_python({"kind": "progress", "label": "Tasks", "done": 3, "total": 2})
+    assert adapter.json_schema()["discriminator"]["propertyName"] == "kind"
+
+
+@pytest.mark.parametrize("flat", [False, True], ids=["nested", "pre-0.9.54"])
+def test_rendered_spec_resident_reload(flat, monkeypatch):
+    """A leaf loaded after the historical facade reuses all resident model classes."""
+    import importlib.util
+    import sys
+
+    from heinzel.kernel.look import _contributions as facade
+    from heinzel.spec import _contributions as leaf
+
+    if flat:
+        monkeypatch.delitem(sys.modules, facade.__name__)
+        monkeypatch.setitem(sys.modules, "heinzel.kernel._contributions", facade)
+
+    spec = importlib.util.spec_from_file_location("contributions_handover", leaf.__file__)
+    assert spec is not None
+    assert spec.loader is not None
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+    for name in (
+        "_Data",
+        "StatusMeter",
+        "MetricWidget",
+        "ProgressWidget",
+        "ChartPoint",
+        "ChartRange",
+        "ChartWidget",
+        "Avatar",
+        "GraphicWidget",
+    ):
+        assert getattr(loaded, name) is getattr(leaf, name)

@@ -33,7 +33,6 @@ from heinzel.kernel import (
     CurrentUser,
     DaemonAttestation,
     Installation,
-    Kernel,
     OperationLet,
     PluginNews,
     PluginReleases,
@@ -43,6 +42,7 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
+from heinzel.modules.system.updater import _schedule_kernel
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
     CHECK_EVERY,
@@ -107,6 +107,8 @@ from heinzel.modules.system.updater._schedule_state import (
     unlock as _unlock,
 )
 
+UpdateKernel = _schedule_kernel.UpdateKernel
+
 __all__ = [
     "ACCEPTANCE_EVENT",
     "CHECKS_OFF",
@@ -164,7 +166,7 @@ class Schedule:
 
     def __init__(  # noqa: PLR0913 - the seams tests replace and all by keyword
         self,
-        kernel: Kernel,
+        kernel: UpdateKernel,
         *,
         restart: Callable[[], None] | None,
         activity: Activity | None = None,

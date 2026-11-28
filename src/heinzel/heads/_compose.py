@@ -20,11 +20,15 @@ from heinzel.kernel import (
     ConfigEditor,
     CurrentUser,
     HeinzelError,
-    Kernel,
     PersistentWeb,
     Settings,
     parse_duration,
 )
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+    from heinzel.spec import _kernel_view
+
 
 if TYPE_CHECKING:
     from rich.console import RenderableType
@@ -63,7 +67,11 @@ class ProjectMcpClient(StrEnum):
 
 
 def serve_group(
-    group_cls: type[TyperGroup], footer: str | None, kernel: Kernel, out_console: Console, err_console: Console
+    group_cls: type[TyperGroup],
+    footer: str | None,
+    kernel: "_head_view.HeadKernel",
+    out_console: Console,
+    err_console: Console,
 ) -> typer.Typer:
     """The `serve` command group; the heads are imported only when started, so `hz` itself stays fast."""
     serve = typer.Typer(
@@ -183,7 +191,9 @@ UI_STOPPED = "Heinzel stopped. Run `hz ui serve` to start it again."
 """Ctrl-C is a normal web-server stop (exit 0), unlike an interrupted setup (130)."""
 
 
-def ui_command(kernel: Kernel, err_console: Console, *, open_existing: bool = False) -> Callable[..., None]:
+def ui_command(
+    kernel: "_head_view.HeadKernel", err_console: Console, *, open_existing: bool = False
+) -> Callable[..., None]:
     """`hz ui serve`: the web head on its fixed localhost port, with a token for this session and paired devices."""
 
     def ui(  # noqa: PLR0913, PLR0917 - one CLI option per supported foreground and service control
@@ -274,7 +284,7 @@ def ui_command(kernel: Kernel, err_console: Console, *, open_existing: bool = Fa
 _BRIDGE_TOKEN_LIMIT = 256
 
 
-def attach_command(kernel: Kernel, err_console: Console) -> Callable[..., None]:
+def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Callable[..., None]:
     """`hz ui attach`: what the desktop apps run at launch instead of starting a server of their own."""
 
     def attach(
@@ -321,7 +331,7 @@ def attach_command(kernel: Kernel, err_console: Console) -> Callable[..., None]:
     return attach
 
 
-def _retire_strays_in_background(kernel: Kernel) -> None:
+def _retire_strays_in_background(kernel: "_kernel_view.KernelView") -> None:
     """At supervised start: stop the servers older desktop apps left (one backend per machine); never delays serving."""
     if not kernel.provides(PersistentWeb):
         return
@@ -359,7 +369,7 @@ def _ui_announcement(err_console: Console, *, browser: bool) -> Callable[[str], 
     return announce
 
 
-def _open_persistent(kernel: Kernel, *, browser: bool) -> bool:
+def _open_persistent(kernel: "_kernel_view.KernelView", *, browser: bool) -> bool:
     if not kernel.provides(PersistentWeb):
         return False
     url = kernel.resolve(PersistentWeb).open_local()
@@ -485,7 +495,7 @@ class McpState(TypedDict):
     serving: bool
 
 
-def _mcp_state(kernel: Kernel) -> McpState:
+def _mcp_state(kernel: "_head_view.HeadKernel") -> McpState:
     """The `[hz] mcp_http` switch as the files hold it now, where it is served, and whether the web app answers."""
     settings = kernel.config.reread().settings(Settings, KERNEL_SECTION)
     url = f"http://127.0.0.1:{settings.ui_port}/mcp"
@@ -529,7 +539,9 @@ def _print_mcp_state(state: McpState, *, json_output: bool) -> None:
     typer.echo("Every agent needs a token: `hz system serve mcp-token create --actor NAME`.")
 
 
-def _add_mcp_switch(serve: typer.Typer, footer: str | None, kernel: Kernel, err_console: Console) -> None:
+def _add_mcp_switch(
+    serve: typer.Typer, footer: str | None, kernel: "_head_view.HeadKernel", err_console: Console
+) -> None:
     """Register `mcp-start`, `mcp-stop` and `mcp-status`: the one setting that serves MCP at `/mcp` on the web app."""
 
     def change(*, on: bool, json_output: bool) -> None:

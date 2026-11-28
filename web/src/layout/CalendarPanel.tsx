@@ -98,8 +98,14 @@ function useNow(interval: number): number {
 
 /** Brings Today to the top of the list; no smooth scrolling for people who asked for less motion. */
 function showToday(node: HTMLElement | null) {
+  const scroller = node?.closest<HTMLElement>("[data-calendar-scroll]");
+  if (!node || !scroller) return;
   const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  node?.scrollIntoView?.({ block: "start", behavior: calm ? "auto" : "smooth" });
+  scroller.scrollTo?.({
+    top:
+      scroller.scrollTop + node.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientTop,
+    behavior: calm ? "auto" : "smooth",
+  });
 }
 
 export function CalendarPanel({ onClose }: { onClose: () => void }) {
@@ -267,7 +273,7 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
         </div>
       )}
       {today && data && !chosen && <TodayStatus day={today} now={now} tz={data.timezone} />}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+      <div data-calendar-scroll="" className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {week.isPending ? (
           <p className="pt-3">{t("calendar.loading")}</p>
         ) : week.isError ? (

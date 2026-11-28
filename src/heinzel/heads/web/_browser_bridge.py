@@ -37,7 +37,7 @@ import re
 import secrets
 import threading
 from collections.abc import Callable
-from typing import Final, cast
+from typing import TYPE_CHECKING, Final, cast
 
 from fastapi import FastAPI, WebSocket
 from fastapi.websockets import WebSocketDisconnect
@@ -45,8 +45,12 @@ from pydantic import JsonValue
 
 from heinzel.heads import _kit
 from heinzel.heads.web._shutdown import Stopping
-from heinzel.kernel import HeinzelError, Kernel
+from heinzel.kernel import HeinzelError
 from heinzel.kernel._browser import NEEDS_DESKTOP, BrowserBridge, BrowserCommand, BrowserError
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 
 PATH: Final = "/api/browser-bridge"
 VERSION: Final = 1
@@ -85,7 +89,7 @@ _NAME_LENGTH: Final = 60
 _MESSAGE_LENGTH: Final = 500
 
 
-def kernel_bridge(kernel: Kernel) -> BrowserBridge | None:
+def kernel_bridge(kernel: "_head_view.HeadKernel") -> BrowserBridge | None:
     """The bridge the browser operations use, or None while their module is not loaded."""
     try:
         return kernel.resolve(BrowserBridge)

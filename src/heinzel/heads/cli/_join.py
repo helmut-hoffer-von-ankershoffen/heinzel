@@ -16,7 +16,7 @@ import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
 from pydantic import BaseModel
@@ -36,6 +36,10 @@ from heinzel.heads.cli._setup import (
     steps,
 )
 from heinzel.kernel import Config, HeinzelError, Kernel, ModuleRecord, OperationLet, Prompter, SettingsLet, SetupLet
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 
 TEAM_JOIN = ("team", "join")
 SCOPE = "join"
@@ -65,7 +69,7 @@ def invite_line(url: str) -> str:
 class JoinCommand:
     """Builds `hz join <team repository>`."""
 
-    kernel: Kernel
+    kernel: "_head_view.HeadKernel"
     console: Console
     err_console: Console
 

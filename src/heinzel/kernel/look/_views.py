@@ -4,55 +4,33 @@ import hashlib
 import os
 import re
 import stat
+import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import TypeAdapter
 
 from heinzel.kernel._lets import NAME_PATTERN, Let
 from heinzel.kernel.look._contributions import Effect
+from heinzel.services.look import _views as _assets
+from heinzel.services.look._views import (
+    MAX_VIEW_FILE,
+    MAX_VIEW_FILES,
+    MAX_VIEW_TOTAL,
+    _bundle,
+    _parts,
+    _read,
+    read_view_asset,
+)
 
 VIEW_ABI = 1
-MAX_VIEW_FILE = 4 * 1024 * 1024
-MAX_VIEW_FILES = 64
-MAX_VIEW_TOTAL = 12 * 1024 * 1024
 MAX_ORDER = 9999
 MAX_REFRESH = 86400
 MAX_TEXT = 280
 MAX_ACTIONS = 8
 ViewSlot = Literal["page", "panel", "sidebar", "settings", "background"]
 _ASSET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,240}$")
-
-
-def _parts(name: str) -> tuple[str, ...]:
-    parts = PurePosixPath(name).parts
-    if not _ASSET.fullmatch(name) or not parts or any(p in {".", ".."} or p.startswith(".") for p in parts):
-        msg = "A view asset needs a relative, nonhidden file path"
-        raise ValueError(msg)
-    return parts
-
-
-def _read(root: Path, name: str) -> bytes:
-    parts = _parts(name)
-    directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        for part in parts[:-1]:
-            inner = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
-            os.close(directory)
-            directory = inner
-        descriptor = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-        with os.fdopen(descriptor, "rb") as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                msg = "A view asset must be a regular file"
-                raise ValueError(msg)
-            content = handle.read(MAX_VIEW_FILE + 1)
-        if len(content) > MAX_VIEW_FILE:
-            msg = "A view asset exceeds four MiB"
-            raise ValueError(msg)
-        return content
-    finally:
-        os.close(directory)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -140,47 +118,45 @@ class ViewLet(Let):
         return self if self.files else replace(self)
 
 
-def _bundle(directory: Path, entry: str) -> tuple[tuple[tuple[str, str], ...], str]:
-    files: list[tuple[str, str]] = []
-    total = 0
-    digest = hashlib.sha256()
-    try:
-        for path in sorted(directory.rglob("*")):
-            if path.is_symlink():
-                msg = "View bundles cannot contain symbolic links"
-                raise ValueError(msg)
-            if path.is_dir():
-                continue
-            name = path.relative_to(directory).as_posix()
-            content = _read(directory, name)
-            total += len(content)
-            if total > MAX_VIEW_TOTAL or len(files) >= MAX_VIEW_FILES:
-                msg = "View bundle exceeds its file or total size limit"
-                raise ValueError(msg)
-            files.append((name, hashlib.sha256(content).hexdigest()))
-            digest.update(name.encode() + b"\0" + content)
-        if entry not in dict(files):
-            msg = "View bundle entry is missing; build the plugin's web assets first"
-            raise ValueError(msg)
-    except OSError as exc:
-        msg = "View bundle cannot be read safely"
-        raise ValueError(msg) from exc
-    return tuple(files), digest.hexdigest()
+def read_bundle_file(root: Path, name: str) -> bytes:
+    """Read through the historical reader patchpoint."""
+    return _read(root, name)
 
 
-def read_view_asset(view: ViewLet, name: str) -> bytes:
-    """Read only declared, unchanged regular files, checking every directory relative to an open descriptor.
+_assets.initialize_asset_source(cast("_assets.ViewAssetSource", sys.modules[__name__]))
 
-    Raises:
-        ValueError: If a path, file or digest no longer matches its declaration.
-        OSError: If a directory or file was replaced or cannot be read.
-    """
-    expected = dict(view.files).get(name)
-    if expected is None:
-        msg = "No declared view asset"
-        raise ValueError(msg)
-    content = _read(view.directory, name)
-    if hashlib.sha256(content).hexdigest() != expected:
-        msg = "View asset changed after discovery; rebuild the plugin and restart"
-        raise ValueError(msg)
-    return content
+
+# Explicit historical re-exports.
+__all__ = [
+    "MAX_ACTIONS",
+    "MAX_ORDER",
+    "MAX_REFRESH",
+    "MAX_TEXT",
+    "MAX_VIEW_FILE",
+    "MAX_VIEW_FILES",
+    "MAX_VIEW_TOTAL",
+    "NAME_PATTERN",
+    "VIEW_ABI",
+    "Effect",
+    "Let",
+    "Literal",
+    "Path",
+    "PurePosixPath",
+    "TypeAdapter",
+    "ViewLet",
+    "ViewSlot",
+    "_bundle",
+    "_parts",
+    "_read",
+    "cast",
+    "dataclass",
+    "field",
+    "hashlib",
+    "os",
+    "re",
+    "read_bundle_file",
+    "read_view_asset",
+    "replace",
+    "stat",
+    "sys",
+]

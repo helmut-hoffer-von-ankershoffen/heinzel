@@ -526,6 +526,7 @@ function Layout() {
       const next = new URLSearchParams(current);
       if (section === null) {
         next.delete("settings");
+        next.delete("calendarIntent");
         next.delete("q");
       } else next.set("settings", section);
       return next;

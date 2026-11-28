@@ -5,14 +5,18 @@ import logging
 import secrets
 import webbrowser
 from collections.abc import Callable
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
 
-from heinzel import CurrentUser, Kernel
+from heinzel import CurrentUser
 from heinzel.kernel import AiAccessWebAttempt, AiAccessWebSignIn
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 from heinzel.kernel._logging import log_event
 
 START = "/ai/access/chatgpt-sign-in"
@@ -66,7 +70,7 @@ async def _keep(commit: Callable[[], bool]) -> Outcome:
 class ChatGptSignIn:
     """Own a single cancellable attempt for this web server instance."""
 
-    def __init__(self, kernel: Kernel, port: int | None) -> None:
+    def __init__(self, kernel: "_head_view.HeadKernel", port: int | None) -> None:
         """Use the already listening web server as the exact loopback OAuth callback."""
         self._kernel = kernel
         self._port = port

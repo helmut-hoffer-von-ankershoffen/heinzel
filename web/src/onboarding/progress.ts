@@ -30,9 +30,8 @@ export function saveProgress(progress: Progress): void {
   }
 }
 
-/** Setup is incomplete while hz doesn't know your role or time zone, the answers `hz setup` asks first. */
-export const setupIncomplete = (profile: SchemaProfile | undefined) =>
-  profile !== undefined && (!profile.role || !profile.timezone);
+/** Doctor and the wizard use the same profile readiness from `hz org show`. */
+export const setupIncomplete = (profile: SchemaProfile | undefined) => profile?.complete === false;
 
 /** The roles `org.role` accepts, in this order, with the labels people choose by (the same the server gives Settings). */
 export const ROLES = [

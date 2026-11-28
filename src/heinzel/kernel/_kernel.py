@@ -5,11 +5,13 @@ import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
+from importlib import import_module
 from typing import TYPE_CHECKING, Annotated, Any, cast, get_args, get_origin
 
 import pluggy
 from pydantic import ConfigDict, ValidationError, validate_call
 
+from heinzel.kernel import _injection_types
 from heinzel.kernel._bindings import (
     CAPABILITIES_SECTION,
     Adapter,
@@ -19,10 +21,12 @@ from heinzel.kernel._bindings import (
     CapabilityView,
     Requester,
 )
-from heinzel.kernel._compose import ServiceSet, default_services
+from heinzel.kernel._compose import ServiceSet, apply_host_services, default_services
 from heinzel.kernel._config import KERNEL_SECTION, Config, ModuleSettings, config_file_stamp
 from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._identity import PRIVATE_READ, PRIVATE_WRITE, CurrentUser
+from heinzel.kernel._injection_types import injected_type as _injected_type
+from heinzel.kernel._injection_types import provided_types as _provided_types
 from heinzel.kernel._jobs import CompiledJobs
 from heinzel.kernel._layers import Declared, Label, LayerLet, LayerProblem, LayerProblemKind, Layers, LayerStack
 from heinzel.kernel._lets import (
@@ -44,7 +48,6 @@ from heinzel.kernel._module import Module
 from heinzel.kernel._notifications import notice_producer_scope
 from heinzel.kernel._org import OrgContext
 from heinzel.kernel._prerequisites import PrerequisiteLet
-from heinzel.kernel._services import ServiceContract
 from heinzel.kernel._settings import Settings
 from heinzel.kernel._spec import PROJECT_NAME, Spec
 from heinzel.kernel.ai._agent_writes import Caller, current_caller
@@ -176,7 +179,13 @@ class Kernel:
             renamed = record.module.renamed_from if record.parent is None else None
             factory = partial(self.config.settings, declared.model, record.qualname, renamed_from=renamed)
             self._provide(declared.model, factory, record)
-        self._apply_host_services(services)
+        apply_host_services(
+            services,
+            self._instances,
+            self._factories,
+            self._providers,
+            frozenset({Kernel, Settings, Config, CapabilityView}),
+        )
         self._records = dict(sorted(self._records.items(), key=lambda item: item[1].path))
         callback_owners: dict[int, set[str]] = {}
         callbacks: list[tuple[ModuleRecord, OperationLet | JobLet]] = [*self.lets(OperationLet), *self.lets(JobLet)]
@@ -204,16 +213,6 @@ class Kernel:
         # Modules get a view that reports; handles come only through declarations and injection (ADR 0028).
         self._instances[CapabilityView] = self._capabilities.view
         self._config_stamp = config_file_stamp(self.config)
-
-    def _apply_host_services(self, services: ServiceSet) -> None:
-        supplied = services.instances.keys() | services.factories.keys()
-        if supplied & {Kernel, Settings, Config, CapabilityView}:
-            msg = "Host services cannot replace the kernel, configuration, settings, or capability view."
-            raise HeinzelError(msg)
-        for kind in supplied:
-            self._providers.pop(kind, None)  # Host overrides cannot inherit a registered service's provenance.
-        self._factories.update(services.factories)
-        self._instances.update(services.instances)
 
     @property
     def modules(self) -> tuple[ModuleRecord, ...]:
@@ -1002,28 +1001,23 @@ def _field(key: str) -> str:
     return key.replace("-", "_")
 
 
-def _provided_types(module: Module) -> set[type[Any]]:
-    provided: set[type[Any]] = set()
-    for let in module.lets:
-        if isinstance(let, ServiceLet):
-            provided.add(let.provides)
-        elif isinstance(let, SettingsLet):
-            provided.add(let.model)
-    return provided
-
-
 def _service_contract(kind: object) -> bool:
-    kind = _injected_type(kind)
-    return isinstance(kind, type) and issubclass(kind, ServiceContract)
+    return _injection_types.service_contract(kind, _injected_type)
 
 
-def _is_caller(annotation: Any) -> bool:  # noqa: ANN401 - arbitrary inspected Python annotations
-    """Whether a parameter asks for the caller of the call (ADR 0162)."""
-    return _injected_type(annotation) is Caller
+def _is_caller(annotation: Any) -> bool:  # noqa: ANN401 - inspected Python annotations
+    return _injection_types.is_caller(annotation, _injected_type)
 
 
-def _injected_type(annotation: Any) -> Any:  # noqa: ANN401 - arbitrary inspected Python annotations
-    """Ignore descriptive metadata while retaining it on the public user-input signature."""
-    if get_origin(annotation) is Annotated:
-        annotation = get_args(annotation)[0]
-    return get_origin(annotation) or annotation
+def __getattr__(name: str) -> object:
+    """Expose structural views lazily.
+
+    Raises:
+        AttributeError: If the requested name is unknown.
+    """
+    if name in {"HeadKernel", "OperationKernel"}:
+        return getattr(import_module("heinzel.kernel._head_view"), name)
+    if name == "KernelView":
+        return getattr(import_module("heinzel.spec._kernel_view"), name)
+    msg = f"module {__name__!r} has no attribute {name!r}"
+    raise AttributeError(msg)

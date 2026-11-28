@@ -198,6 +198,21 @@ def test_the_service_requires_a_complete_profile():
         ProfileService(OrgSettings(handle="mira")).require()
     complete = OrgSettings(handle="mira", role="engineer", timezone="Europe/Berlin")
     assert ProfileService(complete).require().handle == "mira"
+    assert ProfileService(settings=complete).require().handle == "mira"
+
+
+def test_profile_reads_answers_saved_after_boot(make_kernel, tmp_path):
+    from heinzel.modules.system.config._service import ConfigService
+
+    kernel = make_kernel(builtins=True, config=Config.load(tmp_path))
+    service = kernel.resolve(ProfileService)
+    editor = kernel.resolve(ConfigService)
+    assert not service.profile().complete
+    for key, value in (("handle", "mira"), ("role", "engineer"), ("timezone", "Europe/Berlin")):
+        editor.set(f"org.{key}", value)
+    assert service.require().handle == "mira"
+    editor.unset("org.role")
+    assert service.profile().missing == ["org.role"]
 
 
 def answers(presets: dict[str, object]) -> Prompter:

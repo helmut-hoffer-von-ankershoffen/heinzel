@@ -23,6 +23,22 @@ async function toTeamStep() {
 
 try {
   await page.goto(url.href);
+  const setup = page.getByRole("dialog", { name: "Set up hz" });
+  await setup.getByLabel("Handle", { exact: true }).fill("mira");
+  await setup.getByLabel("Handle", { exact: true }).press("Enter");
+  await setup.getByLabel("Role", { exact: true }).selectOption("engineer");
+  await setup.getByRole("button", { name: /Use this browser's/ }).click();
+  await setup.getByRole("button", { name: "Next", exact: true }).waitFor();
+  // Read the genuine backend after the UI's writes; never report the session credential.
+  await page.waitForFunction(
+    async (token) => {
+      const response = await fetch("/api/org/show", { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.ok) return false;
+      const profile = await response.json();
+      return profile.handle === "mira" && profile.role === "engineer" && !!profile.timezone && profile.complete;
+    },
+    new URLSearchParams(url.hash.slice(1)).get("token"),
+  );
   let wizard = await toTeamStep();
   const field = wizard.getByLabel("Team name");
   assert.equal(await field.inputValue(), "");
@@ -34,6 +50,10 @@ try {
   await page.reload();
   wizard = await toTeamStep();
   assert.equal(await wizard.getByLabel("Team name").inputValue(), "Payments");
+  await wizard.getByRole("button", { name: "Back", exact: true }).click();
+  assert.equal(await wizard.getByLabel("Handle", { exact: true }).inputValue(), "mira");
+  assert.equal(await wizard.getByLabel("Role", { exact: true }).inputValue(), "engineer");
+  assert.equal(await wizard.getByRole("button", { name: "Next", exact: true }).isEnabled(), true);
 
   await page.goto(new URL("/profile", url).href);
   await page.getByRole("button", { name: "Edit Team, currently Payments", exact: true }).waitFor();

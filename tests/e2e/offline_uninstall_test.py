@@ -18,6 +18,7 @@ from heinzel import Config, Settings
 from heinzel.heads import install
 from heinzel.kernel import ProcessOutcome, user_config_dir
 from heinzel.modules.system.daemon import _service as daemon
+from heinzel.testing import scaled
 from tests.e2e._candidate_wheel import CANDIDATE_VERSION, candidate_wheel
 from tests.e2e.tool_install_test import REPO, Sandbox, sandbox, seed_uv_cache, wheel
 
@@ -410,11 +411,11 @@ def current_candidate(tmp_path_factory):
             root / name,
             ignore=shutil.ignore_patterns("node_modules", "__pycache__", "test-results", "work", ".vite"),
         )
-    fixture_run(["git", "init", "--quiet", str(root)], check=True, timeout=15)
+    fixture_run(["git", "init", "--quiet", str(root)], check=True, timeout=scaled(15))
     fixture_run(
         [sys.executable, str(root / "scripts/build.py"), "--wheel", "--out-dir", str(root / "dist")],
         check=True,
-        timeout=300,
+        timeout=scaled(300),
     )
     return candidate_wheel(root)
 
@@ -427,7 +428,7 @@ def published_015(tmp_path_factory):
         "https://files.pythonhosted.org/packages/ed/31/"
         "331f330e2afeb9d1d0138f38f3156742ad9852957c0bb5eb08695f330622/heinzel-0.9.15-py3-none-any.whl"
     )
-    with urlopen(url, timeout=60) as response:
+    with urlopen(url, timeout=scaled(60)) as response:
         content = response.read(8 * 1024 * 1024)
     assert hashlib.sha256(content).hexdigest() == "bbcaaf457bd9adacf469293881d9edb2c539c40d3cc3191148714238e8afd435"
     target.write_bytes(content)
@@ -531,7 +532,7 @@ def recover_installed_interruption(selected, settings, environment, result):
         capture_output=True,
         text=True,
         check=False,
-        timeout=120,
+        timeout=scaled(120),
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["phase"] == "complete"
@@ -636,7 +637,7 @@ def retain_manager_fixture_source(selected, environment):
         capture_output=True,
         text=True,
         check=False,
-        timeout=240,
+        timeout=scaled(240),
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -652,7 +653,7 @@ def upgrade_published_015(selected, environment, candidate):
         capture_output=True,
         text=True,
         check=False,
-        timeout=240,
+        timeout=scaled(240),
     )
     (selected.root / "old015-update-result.txt").write_text(updated.stdout + updated.stderr)
     assert updated.returncode == 0, updated.stdout + updated.stderr
@@ -674,7 +675,7 @@ def normal_embedded_uv_paths(selected, environment, candidate):
             capture_output=True,
             text=True,
             check=False,
-            timeout=240,
+            timeout=scaled(240),
         )
         assert result.returncode == 0, result.stdout + result.stderr
         return result.stdout
@@ -691,10 +692,12 @@ def normal_embedded_uv_paths(selected, environment, candidate):
         capture_output=True,
         text=True,
         check=True,
-        timeout=30,
+        timeout=scaled(30),
     )
     assert discovery.stdout.strip() == str(prefix / "bin/hz")
-    version = fixture_run([str(prefix / "bin/uv"), "--version"], capture_output=True, text=True, check=True, timeout=15)
+    version = fixture_run(
+        [str(prefix / "bin/uv"), "--version"], capture_output=True, text=True, check=True, timeout=scaled(15)
+    )
     assert version.stdout.startswith("uv 0.13.7")
     probe = selected.root / "probe-source"
     probe.mkdir()
@@ -743,7 +746,7 @@ def prepare_calendar_workers(selected, environment):
             capture_output=True,
             text=True,
             check=False,
-            timeout=120,
+            timeout=scaled(120),
         )
         assert result.returncode == 0, result.stderr
         paths.append(_reminder_service.path_for(sys.platform, selected.home, _reminder_service.Profile(profile)))
@@ -764,7 +767,7 @@ def prepare_calendar_workers(selected, environment):
             capture_output=True,
             text=True,
             check=False,
-            timeout=120,
+            timeout=scaled(120),
         )
         assert result.returncode == 0, result.stderr
         stored = [path for path in (base / "state/notify").iterdir() if path.is_file()]
@@ -777,7 +780,7 @@ def prepare_calendar_workers(selected, environment):
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
+        timeout=scaled(30),
     )
     assert listed.returncode == 0, listed.stderr
     assert "heinzel" in listed.stdout
@@ -813,7 +816,7 @@ def prepare_released_web(selected, environment):
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
+        timeout=scaled(30),
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)["status"]["installed"]
@@ -852,7 +855,7 @@ def migrate_released_web(selected, environment, paths):
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
+        timeout=scaled(30),
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)["changed"]
@@ -882,7 +885,7 @@ def installed_uninstall(selected, environment, change):
         capture_output=True,
         text=True,
         check=False,
-        timeout=120,
+        timeout=scaled(120),
     )
     return result, environment
 
@@ -954,7 +957,7 @@ def test_installed_uninstall_needs_no_network_or_discovery_and_keeps_user_work(
             capture_output=True,
             text=True,
             check=False,
-            timeout=15,
+            timeout=scaled(15),
         )
         assert trapped.returncode == 0, trapped.stdout + trapped.stderr
         assert "trapped before execution" in trapped.stdout
@@ -1074,7 +1077,11 @@ def test_network_denial_blocks_ip_but_preserves_local_unix_ipc(tmp_path):
                 f"ipc=socket.socket(socket.AF_UNIX); ipc.connect({address!r}); ipc.sendall(b'local manager IPC')\n"
             )
             result = fixture_run(
-                deny_network([sys.executable, "-I", "-c", code]), capture_output=True, text=True, check=False, timeout=5
+                deny_network([sys.executable, "-I", "-c", code]),
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=scaled(5),
             )
             assert result.returncode == 0, result.stderr
             connection, _ = ipc.accept()

@@ -44,38 +44,48 @@ import socket
 import sys
 import threading
 import webbrowser as webbrowser
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from fastapi import FastAPI, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi import FastAPI as FastAPI
+from fastapi import Response
 
-from heinzel.heads import _kit, api
-from heinzel.heads._stream import StreamProgress
-from heinzel.heads.web import _browser_bridge, _terminal
+from heinzel.heads import _kit as _kit
+from heinzel.heads import api
+from heinzel.heads.web import _browser_bridge
+from heinzel.heads.web import _factory as _factory
+from heinzel.heads.web import _terminal as _terminal
 from heinzel.heads.web._assets import FONT_FILE as FONT_FILE
 from heinzel.heads.web._assets import FONT_THEME as FONT_THEME
-from heinzel.heads.web._assets import IMMUTABLE, add_fonts, add_logos, add_sounds
+from heinzel.heads.web._assets import IMMUTABLE
 from heinzel.heads.web._assets import LOGO_FILE as LOGO_FILE
 from heinzel.heads.web._assets import NOT_FOUND as NOT_FOUND
 from heinzel.heads.web._assets import SOUND_FILE as SOUND_FILE
+from heinzel.heads.web._assets import add_fonts as add_fonts
+from heinzel.heads.web._assets import add_logos as add_logos
+from heinzel.heads.web._assets import add_sounds as add_sounds
 from heinzel.heads.web._assets import font_response as font_response
 from heinzel.heads.web._assets import logo_response as logo_response
 from heinzel.heads.web._assets import sound_response as sound_response
-from heinzel.heads.web._auto_update import Activity, AutoUpdater, add_auto_update, as_work, counts_as_work
-from heinzel.heads.web._chatgpt_signin import ChatGptSignIn, local_callback_navigation
+from heinzel.heads.web._auto_update import AutoUpdater as AutoUpdater
+from heinzel.heads.web._auto_update import add_auto_update
+from heinzel.heads.web._chatgpt_signin import ChatGptSignIn
+from heinzel.heads.web._factory import build as build
 from heinzel.heads.web._lifecycle import CANT_RESTART as CANT_RESTART
 from heinzel.heads.web._lifecycle import add_lifecycle
-from heinzel.heads.web._mcp import McpEndpoint, add_endpoint, add_routes
+from heinzel.heads.web._mcp import McpEndpoint as McpEndpoint
+from heinzel.heads.web._mcp import add_endpoint as add_endpoint
+from heinzel.heads.web._mcp import add_routes as add_routes
 from heinzel.heads.web._ports import wait_for_port
-from heinzel.heads.web._recent_clients import add_recent_clients
-from heinzel.heads.web._shutdown import GRACE_SECONDS, KEEP_ALIVE_SECONDS, Stopping
+from heinzel.heads.web._recent_clients import add_recent_clients as add_recent_clients
+from heinzel.heads.web._shutdown import GRACE_SECONDS, KEEP_ALIVE_SECONDS
+from heinzel.heads.web._shutdown import Stopping as Stopping
 from heinzel.heads.web._shutdown import server as stopping_server
-from heinzel.heads.web._stream import add_stream
+from heinzel.heads.web._stream import add_stream as add_stream
 from heinzel.heads.web._supervision import WebPublication, restart_when_settled
 from heinzel.heads.web._updates import add_updates
-from heinzel.heads.web._widget import add_widget
+from heinzel.heads.web._widget import add_widget as add_widget
 from heinzel.heads.web._workspace_version import add_workspace_version
 from heinzel.kernel import FONT_ROUTE as FONT_ROUTE
 from heinzel.kernel import (
@@ -86,18 +96,27 @@ from heinzel.kernel import (
     SOUND_ROUTE,
     STREAM_PROVIDERS,
     Config,
-    DaemonLifecycleWait,
-    HeinzelError,
-    Kernel,
     LocalWebRuntime,
-    Progress,
     Settings,
     SoundAssets,
     ViewLet,
     read_view_asset,
 )
+from heinzel.kernel import (
+    HeinzelError as HeinzelError,
+)
 from heinzel.kernel import ThemeFonts as ThemeFonts
-from heinzel.modules.system.client import Devices, McpTokens, tokens_for_user
+from heinzel.modules.system.client import Devices as Devices
+from heinzel.modules.system.client import McpTokens as McpTokens
+from heinzel.modules.system.client import tokens_for_user as tokens_for_user
+
+if TYPE_CHECKING:
+    from heinzel.kernel._head_view import HeadKernel
+else:
+    from heinzel.kernel import _kernel
+
+    HeadKernel = getattr(_kernel, "HeadKernel", _kernel.Kernel)
+
 
 HEAD = "web"
 WEB_LIFECYCLE_WAIT_SECONDS = 10.0
@@ -160,7 +179,7 @@ def devices_for_user() -> Devices:
 
 
 def api_app(
-    kernel: Kernel,
+    kernel: HeadKernel,
     *,
     port: int | None,
     token: str,
@@ -193,147 +212,21 @@ def api_app(
     return app
 
 
-def build(  # noqa: PLR0913 - all but the kernel by keyword
-    kernel: Kernel,
+def add_update_routes(
+    endpoints: FastAPI,
+    kernel: HeadKernel,
+    static: Path | None,
+    updater: AutoUpdater,
     *,
-    port: int | None,
-    token: str,
-    static: Path | None = STATIC,
-    devices: Devices | None = None,
-    restart: Callable[[], None] | None = None,
-    stopping: Stopping | None = None,
-    mcp_tokens: McpTokens | None = None,
-    bridge_token: str | Callable[[], str | None] | None = None,
-) -> FastAPI:
-    """The app `hz ui serve` serves: the built web app at `/` and the web head's API, behind the token, at `/api`.
-
-    Args:
-        kernel: The kernel whose operations the API exposes.
-        port: The port it listens on; requests naming another are refused.
-        token: The session token every API request must carry, unless it carries a paired device's.
-        static: The built app; None serves the API only (`make web-dev`, where Vite serves the app).
-        devices: The paired devices; the user's by default.
-        restart: Restarts the server for `POST /api/restart`; None where it can't.
-        stopping: Ends the notice stream and the terminals when the server stops; None where nothing stops it.
-        mcp_tokens: The tokens of outside agents for `/mcp` (ADR 0162); the user's by default.
-        bridge_token: What the desktop app's browser socket must present (ADR 0162); None refuses every such socket;
-            a callable reads the token a desktop app registered by `hz ui attach`.
-
-    Raises:
-        HeinzelError: If `static` holds no built app.
-    """
-    if static is not None and not (static / "index.html").is_file():
-        raise HeinzelError(NOT_BUILT)
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    terminal_sessions = _terminal.OriginSessions()
-    runtime = LocalWebRuntime(
-        port=port,
-        loaded_origins=kernel.settings.ui_allowed_origins,
-        _on_origins_removed=terminal_sessions.revoke_origins,
-    )
-    kernel.bind(LocalWebRuntime, runtime)
-    kernel.bind(Progress, StreamProgress())  # operations' events reach the stream of the request that runs them
-    kernel.bind(DaemonLifecycleWait, DaemonLifecycleWait(WEB_LIFECYCLE_WAIT_SECONDS))
-    activity = Activity()
-
-    @app.middleware("http")
-    async def guarded(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-        headers = request.headers
-        if not local_callback_navigation(request, port) and (
-            problem := _kit.request_refusal(
-                headers,
-                _kit.LOOPBACK,
-                port,
-                allowed_origins=runtime.loaded_origins,
-                host_help=_kit.WEB_HOST_HELP,
-            )
-        ):
-            response: Response = JSONResponse(status_code=_kit.FORBIDDEN, content={"error": problem})
-        elif counts_as_work(request.method, request.url.path):
-            # A chat answer or install holds off an automatic update (ADR 0116) until its body has been sent.
-            response = await as_work(activity, call_next, request)
-        else:
-            response = await call_next(request)
-        secure(response, request.url.path)
-        return response
-
-    paired = devices or devices_for_user()
-    stopping = stopping or Stopping()
-    _terminal.add_route(
-        app,
-        token=token,
-        port=port,
-        allowed_origins=lambda: runtime.loaded_origins,
-        accept=paired.check,
-        stopping=stopping,
-        sessions=terminal_sessions,
-        register_origin=runtime.register_if_origin_allowed,
-    )  # before the mount, which takes /api
-    _browser_bridge.add_route(
-        app,
-        token=bridge_token,
-        port=port,
-        bridge=lambda: _browser_bridge.kernel_bridge(kernel),
-        stopping=stopping,
-    )  # the desktop app's socket for agents' browser tabs (ADR 0162); also before the mount
-
-    endpoints = api_app(
-        kernel,
-        port=port,
-        token=token,
-        restart=restart,
-        accept=lambda presented: device.id if (device := paired.check(presented)) else None,
-    )
-    app.state.lifecycle = endpoints.state.lifecycle
-    add_recent_clients(endpoints)
-    endpoints.state.chatgpt_sign_in.add_callback(app)
-    add_widget(app, endpoints, paired, kernel)
-    app.state.auto_update = AutoUpdater(kernel, restart=restart, activity=activity)
-    _add_update_routes(endpoints, kernel, static, app.state.auto_update, restartable=restart is not None)
-    add_stream(endpoints, kernel, stopping)  # behind the same middleware: Host, Origin and the token
-    agents = mcp_tokens or tokens_for_user()
-    mcp = McpEndpoint(kernel, agents, stopping)
-    add_routes(endpoints, kernel, agents, mcp)  # the person's switch and tokens, behind the API's token
-    add_endpoint(app, mcp)  # /mcp: 404 while `[hz] mcp_http` is off, else the bearer-token MCP head
-
-    add_views(app, kernel)
-    app.mount("/api", endpoints)
-    add_fonts(app, kernel)
-    add_logos(app, kernel)
-    add_sounds(app, kernel)
-    if static is None:
-        return app
-    if (static / "assets").is_dir():
-        app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")
-    if (static / "icons").is_dir():  # the installed app's icons (manifest.webmanifest)
-        app.mount("/icons", StaticFiles(directory=static / "icons"), name="icons")
-    index = static / "index.html"
-    # The top-level files (favicon.svg), listed once: a request picks one by name and never builds a path.
-    files = {file.name: file for file in static.iterdir() if file.is_file() and file != index}
-
-    @app.get("/{path:path}", include_in_schema=False)
-    def page(path: str, request: Request) -> Response:
-        # Not async: the page's CSP reads the configuration, so FastAPI runs it in its thread pool.
-        # Top-level files as themselves; every other path is a route of the app.
-        if path in files:
-            headers = {"Cache-Control": "no-cache"} if path in NO_CACHE else None
-            return FileResponse(files[path], headers=headers)
-        return FileResponse(
-            index,
-            headers={
-                "Cache-Control": "no-store",
-                CSP_HEADER: page_csp(
-                    kernel, desktop_album="HeinzelAlbum/1" in request.headers.get("user-agent", "").split()
-                ),
-            },
-        )
-
-    return app
+    restartable: bool,
+) -> None:
+    """Resolve the historical update hook when assembling the application."""
+    _add_update_routes(endpoints, kernel, static, updater, restartable=restartable)
 
 
 def _add_update_routes(
     endpoints: FastAPI,
-    kernel: Kernel,
+    kernel: HeadKernel,
     static: Path | None,
     updater: AutoUpdater,
     *,
@@ -344,7 +237,7 @@ def _add_update_routes(
     add_auto_update(endpoints, updater)
 
 
-def add_views(app: FastAPI, kernel: Kernel) -> None:
+def add_views(app: FastAPI, kernel: HeadKernel) -> None:
     """Serve only bounded immutable assets of active provider declarations."""
 
     @app.get("/plugin-sdk/v1/{name}.js", include_in_schema=False)
@@ -383,7 +276,7 @@ def add_views(app: FastAPI, kernel: Kernel) -> None:
         return Response(status_code=404)
 
 
-def page_csp(kernel: Kernel, *, desktop_album: bool = False) -> str:
+def page_csp(kernel: HeadKernel, *, desktop_album: bool = False) -> str:
     """The page CSP admits only fixed origins needed by currently installed capabilities.
 
     A streaming frame is available only while a known stream is in effect, and
@@ -489,7 +382,7 @@ def _update_busy(updater: AutoUpdater) -> Callable[[], bool]:
 
 
 def serve(  # noqa: PLR0913 - all but the kernel by keyword
-    kernel: Kernel,
+    kernel: HeadKernel,
     *,
     port: int = 0,
     browser: bool = True,

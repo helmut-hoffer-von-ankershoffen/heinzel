@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import date, datetime, time
 from enum import StrEnum
 from types import UnionType
-from typing import Annotated, Any, Literal, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Annotated, Any, Literal, cast, get_args, get_origin
 
 import typer
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -17,7 +17,11 @@ from heinzel.heads._presence import mark_presence
 from heinzel.heads.cli import _playful
 from heinzel.heads.cli._progress import ConsoleProgress
 from heinzel.heads.cli._render import TerminalSafe, message, show, to_json
-from heinzel.kernel import CurrentUser, HeinzelError, Kernel, OperationLet, Prompter
+from heinzel.kernel import CurrentUser, HeinzelError, OperationLet, Prompter
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 from heinzel.kernel.ai._agent_writes import Caller, calling
 
 FORMAT_PARAMETER = "output_format"
@@ -39,7 +43,7 @@ def has_terminal() -> bool:
 
 
 def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prologue and epilogue
-    kernel: Kernel,
+    kernel: "_head_view.HeadKernel",
     operation: OperationLet,
     console: Console,
     err_console: Console,

@@ -15,14 +15,18 @@ import json
 import logging
 from collections.abc import AsyncGenerator, Callable, Generator, Mapping
 from contextlib import contextmanager
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi.responses import StreamingResponse
 from pydantic_core import to_jsonable_python
 
 from heinzel.heads._presence import mark_authenticated_presence
-from heinzel.kernel import CurrentUser, Emit, HeinzelError, Kernel, OperationLet, Progress
+from heinzel.kernel import CurrentUser, Emit, HeinzelError, OperationLet, Progress
 from heinzel.kernel._errors import NotSupportedError, SubscriptionUsageLimitError
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 from heinzel.kernel._logging import log_event
 from heinzel.kernel._progress import Advance
 from heinzel.kernel.ai._agent_writes import Caller, calling, person_caller
@@ -89,7 +93,7 @@ def _hold() -> Callable[[], None]:
     return hold[1]
 
 
-def request_person(kernel: Kernel) -> Caller | None:
+def request_person(kernel: "_head_view.HeadKernel") -> Caller | None:
     """The signed-in person as caller; a request without a human authentication has no caller (ADR 0162)."""
     try:
         return person_caller(kernel.resolve(CurrentUser).context().authentication)
@@ -98,7 +102,7 @@ def request_person(kernel: Kernel) -> Caller | None:
 
 
 def streamed(
-    kernel: Kernel, operation: OperationLet, arguments: dict[str, Any], *, module: str = ""
+    kernel: "_head_view.HeadKernel", operation: OperationLet, arguments: dict[str, Any], *, module: str = ""
 ) -> StreamingResponse:
     """Run `operation` in a worker thread and stream its events, then its result or error."""
     loop = asyncio.get_running_loop()

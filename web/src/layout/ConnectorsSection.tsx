@@ -7,6 +7,7 @@ import type { SchemaSettingInfo } from "@/api/client";
 import { useCapabilities, useConnectorReport } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { CalendarWriteGuidance } from "./CalendarWriteGuidance";
 import { ConnectorSignIn } from "./ConnectorSignIn";
 import { PluginsPending } from "./PluginsPending";
 import { BINDINGS, group, type SettingsNav } from "./settingsSections";
@@ -143,6 +144,7 @@ export function ConnectorsSection({ connectors, loading = false, open, settings,
     <>
       <PluginsPending inline />
       <h3 className="mb-1 text-ui font-medium">{t("connectors.title")}</h3>
+      <CalendarWriteGuidance connectors={connectors} onOpen={onOpen} />
       <p className="mb-4 text-sm text-muted-foreground">{t("connectors.intro")}</p>
       {connectors.length === 0 ? (
         <p role={loading ? "status" : undefined} className="text-sm text-muted-foreground">

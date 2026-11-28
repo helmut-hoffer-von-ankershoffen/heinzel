@@ -14,11 +14,10 @@ from pathlib import Path
 import jsonschema
 import pytest
 from fastapi.testclient import TestClient
-from typer.testing import CliRunner
 
 from heinzel import Config, Kernel
-from heinzel.heads import api, web
-from heinzel.heads.cli import build
+from heinzel.heads import web
+from heinzel.testing.transports import CliHarness, RestHarness
 
 pytestmark = pytest.mark.integration
 
@@ -32,7 +31,7 @@ TOKEN = "s3ssion-token-for-tests"
 
 
 def hz(kernel: Kernel, *args: str) -> tuple[int, dict | list | str]:
-    result = CliRunner().invoke(build(kernel), [*args, "--json"])
+    result = CliHarness(kernel).invoke([*args, "--json"])
     try:
         return result.exit_code, json.loads(result.output)
     except json.JSONDecodeError:
@@ -176,7 +175,7 @@ def test_report_refuses_content_and_secrets(kernel):
 
 
 def test_the_report_commands_are_cli_and_mcp_only_and_the_graph_is_on_the_web_head(kernel):
-    rest = TestClient(api.build(kernel), base_url="http://localhost")
+    rest = RestHarness(kernel).client()
     assert rest.get("/graph", params={"at": FRIDAY}).status_code == 404
     assert rest.post("/report/heartbeat", params={"heinzel": "x"}).status_code == 404
     app = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url="http://127.0.0.1:8000")

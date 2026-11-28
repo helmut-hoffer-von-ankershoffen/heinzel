@@ -4,11 +4,10 @@ import inspect
 from typing import Annotated, get_args
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import Field
 
 from heinzel import Module
-from heinzel.heads import api
+from heinzel.testing.transports import RestHarness
 
 pytestmark = pytest.mark.integration
 
@@ -32,11 +31,12 @@ def body_model(app, path):
 
 def test_private_normal_and_stream_routes_share_one_strict_model(make_kernel):
     kernel = make_kernel(example=example(Annotated[int, Field(ge=2)]))
-    app = api.build(kernel, head="web", token="fixture-session")
+    harness = RestHarness(kernel, head="web", token="fixture-session")
+    app = harness.app
     model = body_model(app, "/example/send")
     assert model is body_model(app, "/stream/example/send")
     assert model.model_config["extra"] == "forbid"
-    client = TestClient(app, base_url="http://localhost")
+    client = harness.client()
     headers = {"Authorization": "Bearer fixture-session"}
     for path in ("/example/send", "/stream/example/send"):
         assert client.post(path, json={"value": 3}).status_code == 401
@@ -50,8 +50,8 @@ def test_private_normal_and_stream_routes_share_one_strict_model(make_kernel):
 
 
 def test_separate_app_builds_keep_distinct_private_input_types(make_kernel):
-    first = api.build(make_kernel(example=example(int)), head="web", token="one")
-    second = api.build(make_kernel(example=example(str)), head="web", token="two")
+    first = RestHarness(make_kernel(example=example(int)), head="web", token="one").app
+    second = RestHarness(make_kernel(example=example(str)), head="web", token="two").app
     one = body_model(first, "/example/send")
     two = body_model(second, "/example/send")
     assert one is not two

@@ -63,7 +63,7 @@ def render_profile(profile: Profile) -> RenderableType:
 
 module = Module("org", "Your profile, and the team, org and company you work with.")
 module.settings(OrgSettings)
-module.service(ProfileService)
+module.service(ProfileService, ProfileService.from_config)
 module.service(CalendarMaintenance)
 module.service(SyncService)
 

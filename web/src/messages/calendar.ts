@@ -1,5 +1,20 @@
 // Messages of the calendar area; assembled in ../i18n.ts (ADR 0039).
 export const calendar = {
+  "calendar.writeTitle": "Calendar write permissions",
+  "calendar.writeAction": "Calendar permissions",
+  "calendar.writeProvider": "Calendar provider: {provider}.",
+  "calendar.writeReadOnly": "Calendar provider {provider} supports reading only. Signing in cannot add write support.",
+  "calendar.writeUnknown":
+    "Write support for calendar provider {provider} is unknown. Check the provider’s supported modes before changing permissions.",
+  "calendar.writeAlternatives":
+    "Installed providers with write support: {providers}. Select one in the calendar binding below before checking its permissions.",
+  "calendar.writeUnsupported":
+    "No installed calendar provider reports write support. Install a provider that supports calendar changes, then select it in the calendar binding below.",
+  "calendar.writePermissions":
+    "This provider supports writing. Check your connector’s permissions. Signing in alone does not confirm write access.",
+  "calendar.writeUnavailable": "Calendar provider unavailable. Check the calendar binding below.",
+  "calendar.writeHelp": "Calendar changes are unavailable here. Close Settings to return to your previous screen.",
+  "calendar.openConnector": "Open {title}",
   "meet.nameHelp": "A suggestion: type your own, or let Surprise me pick.",
   "meet.look": "Its look",
   "meet.figure": "{name}, as it looks now",

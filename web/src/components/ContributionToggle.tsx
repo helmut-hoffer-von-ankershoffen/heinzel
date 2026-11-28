@@ -216,7 +216,13 @@ export function ContributionToggle({ control, refresh, applySettings, actions, d
   // Details only add: a text that repeats the label, the status line or the error line shows no disclosure.
   const visible = new Set([control.label, note, errorLine].map(plain).filter(Boolean));
   const explanation = [control.explanation, failure?.message, errorRest]
-    .filter((text): text is string => !!text && !visible.has(plain(text)))
+    .flatMap((text) => (text ?? "").split(/\n+|(?<=[.!?])\s+(?=[A-Z])/))
+    .filter((text) => {
+      const key = plain(text);
+      if (!key || visible.has(key)) return false;
+      visible.add(key);
+      return true;
+    })
     .join("\n");
   const hasDetails = !!explanation || !!details;
 

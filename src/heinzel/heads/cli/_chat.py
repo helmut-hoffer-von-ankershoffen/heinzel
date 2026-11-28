@@ -7,7 +7,7 @@ the agent proposed is shown as its command line with a `Run it? [y/N]` question.
 """
 
 from collections.abc import Callable, Mapping
-from typing import Annotated, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any, cast
 
 import typer
 from pydantic_core import to_jsonable_python
@@ -18,7 +18,11 @@ from rich.text import Text
 from heinzel.heads._presence import mark_presence
 from heinzel.heads.cli._progress import ConsoleProgress
 from heinzel.heads.cli._render import TerminalSafe, message, terminal_safe
-from heinzel.kernel import CurrentUser, HeinzelError, Kernel, OperationLet
+from heinzel.kernel import CurrentUser, HeinzelError, OperationLet
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 
 CHAT = "system.runner.chat"
 """The module whose operations `hz chat` is a view on."""
@@ -42,7 +46,7 @@ class ChatRepl:
 
     def __init__(
         self,
-        kernel: Kernel,
+        kernel: "_head_view.HeadKernel",
         console: Console,
         err_console: Console,
         progress: ConsoleProgress,
@@ -195,7 +199,7 @@ def _costs(chat: Session) -> str:
 
 
 def chat_callback(
-    kernel: Kernel, console: Console, err_console: Console, progress: ConsoleProgress
+    kernel: "_head_view.HeadKernel", console: Console, err_console: Console, progress: ConsoleProgress
 ) -> Callable[..., None]:
     """The callback of the `chat` group: without a subcommand, `hz chat` is the interactive chat."""
 

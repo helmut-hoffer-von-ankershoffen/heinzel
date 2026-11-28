@@ -215,7 +215,7 @@ $ hz app [OPTIONS] COMMAND [ARGS]...
 * `open`: Open the desktop app, installing it first...
 * `refresh`: Refresh the managed app after an orderly...
 * `uninstall`: Remove the managed desktop app and keep...
-* `update`: Install the desktop app for this version...
+* `update`: Update the managed desktop to this hz...
 
 ### `hz app doctor`
 
@@ -236,6 +236,9 @@ $ hz app doctor [OPTIONS]
 ### `hz app install`
 
 Install the desktop app for this version of Heinzel.
+
+Install or refresh the desktop app to match this hz version. Use `hz system update` to update Heinzel core
+and plugins. An installed app keeps its flavor unless you choose another.
 
 The app is unsigned and not notarized by Apple. Heinzel checks the download&#x27;s sha256 and build
 provenance, makes sure its ad-hoc code seal is valid, and by default does not quarantine it.
@@ -303,10 +306,10 @@ $ hz app uninstall [OPTIONS]
 
 ### `hz app update`
 
-Install the desktop app for this version of Heinzel.
+Update the managed desktop to this hz version; keep a newer desktop.
 
-The app is unsigned and not notarized by Apple. Heinzel checks the download&#x27;s sha256 and build
-provenance, makes sure its ad-hoc code seal is valid, and by default does not quarantine it.
+Run hz app install first for an absent or unmanaged app. Use hz system update for core and plugins.
+Switching flavor quits and reopens the owned app. An app that cannot quit is left unchanged.
 
 **Usage**:
 
@@ -316,12 +319,12 @@ $ hz app update [OPTIONS]
 
 **Options**:
 
-* `--keep-quarantine`: Mark the app as downloaded so macOS asks once before the first open (Open Anyway in System Settings, Privacy &amp; Security).
-* `--replace`: Move a Heinzelmaennchen.app that hz app install did not install to the Trash (nothing is deleted), then install a verified copy.
-* `-y, --yes`: Forget an earlier install whose app is gone, without asking.
+* `--keep-quarantine`: Keep the macOS quarantine mark.
+* `--replace`: Replacement requires hz app install --replace.
+* `-y, --yes`: Compatibility flag; update never adopts an unmanaged app.
 * `--details`: Also print the installer&#x27;s full diagnosis (paths and internal state) when something fails.
 * `--flavor <native|electron>`: Which desktop app: native (the default for a new install on macOS) or electron (the only one on Linux). An installed app keeps its flavor unless you name the other one.
-* `--restart`: If the app is open and needs the update, quit it, install, and open it again. It waits up to 20 seconds for the quit and never forces it: an app still open then is left open and the command ends with exit code 75. Switching to the other --flavor always does this.
+* `--restart`: Quit and reopen an owned app that needs updating.
 * `--help`: Show this message and exit.
 
 ## `hz chat`
