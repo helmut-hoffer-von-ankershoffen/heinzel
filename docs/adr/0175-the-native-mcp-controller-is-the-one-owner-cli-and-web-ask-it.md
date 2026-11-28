@@ -1,0 +1,76 @@
+---
+status: proposed
+date: 2026-11-28
+implementation: partial
+decision-makers: owner, orchestrator, security reviewer
+related: 0019, 0087, 0142, 0171
+---
+
+# 0175: The native MCP controller is the one owner of the managed MCP server; CLI and web ask it
+
+## Context and Problem Statement
+
+`OwnedMcpRuntime` (`desktop/managed`, ADR [0087](0087-managed-backend-ownership-is-independent-of-the-window.md))
+starts the fixed Core CLI's authenticated HTTP MCP server in a fresh plugin-free private profile per generation,
+mints its read token through the CLI ([0142](0142-mcp-over-http-takes-per-agent-bearer-tokens-with-read-and-write-scopes.md)),
+proves an authenticated initialize and tool exchange, and stops only its retained child. Only native code can reach
+it. Head parity ([0019](0019-mcp-and-rest-heads.md)) asks that the CLI and the signed-in web app can start, check and
+stop that same server. An earlier unmerged design ran a second owner in Python under the user's launchd. How do the
+CLI and the web app control the server without a second owner?
+
+## Decision Drivers
+
+- One owner of the server's lifecycle: two owners disagree about which child, port and token are current.
+- The CLI path, profile, endpoint, port and token are chosen natively; no caller may supply them.
+- No numeric PID or process group is ever signalled; a receipt never claims a whole process tree was cleaned up.
+- No login item, launchd job or other persistent service is added.
+
+## Considered Options
+
+- **The native controller serves start, check and stop on a private local socket; CLI and web are its clients**
+  (chosen)
+- **A second lifecycle in Python under the user's launchd** (the reviewed branch for this bead): it duplicates the
+  0087 owner, adds certificates, a probe credential kept on disk and launchd output parsing, and the two owners can
+  both believe they hold the server.
+- **Native UI only**: breaks head parity; the CLI could not stop a server it can see.
+- **Extend the supervised web service's control socket**: ties the server to the optional persistent web service.
+
+## Decision Outcome
+
+Chosen option: **the native controller serves a private control socket**, because the server keeps exactly one
+owner and the CLI and web app become thin clients that can only ask it.
+
+- **Socket**: `mcp-owner/control.sock` in hz's configuration folder; the folder is the caller's own, not a link,
+  mode 0700; the socket 0600. The native host passes the folder in; a second host is refused while one answers, a
+  stale socket of the same owner is replaced only if it still refuses connections.
+- **Requests**: one line of JSON per connection, `{"version": 1, "op": "start" | "check" | "stop"}`, nothing else,
+  at most 256 bytes. No executable, profile, endpoint, port, token or environment is accepted. Requests run one at a
+  time; more than a few waiting are refused as busy. `quit` stays native.
+- **Answers**: the controller's typed receipt only: generation, loopback endpoint (no token), readiness, ownership,
+  tool count, termination and `descendants: "unverified"`; a refusal says only `failed`, `busy` or `not-running`.
+  The read token never leaves the native parent.
+- **Clients**: `hz system serve mcp-owned-start`, `mcp-owned-check`, `mcp-owned-stop` and Settings, MCP, Owned
+  server (routes under `/api/_web/mcp/owned`, not operations, so no MCP head offers them). Start and Stop ask for
+  confirmation. Clients check the folder and socket owner and mode before connecting and validate every answer
+  against the receipt schema; anything else is `unverified`. No host answering is `unavailable`.
+- **Preview**: the `managed_mcp` flag, off by default, gates Start from CLI and web; Check and Stop stay available
+  so a running server can always be stopped.
+
+### Consequences
+
+- Good: one owner, one current generation; CLI, web and native UI see the same receipt.
+- Good: no persistent service, certificate or stored credential is added.
+- Bad: the server lives only while its native host runs; with no host the CLI and web app say `unavailable`.
+- Bad: any process of the same user can ask the socket to start or stop the server; it can do as much by running
+  `hz system serve mcp` itself, and it learns no token.
+
+### Confirmation
+
+`make managed-backend-check` runs the control socket against a fake runtime and the real Python client: strict request
+parsing, refused overrides, a second host, a foreign or loose folder, busy, and that no answer carries a token.
+Python unit tests check the client's folder and socket checks, receipt validation, the flag and the CLI and web
+answers. Activating the host in the desktop app, packaged acceptance and real clients remain open.
+
+## More Information
+
+Builds bead 4pih.3 of the harness epic (0171). The Python launchd design stays unmerged.
