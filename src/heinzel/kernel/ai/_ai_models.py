@@ -28,13 +28,13 @@ import json
 import logging
 import os
 import re
-import sys as _sys
 import tempfile
 import threading
 import time
 import weakref
 from collections.abc import Callable, Collection, Generator
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from types import ModuleType as _ModuleType
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Protocol, cast
@@ -46,6 +46,7 @@ from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._logging import log_event
 from heinzel.kernel._text import clean_text
 from heinzel.kernel.ai._agents import Effort
+from heinzel.spec._published import keep_patch_points, published_leaves
 
 if TYPE_CHECKING:
     from heinzel.services.ai._models import (
@@ -81,6 +82,7 @@ if TYPE_CHECKING:
         ModelId,
         ModelOffer,
         ModelUnavailableError,
+        PluginModelChoice,
         PluginModelError,
         Thinking,
     )
@@ -160,27 +162,22 @@ _OWN: tuple[str, ...] = (
 """Names this file binds itself that the moved code also reads at call time."""
 
 
-def _leaves() -> tuple[_ModuleType, ...]:
-    """The modules behind this path: the resident 0.9.52 or 0.9.53 one when a process holds it, else spec and services.
+# The modules behind this path: the resident 0.9.52 or 0.9.53 one when a process holds it, else spec and services. A
+# process of those releases keeps one listing per adapter, one `ModelOffer` and one error type across the swap.
+_leaves = partial(
+    published_leaves,
+    _RESIDENT_PATH,
+    (*_DECLARED, *_SERVED, "PluginModelChoice"),
+    {"types": "heinzel.spec._ai_model_types", "runtime": "heinzel.services.ai._models"},
+)
+_sources: tuple[_ModuleType, ...] = tuple(dict.fromkeys(_leaves().values()))
 
-    A process of those releases keeps one listing per adapter, one `ModelOffer` and one error type across the swap.
-    """
-    resident = _sys.modules.get(_RESIDENT_PATH)
-    if resident is not None and all(name in vars(resident) for name in (*_DECLARED, *_SERVED, "PluginModelChoice")):
-        return (resident,)
-    import heinzel.services.ai._models as runtime  # noqa: PLC0415 - only a generation without a resident module
-    import heinzel.spec._ai_model_types as types  # noqa: PLC0415 - only a generation without a resident module
-
-    return (types, runtime)
-
-
-_sources = _leaves()
-
-
-def _export(name: str) -> Any:  # noqa: ANN401 - whatever the leaf defines under that name
-    """The object behind one name of this path, from the first leaf that defines it."""
-    return next(vars(leaf)[name] for leaf in _sources if name in vars(leaf))
-
+# The object behind each name of this path, from the first leaf that defines it.
+_EXPORTED: dict[str, Any] = {
+    name: next(vars(leaf)[name] for leaf in _sources if name in vars(leaf))
+    for name in (*_DECLARED, *_SERVED, "PluginModelChoice")
+}
+_export = _EXPORTED.__getitem__
 
 # Every historical name the moved code reads at call time: setting it here sets it in each leaf that reads it.
 _PATCH_POINTS: dict[str, tuple[tuple[_ModuleType, str], ...]] = {
@@ -238,20 +235,7 @@ if not TYPE_CHECKING:
     _write_ids = _export("_write_ids")
 
 
-class PluginModelChoice(ModuleSettings):
-    """The plugin model hz runs and its effort, as `[ai.access]` says: read by hz's engine before each turn.
-
-    The `ai.access` module declares these fields for Settings and documentation; this reader is the kernel's own, so
-    the engine doesn't depend on that module (ADR 0159).
-    """
-
-    plugin_model: str | None = Field(default=None, pattern=MODEL_ID_PATTERN)
-    plugin_effort: Effort | None = None
-
-    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"plugin_model", "plugin_effort"})
-
-
-if not TYPE_CHECKING and len(_sources) == 1:  # the resident generation keeps its own settings class
+if not TYPE_CHECKING:
     PluginModelChoice = _export("PluginModelChoice")
 
 __all__ = [
@@ -324,18 +308,4 @@ __all__ = [
 ]
 
 
-class _CompatibilityModule(_ModuleType):
-    """Keep historical patch points synchronized, including deletion and restoration."""
-
-    def __setattr__(self, name: str, value: object) -> None:
-        for leaf, target in _PATCH_POINTS.get(name, ()):
-            setattr(leaf, target, value)
-        super().__setattr__(name, value)
-
-    def __delattr__(self, name: str) -> None:
-        super().__delattr__(name)
-        for leaf, target in _PATCH_POINTS.get(name, ()):
-            delattr(leaf, target)
-
-
-_sys.modules[__name__].__class__ = _CompatibilityModule
+keep_patch_points(__name__)

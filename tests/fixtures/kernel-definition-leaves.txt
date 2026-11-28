@@ -30,9 +30,6 @@ src/heinzel/kernel/_prerequisites.py
 src/heinzel/kernel/_runner_snapshot.py
 src/heinzel/kernel/_sign_in.py
 src/heinzel/kernel/_source_loading.py
-src/heinzel/kernel/ai/_agent_writes.py
-src/heinzel/kernel/ai/_agents.py
-src/heinzel/kernel/ai/_ai_models.py
 src/heinzel/kernel/look/_contributions.py
 src/heinzel/kernel/look/_soundscapes.py
 src/heinzel/kernel/look/_theme_signals.py

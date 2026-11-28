@@ -119,3 +119,9 @@ def test_an_incomplete_resident_module_uses_the_whole_new_contract(monkeypatch):
     fresh = _execute_published_path()
     assert fresh.Caller is policy.Caller
     assert fresh._caller is runtime.caller_variable
+
+
+def test_the_leaf_selection_stays_reachable_at_the_published_path():
+    assert published._leaves() == {"policy": policy, "runtime": runtime}
+    assert published._export("Caller") is policy.Caller
+    assert published._export("_caller") is runtime.caller_variable

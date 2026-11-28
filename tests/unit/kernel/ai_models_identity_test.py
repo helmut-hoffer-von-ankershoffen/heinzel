@@ -131,3 +131,11 @@ def test_an_incomplete_resident_module_uses_the_whole_new_contract(monkeypatch):
     fresh = _execute_published_path()
     assert fresh.ModelOffer is types.ModelOffer
     assert fresh.list_offers is runtime.list_offers
+
+
+def test_the_plugin_model_choice_is_the_spec_class_and_keeps_project_isolation():
+    assert published.PluginModelChoice is types.PluginModelChoice
+    assert published._export("PluginModelChoice") is types.PluginModelChoice
+    assert published._leaves() == {"types": types, "runtime": runtime}
+    assert published.PluginModelChoice.ignored_in_project == frozenset({"plugin_model", "plugin_effort"})
+    assert published.PluginModelChoice(plugin_model="acme/large").plugin_model == "acme/large"

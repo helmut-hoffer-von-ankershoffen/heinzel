@@ -1,9 +1,12 @@
 """Compatibility path for the agent models held by processes that update in place."""
 
-from types import ModuleType
+import sys as _sys
+from functools import partial
+from importlib import import_module
 from typing import TYPE_CHECKING
 
-from heinzel.kernel import _agents as _resident
+from heinzel.kernel import _agents as _resident_generation
+from heinzel.spec._published import complete_generation
 
 if TYPE_CHECKING:
     from heinzel.kernel._agent_models import (
@@ -20,16 +23,16 @@ if TYPE_CHECKING:
         ToolProfile,
     )
 
+_resident = _resident_generation
 
-def _source_models() -> ModuleType:
-    """Reuse the resident generation when it contains the complete chat-tool contract."""
-    if hasattr(_resident, "ChatToolSet") and hasattr(_resident, "HzTools"):
-        return _resident
-    # 0.9.14 and 0.9.15 still need the newer model contract as a complete generation.
-    from heinzel.kernel import _agent_models  # noqa: PLC0415 - only this older generation needs fresh definitions
-
-    return _agent_models
-
+# Reuse the resident generation when it contains the complete chat-tool contract; 0.9.14 and 0.9.15 still need the
+# newer model contract as a complete generation, loaded only then. `_resident` is read at each call.
+_source_models = partial(
+    complete_generation,
+    _sys.modules[__name__],
+    ("ChatToolSet", "HzTools"),
+    partial(import_module, "heinzel.kernel._agent_models"),
+)
 
 if not TYPE_CHECKING:
     _models = _source_models()

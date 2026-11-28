@@ -29,18 +29,19 @@ import json
 import logging
 import re
 import secrets
-import sys as _sys
 import threading
 import time
 from collections import deque
 from collections.abc import Callable, Generator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import partial
 from types import ModuleType as _ModuleType
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
 from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._logging import get_logger, log_event
+from heinzel.spec._published import keep_patch_points, published_leaves
 
 if TYPE_CHECKING:
     from heinzel.services.ai._callers import (
@@ -142,38 +143,30 @@ _READ_AT_CALL: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
-def _leaves() -> dict[str, _ModuleType]:
-    """The modules behind this path: the resident 0.9.52 or 0.9.53 one when a process holds it, else spec and services.
+# The modules behind this path: the resident 0.9.52 or 0.9.53 one when a process holds it, else spec and services. A
+# process of those releases keeps one `Caller`, one context variable and one write log type across the swap.
+_leaves = partial(
+    published_leaves,
+    _RESIDENT_PATH,
+    _EXPORTS,
+    {"policy": "heinzel.spec._agent_write_policy", "runtime": "heinzel.services.ai._callers"},
+)
+_sources: dict[str, _ModuleType] = _leaves()
+if _sources["policy"] is _sources["runtime"]:
+    _sources["resident"] = _sources["policy"]
+# Where setting a historical name must land: the resident module under its own name, else each leaf that reads it.
+_PATCH_POINTS: dict[str, tuple[tuple[_ModuleType, str], ...]] = (
+    {name: ((_sources["resident"], name),) for name in _READ_AT_CALL}
+    if "resident" in _sources
+    else {name: tuple((_sources[kind], target) for kind, target in found) for name, found in _READ_AT_CALL.items()}
+)
 
-    A process of those releases keeps one `Caller`, one context variable and one write log type across the swap.
-    """
-    resident = _sys.modules.get(_RESIDENT_PATH)
-    if resident is not None and all(name in vars(resident) for name in _EXPORTS):
-        return {"policy": resident, "runtime": resident, "resident": resident}
-    import heinzel.services.ai._callers as runtime  # noqa: PLC0415 - only a generation without a resident module
-    import heinzel.spec._agent_write_policy as policy  # noqa: PLC0415 - only a generation without a resident module
-
-    return {"policy": policy, "runtime": runtime}
-
-
-def _patch_points(leaves: dict[str, _ModuleType]) -> dict[str, tuple[tuple[_ModuleType, str], ...]]:
-    """Where setting a historical name must land: the resident module under its own name, else each leaf."""
-    if "resident" in leaves:
-        return {name: ((leaves["resident"], name),) for name in _READ_AT_CALL}
-    return {name: tuple((leaves[kind], target) for kind, target in found) for name, found in _READ_AT_CALL.items()}
-
-
-_sources = _leaves()
-_PATCH_POINTS = _patch_points(_sources)
-
-
-def _export(name: str) -> object:
-    """The object behind one name of this path, from the resident module or the leaf that now defines it."""
-    if "resident" in _sources:
-        return vars(_sources["resident"])[name]
-    kind, target = _EXPORTS[name]
-    return vars(_sources[kind])[target]
-
+# The object behind each name of this path, from the resident module or the leaf that now defines it.
+_EXPORTED: dict[str, object] = {
+    name: vars(_sources["resident"])[name] if "resident" in _sources else vars(_sources[kind])[target]
+    for name, (kind, target) in _EXPORTS.items()
+}
+_export = _EXPORTED.__getitem__
 
 if not TYPE_CHECKING:
     AGENT_WRITES = _export("AGENT_WRITES")
@@ -262,18 +255,4 @@ __all__ = [
 ]
 
 
-class _CompatibilityModule(_ModuleType):
-    """Keep historical patch points synchronized, including deletion and restoration."""
-
-    def __setattr__(self, name: str, value: object) -> None:
-        for leaf, target in _PATCH_POINTS.get(name, ()):
-            setattr(leaf, target, value)
-        super().__setattr__(name, value)
-
-    def __delattr__(self, name: str) -> None:
-        super().__delattr__(name)
-        for leaf, target in _PATCH_POINTS.get(name, ()):
-            delattr(leaf, target)
-
-
-_sys.modules[__name__].__class__ = _CompatibilityModule
+keep_patch_points(__name__)
