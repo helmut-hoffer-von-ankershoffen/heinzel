@@ -77,7 +77,8 @@ export const viewSDK = {
   abi: 1,
   // What this app's SDK can do beyond the first ABI 1 release, so a view offers only what works here.
   // `form-long-values`: the confirmation shortens a long typed value, so a form may send a file as text.
-  features: ["form-long-values"] as readonly string[],
+  // `settings-diagnostics`: a connector's Diagnostics mounts the plugin's `settings` views only while it is open.
+  features: ["form-long-values", "settings-diagnostics"] as readonly string[],
   React,
   ReactDOM,
   router,
