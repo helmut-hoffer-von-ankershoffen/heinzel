@@ -6,7 +6,6 @@ import { ExternalLink, Info as InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { requestMenuAction } from "@/about/menu";
 import { useChangelog, useInfo, useReleased } from "@/api/queries";
-import { token } from "@/api/token";
 import { NATIVE_FOOTER, StatusItems, useShown } from "@/components/Contributions";
 import { FooterItem } from "@/components/FooterItem";
 import { FooterLayout, FooterMore, FooterPart } from "@/components/FooterLayout";
@@ -18,6 +17,7 @@ import { t } from "@/i18n";
 import { releaseTime } from "@/lib/releaseTime";
 import { zoneTime } from "@/lib/zoneTime";
 import { UpdateStatus } from "../features/runtime/UpdateStatus";
+import { useAgenda } from "./agenda";
 import { CalendarGlyph } from "./CalendarGlyph";
 import { CalendarSummary, calendarActions } from "./CalendarSummary";
 import { type AgendaData, glyphModel } from "./calendarModel";
@@ -28,26 +28,6 @@ import { PluginsPending } from "./PluginsPending";
 import { SignInProblem } from "./SignInProblem";
 
 type Meeting = AgendaData["current"] & object;
-type Agenda = AgendaData;
-
-/** `GET /api/org/agenda`; answers 404 until the server has it, which shows as no meeting. */
-function useAgenda() {
-  return useQuery({
-    queryKey: ["org", "agenda"],
-    queryFn: async ({ signal }): Promise<Agenda> => {
-      const request = new Request(new URL("/api/org/agenda", window.location.origin), {
-        signal,
-        cache: "no-store",
-        headers: { Authorization: `Bearer ${token() ?? ""}` },
-      });
-      const response = await fetch(request);
-      if (!response.ok) throw new Error("Calendar unavailable");
-      return (await response.json()) as Agenda;
-    },
-    refetchInterval: 60_000,
-    retry: false,
-  });
-}
 
 function useNow(): Date {
   const [now, setNow] = useState(() => new Date());
