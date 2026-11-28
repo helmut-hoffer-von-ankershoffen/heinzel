@@ -4,7 +4,7 @@ The kernel facade retains the published names; this leaf imports no runtime kern
 """
 
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, cast, get_args
 
@@ -63,6 +63,22 @@ class InfoLet(Let):
     __module__ = "heinzel.kernel._lets"
 
     provider: Callable[..., Mapping[str, Any] | BaseModel]
+
+
+@published_let
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OptionsLet(Let):
+    """The known values of a setting, looked up whenever Settings shows it: `name` is the setting, `team.layer`.
+
+    The provider may ask for injected services and returns the values, or a mapping of each value to its label. The
+    config report writes them into the setting's `x-options` (source `values`), so the web app offers a choice; one
+    that fails, returns nothing or takes too long leaves the setting as it was. Whether a value not listed may still
+    be typed is the setting's own `x-options: {free: ...}` (default: it may).
+    """
+
+    __module__ = "heinzel.kernel._lets"
+
+    provider: Callable[..., Iterable[str] | Mapping[str, str]]
 
 
 SetupPhase = Literal["identity", "membership", "connect", "work", "run"]

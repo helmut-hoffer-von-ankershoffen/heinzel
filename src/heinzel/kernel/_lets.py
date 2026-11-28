@@ -45,6 +45,9 @@ from heinzel.spec._basic_lets import (
     Let as _Let,
 )
 from heinzel.spec._basic_lets import (
+    OptionsLet as _OptionsLet,
+)
+from heinzel.spec._basic_lets import (
     ServiceLet as _ServiceLet,
 )
 from heinzel.spec._basic_lets import (
@@ -90,6 +93,7 @@ clean_text = _clean_text
 SETUP_PHASES = _SETUP_PHASES
 CredentialLet = _CredentialLet
 InfoLet = _InfoLet
+OptionsLet = _OptionsLet
 Let = _Let
 ServiceLet = _ServiceLet
 SetupLet = _SetupLet
@@ -140,6 +144,7 @@ __all__ = [
     "Mode",
     "ModuleSettings",
     "OperationLet",
+    "OptionsLet",
     "ProviderLet",
     "RenderableType",
     "Requirement",
