@@ -8,7 +8,7 @@ amends-0137: a tagged plugin is installed from its attested release wheel, not f
 related: 0094, 0134
 ---
 
-# 0167: Tagged plugins install their attested release wheel
+# 0168: Tagged plugins install their attested release wheel
 
 ## Context and Problem Statement
 

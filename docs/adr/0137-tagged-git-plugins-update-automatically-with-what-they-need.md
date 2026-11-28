@@ -4,7 +4,7 @@ date: 2026-11-07
 implementation: built
 decision-makers: maintainer
 amends: 0116
-amended-by: 0167
+amended-by: 0168
 amends-0116: plugins pinned to a tagged GitHub commit update automatically, together with the plugins they need
 related: 0094
 ---
