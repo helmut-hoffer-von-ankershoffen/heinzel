@@ -225,6 +225,20 @@ it("says a newer release waits for its acceptance, and only while it is held", (
   ).not.toContain("Heinzelmännchen 0.9.31 is held back; update by hand");
 });
 
+it("keeps telling the last failed update after its message was read, until one works", () => {
+  const failure = { at: at("09:15"), reason: "uv failed: a file exited 2" };
+  const view = describe({ ...base, plan: { ...plan, last_failure: failure } });
+  expect(view.rows.find((row) => row.id === "last-failure")).toMatchObject({
+    tone: "off",
+    text: "Last automatic update failed · 09:15",
+    detail: "uv failed: a file exited 2",
+  });
+  expect(
+    texts({ plan: { ...plan, last_failure: failure, message: "The automatic update didn't work." } }),
+  ).not.toContain("Last automatic update failed · 09:15");
+  expect(texts({ plan: { ...plan, last_failure: null } })).toEqual(["Heinzelmännchen 0.9.27 is up to date · 10:32"]);
+});
+
 it("tells a failed update once, not again as the plan's message", () => {
   const error = "uv is required to manage Heinzelmännchen's installation; it is not in /usr/bin, /bin.";
   const shown = texts({ plan: { ...plan, message: error }, problem: error });

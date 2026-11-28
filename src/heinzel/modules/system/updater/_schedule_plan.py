@@ -1,5 +1,6 @@
 """The update plan as data: what was found, the countdown, postponements, failures and the status the app shows."""
 
+import re
 import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -75,6 +76,10 @@ class Plan:
     """One line per plugin release the last check held back, because another plugin can't move with it."""
     core_held: str | None = None
     """A newer hz release the last check held back, because its release is not accepted (yet)."""
+    failed_at: datetime | None = None
+    """When the last automatic update failed; None once one worked (zeqvc)."""
+    failed_reason: str | None = None
+    """Why it failed, one short sentence without paths (`failure_reason`)."""
 
     @property
     def pending(self) -> bool:
@@ -103,6 +108,8 @@ class Plan:
             "followed": self.followed,
             "held_plugins": self.held_plugins,
             "core_held": self.core_held,
+            "failed_at": stamp(self.failed_at),
+            "failed_reason": self.failed_reason,
         }
 
     @classmethod
@@ -158,6 +165,8 @@ class Plan:
             plugin_commits=commits,
             followed=texts("followed"),
             held_plugins=texts("held_plugins"),
+            failed_at=when("failed_at"),
+            failed_reason=text("failed_reason"),
             core_held=text("core_held"),
         )
 
@@ -229,8 +238,13 @@ def postpone(plan: Plan, now: datetime) -> None:
     plan.postponements += 1
 
 
-def failed(plan: Plan, message: str, now: datetime, running: str | None = None) -> None:
-    """Keep the news, wait at least six hours, and say what happened once, naming the version still `running`."""
+def failed(plan: Plan, message: str, now: datetime, running: str | None = None, reason: str | None = None) -> None:
+    """Keep the news, wait at least six hours, and say what happened once, naming the version still `running`.
+
+    The failure's time and `reason` (else `message`) stay until an update works, for the Updates pane and the log.
+    """
+    plan.failed_at = now
+    plan.failed_reason = failure_reason(reason or message)
     plan.failed_on = running
     plan.applying = False
     plan.apply_at = None
@@ -278,6 +292,17 @@ def not_newer(release: str, running: str) -> bool:
         return False
 
 
+_PATH = re.compile(r"(?:~|\.{1,2})?/[^\s'\"`,;:()]+")
+"""An absolute, home or relative path in a failure's words."""
+REASON_LENGTH = 200
+
+
+def failure_reason(words: str) -> str:
+    """A failure's words as one short line for the person: paths become `a file`, at most `REASON_LENGTH` chars."""
+    line = " ".join(_PATH.sub("a file", words).split())
+    return line if len(line) <= REASON_LENGTH else line[: REASON_LENGTH - 1].rstrip() + "\u2026"
+
+
 def failure_message(running: str) -> str:
     """The one plain message after a failed attempt."""
     return (
@@ -297,6 +322,18 @@ class PluginHold(BaseModel):
     how: Literal["git", "folder", "link"] | None = Field(
         default=None, description="Where a source plugin comes from: a git repository, a folder or a URL."
     )
+
+
+class UpdateFailure(BaseModel):
+    """When the last automatic update failed and why, in one short line without paths."""
+
+    at: datetime = Field(description="When it failed.")
+    reason: str = Field(description="Why, in one short line without paths.")
+
+    @classmethod
+    def of(cls, at: datetime | None, reason: str | None) -> "UpdateFailure | None":
+        """The failure a plan keeps, or None when it keeps none."""
+        return cls(at=at, reason=reason) if at is not None and reason is not None else None
 
 
 class AutoUpdateStatus(BaseModel):
@@ -354,6 +391,11 @@ class AutoUpdateStatus(BaseModel):
         default=None,
         description="Why the last look for news or the last automatic update failed, in the words the failure gave; "
         "None when the last look and the last update went well.",
+    )
+    last_failure: UpdateFailure | None = Field(
+        default=None,
+        description="The last automatic update that failed, kept across restarts until one works; None after a "
+        "success or before any failure.",
     )
 
 

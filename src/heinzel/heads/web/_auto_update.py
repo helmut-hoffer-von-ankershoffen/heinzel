@@ -5,6 +5,7 @@ serves them, hands them the client context's guarded state folder and refreshes 
 """
 
 import logging
+import logging.handlers
 import os
 import platform
 import threading
@@ -12,7 +13,7 @@ import weakref
 from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable
 from pathlib import Path
 from subprocess import SubprocessError
-from typing import Any, ClassVar
+from typing import Any, ClassVar, override
 
 from fastapi import FastAPI, HTTPException, Response
 
@@ -21,10 +22,12 @@ from heinzel.heads._stream import WORK
 from heinzel.heads.web._updates import DESKTOP_UPDATE_PATH
 from heinzel.kernel import Installation
 from heinzel.kernel._desktop_isolation import desktop_isolated
+from heinzel.kernel._logging import JsonFormatter, log_event
 from heinzel.modules.system.client import open_updater_file, private_directory
 from heinzel.modules.system.updater.api import Activity, AutoUpdateStatus, Schedule, StateFiles
 
 __all__ = [
+    "AUTO_UPDATE_LOG",
     "AUTO_UPDATE_PATH",
     "STATE_FILES",
     "Activity",
@@ -40,10 +43,50 @@ STATE_FILES = StateFiles(private_directory, open_updater_file)
 """The client context's checks on the state folder, which the plan's file and locks go through."""
 
 
+AUTO_UPDATE_LOG = "auto-update.log"
+LOG_BYTES = 1024 * 1024
+LOG_FILES = 3
+_LOGGERS = ("heinzel.heads.web._auto_update", "heinzel.web.auto_update")
+"""Where the plan, its release checks and its structured events log."""
+
+
+def log_to_file(folder: Path) -> logging.Handler:
+    """Write the updater's log at INFO to `folder/auto-update.log` (1 MB, 3 files), replacing an earlier file's.
+
+    INFO is below the default level, and the desktop app drops the server's stderr: without the file a failed
+    update leaves no trace (zeqvc). The terminal handler keeps its own level, so it shows no more than before.
+    """
+    handler = logging.handlers.RotatingFileHandler(
+        folder / AUTO_UPDATE_LOG, maxBytes=LOG_BYTES, backupCount=LOG_FILES - 1, encoding="utf-8"
+    )
+    (folder / AUTO_UPDATE_LOG).chmod(0o600)
+    handler.setLevel(logging.INFO)
+    handler.setFormatter(JsonFormatter())
+    for name in _LOGGERS:
+        logger = logging.getLogger(name)
+        for old in [h for h in logger.handlers if isinstance(h, logging.handlers.RotatingFileHandler)]:
+            logger.removeHandler(old)
+            old.close()
+        logger.addHandler(handler)
+        logger.setLevel(min(logger.getEffectiveLevel(), logging.INFO))
+    return handler
+
+
 class AutoUpdater(Schedule):
     """The update plan of one `hz ui serve` server, on the client context's guarded state folder."""
 
     files: ClassVar[StateFiles] = STATE_FILES
+
+    @override
+    def __init__(self, kernel: Any, **kwargs: Any) -> None:
+        """Load the plan as `Schedule` does, and keep its log in the state folder."""
+        folder = kernel.settings.state_dir / "web"
+        try:
+            with private_directory(folder):  # owner-only before the log file goes in
+                log_to_file(folder)
+        except (OSError, HeinzelError) as exc:
+            log_event(log, "update.auto.log_file", level=logging.WARNING, outcome="error", error=str(exc))
+        super().__init__(kernel, **kwargs)
 
     def _refresh_desktop(self) -> None:
         """Bring an already installed desktop shell up to this running stable Core."""

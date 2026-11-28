@@ -30,6 +30,8 @@ export type AutoUpdateStatus = {
   core_held?: string | null;
   /** Why the last look for news or the last automatic update failed; null when they went well. */
   error?: string | null;
+  /** The last automatic update that failed, kept across restarts until one works; its reason has no paths. */
+  last_failure?: { at: string; reason: string } | null;
   core_checked?: boolean | null;
   plugins_checked?: boolean | null;
 };
