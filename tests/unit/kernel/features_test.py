@@ -33,7 +33,15 @@ def test_an_unregistered_name_in_code_is_a_bug():
 
 
 @pytest.mark.parametrize(
-    "retired", ["persistent_web", "sidebar_browser", "durable_agents", "connected_frontdoor", "connected_channels"]
+    "retired",
+    [
+        "persistent_web",
+        "sidebar_browser",
+        "durable_agents",
+        "connected_frontdoor",
+        "connected_channels",
+        "captured_writes",
+    ],
 )
 def test_retired_preview_setting_is_harmless_without_hiding_other_unknown_flags(retired):
     settings = Settings(features={retired, "misspelled"})
@@ -55,3 +63,12 @@ def test_the_deleted_connected_channels_flag_switches_nothing_on():
     assert unknown_features(settings) == []
     with pytest.raises(KeyError):
         feature_enabled(settings, "connected_channels")
+
+
+def test_the_deleted_captured_writes_flag_switches_nothing_on():
+    """ADR 0121 was not built: the captured-write preview, its tools and its review UI are gone."""
+    settings = Settings(features=frozenset({"captured_writes"}))
+    assert "captured_writes" not in FEATURES
+    assert unknown_features(settings) == []
+    with pytest.raises(KeyError):
+        feature_enabled(settings, "captured_writes")

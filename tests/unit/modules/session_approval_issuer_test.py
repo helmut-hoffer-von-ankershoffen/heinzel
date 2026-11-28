@@ -42,7 +42,6 @@ def _issuer(service, status=None):
     [
         ("publish-draft-workflow", "Draft workflow review is unavailable"),
         ("share-draft-link", "Draft workflow review is unavailable"),
-        ("execute-captured-write", "Captured write review is unavailable"),
         ("queue-agent-notification", "Notification review is unavailable"),
         ("approve-connected-read-set", "Connected read-set review is unavailable"),
         ("approve-connected-read", "Connected read review is unavailable"),
@@ -61,7 +60,7 @@ def test_review_without_a_kernel_is_refused_with_the_specific_reason(service, op
 )
 def test_malformed_approval_arguments_are_refused(service, arguments):
     with pytest.raises(HeinzelError, match="Approval is invalid or unavailable"):
-        _issuer(service).review("heinzel", "execute-captured-write", arguments)
+        _issuer(service).review("heinzel", "publish-draft-workflow", arguments)
 
 
 @pytest.mark.parametrize(
@@ -70,7 +69,6 @@ def test_malformed_approval_arguments_are_refused(service, arguments):
         ("approve-agent-schedule", "Schedule review is unavailable"),
         ("approve-connected-read", "Connected read review is unavailable"),
         ("queue-agent-notification", "Notification review is unavailable"),
-        ("execute-captured-write", "Captured write review is unavailable"),
     ],
 )
 def test_issue_without_a_kernel_is_refused(service, operation, message):
@@ -80,7 +78,7 @@ def test_issue_without_a_kernel_is_refused(service, operation, message):
 
 @pytest.mark.parametrize(
     "operation",
-    ["approve-connected-read", "queue-agent-notification", "approve-agent-schedule", "execute-captured-write"],
+    ["approve-connected-read", "queue-agent-notification", "approve-agent-schedule"],
 )
 def test_applied_without_a_kernel_is_never_assumed(service, operation):
     assert _issuer(service).applied("heinzel", operation, REVIEWED) is False

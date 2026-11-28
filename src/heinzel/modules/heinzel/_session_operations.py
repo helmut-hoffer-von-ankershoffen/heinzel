@@ -14,7 +14,6 @@ from heinzel import Config, ConfiguredApiAccess, CurrentUser, HeinzelError, Modu
 from heinzel.kernel import (
     PRIVATE_WRITE,
     AiModelsSource,
-    CapturedWriteService,
     CheckInChatContext,
     CheckInChatContextSource,
     CheckInHistoryMessage,
@@ -33,9 +32,6 @@ from heinzel.modules.heinzel._autonomous_schedule import (
     ScheduleReviewPage,
     ScheduleReviewView,
 )
-from heinzel.modules.heinzel._captured_write_binding import SelectedWriteService
-from heinzel.modules.heinzel._captured_write_host import CapturedWriteHost, review_payload
-from heinzel.modules.heinzel._captured_write_operations import register_captured_write_operations
 from heinzel.modules.heinzel._connected_grants import (
     ConnectedGrant,
     ConnectedGrantProposal,
@@ -175,14 +171,6 @@ class _SessionApprovalIssuer(ApprovalIssuer):
         grants = ConnectedReadGrants(self.service, current, self.kernel)
         return ConnectedReadSetApprovals(ConnectedReadSetReviews(sets, grants))
 
-    def _write_host(self) -> CapturedWriteHost:
-        if self.kernel is None:
-            msg = "Captured write review is unavailable"
-            raise HeinzelError(msg)
-        return CapturedWriteHost(
-            self.service, self.kernel.resolve(CurrentUser), self.kernel.resolve(SelectedWriteService)
-        )
-
     def _draft_host(self) -> DraftWorkflowPublication:
         if self.kernel is None:
             msg = "Draft workflow review is unavailable"
@@ -198,9 +186,6 @@ class _SessionApprovalIssuer(ApprovalIssuer):
                 host.verify_ports(terms)
                 return grant_payload(terms)
             return share_payload(DraftWorkflowShare(host).current(session, request))
-        if module == "heinzel" and operation == "execute-captured-write":
-            session, request = self._model_args(arguments)
-            return self._write_host().review(session, request)
         return self._review_existing(module, operation, arguments)
 
     def _review_existing(self, module: str, operation: str, arguments: dict[str, JsonValue]) -> dict[str, JsonValue]:
@@ -305,12 +290,6 @@ class _SessionApprovalIssuer(ApprovalIssuer):
             if operation == "publish-draft-workflow":
                 return host.issue(session, request, provenance)
             return DraftWorkflowShare(host).issue(session, request, provenance)
-        if module == "heinzel" and operation == "execute-captured-write":
-            if arguments.get("review") != self.review(module, operation, arguments):
-                msg = "The reviewed write draft is unavailable or changed"
-                raise HeinzelError(msg)
-            session, request = self._model_args(arguments)
-            return self._write_host().issue(session, request, provenance)
         return self._issue_existing(module, operation, arguments, provenance)
 
     def _issue_existing(self, module: str, operation: str, arguments: dict[str, JsonValue], provenance: str) -> str:
@@ -379,15 +358,6 @@ class _SessionApprovalIssuer(ApprovalIssuer):
             if operation == "publish-draft-workflow":
                 return arguments.get("review") == grant_payload(draft_host.published(session, request, active=False))
             return DraftWorkflowShare(draft_host).applied(session, request, arguments.get("review"))
-        if module == "heinzel" and operation == "execute-captured-write":
-            if self.kernel is None:
-                return False
-            session, request = self._model_args(arguments)
-            host = CapturedWriteHost(self.service, self.kernel.resolve(CurrentUser), CapturedWriteService())
-            return (
-                arguments.get("review") == review_payload(host.current(session, request))
-                and host.status(session, request) == "acknowledged"
-            )
         return self._applied_existing(module, operation, arguments)
 
     def _applied_existing(self, module: str, operation: str, arguments: dict[str, JsonValue]) -> bool:
@@ -992,7 +962,6 @@ def _register_review_services(module: Module) -> None:
     _register_connected_read_set_operations(module)
     _register_autonomous_schedule_operations(module)
     _register_history_search(module)
-    register_captured_write_operations(module)
     register_draft_workflow_operations(module)
 
 

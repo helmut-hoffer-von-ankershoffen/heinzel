@@ -36,7 +36,6 @@ from heinzel.modules.heinzel._activity import (
     OVERLOAD_QUEUE,
     ActivityFacts,
     activity,
-    open_write_drafts,
     recently,
     run_counts,
 )
@@ -2037,8 +2036,9 @@ class SessionCrud(ApprovalIssuer):
             approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
             state = _session_state(schedule, retired=is_retired(events))
             runs = run_counts(events, now)
-            # Reuses the captured-write host's projection and the schedule view already read: no extra bodies.
-            waiting = len(open_write_drafts(events)) + int(schedule is not None and schedule.status == "proposed")
+            # Reuses the schedule view already read: no extra bodies. Drafts of the deleted captured-write preview
+            # stay in the journal, unread.
+            waiting = int(schedule is not None and schedule.status == "proposed")
             facts = ActivityFacts(
                 paused=state == "paused",
                 stuck=runs.last_run_failed,

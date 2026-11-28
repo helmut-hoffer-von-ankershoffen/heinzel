@@ -173,12 +173,6 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Search the current owner's conversations with explicit bounded progress. | — | — | — | `POST /api/heinzel/search-agent-conversations` | yes |  |
 | Search privately by POST so terms do not appear in request URLs; this changes no state. | — | — | — | `POST /api/heinzel/search-conversation` | yes |  |
 | Search a disposable private text index; its coverage is not a completeness guarantee. | — | — | — | `POST /api/heinzel/indexed-conversation-search` | yes |  |
-| Persist a local draft without writing to a provider or granting authority. | — | — | — | `POST /api/heinzel/propose-captured-write` | yes |  |
-| Execute one exact confirmed conditional write or leave its outcome uncertain. | — | — | — | `POST /api/heinzel/execute-captured-write` | yes |  |
-| Drafts waiting for your decision, with their exact terms; reading them writes nothing. | — | — | — | `GET /api/heinzel/pending-captured-writes` |  |  |
-| Set a draft aside without writing it. | — | — | — | `POST /api/heinzel/discard-captured-write` | yes |  |
-| Read the owner's recorded disposition without repeating a provider operation. | — | — | — | `GET /api/heinzel/captured-write-status` |  |  |
-| Inspect recorded write activity without contacting a provider or authorizing effects. | — | — | — | `GET /api/heinzel/captured-write-activity-page` |  |  |
 | Read bounded release draft activity in the owner's personal chat. | — | — | — | `GET /api/heinzel/release-draft-activity` |  |  |
 | Capture the current edited draft and return the identity for a separate chat confirmation. | — | — | — | `POST /api/heinzel/prepare-release-draft-share` | yes |  |
 | Request review of exact private draft and target; membership and authority are unverified. | — | — | — | `POST /api/heinzel/propose-skill-sharing` | yes |  |
@@ -513,7 +507,6 @@ Chat with the agent runner about where you are; it acts through hz once you conf
 | Stage a schedule action for review in chat; creating the proposal never changes or activates it. | `hz chat propose-schedule-control` | — | — | `POST /api/system/runner/chat/propose-schedule-control` | yes |  |
 | Stage the exact current model policy for human review; no grant or model call is made. | `hz chat propose-model-policy` | — | — | `POST /api/system/runner/chat/propose-model-policy` | yes |  |
 | Stage current agent contract terms for human review. | `hz chat propose-agent-contract` | — | — | `POST /api/system/runner/chat/propose-agent-contract` | yes |  |
-| Stage exact owner-private captured write terms for separate human confirmation. | `hz chat propose-captured-write` | — | — | `POST /api/system/runner/chat/propose-captured-write` | yes |  |
 | Stage one exact notification draft for a human decision; no notice is sent. | `hz chat propose-agent-notification` | — | — | `POST /api/system/runner/chat/propose-agent-notification` | yes |  |
 | Stage current connected-read terms for an explicit human decision. | `hz chat propose-connected-read-review` | — | — | `POST /api/system/runner/chat/propose-connected-read-review` | yes |  |
 | Stage the current read-set review for an explicit human decision. | `hz chat propose-connected-read-set-review` | — | — | `POST /api/system/runner/chat/propose-connected-read-set-review` | yes |  |
