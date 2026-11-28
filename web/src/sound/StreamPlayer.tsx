@@ -8,6 +8,7 @@ import { t } from "@/i18n";
 import { isIOS } from "@/lib/browser";
 import { useNativeSurface } from "@/lib/nativeSurface";
 import { refreshName } from "@/lib/refreshFeedback";
+import { useNowPlaying } from "./nowPlaying";
 import { ArtworkStage, PlayerCard } from "./PlayerCard";
 import { PlayerHelp } from "./PlayerHelp";
 import { page, useSoundSetting } from "./queries";
@@ -315,6 +316,12 @@ function Player({
     }, STEP_MS);
     return () => clearInterval(timer);
   }, [ready, level.gain, level.seconds, level.playing, send, deviceVolume]);
+
+  // The system's Now Playing, and on iPhone the Dynamic Island, follow what the person asked for.
+  useNowPlaying(
+    { title: soundscape.title, artist: "YouTube", playing: level.playing },
+    { play: () => resume(soundscape.name), pause, stop },
+  );
 
   if (!src) return null;
   const helpPane = (
