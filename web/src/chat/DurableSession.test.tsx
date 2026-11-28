@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { routes } from "@/App";
@@ -1988,13 +1989,16 @@ it("shows the reply as the Heinzel writes it, then only the final message from t
   fireEvent.keyDown(composer, { key: "Enter" });
   // The partial reply grows in a Heinzel bubble in place of "thinking"; it is busy, not a live region.
   const partial = (await screen.findByText("Hello from")).closest("[data-streaming]") as HTMLElement;
-  fireEvent.click(screen.getByRole("button", { name: "Chat diagnostics" }));
+  const diagnosticsTrigger = screen.getByRole("button", { name: "Chat diagnostics" });
+  fireEvent.click(diagnosticsTrigger);
   expect(await screen.findByText("Preparation: 12 ms")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Internal/ }));
   expect(screen.getByText("doctor")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Back to chat diagnostics" }));
-  fireEvent.click(screen.getByRole("button", { name: "Close chat diagnostics" }));
+  screen.getByRole("button", { name: "Close chat diagnostics" }).focus();
+  await userEvent.keyboard("{Enter}");
   expect(screen.queryByRole("complementary", { name: "Chat diagnostics" })).not.toBeInTheDocument();
+  expect(diagnosticsTrigger).toHaveFocus();
   expect(partial).toHaveAttribute("data-message-speaker", "heinzel");
   expect(partial).toHaveAttribute("aria-busy", "true");
   expect(partial.closest("[aria-live]")).toBeNull();

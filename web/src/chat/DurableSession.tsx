@@ -208,6 +208,7 @@ function DurableSessionView({
   const { state: routeState } = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const diagnosticsTrigger = useRef<HTMLButtonElement>(null);
   const [diagnostics, setDiagnostics] = useState<{ id: string; snapshot: Diagnostics }[]>([]);
   const pendingSearchJump = conversationJump(routeState, sessionId);
   const {
@@ -268,6 +269,10 @@ function DurableSessionView({
   const closeSearch = () => {
     setSearchOpen(false);
     document.querySelector<HTMLElement>(`button[aria-label="${t("oneChat.moreLabel")}"]`)?.focus();
+  };
+  const closeDiagnostics = () => {
+    setDiagnosticsOpen(false);
+    diagnosticsTrigger.current?.focus({ preventScroll: true });
   };
   // A result opens its message here, or that Heinzel's chat at the message; the review links of this chat are dropped.
   const jumpTo = (target: string, cursor: string) => {
@@ -985,10 +990,11 @@ function DurableSessionView({
         searchOpen={searchOpen}
         onSearch={() => setSearchOpen((open) => !open)}
         diagnosticsOpen={diagnosticsOpen}
+        diagnosticsTrigger={diagnosticsTrigger}
         onDiagnostics={() => setDiagnosticsOpen((open) => !open)}
         onClose={onClose}
       />
-      {diagnosticsOpen && <ChatDiagnostics turns={diagnostics} onClose={() => setDiagnosticsOpen(false)} />}
+      {diagnosticsOpen && <ChatDiagnostics turns={diagnostics} onClose={closeDiagnostics} />}
       <div ref={list} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {query.isPending && <p role="status">{t("state.loading")}</p>}
         {query.isError && <p role="alert">{t("durable.unavailable")}</p>}
