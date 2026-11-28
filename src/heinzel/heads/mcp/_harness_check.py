@@ -215,8 +215,8 @@ def uninstall(
 ) -> HarnessCheck:
     """Remove a configuration file only when it is byte for byte the one hz writes; anything else stays untouched.
 
-    A file that also holds other servers or settings is never rewritten: removing hz's entry from it is the person's
-    edit (the result says `conflicting` or `matching` and the path).
+    A user file that also holds other servers or settings loses only the entry hz's receipt says it wrote there
+    (`mcp-install`); any other file is never rewritten: removing hz's entry from it is the person's edit.
 
     Raises:
         HeinzelError: If the target is unsafe, or the file holds more than hz's own entry.
@@ -227,6 +227,10 @@ def uninstall(
         if data is None or _classify(client, data) == "missing":
             return HarnessCheck(client, scope, path, "missing")
         if data != own_bytes(client):
+            from heinzel.heads.mcp._harness_install import remove_entry  # noqa: PLC0415 - it imports this module
+
+            if scope is Scope.USER and remove_entry(client, path, data):
+                return HarnessCheck(client, scope, path, "missing")
             msg = f"{path} holds more than hz's entry; remove the `{SERVER}` server there yourself."
             raise HeinzelError(msg)
         try:
