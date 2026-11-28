@@ -21,6 +21,11 @@ these leaves beneath it.
 
 from types import ModuleType as _ModuleType
 
+# The kernel paths this module loaded first before the split, in the same order: `kernel._lets` must be in memory
+# before `spec._basic_lets` builds its dataclasses, so their generated methods keep the published `__module__`.
+from heinzel.kernel import _config as _config  # noqa: PLC0414 - load order only
+from heinzel.kernel import _errors as _errors  # noqa: PLC0414 - load order only
+from heinzel.kernel import _lets as _lets  # noqa: PLC0414 - load order only
 from heinzel.services.core import _capabilities as _runtime
 from heinzel.services.core import _capability_routing as _routing
 from heinzel.services.core._capabilities import Capabilities, CapabilityView
