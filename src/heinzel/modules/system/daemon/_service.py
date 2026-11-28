@@ -121,6 +121,7 @@ from heinzel.modules.system.daemon._ownership import (
 )
 from heinzel.modules.system.daemon._quiescence import QuiescenceChecks as _Quiescence
 from heinzel.modules.system.daemon._removal import OfflineRemoval as _Removal
+from heinzel.modules.system.daemon._resident import RESIDENT_INTERVAL_MINUTES, ResidentView, resident_view
 from heinzel.modules.system.daemon._resident import ResidentService as _Resident
 from heinzel.modules.system.daemon._runtime import (
     Outcome,
@@ -140,6 +141,7 @@ from heinzel.modules.system.daemon._runtime import (
 from heinzel.modules.system.daemon._units import (
     LABEL,
     LOGIN_ITEM_HINT,
+    MODES,
     NOTIFIER_APP,
     PLATFORMS,
     SYSTEMD_NAME,
@@ -147,6 +149,7 @@ from heinzel.modules.system.daemon._units import (
     launchd_plist,
     plist_path,
     systemd_paths,
+    systemd_resident_timer,
     systemd_service,
     systemd_timer,
 )
@@ -394,16 +397,23 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             "Nothing was changed; `hz system daemon status` and `hz system doctor` show the service."
         )
 
-    def install(self, interval: timedelta, *, dry_run: bool = False, notifier: bool = True) -> Installed:
+    def install(
+        self, interval: timedelta, *, dry_run: bool = False, notifier: bool = True, mode: str = "tick"
+    ) -> Installed:
         """Install under the lifecycle writer lock, or report a concurrent change.
+
+        `mode` is `resident` (one supervisor, ADR 0167) or `tick` (a timer every `interval`, ADR 0020).
 
         Raises:
             HeinzelError: If another lifecycle writer is active or installation fails.
         """
+        if mode not in MODES:
+            msg = f"The mode must be resident or tick, not {mode!r}."
+            raise HeinzelError(msg)
         self._minutes(interval)
         self._unit_paths()
         if dry_run:
-            return self._install_locked(interval, dry_run=True, notifier=notifier)
+            return self._install_locked(interval, dry_run=True, notifier=notifier, mode=mode)
         if not self.await_lifecycle():
             raise HeinzelError(self._lifecycle_refusal(busy=True))
         self._recover_abandoned_mutation()
@@ -417,7 +427,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             if self._handover_pending():
                 msg = "The daemon lifecycle is changing or requires recovery; inspect it before installing."
                 raise HeinzelError(msg)
-            return self._install_locked(interval, notifier=notifier)
+            return self._install_locked(interval, notifier=notifier, mode=mode)
 
     def _capture_install_files(self) -> dict[Path, bytes | None]:
         result: dict[Path, bytes | None] = {}
@@ -439,7 +449,13 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
         return result
 
     def _install_locked(
-        self, interval: timedelta, *, dry_run: bool = False, notifier: bool = True, operation: str = "system.daemon"
+        self,
+        interval: timedelta,
+        *,
+        dry_run: bool = False,
+        notifier: bool = True,
+        operation: str = "system.daemon",
+        mode: str = "tick",
     ) -> Installed:
         """Replace only an exact owned profile, retaining existing activation and truthful recovery.
 
@@ -447,9 +463,9 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             HeinzelError: If identity is foreign, changes, or loading/recovery cannot be verified.
             OSError: If the private files cannot be observed or written.
         """
-        minutes = self._minutes(interval)
+        minutes = RESIDENT_INTERVAL_MINUTES if mode == "resident" else self._minutes(interval)
         executable = self._shim(dry_run=dry_run)
-        files = self._unit_files(executable, minutes)
+        files = self._unit_files(executable, minutes, mode)
         if dry_run:
             return Installed(
                 platform=self._platform,
@@ -458,6 +474,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
                 files=files,
                 commands=[],
                 dry_run=True,
+                mode=mode,
             )
         original = self._capture_install_files()
         log_directory = _handover_absolute_path(self.log_path.parent)
@@ -465,12 +482,12 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             private_directory(log_directory, create=False)
         original_request = self._validated_install_history()
         previous = self.owned_manager_state(executable.parent)
-        if previous.pid is not None:
+        if previous.pid is not None and self._mode() != "resident":  # a resident supervisor drains when stopped
             msg = "An owned daemon tick is still running; nothing was replaced. Inspect status after it finishes."
             raise HeinzelError(msg)
         existing = any(content is not None for content in original.values())
         wanted = previous if existing else ManagerState(registered=True, active=True, enabled=True)
-        commands = self._install_commands(previous, wanted)
+        commands = self._install_commands(previous, wanted, mode)
         darwin = self._platform == "darwin"
         phases = Phases(
             self._kernel.resolve(Progress),
@@ -495,6 +512,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             self.state_dir / "install.json": json.dumps(
                 {
                     "interval_minutes": minutes,
+                    **({"mode": mode} if mode == "resident" else {}),
                     "executable": str(executable),
                     "platform": self._platform,
                     "installed_at": self._clock().isoformat(),
@@ -538,6 +556,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             commands=commands,
             dry_run=False,
             hint=hint,
+            mode=mode,
         )
 
     def _validated_install_history(self) -> str | None:
@@ -573,7 +592,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
                 write_private(path, content, shared_dir=True)
             expected[path] = content.encode()
 
-    def _install_commands(self, previous: ManagerState, wanted: ManagerState) -> list[list[str]]:
+    def _install_commands(self, previous: ManagerState, wanted: ManagerState, mode: str = "tick") -> list[list[str]]:
         if self._platform == "darwin":
             return [
                 *([["/bin/launchctl", "bootout", f"gui/{self._uid()}/{LABEL}"]] if previous.registered else []),
@@ -584,10 +603,17 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
                 ),
             ]
         timer = f"{SYSTEMD_NAME}.timer"
+        service = f"{SYSTEMD_NAME}.service"
         return [
             ["/usr/bin/systemctl", "--user", "daemon-reload"],
             ["/usr/bin/systemctl", "--user", "enable" if wanted.enabled else "disable", timer],
             ["/usr/bin/systemctl", "--user", "restart" if wanted.active else "stop", timer],
+            # The resident supervisor drains on the restart's SIGTERM and starts again with the new definition.
+            *(
+                [["/usr/bin/systemctl", "--user", "restart" if wanted.active else "stop", service]]
+                if mode == "resident"
+                else []
+            ),
         ]
 
     def _load_and_verify(
@@ -624,7 +650,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
     ) -> bool:
         try:
             current = self.owned_manager_state(executable.parent)
-            if current.pid is not None:
+            if current.pid is not None and self._mode() != "resident":
                 return False
             if self._platform == "darwin" and current.registered:
                 stopped = self.owned_manager_command(["/bin/launchctl", "bootout", f"gui/{self._uid()}/{LABEL}"])
@@ -633,7 +659,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             restoring = self._capture_install_files()
             self._restore_units(original, expected=restoring)
             for command in self._install_commands(
-                ManagerState(registered=False, active=False, enabled=False), previous
+                ManagerState(registered=False, active=False, enabled=False), previous, self._mode()
             ):
                 result = self.owned_manager_command(command)
                 if result.returncode != 0:
@@ -730,8 +756,9 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             if not installed or "interval_minutes" not in recorded:
                 return Restarted(restarted=False, version=__version__, interval_minutes=None)
             minutes = int(recorded["interval_minutes"])
-            self._install_locked(timedelta(minutes=minutes), operation="system.daemon.restart")
-            return Restarted(restarted=True, version=__version__, interval_minutes=minutes)
+            mode = self._mode()
+            self._install_locked(timedelta(minutes=minutes), operation="system.daemon.restart", mode=mode)
+            return Restarted(restarted=True, version=__version__, interval_minutes=minutes, mode=mode)
 
     def capture_handover(self) -> DaemonHandoverPlan:
         """Observe pre-change eligibility without installing, loading or starting a daemon.
@@ -848,7 +875,8 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
         executable = self._shim(dry_run=False)
         before = self._capture_install_files()
         previous = self.owned_manager_state(executable.parent)
-        if previous.pid is not None:
+        resident = self._mode() == "resident"
+        if previous.pid is not None and not resident:
             msg = "A daemon tick is still running; no service or files were removed."
             raise HeinzelError(msg)
         history = self._capture_uninstall_history(before)
@@ -872,6 +900,10 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
                     raise HeinzelError(msg)
                 commands.append(command)
                 self.owned_manager_command(command)
+                if resident and self._platform == "linux":  # the supervisor drains on SIGTERM
+                    command = ["/usr/bin/systemctl", "--user", "stop", f"{SYSTEMD_NAME}.service"]
+                    commands.append(command)
+                    self.owned_manager_command(command)
             stopped = self.owned_manager_state(executable.parent)
             if stopped.active or stopped.pid is not None or (self._platform == "darwin" and stopped.registered):
                 msg = "The daemon is not confirmed stopped; its definitions and recovery gate were retained."
@@ -930,7 +962,13 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
                 loaded = self.owned_manager_state(executable.parent).active
         except (OSError, ValueError, HeinzelError):
             owned = False
+        resident = resident_view(heartbeat, self._clock()) if installed else ResidentView()
         return DaemonStatus(
+            mode=self._mode() if installed else None,
+            supervisor=resident.supervisor,
+            tasks=resident.tasks,
+            keeping=resident.keeping,
+            overdue=resident.overdue,
             owned=owned,
             platform=self._platform,
             installed=installed,
@@ -1726,11 +1764,21 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
         msg = f"The daemon supports macOS (launchd) and Linux (systemd), not {self._platform}."
         raise HeinzelError(msg)
 
-    def _unit_files(self, executable: Path, minutes: int) -> dict[Path, str]:
+    def _mode(self) -> str:
+        """How the installed service runs: `resident` when the install record says so, else `tick` (ADR 0167)."""
+        return "resident" if self._read_state("install.json").get("mode") == "resident" else "tick"
+
+    def _unit_files(self, executable: Path, minutes: int, mode: str | None = None) -> dict[Path, str]:
         paths = self._unit_paths()
+        resident = (mode or self._mode()) == "resident"
         if self._platform == "darwin":
-            return {paths[0]: launchd_plist(executable, minutes, self.log_path.parent, self._profile)}
-        return {paths[0]: systemd_service(executable, self._profile), paths[1]: systemd_timer(minutes)}
+            return {
+                paths[0]: launchd_plist(executable, minutes, self.log_path.parent, self._profile, resident=resident)
+            }
+        return {
+            paths[0]: systemd_service(executable, self._profile, resident=resident),
+            paths[1]: systemd_resident_timer() if resident else systemd_timer(minutes),
+        }
 
     def _command(self, executable: str, *args: str) -> list[str]:
         """A command with its executable resolved on PATH.

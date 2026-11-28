@@ -38,7 +38,15 @@ from heinzel.modules.system.daemon._ownership import (
     tick_environment,
 )
 from heinzel.modules.system.daemon._runtime import held, lock
-from heinzel.modules.system.daemon._units import LABEL, PLATFORMS, SYSTEMD_NAME, plist_path, systemd_paths
+from heinzel.modules.system.daemon._units import (
+    LABEL,
+    PLATFORMS,
+    SERVE,
+    SYSTEMD_NAME,
+    TICK,
+    plist_path,
+    systemd_paths,
+)
 
 
 class QuiescenceChecks:
@@ -199,7 +207,7 @@ class QuiescenceChecks:
                     msg = "The daemon's manager registration is unknown; nothing was changed."
                     raise HeinzelError(msg)
                 return ManagerState(registered=False, active=False, enabled=False)
-            state = launchd_owned(result.stdout, plist_path(self.unit_dir), executable, environment)
+            state = launchd_owned(result.stdout, plist_path(self.unit_dir), executable, environment, self._arguments())
         else:
             outputs: list[str] = []
             for unit in (f"{SYSTEMD_NAME}.service", f"{SYSTEMD_NAME}.timer"):
@@ -216,11 +224,17 @@ class QuiescenceChecks:
                     msg = "The daemon's user manager unit cannot be inspected; nothing was changed."
                     raise HeinzelError(msg)
                 outputs.append(result.stdout)
-            state = systemd_owned(outputs[0], outputs[1], systemd_paths(self.unit_dir), executable, environment)
+            state = systemd_owned(
+                outputs[0], outputs[1], systemd_paths(self.unit_dir), executable, environment, self._arguments()
+            )
         if state.registered and not self.owned_unit_state(binary):
             msg = "A daemon label is loaded without this profile's exact owned files; nothing was changed."
             raise HeinzelError(msg)
         return state
+
+    def _arguments(self) -> tuple[str, ...]:
+        """What the installed unit runs: the resident supervisor or the tick (ADR 0167)."""
+        return SERVE if self._read_state("install.json").get("mode") == "resident" else TICK
 
     def _quiescence_unit_state(self, binary: Path) -> bool:
         paths = self._unit_paths()

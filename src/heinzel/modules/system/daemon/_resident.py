@@ -16,19 +16,31 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Callable
-from datetime import datetime
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from types import FrameType
 from typing import TYPE_CHECKING
+
+from pydantic import TypeAdapter
 
 from heinzel import HeinzelError, JobInactive, __version__
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
-from heinzel.modules.system.daemon._models import Disposition, JobRun, ServeReport, Wake
+from heinzel.modules.system.daemon._models import (
+    Disposition,
+    JobRun,
+    Keeping,
+    ServeReport,
+    Supervisor,
+    TaskInfo,
+    Wake,
+)
 from heinzel.modules.system.daemon._runtime import TickLog, acquire, describe, lock, release, write_private
 from heinzel.modules.system.daemon._scheduler import (
     DRAIN_SECONDS,
     EXIT_INACTIVE,
+    OVERDUE,
     ProcessSpawner,
     Scheduler,
     Spawner,
@@ -345,6 +357,40 @@ class ResidentService:
             if type(interval) is int and interval > 0:
                 heartbeat["interval_minutes"] = interval
         write_private(self.state_dir / "heartbeat.json", json.dumps(heartbeat, indent=2) + "\n")
+
+
+@dataclass(frozen=True, slots=True)
+class ResidentView:
+    """What the resident supervisor's heartbeat says, for `status`."""
+
+    supervisor: Supervisor | None = None
+    tasks: list[TaskInfo] = field(default_factory=list)
+    keeping: list[Keeping] = field(default_factory=list)
+    overdue: list[str] = field(default_factory=list)
+
+
+def resident_view(heartbeat: Mapping[str, object], now: datetime) -> ResidentView:
+    """Read the supervisor, its tasks, why it keeps running and what is overdue from a resident heartbeat.
+
+    A heartbeat older than two minutes, or one the supervisor wrote as it stopped, shows no supervisor; its resident
+    tasks then count as overdue, since nothing runs them.
+    """
+    if heartbeat.get("mode") != "resident":
+        return ResidentView()
+    try:
+        tasks = TypeAdapter(list[TaskInfo]).validate_python(heartbeat.get("tasks", []))
+        last = datetime.fromisoformat(str(heartbeat.get("last_tick")))
+        supervisor = TypeAdapter(Supervisor).validate_python(heartbeat.get("supervisor"))
+    except (ValueError, TypeError):
+        return ResidentView()
+    alive = "stopped_at" not in heartbeat and timedelta(0) <= now - last <= OVERDUE
+    keeping = [
+        Keeping(label=KEEPING_LABELS.get(task.id, task.id), memory_mb=task.rss_mb, since=task.since)
+        for task in tasks
+        if alive and task.trigger == "resident" and task.running
+    ]
+    overdue = [task.id for task in tasks if task.overdue or (not alive and task.trigger == "resident")]
+    return ResidentView(supervisor if alive else None, tasks, keeping, overdue)
 
 
 def _rss() -> float | None:

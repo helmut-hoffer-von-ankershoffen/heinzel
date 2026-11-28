@@ -9320,6 +9320,12 @@
             "title": "Interval Minutes",
             "type": "integer"
           },
+          "mode": {
+            "default": "tick",
+            "description": "resident (one supervisor) or tick (a timer).",
+            "title": "Mode",
+            "type": "string"
+          },
           "platform": {
             "description": "darwin (launchd) or linux (systemd).",
             "title": "Platform",
@@ -15687,6 +15693,18 @@
             "description": "Minutes between ticks, as installed; none if not installed.",
             "title": "Interval Minutes"
           },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "resident or tick, as installed; none if not installed.",
+            "title": "Mode"
+          },
           "restarted": {
             "description": "Whether the daemon was reloaded; false if it isn't installed.",
             "title": "Restarted",
@@ -19719,6 +19737,19 @@
             "description": "How many of its runs are going.",
             "title": "Running",
             "type": "integer"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its oldest running run started.",
+            "title": "Since"
           },
           "trigger": {
             "description": "cron, every or resident.",
@@ -31922,6 +31953,22 @@
               "description": "Also install the native notifier; otherwise choose it separately.",
               "title": "Notifier",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "resident: one background process runs every task; tick: a timer every --interval.",
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "tick",
+              "description": "resident: one background process runs every task; tick: a timer every --interval.",
+              "enum": [
+                "resident",
+                "tick"
+              ],
+              "title": "Mode",
+              "type": "string"
             }
           }
         ],

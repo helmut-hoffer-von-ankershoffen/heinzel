@@ -3175,6 +3175,7 @@ $ hz system daemon install [OPTIONS]
 * `--interval <str>`: Minutes between ticks, dividing an hour: 1m … 30m, or 1h.  [default: 5m]
 * `--dry-run / --no-dry-run`: Only show the unit that would be written.  [default: no-dry-run]
 * `--notifier / --no-notifier`: Also install the native notifier; otherwise choose it separately.  [default: no-notifier]
+* `--mode <resident|tick>`: resident: one background process runs every task; tick: a timer every --interval.  [default: tick]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

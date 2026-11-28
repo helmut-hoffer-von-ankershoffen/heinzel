@@ -10204,6 +10204,12 @@ export interface components {
              */
             interval_minutes: number;
             /**
+             * Mode
+             * @description resident (one supervisor) or tick (a timer).
+             * @default tick
+             */
+            mode: string;
+            /**
              * Platform
              * @description darwin (launchd) or linux (systemd).
              */
@@ -13912,6 +13918,11 @@ export interface components {
              */
             interval_minutes: number | null;
             /**
+             * Mode
+             * @description resident or tick, as installed; none if not installed.
+             */
+            mode?: string | null;
+            /**
              * Restarted
              * @description Whether the daemon was reloaded; false if it isn't installed.
              */
@@ -16377,6 +16388,11 @@ export interface components {
              * @default 0
              */
             running: number;
+            /**
+             * Since
+             * @description When its oldest running run started.
+             */
+            since?: string | null;
             /**
              * Trigger
              * @description cron, every or resident.
@@ -24261,6 +24277,8 @@ export interface operations {
                 dry_run?: boolean;
                 /** @description Also install the native notifier; otherwise choose it separately. */
                 notifier?: boolean;
+                /** @description resident: one background process runs every task; tick: a timer every --interval. */
+                mode?: "resident" | "tick";
             };
             header?: never;
             path?: never;

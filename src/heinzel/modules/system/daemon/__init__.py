@@ -1,7 +1,7 @@
 """The daemon module: run modules' jobs in the background, supervised by launchd or systemd (ADR 0020)."""
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 from rich.console import RenderableType
@@ -142,9 +142,13 @@ def install(
     notifier: Annotated[
         bool, Field(description="Also install the native notifier; otherwise choose it separately.")
     ] = False,
+    mode: Annotated[
+        Literal["resident", "tick"],
+        Field(description="resident: one background process runs every task; tick: a timer every --interval."),
+    ] = "tick",
 ) -> Installed:
     """Install and load scheduled Heinzels; native notifier installation is a separate choice."""
-    return service.install(parse_duration(interval), dry_run=dry_run, notifier=notifier)
+    return service.install(parse_duration(interval), dry_run=dry_run, notifier=notifier, mode=mode)
 
 
 @module.operation(read_only=False, heads={"cli", "web"})

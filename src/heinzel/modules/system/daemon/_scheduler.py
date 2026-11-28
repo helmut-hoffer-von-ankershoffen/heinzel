@@ -175,6 +175,8 @@ class TaskStatus:
     quarantined: bool
     overdue: bool
     error: str | None
+    since: datetime | None = None
+    """When its oldest running run started."""
 
     def dump(self) -> dict[str, object]:
         """As JSON."""
@@ -189,6 +191,7 @@ class TaskStatus:
             "quarantined": self.quarantined,
             "overdue": self.overdue,
             "error": self.error,
+            "since": _iso(self.since),
         }
 
 
@@ -323,6 +326,7 @@ class Scheduler:
                     quarantined=state.quarantined is not None,
                     overdue=overdue,
                     error=state.last_error,
+                    since=min((run.started for run in runs), default=None),
                 )
             )
         return result

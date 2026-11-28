@@ -3346,7 +3346,7 @@ Module `system.credential`. Read-only. Result: `list[CredentialInfo] {name: stri
 
 Restart the daemon so it runs with the installed hz.
 
-Module `system.daemon`. Changes state. Result: `Restarted {restarted: boolean, version: string, interval_minutes: integer \| null}`.
+Module `system.daemon`. Changes state. Result: `Restarted {restarted: boolean, version: string, interval_minutes: integer \| null, mode: string \| null}`.
 
 ```json
 {

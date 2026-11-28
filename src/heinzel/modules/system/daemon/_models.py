@@ -120,6 +120,7 @@ class Installed(BaseModel):
     commands: list[list[str]] = Field(description="Commands run to load the unit; none in a dry run.")
     dry_run: bool = Field(description="Whether nothing was written or loaded.")
     hint: str | None = Field(default=None, description="What to do next, if anything.")
+    mode: str = Field(default="tick", description="resident (one supervisor) or tick (a timer).")
 
 
 class Restarted(BaseModel):
@@ -128,6 +129,7 @@ class Restarted(BaseModel):
     restarted: bool = Field(description="Whether the daemon was reloaded; false if it isn't installed.")
     version: str = Field(description="The hz version in the unit the service manager was asked to load.")
     interval_minutes: int | None = Field(description="Minutes between ticks, as installed; none if not installed.")
+    mode: str | None = Field(default=None, description="resident or tick, as installed; none if not installed.")
 
 
 class Uninstalled(BaseModel):
@@ -159,6 +161,7 @@ class TaskInfo(BaseModel):
     quarantined: bool = Field(default=False, description="Stopped after repeated failures; `resume-job` lifts it.")
     overdue: bool = Field(default=False, description="Due for longer than two minutes without running.")
     error: str | None = Field(default=None, description="What went wrong in its last failed run.")
+    since: datetime | None = Field(default=None, description="When its oldest running run started.")
 
 
 class Keeping(BaseModel):

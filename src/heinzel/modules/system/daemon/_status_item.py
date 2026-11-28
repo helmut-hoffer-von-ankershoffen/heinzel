@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 from heinzel import DetailLine, LiveTime, RunCommand, RunOperation, StatusItem, WidgetAction, __version__
 from heinzel.modules.system.daemon._models import DaemonStatus
+from heinzel.modules.system.daemon._resident import KEEPING_LABELS
 from heinzel.modules.system.daemon._service import DEFAULT_INTERVAL
 from heinzel.modules.system.daemon._units import PLATFORMS
 
@@ -32,6 +33,17 @@ def _ago(moment: datetime, now: datetime) -> str:
     if minutes < 120:  # noqa: PLR2004 - two hours read better in minutes
         return f"{minutes} min ago"
     return f"{minutes // 60} h ago"
+
+
+def _keeping(status: DaemonStatus) -> list[DetailLine]:
+    """One line per reason the resident service keeps running, and a warning per overdue task (e9g0)."""
+    lines = [
+        DetailLine(text=f"Keeps running for {item.label}" + (f" · {item.memory_mb:.0f} MB" if item.memory_mb else ""))
+        for item in status.keeping
+    ]
+    labels = {task.id: task.id for task in status.tasks} | KEEPING_LABELS
+    lines.extend(DetailLine(text=f"{labels.get(task, task)} overdue", tone="warn") for task in status.overdue[:5])
+    return lines
 
 
 def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem:
@@ -60,6 +72,7 @@ def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem
         DetailLine(text=f"Last check {_ago(last, now)}" if last else "Waiting for its first check"),
         DetailLine(text=f"Jobs: {status.jobs}"),
         *(DetailLine(text=f"Failing: {job}", tone="bad") for job in status.failing[:5]),
+        *_keeping(status),
     ]
     if status.version_mismatch:
         detail.append(
