@@ -531,7 +531,7 @@ private struct MacStatusMenuView: View {
                         // Without the item and the window the app would be unreachable: bring the window back.
                         if !shown { open(.workspace) }
                     }))
-                    Text("Global shortcut · Off by default").font(.caption)
+                    Text("Global shortcut · Default ⌥Space").font(.caption)
                     if let shortcut = menu.preferences.shortcut {
                         Text("Saved shortcut: \(shortcut.label)").font(.caption)
                     }
