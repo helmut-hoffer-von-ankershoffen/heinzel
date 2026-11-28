@@ -115,6 +115,70 @@ def test_a_written_intro_is_kept_and_a_section_without_combines_is_untouched():
         combines.expand(SECTION, "1.0.0", lambda _: "")
 
 
+INTEGRATION = """feat: integrate Heinzel 0.9.59 (#997)
+
+Find and switch workspaces from one list.
+
+Integrated changes:
+
+- Integrates feat: select and recover workspaces across Apple and
+Electron clients [bead otcz4]
+- Integrates fix(web): keep explicitly closed browser tabs closed (#1003)
+- Integrates perf(ci): reuse identical selector inputs
+- Integrates refactor!: drop the old session store
+"""
+INTEGRATED_SECTION = f"""## [0.9.59]({URL}/releases/tag/v0.9.59) - 2026-11-29
+
+Find and switch workspaces from one list.
+
+### ✨ Features
+
+- Integrate Heinzel 0.9.59 ([#997]({URL}/pull/997)) ([f31a181]({URL}/commit/{SHA}))
+"""
+
+
+def test_integration_members_join_wrapped_lines_drop_bead_refs_and_keep_their_own_number():
+    assert combines.members(INTEGRATION) == [
+        combines.Member(
+            None, "feat", None, breaking=False, title="select and recover workspaces across Apple and Electron clients"
+        ),
+        combines.Member(1003, "fix", "web", breaking=False, title="keep explicitly closed browser tabs closed"),
+        combines.Member(None, "perf", "ci", breaking=False, title="reuse identical selector inputs"),
+        combines.Member(None, "refactor", None, breaking=True, title="drop the old session store"),
+    ]
+
+
+def test_an_integration_entry_becomes_one_entry_per_change_and_keeps_the_written_intro():
+    out = combines.expand(INTEGRATED_SECTION, "0.9.59", {SHA: INTEGRATION}.__getitem__)
+    commit = f"([f31a181]({URL}/commit/{SHA}))"
+    via = f"via [#997]({URL}/pull/997)"
+    assert "Integrate Heinzel" not in out
+    assert "\nFind and switch workspaces from one list.\n" in out
+    assert f"- Select and recover workspaces across Apple and Electron clients ({via}) {commit}" in out
+    assert f"- **web:** Keep explicitly closed browser tabs closed ([#1003]({URL}/pull/1003), {via}) {commit}" in out
+    assert "bead" not in out
+    order = ["### 💥 Breaking changes", "### ✨ Features", "### 🐛 Bug fixes", "### ⚡ Performance"]
+    assert [out.index(heading) for heading in order] == sorted(out.index(heading) for heading in order)
+
+
+def test_a_body_file_corrects_a_published_integration_entry(tmp_path):
+    body = tmp_path / "997.md"
+    body.write_text(INTEGRATION, encoding="utf-8")
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text(INTEGRATED_SECTION, encoding="utf-8")
+
+    def no_git(sha: str) -> str:
+        raise AssertionError(sha)
+
+    assert combines.with_bodies([f"{SHA[:9]}={body}"], no_git)(SHA) == INTEGRATION
+    assert combines.with_bodies([f"{SHA[:9]}={body}"], lambda _: "x")(OTHER) == "x"
+    with pytest.raises(ValueError, match="SHA=FILE"):
+        combines.with_bodies(["not-a-sha"], no_git)
+    assert combines.main([str(changelog), "--version", "0.9.59", "--body", f"{SHA[:9]}={body}"]) == 0
+    assert "- **web:** Keep explicitly closed browser tabs closed ([#1003](" in changelog.read_text(encoding="utf-8")
+    assert combines.main([str(changelog), "--version", "0.9.59", "--body", "bad"]) == 1
+
+
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_the_script_reads_commit_bodies_from_the_repository(tmp_path, monkeypatch):
     # A git hook exports GIT_DIR and friends; they would point git at the repository the hook runs in.
