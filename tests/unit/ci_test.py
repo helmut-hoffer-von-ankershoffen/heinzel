@@ -352,6 +352,18 @@ def test_core_lint_does_not_export_an_empty_github_token_to_zizmor():
         assert {"GH_TOKEN", "GITHUB_TOKEN"}.isdisjoint(scope.get("env", {}))
 
 
+def test_setup_tool_downloads_get_a_step_scoped_read_only_token_for_the_gh_fallback():
+    """`make setup` and `make tools-verify` reach the gh release-asset route; only those steps hold the token."""
+    workflow = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())
+    job = workflow["jobs"]["setup"]
+    assert job["permissions"] == {"contents": "read"}
+    assert {"GH_TOKEN", "GITHUB_TOKEN"}.isdisjoint(job.get("env", {}))
+    steps = {step["run"]: step for step in job["steps"] if "run" in step}
+    for command in ("make setup", "make tools-verify"):
+        assert steps[command]["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert "env" not in steps["make doctor"]
+
+
 @pytest.mark.parametrize(("event", "batch_base"), [("pull_request", False), ("push", False), ("push", True)])
 @pytest.mark.parametrize("path", ["plugins/heinzel-unforeseen/src/plugin.py", "src/heinzel/kernel/public.py"])
 @pytest.mark.timeout(10)

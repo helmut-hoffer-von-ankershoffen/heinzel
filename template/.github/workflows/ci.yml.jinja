@@ -122,10 +122,14 @@ jobs:
           cache-dependency-glob: uv.lock
           save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
       - run: make setup
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only (job permissions), for the gh release-asset fallback only
       - run: make doctor
       - name: Every pinned tool, for every platform, still downloads and matches its checksum
         if: matrix.os == 'ubuntu-24.04'
         run: make tools-verify
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only (job permissions), for the gh release-asset fallback only
 
   audit:
     permissions:
