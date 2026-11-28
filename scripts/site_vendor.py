@@ -74,6 +74,7 @@ def _blob(checkout: Path, revision: str, path: str) -> bytes:
         env=environment | {"GIT_CONFIG_NOSYSTEM": "1"},
         capture_output=True,
         check=False,
+        timeout=60,
     )
     if found.returncode != 0:
         msg = f"{checkout} does not have {revision}:{path}; fetch that revision or pin the checkout to it"

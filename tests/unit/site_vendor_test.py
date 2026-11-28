@@ -39,6 +39,7 @@ def git(folder, *args):
         check=True,
         capture_output=True,
         text=True,
+        timeout=60,
     ).stdout.strip()
 
 
