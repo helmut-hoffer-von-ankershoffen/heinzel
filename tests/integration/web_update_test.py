@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from heinzel import HeinzelError, Settings, __version__
 from heinzel.heads import web
 from heinzel.heads.web import _updates
-from heinzel.kernel import CorePin, Installation, ReleaseCache
+from heinzel.kernel import CorePin, Installation, Kernel, ReleaseCache
 from heinzel.kernel._desktop_app import DesktopApp
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
@@ -327,7 +327,7 @@ def test_automatic_desktop_restart_checks_enabled_local_policy_and_coalesces_req
 ):
     _app_here(monkeypatch, "0.0.1", "native")
     monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(_updates.Kernel, "fresh_settings", lambda self: self.settings)
+    monkeypatch.setattr(Kernel, "fresh_settings", lambda self: self.settings)
     started = []
     process = SimpleNamespace(poll=lambda: None)
 
