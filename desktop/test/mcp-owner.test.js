@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createMcpOwner, hzConfigFolder, processIdentity, stopLeftover } from "../src/mcp-owner.js";
+import { createMcpOwner, generationProfile, hzConfigFolder, processIdentity, stopLeftover } from "../src/mcp-owner.js";
 import { sourceOf } from "./main-source.js";
 
 function folder(t) {
@@ -145,36 +145,96 @@ function sleeper(t, ...args) {
 }
 const exited = (child) => child.exitCode !== null || child.signalCode !== null;
 
-test("a previous owner's leftover server is stopped only when its start time and command still match", async (t) => {
-  const root = folder(t);
+async function deadPid() {
+  const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+  await new Promise((resolve) => child.once("exit", resolve));
+  return child.pid;
+}
+
+function generationFolders(t) {
+  const real = folder(t);
+  const link = join(folder(t), "link");
+  symlinkSync(real, link);
+  const base = join(link, "stable", "mcp"); // as the owner sees it: through a link
+  const development = join(real, "stable", "mcp", "development");
+  mkdirSync(development, { recursive: true });
+  const directory = join(realpathSync(development), `mcp-${"a1".repeat(12)}`);
+  mkdirSync(directory);
+  return { real, base, development: realpathSync(development), directory };
+}
+
+test("a previous owner's leftover server is stopped only when its identity matches and its owner is gone", async (t) => {
+  const { base, directory } = generationFolders(t);
   const args = ["system", "serve", "mcp", "--port", "4242", "--exit-with-stdin"];
   const leftover = await sleeper(t, ...args);
   const seen = processIdentity(leftover.pid);
   assert.ok(seen?.command.endsWith(" --exit-with-stdin"), seen?.command);
-  const directory = join(root, "development", "mcp-leftover");
-  mkdirSync(directory, { recursive: true });
-  const record = { version: 1, generation: "g", pid: leftover.pid, port: 4242, directory, ...seen };
+  assert.equal(seen.ppid, process.pid);
+  const gone = { pid: await deadPid(), started: "Mon Jan  1 00:00:00 2001" };
+  const record = { version: 1, generation: "g", pid: leftover.pid, port: 4242, directory, ...seen, owner: gone };
+  delete record.ppid;
   // Another process now holding the pid (another start time) is never signalled.
-  assert.equal(await stopLeftover({ ...record, started: "Mon Jan  1 00:00:00 2001" }, { profileRoot: root }), "foreign");
+  assert.equal(await stopLeftover({ ...record, started: "Mon Jan  1 00:00:00 2001" }, { base }), "foreign");
   // Neither is a process that is not an owned server on the recorded port.
-  assert.equal(await stopLeftover({ ...record, port: 4243 }, { profileRoot: root }), "foreign");
+  assert.equal(await stopLeftover({ ...record, port: 4243 }, { base }), "foreign");
+  // Nor a server whose owner still runs: that owner only lost its lock (this test process is the owner here).
+  const alive = { pid: process.pid, started: processIdentity(process.pid).started };
+  assert.equal(await stopLeftover({ ...record, owner: alive }, { base }), "owner-alive");
   assert.equal(exited(leftover), false);
-  assert.equal(await stopLeftover(record, { profileRoot: root, waitMs: 3_000 }), "stopped");
+  assert.equal(await stopLeftover(record, { base, waitMs: 3_000 }), "stopped");
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(exited(leftover), true);
-  assert.equal(existsSync(directory), false, "its profile goes with it");
-  assert.equal(await stopLeftover(record, { profileRoot: root }), "gone");
+  assert.equal(existsSync(directory), false, "its real, realpath'd profile goes with it");
+  assert.equal(await stopLeftover(record, { base }), "gone");
 
   const plain = await sleeper(t, "system", "serve", "mcp", "--port", "4242");
-  const plainRecord = { ...record, pid: plain.pid, ...processIdentity(plain.pid) };
-  assert.equal(await stopLeftover(plainRecord, { profileRoot: root }), "foreign", "not started by an owner");
+  const plainSeen = processIdentity(plain.pid);
+  const plainRecord = { ...record, pid: plain.pid, started: plainSeen.started, command: plainSeen.command };
+  assert.equal(await stopLeftover(plainRecord, { base }), "foreign", "not started by an owner");
 });
 
-test("the owner records its server, and a new owner stops what a previous one left", async (t) => {
+test("a leftover's profile is removed only when it is exactly one of this owner's generation folders", async (t) => {
+  const { real, base, development, directory } = generationFolders(t);
+  const victim = join(real, "victim");
+  mkdirSync(victim);
+  const linked = join(development, `mcp-${"b2".repeat(12)}`);
+  symlinkSync(victim, linked);
+  const elsewhere = join(folder(t), `mcp-${"c3".repeat(12)}`);
+  mkdirSync(elsewhere);
+  const identity = () => null; // the server is gone: only the profile is in question
+  const kept = [];
+  for (const candidate of [
+    join(development, "..", "..", "..", "victim"),
+    `${development}/../development/mcp-${"a1".repeat(12)}`,
+    linked,
+    elsewhere,
+    join(development, "not-a-generation"),
+    join(base, "development", `mcp-${"a1".repeat(12)}`), // the unresolved spelling of a real one
+  ]) {
+    const events = [];
+    const outcome = await stopLeftover({ pid: 2, directory: candidate, owner: { pid: 2, started: "" } }, {
+      base,
+      identity,
+      log: (event) => events.push(event),
+    });
+    assert.equal(outcome, "gone");
+    kept.push(events.map((event) => event.outcome).join());
+  }
+  assert.deepEqual(kept, ["kept", "kept", "kept", "kept", "kept", "kept"]);
+  assert.ok(existsSync(victim) && existsSync(elsewhere) && existsSync(directory) && existsSync(linked));
+  assert.equal(await stopLeftover({ pid: 2, directory, owner: { pid: 2, started: "" } }, { base, identity }), "gone");
+  assert.equal(existsSync(directory), false);
+  assert.equal(generationProfile(directory, base), false);
+});
+
+test("the owner records its server, and a new owner stops only an orphaned leftover", async (t) => {
   const root = folder(t);
   const config = join(root, "c");
   const { Runtime, Control, open } = fakes();
-  const identity = (pid) => (pid === 4321 ? { started: "then", command: "hz system serve mcp --port 9 --exit-with-stdin" } : null);
+  let serverParent = 999;
+  const server = { started: "then", command: "hz system serve mcp --port 9 --exit-with-stdin" };
+  const identity = (pid) =>
+    pid === 4321 ? { ...server, ppid: serverParent } : pid === process.pid ? { started: "me", command: "app", ppid: 1 } : null;
   const owner = createMcpOwner({ profileRoot: join(root, "p"), configFolder: config, Runtime, Control, open, identity });
   assert.equal(await owner.start(), true);
   mkdirSync(join(config, "mcp-owner"), { mode: 0o700 });
@@ -183,30 +243,40 @@ test("the owner records its server, and a new owner stops what a previous one le
   const file = join(config, "mcp-owner", "running.json");
   assert.equal(lstatSync(file).mode & 0o777, 0o600);
   const saved = JSON.parse(readFileSync(file, "utf8"));
-  assert.deepEqual(Object.keys(saved).sort(), ["command", "directory", "generation", "pid", "port", "started", "version"]);
+  assert.deepEqual(Object.keys(saved).sort(), ["command", "directory", "generation", "owner", "pid", "port", "started", "version"]);
+  assert.deepEqual(saved.owner, { pid: process.pid, started: "me" });
   assert.doesNotMatch(JSON.stringify(saved), /hzmcp_|token/);
   await owner.quit();
 
-  // The app died with that record in place: the next owner stops the matching process before it answers.
   const kills = [];
   let alive = true;
-  const next = createMcpOwner({
-    profileRoot: join(root, "p"),
-    configFolder: config,
-    Runtime,
-    Control,
-    open,
-    identity: (pid) => (alive ? identity(pid) : null),
-    kill: (pid, signal) => {
-      kills.push([pid, signal]);
-      alive = false;
-    },
-  });
-  assert.equal(await next.start(), true);
+  const next = () =>
+    createMcpOwner({
+      profileRoot: join(root, "p"),
+      configFolder: config,
+      Runtime,
+      Control,
+      open,
+      identity: (pid) => (alive ? identity(pid) : pid === 4321 ? null : identity(pid)),
+      kill: (pid, signal) => {
+        kills.push([pid, signal]);
+        alive = false;
+      },
+    });
+  // The recorded owner (this process) is alive and the server is still its child: a live owner whose lock helper
+  // died. Nothing is signalled and the record stays.
+  const second = next();
+  assert.equal(await second.start(), true);
+  assert.deepEqual(kills, []);
+  assert.equal(existsSync(file), true);
+  await second.quit();
+  // Once the server is an orphan its owner is gone: the next owner stops it before it answers.
+  serverParent = 1;
+  const third = next();
+  assert.equal(await third.start(), true);
   assert.deepEqual(kills, [[4321, "SIGINT"]]);
   assert.equal(existsSync(file), false);
-  record(null);
-  await next.quit();
+  await third.quit();
 });
 
 test("a blocked quit is asked again before the app goes", async (t) => {

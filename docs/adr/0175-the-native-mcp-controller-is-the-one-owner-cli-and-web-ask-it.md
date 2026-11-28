@@ -64,10 +64,13 @@ owner and the CLI and web app become thin clients that can only ask it.
 - **Lifetime**: the server runs with `--exit-with-stdin` on a pipe only the app holds, so it ends when the app quits,
   crashes or is killed. A quit whose stop is unconfirmed is asked three times. Each verified stop removes that
   generation's private profile. While a server runs, the owner keeps `mcp-owner/running.json` (0600): its pid, start
-  time, command line, port and profile folder, never the token. The next owner, holding the lock, stops a recorded
-  server only while that pid still has the same start time and an owned `hz system serve mcp` command line on that port,
-  first with SIGINT, then SIGKILL; anything else is left alone. This is the one place a remembered pid is signalled, and
-  only after that identity check.
+  time, command line, port and profile folder, and the owner's own pid and start time, never the token. The next owner,
+  holding the lock, stops a recorded server only while that pid still has the same start time and an owned `hz system
+  serve mcp` command line on that port, and only when its owner is gone (the server is an orphan, or the recorded owner
+  no longer runs); a live owner that merely lost its lock keeps its server. It signals SIGINT, then SIGKILL; anything
+  else is left alone. This is the one place a remembered pid is signalled, and only after those checks. A leftover's
+  profile is removed only when it is exactly `realpath(parent profile)/development/mcp-<24 hex>`, a real folder of this
+  user; any other recorded path is kept and logged.
 
 ### Consequences
 

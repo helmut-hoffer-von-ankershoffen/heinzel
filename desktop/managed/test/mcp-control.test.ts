@@ -452,8 +452,12 @@ test("a crashed app takes its real Core server with it, and the next owner clear
   const answer = JSON.parse(output) as { receipt: { endpoint: string; state: string } };
   assert.equal(answer.receipt.state, "ready");
   const port = Number(new URL(answer.receipt.endpoint).port);
-  const record = JSON.parse(readFileSync(join(config, "mcp-owner", "running.json"), "utf8")) as { pid: number };
+  const record = JSON.parse(readFileSync(join(config, "mcp-owner", "running.json"), "utf8")) as {
+    pid: number;
+    directory: string;
+  };
   assert(record.pid > 1);
+  assert(lstatSync(record.directory).isDirectory());
   const gone = new Promise((resolve) => app.once("exit", resolve));
   app.kill("SIGKILL");
   await gone;
@@ -500,5 +504,6 @@ test("a crashed app takes its real Core server with it, and the next owner clear
     [{ event: "mcp.owner.leftover", outcome: "gone" }],
   );
   assert.throws(() => lstatSync(join(config, "mcp-owner", "running.json")), /ENOENT/);
+  assert.throws(() => lstatSync(record.directory), /ENOENT/, "the crashed generation's own profile is removed");
   await next.quit();
 });

@@ -10,12 +10,13 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { McpControl } from "./managed-mcp-control.js";
 import { OwnedMcpRuntime } from "./managed-mcp-runtime.js";
 import { openProfile } from "./managed-profile.js";
@@ -60,13 +61,14 @@ const RECORD_LIMIT = 4096;
 const QUIT_ATTEMPTS = 3;
 const RELISTEN_ATTEMPTS = 5;
 
-/** What `ps` says of a process: its start time and command line, or null when it is gone. */
+/** What `ps` says of a process: its start time, command line and parent pid, or null when it is gone. */
 export function processIdentity(pid, run = execFileSync) {
   try {
     const field = (name) => run("/bin/ps", ["-ww", "-o", `${name}=`, "-p", String(pid)], { encoding: "utf8", timeout: 5_000 }).trim();
     const started = field("lstart");
     const command = field("command");
-    return started && command ? { started, command } : null;
+    const ppid = Number(field("ppid"));
+    return started && command ? { started, command, ppid } : null;
   } catch {
     return null;
   }
@@ -81,8 +83,10 @@ function readRecord(path) {
     if (!file.isFile() || file.uid !== process.getuid() || (file.mode & 0o077) || file.size > RECORD_LIMIT) return null;
     const data = JSON.parse(readFileSync(descriptor, "utf8"));
     const keys = Object.keys(data ?? {}).sort().join(",");
-    if (keys !== "command,directory,generation,pid,port,started,version" || data.version !== 1) return null;
+    if (keys !== "command,directory,generation,owner,pid,port,started,version" || data.version !== 1) return null;
     if (!Number.isSafeInteger(data.pid) || data.pid < 2 || !Number.isSafeInteger(data.port)) return null;
+    const owner = data.owner;
+    if (!owner || !Number.isSafeInteger(owner.pid) || typeof owner.started !== "string") return null;
     return data;
   } catch {
     return null;
@@ -99,12 +103,35 @@ function writeRecord(path, value) {
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const GENERATION = /^mcp-[0-9a-f]{24}$/;
+
+/**
+ * Whether `directory` is exactly one of this owner's generation profiles: `realpath(base)/development/mcp-<24 hex>`,
+ * a real folder (not a link) of this user, under the parent profile `base` the runtime creates generations in.
+ */
+export function generationProfile(directory, base) {
+  try {
+    if (typeof directory !== "string" || !isAbsolute(directory) || !GENERATION.test(basename(directory))) return false;
+    const expected = join(realpathSync(base), "development", basename(directory));
+    if (directory !== expected) return false;
+    const entry = lstatSync(directory);
+    return entry.isDirectory() && !entry.isSymbolicLink() && entry.uid === process.getuid() && realpathSync(directory) === expected;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A server a previous owner left running (a crash, or a quit that could not confirm its stop), stopped only when the
- * process still has the recorded start time and command line, and that command is an owned `hz system serve mcp` on
- * the recorded port. Anything else is left alone; the record goes either way. Its profile goes only once it is gone.
+ * process still has the recorded start time and command line, that command is an owned `hz system serve mcp` on the
+ * recorded port, and its owner is gone: the server is an orphan, or the recorded owner process no longer runs. A live
+ * owner that only lost its lock keeps its server. Anything else is left alone. Its profile goes only once it is gone,
+ * and only when it is exactly one of this owner's generation folders.
  */
-export async function stopLeftover(record, { profileRoot, identity = processIdentity, kill = process.kill, waitMs = 5_000 }) {
+export async function stopLeftover(
+  record,
+  { base, identity = processIdentity, kill = process.kill, waitMs = 5_000, log = () => {} },
+) {
   const before = identity(record.pid);
   const owned =
     before &&
@@ -113,8 +140,18 @@ export async function stopLeftover(record, { profileRoot, identity = processIden
     record.command.includes(" system serve mcp ") &&
     record.command.includes(` --port ${record.port} `) &&
     record.command.endsWith(" --exit-with-stdin");
-  if (!before) return "gone";
+  const removeProfile = () => {
+    if (generationProfile(record.directory, base)) rmSync(record.directory, { recursive: true, force: true });
+    else log({ event: "mcp.owner.leftover-profile", outcome: "kept" });
+  };
+  if (!before) {
+    removeProfile();
+    return "gone";
+  }
   if (!owned) return "foreign";
+  const owner = identity(record.owner.pid);
+  const ownerAlive = owner && owner.started === record.owner.started;
+  if (before.ppid !== 1 && ownerAlive) return "owner-alive";
   const same = () => {
     const now = identity(record.pid);
     return now && now.started === record.started && now.command === record.command;
@@ -127,8 +164,7 @@ export async function stopLeftover(record, { profileRoot, identity = processIden
     }
     for (let waited = 0; waited < waitMs && same(); waited += 100) await pause(100);
     if (!same()) {
-      const inside = typeof record.directory === "string" && profileRoot && record.directory.startsWith(`${profileRoot}/`);
-      if (inside) rmSync(record.directory, { recursive: true, force: true });
+      removeProfile();
       return signal === "SIGINT" ? "stopped" : "forced";
     }
   }
@@ -160,6 +196,7 @@ export function createMcpOwner({
   let quitting = null;
   let ended = false;
   let root = null;
+  let parent = null;
   const recordPath = () => join(configFolder, "mcp-owner", RECORD);
   const record = (running) => {
     try {
@@ -168,8 +205,15 @@ export function createMcpOwner({
         return;
       }
       const seen = identity(running.pid);
-      if (!seen) return;
-      writeRecord(recordPath(), { version: 1, ...running, ...seen });
+      const self = identity(process.pid);
+      if (!seen || !self) return;
+      writeRecord(recordPath(), {
+        version: 1,
+        ...running,
+        started: seen.started,
+        command: seen.command,
+        owner: { pid: process.pid, started: self.started },
+      });
     } catch {
       log({ event: "mcp.owner.record", outcome: "unwritten" });
     }
@@ -212,6 +256,7 @@ export function createMcpOwner({
           if (!configFolder) throw new Error("no absolute configuration folder");
           ownFolder(configFolder);
           const profile = open(root, { name: "mcp", channel: "stable" });
+          parent = profile.directory;
           const owned = runtime ?? new Runtime({ profile, executable, log, record });
           const answering = new Control(owned, configFolder, { onLost: lost });
           await answering.listen();
@@ -222,8 +267,8 @@ export function createMcpOwner({
           // Holding the lock, no other owner is live here: a recorded server is a previous owner's leftover.
           const left = readRecord(recordPath());
           if (left) {
-            const outcome = await stopLeftover(left, { profileRoot: root, identity, kill });
-            if (outcome !== "unverified") rmSync(recordPath(), { force: true });
+            const outcome = await stopLeftover(left, { base: parent, identity, kill, log });
+            if (outcome !== "unverified" && outcome !== "owner-alive") rmSync(recordPath(), { force: true });
             log({ event: "mcp.owner.leftover", outcome });
           }
           runtime = owned;
