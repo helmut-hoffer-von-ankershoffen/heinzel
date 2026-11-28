@@ -91,6 +91,12 @@ Chosen option: **CI chain with bounded self-healing and policy-approved signing*
    rerunning the job resumes. Stages post commit statuses `release/<stage>` on the release commit (the notary
    submission id while pending); `scripts/release_status.py X.Y.Z` prints them beside the primary facts (tag, release
    and manifest, Latest, acceptance marker, PyPI). Statuses are display only; no irreversible step trusts them.
+   **Release control** (`release-control.yml`) is the one operator surface: status, hold, resume, retry (rerun a
+   failed Release tag run's jobs below its last attempt, or dispatch the tail or iOS again), waive (only iOS and a
+   candidate's third attempt), abort (hold all) and replace-tag (dispatch Release tag on a recovery release commit).
+   Only `vars.RELEASE_OPERATORS` act; waive, abort and replace-tag need a bead and a reason. Publish uploads every
+   asset to a draft, checks it and only then makes the release public; a draft a failed Publish left on the same
+   commit is deleted and published again.
 
 What `sm` keeps: `sm release VERSION` starts the release (opens and merges the release PR through the queue), `sm
 release status` and `sm why VERSION` render `release_status.py`, a hold is the variable `RELEASE_HOLD`, and `sm`
@@ -108,9 +114,10 @@ fallback until the CI job has published one release).
   API key, App Manager role; a separate Developer-role key for notarization), `HEINZEL_IOS_CERTIFICATE_B64` and `HEINZEL_IOS_CERTIFICATE_PASSWORD` (Apple
   Distribution `.p12`), `HEINZEL_IOS_PROFILE_B64` ("Heinzel iOS App Store Mini") and `HEINZEL_IOS_WIDGETS_PROFILE_B64`
   ("Heinzel iOS Widgets App Store Mini"); variables `ASC_KEY_ID`, `ASC_ISSUER_ID`. Repository variable
-  `HEINZEL_IOS_TESTFLIGHT=true` turns the job on. Repository variable `RELEASE_HOLD` (empty). Delete
+  `HEINZEL_IOS_TESTFLIGHT=true` turns the job on. Repository variables `RELEASE_HOLD` (empty) and `RELEASE_OPERATORS` (your login). Delete
   `HEINZEL_MAC_CANDIDATE_RUN` after the first release that derived its candidate.
-- `RELEASE_TOKEN` (fine-grained): Actions write on `heinzel-plugins` for the compose dispatch.
+- `RELEASE_TOKEN` (fine-grained): Actions write on `heinzel-plugins` for the compose dispatch, Variables write on
+  `heinzel` for hold and resume.
 - Confirm the `pypi` trusted publisher is `pypi.yml` with environment `pypi`.
 - Tag rulesets on `v*`, if any: allow GitHub Actions to delete and create release tags (the replacement path).
 - Actions settings: workflows may rerun jobs with `GITHUB_TOKEN` (`actions: write`, the default for this repository).
@@ -135,5 +142,6 @@ hold gate before every write and the missing iOS-to-verdict edge; actionlint and
 Lessons: the 0.9.58 retrospective (lessons 1 to 12). The hosted chain (`release-chain.yml`) still keeps release
 writes off until the protected freeze and queue integration land; these jobs run on the Release tag, Publish, Release
 tail and Release iOS path, which needs no chain write. Open: the chain's own candidate step still requires a first
-attempt and must take the rerun evidence of `release_candidate.py` (#1007, on main, not yet on this line); a release
-control workflow (hold, retry, waive, abort, replace), the draft-then-publish commit point and a rehearsal run.
+attempt and must take the rerun evidence of `release_candidate.py` (#1007, on main, not yet on this line); a rehearsal run
+with fault injection, a plugins-compat compose of the candidate wheel and a Developer-ID-shaped entitlement build in
+the candidate.
