@@ -330,6 +330,9 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         watch()
     }
 
+    /// Closing the window keeps Heinzel running: the menu bar item, widgets and the retained workspace live on.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         monitor?.cancel()
         let managed = installation != nil

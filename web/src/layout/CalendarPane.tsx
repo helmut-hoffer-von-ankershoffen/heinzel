@@ -1,0 +1,67 @@
+// The calendar pane's content and its state, shared by the footer's calendar item and the Mac menu bar panel, so
+// both read the same agenda query and draw the same Now, Next and Then. Only where it sits differs.
+
+import { useEffect } from "react";
+import { zoneTime } from "@/lib/zoneTime";
+import { useAgenda } from "./agenda";
+import { CalendarSummary, type SummaryEvent } from "./CalendarSummary";
+import { type AgendaData, type GlyphModel, glyphModel } from "./calendarModel";
+import { SignInProblem } from "./SignInProblem";
+
+type Meeting = AgendaData["current"] & object;
+
+export type CalendarPaneState = {
+  agenda: ReturnType<typeof useAgenda>;
+  model: GlyphModel;
+  active: SummaryEvent | null;
+  upcoming: SummaryEvent | null;
+  zone: string | null | undefined;
+  /** True when the pane has the summary (not loading, failed or waiting for a sign-in). */
+  full: boolean;
+};
+
+/** The agenda at `now`, refetched once a meeting ends or the next one starts. */
+export function useCalendarPane(now: number): CalendarPaneState {
+  const agenda = useAgenda();
+  const boundary = [agenda.data?.current?.end, agenda.data?.next?.start]
+    .filter((value): value is string => Boolean(value))
+    .map(Date.parse)
+    .filter((value) => value > agenda.dataUpdatedAt && value <= now);
+  useEffect(() => {
+    if (boundary.length) void agenda.refetch();
+  }, [agenda.refetch, boundary.length]);
+  const model = glyphModel({ agenda: agenda.data, failed: agenda.isError, pending: agenda.isPending, now });
+  const events = [agenda.data?.current, agenda.data?.next].filter((e): e is Meeting => Boolean(e));
+  const active =
+    events
+      .filter((e) => Date.parse(e.start) <= now && now < Date.parse(e.end))
+      .sort((a, b) => Date.parse(b.start) - Date.parse(a.start))[0] ?? null;
+  const next = agenda.data?.next;
+  const upcoming = next && Date.parse(next.start) > now ? next : null;
+  const full = !agenda.isPending && !agenda.isError && !agenda.data?.problem;
+  return { agenda, model, active, upcoming, zone: agenda.data?.timezone, full };
+}
+
+/** Loading, unavailable, a connector sign-in, or the summary itself. */
+export function CalendarPaneBody({ pane, now }: { pane: CalendarPaneState; now: number }) {
+  const { agenda, model, active, upcoming, zone } = pane;
+  if (agenda.isPending) return <p className="p-3">Loading calendar…</p>;
+  if (agenda.isError) return <p className="p-3">Calendar unavailable. Try again later.</p>;
+  if (agenda.data?.problem)
+    return (
+      <div className="space-y-2 p-3">
+        <p className="text-[17px] font-semibold">Calendar</p>
+        <SignInProblem problem={agenda.data.problem} />
+      </div>
+    );
+  return (
+    <CalendarSummary
+      model={model}
+      active={active}
+      upcoming={upcoming}
+      now={now}
+      zone={zone}
+      clock={(iso) => zoneTime(new Date(iso), zone ?? undefined)}
+    />
+  );
+}

@@ -15,19 +15,15 @@ import { Prose } from "@/components/Prose";
 import { AutoUpdate } from "@/features/runtime/updates/AutoUpdate";
 import { t } from "@/i18n";
 import { releaseTime } from "@/lib/releaseTime";
-import { installedTime, zoneDateTime, zoneTime } from "@/lib/zoneTime";
+import { installedTime, zoneDateTime } from "@/lib/zoneTime";
 import { UpdateStatus } from "../features/runtime/UpdateStatus";
-import { useAgenda } from "./agenda";
 import { CalendarGlyph } from "./CalendarGlyph";
-import { CalendarSummary, calendarActions } from "./CalendarSummary";
-import { type AgendaData, glyphModel } from "./calendarModel";
+import { CalendarPaneBody, useCalendarPane } from "./CalendarPane";
+import { calendarActions } from "./CalendarSummary";
 import { DurableHeinzelStatus } from "./DurableHeinzelStatus";
 import { HealthStatus } from "./HealthStatus";
 import { NativeFooterSlot, useNativeFooter } from "./nativeFooter";
 import { PluginsPending } from "./PluginsPending";
-import { SignInProblem } from "./SignInProblem";
-
-type Meeting = AgendaData["current"] & object;
 
 function useNow(): Date {
   const [now, setNow] = useState(() => new Date());
@@ -37,8 +33,6 @@ function useNow(): Date {
   }, []);
   return now;
 }
-
-const time = (date: Date, zone?: string | null) => zoneTime(date, zone ?? undefined);
 
 const RELEASES = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag";
 
@@ -148,26 +142,11 @@ function ReleaseNotes({ version }: { version: string }) {
 
 /** The current and upcoming meetings share one compact entry: the Ledger glyph and a read-only pane. */
 function MeetingItem({ now, onOpen }: { now: Date; onOpen: () => void }) {
-  const agenda = useAgenda();
-  const meeting = useShown("org:meeting", "footer");
   const ms = now.getTime();
-  const boundary = [agenda.data?.current?.end, agenda.data?.next?.start]
-    .filter((value): value is string => Boolean(value))
-    .map(Date.parse)
-    .filter((value) => value > agenda.dataUpdatedAt && value <= ms);
-  useEffect(() => {
-    if (boundary.length) void agenda.refetch();
-  }, [agenda.refetch, boundary.length]);
+  const pane = useCalendarPane(ms);
+  const meeting = useShown("org:meeting", "footer");
   if (!meeting) return null;
-  const model = glyphModel({ agenda: agenda.data, failed: agenda.isError, pending: agenda.isPending, now: ms });
-  const zone = agenda.data?.timezone;
-  const events = [agenda.data?.current, agenda.data?.next].filter((e): e is Meeting => Boolean(e));
-  const active =
-    events
-      .filter((e) => Date.parse(e.start) <= ms && ms < Date.parse(e.end))
-      .sort((a, b) => Date.parse(b.start) - Date.parse(a.start))[0] ?? null;
-  const next = agenda.data?.next;
-  const upcoming = next && Date.parse(next.start) > ms ? next : null;
+  const { model, active, upcoming, agenda } = pane;
   const unavailable = model.kind === "unknown";
   return (
     // Opening the calendar closes this pane, so it never stays over the panel it opened.
@@ -179,34 +158,10 @@ function MeetingItem({ now, onOpen }: { now: Date; onOpen: () => void }) {
       className="px-0"
       paneName="Calendar summary"
       hideHeading
-      actions={calendarActions({
-        active,
-        upcoming,
-        onOpen,
-        writable: agenda.data?.writable,
-        full: !agenda.isPending && !agenda.isError && !agenda.data?.problem,
-      })}
+      actions={calendarActions({ active, upcoming, onOpen, writable: agenda.data?.writable, full: pane.full })}
       popoverClassName="w-[min(24rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
     >
-      {agenda.isPending ? (
-        <p className="p-3">Loading calendar…</p>
-      ) : agenda.isError ? (
-        <p className="p-3">Calendar unavailable. Try again later.</p>
-      ) : agenda.data?.problem ? (
-        <div className="space-y-2 p-3">
-          <p className="text-[17px] font-semibold">Calendar</p>
-          <SignInProblem problem={agenda.data.problem} />
-        </div>
-      ) : (
-        <CalendarSummary
-          model={model}
-          active={active}
-          upcoming={upcoming}
-          now={ms}
-          zone={zone}
-          clock={(iso) => time(new Date(iso), zone)}
-        />
-      )}
+      <CalendarPaneBody pane={pane} now={ms} />
     </FooterItem>
   );
 }
