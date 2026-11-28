@@ -6,6 +6,11 @@ that whatever the server started was stopped: `descendants` stays `unverified`.
 """
 
 import json
+import os
+import signal
+import sys
+import threading
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Annotated
 
 import typer
@@ -19,6 +24,34 @@ if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 YES = "Don't ask; for scripts."
+EXIT_WITH_STDIN = "Stop when stdin ends: the app that owns this server keeps it open and closes it by going away."
+
+
+def watch_parent(descriptor: int = 0, *, kill: Callable[[int, int], None] = os.kill) -> threading.Thread:
+    """Ask this process to stop (SIGINT, as Ctrl-C does) once `descriptor` ends: its parent is gone.
+
+    The parent never writes; anything it sends is read and ignored. Used by `hz system serve mcp --exit-with-stdin`,
+    which the app's MCP owner starts, so its server cannot outlive the app (ADR 0175). It reads the raw descriptor,
+    not `sys.stdin`, so the interpreter's shutdown never waits on a buffered stream this thread holds.
+    """
+
+    def watch() -> None:
+        try:
+            while os.read(descriptor, 4096):
+                pass
+        except (OSError, ValueError):
+            pass  # a closed or broken pipe ends the parent's tie just the same
+        kill(os.getpid(), signal.SIGINT)
+
+    thread = threading.Thread(target=watch, name="hz-parent-watch", daemon=True)
+    thread.start()
+    return thread
+
+
+def watch_parent_when(enabled: bool) -> None:
+    """`--exit-with-stdin`: watch stdin for the parent's end, or do nothing."""
+    if enabled:
+        watch_parent(sys.stdin.fileno())
 
 
 def add_owned_commands(
