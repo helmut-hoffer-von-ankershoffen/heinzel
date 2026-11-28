@@ -374,7 +374,7 @@ function ValuesChoice({
         className={cn(selectField, "max-sm:w-full")}
       >
         {current === "" && <option value="">{t("settings.notSet")}</option>}
-        {!listed && !control.free && <option value={current}>{current}</option>}
+        {!listed && !control.free && <option value={current}>{t("settings.unlisted", { value: current })}</option>}
         {control.values.map((name) => (
           <option key={name} value={name}>
             {control.labels[name] ?? name}
