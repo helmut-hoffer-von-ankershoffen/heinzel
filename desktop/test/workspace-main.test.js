@@ -8,6 +8,7 @@ import { mainScript } from "./main-source.js";
 import test from "node:test";
 import { appMenuTemplate } from "../src/app-menu.js";
 import { createInstanceLifecycle } from "../src/instance-lifecycle.js";
+import { createMenuBar, dockPolicy } from "../src/menu-bar.js";
 import { createLifecycleHandler } from "../src/lifecycle-ipc.js";
 import { createWorkspaceController, isPickerFrame } from "../src/workspace-controller.js";
 import { guardUiNavigation, openProductUi } from "../src/ui-navigation.js";
@@ -25,8 +26,9 @@ const source = mainScript();
 const local = { origin: "http://127.0.0.1:1234", token: "l".repeat(32) };
 const remote = { kind: "link", link: `https://studio.example/#token=${"r".repeat(32)}` };
 const flush = () => new Promise(setImmediate);
+const menuItem = (f, label) => f.menu()[0].submenu.find((item) => item.label === label);
 
-async function fixture({ startupFails = false, failSecondProbe = false, initialLoadFails = false, deferredStartup = false, deferredLoad = false, closeChildWindows = false } = {}) {
+async function fixture({ menuBar = false, startupFails = false, failSecondProbe = false, initialLoadFails = false, deferredStartup = false, deferredLoad = false, closeChildWindows = false } = {}) {
   const windows = [], sessions = [], handlers = new Map(), events = [];
   let menu, rejected = false, focused;
   let remoteProbes = 0, outage = false;
@@ -55,6 +57,7 @@ async function fixture({ startupFails = false, failSecondProbe = false, initialL
     isMinimized() { return false; }
     isFocused() { return focused === this; }
     getContentSize() { return [1000, 700]; }
+    setBounds(bounds) { this.bounds = bounds; }
     show() { this.visible = true; focused = this; }
     focus() { focused = this; }
     hide() { this.visible = false; }
@@ -90,7 +93,16 @@ async function fixture({ startupFails = false, failSecondProbe = false, initialL
     whenReady: () => Promise.resolve(), getPath: () => "/fixture", getAppPath: () => "/fixture/application",
     getVersion: () => "1.0.0", setAboutPanelOptions() {},
     quit: () => events.push("quit"),
+    dock: { hide: () => events.push("dock-hide"), show: async () => events.push("dock-show") },
   });
+  const settingValues = { linksInBrowser: true, menuBarItem: menuBar, menuBarShortcut: false };
+  const trays = [];
+  class Tray extends EventEmitter {
+    constructor(image) { super(); this.image = image; trays.push(this); }
+    setToolTip() {}
+    getBounds() { return { x: 900, y: 0, width: 24, height: 24 }; }
+    destroy() { this.destroyed = true; }
+  }
   const native = () => ({ revoke() {}, navigation() {}, check: () => true, request() {}, display() {} });
   function guestView() {
     let url = "", dead = false;
@@ -137,7 +149,7 @@ async function fixture({ startupFails = false, failSecondProbe = false, initialL
     moduleUrl, URL, path, fileURLToPath, randomUUID: () => String(sessions.length), console,
     process: Object.assign(new EventEmitter(), { argv: [], env: {}, platform: "darwin", getSystemVersion: () => "26.1" }),
     app, BrowserWindow: Window, dialog: { showErrorBox: () => events.push("error-box") },
-    ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+    ipcMain: { handle: (name, handler) => handlers.set(name, handler), on: (name, handler) => handlers.set(name, handler) },
     Menu: { buildFromTemplate: (value) => value, setApplicationMenu: (value) => { menu = value; } },
     session: { fromPartition: makeSession }, safeStorage: {}, shell: { openExternal() {} },
     createWorkspaceDirectory: () => ({ list: () => [], connection: () => null, remember: () => true, forget: () => true }),
@@ -164,6 +176,10 @@ async function fixture({ startupFails = false, failSecondProbe = false, initialL
     installSignalQuit: () => ({}), createAboutHandler: () => () => {}, createAboutLinkHandler: () => () => {},
     createPublicMediaHandler: () => () => {}, appMenuTemplate, menuLogLine: () => "menu", stopWithReport,
     developmentCli: () => "hz",
+    createSettingsStore: () => ({ get: (key) => settingValues[key], set: (key, value) => { settingValues[key] = value; return true; } }),
+    createMenuBar, dockPolicy, Tray, nativeImage: { createFromPath: () => ({ setTemplateImage() {} }) },
+    globalShortcut: { register: () => true, unregister() {} },
+    screen: { getDisplayMatching: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }) },
 
   });
   await flush(); await flush();
@@ -173,7 +189,7 @@ async function fixture({ startupFails = false, failSecondProbe = false, initialL
   };
   const request = (picker, value) => handlers.get("hz:workspace")({ sender: picker.webContents, senderFrame: picker.webContents.mainFrame }, value);
   const surface = (window, name, value) => handlers.get(name)({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, value);
-  return { windows, sessions, handlers, events, openPicker, request, surface, services: () => serviceCount,
+  return { menu: () => menu, trays, settingValues, windows, sessions, handlers, events, openPicker, request, surface, services: () => serviceCount,
     loseService: () => losses.at(-1)(),
     outage: (value) => { outage = value; }, reject: () => { rejected = true; }, stopLocal: () => { running = false; }, finishStartup, failStartup, finishLoad, failLoad,
     expireLoad: () => expireLoad() };
@@ -350,6 +366,31 @@ test("closing the last workspace still quits when the picker is hidden", async (
   picker.hide();
   f.windows[0].close();
   assert.equal(f.events.includes("quit"), true);
+});
+
+test("with the menu bar item on, closing the window keeps the workspace behind the item; Quit still quits", async () => {
+  const f = await fixture({ menuBar: true });
+  assert.equal(f.trays.length, 1);
+  const [product] = f.windows;
+  product.show();
+  const closing = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  product.emit("close", closing);
+  assert.equal(closing.defaultPrevented, true);
+  assert.equal(product.isVisible(), false);
+  assert.equal(product.isDestroyed(), false, "the page and any reply in flight survive");
+  assert.equal(f.events.includes("quit"), false);
+  assert.equal(f.events.includes("dock-hide"), true);
+  f.trays[0].emit("click");
+  const panel = f.windows.at(-1);
+  assert.match(panel.options.webPreferences.preload, /menubar-preload\.cjs$/);
+  assert.equal(panel.webContents.mainFrame.url, `${local.origin}/?surface=menubar#token=${local.token}`);
+  // Turning the item off from the menu brings the window back, since nothing else would reach the app.
+  menuItem(f, "Show in Menu Bar").click();
+  assert.equal(f.trays[0].destroyed, true);
+  assert.equal(product.isVisible(), true);
+  const quitting = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  product.emit("close", quitting);
+  assert.equal(quitting.defaultPrevented, false);
 });
 
 test("a failed local startup leaves a usable picker and remote connection", async () => {

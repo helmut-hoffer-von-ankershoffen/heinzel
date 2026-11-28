@@ -33,6 +33,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private var attemptedEnrollment = false
     private var widgetRefreshRevision = 0
     private var chatLink = ChatDeepLink()
+    var answer = NativeChatAnswer()
 
     func sendPrompt(_ request: NativePromptRequest,
                     onDelivered: (@MainActor () -> Void)? = nil) async -> NativePromptOutcome {
@@ -49,6 +50,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 workspace.url.map(endpoint.owns) == true
         }
         do {
+            // The reply is awaited by the app, not the page, so it needs the page's credential before the send.
+            guard let token = try await inspectWorkspace(in: workspace, body: "return token;") as? String else {
+                return .unavailable
+            }
+            guard token.wholeMatch(of: /[A-Za-z0-9_-]{32,}/) != nil else { return .signIn }
+            guard current() else { return .unavailable }
             let inbox = try await inspectWorkspace(in: workspace, arguments: arguments, body: """
                 const response = await fetch('/api/heinzel/chat', {
                     ...options, method: 'POST',
@@ -71,20 +78,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             case "rejected": return .rejected
             default: return .unconfirmed
             }
-            // Acceptance only writes the inbox. The answer operation runs or safely recovers this exact turn.
-            let result = try await inspectWorkspace(in: workspace, arguments: arguments, body: """
-                const reply = await fetch('/api/heinzel/answer-chat', {
-                    ...options, method: 'POST', signal: AbortSignal.timeout(300000),
-                    headers: { ...options.headers, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ session_id: sessionID, request_id: requestID })
-                });
-                if (!reply.ok) return 'unconfirmed';
-                const result = await reply.json();
-                return result.session_id === sessionID && result.request_id === requestID &&
-                    result.message?.role === 'assistant' ? 'accepted' : 'unconfirmed';
-                """) as? String
-            guard current() else { return .unconfirmed }
-            return result == "accepted" ? .accepted : .unconfirmed
+            // Acceptance only writes the inbox. The answer operation runs or safely recovers this exact turn; the
+            // app waits for it, so a reload of this page (Open chat) or a closed window does not cut it off.
+            return await answer.answer(origin: endpoint.origin, token: token,
+                                       sessionID: request.recipientID, requestID: request.requestID)
         } catch {
             return .unconfirmed
         }

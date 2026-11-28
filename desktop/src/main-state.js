@@ -30,4 +30,6 @@ export const ctx = {
   mcpOwner: undefined,
   serviceStarted: false,
   unexpectedExitReported: false,
+  menuBar: undefined,
+  showProductWindow: undefined,
 };

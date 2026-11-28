@@ -47,8 +47,7 @@ final class MenuPreferences {
                   let saved = try? JSONDecoder().decode(QuickChatShortcut.self, from: data), saved.valid {
             shortcut = saved
         } else {
-            // No global shortcut until the user records one; ⌥Space stays one click away.
-            shortcut = nil
+            shortcut = .standard
         }
     }
 

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "@/App";
 import { dropStaleSession, pairDevice } from "@/api/device";
 import { adoptToken, deviceToken, sessionToken } from "@/api/token";
-import { isMenuBarSurface, MenuBarSurface } from "@/layout/MenuBarCalendar";
+import { MenuBarSurface, menuBarSurface } from "@/layout/MenuBarCalendar";
 import { applyTheme } from "@/layout/theme";
 import { captureInstallPrompt } from "@/pwa/install";
 import { registerServiceWorker } from "@/pwa/register";
@@ -13,20 +13,21 @@ import "./index.css";
 // HTML's scripts are the frontend identity a verified update checks, and only hashed /assets/ files belong to it.
 import "../public/boot-retry.js";
 
-// The Mac menu bar panel loads only the calendar pane: no pairing, service worker or boot retry of its own; the app
+// The menu bar panels load only their surface (the calendar, or the quick entry and calendar): no pairing, service worker or boot retry of its own; the app
 // window owns those.
-if (isMenuBarSurface()) {
+const surface = menuBarSurface();
+if (surface) {
   applyTheme();
   adoptToken();
   // The panel draws its own material behind the page, and the app's splash never belongs to it.
   document.getElementById("splash")?.remove();
   document.documentElement.style.background = "transparent";
   document.body.style.background = "transparent";
-  const surface = document.getElementById("root");
-  if (surface)
-    createRoot(surface).render(
+  const mount = document.getElementById("root");
+  if (mount)
+    createRoot(mount).render(
       <StrictMode>
-        <MenuBarSurface />
+        <MenuBarSurface surface={surface} />
       </StrictMode>,
     );
 } else {
