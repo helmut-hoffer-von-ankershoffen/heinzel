@@ -192,3 +192,22 @@ def test_every_lazy_binding_of_a_built_in_module_resolves() -> None:
     )
     assert probe["broken"] == []
     assert int(probe["resolved"][0]) > 0
+
+
+def test_the_resident_manifest_records_the_lazy_bindings_a_booted_process_still_holds() -> None:
+    """After an in-place update, a pending binding loads the new file: the manifest lists it like a function import."""
+    record = REPO / "tests/fixtures/published_resident/record.py"
+    probe = _probe(
+        "import ast, importlib.util, json, sys\n"
+        f"spec = importlib.util.spec_from_file_location('record', {str(record)!r})\n"
+        "record = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(record)\n"
+        "from heinzel.kernel import boot\n"
+        "boot(builtin_only=True)\n"
+        "import heinzel.modules.org as org\n"
+        "tree = ast.parse(open(org.__file__, encoding='utf-8').read())\n"
+        "found = sorted({target for target, _ in record._pending(org.__name__, True, tree, org)})\n"
+        "print(json.dumps({'targets': found, 'loaded': [m for m in found if m in sys.modules]}))\n"
+    )
+    assert "heinzel.modules.org._reminder_service" in probe["targets"]
+    assert probe["loaded"] == []
