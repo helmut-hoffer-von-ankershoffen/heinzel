@@ -22729,6 +22729,43 @@
       "WorkspaceInstalledVersion": {
         "description": "The separately inspected installation, not a guess from the web server's imported package.",
         "properties": {
+          "channel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stable",
+                  "edge",
+                  "main"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The update channel this installation follows; null if unknown.",
+            "title": "Channel"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pypi",
+                  "release",
+                  "edge",
+                  "url",
+                  "git",
+                  "local"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the uv tool receipt installs Core from, without its ref; null if unknown.",
+            "title": "Source"
+          },
           "updated_at": {
             "anyOf": [
               {

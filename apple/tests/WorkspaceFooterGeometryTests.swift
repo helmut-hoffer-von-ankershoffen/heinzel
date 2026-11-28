@@ -151,6 +151,32 @@ import Foundation
             preconditionFailure("An authenticated version report must survive client clock skew")
         }
         precondition(version.uptimeAtObservation == 301 && version.observedAt == now)
+        // No source or channel reported: unknown, and the daemon's stale report is not "running".
+        precondition(version.installSourceLabel == nil && version.channelLabel == nil)
+        precondition(version.backgroundServiceStatus == "Unknown")
+        var sourced = payload
+        sourced["installedSource"] = "edge"
+        sourced["installedChannel"] = "edge"
+        sourced["daemonLastVersion"] = "0.9.58"
+        sourced["daemonLoaded"] = true
+        sourced["daemonObservationStale"] = false
+        let edge = WorkspaceVersionObservation.fromPayload(sourced, now: now)
+        precondition(edge?.installSourceLabel == "Edge build" && edge?.channelLabel == "Edge")
+        precondition(edge?.backgroundServiceStatus == "Active")
+        sourced["daemonObservationStale"] = true
+        precondition(WorkspaceVersionObservation.fromPayload(sourced, now: now)?.backgroundServiceStatus == "Last tick overdue")
+        sourced["installedSource"] = "/Users/someone/Code/heinzel"
+        sourced["installedChannel"] = "nightly"
+        let odd = WorkspaceVersionObservation.fromPayload(sourced, now: now)
+        precondition(odd?.installSourceLabel == nil && odd?.channelLabel == nil)
+        for (kind, label) in [("pypi", "PyPI"), ("release", "GitHub release"), ("url", "Wheel URL"), ("git", "Git"),
+                              ("local", "Local checkout")] {
+            var item = payload
+            item["installedSource"] = kind
+            precondition(WorkspaceVersionObservation.fromPayload(item, now: now)?.installSourceLabel == label)
+        }
+        precondition(WorkspaceVersionObservation(version: "0.9.58", observedAt: now).backgroundServiceStatus == "Unknown")
+        print("PASS: backend install source, channel and background service read only the report")
         precondition(version.backendIP == "2001:db8::58")
         var ipv4 = payload
         ipv4["backendIP"] = "127.0.0.1"

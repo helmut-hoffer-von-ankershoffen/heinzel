@@ -67,6 +67,9 @@ private struct WorkspaceVersionDetails: View {
 
     @Environment(\.workspaceInformationVisible) private var visible
     @State private var facts = WorkspaceInformationFacts()
+    #if os(macOS)
+    @State private var signing: AppSigningFacts?
+    #endif
     private var request: WorkspaceInformationRequest? { visible ? target : nil }
     private var current: WorkspaceInformationFacts.Snapshot? {
         guard let request, facts.snapshot?.target == request else { return nil }
@@ -78,24 +81,37 @@ private struct WorkspaceVersionDetails: View {
         VStack(alignment: .leading, spacing: 10) {
             heading("Application")
             fact("Name", "Heinzelmännchen")
-            fact("Type", "Native")
+            fact("Variant", "Swift (native)")
             fact("Version", heinzelAppBuild?.version ?? "Unknown")
             fact("Build", heinzelAppBuild?.number ?? "Unknown")
             fact("Revision", heinzelAppBuild?.revision)
+            #if os(macOS)
+            fact("Installed", date(signing?.installedAt) ?? "Unknown")
+            #endif
+            fact("Build first observed", date(app?.observedSince))
+            fact("Bundle path", Bundle.main.bundleURL.path(percentEncoded: false))
+            #if os(macOS)
+            fact("Signing", signing?.distributionLabel ?? "Checking")
+            fact("Signing team", signing.map { $0.team ?? "None" } ?? "Checking")
+            fact("Notarized", signing?.notarizedLabel ?? "Checking")
+            fact("iCloud sign-in", CloudSignInCapability.enabled(Bundle.main.infoDictionary) ? "In this build" : "Not in this build")
+            #endif
             fact("Operating system", WorkspaceView.clientOS + " " + ProcessInfo.processInfo.operatingSystemVersionString)
             fact("IP address", (origin == nil ? internetClientAddress : current?.clientAddress) ?? "Unknown")
-            fact("Build first observed", date(app?.observedSince))
-            fact("Location", Bundle.main.bundleURL.path(percentEncoded: false))
             ForEach(checks, id: \.0) { check in fact(check.0, check.1) }
             if let origin, let name {
                 Divider()
-                heading("Workspace")
+                heading("Backend")
                 fact("Name", name)
-                fact("Version", live?.version ?? "Unknown")
+                fact("Heinzel version", live?.version ?? "Unknown")
+                fact("Install source", live?.installSourceLabel ?? "Unknown")
+                fact("Update channel", live?.channelLabel ?? "Unknown")
+                fact("Installed", date(live?.installedUpdatedAt) ?? "Unknown")
+                fact("Address", origin.absoluteString)
+                fact("Background service", live?.backgroundServiceStatus ?? "Unknown")
                 fact("Uptime", live?.uptimeAtObservation.map(uptime) ?? "Unavailable")
                 fact("IP address", live?.backendIP ?? "Unavailable")
-                fact("Source", source)
-                fact("Address", origin.absoluteString)
+                fact("Found via", source)
                 fact("Connection", origin.scheme == "http" ? "Local" : (live != nil ? "Online" : "Unknown"))
                 fact("Backend running since", date(live?.webRunningSince))
                 if let live { versionFacts(live) }
@@ -104,13 +120,20 @@ private struct WorkspaceVersionDetails: View {
         .font(.footnote)
         .foregroundStyle(ConnectionPalette.muted)
         .task(id: request) { await facts.observe(request, view: document) }
+        #if os(macOS)
+        .task(id: visible) {
+            guard visible, signing == nil else { return }
+            let bundle = Bundle.main.bundleURL
+            // Signature checks read the bundle from disk; keep them off the main actor.
+            signing = await Task.detached { AppSigningFacts.read(AppSigningFacts.checks(for: bundle)) }.value
+        }
+        #endif
     }
 
     @ViewBuilder private func versionFacts(_ version: WorkspaceVersionObservation) -> some View {
         fact("Version report", date(version.backendObservedAt ?? version.observedAt))
         fact("Web server initialized", date(version.webObservedSince))
         fact("Installed version", version.differentInstalledVersion)
-        fact("Installation updated", date(version.installedUpdatedAt))
         fact("Background service running version", version.daemonRunningVersion)
         fact("Background service running since", date(version.daemonRunningSince))
         fact("Background service observed version", version.daemonLastVersion)

@@ -86,6 +86,39 @@ struct WorkspaceVersionObservation: Codable, Equatable {
     var daemonLoaded: Bool?
     var daemonOwned: Bool?
     var daemonStatusObservedAt: Date?
+    var installedSource: String?
+    var installedChannel: String?
+
+    /// The receipt kind the backend reported, in words; an unknown kind stays unknown.
+    var installSourceLabel: String? {
+        switch installedSource {
+        case "pypi": "PyPI"
+        case "release": "GitHub release"
+        case "edge": "Edge build"
+        case "url": "Wheel URL"
+        case "git": "Git"
+        case "local": "Local checkout"
+        default: nil
+        }
+    }
+
+    var channelLabel: String? {
+        switch installedChannel {
+        case "stable": "Stable"
+        case "edge": "Edge"
+        case "main": "Main"
+        default: nil
+        }
+    }
+
+    /// One line for the background service, from the last report only; never "running" without that evidence.
+    var backgroundServiceStatus: String {
+        if daemonObservationStale == true { return "Last tick overdue" }
+        if daemonLoaded == true && daemonObservationStale == false { return "Active" }
+        if daemonLoaded == true { return "Loaded" }
+        if daemonLastVersion != nil { return "Seen, status unknown" }
+        return "Unknown"
+    }
 
     var differentInstalledVersion: String? {
         guard let installed = installedVersion?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -131,6 +164,8 @@ struct WorkspaceVersionObservation: Codable, Equatable {
         observation.webRunningSince = date(data["webRunningSince"])
         observation.installedVersion = text(data["installedVersion"])
         observation.installedUpdatedAt = observation.installedVersion == nil ? nil : date(data["installedUpdatedAt"])
+        observation.installedSource = text(data["installedSource"])
+        observation.installedChannel = text(data["installedChannel"])
         observation.daemonLastVersion = text(data["daemonLastVersion"])
         observation.daemonLastObservedAt = date(data["daemonLastObservedAt"])
         observation.daemonObservationStale = flag("daemonObservationStale")
