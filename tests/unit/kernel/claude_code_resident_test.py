@@ -1,6 +1,6 @@
 """A published process that imports `heinzel.kernel._claude_code` fresh after a wheel swap defines no class again.
 
-The 0.9.52 to 0.9.57 chat bridge and access test import the kernel path inside functions, so after `hz system update`
+The published 0.9.58 chat bridge and access test import the kernel path inside functions, so after `hz system update`
 the new file loads beneath the modules the old process holds. The code moved to `services.core._claude_code`; the
 kernel path stays a facade. A first attempt loaded `spec._errors` and the process runner a second time there and
 raised a `HeinzelError` the old process did not catch. The subprocess below holds the old kernel packages and the old
@@ -21,7 +21,7 @@ pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[3]
 MANIFESTS = REPO / "tests/fixtures/published_resident"
-DEFINING = ("0.9.52", "0.9.53", "0.9.54", "0.9.55", "0.9.57")
+DEFINING = ("0.9.58",)  # the release users update from (owner decision 2026-11-28)
 HELD = ("heinzel.kernel._errors", "heinzel.kernel._bounded_process")
 
 _PROBE = """
