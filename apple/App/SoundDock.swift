@@ -43,6 +43,7 @@ struct SoundDock: View {
                         : AlbumLibrary.shared.approvedSavedPoster(for: playback.selectedID) {
                         AsyncImage(url: poster) { image in
                             image.resizable().scaledToFit()
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         } placeholder: { Color.clear }
                     }
                     HStack(spacing: 4) {

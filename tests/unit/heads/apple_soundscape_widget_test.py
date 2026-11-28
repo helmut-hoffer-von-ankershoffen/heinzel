@@ -55,3 +55,12 @@ def test_a_saved_album_reads_downloaded_not_offline(path: str) -> None:
     assert "saved offline" not in source
     assert 'Label("Downloaded", systemImage: "arrow.down.circle.fill")' in source
     assert '"Saved on this device, plays without a connection"' in source
+
+
+def test_artwork_renders_in_full_colour_on_the_card_background_with_concentric_corners() -> None:
+    art = view("artwork")
+    # An inactive or accented desktop widget flattened the opaque art into a light-grey square (8n26m).
+    assert art.count(".widgetAccentedRenderingMode(.fullColor)") == 2
+    # No separate panel fill: the bands beside aspect-fit art show the card's own background.
+    assert ".fill(" not in art
+    assert ".clipShape(ContainerRelativeShape())" in art
