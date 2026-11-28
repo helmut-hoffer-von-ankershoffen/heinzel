@@ -63,6 +63,17 @@ fragment-bearing redirect, against isolated temporary servers. Cross-origin dest
 It also records trusted public-media handoffs with a stubbed OS opener, without opening a browser or contacting a
 media provider. Scripted clicks, unsafe destinations and popups remain refused.
 
+## Menu bar
+
+The Heinzel in the menu bar opens a panel with a quick entry above the calendar, the same page the web app draws
+(`?surface=menubar`). Type into **What can I help you with?** and press Return to send it to the Heinzel shown: the
+last one you sent to, otherwise the most recently approved one. Shift-Return adds a line and Escape closes the panel.
+**Sent** appears once the Heinzel's inbox has your message; **Open chat** shows the reply, which the host finishes
+even if the panel or window closes. While the item is on, closing the window keeps Heinzel running without a Dock
+icon; Quit still stops it. **Show in Menu Bar** and **Menu Bar Shortcut ⌥Space** in the app menu turn the item and its
+shortcut off. The panel runs in its own sandboxed window and session; its preload can only post checked panel
+messages.
+
 ## Installing on a Mac: `hz app install`
 
 `hz app install` downloads the macOS arm64 app from the official release, checks its sha256 against the release
