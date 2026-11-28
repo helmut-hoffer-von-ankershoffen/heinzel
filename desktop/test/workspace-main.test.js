@@ -158,7 +158,7 @@ async function fixture({ startupFails = false, failSecondProbe = false, initialL
     createMiniBrowser: (options) => createMiniBrowser({ ...options, createView: guestView,
       createNetwork: async () => ({ configure: async () => {}, close() {}, authenticate: (_info, callback) => callback() }) }),
     createMediaPlayer: (options) => createMediaPlayer({ ...options, createView: guestView }),
-    createBrowserAgent: () => ({}), createBrowserBridge: () => ({ start: () => events.push("bridge-start"), stop: () => events.push("bridge-stop") }),
+    createBrowserAgent: () => ({}), createCookieImport: () => ({}), withCookieImport: (agents) => agents, createBrowserBridge: () => ({ start: () => events.push("bridge-start"), stop: () => events.push("bridge-stop") }),
     newBridgeToken: () => "bridge-secret", BRIDGE_TOKEN_ENV: "BRIDGE", createOwnedCli: cli,
     installSignalQuit: () => ({}), createAboutHandler: () => () => {}, createAboutLinkHandler: () => () => {},
     createPublicMediaHandler: () => () => {}, appMenuTemplate, menuLogLine: () => "menu", stopWithReport,

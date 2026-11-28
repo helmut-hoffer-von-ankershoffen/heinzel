@@ -3,9 +3,10 @@ import path from "node:path";
 import { BrowserWindow, WebContentsView, app, dialog, nativeImage, session, shell } from "electron";
 import { createBrowserAgent } from "./browser-agent.js";
 import { createBrowserBridge, newBridgeToken } from "./browser-bridge.js";
+import { createCookieImport, withCookieImport } from "./cookie-import.js";
 import { lifecycle } from "./connection.js";
 import { createMediaPlayer } from "./media-player.js";
-import { createMiniBrowser, deviceDialog, smallFavicon } from "./mini-browser.js";
+import { BROWSER_PARTITION, createMiniBrowser, deviceDialog, smallFavicon } from "./mini-browser.js";
 import { createOwnedCli, developmentCli, installedCli } from "./owned-cli.js";
 import { createSettingsStore } from "./settings-store.js";
 import { activations, ctx, windows } from "./main-state.js";
@@ -61,13 +62,15 @@ export function createServices() {
   ctx.browserBridge = createBrowserBridge({
     connection: () => (ctx.stopping || ctx.quitting ? null : ctx.instance.currentConnection()),
     token: ctx.bridgeToken,
-    engine: createBrowserAgent({
+    engine: withCookieImport(createBrowserAgent({
       tabs: ctx.miniBrowser.agents,
       window: () => {
         const focused = BrowserWindow.getFocusedWindow();
         return focused && windows.has(focused) && !focused.isDestroyed() ? focused : ownedWindows()[0] ?? null;
       },
     }),
+    // The person's Chrome import (ADR 0172) writes into the website partition only, never the product's session.
+    createCookieImport({ cookies: () => session.fromPartition(BROWSER_PARTITION).cookies })),
     listen: ctx.miniBrowser.agents.listen,
   });
   ctx.managedMac = app.isPackaged && process.platform === "darwin";
