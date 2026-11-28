@@ -1,4 +1,10 @@
-"""What every head needs to know about the operations it exposes: their path and their public parameters."""
+"""What every head needs to know about the operations it exposes: their path and their public parameters.
+
+The head rules that need no kernel type (`restricts`, `command_words`, the head names, `ServedTool` and
+`ServedTools`) live in `heinzel.spec._head_exposure` and keep this module as their `__module__`. `Exposed` holds the
+kernel's `ModuleRecord` and `exposed` computes paths with `heinzel.kernel._paths`, so both stay here; `exposed` reads
+`restricts` here at call time, so setting it here (a test's `monkeypatch`) still applies.
+"""
 
 import inspect
 from dataclasses import dataclass
@@ -13,25 +19,28 @@ if TYPE_CHECKING:
 from heinzel.kernel._kernel import ModuleRecord
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel._paths import operation_path, public_parameters
+from heinzel.spec._head_exposure import (
+    API_PRIVATE,
+    MCP_HTTP,
+    MCP_STDIO,
+    ServedTool,
+    ServedTools,
+    command_words,
+    restricts,
+)
 
-MCP_STDIO = "mcp-stdio"
-"""An operation's `heads` entry for MCP over stdio only: the client started the server as you, while streamable HTTP
-MCP (head `mcp-http`) has no authentication, so whatever can reach its port could call it (ADR 0047)."""
-MCP_HTTP = "mcp-http"
-API_PRIVATE = "api-private"
-
-
-def restricts(heads: frozenset[str] | None, head: str) -> bool:
-    """Whether `heads` leaves `head` out. `mcp` in `heads` covers both MCP transports, `mcp-stdio` only stdio."""
-    if heads is None or head in heads:
-        return False
-    if head == API_PRIVATE:
-        return "api" not in heads
-    if head == MCP_HTTP:
-        return "mcp" not in heads
-    if head == "mcp":
-        return MCP_STDIO not in heads
-    return True
+__all__ = [
+    "API_PRIVATE",
+    "MCP_HTTP",
+    "MCP_STDIO",
+    "Exposed",
+    "ServedTool",
+    "ServedTools",
+    "command_words",
+    "exposed",
+    "input_schema",
+    "restricts",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,33 +103,3 @@ def input_schema(item: Exposed) -> dict[str, Any]:
         fields[parameter.name] = (annotation, Field(default, description=description))
     model = create_model(item.name, **fields)
     return TypeAdapter(model).json_schema(mode="validation")
-
-
-_CHAT_PATH = ("system", "runner", "chat")
-
-
-def command_words(path: tuple[str, ...]) -> tuple[str, ...]:
-    """The words of an operation's CLI command, `hz chat ...` for the chat's (mounted at the top level only)."""
-    return ("chat", *path[len(_CHAT_PATH) :]) if path[: len(_CHAT_PATH)] == _CHAT_PATH else path
-
-
-@dataclass(frozen=True, slots=True)
-class ServedTool:
-    """A tool as an MCP client sees it."""
-
-    name: str
-    description: str
-    input_schema: dict[str, Any]
-    read_only: bool
-
-
-class ServedTools:
-    """The tools the stdio MCP server lists. A head binds it; modules read it without importing a head."""
-
-    def tools(self) -> dict[str, ServedTool]:
-        """The served tools by name, aliases included, in the order the server lists them.
-
-        Raises:
-            NotImplementedError: Always; the head's subclass answers.
-        """
-        raise NotImplementedError
