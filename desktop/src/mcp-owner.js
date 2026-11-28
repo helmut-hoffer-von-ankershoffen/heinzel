@@ -1,7 +1,7 @@
 // The app is the native host of the one MCP server owner (ADR 0175): it opens the owner's private profile, chooses the
 // CLI itself and answers start, check and stop for `hz system serve mcp-owned-*` and Settings. No window, preload or
 // IPC reaches it: the renderer can neither call it nor name an executable, profile, port or token.
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import {
   closeSync,
   constants,
@@ -61,17 +61,44 @@ const RECORD_LIMIT = 4096;
 const QUIT_ATTEMPTS = 3;
 const RELISTEN_ATTEMPTS = 5;
 
-/** What `ps` says of a process: its start time, command line and parent pid, or null when it is gone. */
-export function processIdentity(pid, run = execFileSync) {
+const PS_MS = 5_000;
+const LEFTOVER_RETRY_MS = 30_000;
+const LEFTOVER_ATTEMPTS = 5;
+const LEFTOVER = "leftover.json";
+
+function runPs(args) {
+  return new Promise((resolve) => {
+    execFile("/bin/ps", args, { encoding: "utf8", timeout: PS_MS, env: { LC_ALL: "C", PATH: "/usr/bin:/bin" } }, (error, stdout) =>
+      resolve({ error, stdout: String(stdout ?? "") }),
+    );
+  });
+}
+
+/** Whether a pid exists, without signalling it: `kill(pid, 0)` delivers nothing. */
+function exists(pid) {
   try {
-    const field = (name) => run("/bin/ps", ["-ww", "-o", `${name}=`, "-p", String(pid)], { encoding: "utf8", timeout: 5_000 }).trim();
-    const started = field("lstart");
-    const command = field("command");
-    const ppid = Number(field("ppid"));
-    return started && command ? { started, command, ppid } : null;
-  } catch {
-    return null;
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code !== "ESRCH";
   }
+}
+
+/**
+ * What one `ps` call says of a process: `{ state: "running", pid, ppid, started, command }`, `{ state: "gone" }` only
+ * when ps found nothing and the kernel confirms no such pid, or `{ state: "unknown" }` when ps failed, timed out or
+ * said something unexpected: an unknown process is never treated as gone.
+ */
+export async function processIdentity(pid, { run = runPs, alive = exists } = {}) {
+  if (!Number.isSafeInteger(pid) || pid < 1) return { state: "unknown" };
+  const { error, stdout } = await run(["-ww", "-o", "pid=,ppid=,lstart=,command=", "-p", String(pid)]);
+  const line = stdout.trim();
+  if (!line) return error?.code === 1 && !alive(pid) ? { state: "gone" } : { state: "unknown" };
+  if (error || line.includes("\n")) return { state: "unknown" };
+  // lstart is five fields in the C locale: "Sat Nov 28 20:17:01 2026".
+  const match = /^(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\d+\s+\d\d:\d\d:\d\d\s+\d{4})\s+(.+)$/.exec(line);
+  if (!match || Number(match[1]) !== pid) return { state: "unknown" };
+  return { state: "running", pid, ppid: Number(match[2]), started: match[3].replace(/\s+/g, " "), command: match[4] };
 }
 
 /** Read the record a previous owner left, only if it is this user's own private small file. */
@@ -132,29 +159,35 @@ export async function stopLeftover(
   record,
   { base, identity = processIdentity, kill = process.kill, waitMs = 5_000, log = () => {} },
 ) {
-  const before = identity(record.pid);
+  const before = await identity(record.pid);
+  const removeProfile = () => {
+    if (generationProfile(record.directory, base)) rmSync(record.directory, { recursive: true, force: true });
+    else log({ event: "mcp.owner.leftover-profile", outcome: "kept" });
+  };
+  if (before.state === "unknown") return "unknown";
+  if (before.state === "gone") {
+    removeProfile();
+    return "gone";
+  }
   const owned =
-    before &&
     before.started === record.started &&
     before.command === record.command &&
     record.command.includes(" system serve mcp ") &&
     record.command.includes(` --port ${record.port} `) &&
     record.command.endsWith(" --exit-with-stdin");
-  const removeProfile = () => {
-    if (generationProfile(record.directory, base)) rmSync(record.directory, { recursive: true, force: true });
-    else log({ event: "mcp.owner.leftover-profile", outcome: "kept" });
-  };
-  if (!before) {
-    removeProfile();
-    return "gone";
-  }
   if (!owned) return "foreign";
-  const owner = identity(record.owner.pid);
-  const ownerAlive = owner && owner.started === record.owner.started;
-  if (before.ppid !== 1 && ownerAlive) return "owner-alive";
-  const same = () => {
-    const now = identity(record.pid);
-    return now && now.started === record.started && now.command === record.command;
+  if (before.ppid !== 1) {
+    const owner = await identity(record.owner.pid);
+    // Only a confirmed different or missing owner counts as gone; an unknown answer keeps the server.
+    if (owner.state === "unknown") return "unknown";
+    if (owner.state === "running" && owner.started === record.owner.started) return "owner-alive";
+  }
+  // "gone" or "changed" once ps confirms it; "same" while it is still there or ps cannot say.
+  const now = async () => {
+    const seen = await identity(record.pid);
+    if (seen.state === "gone") return "gone";
+    if (seen.state === "running" && (seen.started !== record.started || seen.command !== record.command)) return "gone";
+    return "same";
   };
   for (const signal of ["SIGINT", "SIGKILL"]) {
     try {
@@ -162,8 +195,9 @@ export async function stopLeftover(
     } catch {
       /* Already gone. */
     }
-    for (let waited = 0; waited < waitMs && same(); waited += 100) await pause(100);
-    if (!same()) {
+    const deadline = Date.now() + waitMs;
+    while (Date.now() < deadline && (await now()) === "same") await pause(100);
+    if ((await now()) === "gone") {
       removeProfile();
       return signal === "SIGINT" ? "stopped" : "forced";
     }
@@ -189,6 +223,7 @@ export function createMcpOwner({
   kill = process.kill,
   relistenMs = 1_000,
   quitPauseMs = 1_000,
+  leftoverRetryMs = LEFTOVER_RETRY_MS,
 } = {}) {
   let control = null;
   let runtime = null;
@@ -198,25 +233,47 @@ export function createMcpOwner({
   let root = null;
   let parent = null;
   const recordPath = () => join(configFolder, "mcp-owner", RECORD);
+  // Record writes run in order, so a quick start and stop never leave a stale record behind.
+  let recording = Promise.resolve();
   const record = (running) => {
-    try {
-      if (running === null) {
-        rmSync(recordPath(), { force: true });
-        return;
+    recording = recording.then(async () => {
+      try {
+        if (running === null) {
+          rmSync(recordPath(), { force: true });
+          return;
+        }
+        const [seen, self] = await Promise.all([identity(running.pid), identity(process.pid)]);
+        if (seen.state !== "running" || self.state !== "running") {
+          log({ event: "mcp.owner.record", outcome: "unwritten" });
+          return;
+        }
+        writeRecord(recordPath(), {
+          version: 1,
+          ...running,
+          started: seen.started,
+          command: seen.command,
+          owner: { pid: process.pid, started: self.started },
+        });
+      } catch {
+        log({ event: "mcp.owner.record", outcome: "unwritten" });
       }
-      const seen = identity(running.pid);
-      const self = identity(process.pid);
-      if (!seen || !self) return;
-      writeRecord(recordPath(), {
-        version: 1,
-        ...running,
-        started: seen.started,
-        command: seen.command,
-        owner: { pid: process.pid, started: self.started },
-      });
-    } catch {
-      log({ event: "mcp.owner.record", outcome: "unwritten" });
+    });
+  };
+  const leftoverPath = () => join(configFolder, "mcp-owner", LEFTOVER);
+  // A leftover ps could not judge stays recorded (moved aside, so this owner's own record cannot replace it) with its
+  // profile, and is tried again a few times while the app runs.
+  const clearLeftover = async (attempt = 0) => {
+    const path = leftoverPath();
+    const left = readRecord(path);
+    if (!left || ended) return;
+    const outcome = await stopLeftover(left, { base: parent, identity, kill, log });
+    log({ event: "mcp.owner.leftover", outcome });
+    if (outcome !== "unverified" && outcome !== "owner-alive" && outcome !== "unknown") {
+      rmSync(path, { force: true });
+      return;
     }
+    if (outcome === "unknown" && attempt + 1 < LEFTOVER_ATTEMPTS && !ended)
+      setTimeout(() => void clearLeftover(attempt + 1), leftoverRetryMs).unref?.();
   };
   // Answer again after a lost lock, when it can be taken back; the running server and its runtime stay.
   const relisten = async () => {
@@ -264,13 +321,9 @@ export function createMcpOwner({
             await answering.close();
             return false;
           }
-          // Holding the lock, no other owner is live here: a recorded server is a previous owner's leftover.
-          const left = readRecord(recordPath());
-          if (left) {
-            const outcome = await stopLeftover(left, { base: parent, identity, kill, log });
-            if (outcome !== "unverified" && outcome !== "owner-alive") rmSync(recordPath(), { force: true });
-            log({ event: "mcp.owner.leftover", outcome });
-          }
+          // Holding the lock: a recorded server is a previous owner's, set aside before this owner records its own.
+          if (readRecord(recordPath()) && !readRecord(leftoverPath())) renameSync(recordPath(), leftoverPath());
+          await clearLeftover();
           runtime = owned;
           control = answering;
           log({ event: "mcp.owner.start", outcome: "answering" });
