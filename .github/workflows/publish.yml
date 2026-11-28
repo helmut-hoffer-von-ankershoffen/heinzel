@@ -45,6 +45,8 @@ jobs:
     outputs:
       promoted: ${{ steps.promote.outputs.promoted }}
       reviewed: ${{ steps.signing-source.outputs.commit }}
+      # Empty unless the candidate passed on a rerun of its failed jobs (scripts/release_latest.py provenance).
+      candidate_provenance: ${{ steps.signing-source.outputs.candidate_provenance }}
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
@@ -76,6 +78,7 @@ jobs:
           APPROVED_RUN: ${{ steps.signing-source.outputs.candidate_run }}
           APPROVED_CHECKOUT: ${{ steps.signing-source.outputs.candidate_checkout }}
           APPROVED_HEAD: ${{ steps.signing-source.outputs.candidate_head }}
+          APPROVED_ARTIFACTS: ${{ steps.signing-source.outputs.candidate_artifacts }}
         run: >-
           uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_apps.py
           promote "$TAG" "$RUNNER_TEMP/promoted" | tee -a "$GITHUB_OUTPUT"
@@ -621,7 +624,11 @@ jobs:
         with:
           subject-path: dist/*
       - name: Write release notes
-        run: uv run --no-project --frozen --no-build --python 3.15 python scripts/release_notes.py "$TAG" > release-notes.md
+        env:
+          CANDIDATE_PROVENANCE: ${{ needs.promote.outputs.candidate_provenance }}
+        run: |
+          uv run --no-project --frozen --no-build --python 3.15 python scripts/release_notes.py "$TAG" > release-notes.md
+          if [ -n "$CANDIDATE_PROVENANCE" ]; then printf '\n%s\n' "$CANDIDATE_PROVENANCE" >> release-notes.md; fi
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

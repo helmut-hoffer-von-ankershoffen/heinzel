@@ -375,8 +375,8 @@ export function PlayerCard({
           }}
           className="flex cursor-grab touch-none flex-col gap-0.5 px-3 py-1.5 active:cursor-grabbing"
         >
-          {/* The title shares its first line with the window controls; Share sits beside the byline, overlapping the
-              header padding, so it adds no height (q0h28). */}
+          {/* Share and the window controls sit in one row at the top right, on the album title's line; the title wraps
+              to their left, and the byline (and the track name below) keep the card's full width (q0h28). */}
           <div data-player-title-row="" className="flex items-start gap-1">
             <p
               title={title}
@@ -384,7 +384,12 @@ export function PlayerCard({
             >
               {title}
             </p>
-            <div data-pane-chrome="" className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+            <div data-pane-chrome="" className="flex shrink-0 flex-nowrap items-center justify-end gap-0.5">
+              {share && (
+                <PaneAction ghost icon={Share} onClick={() => void shareLink(share)}>
+                  {t("sound.share")}
+                </PaneAction>
+              )}
               {headerAction}
               {!docked && (
                 <PaneAction ghost icon={GripHorizontal} data-player-drag-handle onKeyDown={key}>
@@ -421,8 +426,8 @@ export function PlayerCard({
               </PaneAction>
             </div>
           </div>
-          <div data-player-byline-row="" className="flex min-w-0 items-center gap-1">
-            <div className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          <div data-player-byline-row="" className="min-w-0">
+            <div className="truncate text-xs text-muted-foreground">
               {sourceUrl ? (
                 <>
                   By{" "}
@@ -435,16 +440,6 @@ export function PlayerCard({
                 t("sound.playsFrom", { host })
               )}
             </div>
-            {share && (
-              <PaneAction
-                ghost
-                icon={Share}
-                className="-my-2 pointer-coarse:-my-3.5"
-                onClick={() => void shareLink(share)}
-              >
-                {t("sound.share")}
-              </PaneAction>
-            )}
           </div>
         </header>
         {children}
@@ -549,7 +544,7 @@ export function ArtworkStage({
         "group/stage relative",
         !full && className,
         full &&
-          "flex items-center justify-center bg-black [&_iframe]:size-full [&_img]:aspect-auto [&_img]:size-full [&_img]:object-contain [&_video]:size-full",
+          "flex items-center justify-center bg-black [&>div:first-child]:size-full [&_iframe]:size-full [&_img]:aspect-auto [&_img]:size-full [&_img]:object-contain [&_video]:size-full [&_video]:object-contain",
         filled && "fixed inset-0 z-(--layer-popover)",
       )}
     >

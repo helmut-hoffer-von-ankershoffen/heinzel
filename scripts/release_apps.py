@@ -6,7 +6,8 @@
 
 Publish runs `python -I scripts/release_apps.py promote TAG DIRECTORY` at the tag's checkout.
 Using the independently approved run and tested checkout, it downloads that run's `notifier` and
-`release-desktop-macos-arm64` artifacts and promotes them only when every check holds:
+`release-desktop-macos-arm64` artifacts, each the exact upload the admission bound to its job's latest attempt
+(`APPROVED_ARTIFACTS`, scripts/release_candidate.py), and promotes them only when every check holds:
 
 - both desktop manifests name the tag's version, darwin and arm64, and one archive whose sha256 and size match;
 - both were built from one commit whose tree is the tag's tree (the tested bytes are the shipped bytes);
@@ -87,10 +88,16 @@ def gh_download(run_id: int, name: str, dest: Path) -> None:
     """Verify the GitHub archive of the exact approved run, including the Notifier payload."""
     head = os.environ["APPROVED_HEAD"]
     require(SHA.fullmatch(head), "invalid approved head")
+    approved = json.loads(os.environ.get("APPROVED_ARTIFACTS") or "{}")
+    identity = (approved.get("ids") or {}).get(name)
+    require(type(identity) is int and identity > 0, "no admitted artifact of the approved run's latest producer")
     listing = gh_json(f"actions/runs/{run_id}/artifacts?name={name}&per_page=100")
     rows = listing.get("artifacts", [])
-    require(listing.get("total_count") == len(rows) == 1, "missing or ambiguous run artifact")
-    row = rows[0]
+    # A rerun producer leaves its earlier attempt's upload beside the admitted one: select by the admitted ID.
+    chosen = [row for row in rows if isinstance(row, dict) and row.get("id") == identity]
+    require(listing.get("total_count") == len(rows) and len(chosen) == 1, "missing or ambiguous run artifact")
+    row = chosen[0]
+    require(row.get("digest") == (approved.get("digests") or {}).get(name), "artifact digest differs from admission")
     workflow = row.get("workflow_run") or {}
     require(
         row.get("name") == name
