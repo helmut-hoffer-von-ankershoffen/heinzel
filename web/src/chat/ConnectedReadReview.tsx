@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
-import { chatKey } from "@/api/chat";
 import {
   api,
   problem,
@@ -9,6 +8,7 @@ import {
   type SchemaConnectedGrantProposal,
   type SchemaRollingConnectedGrantProposal,
 } from "@/api/client";
+import { keys } from "@/api/keys";
 import { ActionCard } from "@/chat/ActionCard";
 import { Button } from "@/components/ui/button";
 
@@ -81,7 +81,7 @@ export function ConnectedReadReview({
     }
   });
   const state = useQuery({
-    queryKey: ["heinzel", "connected-read-state", sessionId],
+    queryKey: keys.heinzel.connectedReadState(sessionId),
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/connected-read-state", { params: { query: { session_id: sessionId } } }),
@@ -93,12 +93,12 @@ export function ConnectedReadReview({
     retry: false,
   });
   const options = useQuery({
-    queryKey: ["heinzel", "connected-read-options", sessionId],
+    queryKey: keys.heinzel.connectedReadOptions(sessionId),
     queryFn: () => result(api.GET("/heinzel/connected-read-options", { params: { query: { session_id: sessionId } } })),
     retry: false,
   });
   const suggestion = useQuery({
-    queryKey: ["heinzel", "latest-source-suggestion", sessionId],
+    queryKey: keys.heinzel.latestSourceSuggestion(sessionId),
     queryFn: () =>
       result(api.GET("/heinzel/latest-source-suggestion-view", { params: { query: { session_id: sessionId } } })),
     retry: false,
@@ -108,9 +108,8 @@ export function ConnectedReadReview({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [revoked, setRevoked] = useState(false);
-  const key = ["heinzel", "connected-read-review", sessionId, requestId] as const;
   const review = useQuery({
-    queryKey: key,
+    queryKey: keys.heinzel.connectedReadReview(sessionId, requestId),
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/connected-read-review", {
@@ -124,7 +123,7 @@ export function ConnectedReadReview({
     retry: false,
   });
   const chat = useQuery({
-    queryKey: chatKey(chatId ?? ""),
+    queryKey: keys.system.runner.chat.show(chatId ?? ""),
     queryFn: async () => {
       const value = await result(api.GET("/system/runner/chat/show", { params: { query: { session: chatId ?? "" } } }));
       if (value.id !== chatId || value.personal_session_id !== sessionId) throw new Error("Unexpected conversation");
@@ -148,7 +147,7 @@ export function ConnectedReadReview({
   const remember = (value: SchemaChatSession, expected?: string) => {
     if (value.personal_session_id !== sessionId || (expected && value.id !== expected))
       throw new Error("Unexpected conversation");
-    client.setQueryData(chatKey(value.id), value);
+    client.setQueryData(keys.system.runner.chat.show(value.id), value);
   };
   const submit = async (suggested = false) => {
     if (busy || conversationBusy) return;
@@ -239,7 +238,7 @@ export function ConnectedReadReview({
       } else {
         await result(api.POST("/heinzel/propose-connected-read", { body: { ...request, session_id: sessionId } }));
       }
-      await client.invalidateQueries({ queryKey: ["heinzel", "connected-read-state", sessionId] });
+      await client.invalidateQueries({ queryKey: keys.heinzel.connectedReadState(sessionId) });
       sessionStorage.removeItem(`hz.connected-proposal:${sessionId}`);
       setPendingProposal(null);
       setParams(
@@ -252,7 +251,7 @@ export function ConnectedReadReview({
       );
     } catch {
       setError(true);
-      await client.invalidateQueries({ queryKey: ["heinzel", "connected-read-state", sessionId] });
+      await client.invalidateQueries({ queryKey: keys.heinzel.connectedReadState(sessionId) });
     } finally {
       setBusy(false);
     }
@@ -304,7 +303,7 @@ export function ConnectedReadReview({
             }),
       );
       remember(value, ownedChat.id);
-      await client.invalidateQueries({ queryKey: ["heinzel", "connected-read-state", sessionId] });
+      await client.invalidateQueries({ queryKey: keys.heinzel.connectedReadState(sessionId) });
     } catch {
       setError(true);
       try {
@@ -328,7 +327,7 @@ export function ConnectedReadReview({
         api.POST("/system/runner/chat/recover", { params: { query: { session: ownedChat.id, action: action.id } } }),
       );
       remember(value, ownedChat.id);
-      await client.invalidateQueries({ queryKey: ["heinzel", "connected-read-state", sessionId] });
+      await client.invalidateQueries({ queryKey: keys.heinzel.connectedReadState(sessionId) });
     } catch {
       setError(true);
     } finally {
@@ -346,7 +345,7 @@ export function ConnectedReadReview({
         }),
       );
       setRevoked(true);
-      await client.invalidateQueries({ queryKey: ["heinzel", "connected-read-state", sessionId] });
+      await client.invalidateQueries({ queryKey: keys.heinzel.connectedReadState(sessionId) });
     } catch {
       setError(true);
     } finally {

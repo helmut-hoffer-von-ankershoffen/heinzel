@@ -12,6 +12,7 @@ const url = "http://127.0.0.1:43817/#token=abcdefghijklmnopqrstuvwxyz0123456789"
 function makeChild() {
   const child = new EventEmitter();
   child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
   child.stdin = new PassThrough();
   child.received = "";
   child.stdin.on("data", (chunk) => { child.received += chunk.toString("utf8"); });
@@ -36,7 +37,7 @@ test("attaches with the fixed attach arguments and never spawns `ui serve`", asy
   assert.deepEqual(spawned, ["hz", ["ui", "attach", "--bridge-token-stdin"], {
     shell: false,
     windowsHide: true,
-    stdio: ["pipe", "pipe", "ignore"],
+    stdio: ["pipe", "pipe", "pipe"],
   }]);
   assert.deepEqual([...ATTACH_ARGUMENTS], spawned[1]);
   assert.equal(spawned[1].includes("serve"), false);
@@ -97,6 +98,40 @@ test("a failed attach rejects with one reason, exposes no credential and never f
       assert.deepEqual(await owned.stop(), { outcome: "not-started", code: null, signal: null, processError: false });
     });
   }
+});
+
+test("a failed attach names the reason attach wrote to stderr, without paths, links or tokens (zeqvc)", async () => {
+  const child = makeChild();
+  const owned = createOwnedCli({ spawn: () => child });
+  const started = owned.start();
+  child.stderr.write("Retired 1 old server\n");
+  child.stderr.write(`Can't attach: the service at /Users/someone/.local/state/heinzel/web did not answer ${url}\n\n`);
+  child.finish("", 1);
+  await assert.rejects(started, (error) => {
+    assert.match(error.message, /^Heinzelmännchen could not reach its local service: Can't attach: the service at …/);
+    assert.equal(error.message.includes("/Users/"), false);
+    assert.equal(error.message.includes("abcdefghijklmnopqrstuvwxyz"), false);
+    assert.equal(error.message.includes("http://"), false);
+    return true;
+  });
+});
+
+test("attach stderr is drained and bounded: a flood neither blocks nor grows the reason", async () => {
+  const child = makeChild();
+  const owned = createOwnedCli({ spawn: () => child });
+  const started = owned.start();
+  child.stderr.write(`Can't attach: ${"x".repeat(20_000)}\n`);
+  child.finish("", 1);
+  await assert.rejects(started, (error) => error.message.length <= 260);
+});
+
+test("a successful attach ignores what it wrote to stderr", async () => {
+  const child = makeChild();
+  const owned = createOwnedCli({ spawn: () => child });
+  const started = owned.start();
+  child.stderr.write("Stopped 1 old server\n");
+  child.finish(`${url}\n`);
+  assert.equal((await started).origin, "http://127.0.0.1:43817");
 });
 
 test("a slow attach times out and only the attach command gets SIGINT", async () => {

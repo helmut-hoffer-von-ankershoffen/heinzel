@@ -208,7 +208,7 @@ def test_installed_supervisor_recovers_its_server_after_the_update_owner_is_kill
         sleep(seconds)
 
     monkeypatch.setattr(service, "_sleep", start_replacement)
-    url = service.attach(port)
+    url = running.attach(port)
     assert service.recovery_interpreter() == service.recovery
     process = running.processes[-1]
     first = running.ready()

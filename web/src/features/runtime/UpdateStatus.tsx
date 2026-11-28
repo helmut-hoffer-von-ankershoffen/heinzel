@@ -24,6 +24,7 @@ import {
 } from "@/features/runtime/updates/controller";
 import { desktopRestartTarget, localMacClient, useDesktopCountdown } from "@/features/runtime/updates/desktopCountdown";
 import { PluginUnpin } from "@/features/runtime/updates/PluginUnpin";
+import { UpdateLogs } from "@/features/runtime/updates/UpdateLogs";
 import { UpdatePlanDetails } from "@/features/runtime/updates/UpdatePlanDetails";
 import { describe, partSegments } from "@/features/runtime/updates/updateState";
 import { reloadHeld, saveOpenWork, workOnScreen } from "@/features/runtime/updates/work";
@@ -412,6 +413,7 @@ export function UpdateStatus() {
                 </p>
                 {row.detail && <p className="text-xs text-muted-foreground">{row.detail}</p>}
                 {row.unpin && <PluginUnpin name={row.unpin} />}
+                {row.logs && <UpdateLogs />}
               </div>
             </div>
           ))}
