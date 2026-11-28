@@ -9,10 +9,12 @@ logged, and a failure's message names the server and what went wrong, never its 
 """
 
 import contextlib
+import http.client
 import json
 import os
 import queue
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -318,6 +320,72 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return
 
 
+class _Cut:
+    """The sockets of one request, shut at once when its deadline passes, also one connected only after it."""
+
+    def __init__(self, expired: threading.Event) -> None:
+        self._expired = expired
+        self._sockets: list[socket.socket] = []
+        self._lock = threading.Lock()
+
+    def note(self, sock: socket.socket) -> None:
+        with self._lock:
+            self._sockets.append(sock)
+            late = self._expired.is_set()
+        if late:
+            _shut(sock)
+
+    def cut(self) -> None:
+        with self._lock:
+            self._expired.set()
+            sockets = list(self._sockets)
+        for sock in sockets:
+            _shut(sock)
+
+
+def _shut(sock: socket.socket) -> None:
+    with contextlib.suppress(OSError):
+        sock.shutdown(socket.SHUT_RDWR)
+
+
+_opening = threading.local()
+"""The `_Cut` of the request this thread is opening, so its deadline also covers connecting and the headers."""
+
+
+def _noted(sock: socket.socket) -> None:
+    cut: _Cut | None = getattr(_opening, "cut", None)
+    if cut is not None:
+        cut.note(sock)
+
+
+class _NotedHttp(http.client.HTTPConnection):
+    def connect(self) -> None:
+        super().connect()
+        _noted(self.sock)
+
+
+class _NotedHttps(http.client.HTTPSConnection):
+    def connect(self) -> None:
+        super().connect()
+        _noted(self.sock)
+
+
+class _DeadlineHttp(urllib.request.HTTPHandler):
+    """Opens plain HTTP on a connection whose socket the request's deadline can shut."""
+
+    def http_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        """Open `req` on a noted connection."""
+        return self.do_open(_NotedHttp, req)
+
+
+class _DeadlineHttps(urllib.request.HTTPSHandler):
+    """Opens HTTPS on a connection whose socket the request's deadline can shut."""
+
+    def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        """Open `req` on a noted connection, with the default TLS context."""
+        return self.do_open(_NotedHttps, req, context=self._context)  # type: ignore[attr-defined]
+
+
 class HttpClient:
     """A streamable HTTP server at a URL, with the fixed headers its entry names; no sign-in of its own."""
 
@@ -329,7 +397,7 @@ class HttpClient:
         self._next = 0
         self._started = False
         self._lock = threading.Lock()
-        self._opener = urllib.request.build_opener(_NoRedirect())
+        self._opener = urllib.request.build_opener(_NoRedirect(), _DeadlineHttp(), _DeadlineHttps())
 
     def start(self) -> None:
         """Complete the handshake.
@@ -397,29 +465,41 @@ class HttpClient:
     def _exchange(
         self, request: urllib.request.Request, seconds: float, ident: int | None, expired: threading.Event
     ) -> dict[str, Any] | None:
-        """Send `request` and read its answer within one deadline; `expired` is set if the deadline closed it."""
-        deadline = time.monotonic() + seconds
-        with self._opener.open(request, timeout=seconds) as response:
-            # One deadline for the whole answer: a stream that trickles is closed under the reader when it passes.
-            def close() -> None:
-                expired.set()
-                response.close()
+        """Send `request` and read its answer within one deadline; `expired` is set if the deadline closed it.
 
-            timer = threading.Timer(max(deadline - time.monotonic(), 0.0), close)
-            timer.daemon = True
-            timer.start()
+        Raises:
+            TimeoutError: If the deadline cut the headers or the answer short.
+        """
+        deadline = time.monotonic() + seconds
+        # One deadline for the whole answer, headers included: a server that trickles header lines or stream bytes,
+        # each within the per-read timeout, has its socket shut under the reader when it passes.
+        cut = _Cut(expired)
+        timer = threading.Timer(seconds, cut.cut)
+        timer.daemon = True
+        _opening.cut = cut
+        timer.start()
+        try:
             try:
+                opened = self._opener.open(request, timeout=seconds)
+            finally:
+                _opening.cut = None
+            with opened as response:
+                if expired.is_set():  # the headers were cut short: what arrived is not an answer
+                    raise TimeoutError
                 if session := response.headers.get("Mcp-Session-Id"):
                     self._session = str(session)[:256]
                 if ident is None:
                     return None
                 kind = str(response.headers.get("Content-Type", ""))
                 raw = cast("IO[bytes]", response)
-                if kind.startswith("text/event-stream"):
-                    return _event_answer(raw, ident, deadline)
-                return _json_answer(raw)
-            finally:
-                timer.cancel()
+                answer = (
+                    _event_answer(raw, ident, deadline) if kind.startswith("text/event-stream") else _json_answer(raw)
+                )
+                if expired.is_set():  # the stream was cut short at the deadline
+                    raise TimeoutError
+                return answer
+        finally:
+            timer.cancel()
 
     def stop(self) -> None:
         """Forget the session; the server is told, when it gave one, and nothing waits for it."""
