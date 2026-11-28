@@ -1,4 +1,5 @@
 import { siblingStack } from "./sibling-stack.js";
+import { applyChromeIdentity } from "./chrome-identity.js";
 import { randomBytes } from "node:crypto";
 import { createGuestNetwork } from "./mini-browser-network.js";
 import { builtInBrowserLink, classifyUiLink, createUserActivation, grantOnNativeInput } from "./ui-navigation.js";
@@ -275,6 +276,8 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
   const partitionFor = () => {
     if (partition) return partition;
     partition = createSession(BROWSER_PARTITION);
+    // Websites see the matching desktop Chrome, never Electron or the app (some admit only Chrome).
+    applyChromeIdentity(partition, { platform });
     // For every guest of the partition, the media player's included: no dictionary is asked for or fetched.
     if (!spellcheck) { partition.setSpellCheckerEnabled?.(false); partition.setSpellCheckerLanguages?.([]); }
     partition.setPermissionCheckHandler((_contents, permission) => DEVICE_PERMISSIONS.has(permission));
