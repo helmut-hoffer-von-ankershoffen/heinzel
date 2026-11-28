@@ -40,6 +40,7 @@ from starlette.types import Message
 
 from heinzel import __version__ as __version__
 from heinzel.heads import _kit as _kit
+from heinzel.heads._error_body import error_body
 from heinzel.heads._exposure import API_PRIVATE, Exposed, exposed
 from heinzel.heads._kit import (
     API_HOST_HELP,
@@ -52,7 +53,7 @@ from heinzel.heads._kit import (
 )
 from heinzel.heads._presence import mark_authenticated_presence
 from heinzel.heads._served_tools import bind_served_tools
-from heinzel.heads._stream import error_body, request_person, streamed
+from heinzel.heads._stream import request_person, streamed
 from heinzel.heads.api import _app, _auth, _routes
 from heinzel.heads.api._auth import ApiBearer
 from heinzel.heads.api._routes import UNAVAILABLE, bind_routes, endpoint, stream_endpoint

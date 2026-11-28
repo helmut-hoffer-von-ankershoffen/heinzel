@@ -24,9 +24,12 @@ pytestmark = pytest.mark.integration
 def hz(*args: str) -> tuple[int, dict]:
     result = CliRunner().invoke(build(boot()), [*args, "--json"])
     try:
-        return result.exit_code, json.loads(result.output)
+        parsed = json.loads(result.output)
     except json.JSONDecodeError:
         return result.exit_code, {"output": result.output}
+    if result.exit_code and isinstance(parsed, dict) and "error" in parsed:  # a failure: `{error, code}` (aj7c)
+        return result.exit_code, {"output": parsed["error"]}
+    return result.exit_code, parsed
 
 
 def git(*args: str | Path) -> str:
