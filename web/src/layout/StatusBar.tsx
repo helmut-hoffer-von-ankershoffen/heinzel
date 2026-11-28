@@ -2,11 +2,10 @@
 // one, and a clock, on the right, then what modules add (ADR 0056). The meeting comes from `hz org agenda` (the bound calendar), refreshed each minute.
 
 import { useQuery } from "@tanstack/react-query";
-import { Info as InfoIcon } from "lucide-react";
+import { ExternalLink, Info as InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { requestMenuAction } from "@/about/menu";
 import { useChangelog, useInfo, useReleased } from "@/api/queries";
-import { token } from "@/api/token";
 import { NATIVE_FOOTER, StatusItems, useShown } from "@/components/Contributions";
 import { FooterItem } from "@/components/FooterItem";
 import { FooterLayout, FooterMore, FooterPart } from "@/components/FooterLayout";
@@ -18,6 +17,7 @@ import { t } from "@/i18n";
 import { releaseTime } from "@/lib/releaseTime";
 import { zoneTime } from "@/lib/zoneTime";
 import { UpdateStatus } from "../features/runtime/UpdateStatus";
+import { useAgenda } from "./agenda";
 import { CalendarGlyph } from "./CalendarGlyph";
 import { CalendarSummary, calendarActions } from "./CalendarSummary";
 import { type AgendaData, glyphModel } from "./calendarModel";
@@ -28,26 +28,6 @@ import { PluginsPending } from "./PluginsPending";
 import { SignInProblem } from "./SignInProblem";
 
 type Meeting = AgendaData["current"] & object;
-type Agenda = AgendaData;
-
-/** `GET /api/org/agenda`; answers 404 until the server has it, which shows as no meeting. */
-function useAgenda() {
-  return useQuery({
-    queryKey: ["org", "agenda"],
-    queryFn: async ({ signal }): Promise<Agenda> => {
-      const request = new Request(new URL("/api/org/agenda", window.location.origin), {
-        signal,
-        cache: "no-store",
-        headers: { Authorization: `Bearer ${token() ?? ""}` },
-      });
-      const response = await fetch(request);
-      if (!response.ok) throw new Error("Calendar unavailable");
-      return (await response.json()) as Agenda;
-    },
-    refetchInterval: 60_000,
-    retry: false,
-  });
-}
 
 function useNow(): Date {
   const [now, setNow] = useState(() => new Date());
@@ -128,19 +108,9 @@ function ReleaseNotes({ version }: { version: string }) {
         <PaneAction ghost icon={InfoIcon} onClick={() => requestMenuAction("about")}>
           {t("about.open")}
         </PaneAction>
-        <a
-          href={`${RELEASES}/v${version}`}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={t("status.release")}
-          title={t("status.release")}
-          className="flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-accent"
-        >
-          <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 fill-current">
-            <path d="M8 .2a7.8 7.8 0 0 0-2.47 15.2c.39.07.53-.17.53-.38v-1.48c-2.17.47-2.63-.92-2.63-.92-.36-.9-.87-1.14-.87-1.14-.71-.49.06-.48.06-.48.78.06 1.19.8 1.19.8.7 1.2 1.83.85 2.28.65.07-.5.27-.85.5-1.04-1.73-.2-3.55-.87-3.55-3.87 0-.85.3-1.54.8-2.08-.08-.2-.35-.99.08-2.05 0 0 .65-.2 2.14.79a7.44 7.44 0 0 1 3.9 0c1.49-1 2.14-.79 2.14-.79.43 1.06.16 1.85.08 2.05.5.54.8 1.23.8 2.08 0 3.01-1.82 3.67-3.56 3.87.28.24.53.71.53 1.43v2.18c0 .21.14.45.54.38A7.8 7.8 0 0 0 8 .2Z" />
-          </svg>
-          <span className="sr-only">{t("status.release")}</span>
-        </a>
+        <PaneAction ghost icon={ExternalLink} href={`${RELEASES}/v${version}`}>
+          {t("status.release")}
+        </PaneAction>
       </section>
       {notes && (
         <div className="max-h-64 overflow-y-auto pr-1 text-xs">

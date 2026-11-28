@@ -405,6 +405,8 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     icons.clear();
     const pages = everyGuest().map(([window, guest]) => ({ window, guest, url: guest.view.webContents.getURL() }));
     const others = [...leasedPages];
+    // A guest built during the wipe leaves its first load to `restore()`, so nothing loads into a partition being emptied.
+    for (const page of others) page.clearing = true;
     for (const { guest } of pages) guest.navigationGeneration = (guest.navigationGeneration ?? 0) + 1;
     const blanked = await Promise.allSettled([...pages.map(async ({ guest }) => guest.view.webContents.loadURL("about:blank")),
       ...others.map(async (page) => page.blank())]);
@@ -419,7 +421,10 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       guest.notice = null;
       if (url && !guest.view.webContents.isDestroyed()) loadGuest(window, guest, url);
     }
-    for (const page of others) if (leasedPages.has(page)) page.restore();
+    for (const page of others) {
+      page.clearing = false;
+      if (leasedPages.has(page)) page.restore();
+    }
     if (failed) throw new Error("Browsing data could not be cleared.");
   };
   const open = async (window, agent = null) => {

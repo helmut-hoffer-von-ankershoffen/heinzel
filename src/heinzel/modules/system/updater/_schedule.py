@@ -199,6 +199,8 @@ class Schedule:
         self._apply_lock = folder / "auto-update-apply.lock"
         self._held = False
         """Automatic updates couldn't run at the last look; once they can, the next look checks at once."""
+        self._skips: dict[str, str | None] = {}
+        """The last skip line logged per decision (why off, check failed, hz held back): each kept once per change."""
         self._looked: tuple[datetime, bool, bool] | None = None
         """When hz and the plugins were last asked for news, and whether each answered; this process only."""
         self._error: str | None = None
@@ -337,7 +339,9 @@ class Schedule:
     def tick(self) -> None:
         """One look at the plan: check when due, open or cancel the countdown, apply when it ends."""
         now = self._clock()
-        if self.reason() is not None:
+        reason = self.reason()
+        self._skip("off", reason and f"automatic update skipped: {reason}", "automatic updates run again")
+        if reason is not None:
             self._held = True
             if self.plan.apply_at is not None:
                 with self._editing() as plan:
@@ -367,6 +371,20 @@ class Schedule:
         elif checking and not waiting and not self.plan.core and not self.plan.plugins:
             self._refresh_desktop()
             self._repair_plugins()
+
+    def _skip(self, decision: str, line: str | None, cleared: str | None = None) -> None:
+        """Keep why an automatic update is skipped in the log, once per change; `cleared` once it stops, if given.
+
+        A warning, not an info line: the default log level keeps it, so a quiet server still says why it waits.
+        """
+        before = self._skips.get(decision)
+        if line == before:
+            return
+        self._skips[decision] = line
+        if line:
+            log.warning("%s", line)
+        elif before and cleared:
+            log.warning("%s", cleared)
 
     def _repair_plugins(self) -> None:
         """Install the plugins installed plugins require but lack (`system.plugin.repair`), then restart to load them.
@@ -433,6 +451,8 @@ class Schedule:
             errors.append(f"plugins: {error_reason(exc)}")
         self._looked = (now, core_ok, plugins_ok)
         self._error = "; ".join(errors) or None
+        self._skip("check", self._error and f"automatic update check failed: {self._error}")
+        self._skip("held", core_held and f"automatic update holds hz {core_held} back: its release is not accepted yet")
         plugins = dict(self.plan.plugins) if news is None else {n: r.version for n, r in news.releases.items()}
         with self._editing() as plan:
             before = (plan.core, dict(plan.plugins))

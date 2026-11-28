@@ -1,5 +1,7 @@
 """Generic explicit toggles use owned private calls and cannot forge credential-copy permission."""
 
+from pathlib import Path
+
 import pytest
 
 from heinzel import Module, RunOperation, Settings, StatusItem, ToggleControl
@@ -125,3 +127,12 @@ def test_a_pane_status_line_longer_than_sixty_characters_is_refused(field):
 def test_a_pane_status_line_refuses_internal_state_words(field, line):
     with pytest.raises(ValueError, match="internal word"):
         _toggle(**{field: line})
+
+
+def test_adr_0056_names_restore_and_why_it_is_off_the_web_head():
+    root = Path(__file__).parents[3]
+    adr = next((root / "docs/adr").glob("0056-*.md")).read_text()
+    code = (root / "src/heinzel/modules/system/ui/__init__.py").read_text()
+    assert 'heads={"cli", "mcp"}' in code.split("def restore(")[0].rsplit("@module.operation", 1)[1]
+    assert "`hz system ui restore [--slot <slot>]`" in adr
+    assert 'CLI and MCP heads only (`heads={"cli", "mcp"}`), not on the web head' in adr

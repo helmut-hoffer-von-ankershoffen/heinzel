@@ -2070,6 +2070,28 @@ it("grows a streamed reply by its deltas and starts over when the stream says so
   expect(grownReply(text, { event: "text", data: { text: "Which day?", replace: true } })).toBe("Which day?");
 });
 
+it("tells message days and times in the calendar's zone, not the browser's", async () => {
+  // 12:00 UTC is 02:00 the next day at UTC+14: whatever zone the test runs in, only the calendar's says "31 October".
+  const at = "2026-10-30T12:00:00Z";
+  mockApi({
+    ...shell,
+    "/api/org/agenda": { timezone: "Pacific/Kiritimati", current: null, next: null },
+    "/api/heinzel/session": {
+      ...snapshot,
+      profile_revision: 1,
+      messages: [{ id: "a1", seq: 2, role: "assistant", text: "Good day", status: "completed", at }],
+    },
+  });
+  renderAt(`/?chat=${sessionId}`);
+  await screen.findByText("Good day", { exact: false });
+  await waitFor(() =>
+    expect(document.querySelector(`time.sr-only[datetime="${at}"]`)).toHaveTextContent(
+      "Saturday 31 October 2026, 02:00",
+    ),
+  );
+  expect(document.querySelector("[data-day-heading]")).toHaveTextContent("Saturday 31 October");
+});
+
 it("keeps the conversation first: no Details block in the chat, and the button says Send", async () => {
   // The newest message sits 500 px below the bottom edge of the conversation's own scroll area.
   const pageScrolled = vi.fn();

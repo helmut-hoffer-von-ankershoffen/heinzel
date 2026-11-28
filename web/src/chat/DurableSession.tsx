@@ -2,7 +2,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Settings } from "lucide-react";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { chatKey, sendChat } from "@/api/chat";
 import {
   ApiError,
@@ -37,6 +37,7 @@ import { Prose } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
+import { useCalendarZone } from "@/layout/agenda";
 import { isDurableSession, useComposerFocus } from "@/lib/chatIntent";
 import { dayStarts } from "@/lib/dayTime";
 import { cn } from "@/lib/utils";
@@ -316,7 +317,12 @@ function DurableSessionView({
       searchTarget.current?.focus({ preventScroll: true });
     }
   }, [searchJump, jumpRequest, query.data, query.isFetching, query.isPlaceholderData, query.isError]);
-  const dayStartAt = dayStarts((query.data?.messages ?? []).map((message) => message.at));
+  // Days and times in the calendar's zone, so a conversation and the calendar agree on what "Today" is.
+  const zone = useCalendarZone();
+  const dayStartAt = dayStarts(
+    (query.data?.messages ?? []).map((message) => message.at),
+    zone,
+  );
   // The one tab stop is the newest message that has a time row; a newest message without a time has none.
   const newestTimed = (query.data?.messages ?? []).findLastIndex((message) => Boolean(message.at));
   const lastMessage = query.data?.messages?.at(-1);
@@ -1079,7 +1085,7 @@ function DurableSessionView({
               <div className={cn("min-w-0 space-y-1", own ? "ml-auto max-w-[85%]" : "flex-1")}>
                 {found && <span className="block text-xs font-medium">{t("chatSearch.opened")}</span>}
                 {message.at ? (
-                  <MessageTime at={message.at} own={own} tabbable={index === newestTimed}>
+                  <MessageTime at={message.at} own={own} tabbable={index === newestTimed} zone={zone}>
                     {bubble}
                   </MessageTime>
                 ) : (
@@ -1125,7 +1131,7 @@ function DurableSessionView({
           if (!message.at || !dayStartAt.has(index)) return row;
           return (
             <Fragment key={`${message.seq}-${message.id}`}>
-              <DayHeading at={message.at} />
+              <DayHeading at={message.at} zone={zone} />
               {row}
             </Fragment>
           );
@@ -1483,17 +1489,17 @@ function DurableSessionView({
             {daemonReadinessMessage && (
               <p className="text-sm text-warn" role="status">
                 {daemonReadinessMessage}{" "}
-                <Button asChild variant="outline" size="sm" className="align-middle">
-                  <Link to="/?settings=daemon">{t("durable.daemonSettings")}</Link>
-                </Button>
+                <PaneAction to="/?settings=daemon" icon={Settings} className="align-middle">
+                  {t("durable.daemonSettings")}
+                </PaneAction>
               </p>
             )}
             {query.data.schedule?.status === "active" && daemonStatus.isError && (
               <p className="text-sm text-warn" role="status">
                 {t("durable.daemonStatusUnavailable")}{" "}
-                <Button asChild variant="outline" size="sm" className="align-middle">
-                  <Link to="/?settings=daemon">{t("durable.daemonSettings")}</Link>
-                </Button>
+                <PaneAction to="/?settings=daemon" icon={Settings} className="align-middle">
+                  {t("durable.daemonSettings")}
+                </PaneAction>
               </p>
             )}
             {/* Pause and resume are on the Heinzel's page (Pause or retire); only a proposal is reviewed here. */}

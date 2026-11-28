@@ -162,7 +162,8 @@ export function createMediaPlayer({ windows, fromWebContents, connection, lease,
     };
     page.blank = () => (contents.isDestroyed() ? Promise.resolve() : contents.loadURL("about:blank"));
     page.restore = load;
-    load();
+    // Built while Clear browsing data wipes the partition: its restore loads the embed once the wipe is over.
+    if (!page.clearing) load();
     return player;
   };
   // The script is built (and its value checked) before the page runs it; only the page's own failure is tolerated.
@@ -254,8 +255,9 @@ export function createMediaPlayer({ windows, fromWebContents, connection, lease,
       if (request.action === "layout") layout(window, event, player, request.bounds);
       if (request.action === "hide") { player.chromeRevision = (player.chromeRevision ?? 0) + 1; player.view.setVisible(false); player.chrome?.hide(); }
       if (["play", "pause", "volume"].includes(request.action)) await run(player, request.action, request.value);
-      const state = playerState(await run(player, "state"));
-      return { status: player.status, ...state };
+      // A fade sends a volume step after step: each answers with the last state read, one script instead of two.
+      if (request.action !== "volume" || !player.lastState) player.lastState = playerState(await run(player, "state"));
+      return { status: player.status, ...player.lastState };
     },
     /** At quit: never throws, so a window that is already gone cannot keep the app from quitting. */
     chromeHandle(event, request) {
