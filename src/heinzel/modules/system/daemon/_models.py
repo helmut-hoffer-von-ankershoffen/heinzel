@@ -32,7 +32,7 @@ class DaemonSettings(ModuleSettings):
     mode: Literal["resident", "tick"] = Field(
         default="resident",
         title="Background service",
-        description="resident: one background process runs every task when it is due (ADR 0169); tick: a timer "
+        description="resident: one background process runs every task when it is due; tick: a timer "
         "starts a short run every few minutes. Applies when the service is installed, restarted or updated.",
         json_schema_extra={"x-expert": True},
     )
