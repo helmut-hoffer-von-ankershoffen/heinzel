@@ -265,6 +265,9 @@ def test_one_drawing_an_original_one_shows_heinzelmaennchen_everywhere():
     # An app icon is one Heinzelmännchen at every size; the swarm is the logo, not an icon.
     assert script.artwork_for(32) == script.ARTWORK
     assert script.artwork_for(512) == script.ARTWORK
+    # The desktop app's icon is the exception: three Heinzelmännchen (owner decision, bead 7vi6).
+    assert script.DESKTOP_ARTWORK == ROOT / "desktop" / "assets" / "heinzel-trio.svg"
+    assert script.DESKTOP_ARTWORK.read_bytes().count(b"\n  <g transform=") == 3
     for name, (background, fill) in script.WORDMARKS.items():
         made = (script.THEME_LOGO / name).read_text(encoding="utf-8")
         assert made == script.wordmark(background, fill), f"{name} is stale: run make icons"
