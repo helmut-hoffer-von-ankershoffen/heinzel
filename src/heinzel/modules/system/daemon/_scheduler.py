@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import IO, Literal, Protocol, cast
 
 from heinzel import CatchUp
+from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._runtime import write_private
 
@@ -365,7 +366,9 @@ class Scheduler:
             state.last_slot = self.seed(task.id) or now
         after = state.last_slot
         if after > now + timedelta(days=1):  # the clock went back a long way: start again from now
-            logger.warning("%s: last slot %s is in the future; the clock went back", task.id, after.isoformat())
+            log_event(
+                logger, "daemon.schedule.clock_back", level=logging.WARNING, task=task.id, last_slot=after.isoformat()
+            )
             after = state.last_slot = now
         if task.catch_up is CatchUp.ALL:
             slots = schedule.due_slots(task.schedule, task.every, after, now, self.zone)
@@ -374,13 +377,13 @@ class Scheduler:
             slots = [latest] if latest is not None else []
             if latest is not None and task.catch_up is CatchUp.SKIP and now - latest > SKIP_WINDOW:
                 state.last_slot, state.skipped, slots = latest, state.skipped + 1, []
-                logger.info("%s: missed slot %s; catch_up is skip", task.id, latest.isoformat())
+                log_event(logger, "daemon.schedule.missed", task=task.id, slot=latest.isoformat(), catch_up="skip")
         for slot in slots:
             state.last_slot = slot
             busy = len(self.running[task.id]) + len(self.queue[task.id])
             if busy >= task.max_parallel and task.overlap == "skip":
                 state.skipped += 1
-                logger.info("%s: slot %s skipped; %d run(s) still going", task.id, slot.isoformat(), busy)
+                log_event(logger, "daemon.schedule.skipped", task=task.id, slot=slot.isoformat(), running=busy)
                 continue
             self.queue[task.id].append(slot)
             self.queued_at.setdefault(task.id, now)
@@ -415,7 +418,7 @@ class Scheduler:
             return
         state.last_start = now
         self.running[task.id].append(Running(child, slot, now, mono))
-        logger.info("%s: started pid %d for %s", task.id, child.pid, _iso(slot) or "resident")
+        log_event(logger, "daemon.child.started", task=task.id, pid=child.pid, slot=_iso(slot) or "resident")
 
     # Watching ---------------------------------------------------------------------------------------------------------
 
@@ -466,9 +469,23 @@ class Scheduler:
         state.backoff_until = now + backoff
         if state.failures >= QUARANTINE_AFTER:
             state.quarantined = self.version
-            logger.error("%s: quarantined after %d failures in a row: %s", task_id, state.failures, error)
+            log_event(
+                logger,
+                "daemon.task.quarantined",
+                level=logging.ERROR,
+                task=task_id,
+                failures=state.failures,
+                error=error,
+            )
         else:
-            logger.warning("%s: %s; next try after %s", task_id, error, backoff)
+            log_event(
+                logger,
+                "daemon.task.backoff",
+                level=logging.WARNING,
+                task=task_id,
+                error=error,
+                retry_after=str(backoff),
+            )
 
     # Helpers ----------------------------------------------------------------------------------------------------------
 
@@ -477,7 +494,7 @@ class Scheduler:
             drift = (now - self._last_wall) - timedelta(seconds=mono - self._last_monotonic)
             if abs(drift) > WAKE_DRIFT:
                 self.wakes += 1
-                logger.info("the wall clock moved %s beyond the monotonic clock: woke from sleep or was set", drift)
+                log_event(logger, "daemon.clock.wake", drift_seconds=drift.total_seconds())
         self._last_wall, self._last_monotonic = now, mono
 
     def _release_if_idle(self) -> None:
@@ -539,7 +556,7 @@ class ProcessChild:
         try:
             self._process.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            logger.warning("child %d did not end after SIGKILL", self._process.pid)
+            log_event(logger, "daemon.child.unkillable", level=logging.WARNING, pid=self._process.pid)
 
     def rss_mb(self) -> float | None:
         """Resident memory of the child and its descendants."""
@@ -596,7 +613,7 @@ def _quietly(action: Callable[[], None]) -> None:
     try:
         action()
     except OSError:
-        logger.warning("signalling a child failed", exc_info=True)
+        log_event(logger, "daemon.child.signal_failed", level=logging.WARNING, exc_info=True)
 
 
 def _iso(moment: datetime | None) -> str | None:

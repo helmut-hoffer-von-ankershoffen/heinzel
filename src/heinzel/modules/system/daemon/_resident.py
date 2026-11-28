@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, cast
 from pydantic import TypeAdapter
 
 from heinzel import HeinzelError, JobInactive, __version__
+from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import (
@@ -145,9 +146,9 @@ class ResidentService:
     def _run_resident(self, job: Job, now: datetime) -> JobRun:
         try:
             value = self._kernel.call(job.let.func)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a resident job's failure is recorded and logged, never raised
             error = describe(exc)
-            logger.exception("%s failed", job.id)
+            log_event(logger, "daemon.resident.failed", level=logging.ERROR, exc_info=True, job=job.id)
             return JobRun(job=job.id, as_of=now, wake=Wake.RESIDENT, disposition=Disposition.FAILED, error=error)
         if isinstance(value, JobInactive):
             return JobRun(

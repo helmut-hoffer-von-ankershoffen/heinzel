@@ -21,6 +21,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from heinzel.kernel import CurrentUser, Installation, OperationLet, PluginRelease, PluginReleases, ReleaseSource
+from heinzel.kernel._logging import log_event
 from heinzel.modules.system.updater._announced import plugin_requires
 from heinzel.modules.system.updater._plugin_releases import closure
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
@@ -47,7 +48,7 @@ def core_tag_moved(
     try:
         now = kernel.resolve(ReleaseSource).release_facts(core, TIMEOUT).commit
     except Exception as exc:  # noqa: BLE001 - offline: not now, and say so
-        log.info("automatic update: the tag of hz %s couldn't be asked: %s", core, exc)
+        log_event(log, "updater.schedule.tag_unknown", package="hz", version=core, error=str(exc))
         return failure_message(version)
     if now == commit:
         return None
@@ -66,7 +67,7 @@ def plugin_tag_moved(kernel: UpdateKernel, news: dict[str, Any]) -> dict[str, tu
         try:
             now = kernel.resolve(PluginReleases).tag_commit(name, version, TIMEOUT)
         except Exception as exc:  # noqa: BLE001 - offline: not now, and say so
-            log.info("automatic update: the tag of %s %s couldn't be asked: %s", name, version, exc)
+            log_event(log, "updater.schedule.tag_unknown", package=name, version=version, error=str(exc))
             untrusted[name] = (f"{name} {version} waits: its tag couldn't be asked ({error_reason(exc)}).", False)
             continue
         if now != commit:
@@ -107,7 +108,7 @@ def hold_moved_plugins(
             f"installed and hz {version} keeps running. It will look again in 6 hours."
         )
     for line in lines:
-        log.info("automatic update holds a plugin back: %s", line)
+        log_event(log, "updater.schedule.held_back", requirement=line)
     news["plugins"] = {name: moving[name] for name in order}
     if kept := {name: commit for name, commit in commits.items() if name in news["plugins"]}:
         news["plugin_commits"] = kept
