@@ -78,12 +78,8 @@ from heinzel.modules.system.updater._schedule_plan import (
     settle,
     step,
 )
-from heinzel.modules.system.updater._schedule_plan import (
-    not_newer as _not_newer,
-)
-from heinzel.modules.system.updater._schedule_plan import (
-    plan_phase as _phase,
-)
+from heinzel.modules.system.updater._schedule_plan import not_newer as _not_newer
+from heinzel.modules.system.updater._schedule_plan import plan_phase as _phase
 from heinzel.modules.system.updater._schedule_policy import (
     CHECKS_OFF,
     DEVELOPMENT,
@@ -97,21 +93,11 @@ from heinzel.modules.system.updater._schedule_policy import (
     source_plugins,
     update_summary,
 )
-from heinzel.modules.system.updater._schedule_policy import (
-    old_enough as _old_enough,
-)
-from heinzel.modules.system.updater._schedule_state import (
-    StateFiles,
-)
-from heinzel.modules.system.updater._schedule_state import (
-    locked as _locked,
-)
-from heinzel.modules.system.updater._schedule_state import (
-    try_lock as _try_lock,
-)
-from heinzel.modules.system.updater._schedule_state import (
-    unlock as _unlock,
-)
+from heinzel.modules.system.updater._schedule_policy import old_enough as _old_enough
+from heinzel.modules.system.updater._schedule_state import StateFiles
+from heinzel.modules.system.updater._schedule_state import locked as _locked
+from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
+from heinzel.modules.system.updater._schedule_state import unlock as _unlock
 
 UpdateKernel = _schedule_kernel.UpdateKernel
 
