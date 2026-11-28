@@ -94,6 +94,7 @@ function SettingRowEditor({ setting, managed }: { setting: SchemaSettingInfo; ma
     !!catalog ||
     control.kind === "table" ||
     control.kind === "chips" ||
+    control.kind === "object" ||
     (control.kind === "installed" && control.multiple);
   const featureOverride = !!catalog && (setting.source === "project" || setting.source === "explicit");
   const disabled = fromEnv || featureOverride || managed !== null || save.isPending;

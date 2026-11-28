@@ -754,3 +754,119 @@ it.each(["project", "explicit", "env"])(
     expect(mutateAsync).not.toHaveBeenCalled();
   },
 );
+
+describe("Declared values with free entry and nested objects (z348)", () => {
+  const tracker = {
+    type: "string",
+    "x-options": {
+      source: "values",
+      values: ["none", "beads", "acme-tracker"],
+      labels: { none: "Off", beads: "Beads (local)" },
+      free: true,
+    },
+  };
+  const beads = {
+    type: "object",
+    properties: {
+      path: { type: "string", format: "path", title: "Path" },
+      prefix: { type: "string", title: "Prefix" },
+      sync: { type: "boolean", title: "Sync" },
+    },
+  };
+
+  it("reads a values source as a choice with free entry, and a nested model as an object of controls", () => {
+    expect(controlFor(tracker)).toEqual({
+      kind: "values",
+      values: ["none", "beads", "acme-tracker"],
+      labels: { none: "Off", beads: "Beads (local)" },
+      free: true,
+    });
+    expect(controlFor(beads)).toMatchObject({
+      kind: "object",
+      properties: [["path"], ["prefix"], ["sync"]].map(([k]) => [k, expect.anything()]),
+    });
+    // A dict of objects stays JSON text under Advanced.
+    expect(controlFor({ type: "object", additionalProperties: beads })).toEqual({ kind: "text" });
+    expect(controlFor({ type: "object", properties: {} })).toEqual({ kind: "text" });
+  });
+
+  it("chooses a listed value by its label, and Other… opens a field for any name", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <SchemaValue label="Tracker" schema={tracker} value="none" disabled={false} onChange={onChange} />,
+    );
+    const select = screen.getByRole("combobox", { name: "Tracker" });
+    expect(screen.getByRole("option", { name: "Off" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "acme-tracker" })).toBeInTheDocument();
+    await user.selectOptions(select, screen.getByRole("option", { name: "Beads (local)" }));
+    expect(onChange).toHaveBeenLastCalledWith("beads");
+    await user.selectOptions(select, screen.getByRole("option", { name: "Other…" }));
+    const other = screen.getByRole("textbox", { name: "Tracker: other" });
+    await user.type(other, "my-tracker{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith("my-tracker");
+    rerender(<SchemaValue label="Tracker" schema={tracker} value="my-tracker" disabled={false} onChange={onChange} />);
+    expect(screen.getByRole("combobox", { name: "Tracker" })).toHaveValue("\u0000other");
+    expect(screen.getByRole("textbox", { name: "Tracker: other" })).toHaveValue("my-tracker");
+  });
+
+  it("offers no Other… when the values are closed", () => {
+    render(
+      <SchemaValue
+        label="Tracker"
+        schema={{ ...tracker, "x-options": { ...tracker["x-options"], free: false } }}
+        value="none"
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("option", { name: "Other…" })).not.toBeInTheDocument();
+  });
+
+  it("edits one property of a nested model and hands back the whole object", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <SchemaValue
+        label="Beads"
+        schema={beads}
+        value={{ path: "/tmp/a", prefix: "hz", sync: false }}
+        disabled={false}
+        onChange={onChange}
+      />,
+    );
+    const group = screen.getByRole("group", { name: "Beads" });
+    expect(group).toBeInTheDocument();
+    const path = screen.getByRole("textbox", { name: "Path" });
+    await user.clear(path);
+    await user.type(path, "/tmp/b{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith({ path: "/tmp/b", prefix: "hz", sync: false });
+    await user.click(screen.getByRole("checkbox", { name: "Sync" }));
+    expect(onChange).toHaveBeenLastCalledWith({ path: "/tmp/a", prefix: "hz", sync: true });
+  });
+
+  it("saves an edited issues.beads.path as one inline table of the whole object", async () => {
+    render(
+      <Row
+        setting={{
+          section: "issues",
+          key: "beads",
+          description: "Beads",
+          env: "HZ_ISSUES__BEADS",
+          source: "default",
+          value: { path: "/tmp/a", prefix: "hz", sync: false },
+          default: { path: "/tmp/a", prefix: "hz", sync: false },
+          json_schema: { ...beads, "x-live": true },
+        }}
+      />,
+    );
+    const user = userEvent.setup();
+    const path = screen.getByRole("textbox", { name: "Path" });
+    await user.clear(path);
+    await user.type(path, "/tmp/b{Enter}");
+    expect(mutate).toHaveBeenLastCalledWith({
+      key: "issues.beads",
+      value: '{ path = "/tmp/b", prefix = "hz", sync = false }',
+    });
+  });
+});
