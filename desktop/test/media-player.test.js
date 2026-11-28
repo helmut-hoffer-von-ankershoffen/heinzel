@@ -357,3 +357,33 @@ test("production player owns local controls without a second media guest", async
   await f.play({ action: "close" });
   assert.equal(controls.webContents.isDestroyed(), true);
 });
+
+test("a player built while browsing data is wiped loads its embed only after the wipe, once", async () => {
+  const f = fixture();
+  await f.browse({ action: "clear" });
+  const session = f.sessions[0];
+  let finish;
+  const wiped = new Promise((resolve) => { finish = resolve; });
+  session.clearStorageData = async () => { f.calls.push(["wipe"]); await wiped; f.calls.push(["wiped"]); };
+  const opening = f.play({ action: "open", video: VIDEO });
+  const clearing = f.browse({ action: "clear" });
+  await opening;
+  const embed = `${PLAYER_ORIGIN}/embed/${VIDEO}?playsinline=1&rel=0`;
+  const loads = () => f.calls.filter(([name, target]) => name === "load" && target === embed);
+  assert.deepEqual(loads(), [], "no embed load while the partition is being wiped");
+  finish();
+  await clearing;
+  assert.equal(loads().length, 1);
+  assert.ok(f.calls.findIndex(([name, target]) => name === "load" && target === embed) > f.calls.findIndex(([name]) => name === "wiped"));
+});
+
+test("a volume step of a fade costs one script; the state read waits for the refresh", async () => {
+  const f = fixture();
+  await f.play({ action: "open", video: VIDEO });
+  const state = await f.play({ action: "state" });
+  assert.deepEqual(state, { status: "loading", ready: true, state: 1, error: false });
+  const before = f.calls.filter(([name]) => name === "script").length;
+  assert.deepEqual(await f.play({ action: "volume", value: 20 }), state);
+  const scripts = f.calls.filter(([name]) => name === "script").slice(before).map(([, code]) => code);
+  assert.deepEqual(scripts, [playerScript("volume", 20)]);
+});
