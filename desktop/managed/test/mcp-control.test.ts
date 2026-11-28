@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { McpControl, McpControlError, parseRequest } from "../src/mcp-control.js";
+import type { McpReady, McpStopped } from "../src/mcp-runtime.js";
+
+// Short paths: a Unix socket path is limited to about 104 bytes on macOS.
+function folder(t: test.TestContext): string {
+  const root = mkdtempSync(join(tmpdir(), "hzc-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+const ready = (generation = "g1"): McpReady =>
+  Object.freeze({
+    generation,
+    endpoint: "http://127.0.0.1:8123/mcp",
+    state: "ready",
+    readiness: "authenticated-initialized",
+    ownership: "retained-child",
+    descendants: "unverified",
+    tools: 3,
+  });
+const stopped = (state: McpStopped["state"] = "stopped"): McpStopped =>
+  Object.freeze({
+    generation: "g1",
+    state,
+    ownedServer: state === "stopped" ? "closed" : "unverified",
+    descendants: "unverified",
+    forced: false,
+    termination: "graceful",
+  });
+
+function fakeRuntime() {
+  const calls: string[] = [];
+  const controls = {
+    startFails: false,
+    hold: null as Promise<void> | null,
+    stopState: "stopped" as McpStopped["state"],
+  };
+  let running = false;
+  const runtime = {
+    async start() {
+      calls.push("start");
+      if (controls.hold) await controls.hold;
+      if (controls.startFails) throw new Error("fictional start diagnostic /secret/path");
+      running = true;
+      // A runtime that leaked a token-like field must still not be forwarded.
+      return Object.assign({ token: "hzmcp_fictional" }, ready()) as McpReady;
+    },
+    async check() {
+      calls.push("check");
+      if (!running) throw new Error("fictional");
+      return ready();
+    },
+    async stop() {
+      calls.push("stop");
+      if (controls.stopState === "stopped") running = false;
+      return stopped(controls.stopState);
+    },
+  };
+  return { runtime, calls, controls };
+}
+
+function ask(path: string, line: string): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const socket = createConnection({ path });
+    let output = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk) => {
+      output += chunk;
+    });
+    socket.on("error", reject);
+    socket.on("end", () => resolve(JSON.parse(output) as Record<string, unknown>));
+    socket.write(line);
+  });
+}
+
+test("a request names only an operation", () => {
+  assert.equal(parseRequest('{"version":1,"op":"start"}'), "start");
+  assert.equal(parseRequest('{"op":"check","version":1}'), "check");
+  assert.equal(parseRequest('{"version":1,"op":"stop"}'), "stop");
+  for (const line of [
+    '{"version":1,"op":"quit"}',
+    '{"version":2,"op":"start"}',
+    '{"version":1,"op":"start","executable":"/fictional/hz"}',
+    '{"version":1,"op":"start","port":8123}',
+    '{"version":1,"op":"start","token":"hzmcp_x"}',
+    '{"version":1}',
+    '[{"version":1,"op":"start"}]',
+    '"start"',
+    "not json",
+    `{"version":1,"op":"start","pad":"${"x".repeat(300)}"}`,
+  ])
+    assert.equal(parseRequest(line), null, line);
+});
+
+test("the socket is private, answers receipts without a token and refuses overrides", async (t) => {
+  const root = folder(t);
+  const { runtime, calls } = fakeRuntime();
+  const control = new McpControl(runtime, root);
+  await control.listen();
+  t.after(() => control.close());
+  assert.equal(lstatSync(join(root, "mcp-owner")).mode & 0o777, 0o700);
+  assert.equal(lstatSync(control.path).mode & 0o777, 0o600);
+
+  assert.deepEqual(await ask(control.path, '{"version":1,"op":"check"}\n'), {
+    version: 1,
+    op: "check",
+    refused: "not-running",
+  });
+  const started = await ask(control.path, '{"version":1,"op":"start"}\n');
+  assert.deepEqual(started, { version: 1, op: "start", receipt: { ...ready() } });
+  assert.doesNotMatch(JSON.stringify(started), /hzmcp_|token/);
+  assert.equal((await ask(control.path, '{"version":1,"op":"check"}\n')).op, "check");
+  assert.deepEqual(await ask(control.path, '{"version":1,"op":"start","executable":"/fictional"}\n'), {
+    version: 1,
+    op: null,
+    refused: "invalid",
+  });
+  assert.deepEqual(await ask(control.path, `${"x".repeat(400)}`), { version: 1, op: null, refused: "invalid" });
+  const stop = await ask(control.path, '{"version":1,"op":"stop"}\n');
+  assert.deepEqual(stop.receipt, { ...stopped() });
+  assert.equal((stop.receipt as McpStopped).descendants, "unverified");
+  assert.deepEqual(calls, ["check", "start", "check", "stop"]);
+});
+
+test("a failed start says only failed and keeps check honest", async (t) => {
+  const { runtime, controls } = fakeRuntime();
+  controls.startFails = true;
+  const control = new McpControl(runtime, folder(t));
+  const start = await control.run("start");
+  assert.deepEqual(start, { version: 1, op: "start", refused: "failed" });
+  assert.doesNotMatch(JSON.stringify(start), /secret|diagnostic/);
+  // After a start attempt the runtime may still hold a generation: check is failed, not not-running.
+  assert.deepEqual(await control.run("check"), { version: 1, op: "check", refused: "failed" });
+  controls.stopState = "unverified";
+  assert.equal(((await control.run("stop")) as { receipt: McpStopped }).receipt.state, "unverified");
+  assert.deepEqual(await control.run("check"), { version: 1, op: "check", refused: "failed" });
+});
+
+test("requests run one at a time and too many waiting are busy", async (t) => {
+  const { runtime, calls, controls } = fakeRuntime();
+  let release = () => {};
+  controls.hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const control = new McpControl(runtime, folder(t));
+  const pending = [control.run("start"), control.run("check"), control.run("stop"), control.run("check")];
+  assert.deepEqual(await control.run("start"), { version: 1, op: "start", refused: "busy" });
+  assert.deepEqual(calls, ["start"]);
+  release();
+  const answers = await Promise.all(pending);
+  assert.deepEqual(calls, ["start", "check", "stop", "check"]);
+  assert.deepEqual(
+    answers.map((answer) => ("receipt" in answer ? answer.receipt.state : answer.refused)),
+    ["ready", "ready", "stopped", "not-running"],
+  );
+});
+
+test("a second owner is refused while the first answers; a stale socket is replaced", async (t) => {
+  const root = folder(t);
+  const first = new McpControl(fakeRuntime().runtime, root);
+  await first.listen();
+  await assert.rejects(new McpControl(fakeRuntime().runtime, root).listen(), McpControlError);
+  assert.equal((await ask(first.path, '{"version":1,"op":"stop"}\n')).op, "stop");
+  await first.close();
+
+  // A socket left behind by a host that died: a child binds it and is killed, so nothing unlinks it.
+  const child = spawn(
+    process.execPath,
+    ["-e", "require('node:net').createServer().listen(process.argv[1], () => process.stdout.write('up'))", first.path],
+    { stdio: ["ignore", "pipe", "ignore"] },
+  );
+  await new Promise((resolve) => child.stdout?.once("data", resolve));
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  child.kill("SIGKILL");
+  await exited;
+  assert(lstatSync(first.path).isSocket());
+  const second = new McpControl(fakeRuntime().runtime, root);
+  await second.listen();
+  t.after(() => second.close());
+  assert.equal((await ask(second.path, '{"version":1,"op":"check"}\n')).refused, "not-running");
+});
+
+test("a loose, linked or foreign folder is refused", async (t) => {
+  const loose = folder(t);
+  mkdirSync(join(loose, "mcp-owner"), { mode: 0o755 });
+  chmodSync(join(loose, "mcp-owner"), 0o755);
+  await assert.rejects(new McpControl(fakeRuntime().runtime, loose).listen(), McpControlError);
+
+  const linked = folder(t);
+  const elsewhere = join(linked, "elsewhere");
+  mkdirSync(elsewhere, { mode: 0o700 });
+  symlinkSync(elsewhere, join(linked, "mcp-owner"));
+  await assert.rejects(new McpControl(fakeRuntime().runtime, linked).listen(), McpControlError);
+
+  const file = folder(t);
+  mkdirSync(join(file, "mcp-owner", "control.sock"), { recursive: true, mode: 0o700 });
+  chmodSync(join(file, "mcp-owner"), 0o700);
+  await assert.rejects(new McpControl(fakeRuntime().runtime, file).listen(), McpControlError);
+});

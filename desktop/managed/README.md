@@ -49,3 +49,10 @@ This private controller is not enabled by the native main/preload or packaged ru
 accepts no renderer-provided executable, profile, endpoint, port or token. Existing stdio project configuration
 does not connect a client to this separate authenticated HTTP mode. Native UI integration, endpoint/auth-bound
 client configuration, actual clients/weather/tool use and packaged acceptance remain separate requirements.
+
+`McpControl` makes that controller the one owner the CLI and the signed-in web app ask (ADR 0175). The native host
+passes hz's configuration folder; the controller listens on `mcp-owner/control.sock` there (folder 0700, socket 0600,
+refused when linked, loose or foreign, and while another owner answers). A request is one JSON line with only
+`version` and `op` (`start`, `check` or `stop`); an executable, profile, endpoint, port or token is refused. Requests
+run in order, a few more wait and the rest are busy. An answer is the typed receipt with `descendants: "unverified"`,
+never the token, or a bare refusal (`failed`, `busy`, `not-running`, `invalid`). Quit stays native.
