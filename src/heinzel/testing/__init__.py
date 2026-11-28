@@ -25,7 +25,7 @@ import json
 import os
 from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import pytest
 
@@ -139,6 +139,38 @@ class Result:
     def json(self) -> Any:  # noqa: ANN401 - whatever the command printed
         """The output parsed as JSON (the command must have run with `--json`, which `hz(...)` adds)."""
         return json.loads(self.output)
+
+
+class _Invoked(Protocol):
+    exit_code: int
+    output: str
+
+
+def cli_error_message(result: _Invoked) -> str | None:
+    """The message of a failed `hz` command, the same for text output and for `--json`; None when it succeeded.
+
+    `result` is what `hz(...)` or Typer's `CliRunner().invoke` returns. A failure prints `Error: <message>` as text, and
+    under `--json` (from 0.9.59) one JSON object `{"error": <message>, "code": ...}` on stderr: both give `<message>`.
+    Any other failure output (a usage error, a bug report) comes back stripped, as it is. Plugin tests read a failure
+    with this instead of matching either shape.
+
+    ```python
+    def test_without_a_login_the_command_says_how_to_log_in(hz):
+        assert "gh auth login" in cli_error_message(hz("github", "digest"))
+    ```
+    """
+    if result.exit_code == 0:
+        return None
+    text = result.output.strip()
+    try:
+        parsed: object = json.loads(text)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict) and isinstance(error := cast("dict[str, object]", parsed).get("error"), str):
+        return error
+    before, said, rest = text.partition("Error:")
+    glyph = before.strip()  # a terminal may show the Heinzel glyph first
+    return rest.strip() if said and len(glyph) <= 1 and not glyph.isalnum() else text
 
 
 def account_home() -> "Path":
