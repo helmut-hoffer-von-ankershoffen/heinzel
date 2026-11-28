@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -143,6 +143,10 @@ function sleeper(t, ...args) {
   t.after(() => child.kill("SIGKILL"));
   return new Promise((resolve) => child.once("spawn", () => setTimeout(() => resolve(child), 200)));
 }
+async function until(check, ms = 2_000) {
+  for (let waited = 0; waited < ms && !check(); waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(check());
+}
 const exited = (child) => child.exitCode !== null || child.signalCode !== null;
 
 async function deadPid() {
@@ -167,18 +171,27 @@ test("a previous owner's leftover server is stopped only when its identity match
   const { base, directory } = generationFolders(t);
   const args = ["system", "serve", "mcp", "--port", "4242", "--exit-with-stdin"];
   const leftover = await sleeper(t, ...args);
-  const seen = processIdentity(leftover.pid);
-  assert.ok(seen?.command.endsWith(" --exit-with-stdin"), seen?.command);
+  const seen = await processIdentity(leftover.pid);
+  assert.equal(seen.state, "running");
+  assert.ok(seen.command.endsWith(" --exit-with-stdin"), seen.command);
   assert.equal(seen.ppid, process.pid);
-  const gone = { pid: await deadPid(), started: "Mon Jan  1 00:00:00 2001" };
-  const record = { version: 1, generation: "g", pid: leftover.pid, port: 4242, directory, ...seen, owner: gone };
-  delete record.ppid;
+  const gone = { pid: await deadPid(), started: "Mon Jan 1 00:00:00 2001" };
+  const record = {
+    version: 1,
+    generation: "g",
+    pid: leftover.pid,
+    port: 4242,
+    directory,
+    started: seen.started,
+    command: seen.command,
+    owner: gone,
+  };
   // Another process now holding the pid (another start time) is never signalled.
   assert.equal(await stopLeftover({ ...record, started: "Mon Jan  1 00:00:00 2001" }, { base }), "foreign");
   // Neither is a process that is not an owned server on the recorded port.
   assert.equal(await stopLeftover({ ...record, port: 4243 }, { base }), "foreign");
   // Nor a server whose owner still runs: that owner only lost its lock (this test process is the owner here).
-  const alive = { pid: process.pid, started: processIdentity(process.pid).started };
+  const alive = { pid: process.pid, started: (await processIdentity(process.pid)).started };
   assert.equal(await stopLeftover({ ...record, owner: alive }, { base }), "owner-alive");
   assert.equal(exited(leftover), false);
   assert.equal(await stopLeftover(record, { base, waitMs: 3_000 }), "stopped");
@@ -188,7 +201,7 @@ test("a previous owner's leftover server is stopped only when its identity match
   assert.equal(await stopLeftover(record, { base }), "gone");
 
   const plain = await sleeper(t, "system", "serve", "mcp", "--port", "4242");
-  const plainSeen = processIdentity(plain.pid);
+  const plainSeen = await processIdentity(plain.pid);
   const plainRecord = { ...record, pid: plain.pid, started: plainSeen.started, command: plainSeen.command };
   assert.equal(await stopLeftover(plainRecord, { base }), "foreign", "not started by an owner");
 });
@@ -201,7 +214,7 @@ test("a leftover's profile is removed only when it is exactly one of this owner'
   symlinkSync(victim, linked);
   const elsewhere = join(folder(t), `mcp-${"c3".repeat(12)}`);
   mkdirSync(elsewhere);
-  const identity = () => null; // the server is gone: only the profile is in question
+  const identity = async () => ({ state: "gone" }); // the server is gone: only the profile is in question
   const kept = [];
   for (const candidate of [
     join(development, "..", "..", "..", "victim"),
@@ -233,14 +246,19 @@ test("the owner records its server, and a new owner stops only an orphaned lefto
   const { Runtime, Control, open } = fakes();
   let serverParent = 999;
   const server = { started: "then", command: "hz system serve mcp --port 9 --exit-with-stdin" };
-  const identity = (pid) =>
-    pid === 4321 ? { ...server, ppid: serverParent } : pid === process.pid ? { started: "me", command: "app", ppid: 1 } : null;
+  const identity = async (pid) =>
+    pid === 4321
+      ? { state: "running", ...server, ppid: serverParent }
+      : pid === process.pid
+        ? { state: "running", started: "me", command: "app", ppid: 1 }
+        : { state: "gone" };
   const owner = createMcpOwner({ profileRoot: join(root, "p"), configFolder: config, Runtime, Control, open, identity });
   assert.equal(await owner.start(), true);
   mkdirSync(join(config, "mcp-owner"), { mode: 0o700 });
   const record = Runtime.lastOptions.record;
   record({ generation: "g", pid: 4321, port: 9, directory: join(root, "p", "x") });
   const file = join(config, "mcp-owner", "running.json");
+  await until(() => existsSync(file));
   assert.equal(lstatSync(file).mode & 0o777, 0o600);
   const saved = JSON.parse(readFileSync(file, "utf8"));
   assert.deepEqual(Object.keys(saved).sort(), ["command", "directory", "generation", "owner", "pid", "port", "started", "version"]);
@@ -257,7 +275,7 @@ test("the owner records its server, and a new owner stops only an orphaned lefto
       Runtime,
       Control,
       open,
-      identity: (pid) => (alive ? identity(pid) : pid === 4321 ? null : identity(pid)),
+      identity: async (pid) => (!alive && pid === 4321 ? { state: "gone" } : identity(pid)),
       kill: (pid, signal) => {
         kills.push([pid, signal]);
         alive = false;
@@ -268,13 +286,15 @@ test("the owner records its server, and a new owner stops only an orphaned lefto
   const second = next();
   assert.equal(await second.start(), true);
   assert.deepEqual(kills, []);
-  assert.equal(existsSync(file), true);
+  const leftover = join(config, "mcp-owner", "leftover.json");
+  assert.equal(existsSync(leftover), true, "set aside, so this owner's own record cannot replace it");
   await second.quit();
   // Once the server is an orphan its owner is gone: the next owner stops it before it answers.
   serverParent = 1;
   const third = next();
   assert.equal(await third.start(), true);
   assert.deepEqual(kills, [[4321, "SIGINT"]]);
+  assert.equal(existsSync(leftover), false);
   assert.equal(existsSync(file), false);
   await third.quit();
 });
@@ -301,4 +321,112 @@ test("after a lost lock the owner listens again with the same server", async (t)
   assert.equal(Control.last.runtime, first.runtime, "the running server keeps its runtime");
   assert.deepEqual(events.filter((event) => event === "listen").length, 2);
   await owner.quit();
+});
+
+test("one ps call reads pid, parent, start and command; only a confirmed missing pid is gone", async () => {
+  const answer = (stdout, error = null) => async () => ({ stdout, error });
+  const running = await processIdentity(4321, {
+    run: answer(" 4321     1 Sat Nov  8 20:17:01 2026     /usr/bin/python3 /x/hz system serve mcp --port 9 --exit-with-stdin\n"),
+  });
+  assert.deepEqual(running, {
+    state: "running",
+    pid: 4321,
+    ppid: 1,
+    started: "Sat Nov 8 20:17:01 2026",
+    command: "/usr/bin/python3 /x/hz system serve mcp --port 9 --exit-with-stdin",
+  });
+  const calls = [];
+  await processIdentity(7, { run: async (args) => (calls.push(args), { stdout: "", error: { code: 1 } }), alive: () => false });
+  assert.deepEqual(calls, [["-ww", "-o", "pid=,ppid=,lstart=,command=", "-p", "7"]], "one call, every field");
+  const missing = { code: 1 };
+  assert.deepEqual(await processIdentity(7, { run: answer("", missing), alive: () => false }), { state: "gone" });
+  // ps found nothing but the kernel still has the pid, ps timed out, could not run, or said something else: unknown.
+  assert.deepEqual(await processIdentity(7, { run: answer("", missing), alive: () => true }), { state: "unknown" });
+  const timedOut = { code: null, killed: true, signal: "SIGTERM" };
+  assert.deepEqual(await processIdentity(7, { run: answer("", timedOut), alive: () => false }), { state: "unknown" });
+  assert.deepEqual(await processIdentity(7, { run: answer("", { code: "ENOENT" }), alive: () => false }), { state: "unknown" });
+  assert.deepEqual(await processIdentity(7, { run: answer("garbage\n") }), { state: "unknown" });
+  assert.deepEqual(await processIdentity(7, { run: answer(" 8 1 Sat Nov 28 20:17:01 2026 x\n") }), { state: "unknown" });
+  // The real ps: this process runs, a finished one is gone.
+  assert.equal((await processIdentity(process.pid)).state, "running");
+  assert.deepEqual(await processIdentity(await deadPid()), { state: "gone" });
+});
+
+test("a leftover ps cannot judge keeps its record and profile, and is tried again", async (t) => {
+  const { base, directory } = generationFolders(t);
+  const record = {
+    version: 1,
+    generation: "g",
+    pid: 4321,
+    port: 9,
+    directory,
+    started: "then",
+    command: "hz system serve mcp --port 9 --exit-with-stdin",
+    owner: { pid: 4320, started: "before" },
+  };
+  const kills = [];
+  const unknown = async () => ({ state: "unknown" });
+  assert.equal(await stopLeftover(record, { base, identity: unknown, kill: (...args) => kills.push(args) }), "unknown");
+  assert.deepEqual(kills, []);
+  assert.equal(existsSync(directory), true, "an unknown server keeps its profile");
+  // The server is known, but its owner is not: still nothing is signalled.
+  const ownerUnknown = async (pid) =>
+    pid === 4321 ? { state: "running", ppid: 999, started: "then", command: record.command } : { state: "unknown" };
+  assert.equal(await stopLeftover(record, { base, identity: ownerUnknown, kill: (...args) => kills.push(args) }), "unknown");
+  assert.deepEqual(kills, []);
+
+  const root = folder(t);
+  const config = join(root, "c");
+  mkdirSync(join(config, "mcp-owner"), { recursive: true, mode: 0o700 });
+  const file = join(config, "mcp-owner", "running.json");
+  writeFileSync(file, `${JSON.stringify(record)}\n`, { mode: 0o600 });
+  const { Runtime, Control } = fakes();
+  const open = (_root, choice) => ({ id: "fictional", ...choice, directory: base });
+  let psWorks = false;
+  const events = [];
+  const owner = createMcpOwner({
+    profileRoot: join(root, "p"),
+    configFolder: config,
+    Runtime,
+    Control,
+    open,
+    identity: async () => (psWorks ? { state: "gone" } : { state: "unknown" }),
+    log: (event) => events.push(event),
+    leftoverRetryMs: 20,
+  });
+  t.after(() => owner.quit());
+  assert.equal(await owner.start(), true);
+  const leftover = join(config, "mcp-owner", "leftover.json");
+  assert.equal(existsSync(leftover), true, "kept, and set aside from this owner's own record");
+  assert.equal(existsSync(directory), true);
+  psWorks = true;
+  await until(() => !existsSync(leftover));
+  assert.equal(existsSync(directory), false, "removed once ps confirms the server is gone");
+  assert.deepEqual(
+    events.filter((event) => event.event === "mcp.owner.leftover").map((event) => event.outcome).slice(-1),
+    ["gone"],
+  );
+});
+
+test("record writes run in order: a quick start and stop leave no record", async (t) => {
+  const root = folder(t);
+  const config = join(root, "c");
+  const { Runtime, Control, open } = fakes();
+  let release;
+  const slow = new Promise((resolve) => {
+    release = resolve;
+  });
+  const identity = async () => {
+    await slow;
+    return { state: "running", ppid: 1, started: "then", command: "c" };
+  };
+  const owner = createMcpOwner({ profileRoot: join(root, "p"), configFolder: config, Runtime, Control, open, identity });
+  t.after(() => owner.quit());
+  await owner.start();
+  mkdirSync(join(config, "mcp-owner"), { mode: 0o700 });
+  Runtime.lastOptions.record({ generation: "g", pid: 4321, port: 9, directory: join(root, "x") });
+  Runtime.lastOptions.record(null);
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(existsSync(join(config, "mcp-owner", "running.json")), false);
 });

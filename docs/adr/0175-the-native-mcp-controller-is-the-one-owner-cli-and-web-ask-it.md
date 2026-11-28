@@ -70,7 +70,10 @@ owner and the CLI and web app become thin clients that can only ask it.
   no longer runs); a live owner that merely lost its lock keeps its server. It signals SIGINT, then SIGKILL; anything
   else is left alone. This is the one place a remembered pid is signalled, and only after those checks. A leftover's
   profile is removed only when it is exactly `realpath(parent profile)/development/mcp-<24 hex>`, a real folder of this
-  user; any other recorded path is kept and logged.
+  user; any other recorded path is kept and logged. One asynchronous `ps` call reads pid, parent, start time and command
+  together; only a pid ps does not find and the kernel confirms missing counts as gone. A `ps` that fails, times out or
+  answers unexpectedly keeps the record (set aside as `leftover.json`) and the profile, and the owner tries again a few
+  times while the app runs.
 
 ### Consequences
 
