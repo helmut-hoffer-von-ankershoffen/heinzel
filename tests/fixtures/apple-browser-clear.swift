@@ -158,6 +158,28 @@ struct BrowserClearProbe {
         precondition(!guest.configuration.websiteDataStore.isPersistent)
         precondition(guest.configuration.websiteDataStore !== workspace.configuration.websiteDataStore)
         precondition(guest.configuration.preferences.isElementFullscreenEnabled)
+
+        // Real WebKit erasure (4izw): Clear removes the guest's records and keeps the workspace's session.
+        let guestStore = guest.configuration.websiteDataStore
+        let workspaceStore = workspace.configuration.websiteDataStore
+        func cookie(_ name: String) -> HTTPCookie {
+            HTTPCookie(properties: [.domain: "example.com", .path: "/", .name: name, .value: "1",
+                                    .expires: Date().addingTimeInterval(3600)])!
+        }
+        await guestStore.httpCookieStore.setCookie(cookie("guest"))
+        await workspaceStore.httpCookieStore.setCookie(cookie("workspace"))
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        let stored = await guestStore.dataRecords(ofTypes: types)
+        precondition(!stored.isEmpty, "the guest cookie was not stored")
+        let cleared = await browser.handle(["action": "clear"], in: workspace, excluding: endpoint)
+        precondition(cleared["notice"] == nil, "Clear reported a failure: \(cleared)")
+        let remaining = await guestStore.dataRecords(ofTypes: types)
+        precondition(remaining.isEmpty, "guest records survived Clear")
+        precondition(guestViews().isEmpty)
+        let kept = await workspaceStore.httpCookieStore.allCookies()
+        precondition(kept.contains { $0.name == "workspace" }, "Clear removed the workspace's cookie")
+        let token = try await workspace.evaluateJavaScript("sessionStorage.getItem('hz.token')") as? String
+        precondition(token == "fixture", "Clear removed the workspace's credential")
         browser.reset()
     }
 
