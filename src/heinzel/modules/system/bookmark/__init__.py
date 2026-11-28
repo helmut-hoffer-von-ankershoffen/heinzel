@@ -7,6 +7,10 @@ Every operation is a CLI command and an MCP tool, over stdio and at `/mcp`. An a
 (`agents=`).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.bookmark._models",
+]
+
 from collections.abc import Mapping
 from typing import Annotated, Any
 

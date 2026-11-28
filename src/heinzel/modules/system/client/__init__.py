@@ -4,6 +4,15 @@ The public entry of the `client` context (`contexts.toml`). The heads import the
 file; the modules here import no web toolkit, so the CLI stays fast.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.client._devices",
+    "heinzel.modules.system.client._mcp_tokens",
+    "heinzel.modules.system.client._recent",
+    "heinzel.modules.system.client._state_directory",
+    "heinzel.modules.system.client._widget_fence",
+    "heinzel.modules.system.client._workspace_version",
+]
+
 from heinzel.modules.system.client._devices import Devices
 from heinzel.modules.system.client._mcp_tokens import (
     READ,

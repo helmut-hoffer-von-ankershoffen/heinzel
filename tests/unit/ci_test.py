@@ -169,6 +169,27 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py": (
             "one tail step of the release chain, reading GitHub first"
         ),
+        "python3 -I scripts/release_control.py": "the release hold gate, before the stage writes anything (ADR 0172)",
+        "gh workflow run release-ios.yml": "starts the iOS TestFlight run once acceptance passed, apart from Latest",
+    },
+    "release-ios.yml": {
+        '[[ "$VERSION" =~': "binds the release tag's commit to main before any tooling",
+        "python3 -I scripts/release_signing_policy.py": "admits the App Store Connect environment by policy",
+        "python3 -I scripts/release_control.py": "the release hold gate and the release/ios status",
+        'gh release view "v$VERSION"': "reads the release notes for What to Test",
+        "bash apple/scripts/testflight-release": "archives, uploads and confirms the build with the protected keys",
+    },
+    "release-control.yml": {
+        "python3 -I scripts/release_control.py control": "the operator's act, authorized against RELEASE_OPERATORS",
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
+            "prints the stage table into the run summary"
+        ),
+    },
+    "release-rerun.yml": {
+        "python3 -I scripts/release_control.py": "the release hold gate",
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_rerun.py": (
+            "reruns a release candidate's failed jobs once, only when every failure is a KNOWN flake"
+        ),
     },
     "release-freeze.yml": {
         "uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py": (
@@ -177,6 +198,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
     },
     "publish.yml": {
         'node desktop/ci/release-macos.mjs "$TAG"': "archives the built app and emits its release identity",
+        "python3 -I scripts/release_signing_policy.py": "admits the signing environment by policy before any secret",
+        "python3 -I scripts/release_control.py": "the release hold gate and the release/<stage> status ledger",
+        "code=0\nmake desktop-": "signs and notarizes; exit 75 keeps a pending submission for the resume job",
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_apps.py": (
             "promotes the release candidate's macOS apps by sha256 and tree instead of building them again"
         ),
@@ -248,7 +272,11 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-build --frozen --script scripts/source_review.py": "the guard and the tool-free review",
         ': "source-review final identity"': "rechecks the pull request and the protected ref on a fresh runner",
     },
-    "release-tag.yml": {'tag="v$(uv version --short)"': "tags a merged release commit"},
+    "release-tag.yml": {
+        'tag="v$(uv version --short)"': "tags a merged release commit",
+        "python3 -I scripts/release_control.py": "the release hold gate and the release/tag status",
+        'gh workflow run release-tail.yml -R "$GITHUB_REPOSITORY"': "starts the tail of the published release",
+    },
     "claude-review.yml": {
         'policy="$(git show HEAD:AGENTS.md': "reads the prior owner decisions from the pinned base for the reviewer",
         "gate_paths='^(": "finds the gate paths the pull request touches; no tokens when there are none",
@@ -825,7 +853,7 @@ def test_every_not_make_exemption_is_used():
 def test_release_docs_follow_the_successful_producer_without_recording_or_delaying_it():
     release = yaml.safe_load((REPO / ".github/workflows/release-tag.yml").read_text(encoding="utf-8"))
     docs = yaml.safe_load((REPO / ".github/workflows/docs.yml").read_text(encoding="utf-8"))
-    assert set(release["jobs"]) == {"tag", "publish"}
+    assert set(release["jobs"]) == {"tag", "publish", "tail"}
     assert docs[True]["repository_dispatch"] == {"types": ["core-release-published"]}
     publish = yaml.safe_load((REPO / ".github/workflows/publish.yml").read_text(encoding="utf-8"))
     release_step, dispatch = publish["jobs"]["publish"]["steps"][-2:]

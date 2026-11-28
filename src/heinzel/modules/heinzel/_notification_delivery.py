@@ -1,5 +1,11 @@
 """Exact one-time notification decisions; no scheduling or external communication."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._notice_identity",
+    "heinzel.modules.heinzel._notification_proposals",
+    "heinzel.modules.heinzel._session_crud",
+]
+
 import contextlib
 import hashlib
 import json

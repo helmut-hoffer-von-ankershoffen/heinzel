@@ -20,7 +20,10 @@ function fixture(configure = async () => {}, extra = {}) {
         setDevicePermissionHandler: (handler) => { session.device = handler; },
         setBluetoothPairingHandler: (handler) => { session.pairing = handler; },
         setDisplayMediaRequestHandler: (handler) => { session.display = handler; },
-        webRequest: { onBeforeRequest: (handler) => { session.before = handler; } } });
+        setUserAgent: (agent) => { session.userAgent = agent; },
+        registerPreloadScript: (script) => { session.preloads = [...(session.preloads ?? []), script]; },
+        webRequest: { onBeforeRequest: (handler) => { session.before = handler; },
+          onBeforeSendHeaders: (handler) => { session.headers = handler; } } });
       sessions.push(session); return session;
     }, createView: (preferences) => {
       options.push(preferences); let url = "", dead = false, historyEntries = [], historyIndex = 0;
@@ -927,4 +930,24 @@ test("a website's dialogs stay off: an alert shows nothing and a confirm() is ne
   await f.invoke({ action: "navigate", url: "https://one.example.com" });
   await f.invoke({ action: "new-tab", url: "https://two.example.com" });
   assert(f.options.every((option) => option.webPreferences.disableDialogs === true && option.webPreferences.safeDialogs === true));
+});
+
+test("website tabs present the matching desktop Chrome, with no Electron or app token", async () => {
+  const f = fixture();
+  await f.invoke({ action: "navigate", url: "https://music.youtube.com" });
+  const [session] = f.sessions;
+  assert.equal(session.partition, BROWSER_PARTITION);
+  assert.match(session.userAgent, /^Mozilla\/5\.0 \(.+\) AppleWebKit\/537\.36 \(KHTML, like Gecko\) Chrome\/\d+\.0\.0\.0 Safari\/537\.36$/);
+  assert.doesNotMatch(session.userAgent, /Electron|Heinzel/);
+  let sent;
+  session.headers({ requestHeaders: { "sec-ch-ua": '"Chromium";v="156", "Not.A/Brand";v="99"' } }, (value) => { sent = value; });
+  assert.match(sent.requestHeaders["sec-ch-ua"], /"Google Chrome";v="\d+"/);
+  assert.match(sent.requestHeaders["sec-ch-ua"], /"Chromium";v="\d+"/);
+  // navigator.userAgentData gets the same brands through a frame preload that exposes nothing.
+  assert.equal(session.preloads.length, 1);
+  assert.equal(session.preloads[0].type, "frame");
+  assert.match(session.preloads[0].filePath, /chrome-brands-preload\.cjs$/);
+  const [argument] = f.options[0].webPreferences.additionalArguments;
+  assert.match(argument, /^--hz-chrome-brands=[A-Za-z0-9+/=]+$/);
+  assert.equal(f.options[0].webPreferences.preload, undefined);
 });

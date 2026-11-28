@@ -11,6 +11,11 @@ Damage is contained per job: a job whose receipts don't verify or don't form one
 its jobs don't run, while every other job carries on.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._models",
+    "heinzel.modules.system.daemon._runtime",
+]
+
 import hashlib
 import json
 from collections import defaultdict

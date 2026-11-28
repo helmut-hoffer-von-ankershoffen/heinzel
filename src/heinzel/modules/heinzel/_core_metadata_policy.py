@@ -1,5 +1,10 @@
 """Build a host-selected metadata catalog through the system-owned verifier."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._host_tools",
+    "heinzel.modules.heinzel._session_crud",
+]
+
 import json
 from typing import TYPE_CHECKING
 

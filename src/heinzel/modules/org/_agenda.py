@@ -4,6 +4,10 @@ It never fails for a missing or broken calendar: the web app's footer shows it a
 or an adapter error (an expired sign-in) comes back as `problem`, with the command that fixes it in `fix`.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.org._discovery",
+]
+
 from datetime import UTC, datetime, time, timedelta
 from typing import Annotated, Protocol, cast
 from zoneinfo import ZoneInfo

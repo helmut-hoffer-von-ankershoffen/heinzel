@@ -5,6 +5,17 @@ pinned to the commit or release it read) and installs only with `confirm`; every
 `<data_dir>/plugins.jsonl` (ADR 0047).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system._github",
+    "heinzel.modules.system.plugin._feed",
+    "heinzel.modules.system.plugin._models",
+    "heinzel.modules.system.plugin._needs",
+    "heinzel.modules.system.plugin._provenance",
+    "heinzel.modules.system.plugin._receipts",
+    "heinzel.modules.system.plugin._showcase",
+    "heinzel.modules.system.plugin._sources",
+]
+
 import base64
 import contextlib
 import hashlib

@@ -1,5 +1,9 @@
 """What the workflow module's operations return: diagnostics, listings, compiled contracts, packets and drafts."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._measure",
+]
+
 from datetime import datetime
 from pathlib import Path
 from typing import Literal

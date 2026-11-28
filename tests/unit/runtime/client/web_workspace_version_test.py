@@ -201,7 +201,7 @@ def test_workspace_version_is_authenticated_and_never_cached(make_kernel, monkey
     actual_start = datetime.fromtimestamp(psutil.Process().create_time(), UTC)
     assert datetime.fromisoformat(result["web"]["running_since"]) == actual_start
     assert actual_start <= datetime.fromisoformat(result["web"]["observed_since"])
-    assert result["installed"] == {"version": "0.9.49", "updated_at": None}
+    assert result["installed"] == {"version": "0.9.49", "updated_at": None, "source": None, "channel": None}
     assert result["daemon"]["running_version"] is None
     assert result["daemon"]["status_observed_at"] is None
     current[0] = "0.9.50"
@@ -287,3 +287,56 @@ def test_authenticated_route_reports_local_backend_not_proxy_or_forwarded_header
 def test_old_web_version_payload_keeps_backend_ip_unknown():
     old_payload = {"version": "0.9.57", "observed_since": datetime.now(UTC).isoformat()}
     assert subject.WorkspaceWebVersion.model_validate(old_payload).backend_ip is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "ref", "expected"),
+    [
+        ("index", None, "pypi"),
+        ("release", "v0.9.58", "release"),
+        (
+            "url",
+            "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/edge-v0.9.59/x.whl",
+            "edge",
+        ),
+        ("url", "https://example.test/private/heinzel.whl", "url"),
+        ("ref", "main", "git"),
+        ("commit", "a" * 40, "git"),
+        ("default", None, "git"),
+        ("local", "/Users/someone/Code/heinzel", "local"),
+    ],
+)
+def test_installed_source_is_the_receipt_kind_without_private_refs(kind, ref, expected):
+    from heinzel.kernel import CorePin
+
+    class Installation:
+        is_tool = True
+
+        def installed_core_version(self):
+            return "0.9.58"
+
+        def core_pin(self):
+            return CorePin(kind=kind, requirement="heinzel", ref=ref)
+
+    settings = SimpleNamespace(update_channel="stable")
+    kernel = SimpleNamespace(resolve=lambda _type: Installation(), settings=settings)
+    result = subject._installed(kernel)
+    assert result.version == "0.9.58"
+    assert result.source == expected
+    assert result.channel == "stable"
+    assert ref is None or ref not in result.model_dump_json()
+
+
+def test_unreadable_receipt_or_settings_leave_source_and_channel_unknown():
+    class Installation:
+        is_tool = True
+
+        def installed_core_version(self):
+            return "0.9.58"
+
+        def core_pin(self):
+            message = "receipt changed"
+            raise HeinzelError(message)
+
+    result = subject._installed(SimpleNamespace(resolve=lambda _type: Installation()))
+    assert (result.version, result.source, result.channel) == ("0.9.58", None, None)

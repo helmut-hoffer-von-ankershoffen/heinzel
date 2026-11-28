@@ -46,3 +46,35 @@ def test_download_edge_is_attached_to_the_playback_rail_only_during_an_active_do
     assert rail.index("playbackProgress") < rail.index("if let downloadFraction") < rail.index(".fill(.yellow)")
     assert "geometry.size.width * downloadFraction" in rail
     assert "downloadLine" not in view("player")
+
+
+@pytest.mark.parametrize("path", ["apple/Widgets/HeinzelWidgets.swift", "apple/App/SoundDock.swift"])
+def test_a_saved_album_reads_downloaded_not_offline(path: str) -> None:
+    source = (Path(__file__).resolve().parents[3] / path).read_text(encoding="utf-8")
+    assert 'Label("Offline"' not in source
+    assert "saved offline" not in source
+    assert 'Label("Downloaded", systemImage: "arrow.down.circle.fill")' in source
+    assert '"Saved on this device, plays without a connection"' in source
+
+
+def test_artwork_renders_in_full_colour_on_the_card_background_with_concentric_corners() -> None:
+    art = view("artwork")
+    # An inactive or accented desktop widget flattened the opaque art into a light-grey square (8n26m).
+    assert art.count(".widgetAccentedRenderingMode(.fullColor)") == 2
+    # No separate panel fill: the bands beside aspect-fit art show the card's own background.
+    assert ".fill(" not in art
+    assert ".clipShape(ContainerRelativeShape())" in art
+
+
+def test_widget_dock_and_intent_share_the_three_repeat_modes() -> None:
+    root = Path(__file__).resolve().parents[3]
+    assert "SoundscapeRepeat.symbol(repeatMode)" in view("repeatControl")
+    assert "SoundscapeRepeat.label(repeatMode)" in view("repeatControl")
+    dock = (root / "apple/App/SoundDock.swift").read_text(encoding="utf-8")
+    assert "systemImage: SoundscapeRepeat.symbol(playback.repeatMode)" in dock
+    intents = (root / "apple/Shared/SoundscapeIntents.swift").read_text(encoding="utf-8")
+    repeat = intents[intents.index("struct RepeatSoundscapeIntent") :]
+    assert "allowedExecutionTargets: IntentExecutionTargets { .main }" in repeat[: repeat.index("func perform")]
+    playback = (root / "apple/Shared/SoundscapePlayback.swift").read_text(encoding="utf-8")
+    assert "SoundscapeRepeat.next(after: repeatMode)" in playback
+    assert "changeRepeatModeCommand" in playback

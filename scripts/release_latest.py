@@ -203,6 +203,26 @@ def defer_latest(
     return True
 
 
+def derived_candidate_run(tag: str, head: str, read: Callable[[str], Any]) -> str:
+    """The one completed CI run of the merged release PR's head on its release branch (ADR 0172), or "".
+
+    Replaces the operator-set HEINZEL_MAC_CANDIDATE_RUN: the run is read from GitHub, and more than one candidate
+    run of the head is ambiguous, so nothing is derived and the configured run (if any) decides.
+    """
+    data = read(f"actions/workflows/ci.yml/runs?head_sha={head}&per_page=100") or {}
+    rows = [
+        row
+        for row in data.get("workflow_runs", [])
+        if isinstance(row, dict)
+        and row.get("head_sha") == head
+        and row.get("head_branch") == f"release/{tag}"
+        and row.get("path") == ".github/workflows/ci.yml"
+        and row.get("event") in {"pull_request", "workflow_dispatch"}
+        and row.get("status") == "completed"
+    ]
+    return str(rows[0]["id"]) if len(rows) == 1 and type(rows[0].get("id")) is int else ""
+
+
 def signing_candidate(tag: str, sha: str, message: str, *, read: Callable[[str], Any], configured_run: str) -> dict:
     """Verify the selected original candidate against the merged PR before releasing signing authority."""
     number, head = merged_release_head(tag, sha, read)
@@ -220,7 +240,10 @@ def signing_candidate(tag: str, sha: str, message: str, *, read: Callable[[str],
     # Read the authenticated receipt once. defer_latest verifies its identity/status against this exact squash.
     proof = receipt_for(chain_run) if chain_run is not None else {}
     defer_latest(tag, sha, message, read, lambda _: proof)
-    selected = str(proof.get("candidate_run", "")) if chain_run is not None else configured_run
+    if chain_run is not None:
+        selected = str(proof.get("candidate_run", ""))
+    else:
+        selected = derived_candidate_run(tag, head, read) or configured_run
     if not re.fullmatch(r"[1-9][0-9]{0,18}", selected):
         msg = "no original candidate run was pinned for this protected release"
         raise ChainError(msg)

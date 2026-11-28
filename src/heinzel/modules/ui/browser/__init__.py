@@ -11,6 +11,11 @@ REST API do not offer them. A process without the desktop (a chat turn's private
 to the one that has it (`_relay.py`).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.ui.browser._models",
+    "heinzel.modules.ui.browser._relay",
+]
+
 from threading import Lock
 from typing import Annotated, Literal
 from weakref import WeakKeyDictionary

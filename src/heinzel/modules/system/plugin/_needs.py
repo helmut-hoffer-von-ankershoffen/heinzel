@@ -3,6 +3,10 @@
 `PluginService` adds and repairs needed plugins with these (`_service`).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.plugin._models",
+]
+
 import contextlib
 import json
 from collections.abc import Generator, Sequence

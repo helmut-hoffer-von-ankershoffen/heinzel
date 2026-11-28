@@ -8,6 +8,10 @@ refused, and so are credentials inside a URL, which would end up in the uv recei
 A local path comes only from what the person typed, never from a catalog or a remote.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system._github",
+]
+
 import base64
 import json
 import os

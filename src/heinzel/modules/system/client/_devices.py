@@ -13,6 +13,11 @@ A device token is 32 random bytes, so a plain SHA-256 is enough to make the stor
 lookups compare digests with `hmac.compare_digest`.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.client._state_directory",
+    "heinzel.modules.system.client._widget_fence",
+]
+
 import contextlib
 import fcntl
 import hashlib

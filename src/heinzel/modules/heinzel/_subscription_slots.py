@@ -4,6 +4,10 @@ A slot represents an attempted external request, not a completed response. It is
 This journal does not establish model isolation, subscription billing, or authority to start a turn.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._session_protocol",
+]
+
 import hashlib
 import re
 

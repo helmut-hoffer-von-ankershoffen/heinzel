@@ -15,6 +15,14 @@ kernel calls `CompiledJobs`' factory each time the daemon lists its jobs, so an 
 `write` capability.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._autonomous_schedule",
+    "heinzel.modules.heinzel._measure",
+    "heinzel.modules.heinzel._playbooks",
+    "heinzel.modules.heinzel._results",
+    "heinzel.modules.heinzel._session_crud",
+]
+
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any

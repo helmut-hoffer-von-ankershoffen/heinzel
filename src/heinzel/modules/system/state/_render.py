@@ -1,5 +1,9 @@
 """How the CLI head presents `hz system state`; repository URLs and errors are shown as text, never markup."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.state._models",
+]
+
 from rich.console import Group, RenderableType
 from rich.text import Text
 

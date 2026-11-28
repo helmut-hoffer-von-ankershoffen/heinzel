@@ -3,6 +3,13 @@
 Contract files are written by others (a team repository), so their text goes into tables escaped, never as markup.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._measure",
+    "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._playbooks",
+    "heinzel.modules.heinzel._results",
+]
+
 from rich.console import Group, RenderableType
 from rich.markup import escape
 from rich.table import Table

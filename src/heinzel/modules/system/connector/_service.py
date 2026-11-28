@@ -1,5 +1,10 @@
 """Service of the connector module: each connector's state from its own checks, and its live test (ADR 0055)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.connector._models",
+    "heinzel.modules.system.connector._sign_in",
+]
+
 import inspect
 import re
 import time

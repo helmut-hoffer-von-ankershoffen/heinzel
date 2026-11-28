@@ -40,6 +40,9 @@ def test_native_footer_rejects_untrusted_or_stale_geometry(tmp_path: Path) -> No
     assert "PASS: version refresh preserves offline cache and rejects superseded workspaces" in result.stdout
     assert "PASS: iCloud sign-in sync defaults on and keeps an explicit off" in result.stdout
     assert "PASS: iCloud sign-in uses a renewable device token" in result.stdout
+    assert "PASS: the web version pane receives the app build and when it was first seen" in result.stdout
+    assert "PASS: an iCloud-less build names its reason instead of an empty Keychain" in result.stdout
+    assert "PASS: backend install source, channel and background service read only the report" in result.stdout
 
 
 @pytest.fixture(scope="module")
@@ -106,3 +109,27 @@ def test_information_and_back_preserve_the_same_surface(workspace_information_pr
     )
     assert "PASS: Mac footer stays at bottom center" in result.stdout
     assert "PASS: information and Back keep the original directory and geometry for both surface sizes" in result.stdout
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Code signature checks require the macOS Security framework")
+def test_app_information_reads_signing_from_the_signature(tmp_path: Path) -> None:
+    binary = tmp_path / "signing-facts"
+    subprocess.run(
+        [
+            "xcrun",
+            "swiftc",
+            "-parse-as-library",
+            "-swift-version",
+            "6",
+            "apple/App/AppSigningFacts.swift",
+            "apple/tests/AppSigningFactsTests.swift",
+            "-o",
+            str(binary),
+        ],
+        cwd=ROOT,
+        check=True,
+        timeout=scaled(90),
+    )
+    result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=scaled(20))
+    assert result.returncode == 0, result.stderr
+    assert "PASS: app signing facts come from the signature, never a guess" in result.stdout

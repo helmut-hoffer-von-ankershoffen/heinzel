@@ -1,5 +1,9 @@
 """Service of the ui module: runs each contribution's source, views its result, and builds the calls the app runs."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.ui._models",
+]
+
 import inspect
 import json
 import shlex

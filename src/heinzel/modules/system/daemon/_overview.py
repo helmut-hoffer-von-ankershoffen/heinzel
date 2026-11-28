@@ -1,5 +1,10 @@
 """Fast local scheduler observation for the interactive CLI."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._manager_commands",
+    "heinzel.modules.system.daemon._models",
+]
+
 import os
 import stat
 import sys

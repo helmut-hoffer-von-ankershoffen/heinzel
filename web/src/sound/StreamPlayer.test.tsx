@@ -272,13 +272,17 @@ describe("video link placement", () => {
     const video = player().parentElement as HTMLElement;
     expect(card.lastElementChild).toContainElement(video);
     expect(header?.nextElementSibling).toBe(video);
-    const width = screen.getByRole("slider", { name: "Player width" });
-    expect(video.nextElementSibling).toContainElement(width);
-    expect(video.nextElementSibling?.nextElementSibling).toBeNull();
+    expect(screen.queryByRole("slider", { name: /width/i })).toBeNull();
+    // After the video only the window-like resize borders and the corner control follow.
+    const resize = screen.getByRole("button", { name: "Resize the player (drag, or arrow keys)" });
+    const after = [] as Element[];
+    for (let next = video.nextElementSibling; next; next = next.nextElementSibling) after.push(next);
+    expect(after.map((element) => element.getAttribute("data-player-resize"))).toEqual(["x", "y", "xy"]);
+    expect(after.at(-1)).toBe(resize);
     expect(card.querySelector("[data-pane-actions]")).toBeNull();
     expect(
       [...card.querySelectorAll("button, a[href]")].every(
-        (action) => header?.contains(action) || video.contains(action),
+        (action) => header?.contains(action) || video.contains(action) || action === resize,
       ),
     ).toBe(true);
   });

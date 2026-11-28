@@ -1,5 +1,10 @@
 """Preserve a completed daemon handover before uninstall retires its live request."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._recovery_files",
+    "heinzel.modules.system.daemon._runtime",
+]
+
 import os
 from dataclasses import dataclass
 from pathlib import Path
