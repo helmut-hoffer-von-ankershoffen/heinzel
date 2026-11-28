@@ -4079,12 +4079,15 @@ $ hz system plugin sdk [OPTIONS] {destination}
 **Usage**:
 
 ```console
-$ hz system plugin search [OPTIONS]
+$ hz system plugin search [OPTIONS] [text]
 ```
+
+**Arguments**:
+
+* `text <str>`: Words that name or describe the plugin, e.g. `calendar`; sent to GitHub&#x27;s search. All plugins if omitted.
 
 **Options**:
 
-* `--text <str>`: Words that name or describe the plugin, e.g. `calendar`; sent to GitHub&#x27;s search. All plugins if omitted.
 * `--refresh / --no-refresh`: Ask GitHub again instead of using the answer kept for the last minute.  [default: no-refresh]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.

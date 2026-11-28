@@ -3984,6 +3984,7 @@ Module `system.plugin`. Read-only. Result: `PluginSearch {plugins: list[Availabl
     "text": {
       "default": "",
       "description": "Words that name or describe the plugin, e.g. `calendar`; sent to GitHub's search. All plugins if omitted.",
+      "positional": true,
       "title": "Text",
       "type": "string"
     },

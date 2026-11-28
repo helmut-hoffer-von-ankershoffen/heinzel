@@ -61,11 +61,13 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
     steps go to stderr as one JSON object per `phase` event, and are left out when stderr is stdout (`2>&1`).
     `prologue` runs before text output, with the result, and `epilogue` after it; neither runs for JSON.
     """
-    parameters = [
-        _cli_parameter(parameter)
+    operation_parameters = [
+        parameter
         for parameter in operation.signature().parameters.values()
         if not kernel.provides(parameter.annotation)
     ]
+    parameters = [_cli_parameter(parameter) for parameter in operation_parameters]
+    aliases = {p.name: _alias(p) for p in operation_parameters if p.default is not p.empty and _positional(p)}
     format_option = inspect.Parameter(
         FORMAT_PARAMETER,
         inspect.Parameter.KEYWORD_ONLY,
@@ -90,6 +92,7 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
         from heinzel.heads.cli._setup import ConsolePrompter  # noqa: PLC0415 - prompts only run with a command
 
         chosen = kwargs.pop(FORMAT_PARAMETER)
+        _fold_aliases(kwargs, aliases, operation_parameters)
         as_json = kwargs.pop(JSON_PARAMETER) or (chosen or Format(kernel.settings.output_format)) is Format.JSON
         progress.enabled = not as_json
         progress.as_json = as_json
@@ -135,7 +138,7 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
         if operation.exit_code is not None and (code := operation.exit_code(result)):
             raise typer.Exit(code=code)
 
-    run.__signature__ = inspect.Signature([*parameters, format_option, json_option])  # type: ignore[attr-defined]
+    run.__signature__ = inspect.Signature([*parameters, *aliases.values(), format_option, json_option])  # type: ignore[attr-defined]
     run.__doc__ = inspect.getdoc(operation.func)
     run.__name__ = operation.name
     return run
@@ -169,6 +172,53 @@ def _hidden(field: FieldInfo) -> bool:
     return isinstance(extra, dict) and bool(cast("dict[str, object]", extra).get("hidden"))
 
 
+def _fields(parameter: inspect.Parameter) -> list[FieldInfo]:
+    if get_origin(parameter.annotation) is not Annotated:
+        return []
+    return [m for m in get_args(parameter.annotation)[1:] if isinstance(m, FieldInfo)]
+
+
+def _fields_base(parameter: inspect.Parameter) -> Any:  # noqa: ANN401 - any annotation
+    annotation = parameter.annotation
+    return get_args(annotation)[0] if get_origin(annotation) is Annotated else annotation
+
+
+def _positional(parameter: inspect.Parameter) -> bool:
+    """Whether `Field(json_schema_extra={"positional": True})` makes this defaulted parameter an optional argument."""
+    extras = [cast("object", field.json_schema_extra) for field in _fields(parameter)]
+    return any(isinstance(extra, dict) and cast("dict[str, object]", extra).get("positional") for extra in extras)
+
+
+def _alias(parameter: inspect.Parameter) -> inspect.Parameter:
+    """The hidden `--NAME` option an optional argument keeps, so commands written before it was positional still run."""
+    option = typer.Option(None, f"--{parameter.name.replace('_', '-')}", hidden=True)  # the default, not Annotated
+    return inspect.Parameter(
+        f"{parameter.name}_option",
+        inspect.Parameter.KEYWORD_ONLY,
+        default=option,
+        annotation=_as_text(_fields_base(parameter)) | None,
+    )
+
+
+def _fold_aliases(
+    kwargs: dict[str, Any], aliases: dict[str, inspect.Parameter], parameters: list[inspect.Parameter]
+) -> None:
+    """Fill each optional argument from its hidden option.
+
+    Raises:
+        typer.BadParameter: If both the argument and its option are given.
+    """
+    defaults = {parameter.name: parameter.default for parameter in parameters}
+    for name, alias in aliases.items():
+        value = kwargs.pop(alias.name, None)
+        if value is None:
+            continue
+        if kwargs.get(name, defaults[name]) != defaults[name]:
+            msg = f"Give the {name} once: as an argument or with --{name.replace('_', '-')}, not both."
+            raise typer.BadParameter(msg)
+        kwargs[name] = value
+
+
 def _cli_parameter(parameter: inspect.Parameter) -> inspect.Parameter:
     annotation = parameter.annotation
     description, hidden = None, False
@@ -181,6 +231,8 @@ def _cli_parameter(parameter: inspect.Parameter) -> inspect.Parameter:
     info = (
         typer.Argument(help=description, metavar=_metavar(annotation), parser=parser, hidden=hidden)
         if parameter.default is inspect.Parameter.empty
+        else typer.Argument(help=description, metavar=_metavar(annotation), parser=parser, show_default=False)
+        if _positional(parameter)
         else typer.Option(help=description, metavar=_metavar(annotation), parser=parser, hidden=hidden)
     )
     return parameter.replace(annotation=Annotated[_as_text(annotation), info], kind=inspect.Parameter.KEYWORD_ONLY)

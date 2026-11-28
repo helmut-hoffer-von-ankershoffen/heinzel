@@ -416,7 +416,8 @@ def search(
         str,
         Field(
             description="Words that name or describe the plugin, e.g. `calendar`; sent to GitHub's search. "
-            "All plugins if omitted."
+            "All plugins if omitted.",
+            json_schema_extra={"positional": True},  # `hz system plugin search acme`; `--text acme` still works
         ),
     ] = "",
     refresh: Annotated[
