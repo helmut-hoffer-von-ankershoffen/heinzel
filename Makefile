@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-parallel commits test-all-pythons test-unit test-integration test-perf test-macos-specific test-apple-ci build-apple-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-upgrade e2e-prepare test-browser-deps audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-site-check docs-publish-check design-check release clean
+.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-parallel commits test-all-pythons test-unit test-integration test-perf test-macos-specific test-apple-ci build-apple-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-upgrade e2e-prepare test-browser-deps audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-site-check docs-publish-check design-check release clean
 
 # Quiet by default: one line per passing step, the tail of a failing one. VERBOSE=1 streams everything.
 # A step starting with & runs concurrently with the one before it; the first failure cancels the rest.
@@ -224,6 +224,16 @@ desktop-electron-sandbox: ## Set Electron's Linux sandbox helper ownership and m
 		echo "::error::Packaged Electron sandbox helper must be root-owned with mode 4755: $$packaged_sandbox"; \
 		exit 1; \
 	fi
+
+desktop-browser-journey: ## Linux CI: the browser journeys with a shown window under Xvfb (ADR 0162 in-frame press)
+	@if [ "$$(uname -s)" != Linux ] || [ "$$CI" != true ] || [ "$$HZ_DISPOSABLE_NATIVE_CI" != 1 ]; then \
+		echo "The shown-window browser journey runs on disposable Linux CI only; locally use desktop/e2e/browser-journey.Dockerfile."; \
+		exit 1; \
+	fi
+	pnpm --dir desktop install --frozen-lockfile
+	pnpm --dir desktop exec node node_modules/electron/install.js
+	sudo python3 desktop/ci/restore_linux_sandbox.py --configure "$$(realpath desktop/node_modules/electron)"
+	HZ_JOURNEY_VISIBLE=1 HZ_JOURNEY_PYTHON="$$PWD/.venv/bin/python" xvfb-run -a pnpm --dir desktop test:browser-journey
 
 desktop-electron-native: ## Launch the Electron window against a temporary authenticated local service
 	pnpm --dir web install --frozen-lockfile

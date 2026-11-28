@@ -352,6 +352,31 @@ def test_core_lint_does_not_export_an_empty_github_token_to_zizmor():
         assert {"GH_TOKEN", "GITHUB_TOKEN"}.isdisjoint(scope.get("env", {}))
 
 
+def test_browser_journey_runs_under_xvfb_on_the_candidate_lane_without_blocking_for_one_release():
+    """ADR 0162's in-frame press proof on a hosted Ubuntu runner: no Docker, no SYS_ADMIN, candidates only."""
+    jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["jobs"]
+    job = jobs["browser-journey"]
+    assert job["permissions"] == {"contents": "read"}
+    assert job["runs-on"] == "ubuntu-24.04"
+    assert "needs.changes.outputs.full_release == 'true'" in job["if"]
+    assert "browser-journey" not in jobs["ci-ok"]["needs"]  # non-blocking for one release, then required
+    assert "continue-on-error" not in job
+    runs = [step["run"] for step in job["steps"] if "run" in step]
+    assert runs[-1] == "make desktop-browser-journey"
+    assert job["steps"][-1]["env"]["HZ_DISPOSABLE_NATIVE_CI"] == "1"
+    assert all("docker" not in run for run in runs)
+    recipe = (REPO / "Makefile").read_text().split("\ndesktop-browser-journey:", 1)[1].split("\n\n", 1)[0]
+    lines = recipe.splitlines()
+    sandbox = next(index for index, line in enumerate(lines) if "restore_linux_sandbox.py --configure" in line)
+    journey = next(index for index, line in enumerate(lines) if "test:browser-journey" in line)
+    assert sandbox < journey
+    assert "HZ_JOURNEY_VISIBLE=1" in lines[journey]
+    assert "xvfb-run -a " in lines[journey]
+    for step in job["steps"]:
+        if "uses" in step and not step["uses"].startswith("./"):
+            assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", step["uses"].split()[0]), step["uses"]
+
+
 def test_setup_tool_downloads_get_a_step_scoped_read_only_token_for_the_gh_fallback():
     """`make setup` and `make tools-verify` reach the gh release-asset route; only those steps hold the token."""
     workflow = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())
@@ -1601,7 +1626,12 @@ def test_plugin_template_makefile_excludes_all_electron_only_targets():
     generated = _template_sync_module().makefile()
     checked_in = (REPO / "template" / "Makefile").read_text(encoding="utf-8")
     assert generated == checked_in
-    for target in ("desktop-electron-test", "desktop-electron-sandbox", "desktop-electron-native"):
+    for target in (
+        "desktop-electron-test",
+        "desktop-electron-sandbox",
+        "desktop-electron-native",
+        "desktop-browser-journey",
+    ):
         assert target not in generated
         assert target not in checked_in
     assert "chrome-sandbox" not in generated

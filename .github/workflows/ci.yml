@@ -862,6 +862,44 @@ jobs:
           HZ_DISPOSABLE_NATIVE_CI: '1'
         run: make desktop-electron-native
 
+
+  # ADR 0162: a press raced inside another site's frame is provable only with a really shown window. Xvfb on the hosted
+  # runner replaces the local Docker run. Candidate lane only and not in ci-ok for one release (9h8l), then required.
+  # Core-only: the template drops it with the electron job (scripts/sync_template.py).
+  browser-journey:
+    permissions:
+      contents: read
+    name: Browser journey (Xvfb)
+    needs: changes
+    if: needs.changes.outputs.full_release == 'true' && needs.changes.outputs.electron == 'true' # candidate-only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.19.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.15.0
+          run_install: false
+      - name: Install this checkout's Python environment and build the web app it serves
+        run: |
+          make install
+          make web-build
+      - name: Browser journeys with a shown window under Xvfb (in-frame press proof)
+        env:
+          HZ_DISPOSABLE_NATIVE_CI: '1'
+          HZ_JOURNEY_TALLY: ${{ runner.temp }}/journey-in-frame
+        run: make desktop-browser-journey
+
   build:
     permissions:
       contents: read

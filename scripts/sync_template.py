@@ -70,6 +70,7 @@ def _without_desktop_recipes(text: str) -> str:
         "desktop-electron-test",
         "desktop-electron-sandbox",
         "desktop-electron-native",
+        "desktop-browser-journey",
         "desktop-electron-package",
         "test-apple-ci",
         "build-apple-ci",
