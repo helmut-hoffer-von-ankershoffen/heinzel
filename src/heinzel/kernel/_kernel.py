@@ -56,6 +56,7 @@ from heinzel.kernel.ai._capabilities import CAPABILITIES, Capability, capability
 from heinzel.kernel.ai._playbooks import PlaybookLet
 from heinzel.kernel.install._installation import CORE_DISTRIBUTION
 from heinzel.kernel.session._self_chat import SelfChat
+from heinzel.spec._signatures import parameter_signature
 
 if TYPE_CHECKING:
     from heinzel.kernel._source_loading import SourceDiscovery
@@ -269,7 +270,7 @@ class Kernel:
         return self._available(func, frozenset())
 
     def _available(self, func: Callable[..., Any], visiting: frozenset[type[Any]]) -> bool:
-        for parameter in inspect.signature(func, eval_str=True).parameters.values():
+        for parameter in parameter_signature(func).parameters.values():
             kind = _injected_type(parameter.annotation)
             if not isinstance(kind, type):
                 continue

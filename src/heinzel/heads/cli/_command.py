@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 from heinzel.kernel.ai._agent_writes import Caller, calling
+from heinzel.spec._signatures import parameter_signature
 
 FORMAT_PARAMETER = "output_format"
 JSON_PARAMETER = "json_output"
@@ -63,7 +64,7 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
     """
     operation_parameters = [
         parameter
-        for parameter in operation.signature().parameters.values()
+        for parameter in parameter_signature(operation.func).parameters.values()
         if not kernel.provides(parameter.annotation)
     ]
     parameters = [_cli_parameter(parameter) for parameter in operation_parameters]
