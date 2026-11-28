@@ -35,7 +35,7 @@ export function AlbumControls({
             // biome-ignore lint/a11y/noNoninteractiveTabindex: reveals the full truncated name on keyboard focus
             tabIndex={0}
             title={trackTitle}
-            className="truncate rounded-sm text-sm font-semibold outline-none hover:whitespace-normal focus-visible:whitespace-normal focus-visible:ring-2 focus-visible:ring-ring"
+            className="truncate rounded-sm text-sm font-semibold outline-none hover:whitespace-normal focus:whitespace-normal focus-visible:ring-2 focus-visible:ring-ring"
           >
             {trackTitle}
           </p>
