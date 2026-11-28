@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = [pytest.mark.e2e, pytest.mark.real_system]
 ROOT = Path(__file__).resolve().parents[2]
 BROWSER_CACHE = Path.home() / ("Library/Caches/ms-playwright" if sys.platform == "darwin" else ".cache/ms-playwright")
@@ -26,7 +28,7 @@ def test_daemon_restart_and_plugin_recovery_browser_contract(script, tmp_path):
         env=env,
         capture_output=True,
         text=True,
-        timeout=150,
+        timeout=scaled(150),
         check=False,
     )
     assert result.returncode == 0, result.stdout + "\n" + result.stderr
@@ -45,7 +47,7 @@ def test_daemon_browser_fixture_request_guard(tmp_path):
         env=env,
         capture_output=True,
         text=True,
-        timeout=45,
+        timeout=scaled(45),
         check=False,
     )
     assert result.returncode == 0, result.stdout + "\n" + result.stderr

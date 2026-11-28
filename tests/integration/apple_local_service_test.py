@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.macos_specific,
@@ -128,7 +130,7 @@ def local_service_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
             str(probe),
         ],
         check=True,
-        timeout=55,
+        timeout=scaled(55),
     )
     return probe
 
@@ -165,7 +167,7 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
             [str(local_service_probe), {"attach": "open"}.get(mode, mode if mode in PROBES else "refuse")],
             cwd=tmp_path,
             check=True,
-            timeout=15,
+            timeout=scaled(15),
         )
         # Loss and explicit reattachment after rotation need a second attach. Concurrent starts share one.
         expected_attaches = 2 if mode in {"lost", "backoff"} else 1

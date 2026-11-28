@@ -118,7 +118,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0118](0118-contribution-declared-footer-retention.md) Contributions declare footer retention priority | proposed · 3 Nov<br>built | [#488](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/488) |
 | [0119](0119-interactive-cli-reads-local-overview-records.md) Interactive CLI reads local overview records | proposed · 3 Nov<br>partial | [#492](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/492) |
 | [0120](0120-channels-carry-notices-and-approval-claims.md) Channels carry notices and approval claims | proposed · 4 Nov<br>partial |  |
-| [0121](0121-confirm-each-captured-write-before-one-attempt.md) Confirm each captured write before one attempt | proposed · 4 Nov<br>partial |  |
+| [0121](0121-confirm-each-captured-write-before-one-attempt.md) Confirm each captured write before one attempt | rejected · 28 Nov<br>planned |  |
 | [0122](0122-preserve-authoritative-chat-history.md) Preserve authoritative chat history independently of model context | proposed · 30 Oct<br>partial |  |
 | [0123](0123-plugin-previews-read-public-inert-metadata.md) Plugin previews read public inert metadata | proposed · 4 Nov<br>built | [#319](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/319) |
 | [0124](0124-native-public-media-links-require-trusted-clicks.md) Native public media links require trusted clicks | proposed · 4 Nov<br>built | [#319](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/319) |
@@ -151,6 +151,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0164](0164-discover-external-chat-tools-on-demand.md) Discover external chat tools on demand | proposed · 15 Nov<br>built |  |
 | [0165](0165-electron-workspace-switching-and-remote-isolation.md) Electron workspace switching and remote isolation | accepted · 15 Nov<br>partial |  |
 | [0166](0166-soundscapes-may-play-native-tracks-from-an-allowlisted-media-host.md) Soundscapes may play native tracks from an allowlisted media host | proposed · 22 Nov<br>partial | [#950](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/950) |
+| [0167](0167-sonar-ratings-judge-pr-new-code-main-carries-the-overall-bar.md) Sonar ratings judge a pull request's new code; main carries the overall bar | proposed · 28 Nov<br>built |  |
 | [0167](0167-tagged-plugins-install-their-attested-release-wheel.md) Tagged plugins install their attested release wheel | proposed · 28 Nov<br>planned |  |
 
 </div>

@@ -28,6 +28,7 @@ from heinzel.kernel.install import _installation_continuity
 from heinzel.kernel.install._installation import _run
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
 from heinzel.modules.system.updater._update import UpdateService
+from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 
@@ -109,7 +110,7 @@ def private_python(shared: Path) -> str:
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=60,
+                timeout=scaled(60),
             )
             if found.returncode != 0:
                 unavailable(f"no private Python for a uv tool, and uv couldn't install one: {found.stderr}")
@@ -251,7 +252,7 @@ def managed_python_or_skip() -> None:
         capture_output=True,
         text=True,
         check=False,
-        timeout=300,  # one download of a Python build, into the temporary folder
+        timeout=scaled(300),  # one download of a Python build, into the temporary folder
     )
     if found.returncode != 0:
         if "no download" in found.stderr.lower():
@@ -395,7 +396,7 @@ def git(repository: Path, *arguments: str) -> str:
         text=True,
         check=True,
         env=environment,
-        timeout=60,
+        timeout=scaled(60),
     )
     return done.stdout.strip()
 

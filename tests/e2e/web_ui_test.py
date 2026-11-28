@@ -1190,7 +1190,7 @@ def test_calendar_panel_on_phone_and_desktop_in_both_browsers(environment, tmp_p
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
     for engine in ("chromium", "webkit"):
-        subprocess.run([*run, "exec", "playwright-core", "install", engine], cwd=REPO, check=True, timeout=600)
+        subprocess.run([*run, "exec", "playwright-core", "install", engine], cwd=REPO, check=True, timeout=scaled(600))
     ui = subprocess.Popen(
         [sys.executable, "-m", "heinzel", "ui", "--port", "0"], cwd=REPO, env=env, stderr=subprocess.PIPE
     )
@@ -1210,12 +1210,12 @@ def test_calendar_panel_on_phone_and_desktop_in_both_browsers(environment, tmp_p
             capture_output=True,
             text=True,
             check=False,
-            timeout=300,
+            timeout=scaled(300),
         )
         assert result.returncode == 0, redact(result.stderr, parse_qs(urlsplit(url).fragment).get("token", [""])[0])
     finally:
         ui.terminate()
-        ui.wait(30)
+        ui.wait(scaled(30))
         capture.close()
         if ui.stderr is not None:
             ui.stderr.close()

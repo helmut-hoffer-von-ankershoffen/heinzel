@@ -73,15 +73,6 @@ class RunCounts:
     last_approved_at: datetime | None = None
 
 
-def open_write_drafts(events: Iterable[SessionEvent]) -> list[SessionEvent]:
-    """Captured-write drafts still waiting for their owner, oldest first: neither discarded nor attempted."""
-    ordered = list(events)
-    settled = {e.key for e in ordered if e.kind == "write.discarded"} | {
-        e.key.removeprefix("write-attempt-") for e in ordered if e.kind == "write.attempted" and e.key
-    }
-    return [e for e in ordered if e.kind == "write.drafted" and e.key not in settled]
-
-
 def run_counts(events: Iterable[SessionEvent], now: datetime) -> RunCounts:
     """Project runs from envelopes: started, finished, queued, failed and the owner's latest approval.
 

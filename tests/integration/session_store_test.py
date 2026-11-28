@@ -9,13 +9,16 @@ from time import perf_counter
 import pytest
 
 from heinzel import HeinzelError, SessionStore
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 NOW = datetime(2026, 10, 25, 10, tzinfo=UTC)
 
 
 def child(root, program):
-    return subprocess.run([sys.executable, "-c", program, str(root)], check=False, capture_output=True, timeout=10)
+    return subprocess.run(
+        [sys.executable, "-c", program, str(root)], check=False, capture_output=True, timeout=scaled(10)
+    )
 
 
 def test_process_death_after_fsync_before_index_commit_does_not_duplicate_a_checkpoint(tmp_path):

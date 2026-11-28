@@ -15,6 +15,7 @@ import pytest
 from heinzel import Settings
 from heinzel.modules.system.daemon import DaemonService, DaemonSettings
 from heinzel.modules.system.daemon._units import LABEL
+from heinzel.testing import scaled
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
 from tests.e2e.docs_test import GuardedCommand
@@ -41,7 +42,7 @@ class FakeLaunchd(RecordedManager):
         if command[1:2] == ["bootstrap"]:
             deadline = time.monotonic() + 60
             while not self.release.exists() and time.monotonic() < deadline:
-                time.sleep(0.05)
+                time.sleep(scaled(0.05))
         return super().__call__(command)
 
 

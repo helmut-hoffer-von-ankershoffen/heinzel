@@ -45,14 +45,18 @@ def launcher(tmp_path: Path) -> list[str]:
 
 def test_starts_a_launcher_calls_it_and_stops_it(launcher: list[str]):
     connector = McpConnector(
-        launcher, tools=["search_mail", "pid"], markers=[INLINE_UNTRUSTED], env={"ACME_REGION": "eu"}, timeout=10
+        launcher,
+        tools=["search_mail", "pid"],
+        markers=[INLINE_UNTRUSTED],
+        env={"ACME_REGION": "eu"},
+        timeout=scaled(10),
     )
     with connector:
         result = connector.call("search_mail", {"query": "plan"})
         process = psutil.Process(int(connector.call("pid").text))
     assert result.text == "plan from eu"
     assert result.untrusted == ("plan from eu",)
-    process.wait(timeout=5)  # gone once stop() returned, or a moment later
+    process.wait(timeout=scaled(5))  # gone once stop() returned, or a moment later
     assert not process.is_running()
 
 
@@ -117,7 +121,9 @@ def test_stop_kills_the_whole_launcher_group_even_with_a_short_stop_timeout(
     script.chmod(0o755)
     command = [str(script), "launch", "mail"] if shebang else [sys.executable, str(script)]
     before = _zombies()
-    connector = McpConnector(command, tools=["hang"], env={"PID_FILE": str(pid_file)}, timeout=1, stop_timeout=1)
+    connector = McpConnector(
+        command, tools=["hang"], env={"PID_FILE": str(pid_file)}, timeout=scaled(1), stop_timeout=1
+    )
     with connector, pytest.raises(McpConnectorError, match="didn't answer"):
         connector.call("hang")
     grandchild = int(pid_file.read_text(encoding="utf-8"))
@@ -210,6 +216,8 @@ HANGING_KIT = textwrap.dedent(
 def test_the_kit_finishes_and_the_process_exits_after_a_call_that_never_returns(tmp_path: Path):
     script = tmp_path / "hanging_kit.py"
     script.write_text(HANGING_KIT, encoding="utf-8")
-    finished = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=30, check=False)
+    finished = subprocess.run(
+        [sys.executable, str(script)], capture_output=True, text=True, timeout=scaled(30), check=False
+    )
     assert finished.returncode == 0, finished.stderr
     assert "models() took longer than 0.2s" in finished.stdout

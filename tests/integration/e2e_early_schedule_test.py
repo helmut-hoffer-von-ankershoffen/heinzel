@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
 from tests.e2e.docs_test import GuardedCommand
 
 pytestmark = pytest.mark.integration
@@ -65,7 +66,7 @@ def _run(tmp_path: Path, workers: int) -> list[list[str]]:
         cwd=case,
     )
     try:
-        status = guard.wait(10)
+        status = guard.wait(scaled(10))
     finally:
         guard.stop()
     assert status == 0

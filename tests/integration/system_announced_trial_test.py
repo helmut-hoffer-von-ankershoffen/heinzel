@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.modules.system.updater import _announced as announced
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -55,7 +56,8 @@ def test_a_trial_start_runs_on_throwaway_folders_and_leaves_the_live_ones_untouc
     script.write_text(TRIAL_SERVER)
 
     assert (
-        announced.trial_start("9.9.9", timeout=30, command=[sys.executable, "-I", "-S", str(script), str(seen)]) is True
+        announced.trial_start("9.9.9", timeout=scaled(30), command=[sys.executable, "-I", "-S", str(script), str(seen)])
+        is True
     )
 
     assert (live["config"] / "hz.toml").read_text() == "[hz]\nui_port = 8737\n"
@@ -71,6 +73,6 @@ def test_a_trial_start_that_answers_another_version_fails(tmp_path):
     seen, script = tmp_path / "seen.json", tmp_path / "trial.py"
     script.write_text(TRIAL_SERVER)
     assert (
-        announced.trial_start("1.0.0", timeout=30, command=[sys.executable, "-I", "-S", str(script), str(seen)])
+        announced.trial_start("1.0.0", timeout=scaled(30), command=[sys.executable, "-I", "-S", str(script), str(seen)])
         is False
     )

@@ -16,8 +16,6 @@ SESSION = "durable-1"
 PROPOSALS = [
     ("propose_model_policy", "approve-model-grant", "Model policy review is unavailable", "policy review no longer"),
     ("propose_agent_contract", "accept-agent-contract", "Agent contract review is unavailable", "contract review no"),
-    ("propose_captured_write", "execute-captured-write", "Captured write review is unavailable", "review no longer"),
-    ("propose_channel_item", "deliver-channel-item", "Channel posting review is unavailable", "no longer matches"),
     (
         "propose_agent_notification",
         "queue-agent-notification",
