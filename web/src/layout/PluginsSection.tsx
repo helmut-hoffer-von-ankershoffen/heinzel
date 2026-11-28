@@ -266,14 +266,9 @@ export function ModuleHeader({
             <span title={provider}>{t("plugins.plugin")}</span>
           ) : (
             <>
-              <a
-                href={CORE}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="rounded-md border border-border px-1.5 text-[11px] hover:bg-accent/60"
-              >
+              <span className="rounded-md border border-border px-1.5 text-[11px]" title={CORE}>
                 {t("plugins.firstParty")}
-              </a>
+              </span>
               {version && <span className="text-xs tabular-nums">v{version}</span>}
             </>
           )}
@@ -336,11 +331,13 @@ function RepositoryLine({ url }: { url: string | null | undefined }) {
     );
   }
   return url ? (
-    <span className="block truncate text-xs text-muted-foreground/80">
-      {t("plugins.fromPrefix")}{" "}
-      <a data-prose-link href={url} target="_blank" rel="noreferrer" className="hover:text-foreground hover:underline">
-        {repositoryLabel(url)}
-      </a>
+    <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground/80">
+      <span className="min-w-0 truncate" title={url}>
+        {t("plugins.fromPrefix")} {repositoryLabel(url)}
+      </span>
+      <PaneAction ghost icon={ExternalLink} href={url}>
+        {t("plugins.openRepository", { repository: repositoryLabel(url) })}
+      </PaneAction>
     </span>
   ) : (
     <span className="block text-xs text-muted-foreground/60">{t("plugins.sourceUnknown")}</span>

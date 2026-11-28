@@ -1149,7 +1149,7 @@ describe("PluginsSection", () => {
     expect(within(preview).getByText(/private repository/)).toBeInTheDocument();
     expect(
       within(preview).getByRole("link", {
-        name: "github.com/acme-example/heinzel-crm",
+        name: "Open github.com/acme-example/heinzel-crm",
       }),
     ).toHaveAttribute("href", candidate.url);
     await expectAccessible(document.body);
@@ -1674,7 +1674,7 @@ describe("PluginsSection", () => {
     expect(screen.getByText("Disabled")).toBeInTheDocument();
     expect(
       screen.getByRole("link", {
-        name: "github.com/helmut-hoffer-von-ankershoffen/heinzel",
+        name: "Open github.com/helmut-hoffer-von-ankershoffen/heinzel",
       }),
     ).toHaveAttribute("href", installed.source_url);
   });

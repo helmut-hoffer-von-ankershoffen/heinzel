@@ -2,7 +2,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Settings } from "lucide-react";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { chatKey, sendChat } from "@/api/chat";
 import {
   ApiError,
@@ -1483,17 +1483,17 @@ function DurableSessionView({
             {daemonReadinessMessage && (
               <p className="text-sm text-warn" role="status">
                 {daemonReadinessMessage}{" "}
-                <Button asChild variant="outline" size="sm" className="align-middle">
-                  <Link to="/?settings=daemon">{t("durable.daemonSettings")}</Link>
-                </Button>
+                <PaneAction to="/?settings=daemon" icon={Settings} className="align-middle">
+                  {t("durable.daemonSettings")}
+                </PaneAction>
               </p>
             )}
             {query.data.schedule?.status === "active" && daemonStatus.isError && (
               <p className="text-sm text-warn" role="status">
                 {t("durable.daemonStatusUnavailable")}{" "}
-                <Button asChild variant="outline" size="sm" className="align-middle">
-                  <Link to="/?settings=daemon">{t("durable.daemonSettings")}</Link>
-                </Button>
+                <PaneAction to="/?settings=daemon" icon={Settings} className="align-middle">
+                  {t("durable.daemonSettings")}
+                </PaneAction>
               </p>
             )}
             {/* Pause and resume are on the Heinzel's page (Pause or retire); only a proposal is reviewed here. */}

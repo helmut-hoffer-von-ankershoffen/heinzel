@@ -161,6 +161,7 @@ export const plugins = {
   "plugins.plugin": "Plugin",
   "plugins.source": "Open the source of {name}",
   "plugins.fromPrefix": "from",
+  "plugins.openRepository": "Open {repository}",
   "plugins.noneOfKind": "No installed plugin of this kind.",
   "plugins.kind.filter": "Show plugins of a kind",
   "plugins.kind.all": "All",
