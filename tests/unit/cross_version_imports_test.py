@@ -309,22 +309,34 @@ def test_a_published_process_can_finish_its_update_on_the_current_tree(version: 
 
 
 def test_recent_evidence_loads_without_any_resident_kernel_exports() -> None:
-    """A synthetic resident package needs no exports to load the fresh child.
+    """A synthetic resident package needs no exports to load the fresh child and its services home.
 
-    Both ancestor packages are already loaded, as Python requires. This minimal
-    closure models no published release; historical manifests remain separate.
+    Both ancestor packages are already loaded, as Python requires. The published release holds the module itself, so
+    its process never loads it fresh after a swap; this minimal closure pins that it needs no kernel exports either.
     """
-    old = Published(resident={"heinzel": set(), "heinzel.kernel": set()})
     target = "heinzel.kernel.recent_clients"
+    assert target in published(VERSIONS[-1]).resident
+    old = Published(resident={"heinzel": set(), "heinzel.kernel": set()})
     old.lazy = [("probe", target, ["RecentClient", "RecentUse", "recent_clients"])]
     tree = Tree(SOURCE)
     assert swap_problems(old, tree) == {}
-    assert swap_fresh_loads(old, tree) == {target: {target}}
+    home = "heinzel.services.core._recent_clients"
+    assert swap_fresh_loads(old, tree) == {
+        target: {
+            target,
+            home,
+            "heinzel.services",
+            "heinzel.services._resident",
+            "heinzel.services.core",
+            "heinzel.spec",
+            "heinzel.spec._published",
+        }
+    }
 
     # Pin the guard: an accidental dependency on a new kernel export must fail.
-    source, package = tree.modules[target]
-    tree.modules[target] = (ast.parse("from heinzel.kernel import RecentUse\n" + ast.unparse(source)), package)
-    assert swap_problems(old, tree) == {target: [f"{target} needs heinzel.kernel.RecentUse"]}
+    source, package = tree.modules[home]
+    tree.modules[home] = (ast.parse("from heinzel.kernel import RecentUse\n" + ast.unparse(source)), package)
+    assert swap_problems(old, tree) == {target: [f"{home} needs heinzel.kernel.RecentUse"]}
 
 
 @pytest.mark.parametrize("version", DEFINING)

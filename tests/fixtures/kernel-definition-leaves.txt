@@ -8,4 +8,3 @@ src/heinzel/kernel/_kernel.py
 src/heinzel/kernel/_module.py
 src/heinzel/kernel/_paths.py
 src/heinzel/kernel/_source_loading.py
-src/heinzel/kernel/recent_clients.py
