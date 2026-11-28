@@ -222,6 +222,24 @@ def core_writes(kernel):
     return [(record, op) for record, op in kernel.lets(OperationLet) if not op.read_only and record.origin.builtin]
 
 
+def test_the_deleted_channel_and_captured_write_operations_are_gone_from_every_head(kernel):
+    names = {(record.qualname, op.name) for record, op in kernel.lets(OperationLet)}
+    gone = {
+        ("heinzel", "propose-channel-item"),
+        ("heinzel", "deliver-channel-item"),
+        ("heinzel", "channel-item-status"),
+        ("system.runner.chat", "propose-channel-item"),
+        ("heinzel", "propose-captured-write"),
+        ("heinzel", "execute-captured-write"),
+        ("heinzel", "pending-captured-writes"),
+        ("heinzel", "discard-captured-write"),
+        ("heinzel", "captured-write-status"),
+        ("heinzel", "captured-write-activity-page"),
+        ("system.runner.chat", "propose-captured-write"),
+    }
+    assert names & gone == set()
+
+
 def test_every_core_write_an_agent_head_offers_has_an_explicit_marker(kernel):
     unmarked = [
         f"{record.qualname} {op.name}"
@@ -243,8 +261,6 @@ def test_the_persons_own_operations_are_never_for_agents(kernel):
         ("heinzel", "approve-agent-schedule"),
         ("heinzel", "approve-model-grant"),
         ("heinzel", "accept-agent-contract"),
-        ("heinzel", "execute-captured-write"),
-        ("heinzel", "deliver-channel-item"),
         ("heinzel", "publish-draft-workflow"),
         ("heinzel", "share-draft-link"),
         ("system.bookmark", "favicon"),

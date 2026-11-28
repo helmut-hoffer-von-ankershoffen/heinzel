@@ -7,16 +7,25 @@ Register a flag here when the work starts, and delete it with its checks when th
 from heinzel.kernel._settings import Settings
 
 FEATURES: dict[str, str] = {
-    "connected_channels": "Exact owner-reviewed channel delivery and host-verified human replies.",
     "native_audio": "Music tracks from media.heinzel.team in the sound player; a project's hz.toml can't switch it.",
-    "captured_writes": "Exact human-reviewed conditional writes while provider integrations are being completed.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 
 
-RETIRED_FEATURES = frozenset({"persistent_web", "sidebar_browser", "durable_agents", "one_chat", "connected_frontdoor"})
-"""Flags that shipped or were removed (one_chat: the one kind of chat, ADR 0157); a setting still naming one is ignored,
-not reported."""
+RETIRED_FEATURES = frozenset(
+    {
+        "persistent_web",
+        "sidebar_browser",
+        "durable_agents",
+        "one_chat",
+        "connected_frontdoor",
+        "connected_channels",
+        "captured_writes",
+    }
+)
+"""Flags that shipped or were removed (one_chat: the one kind of chat, ADR 0157; connected_channels: deleted, notices
+and questions go to the owner's own chat, ADR 0160; captured_writes: deleted, ADR 0121 was not built); a setting still
+naming one is ignored, not reported."""
 
 
 def feature_catalog() -> dict[str, str]:

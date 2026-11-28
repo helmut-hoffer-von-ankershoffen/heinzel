@@ -502,69 +502,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/heinzel/captured-write-activity-page": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Inspect recorded write activity without contacting a provider or authorizing effects.
-         * @description Inspect recorded write activity without contacting a provider or authorizing effects.
-         *
-         *     Raises:
-         *         HeinzelError: If captured writes are disabled or the activity cannot be verified.
-         */
-        get: operations["heinzel_captured_write_activity_page"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/heinzel/captured-write-status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read the owner's recorded disposition without repeating a provider operation.
-         * @description Read the owner's recorded disposition without repeating a provider operation.
-         */
-        get: operations["heinzel_captured_write_status"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/heinzel/channel-item-status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read the recorded posting outcome without retrying it.
-         * @description Read the recorded posting outcome without retrying it.
-         */
-        get: operations["heinzel_channel_item_status"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/heinzel/chat": {
         parameters: {
             query?: never;
@@ -765,46 +702,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/heinzel/deliver-channel-item": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Post one exact human-confirmed message; posting consent does not approve the draft.
-         * @description Post one exact human-confirmed message; posting consent does not approve the draft.
-         */
-        post: operations["heinzel_deliver_channel_item"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/heinzel/discard-captured-write": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Set a draft aside without writing it.
-         * @description Set a draft aside without writing it.
-         */
-        post: operations["heinzel_discard_captured_write"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/heinzel/discover": {
         parameters: {
             query?: never;
@@ -819,26 +716,6 @@ export interface paths {
         get: operations["heinzel_discover"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/heinzel/execute-captured-write": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Execute one exact confirmed conditional write or leave its outcome uncertain.
-         * @description Execute one exact confirmed conditional write or leave its outcome uncertain.
-         */
-        post: operations["heinzel_execute_captured_write"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1165,26 +1042,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/heinzel/pending-captured-writes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Drafts waiting for your decision, with their exact terms; reading them writes nothing.
-         * @description Drafts waiting for your decision, with their exact terms; reading them writes nothing.
-         */
-        get: operations["heinzel_pending_captured_writes"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/heinzel/personal-artifacts": {
         parameters: {
             query?: never;
@@ -1319,46 +1176,6 @@ export interface paths {
          * @description Propose scheduled turns; separate human confirmation is required to approve them.
          */
         post: operations["heinzel_propose_agent_schedule"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/heinzel/propose-captured-write": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Persist a local draft without writing to a provider or granting authority.
-         * @description Persist a local draft without writing to a provider or granting authority.
-         */
-        post: operations["heinzel_propose_captured_write"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/heinzel/propose-channel-item": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Stage exact posting terms for separate human consent; no message is sent.
-         * @description Stage exact posting terms for separate human consent; no message is sent.
-         */
-        post: operations["heinzel_propose_channel_item"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4111,46 +3928,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/system/runner/chat/propose-captured-write": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Stage exact owner-private captured write terms for separate human confirmation.
-         * @description Stage exact owner-private captured write terms for separate human confirmation.
-         */
-        post: operations["system_runner_chat_propose_captured_write"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/system/runner/chat/propose-channel-item": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Stage exact owner-private channel posting terms for separate human confirmation.
-         * @description Stage exact owner-private channel posting terms for separate human confirmation.
-         */
-        post: operations["system_runner_chat_propose_channel_item"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/system/runner/chat/propose-connected-read-review": {
         parameters: {
             query?: never;
@@ -6417,164 +6194,6 @@ export interface components {
             requirement: string;
         };
         /**
-         * CapturedWriteActivityItem
-         * @description One saved write draft or verified provider acknowledgement, without replacement text.
-         */
-        CapturedWriteActivityItem: {
-            /**
-             * Account
-             * @description Account recorded in the reviewed draft.
-             */
-            account: string;
-            /**
-             * At
-             * Format: date-time
-             * @description Time of the latest recorded activity.
-             */
-            at: string;
-            /**
-             * Provider
-             * @description Host-selected provider recorded with the draft.
-             */
-            provider: string;
-            /**
-             * Reference
-             * @description Exact artifact reference recorded in the reviewed draft.
-             */
-            reference: string;
-            /**
-             * Request Id
-             * @description Owner-scoped draft identity.
-             */
-            request_id: string;
-            /**
-             * Revision
-             * @description Provider-reported acknowledgement revision, if any.
-             */
-            revision: string | null;
-            /**
-             * Seq
-             * @description Latest recorded activity position.
-             */
-            seq: number;
-            /**
-             * Source
-             * @description Source identity recorded in the reviewed draft.
-             */
-            source: string;
-            /**
-             * Status
-             * @description Verified local attempt disposition.
-             * @enum {string}
-             */
-            status: "draft" | "discarded" | "uncertain" | "acknowledged";
-        };
-        /**
-         * CapturedWriteActivityPage
-         * @description A bounded owner-private page of verified captured-write activity.
-         */
-        CapturedWriteActivityPage: {
-            /**
-             * Items
-             * @description Latest verified activity, newest first.
-             */
-            items: components["schemas"]["CapturedWriteActivityItem"][];
-            /**
-             * Next Before
-             * @description Exclusive activity sequence for the next page, if available.
-             */
-            next_before: number | null;
-            /**
-             * Session Id
-             * @description The owner-scoped conversation.
-             */
-            session_id: string;
-        };
-        /**
-         * CapturedWriteProposal
-         * @description Untrusted inert target terms; owner and provider binding are selected by the host.
-         */
-        CapturedWriteProposal: {
-            /** Account */
-            account: string;
-            /** Base Revision */
-            base_revision: string;
-            /**
-             * Content
-             * Format: password
-             */
-            content: string;
-            /** Operation */
-            operation: string;
-            /** Reference */
-            reference: string;
-            /** Request Id */
-            request_id: string;
-            /** Section */
-            section: string;
-            /** Session Id */
-            session_id: string;
-            /** Source */
-            source: string;
-            /** Write Scope */
-            write_scope: string;
-        };
-        /**
-         * CapturedWriteReceipt
-         * @description Host-recorded provider acknowledgement of one exact attempt; not a later read observation.
-         */
-        CapturedWriteReceipt: {
-            /**
-             * Account
-             * @description Account recorded in the reviewed draft.
-             */
-            account: string;
-            /**
-             * Base Revision
-             * @description Revision reviewed before the attempt.
-             */
-            base_revision: string;
-            /**
-             * Provider
-             * @description Host-selected provider recorded with the draft.
-             */
-            provider: string;
-            /**
-             * Reference
-             * @description Exact artifact reference recorded in the reviewed draft.
-             */
-            reference: string;
-            /**
-             * Request Id
-             * @description Owner-scoped identity of the confirmed write draft.
-             */
-            request_id: string;
-            /**
-             * Revision
-             * @description Revision returned by the provider acknowledgement, if any.
-             */
-            revision?: string | null;
-            /**
-             * Source
-             * @description Source identity recorded in the reviewed draft.
-             */
-            source: string;
-        };
-        /**
-         * CapturedWriteStatus
-         * @description Owner-private state without draft content or an invented success.
-         */
-        CapturedWriteStatus: {
-            /** @description Recorded provider acknowledgement, not a later artifact verification, if present. */
-            receipt?: components["schemas"]["CapturedWriteReceipt"] | null;
-            /**
-             * Status
-             * @description Local state; a draft does not grant a write.
-             * @enum {string}
-             */
-            status: "draft" | "discarded" | "uncertain" | "acknowledged";
-        };
-        /**
          * CardWidget
          * @description A card: a title, a short body and up to three buttons.
          */
@@ -6655,139 +6274,6 @@ export interface components {
              * @enum {string}
              */
             state: "shown" | "ready" | "closed" | "blocked" | "missing" | "off" | "unknown";
-        };
-        /**
-         * ChannelApprovalRequest
-         * @description One decision for the owner, bound to exact arguments by digest and limited in time.
-         */
-        ChannelApprovalRequest: {
-            /**
-             * Action
-             * @description What would happen, in a few plain words.
-             */
-            action: string;
-            /**
-             * Arguments Sha256
-             * @description Digest of the exact arguments.
-             */
-            arguments_sha256: string;
-            /**
-             * Expires At
-             * Format: date-time
-             * @description After this, a reply is ignored and the request must be re-issued.
-             */
-            expires_at: string;
-            /**
-             * Helper
-             * @description The helper asking.
-             */
-            helper: string;
-            /**
-             * Link
-             * @description Where to read the full draft, when it lives elsewhere.
-             */
-            link?: string | null;
-            /**
-             * Preview
-             * @description The exact draft or terms to be approved, as plain text.
-             */
-            preview: string;
-            /**
-             * Request Id
-             * @description Stable identity of this pending approval.
-             */
-            request_id: string;
-        };
-        /**
-         * ChannelDeliveryTerms
-         * @description An inert exact per-item transport proposal, including the full preview and linked owner.
-         */
-        ChannelDeliveryTerms: {
-            /**
-             * Actor
-             * @description The exact linked owner actor, when approval replies are supported.
-             */
-            actor?: string | null;
-            /** @description The exact bounded human approval request, when applicable. */
-            approval?: components["schemas"]["ChannelApprovalRequest"] | null;
-            /**
-             * Binding Id
-             * @description Digest identifying the captured transport source.
-             */
-            binding_id: string;
-            /**
-             * Channel
-             * @description The selected registered channel name.
-             */
-            channel: string;
-            /**
-             * Kind
-             * @description Whether this proposal posts a notice or requests approval.
-             * @enum {string}
-             */
-            kind: "notice" | "approval";
-            /** @description The complete proposed notice, when applicable. */
-            notice?: components["schemas"]["ChannelNotice"] | null;
-            /**
-             * Owner
-             * @description The authenticated installation owner's private identity.
-             */
-            owner: string;
-            /**
-             * Request Id
-             * @description Stable identity for this exact request; reuse only for an unchanged retry.
-             */
-            request_id: string;
-            /**
-             * Session Id
-             * @description The owning durable personal chat identity.
-             */
-            session_id: string;
-            /** @description The exact observed provider account, resource, revision and scope. */
-            target: components["schemas"]["ChannelTarget"];
-            /**
-             * Write Request
-             * @description The linked captured-write request, when applicable.
-             */
-            write_request?: string | null;
-            /**
-             * Write Review
-             * @description The complete exact captured-write review, when applicable.
-             */
-            write_review?: {
-                [key: string]: components["schemas"]["JsonValue"];
-            } | null;
-        };
-        /**
-         * ChannelNotice
-         * @description One notice for the owner; `key` is stable across retries, so a channel can send it at most once.
-         */
-        ChannelNotice: {
-            /**
-             * Body
-             * @description Plain text; helper-written, may repeat untrusted source text.
-             */
-            body: string;
-            /**
-             * Helper
-             * @description The helper's name, shown as the sender.
-             */
-            helper: string;
-            /**
-             * Key
-             * @description Stable idempotency key for this notice.
-             */
-            key: string;
-            /**
-             * Route
-             * @description Path in the web app that opens this helper's chat, such as /heinzel?chat=hz-…
-             */
-            route: string;
-            /**
-             * Title
-             * @description Short headline.
-             */
-            title: string;
         };
         /**
          * ChannelReport
@@ -18332,39 +17818,6 @@ export interface components {
              */
             when_busy: "follow_up" | "steer";
         };
-        /** heinzel_deliver_channel_item_Input */
-        heinzel_deliver_channel_item_Input: {
-            /** Approval Proof */
-            approval_proof: string;
-            /** Request Id */
-            request_id: string;
-            /** Review */
-            review: {
-                [key: string]: components["schemas"]["JsonValue"];
-            };
-            /** Session Id */
-            session_id: string;
-        };
-        /** heinzel_discard_captured_write_Input */
-        heinzel_discard_captured_write_Input: {
-            /** Request Id */
-            request_id: string;
-            /** Session Id */
-            session_id: string;
-        };
-        /** heinzel_execute_captured_write_Input */
-        heinzel_execute_captured_write_Input: {
-            /** Approval Proof */
-            approval_proof: string;
-            /** Request Id */
-            request_id: string;
-            /** Review */
-            review: {
-                [key: string]: components["schemas"]["JsonValue"];
-            };
-            /** Session Id */
-            session_id: string;
-        };
         /** heinzel_indexed_conversation_search_Input */
         heinzel_indexed_conversation_search_Input: {
             request: components["schemas"]["HistorySearchRequest"];
@@ -18509,22 +17962,6 @@ export interface components {
             session_id: string;
             /** Timeout Seconds */
             timeout_seconds: number;
-        };
-        /** heinzel_propose_captured_write_Input */
-        heinzel_propose_captured_write_Input: {
-            proposal: components["schemas"]["CapturedWriteProposal"];
-        };
-        /** heinzel_propose_channel_item_Input */
-        heinzel_propose_channel_item_Input: {
-            /** Channel */
-            channel: string;
-            notice?: components["schemas"]["ChannelNotice"] | null;
-            /** Request Id */
-            request_id: string;
-            /** Session Id */
-            session_id: string;
-            /** Write Request */
-            write_request?: string | null;
         };
         /** heinzel_propose_check_in_Input */
         heinzel_propose_check_in_Input: {
@@ -19107,17 +18544,9 @@ export type SchemaCapabilityInfo = components['schemas']['CapabilityInfo'];
 export type SchemaCapabilityReport = components['schemas']['CapabilityReport'];
 export type SchemaCapabilityState = components['schemas']['CapabilityState'];
 export type SchemaCapabilityUse = components['schemas']['CapabilityUse'];
-export type SchemaCapturedWriteActivityItem = components['schemas']['CapturedWriteActivityItem'];
-export type SchemaCapturedWriteActivityPage = components['schemas']['CapturedWriteActivityPage'];
-export type SchemaCapturedWriteProposal = components['schemas']['CapturedWriteProposal'];
-export type SchemaCapturedWriteReceipt = components['schemas']['CapturedWriteReceipt'];
-export type SchemaCapturedWriteStatus = components['schemas']['CapturedWriteStatus'];
 export type SchemaCardWidget = components['schemas']['CardWidget'];
 export type SchemaCatchUp = components['schemas']['CatchUp'];
 export type SchemaChannel = components['schemas']['Channel'];
-export type SchemaChannelApprovalRequest = components['schemas']['ChannelApprovalRequest'];
-export type SchemaChannelDeliveryTerms = components['schemas']['ChannelDeliveryTerms'];
-export type SchemaChannelNotice = components['schemas']['ChannelNotice'];
 export type SchemaChannelReport = components['schemas']['ChannelReport'];
 export type SchemaChannelTarget = components['schemas']['ChannelTarget'];
 export type SchemaChartPoint = components['schemas']['ChartPoint'];
@@ -19449,9 +18878,6 @@ export type SchemaHeinzelApproveConnectedReadSetInput = components['schemas']['h
 export type SchemaHeinzelApproveModelGrantInput = components['schemas']['heinzel_approve_model_grant_Input'];
 export type SchemaHeinzelAssociateArtifactInput = components['schemas']['heinzel_associate_artifact_Input'];
 export type SchemaHeinzelChatInput = components['schemas']['heinzel_chat_Input'];
-export type SchemaHeinzelDeliverChannelItemInput = components['schemas']['heinzel_deliver_channel_item_Input'];
-export type SchemaHeinzelDiscardCapturedWriteInput = components['schemas']['heinzel_discard_captured_write_Input'];
-export type SchemaHeinzelExecuteCapturedWriteInput = components['schemas']['heinzel_execute_captured_write_Input'];
 export type SchemaHeinzelIndexedConversationSearchInput = components['schemas']['heinzel_indexed_conversation_search_Input'];
 export type SchemaHeinzelNewChatInput = components['schemas']['heinzel_new_chat_Input'];
 export type SchemaHeinzelPauseAgentScheduleInput = components['schemas']['heinzel_pause_agent_schedule_Input'];
@@ -19460,8 +18886,6 @@ export type SchemaHeinzelPrepareReleaseDraftShareInput = components['schemas']['
 export type SchemaHeinzelPrepareSuggestedSourceInput = components['schemas']['heinzel_prepare_suggested_source_Input'];
 export type SchemaHeinzelProfileInput = components['schemas']['heinzel_profile_Input'];
 export type SchemaHeinzelProposeAgentScheduleInput = components['schemas']['heinzel_propose_agent_schedule_Input'];
-export type SchemaHeinzelProposeCapturedWriteInput = components['schemas']['heinzel_propose_captured_write_Input'];
-export type SchemaHeinzelProposeChannelItemInput = components['schemas']['heinzel_propose_channel_item_Input'];
 export type SchemaHeinzelProposeCheckInInput = components['schemas']['heinzel_propose_check_in_Input'];
 export type SchemaHeinzelProposeConnectedReadInput = components['schemas']['heinzel_propose_connected_read_Input'];
 export type SchemaHeinzelProposeConnectedReadSetInput = components['schemas']['heinzel_propose_connected_read_set_Input'];
@@ -20241,103 +19665,6 @@ export interface operations {
             };
         };
     };
-    heinzel_captured_write_activity_page: {
-        parameters: {
-            query: {
-                session_id: string;
-                /** @description Exclusive activity sequence before this page. */
-                before?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CapturedWriteActivityPage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    heinzel_captured_write_status: {
-        parameters: {
-            query: {
-                session_id: string;
-                request_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CapturedWriteStatus"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    heinzel_channel_item_status: {
-        parameters: {
-            query: {
-                session_id: string;
-                request_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     heinzel_chat: {
         parameters: {
             query?: never;
@@ -20665,72 +19992,6 @@ export interface operations {
             };
         };
     };
-    heinzel_deliver_channel_item: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["heinzel_deliver_channel_item_Input"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    heinzel_discard_captured_write: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["heinzel_discard_captured_write_Input"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": boolean;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     heinzel_discover: {
         parameters: {
             query?: {
@@ -20750,39 +20011,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Discovery"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    heinzel_execute_captured_write: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["heinzel_execute_captured_write_Input"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string;
                 };
             };
             /** @description Validation Error */
@@ -21313,39 +20541,6 @@ export interface operations {
             };
         };
     };
-    heinzel_pending_captured_writes: {
-        parameters: {
-            query: {
-                session_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: components["schemas"]["JsonValue"];
-                    }[];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     heinzel_personal_artifacts: {
         parameters: {
             query: {
@@ -21549,72 +20744,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScheduleBinding"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    heinzel_propose_captured_write: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["heinzel_propose_captured_write_Input"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    heinzel_propose_channel_item: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["heinzel_propose_channel_item_Input"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChannelDeliveryTerms"];
                 };
             };
             /** @description Validation Error */
@@ -25570,74 +24699,6 @@ export interface operations {
                 /** @description The personal agent session. */
                 durable_session: string;
                 /** @description The schedule proposal request id. */
-                request_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatSession"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    system_runner_chat_propose_captured_write: {
-        parameters: {
-            query: {
-                /** @description Owner-scoped personal conversation. */
-                durable_session: string;
-                /** @description Identity of the captured write draft. */
-                request_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatSession"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    system_runner_chat_propose_channel_item: {
-        parameters: {
-            query: {
-                /** @description Owner-scoped personal conversation. */
-                durable_session: string;
-                /** @description Identity of the channel posting draft. */
                 request_id: string;
             };
             header?: never;

@@ -162,6 +162,12 @@ def test_the_floor_is_a_ci_job_that_ci_ok_requires_and_no_merge_gate_workflow_is
     assert "coverage-floor" in jobs["ci-ok"]["needs"]
     assert "sonar-ratings" in jobs["ci-ok"]["needs"]
     assert jobs["sonar-ratings"]["if"].startswith("github.event_name == 'pull_request'")
+    assert "github.event_name == 'push' && github.ref == 'refs/heads/main'" in jobs["sonar-ratings"]["if"]
+    judge = next(step for step in jobs["sonar-ratings"]["steps"] if step.get("id") == "judge")
+    assert judge["env"] == {
+        "PR_NUMBER": "${{ github.event.pull_request.number }}",
+        "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+    }
     assert [step["run"] for step in jobs["sonar-ratings"]["steps"] if "run" in step] == [
         "python3 -I scripts/sonar_ratings.py"
     ]
