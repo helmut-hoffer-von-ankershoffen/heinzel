@@ -17,6 +17,8 @@ APP_ID = "com.apple.application-identifier"
 TEAM_ID = "com.apple.developer.team-identifier"
 GROUPS = "com.apple.security.application-groups"
 KEYCHAIN = "keychain-access-groups"
+APS = "com.apple.developer.aps-environment"
+PUSH_GROUP = "team.heinzel.push"
 UTC = timezone.utc  # noqa: UP017 - Apple system Python may predate datetime.UTC
 Plist = dict[str, object]
 
@@ -102,10 +104,20 @@ def verify_metadata(  # noqa: PLR0913 - decoded inputs from the three tools and 
         if bundle_id == WIDGET:
             _require(signed.get("com.apple.security.network.client") is True, "widget network access differs")
     if bundle_id == APP:
+        push = f"{prefix}.{PUSH_GROUP}"
         _require(
             widget_refresh
-            or (signed.get(KEYCHAIN) == [expected_id] and _allows_group(authorized.get(KEYCHAIN), expected_id)),
+            or (
+                signed.get(KEYCHAIN) == [expected_id, push]
+                and all(_allows_group(authorized.get(KEYCHAIN), group) for group in (expected_id, push))
+            ),
             "signed or authorized Keychain group differs",
+        )
+        # The push environment is the one the profile authorizes (ADR 0176): production for Developer ID.
+        _require(
+            widget_refresh
+            or (signed.get(APS) in {"production", "development"} and signed.get(APS) == authorized.get(APS)),
+            "signed or authorized push environment differs",
         )
         _require(signed.get("com.apple.security.device.audio-input") is True, "signed audio access differs")
     else:

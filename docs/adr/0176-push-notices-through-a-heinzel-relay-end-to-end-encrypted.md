@@ -64,7 +64,9 @@ the apps CryptoKit's `HPKE` (`Curve25519_SHA256_ChachaPoly`); a fixture made by 
 **The payload**, before encryption, is JSON, at most 2,600 bytes (sealed and in base64url it stays under APNs' 4 KB): `v`, `type` (`notice` or `clear`), and for a notice
 its id, title, body (cut to fit), the Heinzel's name, route, kind and the actions offered; for `clear` the ids seen.
 
-**Relay API** (`https://push.heinzel.team/v1`, a Cloudflare Worker in `relay/push/`). Every request but enrolment is
+**Relay API** (`https://push.heinzel.team/v1`, in `relay/push/`: one implementation, run as a small container with
+Node's HTTP/2 client, or as a Cloudflare Worker once a test push shows a Worker reaches APNs: APNs takes HTTP/2 only,
+and Cloudflare documents Worker subrequests over HTTP/1.1). Every request but enrolment is
 signed by the install: Ed25519 over method, path, timestamp and the body's SHA-256, within five minutes, its key
 registered once (`POST /v1/installs` with the public key, signed by it; the install id is a digest of the key).
 
@@ -112,7 +114,7 @@ existing approval path decides. Nothing acts through the relay or from a locked 
 - Bad: Debug and development builds can't receive pushes while the only APNs key is Production-only.
 - Bad: Approve and Reject open the review rather than deciding from the banner: the review's exact terms are the trusted
   boundary ([0068](0068-human-approval-proofs-and-head-parity.md), [0120](0120-channels-carry-notices-and-approval-claims.md)), and a decision without them would bypass it.
-- Bad: iOS throttles background pushes, so `clear` is best effort; the app also clears on opening.
+- Bad: iOS throttles background pushes, so `clear` is best effort.
 
 ### Confirmation
 
@@ -123,15 +125,15 @@ accepted, a limit is not enforced, or a body is logged or stored.
 
 ## More Information
 
-Built in 0.9.59, dark: this record, the relay (tested, not deployed), hz's devices, sender, settings and per-kind
-switches, the web settings, the iOS notification service extension (in the project, not yet embedded in the app),
-the Mac app's own handling, the categories and the hand-over of actions. A device belongs to the workspace that
-registered it last. The Production APNs key exists outside the repository.
+Built in 0.9.59, dark behind `push_notices`: this record, the relay (tested, not deployed, as a container and a
+Worker), hz's devices, sender, settings and per-kind switches, the web settings, the iOS notification service extension
+embedded in the app, the push entitlements and the `remote-notification` background mode (the release check requires
+them), the Mac app's own handling and its push entitlement on the profile-signed path (both Mac verifiers require it),
+the categories and the hand-over of actions, and `scripts/apple_push_profiles.py`, which registers the extension's App
+ID, enables Push and makes the App Store profiles. A device belongs to the workspace that registered it last. The
+Production APNs key exists outside the repository.
 
-Still to do by the owner: deploy the relay with its secrets and KV namespace; enable Push Notifications for the app ID
-and create the extension's App ID and profiles with the `team.heinzel.push` keychain group; embed the extension and
-build with `HEINZEL_PUSH=YES` and the push entitlements; then switch `push_notices` on. Clearing on iPhone and iPad
-needs the `remote-notification` background mode, which the release check pins out today. Open: whether Cloudflare
-Workers reach APNs over HTTP/2 as needed must be verified at deploy; if not, the relay runs as a small container with
-the same API. The app declares no non-exempt encryption today; whether HPKE through CryptoKit changes that answer is
-the owner's export-compliance call.
+Still to do by the owner: run `scripts/apple_push_profiles.py` and then `scripts/apple_devid_profiles.py`, store the
+new secret `HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64` (and the refreshed app profiles) next to those of ADR 0172, deploy
+the relay with its secrets, and switch `push_notices` on. The app declares no non-exempt encryption today; whether
+HPKE through CryptoKit changes that answer is the owner's export-compliance call.

@@ -58,13 +58,12 @@ the `HeinzelNotificationService` extension opens them on iPhone and iPad, and th
 runs. Reply, Approve and Reject require unlock and open the app: Reply sends its text into that chat, Approve and
 Reject open the review. Only TestFlight and App Store builds receive pushes: the APNs key is Production-only.
 
-Push stays dark until it is provisioned: the extension target is in the project but not embedded in the app, and the
-app keeps its current entitlements. To turn it on, enable Push Notifications for `team.heinzel.apple`, create the App
-ID and an App Store profile for `team.heinzel.apple.notifications` with the keychain group `team.heinzel.push`, embed
-the extension in the app's "Embed App Extensions" phase, and build with `HEINZEL_PUSH=YES` and
-`HEINZEL_IOS_ENTITLEMENTS=Shared/PushActivity.entitlements`. The Mac app also needs `com.apple.developer.aps-environment`
-and the push keychain group in its entitlements. Clearing a notice seen elsewhere uses a background push; on iPhone and
-iPad that needs the `remote-notification` background mode, which the release check does not allow yet.
+The app embeds the extension on iOS and is signed with `Shared/PushActivity.entitlements` (`aps-environment`, the
+push keychain group) and the `remote-notification` background mode, which clears notices seen elsewhere. The
+iCloud-capable Mac app adds `com.apple.developer.aps-environment` and the push group in `App/MacCloudSignIn.entitlements`;
+the Mac verifiers require both. Nothing is pushed until the workspace switches on `push_notices` and the relay is live.
+Create the App IDs, the Push capability and the App Store profiles with `scripts/apple_push_profiles.py`, then refresh
+the Developer ID profiles with `scripts/apple_devid_profiles.py`.
 
 In the local macOS workspace, system audio uses a private Core Audio tap and macOS audio recording permission. On iOS/iPadOS 27 or later, it uses the system ScreenCaptureKit picker where available. iOS Simulator builds omit system audio because their SDK does not expose ScreenCaptureKit. The microphone uses WebKit’s permission prompt in the workspace.
 
@@ -83,7 +82,8 @@ app declares that mode only for its iOS app target, alongside `audio` for backgr
 The native stream can continue while the app is backgrounded;
 the visualizer draws when visible. Background survival and signal recovery still require physical-device
 acceptance. Microphone capture still requires its existing permission. Before uploading an archive,
-verify the resolved app plist contains exactly `UIBackgroundModes = [screen-capture, audio]` and the widget declares no
+verify the resolved app plist contains exactly `UIBackgroundModes = [screen-capture, audio, remote-notification]` (the last
+for clearing pushes seen elsewhere, ADR 0176) and the widget declares no
 background modes; preserve enrollment, signed groups and the exact build/source checks.
 Both Mac and iOS app/widget source plists map `HeinzelSourceRevision` to `$(HEINZEL_SOURCE_REVISION)`
 so paired artifacts can be checked against the same source commit.

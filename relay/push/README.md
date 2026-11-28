@@ -25,14 +25,26 @@ the APNs sandbox and can't, until a separate sandbox key is added.
 node --test test/*.test.js
 ```
 
-No dependencies: the Worker uses only Web APIs (WebCrypto Ed25519 and ECDSA P-256, `fetch`).
+No dependencies: Web APIs (WebCrypto Ed25519 and ECDSA P-256, `fetch`) and, in the container, Node's own modules.
+
+## Where it runs
+
+APNs accepts HTTP/2 only. Cloudflare documents Worker subrequests to an origin over HTTP/1.1
+([Workers changelog, 2019-09-19](https://developers.cloudflare.com/workers/platform/changelog/historical-changelog/)),
+and its "HTTP/2 to Origin" setting covers proxied zones' origins, not a Worker's `fetch` to a third-party host. Until
+a test push from a deployed Worker shows APNs accepting it, plan on the container:
+
+- **Container** (`Dockerfile`, `src/node.js`): the same `handle` and `createApns`, with `node:http2` for APNs and a
+  private JSON file for routing and limits (`RELAY_STATE`, default `/data/relay.json`, on a volume). Put TLS in front
+  of it for `push.heinzel.team`; set `TRUST_PROXY=1` only when that proxy sets `X-Forwarded-For`.
+- **Worker** (`wrangler.toml`, `src/worker.js`): KV for routing and limits, if a test push succeeds.
 
 ## Deploy (the owner, once)
 
 1. The APNs auth key (Production, topic `team.heinzel.apple`) exists on the Mini, outside this repository; never
    commit it.
-2. In Cloudflare, create a KV namespace and put its id into `wrangler.toml`.
-3. `wrangler secret put APNS_KEY` (the `.p8` file's contents), `APNS_KEY_ID`, `APNS_TEAM_ID`.
-4. `wrangler deploy`, which serves `push.heinzel.team`.
-5. Send one push to a TestFlight build and check that APNs accepts the Worker's HTTP/2 request. If it
-   does not, run the same code in a small container instead.
+2. Container: build the image, run it with the secrets `APNS_KEY` (the `.p8` contents), `APNS_KEY_ID`,
+   `APNS_TEAM_ID`, `APNS_TOPIC=team.heinzel.apple` and a volume at `/data`, behind TLS at `push.heinzel.team`.
+   Worker instead: create a KV namespace, put its id into `wrangler.toml`, `wrangler secret put` the three secrets,
+   `wrangler deploy`.
+3. Send one push to a TestFlight build and check it arrives.

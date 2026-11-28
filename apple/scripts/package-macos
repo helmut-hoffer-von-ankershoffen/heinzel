@@ -52,7 +52,7 @@ if [[ "$cloud_sign_in" == YES || "$widget_refresh" == YES ]]; then
         exit 2
     fi
     if [[ "$distribution" == development ]]; then
-        signing+=("CODE_SIGN_STYLE=Manual" "CODE_SIGN_IDENTITY=Apple Development")
+        signing+=("CODE_SIGN_STYLE=Manual" "CODE_SIGN_IDENTITY=Apple Development" "HEINZEL_APS_ENVIRONMENT=development")
     else
         # Developer ID: the profile's application identifier is named explicitly, nothing is injected.
         signing+=("HEINZEL_MAC_WIDGET_ENTITLEMENTS=Widgets/MacWidgetGroupCloud.entitlements")

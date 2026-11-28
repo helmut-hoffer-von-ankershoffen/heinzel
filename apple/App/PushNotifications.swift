@@ -187,5 +187,14 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
         MainActor.assumeIsolated { PushNotifications.shared.failed() }
     }
+
+    /// A background push (`remote-notification`): notices seen elsewhere leave Notification Center.
+    func application(
+        _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
+    ) async -> UIBackgroundFetchResult {
+        guard let sealed = userInfo["e"] as? String else { return .noData }
+        await PushNotifications.shared.received(remote: ["e": sealed])
+        return .newData
+    }
 }
 #endif

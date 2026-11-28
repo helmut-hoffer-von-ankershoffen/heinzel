@@ -1,4 +1,4 @@
-"""Verify the iOS widget contract in source and on the TestFlight upload path."""
+"""Verify the iOS widget and push contract in source and on the TestFlight upload path."""
 
 # ruff: noqa: INP001 - standalone Apple tooling
 
@@ -21,6 +21,13 @@ SHARED_KEYCHAIN = "team.heinzel.widget"
 KEYCHAIN = "keychain-access-groups"
 GROUPS = "com.apple.security.application-groups"
 ENTITLEMENTS = Path("Shared/WidgetActivity.entitlements")
+APP_ENTITLEMENTS = Path("Shared/PushActivity.entitlements")
+"""The app's: the widget groups plus push (ADR 0176)."""
+NOTIFICATIONS = ("HeinzelNotificationService", "NotificationService/Info.plist", "team.heinzel.apple.notifications")
+NOTIFICATIONS_ENTITLEMENTS = Path("NotificationService/NotificationService.entitlements")
+PUSH_KEYCHAIN = "team.heinzel.push"
+APS = "aps-environment"
+APP_MODES = ["screen-capture", "audio", "remote-notification"]
 SOURCE_REVISION = "HeinzelSourceRevision"
 type Plist = dict[str, Any]
 
@@ -68,7 +75,7 @@ def check_info(info: Plist, keychain: str, *, widget: bool) -> None:
     """Require enrollment, shared Keychain group and app-only background capture/audio."""
     role = "Widget" if widget else "App"
     require(
-        "UIBackgroundModes" not in info if widget else info.get("UIBackgroundModes") == ["screen-capture", "audio"],
+        "UIBackgroundModes" not in info if widget else info.get("UIBackgroundModes") == APP_MODES,
         f"{role} background capture modes differ",
     )
     require(info.get("HeinzelWidgetEnrollmentEnabled") is True, f"{role} must enable widget enrollment")
@@ -103,7 +110,7 @@ def check_source(apple: Path) -> None:
             if name == "Heinzel":
                 require(
                     settings.get("CODE_SIGN_ENTITLEMENTS[sdk=iphone*]") == "$(HEINZEL_IOS_ENTITLEMENTS)"
-                    and settings.get("HEINZEL_IOS_ENTITLEMENTS") == str(ENTITLEMENTS),
+                    and settings.get("HEINZEL_IOS_ENTITLEMENTS") == str(APP_ENTITLEMENTS),
                     "App iOS entitlements mapping differs",
                 )
             else:
@@ -119,13 +126,53 @@ def check_source(apple: Path) -> None:
             f"$(AppIdentifierPrefix){SHARED_KEYCHAIN}",
             widget=name == "HeinzelWidgets",
         )
+    own, shared = "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)", f"$(AppIdentifierPrefix){SHARED_KEYCHAIN}"
     entitlements = plist(contained_path(apple, ENTITLEMENTS))
     require(entitlements.get(GROUPS) == [APP_GROUP], "Source widget App Group differs")
+    require(entitlements.get(KEYCHAIN) == [own, shared], "Source widget Keychain groups differ")
+    push = f"$(AppIdentifierPrefix){PUSH_KEYCHAIN}"
+    app = plist(contained_path(apple, APP_ENTITLEMENTS))
+    require(app.get(GROUPS) == [APP_GROUP], "Source app App Group differs")
+    require(app.get(KEYCHAIN) == [own, shared, push], "Source app Keychain groups differ")
+    require(app.get(APS) == "$(HEINZEL_APS_ENVIRONMENT)", "Source app push environment differs")
+    check_notifications_source(apple, objects, push)
+
+
+def check_notifications_source(apple: Path, objects: dict[str, Any], push: str) -> None:
+    """The notification service extension: its plist, its one Keychain group, and embedded in the app on iOS only."""
+    name, path, identifier = NOTIFICATIONS
+    (target,) = [obj for obj in objects.values() if obj.get("isa") == "PBXNativeTarget" and obj.get("name") == name]
+    for item in objects[target["buildConfigurationList"]]["buildConfigurations"]:
+        settings = objects[item]["buildSettings"]
+        require(settings.get("PRODUCT_BUNDLE_IDENTIFIER") == identifier, f"{name} bundle identifier differs")
+        require(settings.get("INFOPLIST_FILE") == path, f"{name} Info.plist mapping differs")
+        require(
+            settings.get("CODE_SIGN_ENTITLEMENTS") == str(NOTIFICATIONS_ENTITLEMENTS), f"{name} entitlements differ"
+        )
+    product = target["productReference"]
+    embedded = [
+        obj
+        for obj in objects.values()
+        if obj.get("isa") == "PBXBuildFile" and obj.get("fileRef") == product and obj.get("platformFilter") == "ios"
+    ]
+    require(len(embedded) == 1, f"{name} must be embedded in the iOS app only")
+    info = plist(contained_path(apple, path))
+    require(info.get(SOURCE_REVISION) == "$(HEINZEL_SOURCE_REVISION)", f"{name} source revision mapping differs")
+    check_notifications_info(info, f"$(AppIdentifierPrefix){PUSH_KEYCHAIN}")
+    entitlements = plist(contained_path(apple, NOTIFICATIONS_ENTITLEMENTS))
+    require(entitlements == {KEYCHAIN: [push]}, "Source notification service entitlements differ")
+
+
+def check_notifications_info(info: Plist, keychain: str) -> None:
+    """The extension point, its push Keychain group and no background modes."""
+    extension = info.get("NSExtension")
     require(
-        entitlements.get(KEYCHAIN)
-        == ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)", f"$(AppIdentifierPrefix){SHARED_KEYCHAIN}"],
-        "Source widget Keychain groups differ",
+        isinstance(extension, dict)
+        and cast("Plist", extension).get("NSExtensionPointIdentifier") == "com.apple.usernotifications.service",
+        "Notification service must use the notification service extension point",
     )
+    require(info.get("HeinzelPushKeychainGroup") == keychain, "Notification service Keychain metadata differs")
+    require("UIBackgroundModes" not in info, "Notification service declares background modes")
 
 
 def signed_entitlements(bundle: Path) -> Plist:
@@ -148,6 +195,7 @@ def check_archive(archive: Path, build: str, revision: str) -> str:
     require(re.fullmatch(r"[a-f0-9]{40}", revision) is not None, "Expected an exact source commit")
     app = contained_path(archive, "Products/Applications/Heinzel.app")
     widget = contained_path(app, "PlugIns/HeinzelWidgets.appex")
+    notifications = contained_path(app, "PlugIns/HeinzelNotificationService.appex")
     identities: set[tuple[str, str]] = set()
     for bundle, (_, identifier) in zip((app, widget), TARGETS.values(), strict=True):
         info = plist(contained_path(bundle, "Info.plist"))
@@ -167,12 +215,44 @@ def check_archive(archive: Path, build: str, revision: str) -> str:
         )
         require(signed.get("get-task-allow", False) is False, "Archive bundle permits debugger attachment")
         shared = f"{prefix}.{SHARED_KEYCHAIN}"
-        require(signed.get(KEYCHAIN) == [app_id, shared], "Signed private and shared Keychain groups differ")
+        groups = [app_id, shared] if bundle == widget else [app_id, shared, f"{prefix}.{PUSH_KEYCHAIN}"]
+        require(signed.get(KEYCHAIN) == groups, "Signed private and shared Keychain groups differ")
         require(signed.get(GROUPS) == [APP_GROUP], "Signed widget App Group differs")
+        require(
+            APS not in signed if bundle == widget else signed.get(APS) == "production",
+            "Signed push environment differs",
+        )
         check_info(info, shared, widget=bundle == widget)
         identities.add((cast("str", team), prefix))
+    identities.add(check_notifications_archive(notifications, build, revision))
     require(len(identities) == 1, "App and widget must share a signing team and identifier prefix")
     return identities.pop()[0]
+
+
+def check_notifications_archive(bundle: Path, build: str, revision: str) -> tuple[str, str]:
+    """The signed notification service: its identity, its one push Keychain group, nothing else shared."""
+    _, _, identifier = NOTIFICATIONS
+    info = plist(contained_path(bundle, "Info.plist"))
+    signed = signed_entitlements(bundle)
+    require(info.get("CFBundleVersion") == build, f"{bundle.name} signed build number differs")
+    require(info.get(SOURCE_REVISION) == revision, f"{bundle.name} signed source revision differs")
+    app_id = signed.get("application-identifier")
+    team = signed.get("com.apple.developer.team-identifier")
+    prefix = app_id.partition(".")[0] if isinstance(app_id, str) else ""
+    require(
+        isinstance(team, str)
+        and re.fullmatch(r"[A-Z0-9]{10}", team) is not None
+        and re.fullmatch(r"[A-Z0-9]{10}", prefix) is not None
+        and app_id == f"{prefix}.{identifier}"
+        and info.get("CFBundleIdentifier") == identifier,
+        "Archive bundle has an unexpected signed identity",
+    )
+    require(signed.get("get-task-allow", False) is False, "Archive bundle permits debugger attachment")
+    push = f"{prefix}.{PUSH_KEYCHAIN}"
+    require(signed.get(KEYCHAIN) == [push], "Signed notification service Keychain group differs")
+    require(GROUPS not in signed and APS not in signed, "Signed notification service shares more than its key")
+    check_notifications_info(info, push)
+    return cast("str", team), prefix
 
 
 def upload(archive: Path, options: Path, destination: Path, build: str, revision: str) -> None:
