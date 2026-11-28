@@ -17,7 +17,7 @@ _PUBLISHED_MODULE = "heinzel.kernel.ai._playbooks"
 def _published[T](contract: type[T]) -> type[T]:
     """Keep a resident class authoritative: a process holding the published path keeps one identity."""
     contract.__module__ = _PUBLISHED_MODULE
-    for path in (_PUBLISHED_MODULE, "heinzel.kernel._playbooks"):
+    for path in (_PUBLISHED_MODULE,):
         resident = sys.modules.get(path)
         if resident is not None and contract.__name__ in vars(resident):
             return cast("type[T]", vars(resident)[contract.__name__])

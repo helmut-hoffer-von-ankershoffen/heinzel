@@ -57,6 +57,11 @@ def local_endpoint():
         (200, [{"labels": {"machine": "x" * 65}}], "unavailable"),
         (200, [{"labels": {"flavor": "browser"}}], "unavailable"),
         (200, [{"platform": "macOS"}], "unavailable"),
+        (
+            200,
+            [{"labels": {"flavor": "ios", "platform": "iphone", "machine": "Example Mac"}, "platform": "iphone"}],
+            "available",
+        ),
         (200, [{"age_seconds": 1.5}], "unavailable"),
         (200, [{"identity_provenance": "unrecognized"}], "unavailable"),
         (200, [{"last_seen": "2026-11-27T12:00:00"}], "unavailable"),
@@ -88,7 +93,7 @@ def test_authenticated_status(monkeypatch, local_endpoint, code, body, state):
     assert result.port == service.status.return_value.port
     if state == "unavailable":
         assert result.client_observations == []
-        assert "Desktop observations: unavailable" in _clients.render_status(result).plain
+        assert "App observations: unavailable" in _clients.render_status(result).plain
     assert calls == [
         (
             "/api/client-observations",
@@ -102,7 +107,7 @@ def test_authenticated_status(monkeypatch, local_endpoint, code, body, state):
     ]
     service.open_local.assert_called_once_with()
     if body == [] and state == "available":
-        assert "No retained desktop observations" in _clients.render_status(result).plain
+        assert "No retained app observations" in _clients.render_status(result).plain
     assert "example" not in result.model_dump_json()
     text = _clients.render_status(result).plain
     assert "not open/live connections" in text
@@ -127,8 +132,8 @@ def test_response_row_bound_preserves_local_status(local_endpoint, count):
     text = _clients.render_status(result).plain
     assert "ready: True" in text
     if count == 51:
-        assert "Desktop observations: unavailable" in text
-        assert "No retained desktop observations" not in text
+        assert "App observations: unavailable" in text
+        assert "No retained app observations" not in text
 
 
 def test_stopped_server_does_not_retrieve_session():

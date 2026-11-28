@@ -14,7 +14,7 @@ import tomllib
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from heinzel.heads._harness_project import StandardClient
 from heinzel.kernel import HeinzelError
@@ -57,7 +57,8 @@ class HarnessCheck:
         }
 
 
-def _key(client: StandardClient) -> str:
+def servers_key(client: StandardClient) -> str:
+    """The key of the client's server table: `mcp_servers` in Codex's TOML, `mcpServers` in the JSON clients."""
     return "mcp_servers" if client is StandardClient.CODEX else "mcpServers"
 
 
@@ -101,7 +102,7 @@ def _project_root(project: Path, expected_identity: tuple[int, int] | None) -> N
         raise HeinzelError(msg)
 
 
-def _read(path: Path) -> bytes | None:
+def read_config(path: Path) -> bytes | None:
     """The file's bytes, or None when it does not exist; never through a final link, never above `MAX_BYTES`.
 
     Raises:
@@ -137,14 +138,15 @@ def _servers(client: StandardClient, data: bytes) -> dict[str, object] | None:
         return None
     if not isinstance(document, dict):
         return None
-    servers = document.get(_key(client), {})
-    return servers if isinstance(servers, dict) else None
+    servers = cast("dict[str, object]", document).get(servers_key(client), {})
+    return cast("dict[str, object]", servers) if isinstance(servers, dict) else None
 
 
 def _matches(entry: object) -> bool:
     """This interpreter and the fixed stdio command; `type: stdio` and an empty `env` are what `claude mcp add` adds."""
     if not isinstance(entry, dict):
         return False
+    entry = cast("dict[str, object]", entry)
     extra = {key: value for key, value in entry.items() if key not in {"command", "args"}}
     if extra.get("type", "stdio") != "stdio" or extra.pop("env", {}) != {} or set(extra) - {"type"}:
         return False
@@ -162,9 +164,14 @@ def _classify(client: StandardClient, data: bytes | None) -> Configuration:
     return "matching" if _matches(servers[SERVER]) else "conflicting"
 
 
-def _target(
+def config_path(
     client: StandardClient, scope: Scope, project: Path | None, expected_identity: tuple[int, int] | None
 ) -> Path:
+    """The client's configuration file at `scope`: its fixed user file, or the file in a checked project root.
+
+    Raises:
+        HeinzelError: If `--project` doesn't fit the scope or the project root is unsafe.
+    """
     if scope is Scope.USER:
         if project is not None:
             msg = "--project applies to --scope project only."
@@ -190,8 +197,8 @@ def check(
         HeinzelError: If the project root is unsafe or the file is a link, not regular, or too large.
     """
     with step(log, "mcp.harness.check", client=client.value, scope=scope.value):
-        path = _target(client, scope, project, expected_identity)
-        return HarnessCheck(client, scope, path, _classify(client, _read(path)))
+        path = config_path(client, scope, project, expected_identity)
+        return HarnessCheck(client, scope, path, _classify(client, read_config(path)))
 
 
 def own_bytes(client: StandardClient) -> bytes:
@@ -222,8 +229,8 @@ def uninstall(
         HeinzelError: If the target is unsafe, or the file holds more than hz's own entry.
     """
     with step(log, "mcp.harness.uninstall", client=client.value, scope=scope.value):
-        path = _target(client, scope, project, expected_identity)
-        data = _read(path)
+        path = config_path(client, scope, project, expected_identity)
+        data = read_config(path)
         if data is None or _classify(client, data) == "missing":
             return HarnessCheck(client, scope, path, "missing")
         if data != own_bytes(client):

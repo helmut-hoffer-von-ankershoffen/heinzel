@@ -15,7 +15,7 @@ from heinzel.spec._basic_lets import Let
 def _published[T](contract: type[T]) -> type[T]:
     """Preserve resident public classes before building their dependents."""
     contract.__module__ = "heinzel.kernel.ai._skills"
-    for path in ("heinzel.kernel.ai._skills", "heinzel.kernel._skills"):
+    for path in ("heinzel.kernel.ai._skills",):
         resident = sys.modules.get(path)
         if resident is not None and contract.__name__ in vars(resident):
             return cast("type[T]", vars(resident)[contract.__name__])

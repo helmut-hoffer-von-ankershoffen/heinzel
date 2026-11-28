@@ -30,16 +30,17 @@ This is the published path. The limits and `ChatToolError` live in `heinzel.spec
 budget and the audit line in `heinzel.services.session._chat_writes`, the policy (`ChatTool`, `FoundTool`, the
 selection) in `heinzel.services.session._chat_policy`. Classes and functions keep this module as their `__module__`,
 their annotations resolve here, and setting a historical name here (a test's `monkeypatch`) reaches the leaves that
-read it. A 0.9.52 or 0.9.53 process that loads this file after a wheel swap keeps every name of its own
-`heinzel.kernel._chat_tools`, so it holds one `ChatTool`, `FoundTool` and `ChatToolError`.
+read it.
 """
 
-from functools import partial
+import importlib
 from types import ModuleType as _ModuleType
 from typing import TYPE_CHECKING
 
 from heinzel.kernel._exposure import Exposed, exposed, input_schema
-from heinzel.spec._published import keep_patch_points, published_leaves
+from heinzel.services.session import _chat_policy as _policy
+from heinzel.services.session import _chat_writes as _writes
+from heinzel.spec._published import keep_patch_points
 
 if TYPE_CHECKING:
     import base64
@@ -125,9 +126,6 @@ else:
 
     HeadKernel = getattr(_kernel, "HeadKernel", _kernel.Kernel)
     KernelView = getattr(_kernel, "KernelView", _kernel.Kernel)
-
-_RESIDENT_PATH = "heinzel.kernel._chat_tools"
-"""Where 0.9.52 and 0.9.53 defined these names; such a process still holds that module after a wheel swap."""
 
 _CONTRACTS = [
     "ARGUMENT_LIMIT",
@@ -229,31 +227,21 @@ _EXPORTS: dict[str, str] = {
     **dict.fromkeys(_POLICY, "policy"),
 }
 
-# The modules behind this path: the resident 0.9.52 or 0.9.53 one when a process holds it, else spec and services.
-_leaves = partial(
-    published_leaves,
-    _RESIDENT_PATH,
-    _EXPORTS,
-    {
-        "contracts": "heinzel.spec._chat_tool_contracts",
-        "writes": "heinzel.services.session._chat_writes",
-        "policy": "heinzel.services.session._chat_policy",
-    },
-)
-_sources: dict[str, _ModuleType] = _leaves()
-_resident: _ModuleType | None = _sources["policy"] if _sources["policy"] is _sources["writes"] else None
-_distinct = (_resident,) if _resident is not None else tuple({id(m): m for m in _sources.values()}.values())
-if _resident is None:
-    # The kernel types the services' annotations name; a service may not import them.
-    for _leaf in (_sources["writes"], _sources["policy"]):
-        setattr(_leaf, "Exposed", Exposed)  # noqa: B010 - a name the leaf declares for type checkers only
+# The modules behind this path; the contracts by module name, so a consumer loaded beneath an older `heinzel.spec`
+# package needs no attribute of it.
+_contracts = importlib.import_module("heinzel.spec._chat_tool_contracts")
+_sources: dict[str, _ModuleType] = {"contracts": _contracts, "writes": _writes, "policy": _policy}
+_distinct = tuple(_sources.values())
+# The kernel types the services' annotations name; a service may not import them.
+for _leaf in (_writes, _policy):
+    setattr(_leaf, "Exposed", Exposed)  # noqa: B010 - a name the leaf declares for type checkers only
 
-# Where setting a historical name must land: the resident module, else every leaf that reads the name.
+# Where setting a historical name must land: every leaf that reads the name.
 _PATCH_POINTS: dict[str, tuple[tuple[_ModuleType, str], ...]] = {
     name: tuple((leaf, name) for leaf in _distinct if name in vars(leaf)) for name in (*_EXPORTS, "Exposed")
 }
 
-# The object behind each name of this path, from the resident module or the leaf that now defines it.
+# The object behind each name of this path, from the leaf that now defines it.
 _EXPORTED: dict[str, object] = {name: vars(_sources[kind])[name] for name, kind in _EXPORTS.items()}
 _export = _EXPORTED.__getitem__
 

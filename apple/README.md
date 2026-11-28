@@ -5,7 +5,7 @@ This spike uses a SwiftUI shell and WebKit to display the same Heinzel workspace
 Open `Heinzel.xcodeproj` in Xcode, select the **Heinzel** scheme and run on **My Mac**, an iPhone simulator, or an iPad simulator. macOS 15 and iOS/iPadOS 18 are the deployment targets.
 The build also requires Node.js with `stripTypeScriptTypes` support (Node.js 22.13 or newer) to generate the widget artwork from the shared web source.
 
-- On macOS, install the matching `hz` CLI first. Leaving **This Mac**, selecting a remote workspace, and quitting the Swift app all leave the local backend running. Returning to **This Mac** reuses its verified session while it is healthy. Sharing is controlled independently.
+- On macOS, install the matching `hz` CLI first. Leaving **This Mac**, selecting a remote workspace, and quitting the Swift app all leave the local workspace running. Returning to **This Mac** reuses its verified session while it is healthy. Sharing is controlled independently.
   When testing a Debug build against a checkout, set `HZ_SPIKE_CLI` to the absolute path of that checkout's `hz` executable after running `make web-build`.
 - On iPhone and iPad, open a known workspace from the start screen. Choose **Add Workspace** to paste its private sign-in URL. A known workspace that needs a fresh sign-in opens the same private-link field. See [private web sharing](../docs/PRIVATE_WEB_SHARING.md).
 - Run `apple/scripts/package-macos` to build a local arm64 archive. Its version is Heinzel's version in `pyproject.toml`; a `VERSION` argument must equal it. The managed install and update commands require the official version-matched, attested release assets.

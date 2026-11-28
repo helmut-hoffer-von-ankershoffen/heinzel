@@ -18,8 +18,7 @@ and ignores fields it doesn't know. The protocol gains optional methods only, wh
 
 This is the published path: the declarations live in `heinzel.spec._ai_model_types`, listing, choosing and building
 in `heinzel.services.ai._models`. Classes keep this module as their `__module__`, and setting a historical name here
-(a test's `monkeypatch` of `LIST_TTL` or `_listings`) reaches the code that reads it. A process of 0.9.52 or 0.9.53
-that holds `heinzel.kernel._ai_models` keeps its own objects across a wheel swap.
+(a test's `monkeypatch` of `LIST_TTL` or `_listings`) reaches the code that reads it.
 """
 
 import contextlib
@@ -34,7 +33,6 @@ import time
 import weakref
 from collections.abc import Callable, Collection, Generator
 from dataclasses import dataclass, field
-from functools import partial
 from pathlib import Path
 from types import ModuleType as _ModuleType
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Protocol, cast
@@ -46,7 +44,9 @@ from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._logging import log_event
 from heinzel.kernel._text import clean_text
 from heinzel.kernel.ai._agents import Effort
-from heinzel.spec._published import keep_patch_points, published_leaves
+from heinzel.services.ai import _models as _runtime
+from heinzel.spec import _ai_model_types as _types
+from heinzel.spec._published import keep_patch_points
 
 if TYPE_CHECKING:
     from heinzel.services.ai._models import (
@@ -86,9 +86,6 @@ if TYPE_CHECKING:
         PluginModelError,
         Thinking,
     )
-
-_RESIDENT_PATH = "heinzel.kernel._ai_models"
-"""Where 0.9.52 and 0.9.53 defined these names; such a process still holds that module after a wheel swap."""
 
 _DECLARED: tuple[str, ...] = (
     "AI_MODELS_INTERFACE",
@@ -162,15 +159,8 @@ _OWN: tuple[str, ...] = (
 """Names this file binds itself that the moved code also reads at call time."""
 
 
-# The modules behind this path: the resident 0.9.52 or 0.9.53 one when a process holds it, else spec and services. A
-# process of those releases keeps one listing per adapter, one `ModelOffer` and one error type across the swap.
-_leaves = partial(
-    published_leaves,
-    _RESIDENT_PATH,
-    (*_DECLARED, *_SERVED, "PluginModelChoice"),
-    {"types": "heinzel.spec._ai_model_types", "runtime": "heinzel.services.ai._models"},
-)
-_sources: tuple[_ModuleType, ...] = tuple(dict.fromkeys(_leaves().values()))
+# The modules behind this path.
+_sources: tuple[_ModuleType, ...] = (_types, _runtime)
 
 # The object behind each name of this path, from the first leaf that defines it.
 _EXPORTED: dict[str, Any] = {

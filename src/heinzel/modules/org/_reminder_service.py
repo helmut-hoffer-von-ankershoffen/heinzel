@@ -17,6 +17,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 from xml.parsers.expat import ExpatError
 
 from heinzel import Config, HeinzelError, Settings
@@ -334,8 +335,8 @@ def _recorded_executable(platform: str, content: str) -> Path | None:
     """The `hz` a unit Heinzel wrote runs, read back so its bytes can be compared; None if it can't be read."""
     try:
         if platform == "darwin":
-            arguments = plistlib.loads(content.encode()).get("ProgramArguments")
-            return Path(arguments[0]) if isinstance(arguments, list) and arguments else None
+            arguments = cast("dict[str, object]", plistlib.loads(content.encode())).get("ProgramArguments")
+            return Path(str(cast("list[object]", arguments)[0])) if isinstance(arguments, list) and arguments else None
         line = next(line for line in content.splitlines() if line.startswith("ExecStart="))
         return Path(shlex.split(line.removeprefix("ExecStart=").replace("$$", "$").replace("%%", "%"))[0])
     except (ValueError, StopIteration, IndexError, plistlib.InvalidFileException, ExpatError):

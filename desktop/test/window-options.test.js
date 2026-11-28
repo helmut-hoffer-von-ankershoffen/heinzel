@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { TITLEBAR_HEIGHT, windowOptions } from "../src/window-options.js";
+import { TITLEBAR_HEIGHT, TITLEBAR_INSET_LEFT, WINDOW_BUTTON, windowOptions } from "../src/window-options.js";
 import { mainSource } from "./main-source.js";
 
 const main = mainSource();
@@ -12,8 +12,22 @@ test("macOS hides the native title bar and insets the traffic lights into the 44
   assert.equal(TITLEBAR_HEIGHT, 44);
   assert.deepEqual(windowOptions("darwin"), {
     width: 1100, height: 760, show: false, title: "Heinzelmännchen",
-    titleBarStyle: "hiddenInset", trafficLightPosition: { x: 14, y: 16 },
+    titleBarStyle: "hiddenInset", trafficLightPosition: { x: 14, y: 15 },
   });
+});
+
+test("the traffic lights' centre is the 44 px row's centre, the line of the sidebar's toolbar icons", () => {
+  const { y } = windowOptions("darwin").trafficLightPosition;
+  // Electron's title bar is the button plus `y` above and below it, so the centre is y + button / 2.
+  assert.equal(y + WINDOW_BUTTON / 2, TITLEBAR_HEIGHT / 2);
+});
+
+test("the web, Electron and the Swift app share one title bar row", async () => {
+  const swift = await readFile(new URL("../../apple/App/WindowButtons.swift", import.meta.url), "utf8");
+  assert.match(swift, new RegExp(`static let rowHeight: CGFloat = ${TITLEBAR_HEIGHT}\\b`));
+  assert.match(swift, new RegExp(`static let insetLeft: CGFloat = ${TITLEBAR_INSET_LEFT}\\b`));
+  const workspace = await readFile(new URL("../../apple/App/WorkspaceView.swift", import.meta.url), "utf8");
+  assert.match(workspace, /titlebar: Object\.freeze\(\{ height: \\\(Int\(WindowButtons\.rowHeight\)\)/);
 });
 
 test("Windows and Linux keep the native frame", () => {
@@ -54,7 +68,7 @@ function loadPreload(platform) {
 
 test("the bridge exposes frozen macOS insets and none elsewhere", () => {
   const mac = loadPreload("MacIntel").bridge;
-  assert.deepEqual({ ...mac.titlebar }, { height: 44, left: 80, right: 0 });
+  assert.deepEqual({ ...mac.titlebar }, { height: TITLEBAR_HEIGHT, left: TITLEBAR_INSET_LEFT, right: 0 });
   assert.ok(Object.isFrozen(mac.titlebar) && Object.isFrozen(mac));
   assert.equal(loadPreload("Win32").bridge.titlebar, null);
   assert.equal(loadPreload("Linux x86_64").bridge.titlebar, null);

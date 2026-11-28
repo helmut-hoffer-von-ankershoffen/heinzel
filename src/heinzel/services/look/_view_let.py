@@ -1,7 +1,7 @@
 """The view let: an installed, versioned view bundle a module offers, fingerprinted at declaration (ADR 0094).
 
 `heinzel.kernel.look._views` stays its published path: `ViewLet` keeps it as its `__module__`, a process that holds the
-class there (or, through 0.9.53, in `heinzel.kernel._views`) keeps its own after a wheel swap, and the checks read the
+class there keeps its own after a wheel swap, and the checks read the
 limits and helpers here at call time, which the published facade forwards a patch to.
 """
 
@@ -18,7 +18,7 @@ from heinzel.spec._contributions import Effect
 from heinzel.spec._lets import NAME_PATTERN
 from heinzel.spec._look_lets import published_at
 
-_published = published_at("heinzel.kernel.look._views", "heinzel.kernel._views")
+_published = published_at("heinzel.kernel.look._views")
 
 VIEW_ABI = 1
 MAX_ORDER = 9999

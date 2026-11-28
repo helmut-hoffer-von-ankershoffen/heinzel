@@ -80,7 +80,7 @@ def test_another_heinzel_entry_conflicts_and_stays_unchanged(home, entry):
     assert proof(path) == before
 
 
-def test_other_servers_only_are_missing_and_unparseable_files_conflict(home):
+def test_other_servers_only_are_missing_and_unparsable_files_conflict(home):
     path = home / ".cursor" / "mcp.json"
     path.parent.mkdir()
     path.write_text('{"mcpServers": {"other": {"command": "x"}}}')

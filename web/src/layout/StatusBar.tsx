@@ -106,8 +106,10 @@ function ReleaseNotes({ version }: { version: string }) {
             <span className="block">{t("status.origin")}</span>
           </p>
           <div className="mt-1 text-[10px] leading-tight font-medium text-muted-foreground">
-            <span className="block">{t("status.backend", { version })}</span>
-            <span className="block">{t("status.backendInstalled", { when: knownTime(installed, installedTime) })}</span>
+            <span className="block">{t("status.workspaceVersion", { version })}</span>
+            <span className="block">
+              {t("status.workspaceInstalled", { when: knownTime(installed, installedTime) })}
+            </span>
             {desktop && <span className="block">{t("status.desktop", { version: desktop })}</span>}
             {native && (
               <>

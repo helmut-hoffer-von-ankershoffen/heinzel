@@ -2,7 +2,6 @@
 
 import importlib.util
 import pickle
-import sys
 from datetime import timedelta
 from pathlib import Path
 from types import ModuleType
@@ -60,15 +59,12 @@ def _fresh(leaf: ModuleType) -> ModuleType:
     return loaded
 
 
-@pytest.mark.parametrize("pre_054", [False, True], ids=["nested", "pre-0.9.54"])
 @pytest.mark.parametrize(("facade", "name", "leaf", "flat"), MOVED, ids=[name for _, name, _, _ in MOVED])
-def test_a_leaf_loaded_after_a_swap_reuses_the_resident_let(  # noqa: PLR0913, PLR0917 - the case and its fixtures
-    facade: ModuleType, name: str, leaf: ModuleType, flat: str, pre_054: bool, monkeypatch: pytest.MonkeyPatch
+def test_a_leaf_loaded_after_a_swap_reuses_the_resident_let(
+    facade: ModuleType, name: str, leaf: ModuleType, flat: str
 ) -> None:
-    """A process holding the let at its published path (or the flat one through 0.9.53) keeps that class."""
-    if pre_054:
-        monkeypatch.delitem(sys.modules, facade.__name__)
-        monkeypatch.setitem(sys.modules, flat, facade)
+    """A process holding the let at its published path keeps that class."""
+    del flat  # the path through 0.9.53, no longer an update source (owner decision 2026-11-28)
     assert getattr(_fresh(leaf), name) is getattr(facade, name)
 
 
