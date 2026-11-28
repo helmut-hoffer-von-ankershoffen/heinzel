@@ -4025,6 +4025,63 @@
         "title": "ChecklistRow",
         "type": "object"
       },
+      "ChromeProfileInfo": {
+        "description": "A Chrome profile to import from.",
+        "properties": {
+          "id": {
+            "description": "Chrome's folder name, such as `Default` or `Profile 1`.",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name the person gave the profile in Chrome.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ChromeProfileInfo",
+        "type": "object"
+      },
+      "ChromeProfiles": {
+        "description": "Whether this computer can import from Chrome, and from which profiles.",
+        "properties": {
+          "profiles": {
+            "default": [],
+            "description": "Chrome's profiles on this computer.",
+            "items": {
+              "$ref": "#/components/schemas/ChromeProfileInfo"
+            },
+            "title": "Profiles",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why not, when `supported` is false.",
+            "title": "Reason"
+          },
+          "supported": {
+            "description": "False where hz has no supported way to read Chrome's cookies.",
+            "title": "Supported",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "supported"
+        ],
+        "title": "ChromeProfiles",
+        "type": "object"
+      },
       "ClaudeScan": {
         "description": "`hz system claude list`: what Claude has configured on this computer. Nothing here is started.",
         "properties": {
@@ -5420,6 +5477,138 @@
           "defaults"
         ],
         "title": "ContributionInfo",
+        "type": "object"
+      },
+      "CookieImportResult": {
+        "description": "An import into the built-in browser; undo a site with `remove`.",
+        "properties": {
+          "imported": {
+            "default": 0,
+            "description": "Cookies imported in all.",
+            "title": "Imported",
+            "type": "integer"
+          },
+          "profile": {
+            "description": "The Chrome profile imported from.",
+            "title": "Profile",
+            "type": "string"
+          },
+          "sites": {
+            "default": [],
+            "description": "Each chosen site.",
+            "items": {
+              "$ref": "#/components/schemas/SiteImport"
+            },
+            "title": "Sites",
+            "type": "array"
+          },
+          "skipped": {
+            "default": 0,
+            "description": "Cookies left out in all.",
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "title": "CookieImportResult",
+        "type": "object"
+      },
+      "CookieRemoval": {
+        "description": "Imported cookies taken out of the built-in browser again.",
+        "properties": {
+          "cookies": {
+            "default": 0,
+            "description": "Cookies removed.",
+            "title": "Cookies",
+            "type": "integer"
+          },
+          "sites": {
+            "default": [],
+            "description": "The sites removed.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sites",
+            "type": "array"
+          }
+        },
+        "title": "CookieRemoval",
+        "type": "object"
+      },
+      "CookieSite": {
+        "description": "One site with cookies in the Chrome profile.",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "email",
+                  "money",
+                  "sign-in"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`email`, `money` or `sign-in` for a site whose session reaches more than itself; such sites start unchosen.",
+            "title": "Category"
+          },
+          "cookies": {
+            "description": "How many of its cookies would be imported.",
+            "title": "Cookies",
+            "type": "integer"
+          },
+          "imported": {
+            "default": false,
+            "description": "Whether cookies of this site were imported before.",
+            "title": "Imported",
+            "type": "boolean"
+          },
+          "site": {
+            "description": "The registrable domain, such as `example.org`.",
+            "title": "Site",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site",
+          "cookies"
+        ],
+        "title": "CookieSite",
+        "type": "object"
+      },
+      "CookieSites": {
+        "description": "A dry run: the sites an import from this profile could bring in. Nothing was read from the Keychain.",
+        "properties": {
+          "profile": {
+            "description": "The Chrome profile.",
+            "title": "Profile",
+            "type": "string"
+          },
+          "sites": {
+            "default": [],
+            "description": "Its sites, by name.",
+            "items": {
+              "$ref": "#/components/schemas/CookieSite"
+            },
+            "title": "Sites",
+            "type": "array"
+          },
+          "skipped": {
+            "default": 0,
+            "description": "Cookies that are never imported: expired, or kept per embedding site (partitioned).",
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "title": "CookieSites",
         "type": "object"
       },
       "CredentialDoc": {
@@ -8667,6 +8856,56 @@
           "package"
         ],
         "title": "Homebrew",
+        "type": "object"
+      },
+      "ImportedSite": {
+        "description": "A site whose Chrome cookies are in the built-in browser.",
+        "properties": {
+          "at": {
+            "description": "When they were imported.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "cookies": {
+            "description": "How many cookies were imported for it.",
+            "title": "Cookies",
+            "type": "integer"
+          },
+          "profile": {
+            "description": "The Chrome profile they came from.",
+            "title": "Profile",
+            "type": "string"
+          },
+          "site": {
+            "description": "The registrable domain.",
+            "title": "Site",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site",
+          "cookies",
+          "profile",
+          "at"
+        ],
+        "title": "ImportedSite",
+        "type": "object"
+      },
+      "ImportedSites": {
+        "description": "The sites imported from Chrome, each removable on its own.",
+        "properties": {
+          "sites": {
+            "default": [],
+            "description": "By name.",
+            "items": {
+              "$ref": "#/components/schemas/ImportedSite"
+            },
+            "title": "Sites",
+            "type": "array"
+          }
+        },
+        "title": "ImportedSites",
         "type": "object"
       },
       "IndexedHistoryPage": {
@@ -17346,6 +17585,33 @@
         "title": "SignInStatus",
         "type": "object"
       },
+      "SiteImport": {
+        "description": "What came in for one site.",
+        "properties": {
+          "imported": {
+            "description": "Cookies now in the built-in browser.",
+            "title": "Imported",
+            "type": "integer"
+          },
+          "site": {
+            "description": "The registrable domain.",
+            "title": "Site",
+            "type": "string"
+          },
+          "skipped": {
+            "default": 0,
+            "description": "Cookies left out: expired, partitioned, unreadable or refused by the browser.",
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "site",
+          "imported"
+        ],
+        "title": "SiteImport",
+        "type": "object"
+      },
       "Skill": {
         "description": "An Agent Skill (agentskills.io) that ships with Heinzelmännchen.",
         "properties": {
@@ -24514,6 +24780,62 @@
         "additionalProperties": false,
         "properties": {},
         "title": "system_state_reset_Input",
+        "type": "object"
+      },
+      "ui_browser_cookies_import_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "default": "Default",
+            "description": "Chrome's profile folder, such as Default or Profile 1.",
+            "pattern": "^(Default|Profile [1-9][0-9]{0,2})$",
+            "title": "Profile",
+            "type": "string"
+          },
+          "site": {
+            "description": "A site as the dry run lists it, such as example.org; repeat for each.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Site",
+            "type": "array"
+          }
+        },
+        "required": [
+          "site"
+        ],
+        "title": "ui_browser_cookies_import_Input",
+        "type": "object"
+      },
+      "ui_browser_cookies_remove_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "every": {
+            "default": false,
+            "description": "Remove the imported cookies of every site.",
+            "title": "Every",
+            "type": "boolean"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An imported site to take out again; repeat for each.",
+            "title": "Site"
+          }
+        },
+        "title": "ui_browser_cookies_remove_Input",
         "type": "object"
       }
     }
@@ -35263,6 +35585,180 @@
         "summary": "Show your team: its repository, checkout and members, and what is wrong with them.",
         "tags": [
           "team"
+        ]
+      }
+    },
+    "/ui/browser/cookies/import": {
+      "post": {
+        "description": "Import the chosen sites' Chrome cookies into the built-in browser; macOS asks for permission first.",
+        "operationId": "ui_browser_cookies_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ui_browser_cookies_import_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CookieImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import the chosen sites' Chrome cookies into the built-in browser; macOS asks for permission first.",
+        "tags": [
+          "ui"
+        ]
+      }
+    },
+    "/ui/browser/cookies/imported": {
+      "get": {
+        "description": "List the sites whose Chrome cookies are in the built-in browser.",
+        "operationId": "ui_browser_cookies_imported",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportedSites"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List the sites whose Chrome cookies are in the built-in browser.",
+        "tags": [
+          "ui"
+        ]
+      }
+    },
+    "/ui/browser/cookies/preview": {
+      "get": {
+        "description": "Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.",
+        "operationId": "ui_browser_cookies_preview",
+        "parameters": [
+          {
+            "description": "Chrome's profile folder, such as Default or Profile 1.",
+            "in": "query",
+            "name": "profile",
+            "required": false,
+            "schema": {
+              "default": "Default",
+              "description": "Chrome's profile folder, such as Default or Profile 1.",
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CookieSites"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.",
+        "tags": [
+          "ui"
+        ]
+      }
+    },
+    "/ui/browser/cookies/profiles": {
+      "get": {
+        "description": "List the Chrome profiles on this Mac you can import sign-ins from.",
+        "operationId": "ui_browser_cookies_profiles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeProfiles"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List the Chrome profiles on this Mac you can import sign-ins from.",
+        "tags": [
+          "ui"
+        ]
+      }
+    },
+    "/ui/browser/cookies/remove": {
+      "post": {
+        "description": "Take a site's imported cookies out of the built-in browser again; you are signed out there.",
+        "operationId": "ui_browser_cookies_remove",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ui_browser_cookies_remove_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CookieRemoval"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take a site's imported cookies out of the built-in browser again; you are signed out there.",
+        "tags": [
+          "ui"
         ]
       }
     },
