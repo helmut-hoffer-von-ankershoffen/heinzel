@@ -17,19 +17,8 @@ from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
-from heinzel.modules.heinzel._models import (
-    SCHEMA_VERSION,
-    SUFFIX,
-    Agent,
-    Diagnostic,
-    Frontmatter,
-    Hz,
-    Input,
-    Namespace,
-    Output,
-    Publish,
-    Severity,
-)
+from heinzel.modules.heinzel._models import SCHEMA_VERSION, SUFFIX, Agent, Frontmatter, Hz, Input, Output, Publish
+from heinzel.modules.heinzel._results import Diagnostic, Namespace, Severity
 
 KeyPath = tuple[str | int, ...]
 

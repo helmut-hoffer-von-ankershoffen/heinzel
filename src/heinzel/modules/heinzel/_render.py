@@ -9,8 +9,9 @@ from rich.table import Table
 from rich.text import Text
 
 from heinzel.modules.heinzel._measure import Measurements, Sent
-from heinzel.modules.heinzel._models import (
-    GUIDE,
+from heinzel.modules.heinzel._models import GUIDE
+from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
+from heinzel.modules.heinzel._results import (
     CheckReport,
     CompiledContract,
     ContractGraph,
@@ -23,7 +24,6 @@ from heinzel.modules.heinzel._models import (
     RunResult,
     Step,
 )
-from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
 
 WHAT_A_CONTRACT_IS = (
     "A contract is a <name>.prose.md file: YAML frontmatter says what it reads and when it runs, and a Markdown body "

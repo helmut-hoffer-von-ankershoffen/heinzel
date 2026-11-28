@@ -7,7 +7,6 @@ packet or the empty working directory it starts in (ADR 0029, option a). Nothing
 foreground daemon loop.
 """
 
-import asyncio
 import errno
 import hashlib
 import json
@@ -32,10 +31,8 @@ from heinzel import (
     Check,
     Config,
     ConfigEditor,
-    CurrentUser,
     Documents,
     HeinzelError,
-    JobInactive,
     JobLet,
     Kernel,
     NoticeKind,
@@ -63,10 +60,8 @@ from heinzel.kernel import (
     toml_value,
 )
 from heinzel.modules.heinzel import _measure, _playbooks
-from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules, ScheduleBinding
+from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._contracts import Contract, collect, read_contract
-from heinzel.modules.heinzel._draft_workflow_operations import run_workflow, workflow_jobs
-from heinzel.modules.heinzel._draft_workflow_publication import DraftWorkflowPublication
 from heinzel.modules.heinzel._graph import CODES as GRAPH_CODES
 from heinzel.modules.heinzel._graph import asset as asset_id
 from heinzel.modules.heinzel._graph import build as build_graph
@@ -78,6 +73,11 @@ from heinzel.modules.heinzel._models import (
     DRAFTS,
     RUNNER,
     SUFFIX,
+    Frontmatter,
+    HeinzelSettings,
+    Input,
+)
+from heinzel.modules.heinzel._results import (
     CheckReport,
     CompiledContract,
     ContractGraph,
@@ -86,12 +86,9 @@ from heinzel.modules.heinzel._models import (
     Draft,
     DraftList,
     FetchedInput,
-    Frontmatter,
     HeinzelList,
-    HeinzelSettings,
     HeinzelState,
     HeinzelSummary,
-    Input,
     Namespace,
     NewContract,
     Packet,
@@ -104,8 +101,8 @@ from heinzel.modules.heinzel._models import (
     Step,
 )
 from heinzel.modules.heinzel._retention import Sweep, expired
-from heinzel.modules.heinzel._self_chat_questions import short_lived_process
-from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
+from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._session_jobs import session_jobs
 from heinzel.modules.heinzel._starter import from_template, is_name, slug, starter
 
 logger = logging.getLogger(__name__)
@@ -549,161 +546,8 @@ class HeinzelService:
                 jobs.append(self._job_let(contract))
             except Exception:
                 logger.exception("compiling %s failed; the other contracts still run", contract.qualified)
-        if sessions is not None:
-            jobs.extend(self._check_in_jobs(sessions))
-            if schedules is not None:
-                jobs.extend(self._autonomous_jobs(sessions, schedules))
-        if self._kernel.provides(DraftWorkflowPublication):
-            host = self._kernel.resolve(DraftWorkflowPublication)
-            for session, request in workflow_jobs(host):
-                jobs.append(self._draft_job(host, session, request))
+        jobs.extend(session_jobs(self._kernel, sessions, schedules))
         return CompiledJobs(jobs=tuple(jobs))
-
-    @staticmethod
-    def _draft_job(host: DraftWorkflowPublication, session: str, request: str) -> JobLet:
-        def run(slot: datetime) -> JsonValue:
-            return run_workflow(host, session, request, slot)
-
-        def unavailable() -> JsonValue:
-            msg = "A release workflow requires a daemon schedule slot"
-            raise HeinzelError(msg)
-
-        return JobLet(
-            name="draft-" + session.lower(),
-            func=unavailable,
-            run_for_slot=run,
-            scheduled_only=True,
-            max_tick_interval=timedelta(seconds=300),
-            summary="Owner-published recurring release draft",
-            schedule="*/5 * * * *",
-            timeout=timedelta(seconds=120),
-            retries=0,
-            catch_up=CatchUp.LATEST,
-        )
-
-    def _autonomous_jobs(self, sessions: SessionCrud, schedules: AutonomousSchedules) -> list[JobLet]:
-        """Compile only exact approved generic schedules; old notices remain separate."""
-        if not self._kernel.provides(CurrentUser):
-            return []
-        try:
-            self._kernel.resolve(CurrentUser).context()
-            heads = sessions.repository.heads()
-        except HeinzelError:
-            return []
-        jobs: list[JobLet] = []
-        for head in heads:
-            if head.problem:
-                continue
-            try:
-                events = sessions.repository.control_read(head.session).events
-                if is_retired(events):
-                    continue
-                requests = [event.key for event in events if event.kind == "agent.schedule-proposed" and event.key]
-                for request in requests:
-                    try:
-                        binding = schedules.approved(head.session, request)
-                    except HeinzelError:
-                        continue
-                    jobs.append(self._autonomous_job(schedules, binding))
-            except HeinzelError:
-                continue
-        return jobs
-
-    def _autonomous_job(self, schedules: AutonomousSchedules, binding: ScheduleBinding) -> JobLet:
-        """A daemon tick uses its real slot; the user-approved binding is rechecked at launch.
-
-        The tick ends soon after the turn, so a question the turn asks goes to chat through a detached helper.
-        """
-
-        def run(slot: datetime) -> JsonValue:
-            with short_lived_process():
-                result = asyncio.run(schedules.tick(binding.session_id, binding.request_id, slot))
-            return {"status": "quiet-hours" if result is None else "completed"}
-
-        def unavailable() -> JsonValue:
-            msg = "An agent schedule requires a daemon schedule slot"
-            raise HeinzelError(msg)
-
-        return JobLet(
-            name=f"agent-{binding.session_id.lower()}-{hashlib.sha256(binding.request_id.encode()).hexdigest()[:12]}",
-            func=unavailable,
-            run_for_slot=run,
-            scheduled_only=True,
-            max_tick_interval=timedelta(seconds=binding.cadence_seconds),
-            summary="Approved private agent schedule",
-            schedule="* * * * *",
-            timeout=timedelta(seconds=binding.timeout_seconds + 30),
-            retries=0,
-            catch_up=CatchUp.LATEST,
-        )
-
-    def _check_in_jobs(self, sessions: SessionCrud) -> list[JobLet]:
-        """Compile only the current owner's approved five-minute notification records."""
-        if not self._kernel.provides(CurrentUser):
-            return []
-        try:
-            self._kernel.resolve(CurrentUser).context()
-            heads = sessions.repository.heads()
-        except HeinzelError:
-            return []
-        jobs: list[JobLet] = []
-        for head in heads:
-            if head.problem:
-                continue
-            try:
-                snapshot = sessions.snapshot(head.session)
-            except HeinzelError:
-                continue
-            schedule = snapshot.schedule
-            if snapshot.state == "retired" or schedule is None:
-                continue
-            if schedule.status != "active" or schedule.cron != "*/5 * * * *":
-                continue
-            jobs.append(
-                self._check_in_job(
-                    sessions,
-                    snapshot.session_id,
-                    snapshot.name,
-                    schedule.contract_version,
-                    schedule.revision,
-                )
-            )
-        return jobs
-
-    def _check_in_job(
-        self, sessions: SessionCrud, session_id: str, name: str, contract_version: int, schedule_revision: int
-    ) -> JobLet:
-        """Create a deduplicated local check-in notice; this job has no model or external capability."""
-
-        def notify(slot: datetime) -> JsonValue | JobInactive:
-            if not self._kernel.provides(Notifications):
-                return JobInactive(reason="local notifications are unavailable")
-            return sessions.emit_check_in(
-                session_id,
-                contract_version,
-                schedule_revision,
-                slot,
-                self._kernel.resolve(Notifications),
-            )
-
-        def unavailable() -> JsonValue | JobInactive:
-            msg = "A check-in requires a daemon schedule slot"
-            raise HeinzelError(msg)
-
-        unavailable.__qualname__ = f"heinzel:check-in-{session_id}"
-        unavailable.__doc__ = f"Send a local scheduled check-in notice for {session_id}."
-        return JobLet(
-            name=f"check-in-{session_id.lower()}",
-            func=unavailable,
-            run_for_slot=notify,
-            scheduled_only=True,
-            max_tick_interval=timedelta(minutes=5),
-            summary=f"Scheduled check-in for {name}",
-            schedule="*/5 * * * *",
-            timeout=timedelta(seconds=10),
-            retries=1,
-            catch_up=CatchUp.LATEST,
-        )
 
     def _job_let(self, contract: Contract) -> JobLet:
         """The daemon job of a valid contract with a schedule.
