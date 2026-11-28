@@ -10,10 +10,8 @@ test's `monkeypatch` of `datetime`) reaches the code that reads it.
 """
 
 import math
-import sys as _sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from types import ModuleType as _ModuleType
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, cast
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
@@ -35,6 +33,7 @@ from heinzel.spec._ai_access import (
     UsageEntry,
     UsageLog,
 )
+from heinzel.spec._published import PatchPoints, keep_patch_points
 
 __all__ = [
     "COUNTS",
@@ -69,7 +68,7 @@ __all__ = [
 ]
 
 # Historical globals the moved code reads at call time: setting one here sets it where that code looks.
-_PATCH_POINTS: dict[str, tuple[tuple[_ModuleType, str], ...]] = {
+_PATCH_POINTS: PatchPoints = {
     "COUNTS": ((_access, "COUNTS"),),
     "UTC": ((_access, "UTC"),),
     "UsageLog": ((_usage, "UsageLog"),),
@@ -78,18 +77,4 @@ _PATCH_POINTS: dict[str, tuple[tuple[_ModuleType, str], ...]] = {
 }
 
 
-class _CompatibilityModule(_ModuleType):
-    """Keep historical patch points synchronized, including deletion and restoration."""
-
-    def __setattr__(self, name: str, value: object) -> None:
-        for leaf, target in _PATCH_POINTS.get(name, ()):
-            setattr(leaf, target, value)
-        super().__setattr__(name, value)
-
-    def __delattr__(self, name: str) -> None:
-        super().__delattr__(name)
-        for leaf, target in _PATCH_POINTS.get(name, ()):
-            delattr(leaf, target)
-
-
-_sys.modules[__name__].__class__ = _CompatibilityModule
+keep_patch_points(__name__)

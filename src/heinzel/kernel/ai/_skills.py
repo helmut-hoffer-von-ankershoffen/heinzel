@@ -2,11 +2,9 @@
 
 import re
 import stat
-import sys as _sys
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from types import ModuleType as _ModuleType
 from typing import Annotated, Literal, cast
 
 import yaml
@@ -17,6 +15,7 @@ import heinzel.services.ai._skill_runtime as _runtime
 import heinzel.spec._skill_declarations as _declarations
 import heinzel.spec._text as _text_helpers
 from heinzel.kernel._lets import Let
+from heinzel.spec._published import PatchPoints, keep_patch_points
 
 __all__ = [
     "HINT_KEYS",
@@ -142,7 +141,7 @@ _sha = _runtime.sha256_hex
 
 
 # Explicit legacy globals read by the extracted implementations.
-_PATCH_POINTS: dict[str, tuple[tuple[_ModuleType, str], ...]] = {
+_PATCH_POINTS: PatchPoints = {
     "HINT_KEYS": ((_runtime, "HINT_KEYS"),),
     "MAX_DEPTH": ((_runtime, "MAX_DEPTH"),),
     "MAX_FILE": ((_runtime, "MAX_FILE"),),
@@ -229,18 +228,4 @@ _PATCH_POINTS: dict[str, tuple[tuple[_ModuleType, str], ...]] = {
 }
 
 
-class _CompatibilityModule(_ModuleType):
-    """Keep legacy patch points synchronized, including deletion and restoration."""
-
-    def __setattr__(self, name: str, value: object) -> None:
-        for leaf, target in _PATCH_POINTS.get(name, ()):
-            setattr(leaf, target, value)
-        super().__setattr__(name, value)
-
-    def __delattr__(self, name: str) -> None:
-        super().__delattr__(name)
-        for leaf, target in _PATCH_POINTS.get(name, ()):
-            delattr(leaf, target)
-
-
-_sys.modules[__name__].__class__ = _CompatibilityModule
+keep_patch_points(__name__)

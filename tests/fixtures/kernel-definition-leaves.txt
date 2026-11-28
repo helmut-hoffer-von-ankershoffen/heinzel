@@ -40,10 +40,7 @@ src/heinzel/kernel/_sign_in.py
 src/heinzel/kernel/_source_loading.py
 src/heinzel/kernel/ai/_agent_writes.py
 src/heinzel/kernel/ai/_agents.py
-src/heinzel/kernel/ai/_ai.py
 src/heinzel/kernel/ai/_ai_models.py
-src/heinzel/kernel/ai/_playbooks.py
-src/heinzel/kernel/ai/_skills.py
 src/heinzel/kernel/install/_host_maintenance.py
 src/heinzel/kernel/install/_installation.py
 src/heinzel/kernel/install/_installation_mutations.py
