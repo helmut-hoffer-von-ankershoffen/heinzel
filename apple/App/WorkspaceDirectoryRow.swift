@@ -15,6 +15,8 @@ struct WorkspaceDirectoryRow: View {
     let name: String
     let detail: String
     let version: String?
+    /// Set when the version is a recorded one ("last seen 12 Nov"); nil for a live read.
+    var versionNote: String? = nil
     let symbol: String
     let session: Session
     private var current: Bool { session == .connected }
@@ -38,7 +40,7 @@ struct WorkspaceDirectoryRow: View {
     }
 
     private var versionLabel: some View {
-        Text(version.map { "v" + $0 } ?? "Version unknown")
+        Text(version.map { "v" + $0 + (versionNote.map { " · " + $0 } ?? "") } ?? "Version unknown")
             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
     }
 
@@ -66,7 +68,7 @@ struct WorkspaceDirectoryRow: View {
                             versionLabel
                         }
                     }
-                    Text((current ? "Current · " : "") + detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
                     if let address {
                         Text(verbatim: address).font(.caption.monospaced()).foregroundStyle(.secondary)
                     }
@@ -78,8 +80,9 @@ struct WorkspaceDirectoryRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibleName)
-        .accessibilityValue((current ? "Current workspace. " : "") + detail + ". " +
-                            (version.map { "Last reported server version " + $0 } ?? "Server version unknown"))
+        .accessibilityValue((current ? "Selected. " : "") + detail + ". " +
+                            (version.map { "Server version " + $0 + (versionNote.map { ", " + $0 } ?? "") }
+                             ?? "Server version unknown"))
         .accessibilityAddTraits(current ? .isSelected : [])
     }
 
@@ -88,7 +91,7 @@ struct WorkspaceDirectoryRow: View {
         let label = (disconnect ? "Disconnect from " : "Remove ") + accessibleName
         return Button { perform(action) } label: {
             Image(systemName: disconnect ? "rectangle.portrait.and.arrow.right" : "minus.circle")
-                .frame(width: 44, height: 44)
+                .frame(width: WorkspaceDirectoryMetrics.actionSize, height: WorkspaceDirectoryMetrics.actionSize)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -105,13 +108,76 @@ struct WorkspaceDirectoryRow: View {
                 let label = (recoveryControl.paused ? "Resume reconnecting to " : "Pause reconnecting to ") + accessibleName
                 Button(action: recoveryControl.toggle) {
                     Image(systemName: recoveryControl.paused ? "play" : "pause")
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                        .frame(width: WorkspaceDirectoryMetrics.actionSize, height: WorkspaceDirectoryMetrics.actionSize)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(label)
                 .help(label)
             } else if let action { actionButton(action) }
         }
-        .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 4)
+        .padding(.leading, WorkspaceDirectoryMetrics.leadingInset)
+        .padding(.trailing, WorkspaceDirectoryMetrics.trailingInset).padding(.vertical, 4)
+    }
+}
+
+/// The insets the heading, the brand and every row share, so their actions and leading edges line up.
+enum WorkspaceDirectoryMetrics {
+    static let leadingInset: CGFloat = 12
+    static let trailingInset: CGFloat = 8
+    static let actionSize: CGFloat = 44
+}
+
+/// "Workspaces" with its actions on the same trailing axis as the rows' remove and sign-out buttons.
+struct WorkspaceDirectoryHeading<Actions: View>: View {
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text("Workspaces").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            actions()
+        }
+        .padding(.leading, WorkspaceDirectoryMetrics.leadingInset)
+        .padding(.trailing, WorkspaceDirectoryMetrics.trailingInset)
+    }
+}
+
+/// The logo and title block. The drawing has a transparent margin inside its square, so align its ink, not its
+/// frame: the ink starts at the rows' leading inset and the title block is centred on the ink.
+struct WorkspaceBrandHeader: View {
+    /// Measured on `HeinzelCrew.svg` (512 x 512): ink from x 20 and between y 42 and 509.
+    static let inkLeading: CGFloat = 20 / 512
+    static let inkCenterY: CGFloat = 275.5 / 512
+
+    let logo: Image
+    let tagline: String
+    var compact = false
+    var muted: Color = .secondary
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let width: CGFloat = compact ? 84 : 96
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        layout {
+            logo.resizable().scaledToFit()
+                .frame(width: width, height: width)
+                .padding(.leading, -width * Self.inkLeading)
+                .alignmentGuide(VerticalAlignment.center) { $0.height * Self.inkCenterY }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Heinzelmännchen")
+                    .font(.system(.title2, design: .serif, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(tagline)
+                    .font(.footnote).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(muted)
+            }
+        }
+        .padding(.leading, WorkspaceDirectoryMetrics.leadingInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
