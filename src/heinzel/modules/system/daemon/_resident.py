@@ -295,7 +295,12 @@ class ResidentService:
                 held.append(handle)
                 return True
 
+        def admit_resident() -> bool:
+            with lock(self.state_dir / "lifecycle.lock") as lifecycle:
+                return lifecycle and not self._handover_pending()
+
         return Scheduler(
+            admit_resident=admit_resident,
             tasks=self.tasks(),
             spawner=spawner,
             clock=self._clock,

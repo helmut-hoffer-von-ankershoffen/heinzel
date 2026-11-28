@@ -356,7 +356,7 @@ def test_drain_ends_early_when_the_children_finish(make, clocks, spawner):
     assert clocks.mono < 1001
 
 
-def test_children_start_only_while_admitted_and_release_when_idle(make, clocks, spawner):
+def test_scheduled_children_start_only_while_admitted_and_release_when_idle(make, clocks, spawner):
     calls = []
     admitted = [False]
 
@@ -364,15 +364,35 @@ def test_children_start_only_while_admitted_and_release_when_idle(make, clocks, 
         calls.append("admit")
         return admitted[0]
 
-    scheduler = make(Task(id="org:resident", trigger="resident"), admit=admit, release=lambda: calls.append("free"))
+    every = Task(id="example:often", trigger="every", every=timedelta(seconds=1))
+    scheduler = make(every, admit=admit, release=lambda: calls.append("free"))
+    scheduler.step()
+    clocks.advance(1)
     scheduler.step()
     assert spawner.started == []
     admitted[0] = True
+    clocks.advance(1)
     scheduler.step()
     scheduler.step()
-    spawner.finish(code=EXIT_INACTIVE)
+    spawner.finish()
     scheduler.step()
     assert calls == ["admit", "admit", "free"]
+
+
+def test_resident_children_never_hold_the_tick_lock(make, spawner):
+    calls = []
+    allowed = [False]
+    scheduler = make(
+        Task(id="org:resident", trigger="resident"),
+        admit=lambda: calls.append("admit") or True,
+        admit_resident=lambda: allowed[0],
+    )
+    scheduler.step()
+    assert spawner.started == []
+    allowed[0] = True
+    scheduler.step()
+    assert spawner.ids() == ["org:resident"]
+    assert calls == []
 
 
 def test_a_paused_scheduler_starts_nothing(make, spawner):

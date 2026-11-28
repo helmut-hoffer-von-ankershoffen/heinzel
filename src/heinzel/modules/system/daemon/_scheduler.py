@@ -210,9 +210,12 @@ class Scheduler:
     seed: Callable[[str], datetime | None] = lambda _task: None
     """The last scheduled slot a task ran before the scheduler knew it, e.g. from the ledger of the tick."""
     admit: Callable[[], bool] = lambda: True
-    """Called before the first child starts while none runs: whether children may start (takes `tick.lock`)."""
+    """Called before the first scheduled child starts while none runs: whether it may (takes `tick.lock`)."""
     release: Callable[[], None] = lambda: None
-    """Called when the last running child ended (releases `tick.lock`)."""
+    """Called when the last scheduled child ended (releases `tick.lock`)."""
+    admit_resident: Callable[[], bool] = lambda: True
+    """Whether a resident child may start now. Resident runs never hold `tick.lock`: they never end on their own,
+    and automatic updates wait for `tick.lock` (ADR 0116); an update drains them instead."""
     memory_limit_mb: float = MEMORY_LIMIT_MB
     kill_grace: timedelta = KILL_GRACE
     states: dict[str, TaskState] = field(default_factory=dict)
@@ -386,9 +389,12 @@ class Scheduler:
                 return
             if len(self.running[task.id]) >= task.max_parallel:
                 continue
-            if not self._admitted:
+            if task.trigger == "resident":
+                if not self.admit_resident():
+                    continue
+            elif not self._admitted:
                 if not self.admit():
-                    return
+                    continue
                 self._admitted = True
             slot = self.queue[task.id].popleft()
             if not self.queue[task.id]:
@@ -470,7 +476,9 @@ class Scheduler:
         self._last_wall, self._last_monotonic = now, mono
 
     def _release_if_idle(self) -> None:
-        if self._admitted and not self._busy():
+        if self._admitted and not any(
+            runs for task in self.tasks if task.trigger != "resident" for runs in [self.running[task.id]]
+        ):
             self._admitted = False
             self.release()
 
