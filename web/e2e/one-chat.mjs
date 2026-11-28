@@ -59,7 +59,7 @@ try {
   assert.equal(await hatPart.getAttribute("aria-checked"), "true", "the hat part is chosen");
   const before = await figure.evaluate((node) => node.outerHTML);
   const hats = chat.getByRole("radiogroup", { name: "Hat" });
-  // The swatches are buttons: Tab reaches each, Space chooses it.
+  // The swatches are one radio group: one tab stop, arrow keys choose; Space chooses the focused swatch.
   await hats.getByRole("radio").nth(2).focus();
   await page.keyboard.press("Space");
   await hats.getByRole("radio", { checked: true }).waitFor();

@@ -1,6 +1,6 @@
 // Personal identities use the durable private session API; they are distinct from the existing workflow list and chat.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   api,
@@ -445,6 +445,8 @@ const COLOUR_LABEL: Record<keyof typeof HATS | keyof typeof SHIRTS, MessageKey> 
   rose: "personal.colour.rose",
 };
 
+const SWATCH_STEP: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+
 /** One colour choice as swatches: the theme's own colour first, then the closed palette, each named for a reader. */
 export function Swatches<Colour extends keyof typeof COLOUR_LABEL>({
   label,
@@ -462,11 +464,28 @@ export function Swatches<Colour extends keyof typeof COLOUR_LABEL>({
     ...(Object.keys(palette) as Colour[]).map((item): [Colour, string] => [item, t(COLOUR_LABEL[item])]),
   ];
   const id = useId();
+  // The radio pattern (WAI-ARIA): one tab stop, the chosen swatch; arrow keys, Home and End choose and move the focus.
+  const at = Math.max(
+    0,
+    choices.findIndex(([item]) => item === value),
+  );
+  const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = SWATCH_STEP[event.key];
+    let next = -1;
+    if (step !== undefined) next = (at + step + choices.length) % choices.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = choices.length - 1;
+    const choice = choices[next];
+    if (choice === undefined) return;
+    event.preventDefault();
+    onChange(choice[0]);
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
+  };
   return (
     <div className="space-y-1 text-sm">
       <span id={id}>{label}</span>
-      <div role="radiogroup" aria-labelledby={id} className="flex flex-wrap gap-1.5">
-        {choices.map(([item, name]) => (
+      <div role="radiogroup" aria-labelledby={id} onKeyDown={onKey} className="flex flex-wrap gap-1.5">
+        {choices.map(([item, name], index) => (
           // A swatch of a radio group: the shared icon button, painted in the colour it chooses.
           <Button
             key={item ?? "theme"}
@@ -475,6 +494,7 @@ export function Swatches<Colour extends keyof typeof COLOUR_LABEL>({
             size="icon"
             role="radio"
             aria-checked={value === item}
+            tabIndex={index === at ? 0 : -1}
             aria-label={name}
             title={name}
             onClick={() => onChange(item)}
