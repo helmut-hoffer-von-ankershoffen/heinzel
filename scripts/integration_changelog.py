@@ -27,6 +27,7 @@ Usage: uv run --script scripts/integration_changelog.py [--base REF] [--head REF
 
 import argparse
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -123,9 +124,23 @@ def block(listed: list[Change]) -> str:
 
 
 def git_messages(repo: Path, base: str, head: str) -> list[str]:
-    """The full messages of the commits in `base..head` without merges, oldest first."""
-    out = subprocess.run(  # noqa: S603
-        ["git", "-C", str(repo), "log", "--no-merges", "--reverse", "--format=%B%x1e", f"{base}..{head}"],  # noqa: S607
+    """The full messages of the commits in `base..head` without merges, oldest first.
+
+    Raises:
+        ValueError: If a revision is empty or starts with `-`, so git could read it as an option.
+        OSError: If git is not installed.
+    """
+    for name, revision in (("--base", base), ("--head", head)):
+        if not revision or revision.startswith("-"):
+            msg = f"{name} takes a revision, not an option or nothing: {revision!r}"
+            raise ValueError(msg)
+    executable = shutil.which("git")
+    if executable is None:
+        msg = "git is required to read the integration branch"
+        raise OSError(msg)
+    log = ["log", "--no-merges", "--reverse", "--format=%B%x1e", "--end-of-options", f"{base}..{head}", "--"]
+    out = subprocess.run(  # noqa: S603 - revisions refused above and after --end-of-options
+        [executable, "-C", str(repo), *log],
         capture_output=True,
         text=True,
         check=True,
@@ -145,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         messages = git_messages(args.repo, args.base, args.head)
         released = released_titles(args.changelog.read_text(encoding="utf-8")) if args.changelog else None
-    except (OSError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(getattr(exc, "stderr", "") or exc, file=sys.stderr)
         return 1
     sys.stdout.write(block(changes(messages, released)))

@@ -110,3 +110,29 @@ def test_the_script_reads_the_branch_since_its_base_without_merges(tmp_path, mon
         "Integrated changes:\n\n- Integrates feat: add Paper [bead hpg99]\n- Integrates fix: keep tabs closed (#12)\n"
     )
     assert integration.main(["--repo", str(tmp_path), "--base", "nope"]) == 1
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+@pytest.mark.parametrize("option", ["--base", "--head"])
+def test_an_option_shaped_revision_is_refused_and_never_reaches_git(tmp_path, monkeypatch, capsys, option):
+    for name in [n for n in os.environ if n.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    for name in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.setenv(name, "a")
+    for name in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.setenv(name, "a@b")
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True, capture_output=True, timeout=scaled(30))
+    subprocess.run(
+        ["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "feat: one"],
+        check=True,
+        capture_output=True,
+        timeout=scaled(30),
+    )
+    planted = tmp_path / "planted.txt"
+    other = "--head" if option == "--base" else "--base"
+    args = ["--repo", str(repo), f"{option}=--output={planted}", other, "main"]
+    assert integration.main(args) == 1
+    assert not planted.exists()
+    assert "option" in capsys.readouterr().err
+    assert integration.main(["--repo", str(repo), "--base", "main~0", "--head", "main"]) == 0
