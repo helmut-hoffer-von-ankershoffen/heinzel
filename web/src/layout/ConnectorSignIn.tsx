@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, authorityMiddleware, unwrap } from "@/api/client";
-import { signInFlowMissing, useSignInFlow } from "@/api/queries";
+import { signInFlowMissing, useConnectorAccess, useSignInFlow } from "@/api/queries";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -14,12 +14,31 @@ const OUTCOME = {
   "timed-out": "signIn.ended.timedOut",
 } as const;
 
+// The one-click Google choice: every read and write permission, named here so it is never implied.
+const GOOGLE_READ_WRITE = new Set([
+  "docs-read",
+  "calendar-read",
+  "mail-read",
+  "calendar-write",
+  "docs-write",
+  "mail-write",
+]);
+
 export function ConnectorSignIn({ name, title }: Readonly<{ name: string; title: string }>) {
+  const epoch = useSyncExternalStore(subscribeAuthority, authorityEpoch);
+  // The picked permissions belong to one provider under one authority.
+  return <SignIn key={`${epoch}:${name}`} name={name} title={title} epoch={epoch} />;
+}
+
+function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; epoch: number }>) {
   const local = isLocalServer();
+  const google = name === "google";
+  const [customize, setCustomize] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
   const statusRef = useRef<HTMLParagraphElement>(null);
   const focusProgress = useRef(false);
   const client = useQueryClient();
-  const epoch = useSyncExternalStore(subscribeAuthority, authorityEpoch);
+  const access = useConnectorAccess(google && local ? name : null, epoch);
   const key = ["system", "connector", "connect", name, epoch];
   const pending = useIsMutating({ mutationKey: key, exact: true }) > 0;
   // Both calendar surfaces can reopen a sign-in this browser started under the same authority.
@@ -33,10 +52,10 @@ export function ConnectorSignIn({ name, title }: Readonly<{ name: string; title:
     mutationKey: key,
     // Keep the browser's flow id across pane changes for the server's 15-minute consent window.
     gcTime: 16 * 60 * 1000,
-    mutationFn: () =>
+    mutationFn: (allow?: string[]) =>
       unwrap(
         api.POST("/system/connector/connect", {
-          body: { name, wait: false },
+          body: allow ? { name, allow, wait: false } : { name, wait: false },
           middleware: authorityMiddleware(epoch),
         }),
       ),
@@ -65,6 +84,21 @@ export function ConnectorSignIn({ name, title }: Readonly<{ name: string; title:
       void client.invalidateQueries({ queryKey: ["org", "agenda"] });
     }
   }, [state, client]);
+
+  const grants = access.data?.status.grants ?? [];
+  const googleReadWrite = grants.flatMap(({ grant }) => (GOOGLE_READ_WRITE.has(grant.id) ? [grant.id] : []));
+  const readWriteAvailable = googleReadWrite.length === GOOGLE_READ_WRITE.size;
+  const holdsOrNeeds = grants.some(
+    ({ grant, state, needed }) => state === "granted" || needed || (grant.default && state === "unknown"),
+  );
+  const toolReady = !google || access.data?.status.tool === "ready";
+  const chooseReadWrite = google && !customize;
+  const start = (event: { currentTarget: Element }) => {
+    focusProgress.current = document.activeElement === event.currentTarget;
+    step.reset();
+    if (!google) connect.mutate(undefined);
+    else connect.mutate(chooseReadWrite ? googleReadWrite : selected);
+  };
 
   if (!local) return <p>{t("signIn.otherDevice", { title })}</p>;
   return (
@@ -108,18 +142,68 @@ export function ConnectorSignIn({ name, title }: Readonly<{ name: string; title:
           </div>
         </>
       ) : (
-        <Button
-          type="button"
-          className="min-h-11 min-w-11"
-          disabled={pending}
-          onClick={(event) => {
-            focusProgress.current = document.activeElement === event.currentTarget;
-            step.reset();
-            connect.mutate();
-          }}
-        >
-          {t("signIn.button", { title })}
-        </Button>
+        <>
+          {google && access.isPending && <p role="status">{t("signIn.accessLoading")}</p>}
+          {google && access.isError && <p role="alert">{t("signIn.accessFailed")}</p>}
+          {google && access.data?.status.problem && <p>{access.data.status.problem}</p>}
+          {google && access.data?.status.install && <p>{access.data.status.install}</p>}
+          {chooseReadWrite && access.data && <p className="text-muted-foreground">{t("signIn.googleReadWriteHint")}</p>}
+          {google && customize && access.data && (
+            <fieldset disabled={pending} className="space-y-2">
+              <legend className="font-medium">{t("signIn.permissions", { title })}</legend>
+              <p className="text-muted-foreground">{t("signIn.googleSelectHint")}</p>
+              {grants.map(({ grant, state, needed }) => {
+                const required =
+                  state === "granted" ||
+                  needed ||
+                  (grant.default && state === "unknown") ||
+                  (grant.default && !holdsOrNeeds && selected.length === 0);
+                return (
+                  <label key={grant.id} className="flex min-h-11 items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-1 size-5"
+                      checked={required || selected.includes(grant.id)}
+                      disabled={required}
+                      onChange={(event) =>
+                        setSelected((old) =>
+                          event.target.checked ? [...old, grant.id] : old.filter((id) => id !== grant.id),
+                        )
+                      }
+                    />
+                    <span>
+                      <span className="font-medium">{grant.title}</span>
+                      <span className="block text-muted-foreground">{grant.explanation}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </fieldset>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              className="min-h-11 min-w-11"
+              disabled={pending || (google && (!access.data || !toolReady || (chooseReadWrite && !readWriteAvailable)))}
+              onClick={start}
+            >
+              {t(google ? (customize ? "signIn.googleSelected" : "signIn.googleReadWrite") : "signIn.button", {
+                title,
+              })}
+            </Button>
+            {google && access.data && (
+              <Button
+                type="button"
+                className="min-h-11 min-w-11"
+                variant="outline"
+                disabled={pending}
+                onClick={() => setCustomize(!customize)}
+              >
+                {t(customize ? "signIn.googleUseReadWrite" : "signIn.googleCustomize")}
+              </Button>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

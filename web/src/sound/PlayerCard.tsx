@@ -12,6 +12,7 @@ import {
   MoveDiagonal2,
   PanelLeftClose,
   PanelLeftOpen,
+  Share,
   X,
 } from "lucide-react";
 import {
@@ -31,6 +32,7 @@ import { clampToWindow } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { viewportBounds, watchViewport } from "@/lib/viewport";
 import { nearSlot, setDocked, setFloating, setFloatingWidth, setYoutubeCard, useDockPref, useDockSlot } from "./dock";
+import { shareLink } from "./share";
 import { stop } from "./store";
 
 // 480px of video plus the floating card's borders: 16:9 clears YouTube's 200px minimum height.
@@ -70,6 +72,8 @@ type Props = {
   headerAction?: ReactNode;
   onClose?: () => void;
   chromeIntent?: { action: string; value?: number; x?: number; y?: number };
+  /** What the Share button sends: the current track's public page. No button without it. */
+  share?: { title: string; url: string };
 };
 
 export function PlayerCard({
@@ -83,6 +87,7 @@ export function PlayerCard({
   headerAction,
   onClose = stop,
   chromeIntent,
+  share,
 }: Props) {
   useLayoutEffect(() => {
     if (!youtube) return;
@@ -368,12 +373,60 @@ export function PlayerCard({
             drag.current = null;
             setOffset(null);
           }}
-          className="flex flex-wrap cursor-grab touch-none items-center gap-1 px-3 py-1.5 active:cursor-grabbing"
+          className="flex cursor-grab touch-none flex-col gap-0.5 px-3 py-1.5 active:cursor-grabbing"
         >
-          <div className="min-w-0 flex-1">
-            <p title={title} className={cn("text-ui-sm font-medium", artwork ? "line-clamp-2" : "truncate")}>
+          {/* Share and the window controls sit in one row at the top right, on the album title's line; the title wraps
+              to their left, and the byline (and the track name below) keep the card's full width (q0h28). */}
+          <div data-player-title-row="" className="flex items-start gap-1">
+            <p
+              title={title}
+              className={cn("min-w-0 flex-1 pt-1.5 text-ui-sm font-medium", artwork ? "line-clamp-2" : "truncate")}
+            >
               {title}
             </p>
+            <div data-pane-chrome="" className="flex shrink-0 flex-nowrap items-center justify-end gap-0.5">
+              {share && (
+                <PaneAction ghost icon={Share} onClick={() => void shareLink(share)}>
+                  {t("sound.share")}
+                </PaneAction>
+              )}
+              {headerAction}
+              {!docked && (
+                <PaneAction ghost icon={GripHorizontal} data-player-drag-handle onKeyDown={key}>
+                  {t("sound.move")}
+                </PaneAction>
+              )}
+              {docked ? (
+                <PaneAction
+                  ghost
+                  icon={PanelLeftOpen}
+                  onClick={() => {
+                    const rect = card.current?.getBoundingClientRect();
+                    if (!rect) return setDocked(false);
+                    const at = clampToWindow(rect.right + 16, rect.top, size());
+                    setFloating(at.x, at.y);
+                  }}
+                >
+                  {t("sound.popOut")}
+                </PaneAction>
+              ) : (
+                slot && (
+                  <PaneAction ghost icon={PanelLeftClose} onClick={() => setDocked(true)}>
+                    {t("sound.dock")}
+                  </PaneAction>
+                )
+              )}
+              {watchUrl && (
+                <PaneAction ghost icon={ExternalLink} href={watchUrl} onClick={stop}>
+                  {t("sound.openOn", { host: "YouTube" })}
+                </PaneAction>
+              )}
+              <PaneAction ghost icon={X} onClick={onClose}>
+                {t("sound.close")}
+              </PaneAction>
+            </div>
+          </div>
+          <div data-player-byline-row="" className="min-w-0">
             <div className="truncate text-xs text-muted-foreground">
               {sourceUrl ? (
                 <>
@@ -387,42 +440,6 @@ export function PlayerCard({
                 t("sound.playsFrom", { host })
               )}
             </div>
-          </div>
-          <div data-pane-chrome="" className="flex flex-wrap items-center gap-1.5">
-            {headerAction}
-            {!docked && (
-              <PaneAction ghost icon={GripHorizontal} data-player-drag-handle onKeyDown={key}>
-                {t("sound.move")}
-              </PaneAction>
-            )}
-            {docked ? (
-              <PaneAction
-                ghost
-                icon={PanelLeftOpen}
-                onClick={() => {
-                  const rect = card.current?.getBoundingClientRect();
-                  if (!rect) return setDocked(false);
-                  const at = clampToWindow(rect.right + 16, rect.top, size());
-                  setFloating(at.x, at.y);
-                }}
-              >
-                {t("sound.popOut")}
-              </PaneAction>
-            ) : (
-              slot && (
-                <PaneAction ghost icon={PanelLeftClose} onClick={() => setDocked(true)}>
-                  {t("sound.dock")}
-                </PaneAction>
-              )
-            )}
-            {watchUrl && (
-              <PaneAction ghost icon={ExternalLink} href={watchUrl} onClick={stop}>
-                {t("sound.openOn", { host: "YouTube" })}
-              </PaneAction>
-            )}
-            <PaneAction ghost icon={X} onClick={onClose}>
-              {t("sound.close")}
-            </PaneAction>
           </div>
         </header>
         {children}
@@ -527,7 +544,7 @@ export function ArtworkStage({
         "group/stage relative",
         !full && className,
         full &&
-          "flex items-center justify-center bg-black [&_iframe]:size-full [&_img]:aspect-auto [&_img]:size-full [&_img]:object-contain [&_video]:size-full",
+          "flex items-center justify-center bg-black [&>div:first-child]:size-full [&_iframe]:size-full [&_img]:aspect-auto [&_img]:size-full [&_img]:object-contain [&_video]:size-full [&_video]:object-contain",
         filled && "fixed inset-0 z-(--layer-popover)",
       )}
     >

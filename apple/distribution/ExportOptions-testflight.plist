@@ -16,6 +16,8 @@
 		<string>Heinzel iOS App Store Mini</string>
 		<key>team.heinzel.apple.widgets</key>
 		<string>Heinzel iOS Widgets App Store Mini</string>
+		<key>team.heinzel.apple.notifications</key>
+		<string>Heinzel iOS Notifications App Store Mini</string>
 	</dict>
 	<key>manageAppVersionAndBuildNumber</key>
 	<false/>

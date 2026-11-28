@@ -8,9 +8,7 @@ refused, and so are credentials inside a URL, which would end up in the uv recei
 A local path comes only from what the person typed, never from a catalog or a remote.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system._github",
-]
+__lazy_modules__ = ["heinzel.modules.system._github"]
 
 import base64
 import json
@@ -802,10 +800,7 @@ def checked_name(name: str, where: str) -> str:
 
 
 def browser_url(url: str | None, ref: str | None = None, subdirectory: str | None = None) -> str | None:
-    """A repository URL a browser opens: https only, without credentials or `.git`; None for anything else.
-
-    A plugin in a subdirectory gets `/tree/<ref>/<dir>`, the form GitHub and GitLab use.
-    """
+    """A browser's repository URL: https, no credentials or `.git`, `/tree/<ref>/<dir>` for a subdirectory, or None."""
     if not url:
         return None
     parts = urlsplit(url.removeprefix("git+"))

@@ -10,7 +10,8 @@ from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter
 from rich.text import Text
 
 from heinzel import HeinzelError
-from heinzel.modules.system.lifecycle._service import WebService, WebStatus
+from heinzel.modules.system.lifecycle._service import WebService
+from heinzel.modules.system.lifecycle._web_models import WebStatus
 
 
 class ClientLabels(BaseModel):

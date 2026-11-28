@@ -27,7 +27,7 @@ from heinzel.modules.system.client._recent import RecentClient, RecentUse, recen
 from heinzel.modules.system.client._state_directory import open_updater_file, private_directory
 from heinzel.modules.system.client._widget_fence import FenceConflictError
 from heinzel.modules.system.client._widget_fence import Request as FenceRequest
-from heinzel.modules.system.client._workspace_version import WorkspaceVersion
+from heinzel.modules.system.client._workspace_version import SlowWorkspaceFacts, WorkspaceVersion
 from heinzel.modules.system.client._workspace_version import observe as observe_workspace_version
 
 __all__ = [
@@ -41,6 +41,7 @@ __all__ = [
     "McpTokens",
     "RecentClient",
     "RecentUse",
+    "SlowWorkspaceFacts",
     "WorkspaceVersion",
     "observe_workspace_version",
     "open_updater_file",

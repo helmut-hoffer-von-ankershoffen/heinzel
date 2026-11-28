@@ -152,6 +152,23 @@ export const useSetSetting = () => {
   });
 };
 
+/** `hz system config set-many`: every change waiting for a restart, validated together and written in one save. */
+export const useSetSettings = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (variables: { assign: string[]; unset: string[] }) =>
+      unwrap(api.POST("/system/config/set-many", { params: { query: { ...variables, scope: "user" } } })),
+    onSettled: async (_data, _error, variables) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: keys.system.config.show }),
+        ...([...variables.assign, ...variables.unset].some((change) => change.startsWith("org."))
+          ? [client.invalidateQueries({ queryKey: keys.org.show })]
+          : []),
+      ]);
+    },
+  });
+};
+
 /** `hz system config reveal <scope>`: the file manager on the hz machine opens at that configuration file. */
 export const useRevealConfig = () =>
   useMutation({
@@ -301,6 +318,22 @@ const SIGN_IN_ENDED = new Set(["succeeded", "failed", "cancelled", "timed-out"])
 
 /** The server no longer knows this flow, for example because hz restarted. */
 export const signInFlowMissing = (error: unknown): boolean => error instanceof ApiError && error.status === 400;
+
+/** `hz system connector access`: which permissions a connector holds, needs or can ask for. */
+export const useConnectorAccess = (name: string | null, epoch: number) =>
+  useQuery({
+    queryKey: keys.system.connector.access(name, epoch),
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET("/system/connector/access", {
+          params: { query: { name: name ?? "" } },
+          middleware: authorityMiddleware(epoch),
+          signal,
+        }),
+      ),
+    enabled: Boolean(name),
+    retry: false,
+  });
 
 /** `hz system connector flow`: a running sign-in, polled every second and a half until it ends. */
 export const useSignInFlow = (flow: string | null, epoch: number) =>

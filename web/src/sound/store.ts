@@ -145,6 +145,11 @@ export function selectAlbum(cover = true): void {
   set({ albumSelected: true, albumCover: cover, playing: false, started: false, soundscape: null });
 }
 
+/** The album cover or the current track's art, as the host shows it now; nothing else about the session changes. */
+export function showAlbumCover(cover: boolean): void {
+  if (state.albumSelected && state.albumCover !== cover) set({ albumCover: cover });
+}
+
 /** The host has already stopped. A passive update cannot issue a new transport command. */
 export function finishAlbumSession(): void {
   if (state.albumSelected) set({ albumSelected: false });

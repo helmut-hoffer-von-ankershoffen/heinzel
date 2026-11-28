@@ -134,3 +134,71 @@ def test_app_information_reads_signing_from_the_signature(tmp_path: Path) -> Non
     result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=scaled(20))
     assert result.returncode == 0, result.stderr
     assert "PASS: app signing facts come from the signature, never a guess" in result.stdout
+
+
+def _compile(tmp_path: Path, name: str, *sources: str) -> Path:
+    binary = tmp_path / name
+    subprocess.run(
+        ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", *sources, "-o", str(binary)],
+        cwd=ROOT,
+        check=True,
+        timeout=scaled(120),
+    )
+    return binary
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Swift fixture requires macOS")
+@pytest.mark.timeout(func_only=True)
+def test_directory_status_is_live_sorted_and_recovers_without_the_user(tmp_path: Path) -> None:
+    binary = _compile(
+        tmp_path,
+        "directory-status",
+        "apple/App/BrowserNetwork.swift",
+        "apple/App/Endpoint.swift",
+        "apple/App/WorkspaceDirectory.swift",
+        "apple/App/WorkspaceDirectoryRow.swift",
+        "apple/tests/WorkspaceDirectoryStatusTests.swift",
+    )
+    result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=scaled(20))
+    assert result.returncode == 0, result.stderr
+    for line in (
+        "PASS: removing a workspace clears its WebKit data and keeps other workspaces' data",
+        "PASS: the directory sorts by name, locale-aware and stable, ties by address",
+        "PASS: Online comes only from a fresh live probe and turns Not reachable when the host goes away",
+        "PASS: the row status shows live reachability and the problem, never Current",
+        "PASS: a live version wins; a recorded one is labelled last seen",
+        "PASS: the connect sheet offers Retry, Choose another workspace and Close and ends on success",
+        "PASS: reachable, unreachable, reachable reconnects without user action",
+    ):
+        assert line in result.stdout
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI and AppKit")
+@pytest.mark.timeout(func_only=True)
+def test_start_screen_actions_logo_and_title_line_up(tmp_path: Path) -> None:
+    binary = _compile(
+        tmp_path,
+        "start-alignment",
+        "apple/App/WorkspaceDirectoryRow.swift",
+        "apple/tests/WorkspaceStartAlignmentTests.swift",
+    )
+    logo = ROOT / "apple/Shared/Brand.xcassets/HeinzelCrew.imageset/HeinzelCrew.svg"
+    result = subprocess.run([str(binary), str(logo)], capture_output=True, text=True, check=False, timeout=scaled(30))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.count("PASS: + and - share one vertical axis") == 3
+    assert "PASS: the logo ink and title block share a centre and the rows' leading inset" in result.stdout
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI and AppKit")
+@pytest.mark.timeout(func_only=True)
+def test_information_is_a_property_list_that_copies_in_full(tmp_path: Path) -> None:
+    binary = _compile(
+        tmp_path,
+        "information-list",
+        "apple/App/WorkspaceInformationSurface.swift",
+        "apple/tests/WorkspaceInformationListTests.swift",
+    )
+    result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=scaled(30))
+    assert result.returncode == 0, result.stderr
+    assert "PASS: Information text shortens for display and copies every value in full" in result.stdout
+    assert "PASS: Information is one column on iPhone, two from 700 pt, stacked at accessibility sizes" in result.stdout

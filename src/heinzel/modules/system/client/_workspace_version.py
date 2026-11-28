@@ -1,8 +1,11 @@
 """Authenticated, explicitly observed workspace versions; never infer a running daemon from its registration."""
 
+import threading
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from math import isfinite
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
@@ -101,12 +104,17 @@ def _source(installation: Installation) -> Literal["pypi", "release", "edge", "u
     return "edge" if pin.is_edge else _SOURCES.get(pin.kind)
 
 
+_CHANNELS: dict[str, Literal["stable", "edge", "main"]] = {"stable": "stable", "edge": "edge", "main": "main"}
+
+
 def _channel(kernel: object) -> Literal["stable", "edge", "main"] | None:
     try:
-        channel = kernel.settings.update_channel  # type: ignore[attr-defined] # every head kernel has settings
+        channel: object = getattr(
+            getattr(kernel, "settings", None), "update_channel", None
+        )  # every head kernel has settings
     except (AttributeError, HeinzelError, OSError, ValueError):
         return None
-    return cast("Literal['stable', 'edge', 'main']", channel) if channel in {"stable", "edge", "main"} else None
+    return _CHANNELS.get(channel) if isinstance(channel, str) else None
 
 
 def _installed(kernel: "_kernel_view.KernelView") -> WorkspaceInstalledVersion:
@@ -187,12 +195,72 @@ def _daemon(kernel: "_head_view.OperationKernel", now: datetime) -> WorkspaceDae
         return WorkspaceDaemonVersion()
 
 
-def observe(kernel: "_head_view.OperationKernel", initialized: datetime) -> WorkspaceVersion:
-    """The version facts of this server, read now: what it runs, what is installed, what the daemon last said."""
+type _SlowPair = tuple[WorkspaceInstalledVersion, WorkspaceDaemonVersion]
+
+
+class SlowWorkspaceFacts:
+    """The installed-version and daemon-status checks, kept off the request path.
+
+    Both can run subprocesses (the tool receipt, the service manager) that take seconds on a busy or just-woken
+    host, longer than a client waits. A request answers from the last result and starts at most one background
+    refresh once it is older than `ttl`; only the very first request waits, and for `first_wait` at most. Until a
+    result exists the facts stay unknown, never guessed. The daemon part carries its own `status_observed_at`.
+    """
+
+    def __init__(
+        self,
+        kernel: "_head_view.OperationKernel",
+        *,
+        ttl: float = 10.0,
+        first_wait: float = 1.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._kernel = kernel
+        self._ttl = ttl
+        self._first_wait = first_wait
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._value: _SlowPair | None = None
+        self._at = 0.0
+        self._refresh: threading.Event | None = None
+
+    def read(self) -> _SlowPair:
+        with self._lock:
+            value = self._value
+            pending = None
+            if self._refresh is None and (value is None or self._clock() - self._at >= self._ttl):
+                pending = self._refresh = threading.Event()
+                threading.Thread(target=self._run, args=(pending,), name="hz-workspace-facts", daemon=True).start()
+        if value is None and pending is not None:
+            pending.wait(self._first_wait)
+            with self._lock:
+                value = self._value
+        return value or (WorkspaceInstalledVersion(), WorkspaceDaemonVersion())
+
+    def _run(self, done: threading.Event) -> None:
+        try:
+            value = (_installed(self._kernel), _daemon(self._kernel, datetime.now(UTC)))
+        except Exception:  # noqa: BLE001 - a failed check keeps the last result; the next request tries again
+            value = None
+        with self._lock:
+            if value is not None:
+                self._value, self._at = value, self._clock()
+            self._refresh = None
+        done.set()
+
+
+def observe(
+    kernel: "_head_view.OperationKernel", initialized: datetime, facts: SlowWorkspaceFacts | None = None
+) -> WorkspaceVersion:
+    """The version facts of this server: what it runs is read now.
+
+    What is installed and what the daemon last said are read now too, or with `facts` from its background result.
+    """
     now = datetime.now(UTC)
+    installed, daemon = facts.read() if facts is not None else (_installed(kernel), _daemon(kernel, now))
     return WorkspaceVersion(
         observed_at=now,
         web=WorkspaceWebVersion(version=__version__, observed_since=initialized, running_since=_process_started(now)),
-        installed=_installed(kernel),
-        daemon=_daemon(kernel, now),
+        installed=installed,
+        daemon=daemon,
     )

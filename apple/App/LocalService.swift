@@ -330,6 +330,20 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         watch()
     }
 
+    func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        PushNotifications.shared.received(token: token)
+    }
+
+    func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        PushNotifications.shared.failed()
+    }
+
+    // A Mac opens its pushes itself (ADR 0176): a notice to post, or the notices seen elsewhere to remove.
+    func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        guard let sealed = userInfo["e"] as? String, let hint = userInfo["k"] as? String else { return }
+        Task { @MainActor in await PushNotifications.shared.received(remote: sealed, hint: hint) }
+    }
+
     /// Closing the window keeps Heinzel running: the menu bar item, widgets and the retained workspace live on.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 

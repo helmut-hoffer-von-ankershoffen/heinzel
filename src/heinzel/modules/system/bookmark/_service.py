@@ -5,6 +5,7 @@ browsing data keeps it. A removed entry stays restorable until newer removals pu
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.bookmark._fetch",
     "heinzel.modules.system.bookmark._models",
 ]
 

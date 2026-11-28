@@ -43,6 +43,8 @@ test("the window spreads the platform options and relays full screen to the web"
   assert.match(main, /window\.on\("leave-full-screen", \(\) => window\.webContents\.send\("hz:fullscreen", false\)\)/);
 });
 
+class FakeSelect { constructor(attributes) { this.attributes = attributes; } hasAttribute(name) { return this.attributes.includes(name); } }
+
 function loadPreload(platform) {
   const exposed = {};
   const listeners = new Map();
@@ -54,17 +56,30 @@ function loadPreload(platform) {
   };
   const contextBridge = { exposeInMainWorld: (name, value) => { exposed[name] = value; } };
   const documentListeners = [];
+  const handlers = new Map();
   const document = { addEventListener: (name, handler, capture) => {
     assert.equal(typeof handler, "function"); assert.equal(capture, true); documentListeners.push(name);
+    handlers.set(name, handler);
   } };
   runInNewContext(preload, {
     require: (name) => { assert.equal(name, "electron"); return { contextBridge, ipcRenderer }; },
     globalThis: { navigator: { platform } },
     document,
+    HTMLSelectElement: FakeSelect,
   });
-  assert.deepEqual(documentListeners, ["pointerdown", "keydown", "click", "pointerup", "click"]);
-  return { bridge: exposed.heinzelDesktop, listeners, invoked };
+  assert.deepEqual(documentListeners, ["pointerdown", "keydown", "click", "pointerup", "change", "click"]);
+  return { bridge: exposed.heinzelDesktop, listeners, invoked, handlers };
 }
+
+test("only a trusted change of the album's track menu counts as the person's input", () => {
+  const { invoked, handlers } = loadPreload("MacIntel");
+  const change = handlers.get("change");
+  change({ isTrusted: true, target: new FakeSelect(["data-album-track"]) });
+  change({ isTrusted: false, target: new FakeSelect(["data-album-track"]) });
+  change({ isTrusted: true, target: new FakeSelect([]) });
+  change({ isTrusted: true, target: { hasAttribute: () => true } });
+  assert.deepEqual(invoked, [["hz:user-activation"]]);
+});
 
 test("the bridge exposes frozen macOS insets and none elsewhere", () => {
   const mac = loadPreload("MacIntel").bridge;

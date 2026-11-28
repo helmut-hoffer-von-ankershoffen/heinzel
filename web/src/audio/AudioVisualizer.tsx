@@ -937,10 +937,10 @@ export function AudioVisualizer({
         )}
       {settings.master && framed && !session && !requesting && canPromptForSource && (
         <SourcePrompt
-          remembered={remembered}
           onSystem={systemOffered ? () => choose("system") : null}
           onTab={sharing ? () => choose("tab") : null}
           tabLabel={workspaceAudio ? "Use workspace audio" : "Share this tab"}
+          tabLast={!workspaceAudio}
           onMic={listenable ? () => choose("mic") : null}
         />
       )}
@@ -961,26 +961,33 @@ function playfulTarget(): string {
   return `${window.location.pathname}?${params}${window.location.hash}`;
 }
 
-/** The one compact question, once music plays in a frame: browsers require the person's own yes. On a phone or a short
- * landscape screen a floating card would cover the player it asks about, so there the question stays in the Audio
- * pane. */
+/** The one compact question, once music plays in a frame: browsers require the person's own yes. Sources that need no
+ * share prompt come first (h2a): system audio, the desktop's workspace audio, the microphone; a browser tab share,
+ * with its sharing bar, comes last. On a phone or a short landscape screen a floating card would cover the player it
+ * asks about, so there the question stays in the Audio pane. */
 function SourcePrompt({
-  remembered,
   onSystem,
   onTab,
   tabLabel,
+  tabLast,
   onMic,
 }: {
-  remembered: Remembered;
   onSystem: (() => void) | null;
   /** Null where the browser cannot share a tab's audio (every iPhone browser). */
   onTab: (() => void) | null;
   tabLabel: string;
+  /** A browser tab share shows the browser's sharing bar, so it is offered after the microphone. */
+  tabLast: boolean;
   /** Null when the microphone API is unavailable. */
   onMic: (() => void) | null;
 }) {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
+  const tab = onTab && (
+    <Button size="sm" variant="outline" onClick={onTab}>
+      {tabLabel}
+    </Button>
+  );
   return createPortal(
     <aside
       aria-label="Let Heinzel see the music"
@@ -989,24 +996,17 @@ function SourcePrompt({
       <p className="mb-2 font-medium">Let Heinzel see the music?</p>
       <div className="flex flex-wrap gap-2">
         {onSystem && (
-          <Button size="sm" onClick={onSystem}>
+          <Button size="sm" variant="outline" onClick={onSystem}>
             Use system audio
           </Button>
         )}
-        {onTab && (
-          <Button size="sm" variant={onSystem || remembered === "mic" ? "outline" : "default"} onClick={onTab}>
-            {tabLabel}
-          </Button>
-        )}
+        {!tabLast && tab}
         {onMic && (
-          <Button
-            size="sm"
-            variant={!onSystem && (remembered === "mic" || !onTab) ? "default" : "outline"}
-            onClick={onMic}
-          >
+          <Button size="sm" variant="outline" onClick={onMic}>
             Use microphone
           </Button>
         )}
+        {tabLast && tab}
         <Button size="sm" variant="ghost" aria-label="Not now" onClick={() => setDismissed(true)}>
           Not now
         </Button>

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { shell } from "@/test/fixtures";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -579,4 +579,104 @@ it("rounds the artwork concentric with the card when docked and when floating (8
   // The 12px card corner minus a 4px inset gives the 8px art corner.
   expect(stage()).toHaveClass("overflow-hidden", "rounded-lg");
   expect(stage().parentElement).toHaveClass("px-1", "pt-1");
+});
+
+describe("the current track title follows real playback (x1oma)", () => {
+  const second = {
+    ...downloading,
+    title: "Berlin Evening",
+    media: { ...downloading.media, selectedTrackID: "berlin-evening" },
+  } as AlbumSnapshot;
+  const title = (player: HTMLElement, name: string) => within(player).findByText(name, { selector: "p" });
+
+  it("shows the playing track after the album is picked from the speaker, and after Next", async () => {
+    let status: AlbumSnapshot = { ...downloading, playing: false, active: false };
+    const album = vi.fn(async (action: AlbumAction) => {
+      if (action === "play") status = { ...downloading, playing: true, active: true };
+      if (action === "next") status = { ...second, playing: true, active: true };
+      return status;
+    });
+    vi.stubGlobal("heinzelDesktop", { album });
+    const { user, dialog } = await open();
+    await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
+    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+    expect(await title(player, "Berlin Morning")).toBeInTheDocument();
+    await user.click(within(player).getByRole("button", { name: "Next track" }));
+    expect(await title(player, "Berlin Evening")).toBeInTheDocument();
+  });
+
+  it("shows the restored track on start, paused too, and a track changed by the widget or system player", async () => {
+    let status: AlbumSnapshot = { ...downloading, playing: true, active: true, albumArtwork: true };
+    const album = vi.fn(async () => status);
+    vi.stubGlobal("heinzelDesktop", { album });
+    await open();
+    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+    expect(await title(player, "Berlin Morning")).toBeInTheDocument();
+    status = { ...second, playing: false, active: true, albumArtwork: false };
+    act(() => window.dispatchEvent(new Event("heinzel-album-change")));
+    expect(await title(player, "Berlin Evening")).toBeInTheDocument();
+    expect(within(player).getByRole("button", { name: "Play Album" })).toBeInTheDocument();
+    // The host now shows this track's art too, not the album cover the session started with.
+    await waitFor(() => expect(soundState().albumCover).toBe(false));
+  });
+});
+
+describe("Share in the player header (q0h28)", () => {
+  const playing = async () => {
+    const album = vi.fn(async (_action: AlbumAction) => downloading);
+    return album;
+  };
+  const header = (player: HTMLElement) => player.querySelector("header") as HTMLElement;
+
+  it("puts Share, pop-out and close in one row on the album title's line, the byline full width below", async () => {
+    vi.stubGlobal("heinzelDesktop", { album: await playing() });
+    await open();
+    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+    const top = header(player).querySelector("[data-player-title-row]") as HTMLElement;
+    const byline = header(player).querySelector("[data-player-byline-row]") as HTMLElement;
+    expect(within(top).getByText(ALBUM_TITLE)).toBeInTheDocument();
+    const chrome = top.querySelector("[data-pane-chrome]") as HTMLElement;
+    const names = within(chrome)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    expect(names).toEqual(["Share", "Pop the player out of the sidebar", "Stop and close the player"]);
+    // One row: the controls never wrap under each other.
+    expect(chrome).toHaveClass("flex-nowrap");
+    expect(within(chrome).getByRole("button", { name: "Share" })).toHaveAttribute("title", "Share");
+    // The byline has the card's full width: nothing else shares its row.
+    expect(within(byline).getByText(/Latent Heinzels/)).toBeInTheDocument();
+    expect(within(byline).queryAllByRole("button")).toEqual([]);
+  });
+
+  it("hands the current track's page to the native host's share sheet", async () => {
+    const share = vi.fn(async () => true);
+    vi.stubGlobal("heinzelDesktop", { album: await playing(), share });
+    const { user } = await open();
+    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+    await user.click(within(player).getByRole("button", { name: "Share" }));
+    expect(share).toHaveBeenCalledWith({
+      title: "Berlin Morning",
+      url: "https://soundcloud.com/latentheinzels/berlin-morning-riemanns",
+    });
+  });
+
+  it("uses the browser's share sheet, else copies the link and says so", async () => {
+    vi.stubGlobal("heinzelDesktop", { album: await playing() });
+    const webShare = vi.fn(async () => {});
+    Object.defineProperty(navigator, "share", { value: webShare, configurable: true });
+    const { user } = await open();
+    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+    await user.click(within(player).getByRole("button", { name: "Share" }));
+    expect(webShare).toHaveBeenCalledWith({
+      title: "Berlin Morning",
+      url: "https://soundcloud.com/latentheinzels/berlin-morning-riemanns",
+    });
+    Reflect.deleteProperty(navigator, "share");
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await user.click(within(player).getByRole("button", { name: "Share" }));
+    expect(writeText).toHaveBeenCalledWith("https://soundcloud.com/latentheinzels/berlin-morning-riemanns");
+    expect(await screen.findByRole("status", { name: "Link copied" })).toHaveTextContent("Link copied");
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
 });

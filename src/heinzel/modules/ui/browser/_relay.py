@@ -6,6 +6,8 @@ same one policy as in-process, so a commit is proposed here and the sender only 
 agent is always `local`, an outside agent; the sender cannot name another. Every other tool and name is refused.
 """
 
+__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._service"]
+
 import logging
 from threading import Lock
 

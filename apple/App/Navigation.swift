@@ -337,6 +337,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         NotificationCenter.default.addObserver(
             self, selector: #selector(nativeNoticeChanged), name: WorkspaceNotifications.changed, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(pushTokenChanged), name: PushNotifications.tokenChanged, object: nil
+        )
         #if os(macOS)
         NotificationCenter.default.addObserver(
             self, selector: #selector(menuAction), name: WorkspaceMenuRequest.notification, object: nil
@@ -538,6 +541,14 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         let startsAudio = message.name == "heinzelAudio" && message.body as? String == "start"
         let enablesNotices = message.name == "heinzelNotices"
             && (message.body as? [String: Any])?["action"] as? String == "enable"
+        // Share opens a system sheet: only right after the person's own click or key press.
+        if message.name == "heinzelShare" {
+            guard case .idle = provisionalLoad, verifiedWorkspace(for: message) != nil,
+                  externalLinks.consumeActivation() else {
+                replyHandler(false, nil)
+                return
+            }
+        }
         if message.name == "heinzelAlbum", message.body as? String != "status" {
             guard case .idle = provisionalLoad, verifiedWorkspace(for: message) != nil,
                   externalLinks.consumeActivation() else {
@@ -558,6 +569,26 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             let (value, error) = await handle(message, at: revision)
             replyHandler(value, error)
         }
+    }
+
+    /// The platform's share sheet for one public listening link (q0h28).
+    private func presentShare(_ target: ShareTarget, from view: WKWebView) -> Bool {
+        #if os(macOS)
+        guard let window = view.window, window.isKeyWindow, window.attachedSheet == nil else { return false }
+        let point = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        let picker = NSSharingServicePicker(items: [target.url as NSURL])
+        picker.show(relativeTo: NSRect(x: point.x, y: point.y, width: 1, height: 1), of: view, preferredEdge: .minY)
+        return true
+        #else
+        guard let window = view.window, window.isKeyWindow,
+              window.windowScene?.activationState == .foregroundActive,
+              let presenter = window.rootViewController, presenter.presentedViewController == nil else { return false }
+        let sheet = UIActivityViewController(activityItems: [target.url], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = view
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        presenter.present(sheet, animated: true)
+        return true
+        #endif
     }
 
     @objc private func albumChanged() {
@@ -694,6 +725,11 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             return (true, nil)
         }
         #endif
+        if message.name == "heinzelShare" {
+            guard revision == documentRevision, case .idle = provisionalLoad,
+                  let target = ShareTarget(message.body) else { return (false, nil) }
+            return (presentShare(target, from: workspace), nil)
+        }
         if message.name == "heinzelNotices", let request = message.body as? [String: Any] {
             guard revision == documentRevision, case .idle = provisionalLoad else {
                 return (nil, "Workspace command unavailable")
@@ -814,6 +850,13 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             return await notices.setEnabled(false, for: endpoint, workspaceIsCurrent: current) { false }
         case "show": return await notices.show(request, for: endpoint, workspaceIsCurrent: current)
         case "take": return notices.takeOpenedPath(for: endpoint)
+        case "push-enable":
+            guard current() else { return ["problem": "Open this workspace first."] }
+            return await PushNotifications.shared.enable(scope: notices.scope(for: endpoint))
+        case "push-status": return PushNotifications.shared.status(scope: notices.scope(for: endpoint))
+        case "push-disable":
+            guard current() else { return ["problem": "Open this workspace first."] }
+            return PushNotifications.shared.disable(scope: notices.scope(for: endpoint))
         default: return nil
         }
     }
@@ -858,6 +901,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
     #endif
 
+    /// APNs gave this device a new token: the page registers it again over its own connection (ADR 0176).
+    @objc private func pushTokenChanged() {
+        guard let workspace, workspace.url.map(endpoint.owns) == true else { return }
+        workspace.evaluateJavaScript("window.dispatchEvent(new Event('heinzel-push-refresh'))")
+    }
+
     @objc private func nativeNoticeChanged() {
         guard isSelected() else { return }
         guard let workspace, workspace.url.map(endpoint.owns) == true else { return }
@@ -869,6 +918,23 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard let workspace, workspace.url.map(endpoint.owns) == true else { return }
         workspace.evaluateJavaScript("window.dispatchEvent(new Event('hz:native-notice'))") { _, _ in
             // The event is advisory; a disconnected page needs no completion action.
+        }
+        if let reply = PushNotifications.shared.takeReply(scope: WorkspaceNotifications.shared.scope(for: endpoint)) {
+            Task { await deliverReply(reply, to: workspace) }
+        }
+    }
+
+    /// Hand a notification's inline reply to the page as a v1 `compose` (ADR 0170), retrying while it isn't ready.
+    private func deliverReply(_ envelope: [String: Any], to view: WKWebView) async {
+        for _ in 0..<20 {
+            let answer = try? await view.callAsyncJavaScript("""
+                const contract = window.heinzelNativeContract;
+                if (!contract || !contract.versions.includes(1)) return "not-ready";
+                const ack = await contract.deliver(envelope);
+                return ack && ack.ok === false ? ack.reason : "ok";
+                """, arguments: ["envelope": envelope], contentWorld: .page)
+            guard answer as? String == "not-ready" else { return }
+            try? await Task.sleep(for: .milliseconds(500))
         }
     }
 
@@ -961,6 +1027,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         }
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelWorkspaces", contentWorld: .page)
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelAlbum", contentWorld: .page)
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelShare", contentWorld: .page)
         #if os(iOS) && HEINZEL_APP_INTENTS
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelNowPlaying", contentWorld: .page)
         #endif

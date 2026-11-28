@@ -95,6 +95,7 @@ export const keys = {
     changelog: (newer: boolean) => ["system", "changelog", newer] as const,
     config: { show: ["system", "config", "show"] },
     connector: {
+      access: (name: string | null, epoch: number) => ["system", "connector", "access", name, epoch] as const,
       flow: (flow: string | null, epoch: number) => ["system", "connector", "flow", flow, epoch] as const,
       list: ["system", "connector", "list"],
     },
@@ -105,7 +106,11 @@ export const keys = {
     doctor: ["system", "doctor"],
     expert: ["system", "expert"],
     info: ["system", "info"],
-    notify: { list: ["system", "notify", "list"] },
+    notify: {
+      list: ["system", "notify", "list"],
+      push: ["system", "notify", "push"],
+      thisDevice: ["system", "notify", "push", "this-device"],
+    },
     plugin: {
       all: ["system", "plugin"],
       change: ["system", "plugin", "change"],

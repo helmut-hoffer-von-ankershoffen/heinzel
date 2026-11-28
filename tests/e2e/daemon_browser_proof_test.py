@@ -1,4 +1,4 @@
-"""Run the mounted daemon and plugin recovery browser contracts in focused CI."""
+"""Run the mounted daemon, plugin recovery and settings restart batch browser contracts in focused CI."""
 
 import os
 import subprocess
@@ -14,7 +14,9 @@ ROOT = Path(__file__).resolve().parents[2]
 BROWSER_CACHE = Path.home() / ("Library/Caches/ms-playwright" if sys.platform == "darwin" else ".cache/ms-playwright")
 
 
-@pytest.mark.parametrize("script", ["daemon-restart-proof.mjs", "plugin-recovery-proof.mjs"])
+@pytest.mark.parametrize(
+    "script", ["daemon-restart-proof.mjs", "plugin-recovery-proof.mjs", "settings-restart-batch.mjs"]
+)
 @pytest.mark.timeout(180)
 def test_daemon_restart_and_plugin_recovery_browser_contract(script, tmp_path):
     """Exercise actual UI components against isolated synthetic streaming responses."""

@@ -11,6 +11,8 @@ APP = "team.heinzel.apple"
 WIDGET = f"{APP}.widgets"
 GROUPS = "com.apple.security.application-groups"
 KEYCHAIN = "keychain-access-groups"
+APS = "com.apple.developer.aps-environment"
+PUSH_GROUP = "team.heinzel.push"
 
 
 def require(condition: object, message: str) -> None:
@@ -59,10 +61,20 @@ def verify_metadata(  # noqa: PLR0913 - independent release and bundle inputs
         expected = "YES" if cloud_sign_in else "NO"
         require(info.get("HeinzelCloudSignIn") == expected, f"iCloud sign-in is not {expected}")
         identifier = signed.get("com.apple.application-identifier")
-        own = [identifier] if isinstance(identifier, str) and identifier.endswith(f".{APP}") else None
+        prefix = identifier.partition(".")[0] if isinstance(identifier, str) else ""
+        # The profiled app also keeps the device's push key in its own group (ADR 0176).
+        own = (
+            [identifier, f"{prefix}.{PUSH_GROUP}"]
+            if isinstance(identifier, str) and identifier.endswith(f".{APP}")
+            else None
+        )
         require(
             signed.get(KEYCHAIN) == own if cloud_sign_in else KEYCHAIN not in signed,
             "signed Keychain group differs from iCloud sign-in",
+        )
+        require(
+            signed.get(APS) == "production" if cloud_sign_in else APS not in signed,
+            "signed push environment differs from iCloud sign-in",
         )
     if bundle_id == WIDGET:
         extension = info.get("NSExtension")

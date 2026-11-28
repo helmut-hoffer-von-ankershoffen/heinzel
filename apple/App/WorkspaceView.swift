@@ -85,6 +85,9 @@ struct WorkspaceView: WebRepresentable {
             context.coordinator, contentWorld: .page, name: "heinzelAlbum"
         )
         configuration.userContentController.addScriptMessageHandler(
+            context.coordinator, contentWorld: .page, name: "heinzelShare"
+        )
+        configuration.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .page, name: "heinzelWorkspaces"
         )
         #if os(iOS) && HEINZEL_APP_INTENTS
@@ -134,6 +137,7 @@ struct WorkspaceView: WebRepresentable {
         configuration.userContentController.addUserScript(WKUserScript(
             source: WorkspaceLegacyProfileMenu.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true
         ))
+        let pushMember = PushNotifications.enabledInBuild ? "push," : ""
         let connection = endpoint.origin.scheme == "https"
             ? "remoteWorkspace: true,"
             : "workspaceLinkStyle: '\(Endpoint.sharesHTTPSLinks ? "https" : "scheme")',"
@@ -176,8 +180,10 @@ struct WorkspaceView: WebRepresentable {
                         options ? { action, geometry: options } : action);
                 const browser = request => window.webkit.messageHandlers.heinzelBrowser.postMessage(request);
                 const notices = request => window.webkit.messageHandlers.heinzelNotices.postMessage(request);
+                const share = request => window.webkit.messageHandlers.heinzelShare.postMessage({ title: String(request?.title ?? ""), url: String(request?.url ?? "") });
+                const push = request => window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action });
                 Object.defineProperty(window, "heinzelDesktop", {
-                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, album, workspaceAudio: false, \(appBuildMember) \(audioMember) })
+                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, \(pushMember) album, share, workspaceAudio: false, \(appBuildMember) \(audioMember) })
                 });
             })();
             """,

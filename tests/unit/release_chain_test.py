@@ -729,7 +729,7 @@ def test_rules_without_required_checks_refuse_the_merge():
     [
         (None, None),
         ("head", "head differs"),
-        ("run", "first-attempt run moved"),
+        ("run", "or run moved"),
         ("tree", "merged with a different tree"),
     ],
 )
@@ -1462,11 +1462,16 @@ def test_hosted_release_writes_stay_inactive_until_queue_and_freeze_are_protecte
     assert "token probes are disabled" in mode
     assert "hosted release writes require the protected freeze and queue integration" in mode
     assert "dry=false" not in mode
-    for workflow, job_names in (("release-freeze.yml", ("freeze", "sync")), ("release-tail.yml", ("publish",))):
-        source = yaml.load((workflows / workflow).read_text(), Loader=yaml.BaseLoader)
-        assert "workflow_call" not in source["on"]
-        for job_name in job_names:
-            assert source["jobs"][job_name]["if"] == "github.event_name == 'workflow_call'"
+    source = yaml.load((workflows / "release-freeze.yml").read_text(), Loader=yaml.BaseLoader)
+    assert "workflow_call" not in source["on"]
+    for job_name in ("freeze", "sync"):
+        assert source["jobs"][job_name]["if"] == "github.event_name == 'workflow_call'"
+    # ADR 0172: the tail runs, dispatched on main by Release tag after Publish (or again to resume); never called.
+    tail = yaml.load((workflows / "release-tail.yml").read_text(), Loader=yaml.BaseLoader)
+    assert "workflow_call" not in tail["on"]
+    assert (
+        tail["jobs"]["publish"]["if"] == "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+    )
     publish = (workflows / "publish.yml").read_text()
     assert "DEFER_LATEST: ${{ steps.latest.outputs.defer_latest }}" in publish
     assert "true) latest=(--latest=false) ;;" in publish

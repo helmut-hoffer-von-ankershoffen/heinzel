@@ -19,6 +19,15 @@ _spec.loader.exec_module(guard)
 
 pytestmark = pytest.mark.unit
 REVISION = "a" * 40
+PUSH = "ABCDEFGHIJ.team.heinzel.push"
+SOURCE_FILES = [
+    guard.PROJECT,
+    guard.ENTITLEMENTS,
+    guard.APP_ENTITLEMENTS,
+    guard.NOTIFICATIONS_ENTITLEMENTS,
+    Path(guard.NOTIFICATIONS[1]),
+    *(Path(path) for path, _ in guard.TARGETS.values()),
+]
 SIGNED_ENTITLEMENTS = guard.signed_entitlements
 
 
@@ -30,9 +39,9 @@ def test_paired_products_map_source_revision(target):
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Apple project parsing uses plutil")
-@pytest.mark.parametrize("changed", [None, guard.PROJECT, *(Path(path) for path, _ in guard.TARGETS.values())])
+@pytest.mark.parametrize("changed", [None, *SOURCE_FILES])
 def test_source_rejects_each_file_from_the_footer_omission(tmp_path, changed):
-    for file in [guard.PROJECT, guard.ENTITLEMENTS, *(Path(path) for path, _ in guard.TARGETS.values())]:
+    for file in SOURCE_FILES:
         destination = tmp_path / file
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(guard.APPLE / file, destination)
@@ -61,14 +70,16 @@ def write_plist(path, values):
         ("App/iOS-Info.plist", None),
         ("App/iOS-Info.plist", ["audio"]),
         ("App/iOS-Info.plist", ["screen-capture"]),
-        ("App/iOS-Info.plist", ["screen-capture", "audio", "fetch"]),
+        ("App/iOS-Info.plist", ["screen-capture", "audio"]),
+        ("App/iOS-Info.plist", ["screen-capture", "audio", "remote-notification", "fetch"]),
         ("Widgets/iOS-Info.plist", ["screen-capture"]),
+        ("Widgets/iOS-Info.plist", ["remote-notification"]),
         ("Widgets/iOS-Info.plist", ["audio"]),
         ("Widgets/iOS-Info.plist", []),
     ],
 )
 def test_source_refuses_wrong_background_modes(tmp_path, target, modes):
-    for file in [guard.PROJECT, guard.ENTITLEMENTS, *(Path(path) for path, _ in guard.TARGETS.values())]:
+    for file in SOURCE_FILES:
         destination = tmp_path / file
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(guard.APPLE / file, destination)
@@ -102,14 +113,33 @@ def signed_archive(tmp_path, monkeypatch):
         if bundle == widget:
             info["NSExtension"] = {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}
         else:
-            info["UIBackgroundModes"] = ["screen-capture", "audio"]
+            info["UIBackgroundModes"] = list(guard.APP_MODES)
         write_plist(bundle / "Info.plist", info)
         signed[bundle] = {
             "application-identifier": private,
             "com.apple.developer.team-identifier": "ABCDEFGHIJ",
             guard.GROUPS: [guard.APP_GROUP],
-            guard.KEYCHAIN: [private, shared],
+            guard.KEYCHAIN: [private, shared] if bundle == widget else [private, shared, PUSH],
         }
+        if bundle == app:
+            signed[bundle][guard.APS] = "production"
+    service = app / "PlugIns/HeinzelNotificationService.appex"
+    service.mkdir(parents=True)
+    write_plist(
+        service / "Info.plist",
+        {
+            "CFBundleIdentifier": guard.NOTIFICATIONS[2],
+            "CFBundleVersion": "28",
+            guard.SOURCE_REVISION: REVISION,
+            "NSExtension": {"NSExtensionPointIdentifier": "com.apple.usernotifications.service"},
+            "HeinzelPushKeychainGroup": PUSH,
+        },
+    )
+    signed[service] = {
+        "application-identifier": f"ABCDEFGHIJ.{guard.NOTIFICATIONS[2]}",
+        "com.apple.developer.team-identifier": "ABCDEFGHIJ",
+        guard.KEYCHAIN: [PUSH],
+    }
     monkeypatch.setattr(guard, "signed_entitlements", signed.__getitem__)
     return tmp_path, app, widget, signed
 
@@ -129,11 +159,20 @@ def signed_archive(tmp_path, monkeypatch):
         ("app", "UIBackgroundModes", "screen-capture", "background capture modes"),
         ("app", "UIBackgroundModes", ["screen-capture"], "background capture modes"),
         ("app", "UIBackgroundModes", ["audio"], "background capture modes"),
-        ("app", "UIBackgroundModes", ["screen-capture", "audio", "fetch"], "background capture modes"),
+        ("app", "UIBackgroundModes", ["screen-capture", "audio"], "background capture modes"),
+        ("app", "UIBackgroundModes", [*guard.APP_MODES, "fetch"], "background capture modes"),
         ("widget", "UIBackgroundModes", ["screen-capture"], "background capture modes"),
         ("widget", "UIBackgroundModes", ["audio"], "background capture modes"),
         ("widget", "UIBackgroundModes", [], "background capture modes"),
         ("signed", guard.KEYCHAIN, [], "Signed private and shared Keychain"),
+        ("signed-app", guard.KEYCHAIN, ["ABCDEFGHIJ.team.heinzel.apple", "ABCDEFGHIJ.team.heinzel.widget"], "Keychain"),
+        ("signed-app", guard.APS, "development", "Signed push environment"),
+        ("signed-app", guard.APS, None, "Signed push environment"),
+        ("signed-service", guard.KEYCHAIN, [PUSH, "ABCDEFGHIJ.team.heinzel.widget"], "service Keychain"),
+        ("signed-service", guard.GROUPS, [guard.APP_GROUP], "shares more than its key"),
+        ("service", "NSExtension", {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}, "extension point"),
+        ("service", "CFBundleVersion", "26", "signed build number"),
+        ("service", "HeinzelPushKeychainGroup", None, "Keychain metadata"),
         ("signed", guard.GROUPS, [], "Signed widget App Group"),
         ("signed", "com.apple.developer.team-identifier", "ZYXWVUTSRQ", "share a signing team"),
     ],
@@ -141,10 +180,15 @@ def signed_archive(tmp_path, monkeypatch):
 def test_archive_refuses_wrong_metadata_or_entitlements(signed_archive, origin, key, value, message):
     tmp_path, app, widget, signed = signed_archive
     guard.check_archive(tmp_path, "28", REVISION)
-    if origin == "signed":
-        signed[widget][key] = value
+    service = app / "PlugIns/HeinzelNotificationService.appex"
+    if origin.startswith("signed"):
+        bundle = {"signed": widget, "signed-app": app, "signed-service": service}[origin]
+        if value is None:
+            signed[bundle].pop(key, None)
+        else:
+            signed[bundle][key] = value
     else:
-        info_path = (app if origin == "app" else widget) / "Info.plist"
+        info_path = {"app": app, "widget": widget, "service": service}[origin] / "Info.plist"
         info = guard.plist(info_path)
         if value is None:
             info.pop(key)
@@ -313,7 +357,7 @@ def test_upload_rejects_symlink_options_before_any_tool(signed_archive, monkeypa
 @pytest.mark.skipif(sys.platform != "darwin", reason="Apple project parsing uses plutil")
 def test_source_rejects_members_outside_selected_root(tmp_path, member):
     root = tmp_path / "apple"
-    for file in [guard.PROJECT, guard.ENTITLEMENTS, *(Path(path) for path, _ in guard.TARGETS.values())]:
+    for file in SOURCE_FILES:
         destination = root / file
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(guard.APPLE / file, destination)

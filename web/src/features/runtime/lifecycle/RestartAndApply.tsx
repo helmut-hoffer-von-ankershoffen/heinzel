@@ -37,6 +37,10 @@ type Props = {
   /** The change destroys something: its committing buttons are red. */
   destructive?: boolean;
   cancel?: { label: string; disabled?: boolean; onClick: () => void };
+  /** The action row sits in a bar that draws its own edge (SettingsRestartBar): no divider of its own. */
+  bare?: boolean;
+  /** Each new number runs the restart at once: the person already confirmed it elsewhere (Restart now). */
+  start?: number;
 };
 
 /** A shared explicit confirmation and recovery surface. It keeps the page mounted and never reloads user drafts. */
@@ -58,6 +62,8 @@ export function RestartAndApply({
   options,
   cancel,
   destructive = false,
+  start,
+  bare = false,
 }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [phase, setPhase] = useState<ApplyPhase | null>(null);
@@ -139,10 +145,19 @@ export function RestartAndApply({
     }
   };
 
+  const latest = useRef(run);
+  latest.current = run;
+  const started = useRef(start);
+  useEffect(() => {
+    if (start === undefined || start === started.current) return;
+    started.current = start;
+    void latest.current();
+  }, [start]);
+
   return (
     <div className="space-y-2 text-sm">
       {cancel ? (
-        <PaneActions align="end" words="all">
+        <PaneActions align="end" words="all" className={bare ? "mt-0 border-t-0 pt-0 pb-0" : undefined}>
           <PaneAction key="cancel" icon={X} disabled={cancel.disabled} onClick={cancel.onClick}>
             {cancel.label}
           </PaneAction>

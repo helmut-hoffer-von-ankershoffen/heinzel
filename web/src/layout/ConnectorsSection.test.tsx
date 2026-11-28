@@ -55,3 +55,27 @@ it("opens only the selected connector's installed diagnostics when requested", a
   fireEvent.click(screen.getByText("Diagnostics"));
   await waitFor(() => expect(screen.queryByText("Installed diagnostic for google")).not.toBeInTheDocument());
 });
+
+it("shows a long connector name whole on its card, wrapped instead of cut (yfgg)", () => {
+  const title = "Atlassian Jira, Confluence and Bitbucket Cloud for the whole team";
+  const connector = {
+    id: "atlassian",
+    title,
+    groups: ["atlassian"],
+    plugin: {
+      name: "atlassian",
+      distribution: "heinzel-atlassian",
+      summary: "Connects tracker and documents",
+      modules: ["atlassian"],
+      enabled: true,
+      first_party: true,
+      capabilities: ["atlassian:tracker"],
+      version: "1.0.0",
+    },
+  };
+  render(<ConnectorsSection connectors={[connector]} {...props} />);
+  const name = screen.getByText(title);
+  // A phone has no hover to read a cut name: the card wraps it, even a single long word.
+  expect(name).not.toHaveClass("truncate");
+  expect(name).toHaveClass("[overflow-wrap:anywhere]");
+});

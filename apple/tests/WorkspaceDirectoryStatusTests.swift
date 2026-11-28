@@ -1,0 +1,178 @@
+import Foundation
+
+/// A prober whose answers the test flips: reachable, then the host goes away, then it comes back.
+private final class FakeProber: @unchecked Sendable {
+    private let lock = NSLock()
+    private var reachable = true
+    private(set) var calls = 0
+
+    func set(_ value: Bool) { lock.withLock { reachable = value } }
+
+    func probe(_ origin: URL) async -> WorkspaceHostProbe {
+        lock.withLock {
+            calls += 1
+            return reachable ? WorkspaceHostProbe(.online, nil) : WorkspaceHostProbe(.offline, .unavailable)
+        }
+    }
+}
+
+@main struct WorkspaceDirectoryStatusTests {
+    static func row(_ name: String, _ host: String) -> RecentWorkspace {
+        RecentWorkspace(address: "https://\(host).example", hostName: name, lastUsed: .now, source: .iCloud)
+    }
+
+    static func verifyOrder() {
+        let rows = [row("Wren", "w1"), row("Alder", "a"), row("Wren", "w0"), row("Birch 10", "b10"), row("birch 2", "b2")]
+        let expected = ["https://a.example", "https://b2.example", "https://b10.example", "https://w0.example", "https://w1.example"]
+        for _ in 0..<20 {
+            let order = WorkspaceDirectoryOrder.sorted(rows.shuffled()).map(\.address)
+            precondition(order == expected, "Unstable or unsorted order: \(order)")
+        }
+        print("PASS: the directory sorts by name, locale-aware and stable, ties by address")
+    }
+
+    @MainActor static func verifyLiveReachability() async {
+        let origin = URL(string: "https://wren.example")!
+        let prober = FakeProber()
+        var ledger = WorkspaceReachabilityLedger()
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        precondition(WorkspaceRowStatus.text(network: true, fresh: ledger.fresh(origin, now: clock), probing: false,
+                                             needsSignIn: false) == "Checking…")
+        func round() async {
+            ledger.begin([origin])
+            precondition(WorkspaceRowStatus.text(network: true, fresh: nil, probing: ledger.probing.contains(origin),
+                                                 needsSignIn: false) == "Checking…")
+            await WorkspaceReachabilityLedger.probeAll([origin], now: { clock }, prober: { await prober.probe($0) },
+                                                      isCurrent: { true }) { origin, probe, at in
+                ledger.record(probe, for: origin, at: at)
+            }
+        }
+        func status() -> String {
+            WorkspaceRowStatus.text(network: true, fresh: ledger.fresh(origin, now: clock),
+                                    probing: ledger.probing.contains(origin), needsSignIn: false)
+        }
+        await round()
+        precondition(status() == "Online" && ledger.isReachable(origin, now: clock))
+        ledger.recordVersion("0.9.57", for: origin, at: clock)
+        precondition(ledger.liveVersion(origin, now: clock) == "0.9.57")
+        // A past success alone never stays Online.
+        clock += WorkspaceReachabilityLedger.freshness + 1
+        precondition(status() == "Unknown" || status() == "Checking…", "Stale success: \(status())")
+        precondition(!ledger.isReachable(origin, now: clock) && ledger.liveVersion(origin, now: clock) == nil)
+        await round()
+        precondition(status() == "Online")
+        prober.set(false)
+        clock += WorkspaceReachabilityLedger.interval
+        await round()
+        precondition(status() == "Not reachable", "After the host went away: \(status())")
+        precondition(ledger.liveVersion(origin, now: clock) == nil, "A live version must not outlive reachability")
+        prober.set(true)
+        clock += WorkspaceReachabilityLedger.interval
+        await round()
+        precondition(status() == "Online" && prober.calls == 4)
+        print("PASS: Online comes only from a fresh live probe and turns Not reachable when the host goes away")
+    }
+
+    static func verifyRowStatus() {
+        let wrong = WorkspaceHostProbe(.unknown, .wrongAddress)
+        precondition(WorkspaceRowStatus.text(network: true, fresh: wrong, probing: false, needsSignIn: false)
+                     == "Not reachable · Check the address")
+        precondition(WorkspaceRowStatus.text(network: false, fresh: nil, probing: false, needsSignIn: false)
+                     == "No network on this device")
+        precondition(WorkspaceRowStatus.text(network: true, fresh: WorkspaceHostProbe(.online, nil), probing: false,
+                                             needsSignIn: true) == "Online · Sign in")
+        precondition(WorkspaceRowStatus.text(network: true, fresh: WorkspaceHostProbe(.online, .denied), probing: false,
+                                             needsSignIn: false) == "Not reachable · Access denied")
+        print("PASS: the row status shows live reachability and the problem, never Current")
+    }
+
+    static func verifyVersionLabel() {
+        var recorded = WorkspaceVersionObservation(version: "0.9.50", observedAt: Date(timeIntervalSince1970: 1_763_000_000))
+        recorded.installedVersion = nil
+        precondition(WorkspaceVersionLabel.text(live: "0.9.57", recorded: recorded) == "v0.9.57")
+        let seen = WorkspaceVersionLabel.text(live: nil, recorded: recorded)
+        precondition(seen.hasPrefix("v0.9.50 · last seen "), seen)
+        precondition(WorkspaceVersionLabel.text(live: nil, recorded: nil) == "Version unknown")
+        precondition(WorkspaceVersionLabel.accessibility(live: nil, recorded: recorded).contains("last seen"))
+        print("PASS: a live version wins; a recorded one is labelled last seen")
+    }
+
+    static func verifyConnectFlow() {
+        let flow = WorkspaceConnectFlow(address: "https://wren.example", name: "Wren")
+        precondition(WorkspaceConnectFlow.finished(flow, address: flow.address, connected: true, error: nil) == nil)
+        let failed = WorkspaceConnectFlow.finished(flow, address: flow.address, connected: false, error: "Timed out")
+        precondition(failed?.phase == .failed("Timed out"))
+        precondition(WorkspaceConnectFlow.finished(flow, address: "https://other.example", connected: false, error: "x") == flow)
+        let retry = WorkspaceConnectFlow.choose(.retry, in: failed!)
+        precondition(retry.flow?.phase == .connecting && retry.retries && retry.clearsError)
+        precondition(WorkspaceConnectFlow.choose(.chooseAnother, in: failed!).flow == nil)
+        precondition(WorkspaceConnectFlow.choose(.chooseAnother, in: failed!).clearsError)
+        let close = WorkspaceConnectFlow.choose(.close, in: failed!)
+        precondition(close.flow == nil && !close.clearsError && !close.retries)
+        precondition(WorkspaceConnectFlow.choose(.cancel, in: flow).flow == nil)
+        print("PASS: the connect sheet offers Retry, Choose another workspace and Close and ends on success")
+    }
+
+    @MainActor static func verifyRecoveryRestart() async {
+        let origin = URL(string: "https://wren.example")!
+        let prober = FakeProber()
+        var ledger = WorkspaceReachabilityLedger()
+        var restart = WorkspaceRecoveryRestart()
+        var clock = Date(timeIntervalSince1970: 2_000_000)
+        var recovering = false
+        var reloads = 0
+        func tick() async {
+            await WorkspaceReachabilityLedger.probeAll([origin], now: { clock }, prober: { await prober.probe($0) },
+                                                      isCurrent: { true }) { origin, probe, at in
+                ledger.record(probe, for: origin, at: at)
+            }
+            if restart.observe(reachable: ledger.isReachable(origin, now: clock), recovering: recovering, now: clock) {
+                reloads += 1
+                // The app drops the stale recovery and reloads the page; the monitor then confirms it.
+                recovering = false
+            }
+            clock += WorkspaceReachabilityLedger.interval
+        }
+        await tick()
+        precondition(reloads == 0, "A healthy workspace must not reload")
+        prober.set(false)
+        recovering = true
+        await tick()
+        await tick()
+        precondition(reloads == 0, "An unreachable host must not be reloaded")
+        prober.set(true)
+        await tick()
+        precondition(reloads == 1 && !recovering, "The workspace must reconnect without user action")
+        await tick()
+        precondition(reloads == 1)
+        // Reachable but the page still fails: retry, but no more than once a minute.
+        recovering = true
+        await tick()
+        precondition(reloads == 1)
+        for _ in 0..<4 { await tick() }
+        precondition(reloads == 2, "Reloads: \(reloads)")
+        print("PASS: reachable, unreachable, reachable reconnects without user action")
+    }
+
+    static func verifySiteDataRemoval() {
+        let records = ["air.tail0.ts.net", "tail0.ts.net", "studio.example", "example"]
+        precondition(WorkspaceSiteData.recordsToRemove(host: "air.tail0.ts.net", keeping: ["studio.example"], records: records)
+                     == ["air.tail0.ts.net", "tail0.ts.net"])
+        // Another workspace on the same tailnet keeps the shared record; only the exact one goes.
+        precondition(WorkspaceSiteData.recordsToRemove(host: "air.tail0.ts.net", keeping: ["mini.tail0.ts.net"], records: records)
+                     == ["air.tail0.ts.net"])
+        precondition(WorkspaceSiteData.recordsToRemove(host: "AIR.tail0.ts.net", keeping: ["air.tail0.ts.net"], records: records)
+                     == ["air.tail0.ts.net", "tail0.ts.net"], "The removed host itself is not a workspace to keep")
+        print("PASS: removing a workspace clears its WebKit data and keeps other workspaces' data")
+    }
+
+    @MainActor static func main() async {
+        verifySiteDataRemoval()
+        verifyOrder()
+        await verifyLiveReachability()
+        verifyRowStatus()
+        verifyVersionLabel()
+        verifyConnectFlow()
+        await verifyRecoveryRestart()
+    }
+}

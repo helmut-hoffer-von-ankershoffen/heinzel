@@ -69,15 +69,7 @@ from heinzel.modules.team._models import (
     check_role,
     suggest_team_short_name,
 )
-from heinzel.modules.team._repo import (
-    GITHUB_REPOSITORY,
-    CommandFailed,
-    Run,
-    Runner,
-    check_url,
-    directory_name,
-    git,
-)
+from heinzel.modules.team._repo import GITHUB_REPOSITORY, CommandFailed, Run, Runner, check_url, directory_name, git
 from heinzel.modules.team._repo import github_repository as github_of
 from heinzel.modules.team._roster import Identity, check_source, draft_roster, identities, roster_command
 

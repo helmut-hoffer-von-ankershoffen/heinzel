@@ -28,7 +28,8 @@ export function AlbumControls({
   };
   return (
     <section aria-label="Album controls" className="min-w-0 space-y-1 px-3 pb-2">
-      {trackID && trackTitle && !showCover && (
+      {/* The host's current track, whenever one is loaded, playing or paused: the cover art never hides it (x1oma). */}
+      {trackID && trackTitle && (
         <div>
           {/* Focusable so keyboard users can reveal a truncated name too; hover and focus wrap it in full. */}
           <p

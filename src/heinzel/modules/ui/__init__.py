@@ -14,8 +14,9 @@ from heinzel import Check, Config, Kernel, Module, Settings, Status, __version__
 from heinzel import HeinzelError as HeinzelError
 from heinzel.kernel import HeadRefresh, Installation, PersistentWeb, WebHeadRefresh, WebOverview
 from heinzel.modules.system.lifecycle._runtime import runtime_checks
-from heinzel.modules.system.lifecycle._service import WebChange, WebRestart, WebService
+from heinzel.modules.system.lifecycle._service import WebService
 from heinzel.modules.system.lifecycle._strays import retire_strays
+from heinzel.modules.system.lifecycle._web_models import WebChange, WebRestart
 from heinzel.modules.ui._clients import UiStatus, read_status, render_status
 from heinzel.modules.ui._overview import WebOverviewService
 

@@ -1,0 +1,35 @@
+"""What the web service reports: its observed status, a restart request and an integration change."""
+
+from pydantic import BaseModel, Field
+
+
+class WebStatus(BaseModel):
+    """Observed OS ownership and live authenticated server identity; never contains a bearer credential."""
+
+    installed: bool = Field(description="Exact owned integration files and private installation record exist.")
+    loaded: bool = Field(description="The service manager identifies the exact installed service.")
+    ready: bool = Field(description="Its live private endpoint confirms PID, generation, port and web instance.")
+    port: int | None = Field(default=None, description="Fixed loopback port installed for this service.")
+    pid: int | None = Field(default=None, description="Current PID reported by the exact owned service manager.")
+    instance: str | None = Field(default=None, description="The live web lifecycle instance, when ready.")
+    version: str | None = Field(default=None, description="Code loaded by that live web server, when ready.")
+    problem: str | None = Field(default=None, description="A safe ownership or readiness problem.")
+
+
+class WebRestart(BaseModel):
+    """A restart request is distinct from observing its replacement."""
+
+    requested: bool = Field(description="The owned server accepted the restart request.")
+    retiring_instance: str = Field(description="The instance accepting the request; a replacement must differ.")
+    message: str = Field(description="How to independently verify the replacement.")
+
+
+class WebChange(BaseModel):
+    """An explicit OS integration change; loaded and ready are distinct observations."""
+
+    changed: bool = Field(description="Whether integration changed.")
+    dry_run: bool = Field(default=False, description="Whether no changes were made.")
+    files: dict[str, str] = Field(
+        default_factory=dict, description="Exact integration files, containing no credentials."
+    )
+    status: WebStatus = Field(description="The independently observed service state.")

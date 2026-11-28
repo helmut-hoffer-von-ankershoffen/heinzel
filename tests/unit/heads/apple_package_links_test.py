@@ -138,6 +138,7 @@ def test_icloud_mac_packaging_requires_separate_profiles_and_passes_them_to_xcod
         ("team", "profile signing team differs"),
         ("identifier", "application identifiers differ"),
         ("keychain", "Keychain group differs"),
+        ("push", "push environment differs"),
         ("group", "app group differs"),
         ("certificate", "does not authorize the signing certificate"),
         ("expired", "profile is expired"),
@@ -235,8 +236,11 @@ def _write_signing_fixture(contents: Path, *, widget: bool, problem: str | None)
         signed["com.apple.security.app-sandbox"] = True
     else:
         signed["com.apple.security.device.audio-input"] = True
-        signed["keychain-access-groups"] = [app_id]
+        signed["keychain-access-groups"] = [app_id, f"{prefix}.team.heinzel.push"]
+        # The fixture package is an Apple Development build (the script's default): development pushes only.
+        signed["com.apple.developer.aps-environment"] = "development"
         authorized["keychain-access-groups"] = [f"{prefix}.*"]
+        authorized["com.apple.developer.aps-environment"] = "development"
     profile = {
         "Platform": ["OSX"],
         "TeamIdentifier": [team],
@@ -258,6 +262,8 @@ def _write_signing_fixture(contents: Path, *, widget: bool, problem: str | None)
         authorized["com.apple.application-identifier"] = f"{prefix}.team.heinzel.apple"
     if not widget and problem == "keychain":
         authorized["keychain-access-groups"] = [f"{prefix}.team.heinzel.wrong"]
+    if not widget and problem == "push":
+        authorized["com.apple.developer.aps-environment"] = "production"
     if widget and problem == "group":
         signed["com.apple.security.application-groups"] = [f"{team}.team.heinzel.wrong"]
     (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle}))
