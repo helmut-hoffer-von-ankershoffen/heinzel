@@ -871,7 +871,7 @@ describe("The time zones editor (a list of tables by its schema)", () => {
     await waitFor(() => expect(calls.some((call) => call.url.includes("/system/config/set"))).toBe(true));
     expect(
       await screen.findByText(
-        "Saved. This server can't restart hz ui. Run `hz ui serve` in a terminal to apply these settings.",
+        "Saved. They take effect the next time this server starts.",
       ),
     ).toHaveAttribute("role", "status");
     expect(lastSet(calls)).toBe('[{ name = "Europe/Berlin", hours = [9, 17] }, { name = "America/New_York" }]');

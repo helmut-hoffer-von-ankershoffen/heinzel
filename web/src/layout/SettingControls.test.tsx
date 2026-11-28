@@ -319,7 +319,7 @@ describe("Schema setting metadata", () => {
     await user.click(screen.getByRole("switch", { name: "Enabled" }));
     expect(screen.getByTestId("restart-target")).toHaveTextContent("hz ui");
     expect(screen.getByTestId("deferred-message")).toHaveTextContent(
-      "Saved. This server can't restart hz ui. Run `hz ui serve` in a terminal to apply these settings.",
+      "Saved. They take effect the next time this server starts.",
     );
     expect(batch).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Unsupported restart" }));

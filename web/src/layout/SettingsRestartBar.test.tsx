@@ -105,7 +105,7 @@ describe("Settings that need a restart", () => {
     ]);
     expect(api.calls("/api/system/config/set")).toHaveLength(0);
     expect(api.restarts()).toBe(1);
-    expect(live?.textContent).toBe("Restarted. Your changes are applied.");
+    expect(live?.textContent).toBe("Restarted. Your changes are in effect.");
   });
 
   it("applies a live setting at once and leaves it out of the bar", async () => {
@@ -160,12 +160,12 @@ describe("Settings that need a restart", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("switch", { name: "Drafts" }));
     await user.click(screen.getByRole("button", { name: "Close settings" }));
-    const ask = screen.getByRole("alertdialog", { name: "Apply your changes?" });
+    const ask = screen.getByRole("alertdialog", { name: "Restart for your changes?" });
     expect(within(ask).getByText(/1 change needs a restart/)).toBeInTheDocument();
     expect(view.onClose).not.toHaveBeenCalled();
     await expectAccessible(ask);
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("alertdialog", { name: "Apply your changes?" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog", { name: "Restart for your changes?" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Close settings" }));
     await user.click(screen.getByRole("button", { name: "Keep for later" }));
     expect(view.onClose).toHaveBeenCalledOnce();
