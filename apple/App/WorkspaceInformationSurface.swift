@@ -1,4 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 enum InformationControl: Hashable { case version, back }
 
@@ -109,8 +114,8 @@ struct WorkspaceInformationSurface<Directory: View, Details: View>: View {
                         }
                         details().environment(\.workspaceInformationVisible, showsInformation)
                     }
-                    .frame(maxWidth: 450, alignment: .leading)
-                    .padding(20)
+                    .frame(maxWidth: 920, alignment: .leading)
+                    .padding(16)
                     .frame(maxWidth: .infinity)
                 }
                 .background(background)
@@ -143,4 +148,347 @@ private struct InformationFaceRotation: AnimatableModifier {
         content.rotation3DEffect(.degrees(degrees), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
             .opacity(abs(degrees) < 90 ? 1 : 0)
     }
+}
+
+// MARK: - Information as a property list
+
+/// One fact on the Information screen. The list renders it and Copy all serialises the same rows, so the two
+/// cannot drift. `display` nil shows an em dash; `full` is what Copy and VoiceOver use when it differs.
+struct InformationRow: Identifiable {
+    enum State: Equatable { case ok, attention, failed, off, optional, checking }
+    enum Kind { case plain, technical, status(State, detail: String?) }
+
+    let label: String
+    let display: String?
+    var full: String? = nil
+    var kind: Kind = .plain
+    var id: String { label }
+    var copied: String? { full ?? display }
+
+    static func plain(_ label: String, _ value: String?) -> Self { Self(label: label, display: value) }
+
+    static func technical(_ label: String, _ value: String?, display: String? = nil) -> Self {
+        Self(label: label, display: display ?? value, full: value, kind: .technical)
+    }
+
+    static func status(_ label: String, _ state: State, _ short: String, detail: String? = nil) -> Self {
+        Self(label: label, display: short, kind: .status(state, detail: detail == short ? nil : detail))
+    }
+}
+
+struct InformationSection: Identifiable {
+    let title: String
+    var rows: [InformationRow]
+    /// Collapsed by default below the rows, included in Copy all.
+    var details: [InformationRow] = []
+    var detailsTitle = "Service details"
+    var placeholder: String? = nil
+    var link: (title: String, url: URL)? = nil
+    var id: String { title }
+}
+
+enum InformationText {
+    static func revision(_ value: String?) -> String? { value.map { String($0.prefix(7)) } }
+
+    /// The bundle location without the home folder; on iPhone and iPad only the last two parts mean anything.
+    static func location(_ path: String, home: String, mobile: Bool) -> String {
+        if mobile {
+            let parts = path.split(separator: "/")
+            return parts.suffix(2).joined(separator: "/")
+        }
+        let trimmedHome = home.hasSuffix("/") ? String(home.dropLast()) : home
+        if !trimmedHome.isEmpty, path == trimmedHome || path.hasPrefix(trimmedHome + "/") {
+            return "~" + path.dropFirst(trimmedHome.count)
+        }
+        return path
+    }
+
+    static func operatingSystem(_ name: String, _ version: OperatingSystemVersion, build: String?) -> String {
+        let number = version.patchVersion == 0 ? "\(version.majorVersion).\(version.minorVersion)"
+            : "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
+        return name + " " + number + (build.map { " (" + $0 + ")" } ?? "")
+    }
+
+    /// The build in `ProcessInfo.operatingSystemVersionString` ("Version 27.0 (Build 25A123)").
+    static func build(in description: String) -> String? {
+        description.firstMatch(of: /Build ([A-Za-z0-9]+)/).map { String($0.1) }
+    }
+
+    static func date(_ value: Date?) -> String? { value?.formatted(date: .abbreviated, time: .shortened) }
+
+    static func stateWord(_ state: InformationRow.State) -> String {
+        switch state {
+        case .ok: "Passed"
+        case .attention: "Needs attention"
+        case .failed: "Failed"
+        case .off: "Off"
+        case .optional: "Optional"
+        case .checking: "Checking"
+        }
+    }
+
+    /// Plain text with every value in full, one `Label: value` line per row, sections as `## Title`.
+    static func copyAll(_ sections: [InformationSection]) -> String {
+        sections.map { section in
+            var lines = ["## " + section.title]
+            if let placeholder = section.placeholder { lines.append(placeholder) }
+            for row in section.rows + section.details {
+                let value = row.copied ?? "Not available"
+                if case .status(_, let detail) = row.kind, let detail {
+                    lines.append(row.label + ": " + value + " - " + detail)
+                } else {
+                    lines.append(row.label + ": " + value)
+                }
+            }
+            if let link = section.link { lines.append(link.title + ": " + link.url.absoluteString) }
+            return lines.joined(separator: "\n")
+        }.joined(separator: "\n\n")
+    }
+}
+
+enum InformationPasteboard {
+    @MainActor static func copy(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
+    }
+}
+
+struct InformationPalette {
+    var ink: Color = .primary
+    var muted: Color = .secondary
+    var accent: Color = .accentColor
+    var ok: Color = .green
+    var attention: Color = .orange
+    var failed: Color = .red
+    var rule: Color = .secondary.opacity(0.2)
+    var panel: Color = .white.opacity(0.63)
+}
+
+/// Cards of label/value rows: one column on iPhone, two side by side from 700 pt, label above value at
+/// accessibility sizes. Nothing smaller than `.subheadline`.
+struct InformationList: View {
+    let sections: [InformationSection]
+    var palette = InformationPalette()
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let half = (sections.count + 1) / 2
+        let left = Array(sections.prefix(half)), right = Array(sections.dropFirst(half))
+        VStack(alignment: .leading, spacing: 12) {
+            if typeSize.isAccessibilitySize {
+                column(sections)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 20) {
+                        column(left).frame(width: 450)
+                        column(right).frame(width: 450)
+                    }
+                    column(sections)
+                }
+            }
+            Text("Copy all includes your IP address and file paths.")
+                .font(.subheadline).foregroundStyle(palette.muted)
+        }
+    }
+
+    private func column(_ sections: [InformationSection]) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(sections) { section in card(section) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func card(_ section: InformationSection) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(section.title).font(.headline).foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 0) {
+                if let placeholder = section.placeholder {
+                    Text(placeholder).font(.subheadline).foregroundStyle(palette.muted)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                rows(section.rows)
+                if !section.details.isEmpty {
+                    Divider().overlay(palette.rule)
+                    DisclosureGroup(section.detailsTitle) { rows(section.details) }
+                        .font(.subheadline).foregroundStyle(palette.ink).tint(palette.accent)
+                        .padding(.vertical, 10)
+                }
+                if let link = section.link {
+                    Divider().overlay(palette.rule)
+                    Link(link.title, destination: link.url).font(.body)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
+            .background(palette.panel, in: RoundedRectangle(cornerRadius: 16))
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(palette.rule).allowsHitTesting(false) }
+        }
+    }
+
+    @ViewBuilder private func rows(_ rows: [InformationRow]) -> some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    if index > 0 { Divider().overlay(palette.rule) }
+                    InformationRowView(row: row, palette: palette, stacked: true)
+                }
+            }
+        } else {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    if index > 0 { Divider().overlay(palette.rule) }
+                    InformationRowView(row: row, palette: palette, stacked: false)
+                }
+            }
+        }
+    }
+}
+
+private struct InformationRowView: View {
+    let row: InformationRow
+    let palette: InformationPalette
+    let stacked: Bool
+    @State private var copied = false
+
+    var body: some View {
+        Group {
+            if stacked {
+                VStack(alignment: .leading, spacing: 2) {
+                    label
+                    HStack(alignment: .firstTextBaseline) { value; Spacer(minLength: 0); copyButton }
+                    detail
+                }
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            } else {
+                GridRow {
+                    label.frame(maxWidth: 150, alignment: .leading).gridColumnAlignment(.leading)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) { value; Spacer(minLength: 0); copyButton }
+                        .frame(minHeight: 44)
+                }
+                if detailText != nil {
+                    GridRow { detail.gridCellColumns(2).padding(.bottom, 10) }
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(accessibleValue)
+        .accessibilityActions {
+            if row.copied != nil, isTechnical { Button("Copy") { copy() } }
+        }
+        .contextMenu {
+            if let full = row.copied { Button("Copy", systemImage: "doc.on.doc") { InformationPasteboard.copy(full) } }
+            #if os(macOS)
+            if row.label == "Location", let full = row.full {
+                Button("Show in Finder", systemImage: "folder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: full)])
+                }
+            }
+            #endif
+        }
+    }
+
+    private var isTechnical: Bool { if case .technical = row.kind { true } else { false } }
+
+    private var detailText: String? { if case .status(_, let detail) = row.kind { detail } else { nil } }
+
+    private var accessibleValue: String {
+        guard let display = row.display else { return "Not available" }
+        if row.label == "Revision" { return display }
+        return [display, detailText].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private var label: some View {
+        Text(row.label).font(.subheadline).foregroundStyle(palette.muted)
+            .lineLimit(stacked ? nil : 2).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var value: some View {
+        if let display = row.display {
+            switch row.kind {
+            case .plain:
+                Text(verbatim: display).font(.body.monospacedDigit()).foregroundStyle(palette.ink)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            case .technical:
+                Text(verbatim: display).font(.callout.monospaced()).foregroundStyle(palette.ink)
+                    .lineLimit(stacked ? nil : 1).truncationMode(.middle).textSelection(.enabled)
+            case .status(let state, _):
+                if state == .checking {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text(verbatim: display).font(.body).foregroundStyle(palette.muted)
+                    }
+                } else {
+                    Label { Text(verbatim: display).foregroundStyle(palette.ink) } icon: {
+                        Image(systemName: symbol(state)).foregroundStyle(color(state))
+                    }
+                    .font(.body)
+                }
+            }
+        } else {
+            Text(verbatim: "—").font(.body).foregroundStyle(palette.muted)
+        }
+    }
+
+    @ViewBuilder private var detail: some View {
+        if let detailText {
+            Text(verbatim: detailText).font(.subheadline).foregroundStyle(palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var copyButton: some View {
+        if isTechnical, row.copied != nil {
+            Button(action: copy) {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc").foregroundStyle(palette.accent)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+            .help("Copy " + row.label)
+        }
+    }
+
+    private func copy() {
+        guard let full = row.copied else { return }
+        InformationPasteboard.copy(full)
+        copied = true
+        AccessibilityNotification.Announcement("Copied").post()
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            copied = false
+        }
+    }
+
+    private func symbol(_ state: InformationRow.State) -> String {
+        switch state {
+        case .ok: "checkmark.circle.fill"
+        case .attention: "exclamationmark.circle.fill"
+        case .failed: "xmark.circle.fill"
+        case .off: "minus.circle.fill"
+        case .optional: "info.circle"
+        case .checking: "circle.dotted"
+        }
+    }
+
+    private func color(_ state: InformationRow.State) -> Color {
+        switch state {
+        case .ok: palette.ok
+        case .attention: palette.attention
+        case .failed: palette.failed
+        default: palette.muted
+        }
+    }
+}
+
+/// A device check as Information shows it: its state and the sentence the indicators already use.
+struct InformationCheck: Equatable {
+    let state: InformationRow.State
+    let detail: String
+
+    static let checking = Self(state: .checking, detail: "Checking")
 }

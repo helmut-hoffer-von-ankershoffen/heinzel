@@ -59,16 +59,19 @@ private struct ConnectionFooter: View {
 
 private struct WorkspaceVersionDetails: View {
     let app: AppBuildObservation?
-    let checks: [(String, String)]
+    let checks: [(String, InformationCheck)]
     let internetClientAddress: String?
     let origin: URL?
     let name: String?
     let source: String?
+    /// Live reachability of the workspace from this device's probe, independent of the facts request.
+    let connection: (state: InformationRow.State, label: String)?
     let target: WorkspaceInformationRequest?
     let document: @MainActor @Sendable () -> WKWebView?
 
     @Environment(\.workspaceInformationVisible) private var visible
     @State private var facts = WorkspaceInformationFacts()
+    @State private var copiedAll = false
     #if os(macOS)
     @State private var signing: AppSigningFacts?
     #endif
@@ -79,48 +82,33 @@ private struct WorkspaceVersionDetails: View {
     }
 
     var body: some View {
-        let live = current?.version
-        VStack(alignment: .leading, spacing: 10) {
-            heading("Application")
-            fact("Name", "Heinzelmännchen")
-            fact("Variant", "Swift (native)")
-            fact("Version", heinzelAppBuild?.version ?? "Unknown")
-            fact("Build", heinzelAppBuild?.number ?? "Unknown")
-            fact("Revision", heinzelAppBuild?.revision)
-            #if os(macOS)
-            fact("Installed", date(signing?.installedAt) ?? "Unknown")
-            #endif
-            fact("Build first observed", date(app?.observedSince))
-            fact("Bundle path", Bundle.main.bundleURL.path(percentEncoded: false))
-            #if os(macOS)
-            fact("Signing", signing?.distributionLabel ?? "Checking")
-            fact("Signing team", signing.map { $0.team ?? "None" } ?? "Checking")
-            fact("Notarized", signing?.notarizedLabel ?? "Checking")
-            fact("iCloud sign-in", CloudSignInCapability.enabled(Bundle.main.infoDictionary) ? "In this build" : "Not in this build")
-            #endif
-            fact("Operating system", WorkspaceView.clientOS + " " + ProcessInfo.processInfo.operatingSystemVersionString)
-            fact("IP address", (origin == nil ? internetClientAddress : current?.clientAddress) ?? "Unknown")
-            ForEach(checks, id: \.0) { check in fact(check.0, check.1) }
-            if let origin, let name {
-                Divider()
-                heading("Backend")
-                fact("Name", name)
-                fact("Heinzel version", live?.version ?? "Unknown")
-                fact("Install source", live?.installSourceLabel ?? "Unknown")
-                fact("Update channel", live?.channelLabel ?? "Unknown")
-                fact("Installed", date(live?.installedUpdatedAt) ?? "Unknown")
-                fact("Address", origin.absoluteString)
-                fact("Background service", live?.backgroundServiceStatus ?? "Unknown")
-                fact("Uptime", live?.uptimeAtObservation.map(uptime) ?? "Unavailable")
-                fact("IP address", live?.backendIP ?? "Unavailable")
-                fact("Found via", source)
-                fact("Connection", origin.scheme == "http" ? "Local" : (live != nil ? "Online" : "Unknown"))
-                fact("Backend running since", date(live?.webRunningSince))
-                if let live { versionFacts(live) }
+        let sections = self.sections
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Spacer()
+                Button {
+                    InformationPasteboard.copy(InformationText.copyAll(sections))
+                    copiedAll = true
+                    AccessibilityNotification.Announcement("Information copied").post()
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copiedAll = false
+                    }
+                } label: {
+                    Label("Copy all", systemImage: copiedAll ? "checkmark" : "doc.on.doc")
+                        .font(.subheadline).frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(ConnectionPalette.accent)
+                #if os(macOS)
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                #endif
             }
+            InformationList(sections: sections, palette: InformationPalette(
+                ink: ConnectionPalette.ink, muted: ConnectionPalette.muted, accent: ConnectionPalette.accent,
+                ok: ConnectionPalette.ok, attention: Color(red: 0.52, green: 0.32, blue: 0.12),
+                failed: Color(red: 0.65, green: 0.21, blue: 0.20), rule: ConnectionPalette.rule))
         }
-        .font(.footnote)
-        .foregroundStyle(ConnectionPalette.muted)
         .task(id: request) { await facts.observe(request, view: document) }
         #if os(macOS)
         .task(id: visible) {
@@ -132,40 +120,126 @@ private struct WorkspaceVersionDetails: View {
         #endif
     }
 
-    @ViewBuilder private func versionFacts(_ version: WorkspaceVersionObservation) -> some View {
-        fact("Version report", date(version.backendObservedAt ?? version.observedAt))
-        fact("Web server initialized", date(version.webObservedSince))
-        fact("Installed version", version.differentInstalledVersion)
-        fact("Background service running version", version.daemonRunningVersion)
-        fact("Background service running since", date(version.daemonRunningSince))
-        fact("Background service observed version", version.daemonLastVersion)
-        fact("Background service tick observed", date(version.daemonLastObservedAt))
-        fact("Tick stale at report", version.daemonObservationStale.map { $0 ? "Yes" : "No" })
-        fact("Background service registration recorded", date(version.daemonRegisteredAt))
-        fact("Background service loaded at report", version.daemonLoaded.map { $0 ? "Yes" : "No" })
-        fact("Background service ownership verified at report", version.daemonOwned.map { $0 ? "Yes" : "No" })
-        fact("Background service status observed", date(version.daemonStatusObservedAt))
-        if version.version.range(of: #"^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$"#, options: .regularExpression) != nil,
-           let release = URL(string: "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v" + version.version) {
-            Link("Release details", destination: release)
+    private var sections: [InformationSection] {
+        var result = [appSection]
+        #if os(macOS)
+        result.append(signingSection)
+        #endif
+        result.append(deviceSection)
+        if let workspace = workspaceSection { result.append(workspace) }
+        return result
+    }
+
+    private var appSection: InformationSection {
+        let build = heinzelAppBuild
+        let path = Bundle.main.bundleURL.path(percentEncoded: false)
+        #if os(macOS)
+        let mobile = false
+        #else
+        let mobile = true
+        #endif
+        var rows: [InformationRow] = [
+            .plain("Name", "Heinzelmännchen"),
+            .plain("Version", build.map { $0.version + " (" + $0.number + ")" }),
+            .plain("Type", "Native"),
+            .technical("Revision", build?.revision, display: InformationText.revision(build?.revision)),
+        ]
+        #if os(macOS)
+        rows.append(.plain("Installed", InformationText.date(signing?.installedAt)))
+        #endif
+        rows.append(.plain("First seen", InformationText.date(app?.observedSince)))
+        rows.append(.technical("Location", path, display: InformationText.location(
+            path, home: FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false), mobile: mobile)))
+        return InformationSection(title: "App", rows: rows)
+    }
+
+    #if os(macOS)
+    private var signingSection: InformationSection {
+        let cloud = CloudSignInCapability.enabled(Bundle.main.infoDictionary)
+        let notarized: InformationRow = switch signing?.notarized {
+        case nil: signing == nil ? .status("Notarized", .checking, "Checking") : .status("Notarized", .off, "Unknown")
+        case true?: .status("Notarized", .ok, "Yes")
+        case false?: .status("Notarized", .off, "No")
         }
+        return InformationSection(title: "Signing", rows: [
+            .plain("Signed with", signing?.distributionLabel),
+            .plain("Team", signing.map { $0.team ?? "None" }),
+            notarized,
+            .status("iCloud sign-in", cloud ? .ok : .off, cloud ? "In this build" : "Not in this build"),
+        ])
     }
+    #endif
 
-    private func heading(_ title: String) -> some View {
-        Text(title).font(.headline).foregroundStyle(ConnectionPalette.ink).accessibilityAddTraits(.isHeader)
-    }
-
-    @ViewBuilder private func fact(_ label: String, _ value: String?) -> some View {
-        if let value {
-            LabeledContent {
-                Text(verbatim: value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.trailing)
-            } label: { Text(label) }
+    private var deviceSection: InformationSection {
+        let info = ProcessInfo.processInfo
+        let os = InformationText.operatingSystem(WorkspaceView.clientOS, info.operatingSystemVersion,
+                                                 build: InformationText.build(in: info.operatingSystemVersionString))
+        let address = (origin == nil ? nil : current?.clientAddress) ?? internetClientAddress
+        var rows: [InformationRow] = [.plain("Operating system", os), .technical("IP address", address)]
+        for (label, check) in checks {
+            rows.append(.status(label, check.state, InformationText.stateWord(check.state), detail: check.detail))
         }
+        return InformationSection(title: "This device", rows: rows)
     }
 
-    private func date(_ value: Date?) -> String? {
-        value?.formatted(date: .abbreviated, time: .standard)
+    private var workspaceSection: InformationSection? {
+        guard let origin, let name else { return nil }
+        let live = current?.version
+        let connectionRow: InformationRow = if origin.scheme == "http" {
+            .status("Connection", .ok, "Local")
+        } else if let connection {
+            .status("Connection", connection.state, connection.label)
+        } else {
+            .status("Connection", .checking, "Checking")
+        }
+        var section = InformationSection(title: "Workspace", rows: [
+            .plain("Name", name),
+            .plain("Heinzel version", live?.version),
+            .technical("Address", origin.absoluteString),
+            connectionRow,
+        ])
+        guard let live else {
+            section.placeholder = request == nil ? nil : "No report from this workspace yet"
+            section.rows.append(.plain("Found via", source))
+            return section
+        }
+        let service = live.backgroundServiceStatus
+        let serviceState: InformationRow.State = switch service {
+        case "Active": .ok
+        case "Last tick overdue": .attention
+        case "Loaded": .ok
+        default: .off
+        }
+        section.rows += [
+            .status("Background service", serviceState, service),
+            .plain("Install source", live.installSourceLabel),
+            .plain("Update channel", live.channelLabel),
+            .plain("Installed", InformationText.date(live.installedUpdatedAt)),
+            .plain("Running since", InformationText.date(live.webRunningSince)),
+            .plain("Uptime", live.uptimeAtObservation.map(uptime)),
+            .technical("IP address", live.backendIP),
+            .plain("Found via", source),
+        ].filter { $0.display != nil || $0.label == "Heinzel version" }
+        func yes(_ value: Bool?) -> String? { value.map { $0 ? "Yes" : "No" } }
+        section.details = [
+            .plain("Version report", InformationText.date(live.backendObservedAt ?? live.observedAt)),
+            .plain("Web server initialized", InformationText.date(live.webObservedSince)),
+            .plain("Installed version", live.differentInstalledVersion),
+            .plain("Running version", live.daemonRunningVersion),
+            .plain("Running since", InformationText.date(live.daemonRunningSince)),
+            .plain("Observed version", live.daemonLastVersion),
+            .plain("Last tick", InformationText.date(live.daemonLastObservedAt)),
+            .plain("Tick stale", yes(live.daemonObservationStale)),
+            .plain("Registered", InformationText.date(live.daemonRegisteredAt)),
+            .plain("Loaded", yes(live.daemonLoaded)),
+            .plain("Ownership verified", yes(live.daemonOwned)),
+            .plain("Status checked", InformationText.date(live.daemonStatusObservedAt)),
+        ].filter { $0.display != nil }
+        if live.version.range(of: #"^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$"#, options: .regularExpression) != nil,
+           let release = URL(string: "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v" + live.version) {
+            section.link = ("Release details", release)
+        }
+        return section
     }
 
     private func uptime(_ interval: TimeInterval) -> String {
@@ -747,16 +821,21 @@ struct ConnectionView: View {
     @State private var switchCompletion: CheckedContinuation<Bool, Never>?
     @State private var confirmedOrigin: URL?
     @State private var needsSignIn: Set<URL> = []
-    @State private var directoryResults: [URL: WorkspaceHostProbe] = [:]
+    /// Live probes only: a result older than `WorkspaceReachabilityLedger.freshness` no longer counts.
+    @State private var directoryLedger = WorkspaceReachabilityLedger()
+    @State private var directoryClock = Date()
+    @State private var recoveryRestart = WorkspaceRecoveryRestart()
+    @State private var connectFlow: WorkspaceConnectFlow?
+    private var directoryResults: [URL: WorkspaceHostProbe] { directoryLedger.freshResults(now: directoryClock) }
     @State private var directoryHasNetwork: Bool?
     @State private var directoryRevision = 0
     @State private var connecting = false
     @State private var deviceCheckInteracting = false
     @State private var internetClientAddress: String?
-    @State private var observedDeviceChecks: [String: String] = [:]
-    private var informationDeviceChecks: [(String, String)] {
-        ["Internet", "Notifications", "System audio", "iCloud", "Microphone"].map {
-            ($0, observedDeviceChecks[$0] ?? "Checking")
+    @State private var observedDeviceChecks: [String: InformationCheck] = [:]
+    private var informationDeviceChecks: [(String, InformationCheck)] {
+        ["Internet", "Notifications", "System audio", "Microphone", "iCloud"].map {
+            ($0, observedDeviceChecks[$0] ?? .checking)
         }
     }
     @State private var loadingWorkspace = false
@@ -987,18 +1066,53 @@ struct ConnectionView: View {
     private func checkDirectory(_ probe: DirectoryProbe) async {
         let session = Endpoint.probeSession()
         defer { session.invalidateAndCancel() }
-        var origins = probe.origins.makeIterator()
-        await withTaskGroup(of: (URL, WorkspaceHostProbe).self) { group in
-            func enqueue(_ origin: URL) {
-                group.addTask { (origin, await Endpoint.probeHost(at: origin, using: session)) }
-            }
-            for _ in 0..<3 { if let origin = origins.next() { enqueue(origin) } }
-            for await (origin, result) in group {
-                guard !Task.isCancelled, probe == directoryProbe else { group.cancelAll(); return }
-                directoryResults[origin] = result
-                if let origin = origins.next() { enqueue(origin) }
-            }
+        directoryLedger.begin(probe.origins)
+        await WorkspaceReachabilityLedger.probeAll(probe.origins, prober: { origin in
+            await Endpoint.probeHost(at: origin, using: session)
+        }, isCurrent: { probe == directoryProbe }) { origin, result, at in
+            directoryLedger.record(result, for: origin, at: at)
+            directoryClock = at
         }
+        directoryClock = .now
+        await readLiveVersions(probe.origins)
+        restartRecoveredWorkspaceIfReachable()
+    }
+
+    /// A reachable workspace with a synced sign-in answers its version live; others keep their last-seen record.
+    private func readLiveVersions(_ origins: [URL]) async {
+        for origin in origins where directoryLedger.isReachable(origin, now: .now) && directoryLedger.needsVersionRead(origin, now: .now) {
+            let address = origin.absoluteString
+            guard !Task.isCancelled, !cloudDirectoryUnavailable,
+                  let credential = WorkspaceKeychain.signIn(address: address, newerThan: forgottenWorkspaceDates[address]),
+                  let target = Endpoint(credential.link),
+                  let lifecycle = try? await target.readLifecycle() else { continue }
+            guard !Task.isCancelled else { return }
+            directoryLedger.recordVersion(lifecycle.version, for: origin, at: .now)
+        }
+    }
+
+    /// The selected workspace is recovering and the live probe sees its host again: start it over without the user.
+    private func restartRecoveredWorkspaceIfReachable() {
+        guard let origin = endpoint?.origin, origin.scheme == "https", !connecting, workspaceEntry == nil else { return }
+        let recovering = remoteRecovery.map { !$0.paused && $0.issue != .signIn && $0.issue != .denied } ?? false
+        if recoveryRestart.observe(reachable: directoryLedger.isReachable(origin, now: .now), recovering: recovering, now: .now) {
+            restartRemoteWorkspace(returning: returnAfterRemoteRecovery)
+        }
+    }
+
+    /// Drop every remembered failure of the selected workspace and load it again; the monitor then confirms it.
+    private func restartRemoteWorkspace(returning: Bool) {
+        guard endpoint?.origin.scheme == "https" else { return }
+        remoteRecovery = nil
+        connectionIssue = nil
+        error = nil
+        if returning {
+            choosingWorkspace = false
+            showConnection = false
+        }
+        returnAfterRemoteRecovery = false
+        monitorGeneration &+= 1
+        retryWorkspace()
     }
 
     private var recentWorkspaces: [RecentWorkspace] {
@@ -1054,6 +1168,28 @@ struct ConnectionView: View {
             clearWidgetActivity()
             serverOrigin = ""
         }
+        // Nothing of the old sign-in may outlive removal: a fresh sign-in link must start from scratch.
+        if let origin = URL(string: item.address) {
+            needsSignIn.remove(origin)
+            directoryLedger.forget(origin)
+        }
+        attemptedCloudSignIns.removeValue(forKey: item.address)
+        if connectFlow?.address == item.address { connectFlow = nil }
+        let others = recentWorkspaces.compactMap { URL(string: $0.address)?.host() }
+        if let host = URL(string: item.address)?.host() {
+            Task { await Self.removeSiteData(host: host, keeping: others) }
+        }
+    }
+
+    /// The removed workspace's WebKit data: its session and paired-device tokens, service worker and caches.
+    private static func removeSiteData(host: String, keeping others: [String]) async {
+        let store = WKWebsiteDataStore.default()
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        let records = await store.dataRecords(ofTypes: types)
+        let names = WorkspaceSiteData.recordsToRemove(host: host, keeping: others, records: records.map(\.displayName))
+        let matching = records.filter { names.contains($0.displayName) }
+        guard !matching.isEmpty else { return }
+        await store.removeData(ofTypes: types, for: matching)
     }
 
     private var diagnosticOrigin: URL? {
@@ -1392,6 +1528,9 @@ struct ConnectionView: View {
         .sheet(isPresented: Binding(get: { workspaceEntry != nil && !showConnection }, set: { showing in
             if !showing && !showConnection && workspaceEntry != nil { dismissWorkspaceEntry() }
         }), onDismiss: { shortcutSheetDidDismiss(.entry) }) { linkEntrySheet }
+        .sheet(isPresented: Binding(get: { connectFlow != nil && workspaceEntry == nil && !showConnection }, set: { showing in
+            if !showing && !showConnection { closeConnectSheet() }
+        })) { connectSheet }
         .sheet(isPresented: Binding(get: { showConnection }, set: { showing in
             if showing { showConnection = true } else { dismissConnectionPicker() }
         }), onDismiss: {
@@ -1539,13 +1678,13 @@ struct ConnectionView: View {
         lifecycleContent
         .task(id: scenePhase == .active) {
             directoryHasNetwork = nil
-            directoryResults.removeAll()
+            directoryLedger.reset()
             guard scenePhase == .active else { return }
             let monitor = NWPathMonitor()
             defer { monitor.cancel() }
             for await path in monitor {
                 guard !Task.isCancelled else { return }
-                directoryResults.removeAll()
+                directoryLedger.reset()
                 switch path.status {
                 case .satisfied: directoryHasNetwork = true
                 case .unsatisfied: directoryHasNetwork = false
@@ -1572,9 +1711,10 @@ struct ConnectionView: View {
             while !Task.isCancelled {
                 await checkDirectory(probe)
                 // With no default path, make one bounded check per destination on
-                // discovery or path change. Do not poll unreachable destinations.
+                // discovery or path change. While the list is visible, check every 15 s:
+                // Online means a probe answered within the last 30 s.
                 guard directoryHasNetwork == true else { return }
-                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                do { try await Task.sleep(for: .seconds(WorkspaceReachabilityLedger.interval)) } catch { return }
             }
         }
         .task(id: remoteWatch) {
@@ -1742,6 +1882,8 @@ struct ConnectionView: View {
             guard WorkspaceVersionObservation.record(observation, origin: endpoint.origin.absoluteString,
                 selectedOrigin: self.endpoint?.origin.absoluteString ?? "", requestRevision: revision, currentRevision: loadRevision,
                 into: &versions) else { return }
+            // The page just read it from this backend: a live version for the row while the probe sees it.
+            directoryLedger.recordVersion(observation.version, for: endpoint.origin, at: .now)
             let newest = versions.sorted { $0.value.observedAt > $1.value.observedAt }.prefix(12)
             if let encoded = try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })) {
                 workspaceBackendVersions = encoded
@@ -1934,6 +2076,9 @@ struct ConnectionView: View {
         .sheet(isPresented: Binding(get: { workspaceEntry != nil }, set: { showing in
             if !showing && workspaceEntry != nil { dismissWorkspaceEntry() }
         }), onDismiss: { shortcutSheetDidDismiss(.entry) }) { linkEntrySheet }
+        .sheet(isPresented: Binding(get: { connectFlow != nil && workspaceEntry == nil }, set: { showing in
+            if !showing { closeConnectSheet() }
+        })) { connectSheet }
         .interactiveDismissDisabled(deviceCheckInteracting)
         .presentationDetents([.height(connectionSheetHeight), .large])
 
@@ -2193,25 +2338,8 @@ struct ConnectionView: View {
     }
 
     private func brandHeader(compact: Bool = false) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
-        return layout {
-            Image("HeinzelCrew")
-                .resizable().scaledToFit()
-                .frame(width: compact ? 84 : 96)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Heinzelmännchen")
-                    .font(.system(.title2, design: .serif, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Text(heinzelTagline)
-                    .font(.footnote).multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(ConnectionPalette.muted)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        WorkspaceBrandHeader(logo: Image("HeinzelCrew"), tagline: heinzelTagline, compact: compact,
+                             muted: ConnectionPalette.muted)
     }
 
     private var helpButton: some View {
@@ -2264,15 +2392,14 @@ struct ConnectionView: View {
     }
 
     private var workspaceDirectoryHeading: some View {
-        HStack {
-            Text("Workspaces").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            Spacer()
-            connectionIconButton("plus", label: "Add Workspace") { showWorkspaceEntry(.add) }
+        WorkspaceDirectoryHeading {
             #if os(iOS)
             if showConnection {
                 connectionIconButton("xmark", label: "Close workspace sheet", action: dismissConnectionPicker)
             }
             #endif
+            // Last, on the rows' trailing action axis: the + sits above every - and sign-out button.
+            connectionIconButton("plus", label: "Add Workspace") { showWorkspaceEntry(.add) }
         }
     }
 
@@ -2293,6 +2420,7 @@ struct ConnectionView: View {
             WorkspaceDirectoryRow(name: "This Mac", detail: service.recovery?.detail ??
                 (localBackend == nil ? "Open local workspace" : "Running · Local backend"),
                 version: localBackend?.version ?? localVersion?.version,
+                versionNote: localBackend == nil ? localVersion.map(WorkspaceVersionLabel.note) : nil,
                 symbol: "desktopcomputer", session: localSession, localBackend: true, userAdded: false, busy: connecting,
                 recoveryControl: localRecoveryControl, open: {
                     if localSession == .connected && service.recovery == nil {
@@ -2310,7 +2438,11 @@ struct ConnectionView: View {
                     let url = target.origin
                     let recovery = url == endpoint?.origin ? remoteRecovery : nil
                     let session = WorkspaceDirectoryRow.Session(origin: url, retained: endpoint?.origin, confirmed: confirmedOrigin)
-                    WorkspaceDirectoryRow(name: item.name, detail: recovery?.label(network: routeAvailable(to: url)) ?? directoryDetail(item, origin: url), version: versions[item.address]?.version,
+                    let live = directoryLedger.liveVersion(url, now: directoryClock)
+                    let recorded = versions[item.address]
+                    WorkspaceDirectoryRow(name: item.name, detail: recovery?.label(network: routeAvailable(to: url)) ?? directoryDetail(item, origin: url),
+                        version: live ?? recorded?.version,
+                        versionNote: live == nil ? recorded.map(WorkspaceVersionLabel.note) : nil,
                         symbol: item.source == .iCloud ? "icloud" : "arrow.up.right", session: session,
                         address: addresses[item.address],
                         available: recovery != nil || WorkspaceHostProbe.canAttemptConnection(networkAvailable: directoryHasNetwork, probe: directoryResults[url]),
@@ -2319,9 +2451,12 @@ struct ConnectionView: View {
                             state.issue.canReconnectAutomatically ? (state.paused, { toggleRecovery() }) : nil
                         }, open: {
                             if let recovery {
+                                // A tap always starts over: no remembered failure, backoff or pause survives it.
                                 if recovery.issue == .signIn { showWorkspaceEntry(.signIn(url)) }
-                                else if recovery.paused { toggleRecovery() }
-                                else if recovery.issue.canReconnectAutomatically { monitorGeneration &+= 1 }
+                                else {
+                                    recoveryRestart.reset()
+                                    restartRemoteWorkspace(returning: true)
+                                }
                             } else if session == .connected {
                                 endConnectionAttempt(supersedeShortcut: true)
                                 choosingWorkspace = false
@@ -2329,7 +2464,7 @@ struct ConnectionView: View {
                             } else if routeAvailable(to: url) == true && directoryResults[url]?.issue == nil && needsSignIn.contains(url) && !hasFreshCloudSignIn(item) {
                                 showWorkspaceEntry(.signIn(url))
                             } else {
-                                Task { await connectRecent(item.address, source: item.source) }
+                                openInConnectSheet(item)
                             }
                         }, perform: { action in
                             switch action {
@@ -2373,11 +2508,15 @@ struct ConnectionView: View {
             Label("iCloud sign-ins are temporarily unavailable.", systemImage: "icloud.slash")
                 .font(.footnote).foregroundStyle(ConnectionPalette.muted)
         }
-        if let error, workspaceEntry == nil {
-            Label(error, systemImage: "exclamationmark.circle").font(.callout)
-                .foregroundStyle(ConnectionPalette.warning)
+        if let error, workspaceEntry == nil, connectFlow == nil {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Label(error, systemImage: "exclamationmark.circle").font(.callout)
+                    .foregroundStyle(ConnectionPalette.warning)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                connectionIconButton("xmark", label: "Dismiss message") { self.error = nil }
+            }
         }
-        if connecting {
+        if connecting, connectFlow == nil {
             HStack {
                 ProgressView().controlSize(.small)
                 Text("Verifying workspace…").font(.callout)
@@ -2411,11 +2550,7 @@ struct ConnectionView: View {
     }
 
     private var orderedWorkspaces: [RecentWorkspace] {
-        recentWorkspaces.sorted { lhs, rhs in
-            let a = URL(string: lhs.address).map { directoryResults[$0]?.reachability == .online } == true
-            let b = URL(string: rhs.address).map { directoryResults[$0]?.reachability == .online } == true
-            return a && !b
-        }
+        WorkspaceDirectoryOrder.sorted(recentWorkspaces)
     }
 
     private func hasFreshCloudSignIn(_ item: RecentWorkspace) -> Bool {
@@ -2423,28 +2558,59 @@ struct ConnectionView: View {
         return !needsSignIn.contains(origin) || attemptedCloudSignIns[item.address] != cloud.lastUsed
     }
 
+    /// Live reachability and the problem only; the row's icon already says where the workspace came from.
     private func directoryDetail(_ item: RecentWorkspace, origin: URL) -> String {
-        let probe = directoryResults[origin]
-        let reachability = WorkspaceHostProbe.remoteReachability(networkAvailable: directoryHasNetwork, probe: probe)
-        let status = reachability.rawValue
-        let source: String? = switch item.source {
-        case .iCloud: "iCloud"
-        case .pasted: "Added manually"
-        case nil: nil
+        if connectingOrigin == origin { return "Connecting…" }
+        return WorkspaceRowStatus.text(network: directoryHasNetwork, fresh: directoryLedger.fresh(origin, now: directoryClock),
+                                       probing: directoryLedger.probing.contains(origin),
+                                       needsSignIn: needsSignIn.contains(origin) && !hasFreshCloudSignIn(item))
+    }
+
+    private var connectSheet: some View {
+        Group {
+            if let connectFlow {
+                WorkspaceConnectSheet(flow: connectFlow, warning: ConnectionPalette.warning, choose: chooseInConnectSheet)
+            }
         }
-        let detail: String?
-        if routeAvailable(to: origin) == true, reachability != .offline, let issue = probe?.issue {
-            detail = issue.title
-        } else if needsSignIn.contains(origin) && !hasFreshCloudSignIn(item) {
-            detail = "Sign in"
-        } else if !cloudDirectoryUnavailable && hasFreshCloudSignIn(item) {
-            detail = "iCloud"
-        } else if item.isUserAdded && confirmedOrigin == origin {
-            detail = "Signed in"
-        } else {
-            detail = source
+        .foregroundStyle(ConnectionPalette.ink)
+        .tint(ConnectionPalette.accent)
+        .environment(\.colorScheme, .light)
+        .presentationBackground(ConnectionPalette.appSurface)
+        .presentationDetents([.medium])
+        .interactiveDismissDisabled(connectFlow?.phase == .connecting)
+    }
+
+    /// Choosing a row opens the connect sheet: it shows progress and, on failure, what to do next.
+    private func openInConnectSheet(_ item: RecentWorkspace) {
+        error = nil
+        connectFlow = WorkspaceConnectFlow(address: item.address, name: item.name)
+        runConnectFlow(item.address, source: item.source)
+    }
+
+    private func runConnectFlow(_ address: String, source: RecentWorkspace.Source?) {
+        Task {
+            await connectRecent(address, source: source)
+            let connected = endpoint?.origin.absoluteString == address && confirmedOrigin?.absoluteString == address
+            connectFlow = WorkspaceConnectFlow.finished(connectFlow, address: address, connected: connected,
+                                                        error: workspaceEntry == nil ? error : nil)
         }
-        return [status, detail].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func chooseInConnectSheet(_ choice: WorkspaceConnectFlow.Choice) {
+        guard let flow = connectFlow else { return }
+        let next = WorkspaceConnectFlow.choose(choice, in: flow)
+        if choice == .cancel { endConnectionAttempt(supersedeShortcut: true) }
+        if next.clearsError { error = nil }
+        connectFlow = next.flow
+        if next.retries {
+            if let origin = URL(string: flow.address) { directoryLedger.forget(origin) }
+            runConnectFlow(flow.address, source: recentWorkspaces.first { $0.address == flow.address }?.source)
+        }
+    }
+
+    private func closeConnectSheet() {
+        guard let connectFlow else { return }
+        chooseInConnectSheet(connectFlow.phase == .connecting ? .cancel : .close)
     }
 
     private func dismissConnectionPicker() {
@@ -2477,12 +2643,18 @@ struct ConnectionView: View {
 
     private var workspaceInformation: some View {
         let origin = confirmedOrigin.flatMap { $0 == endpoint?.origin && remoteRecovery == nil ? $0 : nil }
+        // The facts are read inside the workspace's own page session; a probe result or a passing route issue must
+        // not withhold them, and a new probe address must not restart the read (jg2t5).
         let target = origin.flatMap { origin -> WorkspaceInformationRequest? in
-            guard scenePhase == .active, !loadingWorkspace, visibleProblem == nil, connectionIssue == nil else { return nil }
-            if origin.scheme != "http", routeAvailable(to: origin) != true || directoryResults[origin]?.reachability == .offline { return nil }
-            let route = directoryResults[origin]
+            guard scenePhase == .active, !loadingWorkspace, directoryHasNetwork != false || origin.scheme == "http" else { return nil }
             return WorkspaceInformationRequest(origin: origin, page: loadRevision, networkRevision: directoryRevision,
-                                               remoteAddress: route?.address, clientAddress: route?.clientAddress)
+                                               remoteAddress: nil, clientAddress: nil)
+        }
+        let connection = origin.flatMap { origin -> (state: InformationRow.State, label: String)? in
+            if directoryHasNetwork == false { return (.failed, "No network on this device") }
+            guard let fresh = directoryLedger.fresh(origin, now: directoryClock) else { return nil }
+            if directoryLedger.isReachable(origin, now: directoryClock) { return (.ok, "Online") }
+            return (.failed, WorkspaceRowStatus.text(network: directoryHasNetwork, fresh: fresh, probing: false, needsSignIn: false))
         }
         let source = origin.flatMap { origin -> String? in
             if origin.scheme == "http" { return "This Mac" }
@@ -2495,7 +2667,7 @@ struct ConnectionView: View {
         return WorkspaceVersionDetails(app: (try? JSONDecoder().decode(AppBuildObservation.self, from: appBuildObservation))
             .flatMap { $0.build == heinzelAppBuild ? $0 : nil },
             checks: informationDeviceChecks, internetClientAddress: internetClientAddress, origin: origin, name: origin.map(workspaceName), source: source,
-            target: target, document: { target.flatMap { pageSessions.view(for: $0.page) } })
+            connection: connection, target: target, document: { target.flatMap { pageSessions.view(for: $0.page) } })
     }
 
     private var linkEntrySheet: some View {
@@ -2637,7 +2809,8 @@ struct ConnectionView: View {
         if checkHost {
             let probe = await Endpoint.probeHost(at: target.origin)
             guard connectionAttempt == attempt, !Task.isCancelled else { return }
-            directoryResults[target.origin] = probe
+            directoryLedger.record(probe, for: target.origin, at: .now)
+            directoryClock = .now
             if let title = probe.issue?.title {
                 error = title
                 if workspaceEntry == nil && endpoint != nil && loadFailure != .signIn && !choosingWorkspace { showConnection = true }
@@ -2734,6 +2907,9 @@ struct ConnectionView: View {
         #else
         choosingWorkspace = false
         #endif
+        // Success ends the connect sheet and every earlier inline error.
+        connectFlow = nil
+        error = nil
         if selection.cloudSignInRejected && !staged { error = "The workspace didn’t accept the saved iCloud sign-in." }
     }
 
@@ -2924,7 +3100,7 @@ struct ConnectionView: View {
                 loadingWorkspace = false
             case .lost(let lost):
                 if directoryHasNetwork != true && [.offline, .slow, .unavailable].contains(lost.issue) {
-                    directoryResults.removeValue(forKey: watch.origin)
+                    directoryLedger.forget(watch.origin)
                 }
                 if remoteRecovery == nil {
                     returnAfterRemoteRecovery = !choosingWorkspace && !showConnection && workspaceEntry == nil
@@ -3297,7 +3473,7 @@ private struct ConnectionDeviceSummary: View {
     let networkAvailable: Bool?
     let cloud: ConnectionHelp.Result
     @Binding var interacting: Bool
-    let report: ([String: String]) -> Void
+    let report: ([String: InformationCheck]) -> Void
     let reportAddress: (String?) -> Void
     let refresh: () -> Void
     @Environment(\.scenePhase) private var phase
@@ -3362,10 +3538,23 @@ private struct ConnectionDeviceSummary: View {
         indicator(.cloud)
     }
 
-    private var informationValues: [String: String] {
-        var values = Dictionary(uniqueKeysWithValues: DeviceCheck.allCases.map { ($0.rawValue, result(for: $0)?.detail ?? "Checking") })
-        values["Microphone"] = ConnectionHelp.microphone.detail
+    private var informationValues: [String: InformationCheck] {
+        var values = Dictionary(uniqueKeysWithValues: DeviceCheck.allCases.map { ($0.rawValue, Self.check(result(for: $0))) })
+        values["Microphone"] = Self.check(ConnectionHelp.microphone)
         return values
+    }
+
+    private static func check(_ result: ConnectionHelp.Result?) -> InformationCheck {
+        guard let result else { return .checking }
+        let state: InformationRow.State = switch result.status {
+        case .pending, .checking: .checking
+        case .passed: .ok
+        case .action: .attention
+        case .optional: .optional
+        case .off, .unavailable: .off
+        case .failed: .failed
+        }
+        return InformationCheck(state: state, detail: result.detail)
     }
 
     private func result(for check: DeviceCheck) -> ConnectionHelp.Result? {

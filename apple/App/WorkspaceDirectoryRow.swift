@@ -147,8 +147,8 @@ struct WorkspaceDirectoryHeading<Actions: View>: View {
 /// frame: the ink starts at the rows' leading inset and the title block is centred on the ink.
 struct WorkspaceBrandHeader: View {
     /// Measured on `HeinzelCrew.svg` (512 x 512): ink from x 20 and between y 42 and 509.
-    static let inkLeading: CGFloat = 20 / 512
-    static let inkCenterY: CGFloat = 275.5 / 512
+    nonisolated static let inkLeading: CGFloat = 20 / 512
+    nonisolated static let inkCenterY: CGFloat = 275.5 / 512
 
     let logo: Image
     let tagline: String
@@ -179,5 +179,102 @@ struct WorkspaceBrandHeader: View {
         }
         .padding(.leading, WorkspaceDirectoryMetrics.leadingInset)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Connecting from the directory happens in a sheet: progress with Cancel, then Retry, Choose another workspace
+/// or Close on failure. The sheet ends on success, cancel or another choice.
+struct WorkspaceConnectFlow: Identifiable, Equatable {
+    enum Phase: Equatable { case connecting, failed(String) }
+    enum Choice { case cancel, retry, chooseAnother, close }
+
+    let address: String
+    let name: String
+    var phase: Phase = .connecting
+    var id: String { address }
+
+    /// The attempt returned: success or a sign-in hand-off ends the sheet; an error keeps it open with choices.
+    static func finished(_ flow: Self?, address: String, connected: Bool, error: String?) -> Self? {
+        guard var flow, flow.address == address else { return flow }
+        if connected { return nil }
+        guard let error else { return nil }
+        flow.phase = .failed(error)
+        return flow
+    }
+
+    /// What remains after a choice, and whether the inline error must be cleared.
+    static func choose(_ choice: Choice, in flow: Self) -> (flow: Self?, clearsError: Bool, retries: Bool) {
+        switch choice {
+        case .cancel: (nil, true, false)
+        case .retry:
+            (Self(address: flow.address, name: flow.name), true, true)
+        case .chooseAnother: (nil, true, false)
+        case .close: (nil, false, false)
+        }
+    }
+}
+
+/// Connecting to a workspace from the directory: progress with Cancel, then the choices after a failure.
+struct WorkspaceConnectSheet: View {
+    let flow: WorkspaceConnectFlow
+    var warning: Color = .orange
+    let choose: (WorkspaceConnectFlow.Choice) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            switch flow.phase {
+            case .connecting:
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Connecting to " + flow.name + "…").font(.headline)
+                }
+                .accessibilityElement(children: .combine)
+                Text("Heinzel checks the workspace before it switches. Your current workspace stays open.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Cancel", role: .cancel) { choose(.cancel) }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    #if os(macOS)
+                    .keyboardShortcut(.cancelAction)
+                    #endif
+            case .failed(let message):
+                Label("Couldn’t connect to " + flow.name, systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline).foregroundStyle(warning)
+                    .accessibilityAddTraits(.isHeader)
+                Text(message).font(.body).fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Button("Close") { choose(.close) }
+                        Spacer(minLength: 8)
+                        Button("Choose another workspace") { choose(.chooseAnother) }
+                        Button("Retry") { choose(.retry) }.buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.defaultAction)
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Button("Retry") { choose(.retry) }.buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.defaultAction)
+                        Button("Choose another workspace") { choose(.chooseAnother) }
+                        Button("Close") { choose(.close) }
+                    }
+                }
+                #if os(macOS)
+                .background { Button("") { choose(.close) }.keyboardShortcut(.cancelAction).hidden() }
+                #endif
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: 440, alignment: .leading)
+        #if os(macOS)
+        .frame(width: 420)
+        #endif
+        .onAppear { AccessibilityNotification.Announcement(announcement).post() }
+        .onChange(of: flow.phase) { _, _ in AccessibilityNotification.Announcement(announcement).post() }
+    }
+
+    private var announcement: String {
+        switch flow.phase {
+        case .connecting: "Connecting to " + flow.name
+        case .failed(let message): "Couldn’t connect to " + flow.name + ". " + message
+        }
     }
 }

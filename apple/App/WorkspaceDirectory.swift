@@ -580,7 +580,12 @@ enum WorkspaceVersionLabel {
     static func text(live: String?, recorded: WorkspaceVersionObservation?) -> String {
         if let live { return "v" + live }
         guard let recorded else { return "Version unknown" }
-        return "v" + recorded.version + " · last seen " + recorded.observedAt.formatted(.dateTime.day().month(.abbreviated))
+        return "v" + recorded.version + " · " + note(recorded)
+    }
+
+    /// The suffix of a recorded version, shown after it: when this device last saw that version.
+    static func note(_ recorded: WorkspaceVersionObservation) -> String {
+        "last seen " + recorded.observedAt.formatted(.dateTime.day().month(.abbreviated))
     }
 
     static func accessibility(live: String?, recorded: WorkspaceVersionObservation?) -> String {
@@ -588,38 +593,6 @@ enum WorkspaceVersionLabel {
         guard let recorded else { return "Server version unknown" }
         return "Server version " + recorded.version + ", last seen " +
             recorded.observedAt.formatted(date: .abbreviated, time: .omitted)
-    }
-}
-
-/// Connecting from the directory happens in a sheet: progress with Cancel, then Retry, Choose another workspace
-/// or Close on failure. The sheet ends on success, cancel or another choice.
-struct WorkspaceConnectFlow: Identifiable, Equatable {
-    enum Phase: Equatable { case connecting, failed(String) }
-    enum Choice { case cancel, retry, chooseAnother, close }
-
-    let address: String
-    let name: String
-    var phase: Phase = .connecting
-    var id: String { address }
-
-    /// The attempt returned: success or a sign-in hand-off ends the sheet; an error keeps it open with choices.
-    static func finished(_ flow: Self?, address: String, connected: Bool, error: String?) -> Self? {
-        guard var flow, flow.address == address else { return flow }
-        if connected { return nil }
-        guard let error else { return nil }
-        flow.phase = .failed(error)
-        return flow
-    }
-
-    /// What remains after a choice, and whether the inline error must be cleared.
-    static func choose(_ choice: Choice, in flow: Self) -> (flow: Self?, clearsError: Bool, retries: Bool) {
-        switch choice {
-        case .cancel: (nil, true, false)
-        case .retry:
-            (Self(address: flow.address, name: flow.name), true, true)
-        case .chooseAnother: (nil, true, false)
-        case .close: (nil, false, false)
-        }
     }
 }
 
@@ -643,5 +616,18 @@ struct WorkspaceRecoveryRestart {
     mutating func reset() {
         wasReachable = nil
         lastRestart = nil
+    }
+}
+
+/// Which WebKit data records belong to a removed workspace. WebKit groups data by registrable domain, so a record
+/// shared with another known workspace (two Macs on one tailnet) is kept rather than signing that one out.
+enum WorkspaceSiteData {
+    static func recordsToRemove(host: String, keeping others: [String], records: [String]) -> Set<String> {
+        func covers(_ name: String, _ host: String) -> Bool {
+            let name = name.lowercased(), host = host.lowercased()
+            return host == name || host.hasSuffix("." + name)
+        }
+        let kept = others.filter { $0.lowercased() != host.lowercased() }
+        return Set(records.filter { name in covers(name, host) && !kept.contains { covers(name, $0) } })
     }
 }

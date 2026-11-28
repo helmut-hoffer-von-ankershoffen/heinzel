@@ -154,7 +154,20 @@ private final class FakeProber: @unchecked Sendable {
         print("PASS: reachable, unreachable, reachable reconnects without user action")
     }
 
+    static func verifySiteDataRemoval() {
+        let records = ["air.tail0.ts.net", "tail0.ts.net", "studio.example", "example"]
+        precondition(WorkspaceSiteData.recordsToRemove(host: "air.tail0.ts.net", keeping: ["studio.example"], records: records)
+                     == ["air.tail0.ts.net", "tail0.ts.net"])
+        // Another workspace on the same tailnet keeps the shared record; only the exact one goes.
+        precondition(WorkspaceSiteData.recordsToRemove(host: "air.tail0.ts.net", keeping: ["mini.tail0.ts.net"], records: records)
+                     == ["air.tail0.ts.net"])
+        precondition(WorkspaceSiteData.recordsToRemove(host: "AIR.tail0.ts.net", keeping: ["air.tail0.ts.net"], records: records)
+                     == ["air.tail0.ts.net", "tail0.ts.net"], "The removed host itself is not a workspace to keep")
+        print("PASS: removing a workspace clears its WebKit data and keeps other workspaces' data")
+    }
+
     @MainActor static func main() async {
+        verifySiteDataRemoval()
         verifyOrder()
         await verifyLiveReachability()
         verifyRowStatus()
