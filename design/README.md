@@ -119,7 +119,8 @@ checked in review like the brand rules:
 8. **A date is said once:** group headers carry dates, rows carry times.
 
 The audit in [research/design-action-audit.md](../research/design-action-audit.md) measures, per screen, how much of
-the viewport is content at 1440x900 and 390x844.
+the viewport is content at 1440x900 and 390x844. The per-screen findings for rules 1, 3 and 4 and touch targets are in
+[research/content-audit.md](../research/content-audit.md) (`web/e2e/layout-audit.mjs`).
 
 ## Actions
 
