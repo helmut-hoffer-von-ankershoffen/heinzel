@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.e2e
 REPO = Path(__file__).resolve().parents[2]
 
@@ -19,7 +21,7 @@ def test_footer_panes_mobile_chromium_and_webkit():
         cwd=REPO,
         capture_output=True,
         check=True,
-        timeout=600,
+        timeout=scaled(600),
     )
     result = subprocess.run(
         [*run, "exec", "node", "e2e/footer-panes.mjs"],
@@ -27,7 +29,7 @@ def test_footer_panes_mobile_chromium_and_webkit():
         capture_output=True,
         text=True,
         check=False,
-        timeout=180,
+        timeout=scaled(180),
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout.strip().splitlines()[-1]) == [

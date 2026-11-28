@@ -22,22 +22,6 @@ LINTED = sorted(
     if not path.relative_to(ROOT / "tests").as_posix().startswith("fixtures/")
 )
 LEGACY = {
-    "tests/e2e/ai_access_install_ownership_test.py": 2,
-    "tests/e2e/audio_visualizer_test.py": 1,
-    "tests/e2e/auto_update_test.py": 4,
-    "tests/e2e/chat_only_workshop_test.py": 2,
-    "tests/e2e/chat_profile_color_test.py": 3,
-    "tests/e2e/conftest.py": 4,
-    "tests/e2e/connected_read_test.py": 3,
-    "tests/e2e/crash_schedule_admission_test.py": 6,
-    "tests/e2e/daemon_browser_proof_test.py": 2,
-    "tests/e2e/daemon_install_ui_test.py": 1,
-    "tests/e2e/daemon_legacy_recovery_test.py": 7,
-    "tests/e2e/docs_test.py": 5,
-    "tests/e2e/doctor_notice_recovery_test.py": 6,
-    "tests/e2e/draft_workflow_test.py": 2,
-    "tests/e2e/durable_five_minute_journey_test.py": 4,
-    "tests/e2e/footer_panes_mobile_test.py": 2,
     "tests/e2e/generic_agent_chat_test.py": 3,
     "tests/e2e/isolated_build_cache_test.py": 2,
     "tests/e2e/notifier_face_test.py": 1,
