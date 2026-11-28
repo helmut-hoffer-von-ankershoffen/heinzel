@@ -15,6 +15,7 @@ from heinzel.modules.system.lifecycle import _store, claim_command
 from heinzel.modules.system.lifecycle._models import EnvironmentManifest, RuntimeManifest, RuntimeProof
 from heinzel.modules.system.lifecycle._store import LifecycleStore, atomic_record
 from heinzel.modules.system.lifecycle._uninstall import uninstall_runtime
+from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 
@@ -94,7 +95,7 @@ def invoke(store, active, **options):
         capture_output=True,
         text=True,
         check=False,
-        timeout=5,
+        timeout=scaled(5),
     )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
@@ -240,7 +241,7 @@ def test_interrupted_payload_cleanup_reports_partial_state_and_resumes_from_the_
         capture_output=True,
         text=True,
         check=False,
-        timeout=5,
+        timeout=scaled(5),
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {
@@ -268,7 +269,7 @@ def test_payload_cleanup_cannot_remove_an_active_runtime(installed):
         capture_output=True,
         text=True,
         check=False,
-        timeout=5,
+        timeout=scaled(5),
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["ok"] is False

@@ -6,6 +6,8 @@ import sys
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.integration
 
 
@@ -43,6 +45,6 @@ assert identity is interactive_turn_id
 assert interactive_turn_id('request') == 'interactive-' + __import__('hashlib').sha256(b'request').hexdigest()
 """
     result = subprocess.run(
-        [sys.executable, "-c", script], capture_output=True, text=True, env=environment, timeout=12, check=False
+        [sys.executable, "-c", script], capture_output=True, text=True, env=environment, timeout=scaled(12), check=False
     )
     assert result.returncode == 0, result.stderr
