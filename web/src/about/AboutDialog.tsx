@@ -275,9 +275,9 @@ export function AboutDialog() {
                 <table className="w-full text-left text-xs">
                   <thead className="text-muted-foreground">
                     <tr>
-                      <th className="py-1 font-normal">{t("about.pluginName")}</th>
-                      <th className="py-1 font-normal">{t("about.pluginVersion")}</th>
-                      <th className="py-1 font-normal">{t("about.pluginSource")}</th>
+                      <th className="py-1 pr-2 font-normal">{t("about.pluginName")}</th>
+                      <th className="py-1 pr-2 font-normal">{t("about.pluginVersion")}</th>
+                      <th className="py-1 pr-2 font-normal">{t("about.pluginSource")}</th>
                       <th className="py-1 font-normal">{t("about.pluginInstalled")}</th>
                     </tr>
                   </thead>
@@ -287,12 +287,18 @@ export function AboutDialog() {
                         <td className="py-1 pr-2 break-all">{plugin.name}</td>
                         <td className="py-1 pr-2">{plugin.version}</td>
                         <td className="py-1 pr-2">
-                          {plugin.source}
-                          {isFirstParty(plugin.repository) && (
-                            <span className="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px]">
-                              {t("about.firstParty")}
-                            </span>
-                          )}
+                          {/* The source on the left, its tag at the column's right edge: the tags line up. */}
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="whitespace-nowrap">{plugin.source}</span>
+                            {isFirstParty(plugin.repository) && (
+                              <span
+                                data-first-party=""
+                                className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] whitespace-nowrap"
+                              >
+                                {t("about.firstParty")}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-1">{plugin.installed ? installedTime(plugin.installed) : ""}</td>
                       </tr>

@@ -343,6 +343,18 @@ describe("About dialog", () => {
     expect(within(rows[2] as HTMLElement).queryByText(/unknown|Nov/)).toBeNull();
   });
 
+  it("pins the first-party tag to the right edge of the Source column, after the source on the left", () => {
+    show();
+    act(() => requestMenuAction("about"));
+    const tag = within(screen.getAllByRole("row")[2] as HTMLElement).getByText("first-party");
+    const cell = tag.parentElement as HTMLElement;
+    expect(cell.className).toContain("justify-between");
+    expect(cell.firstElementChild).toHaveTextContent("git");
+    expect(cell.lastElementChild).toBe(tag);
+    expect(tag.className).toContain("shrink-0");
+    expect(tag.className).not.toContain("ml-1");
+  });
+
   it("keeps older date-only installation values as calendar days without inventing a time", () => {
     current = { ...info, installed: "2026-11-08", plugins: [{ ...info.plugins[0], installed: "2026-11-01" }] };
     show();
