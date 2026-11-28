@@ -1,5 +1,5 @@
 import { Copy, ExternalLink, EyeOff, LogIn, RotateCw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { SchemaSoundscapeView } from "@/api/client";
 import { PaneAction } from "@/components/PaneActions";
 import { RefreshGlyph } from "@/components/RefreshGlyph";
@@ -8,7 +8,7 @@ import { t } from "@/i18n";
 import { isIOS } from "@/lib/browser";
 import { useNativeSurface } from "@/lib/nativeSurface";
 import { refreshName } from "@/lib/refreshFeedback";
-import { PlayerCard } from "./PlayerCard";
+import { ArtworkStage, PlayerCard } from "./PlayerCard";
 import { PlayerHelp } from "./PlayerHelp";
 import { page, useSoundSetting } from "./queries";
 import { pause, resume, soundState, stop } from "./store";
@@ -368,7 +368,9 @@ function Player({
       host="YouTube"
       headerAction={guest ? helpPane : undefined}
     >
-      <div className="group/video relative">
+      {/* Full screen takes this container, with the same frame inside it: the stream keeps playing where it is. A
+          native guest surface is drawn by the host outside the page, so it has no page full screen. */}
+      <VideoStage guest={Boolean(guest)}>
         {guest ? (
           <div
             ref={surface}
@@ -413,7 +415,7 @@ function Player({
           />
         )}
         {!guest && helpPane}
-      </div>
+      </VideoStage>
       {guest && subscribe && <div ref={chromeSurface} style={{ height: 140 }} />}
       {guestUnavailable && (
         <div role="alert" className="flex items-center gap-2 p-2 text-ui-sm">
@@ -429,5 +431,13 @@ function Player({
         </p>
       )}
     </PlayerCard>
+  );
+}
+
+function VideoStage({ guest, children }: { guest: boolean; children: ReactNode }) {
+  return guest ? (
+    <div className="group/video relative">{children}</div>
+  ) : (
+    <ArtworkStage className="group/video">{children}</ArtworkStage>
   );
 }
