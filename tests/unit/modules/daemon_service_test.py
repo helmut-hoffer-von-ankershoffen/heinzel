@@ -527,6 +527,52 @@ def test_one_failed_run_after_a_good_one_does_not_degrade_the_doctor(make):
     assert seen == [([], []), (["feed:watch"], []), (["feed:watch"], ["jobs"]), ([], [])]
 
 
+def test_status_names_the_jobs_the_doctor_alarms_on(make):
+    """`alarming` is the doctor's list: one failure after a good run is calm, the second in a row is not (t3d2)."""
+    feed = Module("feed", "A feed that is sometimes unreachable.")
+    reachable = [True, False, False]
+
+    @feed.job(schedule="0 * * * *")
+    def watch() -> None:
+        """Read the feed."""
+        if not reachable.pop(0):
+            msg = "feed unreachable"
+            raise HeinzelError(msg)
+
+    clock = Clock()
+    service = make(feed, clock=clock)
+    seen = []
+    for hour in (11, 12, 13):
+        clock.set(hour, 1)
+        service.tick()
+        seen.append(service.status().alarming)
+    assert seen == [[], [], ["feed:watch"]]
+
+
+def test_one_failed_run_older_than_two_periods_alarms(make):
+    """A daily job that failed once is not calm for two days: past two of its periods the failure counts (t3d2)."""
+    feed = Module("feed", "A feed that is sometimes unreachable.")
+    reachable = [True, False]
+
+    @feed.job(schedule="0 * * * *")
+    def watch() -> None:
+        """Read the feed."""
+        if not reachable.pop(0):
+            msg = "feed unreachable"
+            raise HeinzelError(msg)
+
+    clock = Clock()
+    service = make(feed, clock=clock)
+    for hour in (11, 12):
+        clock.set(hour, 1)
+        service.tick()
+    clock.set(13, 30)
+    assert service.status().alarming == []
+    clock.set(14, 30)
+    assert service.status().alarming == ["feed:watch"]
+    assert [c.name for c in service.health() if c.name == "jobs"] == ["jobs"]
+
+
 def test_a_job_whose_first_run_fails_degrades_the_doctor(make):
     broken = Module("broken", "Broken jobs.")
 

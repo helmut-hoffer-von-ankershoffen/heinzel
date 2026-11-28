@@ -200,6 +200,10 @@ def _platform_boot_identity(platform: str, runner: Runner, linux_path: Path = LI
         return None
 
 
+_OVERDUE_PERIODS = 2
+"""One failed run older than this many of its job's periods counts, though the run before it worked."""
+
+
 def _failed_once_after_success(ledger: Ledger, job: str) -> bool:
     """Whether the job's newest run failed and the run before it worked; skipped slots don't count as runs."""
     try:
@@ -982,6 +986,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             last_tick_interval_minutes=tick_interval,
             jobs=len(jobs),
             failing=[job.job for job in jobs if job.problem or job.last_disposition is Disposition.FAILED],
+            alarming=self._failing_for_doctor(jobs),
             version=version,
             installed_version=installed_version,
             installed_at=self._state_timestamp(recorded, "installed_at") if installed else None,
@@ -1117,7 +1122,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
                     fix="See `hz system daemon logs`; `hz heinzel check` lists problems in contracts",
                 )
             )
-        failing = self._failing_for_doctor()
+        failing = self._failing_for_doctor(self.jobs())
         if failing:
             checks.append(
                 Check(
@@ -1129,21 +1134,41 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             )
         return checks
 
-    def _failing_for_doctor(self) -> list[str]:
-        """Jobs the doctor reports: one failed run right after a good one is a hiccup, not yet a problem.
+    def _failing_for_doctor(self, jobs: list[JobInfo]) -> list[str]:
+        """Jobs the doctor and the tray report: one failed run right after a good one is a hiccup, not yet a problem.
 
-        `status().failing` still names every job whose last run failed. The doctor, and the notice it raises, wait
-        for the second failed run in a row, so one unreachable feed doesn't degrade the whole installation.
+        `status().failing` still names every job whose last run failed. The doctor, the notice it raises and the tray
+        wait for the second failed run in a row, so one unreachable feed doesn't degrade the whole installation, or
+        for that one failure to grow older than two of the job's own periods, so a daily job isn't calm for two days.
         """
         ledger = Ledger(self.receipts_dir)
+        now = self._clock()
         failing: list[str] = []
-        for job in self.jobs():
+        for job in jobs:
             if job.problem is None and job.last_disposition is not Disposition.FAILED:
                 continue
-            if job.problem is None and _failed_once_after_success(ledger, job.job):
+            if (
+                job.problem is None
+                and _failed_once_after_success(ledger, job.job)
+                and not self._failure_overdue(job, now)
+            ):
                 continue
             failing.append(job.job)
         return failing
+
+    def _failure_overdue(self, job: JobInfo, now: datetime) -> bool:
+        """Whether the job's last run is older than two of its own periods; a resident job has none."""
+        if job.last_as_of is None or job.trigger == "resident":
+            return False
+        if job.every_seconds:
+            period = timedelta(seconds=job.every_seconds)
+        else:
+            try:
+                first = schedule.next_due(job.schedule, None, job.last_as_of, self._zone)
+                period = schedule.next_due(job.schedule, None, first, self._zone) - first
+            except (HeinzelError, ValueError):
+                return False
+        return now - job.last_as_of > _OVERDUE_PERIODS * period
 
     def jobs(self) -> list[JobInfo]:
         """Every job the kernel knows, with its schedule, next slot and last run; a damaged ledger is a problem."""

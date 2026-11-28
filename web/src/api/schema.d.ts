@@ -7929,6 +7929,11 @@ export interface components {
          */
         DaemonStatus: {
             /**
+             * Alarming
+             * @description The failing jobs the doctor and the tray report: two failed runs in a row, a failed first run, or one failure older than two of the job's periods; one failure right after a good run is not yet a problem.
+             */
+            alarming?: string[];
+            /**
              * Executable
              * @description The shim the unit runs, as installed.
              */

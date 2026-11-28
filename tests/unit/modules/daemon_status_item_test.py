@@ -69,7 +69,10 @@ def test_uninstall_is_an_operation_too():
 @pytest.mark.parametrize(
     ("fields", "text"),
     [
-        ({"failing": ["weekly-report", "standup"]}, "Daemon failing: 2 of 3 jobs"),
+        (
+            {"failing": ["weekly-report", "standup"], "alarming": ["weekly-report", "standup"]},
+            "Background service has problems: 2 of 3 jobs",
+        ),
         ({"last_tick": NOW - timedelta(minutes=11)}, "Daemon not ticking"),
         ({"loaded": False}, "Daemon not loaded"),
     ],
@@ -130,3 +133,10 @@ def test_a_tick_from_an_older_hz_warns_and_offers_a_restart():
     restart = item.actions[0].effect
     assert isinstance(restart, RunOperation)
     assert restart.operation == "restart"
+
+
+def test_one_failed_run_the_doctor_calls_a_hiccup_keeps_the_tray_calm():
+    """The tray reads the doctor's rule (`alarming`), not every job whose last run failed (t3d2)."""
+    item = status_item(daemon(failing=["standup"], alarming=[]), NOW)
+    assert item.tone == "ok"
+    assert any(line.text == "Failing: standup" for line in item.detail)

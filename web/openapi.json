@@ -5603,6 +5603,14 @@
       "DaemonStatus": {
         "description": "Whether the daemon is installed, loaded and healthy.",
         "properties": {
+          "alarming": {
+            "description": "The failing jobs the doctor and the tray report: two failed runs in a row, a failed first run, or one failure older than two of the job's periods; one failure right after a good run is not yet a problem.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Alarming",
+            "type": "array"
+          },
           "executable": {
             "anyOf": [
               {
