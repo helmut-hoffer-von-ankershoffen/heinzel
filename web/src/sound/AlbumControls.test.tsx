@@ -1,11 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import { isIOS } from "@/lib/browser";
 import { shell } from "@/test/fixtures";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
-import { ALBUM_TITLE, type AlbumAction, type AlbumSnapshot, nativeAlbum } from "./album";
+import { ALBUM_TITLE, type AlbumAction, type AlbumSnapshot } from "./album";
 import { registerSlot, resetDock, setDocked } from "./dock";
 import { resetSound, resume, soundState } from "./store";
 
@@ -72,7 +71,7 @@ async function open() {
   const user = userEvent.setup();
   const view = renderAt("/");
   await user.click(await screen.findByRole("button", { name: /^Choose a soundscape/ }));
-  return { user, view, dialog: screen.getByRole(nativeAlbum() && !isIOS() ? "region" : "dialog", { name: "Sound" }) };
+  return { user, view, dialog: screen.getByRole("dialog", { name: "Sound" }) };
 }
 it("shows an intentional iPhone album pick above the hidden phone dock and refreshes host mute", async () => {
   vi.stubGlobal("navigator", { userAgent: "iPhone", platform: "iPhone", maxTouchPoints: 1 });
@@ -159,7 +158,7 @@ it("returns a popped-out album to the dock on explicit album selection", async (
   expect(JSON.parse(localStorage.getItem("hz.sound.player") ?? "null")).toMatchObject({ docked: false });
   await user.click(screen.getByRole("button", { name: /^Choose a soundscape/ }));
   await user.click(
-    within(screen.getByRole(nativeAlbum() ? "region" : "dialog", { name: "Sound" })).getByRole("radio", {
+    within(screen.getByRole("dialog", { name: "Sound" })).getByRole("radio", {
       name: /Dreaming of Electric Snow/,
     }),
   );
@@ -211,7 +210,7 @@ it("restores native status in the dock and keeps the reopened picker for sources
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: /^Choose a soundscape/ }));
   expect(
-    within(screen.getByRole(nativeAlbum() ? "region" : "dialog", { name: "Sound" })).getByRole("radio", {
+    within(screen.getByRole("dialog", { name: "Sound" })).getByRole("radio", {
       name: /Singularity/,
     }),
   ).toBeInTheDocument();
@@ -284,7 +283,7 @@ it("uses play for the first track and waits for the actual native pause before o
   act(() => resume("singularity"));
   expect(soundState()).toMatchObject({ playing: false, albumSelected: true });
   await user.click(screen.getByRole("button", { name: /^Choose a soundscape/ }));
-  const reopened = screen.getByRole(nativeAlbum() ? "region" : "dialog", { name: "Sound" });
+  const reopened = screen.getByRole("dialog", { name: "Sound" });
   await user.click(within(reopened).getByRole("radio", { name: /Singularity/ }));
   expect(album).toHaveBeenCalledWith("pausePlayback");
   expect(soundState()).toMatchObject({ playing: false, albumSelected: true });
@@ -321,7 +320,7 @@ it("does not start ordinary audio when native playback has not actually paused",
   const { user, dialog } = await open();
   await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
   await user.click(screen.getByRole("button", { name: /^Choose a soundscape/ }));
-  const reopened = screen.getByRole(nativeAlbum() ? "region" : "dialog", { name: "Sound" });
+  const reopened = screen.getByRole("dialog", { name: "Sound" });
   await user.click(within(reopened).getByRole("radio", { name: /Singularity/ }));
   await waitFor(() => expect(album).toHaveBeenCalledWith("pausePlayback"));
   expect(soundState()).toMatchObject({ playing: false, albumSelected: true });
@@ -340,7 +339,7 @@ it("closes the album player and clears selection while saving continues", async 
   await waitFor(() => expect(screen.queryByRole("region", { name: `${ALBUM_TITLE} player` })).toBeNull());
   expect(soundState()).toMatchObject({ albumSelected: false, playing: false });
   await user.click(screen.getByRole("button", { name: /^Choose a soundscape/ }));
-  const reopened = screen.getByRole(nativeAlbum() ? "region" : "dialog", { name: "Sound" });
+  const reopened = screen.getByRole("dialog", { name: "Sound" });
   expect(within(reopened).getByRole("radio", { name: /Singularity/ })).toHaveAttribute("aria-checked", "true");
   expect(status).toMatchObject({ phase: "downloading", verified: 2, receivedBytes: 200 });
   expect(album).not.toHaveBeenCalledWith("pauseDownload");
@@ -476,6 +475,33 @@ it("shows the full truncated track name on hover and on keyboard focus (q95ko)",
   expect(name).toHaveClass("truncate");
   expect(name).toHaveAttribute("title", long);
   expect(name).toHaveAttribute("tabindex", "0");
-  expect(name.className).toMatch(/focus-visible:whitespace-normal/);
+  expect(name.className).toMatch(/(^| )focus:whitespace-normal/);
   expect(name.className).toMatch(/hover:whitespace-normal/);
+});
+
+it("anchors the speaker's Sound popover in the window, never in the dock slot, collapsed or expanded (xccg5, ylm0k)", async () => {
+  const album = vi.fn(async () => downloading);
+  vi.stubGlobal("heinzelDesktop", { album });
+  const { user, dialog } = await open();
+  await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
+  await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+  const speaker = () => screen.getByRole("button", { name: /^Choose a soundscape/ });
+  const outsideSlots = (element: HTMLElement) =>
+    expect([...document.querySelectorAll("[data-sound-dock]")].some((slot) => slot.contains(element))).toBe(false);
+
+  await user.click(screen.getByRole("button", { name: "Collapse navigation" }));
+  await user.click(speaker());
+  const collapsed = await screen.findByRole("dialog", { name: "Sound" });
+  outsideSlots(collapsed);
+  expect(collapsed).toHaveClass("fixed");
+  expect(within(collapsed).getByRole("slider", { name: /volume/i })).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Sound" })).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Expand navigation" }));
+  await user.click(speaker());
+  const expanded = await screen.findByRole("dialog", { name: "Sound" });
+  outsideSlots(expanded);
+  expect(expanded).toHaveClass("fixed");
+  expect(within(expanded).getByRole("slider", { name: /volume/i })).toBeInTheDocument();
 });
