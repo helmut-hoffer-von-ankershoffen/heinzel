@@ -21,6 +21,8 @@ import { McpControl } from "./managed-mcp-control.js";
 import { OwnedMcpRuntime } from "./managed-mcp-runtime.js";
 import { openProfile } from "./managed-profile.js";
 
+const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // a bare sort, spelled out: never locale order
+
 const APP_NAME = "hz";
 
 /** A path as Python's `Path` spells it: no doubled slashes, no `.` parts, no trailing slash. */
@@ -109,7 +111,7 @@ function readRecord(path) {
     const file = fstatSync(descriptor);
     if (!file.isFile() || file.uid !== process.getuid() || (file.mode & 0o077) || file.size > RECORD_LIMIT) return null;
     const data = JSON.parse(readFileSync(descriptor, "utf8"));
-    const keys = Object.keys(data ?? {}).sort().join(",");
+    const keys = Object.keys(data ?? {}).sort(byCodeUnit).join(",");
     if (keys !== "command,directory,generation,owner,pid,port,started,version" || data.version !== 1) return null;
     if (!Number.isSafeInteger(data.pid) || data.pid < 2 || !Number.isSafeInteger(data.port)) return null;
     const owner = data.owner;

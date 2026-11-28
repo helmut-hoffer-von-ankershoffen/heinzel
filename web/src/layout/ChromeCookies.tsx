@@ -9,6 +9,7 @@ import type { components } from "@/api/schema";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { type MessageKey, t } from "@/i18n";
+import { compareCodeUnits } from "@/lib/sort";
 
 type Site = components["schemas"]["CookieSite"];
 const BADGE: Record<NonNullable<Site["category"]>, MessageKey> = {
@@ -129,7 +130,7 @@ function ImportDialog({
     setFailure(null);
     try {
       const result = await unwrap(
-        api.POST("/ui/browser/cookie/import", { body: { profile, site: [...chosen].sort() } }),
+        api.POST("/ui/browser/cookie/import", { body: { profile, site: [...chosen].sort(compareCodeUnits) } }),
       );
       const count = result.imported ?? 0;
       const sites = (result.sites ?? []).length;
