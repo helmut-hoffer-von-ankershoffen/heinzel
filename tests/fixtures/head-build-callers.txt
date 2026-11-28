@@ -1,15 +1,6 @@
 # Existing head and test-file pairs. Remove entries as tests move to heinzel.testing.heads.
 api tests/integration/ai_access_key_test.py
-api tests/integration/ai_access_test.py
-api tests/integration/ai_plugin_models_test.py
-api tests/integration/calendar_reminder_fixture_test.py
-api tests/integration/capability_test.py
 api tests/integration/chat_test.py
-api tests/integration/claude_test.py
-api tests/integration/config_reveal_test.py
-api tests/integration/contributions_test.py
-api tests/integration/credential_test.py
-api tests/integration/daemon_web_test.py
 api tests/integration/expert_test.py
 api tests/integration/heads_test.py
 api tests/integration/heinzel_test.py
@@ -30,20 +21,16 @@ api tests/integration/ui_navigation_test.py
 api tests/integration/web_origin_test.py
 api tests/integration/web_security_test.py
 cli tests/e2e/multi_documents_test.py
-cli tests/integration/ai_access_test.py
 cli tests/integration/ai_access_test_all_test.py
 cli tests/integration/ai_model_api_test.py
 cli tests/integration/ai_plugin_models_review_test.py
-cli tests/integration/ai_plugin_models_test.py
 cli tests/integration/capability_test.py
 cli tests/integration/chat_test.py
 cli tests/integration/claude_test.py
 cli tests/integration/cli_startup_test.py
 cli tests/integration/cli_test.py
 cli tests/integration/codex_test.py
-cli tests/integration/config_reveal_test.py
 cli tests/integration/connector_test.py
-cli tests/integration/contributions_test.py
 cli tests/integration/credential_test.py
 cli tests/integration/daemon_serve_test.py
 cli tests/integration/daemon_test.py
@@ -90,9 +77,7 @@ cli tests/integration/update_test.py
 cli tests/unit/heads/mcp_http_check_test.py
 cli tests/unit/heads/mcp_standard_project_test.py
 cli tests/unit/modules/daemon_lifecycle_wait_test.py
-mcp tests/integration/capability_test.py
 mcp tests/integration/chat_test.py
-mcp tests/integration/claude_test.py
 mcp tests/integration/credential_test.py
 mcp tests/integration/durable_origin_test.py
 mcp tests/integration/heads_test.py

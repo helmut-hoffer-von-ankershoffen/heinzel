@@ -3,18 +3,16 @@
 The built-in ones are enough: the daemon's status item and the org agenda's, which degrades without a calendar.
 """
 
-import json
 from typing import Annotated
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import Field
-from typer.testing import CliRunner
 
 from heinzel import Kernel, Module, RunOperation, StatusItem, WidgetAction
-from heinzel.heads import api, web
-from heinzel.heads.cli import build
+from heinzel.heads import web
 from heinzel.kernel import boot
+from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -27,16 +25,13 @@ def kernel() -> Kernel:
     return boot()
 
 
-def hz(kernel: Kernel, *args: str) -> tuple[int, object]:
-    result = CliRunner().invoke(build(kernel), [*args, "--json"])
-    try:
-        return result.exit_code, json.loads(result.output)
-    except json.JSONDecodeError:
-        return result.exit_code, result.output
+def hz(kernel: Kernel, operation: str, **arguments: object) -> tuple[int, object]:
+    result = operate("cli", kernel, operation, **arguments)
+    return result.status, result.detail if result.status else result.payload
 
 
 def test_the_cli_lists_the_built_in_status_items_with_their_slots(kernel):
-    code, entries = hz(kernel, "system", "ui", "status")
+    code, entries = hz(kernel, "system.ui.status")
     assert code == 0
     by_id = {entry["id"]: entry for entry in entries}  # type: ignore[union-attr]
     assert by_id["system.daemon:daemon"]["item"]["text"] == "Daemon not installed"
@@ -50,17 +45,17 @@ def test_the_cli_lists_the_built_in_status_items_with_their_slots(kernel):
 
 
 def test_the_listing_runs_nothing_and_hide_writes_the_choice(kernel):
-    code, listed = hz(kernel, "system", "ui", "list")
+    code, listed = hz(kernel, "system.ui.list")
     assert code == 0
     assert {"id": "org:meeting", "module": "org", "kind": "status", "title": "Meeting"}.items() <= next(
         info
         for info in listed
         if info["id"] == "org:meeting"  # type: ignore[union-attr]
     ).items()
-    code, after = hz(kernel, "system", "ui", "hide", "org:meeting")
+    code, after = hz(kernel, "system.ui.hide", item="org:meeting")
     assert code == 0
     assert next(info for info in after if info["id"] == "org:meeting")["slots"] == {"footer": False}  # type: ignore[union-attr]
-    code, refused = hz(kernel, "system", "ui", "hide", "org:meeting", "--slot", "today")
+    code, refused = hz(kernel, "system.ui.hide", item="org:meeting", slot="today")
     assert code == 1
     assert "org:meeting shows in footer" in str(refused)
 
@@ -131,7 +126,8 @@ def test_a_confirmed_call_reaches_the_operation_the_server_named(make_kernel):
 
 
 def test_the_rest_head_has_none_of_them(kernel):
-    client = TestClient(api.build(kernel, port=8000), base_url="http://127.0.0.1:8000")
     for path in ("status", "actions", "widgets", "list"):
-        assert client.get(f"/system/ui/{path}").status_code == 404
-    assert client.post("/system/ui/hide", params={"item": "org:meeting"}).status_code == 404
+        with pytest.raises(OperationNotExposedError):
+            operate("api", kernel, f"system.ui.{path}")
+    with pytest.raises(OperationNotExposedError):
+        operate("api", kernel, "system.ui.hide", item="org:meeting")

@@ -11,12 +11,10 @@ from typing import ClassVar
 
 import pytest
 from fastapi.testclient import TestClient
-from typer.testing import CliRunner
 
 from heinzel import Config, Kernel, Module, NotSupportedError
-from heinzel.heads import api
-from heinzel.heads.cli import build
 from heinzel.kernel import Document, Documents, user_config_dir
+from heinzel.testing.heads import operate
 from tests.integration.chat_test import AUTH, web_client
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures/ai_models"))
@@ -26,13 +24,13 @@ from heinzel_models_demo import module as demo
 pytestmark = pytest.mark.integration
 
 
-def hz(kernel: Kernel, *args: str) -> tuple[int, dict]:
-    result = CliRunner().invoke(build(kernel), [*args, "--json"])
-    return result.exit_code, json.loads(result.output)
+def hz(kernel: Kernel, operation: str, **arguments: object) -> tuple[int, dict]:
+    result = operate("cli", kernel, operation, **arguments)
+    return result.status, result.payload
 
 
 def test_the_plugins_models_are_an_ai_access_option_with_their_hosts(make_kernel):
-    code, listing = hz(make_kernel(builtins=True, models_demo=demo), "ai", "access", "list")
+    code, listing = hz(make_kernel(builtins=True, models_demo=demo), "ai.access.list")
     assert code == 0
     option = next(o for o in listing["options"] if o["name"] == "demo-models")
     assert (option["title"], option["plugin"], option["module"]) == ("Demo models", "heinzel-test", "models_demo")
@@ -48,7 +46,7 @@ def test_the_plugins_models_are_an_ai_access_option_with_their_hosts(make_kernel
 
 
 def test_use_test_and_pick_a_model_through_the_cli(make_kernel):
-    code, used = hz(make_kernel(builtins=True, models_demo=demo), "ai", "access", "use", "demo-models")
+    code, used = hz(make_kernel(builtins=True, models_demo=demo), "ai.access.use", name="demo-models")
     assert code == 0, used
     assert used["selected"] == "demo-models"
     assert used["note"] is None, "the engine runner is bound for the chat with the picker and coding handoffs"
@@ -61,22 +59,20 @@ def test_use_test_and_pick_a_model_through_the_cli(make_kernel):
     assert pinned["ai"]["access"]["plugin_model"] == "demo-fast", "pinned: a new first row never changes the model"
     chat = next(use for use in used["uses"] if use["use"] == "chat")
     assert chat["runs"] == "hz's own engine on the models of Demo models"
-    code, tested = hz(make_kernel(builtins=True, models_demo=demo), "ai", "access", "test", "--name", "demo-models")
+    code, tested = hz(make_kernel(builtins=True, models_demo=demo), "ai.access.test", name="demo-models")
     assert (code, tested["ok"], tested["model"], tested["detail"]) == (0, True, "demo-fast", "OK")
     code, _ = hz(
         make_kernel(builtins=True, models_demo=demo),
-        "system",
-        "config",
-        "set",
-        "ai.access.plugin_model",
-        "demo-retired",
+        "system.config.set",
+        key="ai.access.plugin_model",
+        value="demo-retired",
     )
     assert code == 0
-    code, refused = hz(make_kernel(builtins=True, models_demo=demo), "ai", "access", "test", "--name", "demo-models")
+    code, refused = hz(make_kernel(builtins=True, models_demo=demo), "ai.access.test", name="demo-models")
     assert refused["ok"] is False
     assert "demo-retired is unavailable" in refused["detail"]
     assert refused["fix"] == "hz system config set ai.access.plugin_model demo-fast"
-    code, models = hz(make_kernel(builtins=True, models_demo=demo, config=Config.load()), "ai", "models")
+    code, models = hz(make_kernel(builtins=True, models_demo=demo, config=Config.load()), "ai.models")
     assert [(m["name"], m["available"]) for m in models["models"]] == [
         ("demo-fast", True),
         ("demo-deep", True),
@@ -87,8 +83,13 @@ def test_use_test_and_pick_a_model_through_the_cli(make_kernel):
 
 def chat_on_demo_deep(make_kernel, tmp_path) -> tuple[TestClient, str]:
     """The web head with the demo plugin's `demo-deep` picked, and a Heinzel's chat holding one accepted message."""
-    hz(make_kernel(builtins=True, models_demo=demo), "ai", "access", "use", "demo-models")
-    hz(make_kernel(builtins=True, models_demo=demo), "system", "config", "set", "ai.access.plugin_model", "demo-deep")
+    hz(make_kernel(builtins=True, models_demo=demo), "ai.access.use", name="demo-models")
+    hz(
+        make_kernel(builtins=True, models_demo=demo),
+        "system.config.set",
+        key="ai.access.plugin_model",
+        value="demo-deep",
+    )
     kernel = make_kernel(builtins=True, models_demo=demo, config=Config.load())
     client = web_client(kernel, tmp_path)
     created = client.post("/api/heinzel/new-chat", headers=AUTH, json={"request_id": "new"})
@@ -110,7 +111,7 @@ def test_a_chat_turn_through_the_web_head_runs_on_the_plugins_model(make_kernel,
     assert message["backend_binding"]["backend"] == "demo-models"
     assert message["backend_binding"]["model"] == "demo-deep"
     assert message["billing"] == "api"
-    code, usage = hz(make_kernel(builtins=True, models_demo=demo), "ai", "usage", "--by", "access")
+    code, usage = hz(make_kernel(builtins=True, models_demo=demo), "ai.usage", by="access")
     assert code == 0
     assert [row["key"] for row in usage["breakdowns"]["access"]] == ["demo-models"]
 
@@ -153,13 +154,12 @@ def test_not_supported_is_an_answer_on_every_head(make_kernel):
         return "replaced"
 
     kernel = make_kernel(half_docs=docs, editor=user)
-    result = CliRunner().invoke(build(kernel), ["editor", "replace"])
-    assert result.exit_code == 1
-    assert "This documents connector can't replace section." in result.output
-    client = TestClient(api.build(kernel), base_url="http://localhost")
-    refused = client.post("/editor/replace")
-    assert refused.status_code == 400
-    assert refused.json() == {
+    result = operate("cli", kernel, "editor.replace")
+    assert result.status == 1
+    assert "This documents connector can't replace section." in result.detail
+    refused = operate("api", kernel, "editor.replace")
+    assert refused.status == 400
+    assert refused.payload == {
         "error": "This documents connector can't replace section.",
         "code": "not_supported",
         "capability": "documents",

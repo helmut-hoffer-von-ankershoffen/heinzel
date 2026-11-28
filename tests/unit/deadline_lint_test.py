@@ -56,7 +56,6 @@ LEGACY = {
     "tests/e2e/uv_tool_collision_test.py": 1,
     "tests/e2e/web_durable_composer_test.py": 4,
     "tests/e2e/web_ui_test.py": 3,
-    "tests/integration/chat_test.py": 2,
     "tests/integration/cli_test.py": 4,
     "tests/integration/durable_daemon_test.py": 2,
     "tests/integration/mcp_http_check_test.py": 3,
