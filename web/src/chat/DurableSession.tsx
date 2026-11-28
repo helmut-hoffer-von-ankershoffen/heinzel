@@ -316,6 +316,8 @@ function DurableSessionView({
     }
   }, [searchJump, jumpRequest, query.data, query.isFetching, query.isPlaceholderData, query.isError]);
   const dayStartAt = dayStarts((query.data?.messages ?? []).map((message) => message.at));
+  // The one tab stop is the newest message that has a time row; a newest message without a time has none.
+  const newestTimed = (query.data?.messages ?? []).findLastIndex((message) => Boolean(message.at));
   const lastMessage = query.data?.messages?.at(-1);
   const newestKey = lastMessage ? `${lastMessage.seq}-${lastMessage.id}-${lastMessage.status}` : "";
   // Opening a conversation or getting a new message shows the newest one, unless the person is paging or jumping.
@@ -1073,7 +1075,7 @@ function DurableSessionView({
               <div className={cn("min-w-0 space-y-1", own ? "ml-auto max-w-[85%]" : "flex-1")}>
                 {found && <span className="block text-xs font-medium">{t("chatSearch.opened")}</span>}
                 {message.at ? (
-                  <MessageTime at={message.at} own={own} tabbable={index === (query.data?.messages?.length ?? 0) - 1}>
+                  <MessageTime at={message.at} own={own} tabbable={index === newestTimed}>
                     {bubble}
                   </MessageTime>
                 ) : (

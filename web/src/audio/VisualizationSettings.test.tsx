@@ -41,3 +41,14 @@ it("shows every style on by default, applies a change at once and keeps it", () 
   act(() => setMaster(true));
   expect(screen.getByRole("checkbox", { name: /^Aurora/ })).not.toBeChecked();
 });
+
+it("takes a change made in another tab of this browser", () => {
+  render(<VisualizationSettings />);
+  expect(screen.getByRole("checkbox", { name: /^Aurora/ })).toBeChecked();
+  const other = JSON.stringify({ master: true, styles: { spectrum: true, aurora: false, halo: true, swarm: true } });
+  localStorage.setItem("hz.audio.viz", other);
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "hz.audio.viz", newValue: other }));
+  });
+  expect(screen.getByRole("checkbox", { name: /^Aurora/ })).not.toBeChecked();
+});
