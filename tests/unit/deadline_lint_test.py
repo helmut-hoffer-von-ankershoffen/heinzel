@@ -142,6 +142,14 @@ def test_the_lint_finds_a_bare_limit_and_lets_scaled_ones_pass():
     assert bare_limits("with f(timeout=1):\n    g()  # unscaled: the body never exempts the header") == [1]
 
 
+def test_the_lint_refuses_the_core_997_predecessor_and_passes_its_correction():
+    """Bead qla1j: #997 (465d99a6) pushed this bare wait; hosted Linux, macOS and Coverage refused it, not the Mini."""
+    predecessor = "_, diagnostics = process.communicate(timeout=5)\n"
+    corrected = "_, diagnostics = process.communicate(timeout=scaled(5))\n"
+    assert bare_limits(predecessor) == [1]
+    assert bare_limits(corrected) == []
+
+
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
