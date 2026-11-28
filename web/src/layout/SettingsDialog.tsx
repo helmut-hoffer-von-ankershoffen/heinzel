@@ -15,6 +15,7 @@ import { type MessageKey, t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { ChatChannelSettings } from "@/notifications/ChatChannelSettings";
 import { NotificationSettings } from "@/notifications/NotificationSettings";
+import { PushSettings } from "@/notifications/PushSettings";
 import { ViewSlot } from "@/plugins/Views";
 import { SoundSettings } from "@/sound/SoundControls";
 import { AiAccessSetting } from "./AiAccessSetting";
@@ -314,6 +315,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
                 </div>
               )}
             {current === "notifications" && <ChatChannelSettings />}
+            {current === "notifications" && <PushSettings />}
             <ViewSlot slot="settings" section={page.module ?? current} />
             {(page.module || TOGGLES[current]) && (
               <>
