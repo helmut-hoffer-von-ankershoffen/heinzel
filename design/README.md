@@ -72,7 +72,9 @@ follows from it:
   set, never in a loop or a `fieldset`; `choices-standards.test.ts` fails it. A choice this device or browser cannot take is
   not shown at all, never greyed out (Shared audio without `getDisplayMedia`, Microphone without `getUserMedia` or a
   secure context, a style without a canvas, the Halo and Swarm without the sidebar stage); a group left with nothing to
-  choose is not shown, and one line says what the browser can do. `choices-standards.test.ts` fails a disabled or
+  choose is not shown, and one line says what the browser can do. A hidden choice is never silent (owner
+  2026-11-14): the Audio pane says in one line why the Halo and Swarm or System audio are missing, and its action row
+  holds the one action that brings them back (Open sidebar, Turn on the Heinzels). `choices-standards.test.ts` fails a disabled or
   `aria-disabled` unavailable choice in the audio pane and the segmented control. During a pending request, choices
   temporarily blocked by that request expose `aria-disabled`, while the cancellation choice remains actionable.
   Choosing while another option is live switches in one step: the new one
