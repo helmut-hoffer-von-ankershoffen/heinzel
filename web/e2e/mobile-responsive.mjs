@@ -888,7 +888,7 @@ try {
     }
     const updatePane = await footerPane(page, "@updates", "Updates");
     await assertContained(page, updatePane, `${spec.name}: update pane`);
-    await updatePane.getByText(/^Heinzel 0\.7\.30 is up to date · checked /).waitFor();
+    await updatePane.getByText(/^Heinzelmännchen 0\.7\.30 is up to date · /).waitFor();
     await updatePane.getByRole("button", { name: "Update anyway…", exact: true }).waitFor();
     await updatePane.getByText(/^Last installed:/).waitFor();
     await page.screenshot({ path: join(shots, `mobile-${spec.name}-updates.png`) });

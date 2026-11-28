@@ -85,7 +85,7 @@ describe("automatic updates", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { container } = show({ "/api/auto-update": base });
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("hz updates itself in 30 s");
+    expect(dialog).toHaveTextContent("Heinzelmännchen updates itself in 30 s");
     expect(dialog).toHaveTextContent("Installing: hz 1.1.0, heinzel-example 2.0.0.");
     expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Postpone 1 hour" })).toBeEnabled();
@@ -273,7 +273,7 @@ describe("automatic updates", () => {
         <AutoUpdate />
       </Providers>,
     );
-    expect(await screen.findByRole("status")).toHaveTextContent("Updating hz");
+    expect(await screen.findByRole("status")).toHaveTextContent("Updating Heinzelmännchen");
     version = "1.1.0";
     await act(() => client.refetchQueries({ queryKey: ["web", "auto-update"] }));
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
