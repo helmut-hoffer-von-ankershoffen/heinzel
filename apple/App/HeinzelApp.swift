@@ -149,7 +149,7 @@ private struct WorkspaceVersionDetails: View {
         #endif
         rows.append(.plain("First seen", InformationText.date(app?.observedSince)))
         rows.append(.technical("Location", path, display: InformationText.location(
-            path, home: FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false), mobile: mobile)))
+            path, home: NSHomeDirectory(), mobile: mobile)))
         return InformationSection(title: "App", rows: rows)
     }
 
