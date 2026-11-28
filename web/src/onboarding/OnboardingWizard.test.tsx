@@ -163,6 +163,17 @@ describe("Onboarding", { timeout: 20_000 }, () => {
     expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument();
   });
 
+  it("leaves an unreachable hz to the splash: no wizard and no second alert behind it", async () => {
+    const { calls } = mockApi({ ...answers, "/api/org/show": { status: 503, body: { error: "hz isn't answering" } } });
+    renderAt("/doctor");
+    // The read and its one retry both fail: the wizard that waited for them closes instead of reporting it.
+    await waitFor(() => expect(calls.filter((call) => call.url.includes("/api/org/show")).length).toBe(2), {
+      timeout: 5000,
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument());
+    expect(screen.queryByText(/couldn't check your profile/)).not.toBeInTheDocument();
+  });
+
   it.each([false, true])(
     "gates an unknown profile and lets a first-load failure recover (legacy closed: %s)",
     async (closed) => {

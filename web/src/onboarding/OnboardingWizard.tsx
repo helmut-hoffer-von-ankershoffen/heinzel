@@ -22,6 +22,7 @@ import { requestOperation } from "@/lib/operationRun";
 import { cn } from "@/lib/utils";
 import { nativeNotices, notificationStateKey, setDesktop, useDesktopState } from "@/notifications/desktop";
 import { NotificationTest } from "@/notifications/NotificationTest";
+import { unreachableError } from "@/splash/store";
 import {
   loadProgress,
   type Progress,
@@ -70,17 +71,21 @@ export function Onboarding() {
     saveProgress(required);
     setProgress(required);
   }, [first, progress]);
-  const shown = wizardOpen({
-    settings: params.has("settings"),
-    asked,
-    first,
-    unknown,
-    waited,
-    failed: profile.isError,
-    temporarilyHidden,
-    auto,
-    unfinished,
-  });
+  // hz gone (the network failed, or a proxy in front of it did) is the splash's to say; the wizard waits behind it.
+  const unreachable = profile.isError && unreachableError(profile.error);
+  const shown =
+    !unreachable &&
+    wizardOpen({
+      settings: params.has("settings"),
+      asked,
+      first,
+      unknown,
+      waited,
+      failed: profile.isError,
+      temporarilyHidden,
+      auto,
+      unfinished,
+    });
   useEffect(() => publishOnboardingOpen(shown), [shown]);
   useEffect(() => () => publishOnboardingOpen(false), []);
   if (!shown) return null;
