@@ -428,4 +428,4 @@ def check_access(executable: Path, execute: Callable[..., "Outcome"], prompt: st
 
 
 # The kernel path stays the home of every class and function (pickles, resident processes).
-publish_namespace(globals(), "heinzel.kernel._claude_code")
+publish_namespace(globals(), "heinzel.kernel._claude_code", alias=True)

@@ -153,4 +153,4 @@ def cycle(
 
 
 # The kernel path stays the home of every class and function (pickles, resident processes).
-_resident.publish(globals(), "heinzel.kernel._calendar_reminders")
+_resident.publish(globals(), "heinzel.kernel._calendar_reminders", alias=True)
