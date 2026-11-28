@@ -5,6 +5,11 @@ in your user configuration, `[org]`; nothing about you is written to a repositor
 for `ProfileService` by type to learn who is acting.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.org._reminder_service",
+    "heinzel.modules.org._reminder_worker",
+]
+
 from collections.abc import Mapping
 from typing import Annotated, Any
 

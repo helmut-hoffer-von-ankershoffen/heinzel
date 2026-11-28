@@ -5,6 +5,12 @@ it, under the session's lock. `proposals.jsonl` holds what the agent proposed; t
 process, appends to it under its own lock while a message is being answered (ADR 0045).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.runner._models",
+    "heinzel.modules.system.runner.chat._models",
+    "heinzel.modules.system.runner.chat._policy",
+]
+
 import contextlib
 import fcntl
 import json

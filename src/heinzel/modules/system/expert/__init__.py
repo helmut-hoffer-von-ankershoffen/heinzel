@@ -4,6 +4,10 @@ By default they list the everyday operations, the ones a newcomer needs; expert 
 disabled: every command runs when typed, and MCP and REST always list every operation.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.expert._models",
+]
+
 from rich.console import RenderableType
 from rich.text import Text
 

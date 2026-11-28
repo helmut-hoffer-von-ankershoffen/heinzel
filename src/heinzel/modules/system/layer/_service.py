@@ -1,5 +1,9 @@
 """Service of the layer module: the installed layers, the stack you are in and their health (ADR 0040)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.layer._models",
+]
+
 import re
 import shlex
 from typing import Any, cast

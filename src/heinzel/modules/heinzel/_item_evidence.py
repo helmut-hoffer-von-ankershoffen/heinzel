@@ -1,5 +1,9 @@
 """Opaque item evidence from an already approved host read; never performs provider IO."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._session_crud",
+]
+
 import hashlib
 import hmac
 import json

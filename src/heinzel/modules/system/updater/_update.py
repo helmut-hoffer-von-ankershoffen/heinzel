@@ -15,6 +15,17 @@ asked again, so `@main` moves to the newest commit. A plugin that blocks the ins
 version it has if that still resolves, and otherwise taken out of the installation with the command that brings it back.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system._service",
+    "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._plugin_releases",
+    "heinzel.modules.system.updater._recovery_staging",
+    "heinzel.modules.system.updater._update_heads",
+    "heinzel.modules.system.updater._update_rules",
+    "heinzel.modules.system.updater._update_steps",
+]
+
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Literal

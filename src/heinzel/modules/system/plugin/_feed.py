@@ -6,6 +6,11 @@ is cached on disk and revalidated with a conditional request; if it cannot be re
 Nothing from it is executed: only bounded text, public revisions and fixed-host image links are used.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.plugin._models",
+    "heinzel.modules.system.plugin._sources",
+]
+
 import json
 import re
 import time

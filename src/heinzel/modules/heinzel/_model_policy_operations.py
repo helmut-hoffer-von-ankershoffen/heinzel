@@ -1,5 +1,11 @@
 """Owner-private inert model-policy review operations; no runner is exposed here."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._model_grants",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._session_models",
+]
+
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Literal

@@ -10,6 +10,12 @@ an error: a contract that depends on itself, even through others, has no first r
 error: a team's contract can't depend on what only you have).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._contracts",
+    "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._results",
+]
+
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass

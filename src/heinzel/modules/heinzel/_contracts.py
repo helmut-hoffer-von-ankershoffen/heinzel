@@ -4,6 +4,11 @@ Everything here is pure: text in, a `Contract` with its diagnostics out. Nothing
 kernel; checks that need the kernel (publish operations, name collisions) live in the service.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._results",
+]
+
 import errno
 import hashlib
 import re

@@ -1,5 +1,13 @@
 """The daemon jobs of chats and drafts: check-in notices, approved agent schedules and release draft workflows."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._autonomous_schedule",
+    "heinzel.modules.heinzel._draft_workflow_operations",
+    "heinzel.modules.heinzel._draft_workflow_publication",
+    "heinzel.modules.heinzel._self_chat_questions",
+    "heinzel.modules.heinzel._session_crud",
+]
+
 import asyncio
 import hashlib
 from datetime import datetime, timedelta

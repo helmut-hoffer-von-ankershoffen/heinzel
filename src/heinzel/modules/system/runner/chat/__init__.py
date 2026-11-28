@@ -11,6 +11,10 @@ the model-facing caller cannot supply a proof or the human answer. Unauthenticat
 issue or consume private human decisions.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.runner._models",
+]
+
 import getpass
 import hmac
 import sys

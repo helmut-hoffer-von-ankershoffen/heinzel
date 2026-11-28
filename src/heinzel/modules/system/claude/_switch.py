@@ -11,6 +11,10 @@ as `HZ_STATE_DIR`, and a file read from an empty folder would switch every serve
 state folder of your home directory, which the CLI, the web app and the daemon share (`switch_file`).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.claude._models",
+]
+
 import fcntl
 import json
 import os

@@ -3,6 +3,10 @@
 Labels, ids and targets come from team contracts and telemetry others write, so they are shown as text, never markup.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.graph._models",
+]
+
 from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text

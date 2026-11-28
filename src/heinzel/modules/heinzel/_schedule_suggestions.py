@@ -3,6 +3,12 @@
 These records are suggestions only: no scheduler, approval issuer, provider or external effect is invoked.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._session_bodies",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._session_models",
+]
+
 import hashlib
 import json
 from collections.abc import Callable

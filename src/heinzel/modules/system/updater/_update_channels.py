@@ -1,5 +1,11 @@
 """The update service's channels: stable, edge and main, and the hint that names the next release."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system._service",
+    "heinzel.modules.system.updater._update_rules",
+]
+
 import shlex
 
 from packaging.requirements import Requirement

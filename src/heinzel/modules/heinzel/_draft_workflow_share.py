@@ -1,5 +1,13 @@
 """Exact edited-section review and journaled human-approved link delivery (ADR 0127)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._draft_workflow_effects",
+    "heinzel.modules.heinzel._draft_workflow_journal",
+    "heinzel.modules.heinzel._draft_workflow_models",
+    "heinzel.modules.heinzel._draft_workflow_publication",
+    "heinzel.modules.heinzel._session_bodies",
+]
+
 import hashlib
 import json
 import secrets

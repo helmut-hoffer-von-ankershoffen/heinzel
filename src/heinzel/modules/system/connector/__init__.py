@@ -1,5 +1,9 @@
 """The connector module: whether the tools hz reads through are connected, and a live test on demand (ADR 0055)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.connector._models",
+]
+
 from typing import Annotated
 
 from pydantic import Field

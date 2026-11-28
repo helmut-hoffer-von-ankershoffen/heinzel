@@ -1,5 +1,10 @@
 """What a scheduled or woken render tells the person through Notifications (ADR 0043): a draft to read, or a failure."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._contracts",
+    "heinzel.modules.heinzel._results",
+]
+
 import hashlib
 import json
 import logging
