@@ -336,6 +336,7 @@ def test_the_owned_server_route_needs_the_apps_token_and_takes_only_an_operation
 def test_with_no_owner_the_app_says_unavailable(client, monkeypatch):
     import tempfile
 
-    monkeypatch.setenv("HZ_CONFIG_HOME", tempfile.mkdtemp(prefix="hzo-"))
+    folder = tempfile.mkdtemp(prefix="hzo-")
+    monkeypatch.setenv("HZ_CONFIG_HOME", folder)
     answer = client.post("/api/_web/mcp/owned", json={"op": "stop"}, headers=APP)
-    assert answer.json() == {"op": "stop", "state": "unavailable"}
+    assert answer.json() == {"op": "stop", "state": "unavailable", "folder": folder}

@@ -6,6 +6,7 @@ A fictional owner answers on a real Unix socket in a temporary configuration fol
 import json
 import shutil
 import socket
+import sys
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -102,7 +103,7 @@ def test_nothing_answering_is_unavailable(config):
     dead.bind(str(owner.control_path()))
     dead.close()
     owner.control_path().chmod(0o600)
-    assert owner.ask("check", ON).as_json() == {"op": "check", "state": "unavailable"}
+    assert owner.ask("check", ON).as_json() == {"op": "check", "state": "unavailable", "folder": str(config)}
 
 
 def test_start_sends_only_the_operation_and_shows_the_receipt(serve):
@@ -211,7 +212,42 @@ def test_cli_exits_non_zero_when_the_owner_is_unavailable_or_refuses(make_kernel
     cli = CliHarness(make_kernel(builtins=True))
     unavailable = cli.invoke(["system", "serve", "mcp-owned-check"])
     assert unavailable.exit_code == 1
-    assert json.loads(unavailable.stdout) == {"op": "check", "state": "unavailable"}
+    assert json.loads(unavailable.stdout)["state"] == "unavailable"
+    assert "No Heinzel app answers in" in unavailable.stderr
     off = cli.invoke(["system", "serve", "mcp-owned-start", "--yes"])
     assert off.exit_code == 1
     assert json.loads(off.stdout)["reason"] == "preview-off"
+
+
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [
+        ({"HZ_CONFIG_HOME": "/x/hz"}, "/x/hz"),
+        ({"HZ_CONFIG_HOME": "~/hzc"}, "{home}/hzc"),
+        ({"HZ_CONFIG_HOME": "~"}, "{home}"),
+        ({"HZ_CONFIG_HOME": "", "XDG_CONFIG_HOME": "/x/xdg"}, "/x/xdg/hz"),
+        ({"XDG_CONFIG_HOME": "~/xdg"}, "{home}/xdg/hz"),
+        ({"HZ_CONFIG_HOME": "relative"}, None),
+        ({"XDG_CONFIG_HOME": "relative"}, None),
+        ({"HZ_CONFIG_HOME": "~root/x"}, None),
+    ],
+)
+def test_the_owner_folder_is_hz_s_configuration_folder_or_none(monkeypatch, tmp_path, env, expected):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for name in ("HZ_CONFIG_HOME", "XDG_CONFIG_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    found = owner.owner_folder()
+    assert (None if found is None else str(found)) == (None if expected is None else expected.format(home=tmp_path))
+    if expected is None:
+        with pytest.raises(HeinzelError, match="absolute"):
+            owner.ask("check", ON)
+
+
+def test_by_default_the_owner_folder_is_the_platform_s_hz_folder(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("HZ_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    expected = tmp_path / ("Library/Application Support/hz" if sys.platform == "darwin" else ".config/hz")
+    assert owner.owner_folder() == expected

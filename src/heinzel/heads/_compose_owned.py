@@ -38,7 +38,7 @@ def add_owned_commands(
             raise typer.Exit(1) from None
         typer.echo(json.dumps(answer.as_json()))
         if answer.state == "unavailable":
-            err_console.print("No Heinzel app owns an MCP server here; open the app first.")
+            err_console.print(f"No Heinzel app answers in {answer.folder}; open the app, or check HZ_CONFIG_HOME.")
         elif answer.reason == "preview-off":
             err_console.print("Starting it is a preview: switch on the feature `managed_mcp` first.")
         if answer.state not in {"ready", "stopped"}:

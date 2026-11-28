@@ -40,7 +40,10 @@ CLI and the web app control the server without a second owner?
 Chosen option: **the native controller serves a private control socket**, because the server keeps exactly one
 owner and the CLI and web app become thin clients that can only ask it.
 
-- **Socket**: `mcp-owner/control.sock` in hz's configuration folder. The folder is the caller's own, not a link, mode
+- **Socket**: `mcp-owner/control.sock` in hz's configuration folder, found by the app exactly as Core finds it
+  (`HZ_CONFIG_HOME`, then `XDG_CONFIG_HOME/hz`, then the platform's `hz` folder; `~` is the home folder). A relative
+  value or `~user` is refused by both. An app started from the Dock does not see a shell's variables, so a CLI that
+  sets them looks elsewhere; its `unavailable` answer names the folder it looked in. The folder is the caller's own, not a link, mode
   0700, checked before and after use. A host first takes an exclusive kernel lock on `mcp-owner/owner.lock` (`lockf`
   on macOS, `flock` on Linux, held by a helper that ends with the host's pipe), so only one host owns the folder; a
   second is refused. Under that lock it binds a fresh name in the folder, makes it 0600 and renames it over any stale

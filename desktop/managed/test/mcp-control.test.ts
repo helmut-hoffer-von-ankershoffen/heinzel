@@ -377,3 +377,41 @@ test("the desktop owner runs the real Core server for the real hz CLI", { timeou
   assert.equal((await owner.quit()).state, "owned-server-closed");
   assert.equal((await hz("mcp-owned-check")).answer.state, "unavailable");
 });
+
+test("the app and Core find the same configuration folder", { timeout: 60_000 }, async (t) => {
+  const home = folder(t);
+  const desktop = (await import(new URL("../../../src/mcp-owner.js", import.meta.url).href)) as {
+    hzConfigFolder: (options: object) => string | null;
+  };
+  const matrix: Record<string, string>[] = [
+    {},
+    { XDG_CONFIG_HOME: "/x/xdg" },
+    { XDG_CONFIG_HOME: "~/xdg" },
+    { XDG_CONFIG_HOME: "relative" },
+    { HZ_CONFIG_HOME: "/x/hz" },
+    { HZ_CONFIG_HOME: "/x//hz/./a/" },
+    { HZ_CONFIG_HOME: "~/hzc" },
+    { HZ_CONFIG_HOME: "~" },
+    { HZ_CONFIG_HOME: "relative/x" },
+    { HZ_CONFIG_HOME: "~root/x" },
+    { HZ_CONFIG_HOME: "", XDG_CONFIG_HOME: "/x/y" },
+    { HZ_CONFIG_HOME: "/a", XDG_CONFIG_HOME: "/b" },
+  ];
+  const core = (env: Record<string, string>) =>
+    new Promise<string>((resolve, reject) => {
+      execFile(
+        resolve_("../../.venv/bin/python"),
+        [
+          "-I",
+          "-c",
+          "from heinzel.heads._mcp_owner import owner_folder\nfound = owner_folder()\nprint('' if found is None else found)",
+        ],
+        { env: { PATH: "/usr/bin:/bin", HOME: home, ...env }, encoding: "utf8", timeout: 30_000 },
+        (error, stdout) => (error ? reject(error) : resolve(stdout.trim())),
+      );
+    });
+  for (const env of matrix) {
+    const app = desktop.hzConfigFolder({ env, home, platform: process.platform }) ?? "";
+    assert.equal(app, await core(env), JSON.stringify(env));
+  }
+});

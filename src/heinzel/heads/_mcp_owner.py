@@ -81,15 +81,40 @@ class OwnedAnswer(BaseModel):
     state: Literal["unavailable", "unverified", "refused", "ready", "stopped"]
     reason: Literal["failed", "busy", "not-running", "invalid", "preview-off"] | None = None
     receipt: OwnedReady | OwnedStopped | None = None
+    folder: str | None = None
+    """Where hz looked for the app, when it found none there: an app started from the Dock does not see a shell's
+    `HZ_CONFIG_HOME` or `XDG_CONFIG_HOME`."""
 
     def as_json(self) -> dict[str, object]:
         """The answer as plain JSON, without empty fields."""
         return self.model_dump(mode="json", exclude_none=True)
 
 
+def owner_folder() -> Path | None:
+    """Hz's configuration folder, as `user_config_dir` finds it, when the app can find the same one; else None.
+
+    The app resolves it the same way (`desktop/src/mcp-owner.js`, checked against this one): `HZ_CONFIG_HOME`, then
+    `XDG_CONFIG_HOME/hz`, then the platform's folder; `~` and `~/...` mean the home folder. A relative value or
+    `~user` is refused here, because the app would resolve it differently.
+    """
+    chosen = os.environ.get("HZ_CONFIG_HOME") or os.environ.get("XDG_CONFIG_HOME") or ""
+    if chosen.startswith("~") and chosen != "~" and not chosen.startswith("~/"):
+        return None
+    folder = user_config_dir()
+    return folder if folder.is_absolute() else None
+
+
 def control_path() -> Path:
-    """The owner's socket in hz's configuration folder."""
-    return user_config_dir() / FOLDER / SOCKET
+    """The owner's socket in hz's configuration folder.
+
+    Raises:
+        HeinzelError: If that folder is given as a relative path or `~user`.
+    """
+    folder = owner_folder()
+    if folder is None:
+        msg = "hz's configuration folder is not an absolute path; set HZ_CONFIG_HOME to one to reach the app's server."
+        raise HeinzelError(msg)
+    return folder / FOLDER / SOCKET
 
 
 def _private(path: Path, *, kind: int, loose: int) -> bool:
@@ -159,10 +184,11 @@ def ask(op: Op, settings: _Flagged) -> OwnedAnswer:
     if op == "start" and not feature_enabled(settings, FLAG):
         return OwnedAnswer(op=op, state="refused", reason="preview-off")
     path = control_path()
+    unavailable = OwnedAnswer(op=op, state="unavailable", folder=str(path.parent.parent))
     if not _private(path.parent, kind=stat.S_IFDIR, loose=0o077):
-        return OwnedAnswer(op=op, state="unavailable")
+        return unavailable
     if not _private(path, kind=stat.S_IFSOCK, loose=0o177):
-        return OwnedAnswer(op=op, state="unavailable")
+        return unavailable
     try:
         raw = _exchange(path, op)
     except TimeoutError:
@@ -171,4 +197,4 @@ def ask(op: Op, settings: _Flagged) -> OwnedAnswer:
     except OSError as exc:
         msg = f"Can't reach the Heinzel app's MCP owner: {exc.strerror or 'connection failed'}."
         raise HeinzelError(msg) from None
-    return OwnedAnswer(op=op, state="unavailable") if raw is None else _read(op, raw)
+    return unavailable if raw is None else _read(op, raw)

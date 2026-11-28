@@ -8,16 +8,30 @@ import { McpControl } from "./managed-mcp-control.js";
 import { OwnedMcpRuntime } from "./managed-mcp-runtime.js";
 import { openProfile } from "./managed-profile.js";
 
-const APP_NAME = "heinzel";
+const APP_NAME = "hz";
+
+/** A path as Python's `Path` spells it: no doubled slashes, no `.` parts, no trailing slash. */
+function pathLike(value) {
+  const parts = value.split("/").filter((part, index) => index === 0 || (part !== "" && part !== "."));
+  return parts.join("/") || "/";
+}
 
 /**
- * hz's configuration folder, as the CLI finds it (`user_config_dir`): `HZ_CONFIG_HOME`, then `XDG_CONFIG_HOME/heinzel`,
- * then the platform's own. Only absolute values count; a relative one would depend on the app's working folder.
+ * hz's configuration folder, as Core's `user_config_dir` finds it (`src/heinzel/heads/_mcp_owner.py` `owner_folder`,
+ * checked against this one): `HZ_CONFIG_HOME`, then `XDG_CONFIG_HOME/hz`, then the platform's folder; `~` and `~/...`
+ * mean the home folder. Null for a relative value or `~user`, which the CLI refuses too. An app started from the Dock
+ * does not see a shell's variables, so a CLI that sets them looks elsewhere and says where it looked.
  */
 export function hzConfigFolder({ env = process.env, home = homedir(), platform = process.platform } = {}) {
-  const absolute = (value) => typeof value === "string" && isAbsolute(value) && !value.includes("\0");
-  if (absolute(env.HZ_CONFIG_HOME)) return env.HZ_CONFIG_HOME;
-  if (absolute(env.XDG_CONFIG_HOME)) return join(env.XDG_CONFIG_HOME, APP_NAME);
+  const resolved = (value) => {
+    const expanded = value === "~" ? home : value.startsWith("~/") ? `${home}/${value.slice(2)}` : value;
+    return isAbsolute(expanded) && !expanded.includes("\0") ? pathLike(expanded) : null;
+  };
+  if (env.HZ_CONFIG_HOME) return resolved(env.HZ_CONFIG_HOME);
+  if (env.XDG_CONFIG_HOME) {
+    const base = resolved(env.XDG_CONFIG_HOME);
+    return base && pathLike(join(base, APP_NAME));
+  }
   if (platform === "darwin") return join(home, "Library", "Application Support", APP_NAME);
   return join(home, ".config", APP_NAME);
 }
@@ -57,6 +71,7 @@ export function createMcpOwner({
         try {
           const root = typeof profileRoot === "function" ? profileRoot() : profileRoot;
           if (typeof root !== "string" || !isAbsolute(root) || process.platform === "win32") throw new Error("unsupported");
+          if (!configFolder) throw new Error("no absolute configuration folder");
           ownFolder(configFolder);
           const profile = open(root, { name: "mcp", channel: "stable" });
           const owned = new Runtime({ profile, executable, log });

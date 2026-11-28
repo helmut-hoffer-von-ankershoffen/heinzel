@@ -50,12 +50,18 @@ function fakes() {
 
 test("hz's configuration folder is found as the CLI finds it", () => {
   const home = "/Users/fictional";
-  assert.equal(hzConfigFolder({ env: { HZ_CONFIG_HOME: "/x/hz" }, home, platform: "darwin" }), "/x/hz");
-  assert.equal(hzConfigFolder({ env: { XDG_CONFIG_HOME: "/x/xdg" }, home, platform: "darwin" }), "/x/xdg/heinzel");
-  assert.equal(hzConfigFolder({ env: {}, home, platform: "darwin" }), `${home}/Library/Application Support/heinzel`);
-  assert.equal(hzConfigFolder({ env: {}, home, platform: "linux" }), `${home}/.config/heinzel`);
-  // A relative value would depend on where the app happens to run: ignored.
-  assert.equal(hzConfigFolder({ env: { HZ_CONFIG_HOME: "rel" }, home, platform: "linux" }), `${home}/.config/heinzel`);
+  const found = (env, platform = "darwin") => hzConfigFolder({ env, home, platform });
+  assert.equal(found({ HZ_CONFIG_HOME: "/x/hz" }), "/x/hz");
+  assert.equal(found({ HZ_CONFIG_HOME: "~/hzc" }), `${home}/hzc`);
+  assert.equal(found({ HZ_CONFIG_HOME: "/x//hz/./a/" }), "/x/hz/a");
+  assert.equal(found({ XDG_CONFIG_HOME: "/x/xdg" }), "/x/xdg/hz");
+  assert.equal(found({ HZ_CONFIG_HOME: "", XDG_CONFIG_HOME: "~/xdg" }), `${home}/xdg/hz`);
+  assert.equal(found({}), `${home}/Library/Application Support/hz`);
+  assert.equal(found({}, "linux"), `${home}/.config/hz`);
+  // The CLI refuses these too: the app would resolve them against wherever it happens to run.
+  assert.equal(found({ HZ_CONFIG_HOME: "rel" }), null);
+  assert.equal(found({ XDG_CONFIG_HOME: "rel" }), null);
+  assert.equal(found({ HZ_CONFIG_HOME: "~root/x" }), null);
 });
 
 test("the app answers as the owner with its own CLI choice, once, and quits the server with it", async (t) => {
