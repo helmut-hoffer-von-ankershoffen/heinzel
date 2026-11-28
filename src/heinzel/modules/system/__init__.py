@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import Homebrew, Kernel, ManualInstall, Module, Progress, __version__
+from heinzel import Exposure, Homebrew, Kernel, ManualInstall, Module, Progress, __version__
 from heinzel.kernel import (
     KERNEL_SECTION,
     CoreMetadataVerifier,
@@ -140,13 +140,13 @@ module.prerequisite(
 )
 
 
-@module.operation(render=render_info)
+@module.operation(render=render_info, exposure=Exposure.READ_ONLY)
 def info(service: SystemService) -> SystemInfo:
     """Show versions, interpreter, settings, modules and what modules report."""
     return service.info()
 
 
-@module.operation(render=render_modules)
+@module.operation(render=render_modules, exposure=Exposure.READ_ONLY)
 def modules(service: SystemService) -> list[ModuleInfo]:
     """List every module and the lets it advertises."""
     return service.modules()
@@ -159,7 +159,7 @@ def render_tools(reference: ToolReference) -> RenderableType:
     return render_tools(reference)
 
 
-@module.operation(render=render_tools)
+@module.operation(render=render_tools, exposure=Exposure.READ_ONLY)
 def tools(
     kernel: Kernel,
     output: Annotated[
@@ -179,7 +179,7 @@ def tools(
     return ToolReference(format=output, count=len(entries), text=render_tools_text(entries, output, head))
 
 
-@module.operation(render=render_release)
+@module.operation(render=render_release, exposure=Exposure.READ_ONLY)
 def release(service: SystemService, installation: Installation) -> ReleaseCheck:
     """Ask where Heinzelmännchen was installed from for its latest release, and whether to update.
 

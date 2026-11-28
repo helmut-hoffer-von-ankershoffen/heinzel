@@ -16,10 +16,10 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-SPLIT = {
-    "heinzel.kernel._exposure": "heinzel.spec._head_exposure",
-}
-PAIRS = sorted(SPLIT.items())
+PAIRS = [
+    ("heinzel.kernel._exposure", "heinzel.spec._head_exposure"),
+    ("heinzel.kernel._exposure", "heinzel.spec._login_exposure"),
+]
 
 
 def _moved(home: ModuleType, published: str) -> dict[str, object]:
@@ -47,13 +47,15 @@ def test_every_moved_definition_is_the_published_object_and_pickles_by_it(publis
             assert pickle.loads(reference) is value  # noqa: S301 - fixed class reference in test
 
 
-@pytest.mark.parametrize(("published", "home"), PAIRS)
-def test_the_published_leaf_still_defines_only_what_needs_the_kernel(published, home):
-    kernel, moved = importlib.import_module(published), importlib.import_module(home)
-    assert kernel is not moved
+@pytest.mark.parametrize("published", sorted({published for published, _ in PAIRS}))
+def test_the_published_leaf_still_defines_only_what_needs_the_kernel(published):
+    kernel = importlib.import_module(published)
+    homes = [importlib.import_module(home) for path, home in PAIRS if path == published]
+    assert kernel not in homes
+    moved = {name for home in homes for name in _moved(home, published)}
     for name, value in vars(kernel).items():
         if (inspect.isclass(value) or inspect.isfunction(value)) and value.__module__ == published:
-            assert (inspect.getsourcefile(value) == kernel.__file__) != (name in _moved(moved, published)), name
+            assert (inspect.getsourcefile(value) == kernel.__file__) != (name in moved), name
 
 
 @pytest.mark.parametrize(("published", "home"), PAIRS)

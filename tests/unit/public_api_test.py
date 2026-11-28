@@ -101,6 +101,7 @@ HEINZEL = [
     "EventCancellation",
     "EventChange",
     "EventDraft",
+    "Exposure",
     "FreeBusy",
     "Gathered",
     "Grant",

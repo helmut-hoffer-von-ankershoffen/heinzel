@@ -7,6 +7,7 @@ from rich.console import RenderableType
 
 from heinzel import (
     Check,
+    Exposure,
     HeinzelError,
     Kernel,
     Module,
@@ -66,7 +67,7 @@ def render_report(report: PrerequisiteReport) -> RenderableType:
     return render_report(report)
 
 
-@module.operation(name="list", render=render_list)
+@module.operation(name="list", render=render_list, exposure=Exposure.READ_ONLY)
 def list_(manager: PrerequisiteService, owner: Owner = None) -> list[PrerequisiteDefinition]:
     """List the external tools modules declare and how each is installed, without checking this machine."""
     return manager.definitions(owner)

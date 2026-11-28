@@ -10,7 +10,7 @@ from rich.console import RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import Check, HealthLet, Kernel, Module, Settings, Status, __version__
+from heinzel import Check, Exposure, HealthLet, Kernel, Module, Settings, Status, __version__
 from heinzel.kernel import ReleaseCache
 from heinzel.kernel.install._tool_python import PythonNeed, managed_root
 from heinzel.kernel.install._uv_locate import find_uv
@@ -58,7 +58,7 @@ def _exit_code(report: HealthReport) -> int:
     return 1 if report.status is Status.DOWN else 0
 
 
-@module.operation(render=_render, exit_code=_exit_code, audience="everyday")
+@module.operation(render=_render, exit_code=_exit_code, audience="everyday", exposure=Exposure.READ_ONLY)
 def doctor(kernel: Kernel) -> HealthReport:
     """Run every module's health checks; exits with 1 if anything is down."""
     checks: dict[str, list[Check]] = {}

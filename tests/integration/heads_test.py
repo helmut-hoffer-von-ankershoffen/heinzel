@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from mcp import Client
 from pydantic import BaseModel, Field
 
-from heinzel import Check, HeinzelError, Module, ModuleRecord, Status
+from heinzel import Check, Exposure, HeinzelError, Module, ModuleRecord, Status
 from heinzel.heads import api, mcp
 from heinzel.kernel import Kernel, Origin
 from heinzel.ports import ProcessRunner
@@ -29,7 +29,7 @@ class Greeting(BaseModel):
 def example() -> Module:
     module = Module("example", "An example.")
 
-    @module.operation
+    @module.operation(exposure=Exposure.READ_ONLY)
     def greet(name: Annotated[str, Field(description="Who to greet.", min_length=1)] = "world") -> Greeting:
         """Greet someone."""
         return Greeting(text=f"Hello, {name}!")

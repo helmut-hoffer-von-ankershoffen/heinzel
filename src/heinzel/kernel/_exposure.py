@@ -1,7 +1,8 @@
 """What every head needs to know about the operations it exposes: their path and their public parameters.
 
 The head rules that need no kernel type live in spec and keep this module as their `__module__`: `restricts`,
-`command_words`, `input_schema`, the head names, `ServedTool` and `ServedTools` in `heinzel.spec._head_exposure`.
+`command_words`, `input_schema`, the head names, `ServedTool` and `ServedTools` in `heinzel.spec._head_exposure`, the
+closed exposure without a login (`Exposure`, `without_login`) in `heinzel.spec._login_exposure`.
 `Exposed` stays here because it holds the kernel's `ModuleRecord`, and `exposed` because it computes paths with
 `heinzel.kernel._paths` over that record; the plan keeps both in the kernel. `exposed` reads `restricts` here at call
 time, so setting it here (a test's `monkeypatch`) still applies.
@@ -27,18 +28,21 @@ from heinzel.spec._head_exposure import (
     input_schema,
     restricts,
 )
+from heinzel.spec._login_exposure import Exposure, without_login
 
 __all__ = [
     "API_PRIVATE",
     "MCP_HTTP",
     "MCP_STDIO",
     "Exposed",
+    "Exposure",
     "ServedTool",
     "ServedTools",
     "command_words",
     "exposed",
     "input_schema",
     "restricts",
+    "without_login",
 ]
 
 

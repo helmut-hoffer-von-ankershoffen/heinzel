@@ -20,13 +20,14 @@ from heinzel.heads._stream import request_person, streamed
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
+from heinzel.kernel import _exposure
 from heinzel.kernel.ai._agent_writes import calling
 
 UNAVAILABLE = 503
 FORBIDDEN = 403
 WRITE_REFUSAL = (
-    "Refused: this REST server has no credential, so it only reads. "
-    "Serve with `hz system serve api --private` and send its bearer to run operations that change something."
+    "Refused: this REST server has no credential, so it runs only the reads opened to callers without a login. "
+    "Serve with `hz system serve api --private` and send its bearer to run this operation."
 )
 
 # FastAPI builds TypeAdapters inside temporary process-wide warning contexts.
@@ -150,7 +151,7 @@ def query_parameter(parameter: inspect.Parameter) -> inspect.Parameter:
 
 
 def refused_write(item: Exposed) -> Callable[[], JSONResponse]:
-    """The endpoint of a write on a head without a credential: it answers 403 and never runs the operation."""
+    """The endpoint of a closed operation on a head without a credential: it answers 403 and never runs it."""
 
     def refuse() -> JSONResponse:
         return JSONResponse(status_code=FORBIDDEN, content={"error": WRITE_REFUSAL})
@@ -164,13 +165,14 @@ def bind_routes(
 ) -> None:
     """Register the selected operations and their authenticated streams.
 
-    Without a credential only read-only operations run (bfd7): a write keeps its path but answers 403, outside the
-    schema, so any caller that reaches the port (another interface, a proxy) cannot change anything.
+    Without a credential only reads declared `Exposure.READ_ONLY` run (bfd7): any other operation, by default every
+    one, keeps its path but answers 403, outside the schema, so any caller that reaches the port (another interface,
+    a proxy) can neither change nor read anything that wasn't opened to it.
     """
     from heinzel.heads import api  # noqa: PLC0415 - live historical route bindings
 
     for item in items:
-        if not authenticated and not item.operation.read_only:
+        if not authenticated and _exposure.without_login(item.operation) is not _exposure.Exposure.READ_ONLY:
             app.router.add_api_route(
                 "/" + "/".join(item.path),
                 refused_write(item),

@@ -33,6 +33,7 @@ from heinzel.spec._lets import (
     host_of,
     served_modes,
 )
+from heinzel.spec._login_exposure import Exposure
 
 _PUBLISHED_MODULE = "heinzel.kernel._module"
 SERVICE_PATTERN = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$")
@@ -77,6 +78,7 @@ class CodeRegistrations:
         aliases: Iterable[str] = (),
         agents: AgentWrites | ByArguments | None = None,
         request_body_limit: int | None = None,
+        exposure: Exposure = Exposure.CLOSED,
     ) -> Callable[[F], F]: ...
 
     def operation[F: Callable[..., Any]](  # noqa: PLR0913 - keyword-only options of a decorator
@@ -97,6 +99,7 @@ class CodeRegistrations:
         aliases: Iterable[str] = (),
         agents: AgentWrites | ByArguments | None = None,
         request_body_limit: int | None = None,
+        exposure: Exposure = Exposure.CLOSED,
     ) -> F | Callable[[F], F]:
         """Advertise a function as an operation. Its docstring is required: it becomes the help text.
 
@@ -123,10 +126,13 @@ class CodeRegistrations:
                 (sending, deleting, paying, publishing, credentials, installing code); `never` is theirs (confirm,
                 approve); `propose` or nothing keeps prior behaviour. `ByArguments` makes calls stricter; match
                 the strictest effect.
+            exposure: `Exposure.READ_ONLY` to run it on a head without a login (REST without a credential); reads
+                that aren't private only. `CLOSED`, the default, answers 403 there and never runs it (bfd7).
 
         Raises:
             ValueError: If the docstring is missing, the audience unknown, a requirement is malformed or writes from
-                a read-only operation, a publish operation is optional, or an alias isn't a command path.
+                a read-only operation, a publish operation is optional, an alias isn't a command path, or a write or
+                private operation declares that it runs without a login.
         """
         requirements = self._requirements(requires)
         old_paths = tuple(aliases)
@@ -157,6 +163,7 @@ class CodeRegistrations:
                     aliases=tuple(" ".join(a.split()) for a in old_paths),
                     agents=agents,
                     request_body_limit=request_body_limit,
+                    exposure=exposure,
                 )
             )
             return target

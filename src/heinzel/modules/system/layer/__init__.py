@@ -11,7 +11,7 @@ from typing import Annotated
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import Check, Module
+from heinzel import Check, Exposure, Module
 from heinzel.modules.system.layer._models import (
     ConflictView,
     LayerList,
@@ -41,13 +41,13 @@ module = Module("layer", "Show the layer plugins installed and the stack you are
 module.service(LayerService)
 
 
-@module.operation(name="list", render=render_list)
+@module.operation(name="list", render=render_list, exposure=Exposure.READ_ONLY)
 def list_(service: LayerService) -> LayerList:
     """List the installed layer plugins: where each sits, what it brings and what is wrong with the tree."""
     return service.listing()
 
 
-@module.operation(render=render_stack)
+@module.operation(render=render_stack, exposure=Exposure.READ_ONLY)
 def show(
     service: LayerService,
     layer: Annotated[

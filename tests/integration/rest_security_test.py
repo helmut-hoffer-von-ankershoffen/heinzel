@@ -5,7 +5,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from heinzel import Module
+from heinzel import Exposure, Module
 from heinzel.heads import _kit, api
 
 pytestmark = pytest.mark.integration
@@ -14,7 +14,7 @@ pytestmark = pytest.mark.integration
 def notes() -> Module:
     module = Module("notes", "Test-only operations.")
 
-    @module.operation
+    @module.operation(exposure=Exposure.READ_ONLY)
     def title() -> str:
         """Show a title."""
         return "Weekly"
@@ -56,6 +56,61 @@ def test_an_unauthenticated_write_is_refused_and_never_runs(make_kernel):
     assert response.status_code == 403
     assert "--private" in response.json()["error"]
     assert ran == []
+
+
+def test_a_read_that_does_not_declare_its_exposure_is_closed_without_a_credential(make_kernel):
+    """The closed default (bfd7): `read_only=True` is every operation's default, so it never opens one by itself."""
+    ran = []
+    module = Module("notes", "Test-only operations.")
+
+    @module.operation
+    def peek() -> str:
+        """Read something."""
+        ran.append(True)
+        return "peeked"
+
+    client = TestClient(
+        api.build(make_kernel(builtins=True, notes=module), port=8000), base_url="http://localhost:8000"
+    )
+    response = client.get("/notes/peek")
+    assert response.status_code == 403
+    assert "--private" in response.json()["error"]
+    assert ran == []
+    assert "/notes/peek" not in client.get("/openapi.json").json()["paths"]
+
+
+def test_the_rest_head_reads_the_exposure_rule_at_the_published_path_at_call_time(monkeypatch, make_kernel):
+    from heinzel.kernel import _exposure
+
+    module = Module("notes", "Test-only operations.")
+
+    @module.operation
+    def peek() -> str:
+        """Read something."""
+        return "peeked"
+
+    monkeypatch.setattr(_exposure, "without_login", lambda operation: Exposure.READ_ONLY)
+    client = TestClient(api.build(make_kernel(notes=module)), base_url="http://localhost")
+    assert client.get("/notes/peek").json() == "peeked"
+
+
+def test_the_audited_reads_the_public_head_runs(make_kernel):
+    """Exactly the built-in operations declared `Exposure.READ_ONLY` run without a credential (shrink-only)."""
+    from pathlib import Path
+
+    from heinzel.heads._exposure import exposed
+    from heinzel.kernel._exposure import without_login
+
+    items = exposed(make_kernel(builtins=True), "api")
+    opened = sorted(item.name for item in items if without_login(item.operation) is Exposure.READ_ONLY)
+    audit = Path(__file__).parents[1] / "fixtures" / "public-api-reads.txt"
+    listed = [line for line in audit.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
+    assert opened == listed, "an operation opened to callers without a login: review it, then list it"
+    client = TestClient(api.build(make_kernel(builtins=True)), base_url="http://localhost")
+    paths = {route.path: route for route in client.app.routes}  # type: ignore[attr-defined]
+    for item in items:
+        refused = paths["/" + "/".join(item.path)].endpoint.__name__ == f"{item.name}_refused"
+        assert refused is (item.name not in listed), item.name
 
 
 def test_a_public_read_still_answers_and_writes_stay_out_of_the_schema(app):

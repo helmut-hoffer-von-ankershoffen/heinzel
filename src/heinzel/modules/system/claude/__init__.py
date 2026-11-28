@@ -18,7 +18,7 @@ from typing import Annotated
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import Check, Module
+from heinzel import Check, Exposure, Module
 from heinzel.kernel import FoundMcpServers
 from heinzel.modules.system.claude._connections import FoundConnections
 from heinzel.modules.system.claude._models import (
@@ -103,7 +103,7 @@ def acknowledge(
     return service.acknowledge(servers)
 
 
-@module.operation(render=render_summary)
+@module.operation(render=render_summary, exposure=Exposure.READ_ONLY)
 def summary(service: ClaudeService) -> ClaudeSummary:
     """Count the MCP servers and skills found in Claude's configuration per source, without their names."""
     return service.summary()

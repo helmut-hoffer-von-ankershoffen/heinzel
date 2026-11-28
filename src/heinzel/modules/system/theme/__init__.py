@@ -12,7 +12,7 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import Module, ThemeChoice, ThemeFonts
+from heinzel import Exposure, Module, ThemeChoice, ThemeFonts
 from heinzel.modules.system.theme._models import (
     ThemeFontView,
     ThemeList,
@@ -63,7 +63,7 @@ def render(result: ThemeList) -> RenderableType:
     return Group(*parts)
 
 
-@module.operation(name="list", render=render)
+@module.operation(name="list", render=render, exposure=Exposure.READ_ONLY)
 def list_(service: ThemeService) -> ThemeList:
     """List the themes of the web app, with every colour, font and size, and which one is in effect."""
     return service.listing()
@@ -78,7 +78,7 @@ def render_signals(result: ThemeSignalsView) -> RenderableType:
     return Text("\n".join(lines))
 
 
-@module.operation(render=render_signals)
+@module.operation(render=render_signals, exposure=Exposure.READ_ONLY)
 def signals(service: ThemeService) -> ThemeSignalsView:
     """Show the signals themes follow now: the time of day, and the weather when a plugin provides it."""
     return service.signals()

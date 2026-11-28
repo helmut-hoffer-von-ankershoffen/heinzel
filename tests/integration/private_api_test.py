@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from mcp import Client
 from typer.testing import CliRunner
 
-from heinzel import Config, CurrentUser, HeinzelError, Module, OperationLet, Principal, Settings
+from heinzel import Config, CurrentUser, Exposure, HeinzelError, Module, OperationLet, Principal, Settings
 from heinzel.heads import api, cli, mcp
 from heinzel.heads._exposure import API_PRIVATE, MCP_HTTP, exposed
 from heinzel.heads.api._auth import ApiBearer
@@ -53,7 +53,7 @@ def private_module(barrier=None):
         """Receive sensitive input only through a private request body."""
         return {"message": message, "owner": user.principal().id}
 
-    @module.operation
+    @module.operation(exposure=Exposure.READ_ONLY)
     def public(user: CurrentUser) -> str:
         """A public route must not inherit a local call identity."""
         return user.principal().id

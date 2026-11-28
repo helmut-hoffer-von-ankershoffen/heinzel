@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import Check, HeinzelError, Kernel, Module
+from heinzel import Check, Exposure, HeinzelError, Kernel, Module
 from heinzel.kernel import (
     DaemonAttestation,
     DaemonInstallationLifecycle,
@@ -171,7 +171,7 @@ def restart(service: DaemonService) -> Restarted:
     return service.restart()
 
 
-@module.operation
+@module.operation(exposure=Exposure.READ_ONLY)
 def status(service: DaemonService) -> DaemonStatus:
     """Check-ins need a resumed daemon with 5m ticks and a matching service version.
 
@@ -189,7 +189,7 @@ def status(service: DaemonService) -> DaemonStatus:
 module.status(source="status", name="daemon", order=700)(status_item)
 
 
-@module.operation(render=render_logs)
+@module.operation(render=render_logs, exposure=Exposure.READ_ONLY)
 def logs(
     service: DaemonService,
     lines: Annotated[int, Field(description="How many of the latest lines to show.", ge=1, le=10_000)] = 50,
@@ -284,7 +284,7 @@ def resume(service: DaemonService) -> Toggled:
     return service.resume()
 
 
-@module.operation(render=render_jobs)
+@module.operation(render=render_jobs, exposure=Exposure.READ_ONLY)
 def jobs(service: DaemonService) -> list[JobInfo]:
     """List every job with its schedule, next slot and last run."""
     return service.jobs()

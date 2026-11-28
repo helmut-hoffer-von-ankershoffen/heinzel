@@ -13,7 +13,7 @@ from rich.console import Group, RenderableType
 from rich.rule import Rule
 from rich.text import Text
 
-from heinzel import HeinzelError, Kernel, Module, ModuleSettings, __version__
+from heinzel import Exposure, HeinzelError, Kernel, Module, ModuleSettings, __version__
 from heinzel.kernel import Installation
 from heinzel.modules.system._models import ReleaseNotes, ReleaseTime
 from heinzel.modules.system._service import RELEASE_TIMEOUT, clean, installed_releases, release_time
@@ -98,7 +98,7 @@ def render(result: str | list[ReleaseNotes]) -> RenderableType:
     return Group(*parts)
 
 
-@module.operation(render=render)
+@module.operation(render=render, exposure=Exposure.READ_ONLY)
 def changelog(
     installation: Installation,
     settings: ChangelogSettings,
@@ -140,7 +140,7 @@ def _read_changelog() -> str:
     return source_tree.read_text(encoding="utf-8") if source_tree.is_file() else ""
 
 
-@module.operation(render=render_released)
+@module.operation(render=render_released, exposure=Exposure.READ_ONLY)
 def released(installation: Installation, kernel: Kernel, settings: ChangelogSettings) -> ReleaseTime:
     """Show the installed version's GitHub publication time or changelog date.
 
