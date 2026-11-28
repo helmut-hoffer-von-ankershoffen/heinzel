@@ -4,6 +4,7 @@ date: 2026-11-07
 implementation: built
 decision-makers: maintainer
 amends: 0116
+amended-by: 0168
 amends-0116: plugins pinned to a tagged GitHub commit update automatically, together with the plugins they need
 related: 0094
 ---
@@ -84,3 +85,18 @@ tags no releases, or whose releases can't be asked, stays and the plan says why.
 Without agreement (a script,
 `--json`, the REST API without `yes`) pins stay as before, and `--keep-pins` keeps them on purpose. The update shows
 its plan first (`--preview` shows only that) and can bring an installed desktop app along with `hz app install`.
+
+**Amendment, 28 Nov: a tagged release is as old as its published GitHub Release.** Git dates are set by whoever
+makes the commit or the tag, so a backdated commit aged at once. A tagged release now counts from the
+`published_at` of its GitHub Release (`/releases/tags/<distribution>/v<version>`), never earlier than its commit or,
+for an annotated tag, the tag. A tag without a published Release (none, or a draft) is not announced, and the Updates
+status says so in `plugins_held`; an update run by hand still offers it once a person agrees. A recorded commit must
+be exactly 40 hexadecimal characters (a trailing newline is refused). This supersedes "by the later of its commit date
+and the tag's date" above, and the consequence about lightweight tags.
+
+**Amendment, 28 Nov: a moved or unreadable plugin tag holds only its closure.** Before anything is installed, the
+tag of each announced plugin is asked again. A plugin whose tag now names another commit, or can't be asked, is taken
+out of the news together with every announced plugin whose release needs it (the same closure as at announce time),
+with one line each in `plugins_held`; hz and the other plugins apply. Only a moved tag of hz itself fails the plan,
+and so does a plugin tag when nothing else is left to apply. This replaces "nothing is installed and one message says
+so" under Apply for plugins.

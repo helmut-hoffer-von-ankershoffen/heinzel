@@ -544,7 +544,8 @@ class Schedule:
         news: dict[str, Any] = {"core": self.plan.core, "plugins": dict(self.plan.plugins), "commit": self.plan.commit}
         if commits := {n: c for n, c in self.plan.plugin_commits.items() if n in self.plan.plugins}:
             news["plugin_commits"] = commits
-        if (moved := self._tag_moved(news) or self._plugin_tag_moved(news)) is not None:
+        # A moved tag of hz fails the plan; one of a plugin holds only that plugin and what needs it.
+        if (moved := self._tag_moved(news) or self._hold_moved_plugins(news)) is not None:
             self._fail(moved)
             return
         try:
@@ -633,9 +634,15 @@ class Schedule:
         """Why hz's tag can't be trusted now: it names another commit than when announced, or can't be asked."""
         return _schedule_release.core_tag_moved(self._kernel, news, self._version, self._from_tag)
 
-    def _plugin_tag_moved(self, news: dict[str, Any]) -> str | None:
-        """Why a tagged plugin can't be trusted now: its tag names another commit than when announced, or is unasked."""
-        return _schedule_release.plugin_tag_moved(self._kernel, news, self._version)
+    def _plugin_tag_moved(self, news: dict[str, Any]) -> dict[str, tuple[str, bool]]:
+        """Each tagged plugin that can't be trusted now, with one line why and whether its tag moved (else unasked)."""
+        return _schedule_release.plugin_tag_moved(self._kernel, news)
+
+    def _hold_moved_plugins(self, news: dict[str, Any]) -> str | None:
+        """Take each untrusted tagged plugin, and every announced plugin that needs it, out of `news` (ADR 0137)."""
+        return _schedule_release.hold_moved_plugins(
+            self._kernel, news, self._version, self._plugin_tag_moved(news), self._editing
+        )
 
     def _recover(self) -> None:
         """Put back an update that a dead process left half done, before anything else (`system.recover-announced`).

@@ -16,7 +16,6 @@ version it has if that still resolves, and otherwise taken out of the installati
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import suppress
 from pathlib import Path
 from typing import Literal
 
@@ -336,27 +335,7 @@ class UpdateService(UpdateChannels):
             HeinzelError: If it can't be put back, or isn't as it was afterwards; explicit recovery is required.
         """
         scope, plan = lifecycle
-        try:
-            snapshot.restore(discard=False)
-        except OSError as exc:
-            msg = (
-                f"The update didn't work and hz {current} couldn't be put back ({exc}). It keeps running until you "
-                "restart it; reinstall it before that: uv tool install --reinstall heinzel"
-            )
-            raise HeinzelError(msg) from exc
-        generation = self._installation.startup_fingerprint()
-        if generation != before.generation and (
-            before.content is None or self._installation.content_fingerprint() != before.content
-        ):
-            msg = "The installation isn't as it was after putting it back; explicit recovery is required."
-            raise HeinzelError(msg)
-        # A change that failed half way left the marker; the folder matches its record again. If it can't go, it stays
-        # and says so: the next update or `hz ui restart` tries again.
-        with suppress(OSError, HeinzelError):
-            self._installation.clear_stale_startup_pending()
-        if before.matched and not self._installation.startup_state_matches():
-            self._installation.record_startup_state(expected=generation)
-        snapshot.discard()
+        generation = self._restore_copy(snapshot, before, current)
         if scope is not None and plan is not None:
             # The folder is as it was, byte for byte, but not inode for inode: the mutation completes with the
             # original generation, its record stays valid, and the daemon is handed over to the same code.

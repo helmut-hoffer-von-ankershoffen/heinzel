@@ -13142,6 +13142,50 @@
         "title": "PluginRepair",
         "type": "object"
       },
+      "PluginRestore": {
+        "description": "The recorded plugins missing from the environment and, once confirmed, that they were added back.",
+        "properties": {
+          "done": {
+            "description": "Whether they were added back; false for a preview, which only shows them.",
+            "title": "Done",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "One line: what is missing, what was added back, or that nothing is missing.",
+            "title": "Message",
+            "type": "string"
+          },
+          "missing": {
+            "description": "Each recorded plugin that is not installed, in history order.",
+            "items": {
+              "$ref": "#/components/schemas/RecordedPlugin"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "next": {
+            "description": "The command that confirms, for a preview.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Next",
+            "type": "array"
+          },
+          "restart_required": {
+            "description": "Whether a running server must restart to load what was added.",
+            "title": "Restart Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "missing",
+          "done",
+          "restart_required",
+          "message"
+        ],
+        "title": "PluginRestore",
+        "type": "object"
+      },
       "PluginScreenshot": {
         "description": "An owning public project's immutable raster screenshot.",
         "properties": {
@@ -14456,6 +14500,27 @@
           "command"
         ],
         "title": "RecommendationView",
+        "type": "object"
+      },
+      "RecordedPlugin": {
+        "description": "A plugin the history records as added and not removed since, with the requirement a restore adds it with.",
+        "properties": {
+          "distribution": {
+            "description": "Distribution name, e.g. heinzel-clock.",
+            "title": "Distribution",
+            "type": "string"
+          },
+          "requirement": {
+            "description": "What a restore installs: the recorded requirement, an exact index pin as a floor (`>=`) so it follows releases again, a git spec at its recorded commit.",
+            "title": "Requirement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "distribution",
+          "requirement"
+        ],
+        "title": "RecordedPlugin",
         "type": "object"
       },
       "Recording": {
@@ -31958,6 +32023,52 @@
           }
         },
         "summary": "Install every plugin an installed plugin requires that is missing or too old, from the same catalog.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/plugin/restore": {
+      "post": {
+        "description": "Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.\n\n`uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to\nit. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one\nrun, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. It never signs\nin. Running servers load them after a restart.",
+        "operationId": "system_plugin_restore",
+        "parameters": [
+          {
+            "description": "Add them back. Without it, only show which recorded plugins are missing.",
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Add them back. Without it, only show which recorded plugins are missing.",
+              "title": "Confirm",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginRestore"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.",
         "tags": [
           "system"
         ]
