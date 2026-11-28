@@ -1179,7 +1179,7 @@ service = DaemonService(
     quiescence_probe=capture if action == "install" else read_only_probe, profile_config=config,
 )
 if action == "install":
-    # The fixture checks the timer unit; since 0.9.59 the default is the resident service, so ask for the timer.
+    # The fixture checks the timer unit; newer releases default to the resident service, so ask for the timer.
     timer = {"mode": "tick"} if "mode" in inspect.signature(service.install).parameters else {}
     service.install(timedelta(minutes=5), **timer)
     service.pause()
