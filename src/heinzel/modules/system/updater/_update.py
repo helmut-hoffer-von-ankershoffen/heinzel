@@ -45,7 +45,7 @@ from heinzel.modules.system.updater._announced import (
     plugin_commit,
     sync_tree,
 )
-from heinzel.modules.system.updater._plugin_releases import PinnedPlugins
+from heinzel.modules.system.updater._plugin_releases import COMMIT, PinnedPlugins
 from heinzel.modules.system.updater._recovery_staging import supervised_recovery
 from heinzel.modules.system.updater._update_channels import UpdateChannels
 from heinzel.modules.system.updater._update_heads import recorded_flavor
@@ -260,6 +260,9 @@ class UpdateService(UpdateChannels):
                 "Announced plugins aren't installed from PyPI or pinned to a tagged GitHub commit: "
                 f"{', '.join(missing)}."
             )
+            raise HeinzelError(msg)
+        if unsafe := sorted(name for name, commit in announced.plugin_commits.items() if not COMMIT.fullmatch(commit)):
+            msg = f"Announced plugin commits aren't full 40-hex commits, so nothing was installed: {', '.join(unsafe)}."
             raise HeinzelError(msg)
         specs: list[str] = []
         held_at_commit: list[str] = []
