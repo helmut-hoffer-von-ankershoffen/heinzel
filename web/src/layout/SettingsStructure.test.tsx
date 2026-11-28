@@ -274,9 +274,9 @@ describe("Settings: Preferences, Customize, This computer", () => {
     expect(header).toHaveTextContent("v0.3.0");
     expect(
       within(header).getByRole("link", {
-        name: "github.com/helmut-hoffer-von-ankershoffen/heinzel",
+        name: "Open github.com/helmut-hoffer-von-ankershoffen/heinzel",
       }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("href", sourced.source_url);
     expect(screen.getByText("What time it is for everyone on the team.")).toBeInTheDocument();
     await expectAccessible(container);
     await user.click(plugin);
@@ -435,11 +435,14 @@ describe("Settings: Preferences, Customize, This computer", () => {
       "/api/system/info": { version: "0.4.0", modules: [] },
     });
     renderAt("/doctor?settings=org");
-    expect(await screen.findByRole("link", { name: "First-party" })).toHaveAttribute(
-      "href",
+    expect(
+      await screen.findByRole("link", { name: "Open github.com/helmut-hoffer-von-ankershoffen/heinzel" }),
+    ).toHaveAttribute("href", "https://github.com/helmut-hoffer-von-ankershoffen/heinzel");
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    expect(within(dialog).getByText("First-party")).toHaveAttribute(
+      "title",
       "https://github.com/helmut-hoffer-von-ankershoffen/heinzel",
     );
-    const dialog = screen.getByRole("dialog", { name: "Settings" });
     expect(within(dialog).getByText("v0.4.0")).toBeInTheDocument();
   });
 
