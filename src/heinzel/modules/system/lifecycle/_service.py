@@ -76,7 +76,7 @@ from heinzel.modules.system.lifecycle._web_models import (
 )
 from heinzel.modules.system.lifecycle._web_registration import MAX_PORT, WEB_SERVICE_LABEL, WebRegistration
 from heinzel.ports import ServiceManager
-from heinzel.services.core._origins import validate_origins
+from heinzel.services.core._origins import MAX_ORIGINS, validate_origins
 
 LABEL = WEB_SERVICE_LABEL
 UNIT = "hz-web.service"
@@ -84,8 +84,6 @@ UNIT_STEP = "Writing the service definition"
 _SCHEDULE_TEXT = 1024
 """The longest hold or held line a schedule answer may carry; a longer one makes the answer unavailable."""
 _SCHEDULE_LINES = 64
-_MAX_ORIGINS = 64
-"""The most origins a status answer may carry; more makes its facts unavailable."""
 VERIFY_STEP = "Checking that it is loaded"
 STARTUP_PENDING = ".heinzel-startup-pending"
 """The continuity marker an installation change keeps while its outcome is uncertain (ADR 0108)."""
@@ -419,11 +417,13 @@ class WebService(WebRegistration):
     def web_facts(self) -> tuple[int, frozenset[str]] | None:
         """The owned running web server's port and loaded origins, for `OwnedWebFacts`; None on any doubt.
 
-        Asked like `update_schedule`; the origins must be exact HTTPS origins, as the server's own policy holds them.
+        Asked like `update_schedule`; the origins must be exact HTTPS origins, at most `MAX_ORIGINS`, as the server's
+        own policy holds them. A web server from before 0.9.59 tells no `origins`: it reads as unavailable, the same
+        as no server, until it runs this release.
         """
         live = self._verified_status()
         origins = None if live is None else live.get("origins")
-        if not isinstance(origins, list) or len(origins) > _MAX_ORIGINS:
+        if not isinstance(origins, list) or len(origins) > MAX_ORIGINS:
             return None
         if not all(isinstance(origin, str) and origin.isascii() and origin.isprintable() for origin in origins):
             return None

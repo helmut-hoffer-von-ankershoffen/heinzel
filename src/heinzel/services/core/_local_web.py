@@ -65,8 +65,9 @@ class OwnedWebFacts:
 
     `read()` answers `(port, loaded origins)` after the same verification as `hz ui status` (the exact loaded
     service, its process and the runtime it published, over its private control socket); None when no owned web
-    server answered or any answer is in doubt. It holds no credential and grants nothing: only the web process
-    itself may apply origins (`LocalWebRuntime`). A plugin compares a mapping against it to say ready from a CLI.
+    server answered or any answer is in doubt, and for a web server from before 0.9.59, which tells no origins. It
+    holds no credential and grants nothing: only the web process itself may apply origins (`LocalWebRuntime`). A
+    plugin compares a mapping against it to say ready from a CLI.
     """
 
     read: Callable[[], tuple[int, frozenset[str]] | None]

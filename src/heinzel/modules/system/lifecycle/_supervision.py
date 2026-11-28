@@ -87,8 +87,15 @@ def _origins(web_origins: Callable[[], list[str]] | None) -> dict[str, JsonValue
         return {}
     try:
         return {"origins": [str(origin) for origin in web_origins()]}
-    except Exception:  # noqa: BLE001 - a status answer never fails for its origins; a CLI then reads no facts
+    except Exception as exc:  # noqa: BLE001 - a status answer never fails for its origins; a CLI then reads no facts
+        if not _ORIGINS_FAILED:  # once per process: a status poll must not fill the log
+            _ORIGINS_FAILED.add(type(exc).__name__)
+            log_event(logger, "web.status.origins_failed", level=logging.DEBUG, error_type=type(exc).__name__)
         return {}
+
+
+_ORIGINS_FAILED: set[str] = set()
+"""Whether a failing `web_origins` was logged already in this process (the first failure's type)."""
 
 
 def _status(

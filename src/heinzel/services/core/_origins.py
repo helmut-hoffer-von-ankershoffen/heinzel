@@ -8,6 +8,8 @@ from pydantic import AfterValidator, AnyHttpUrl, BeforeValidator, Field, TypeAda
 ORIGIN_MAX_LENGTH = 512
 MAX_PORT = 65535
 MAX_HOST_LENGTH = 253
+MAX_ORIGINS = 16
+"""The most origins one policy holds; `OwnedWebFacts` reads no more either."""
 _HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
@@ -57,7 +59,9 @@ def _origin_host(host: str | None) -> bool:
 
 
 _ORIGINS = TypeAdapter(
-    Annotated[frozenset[str], Field(max_length=16), BeforeValidator(split_origins), AfterValidator(https_origins)]
+    Annotated[
+        frozenset[str], Field(max_length=MAX_ORIGINS), BeforeValidator(split_origins), AfterValidator(https_origins)
+    ]
 )
 
 
