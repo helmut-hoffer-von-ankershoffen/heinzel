@@ -21,6 +21,8 @@ export type Row = {
   alert?: boolean;
   /** The plugin whose version pin a person may lift from this row. */
   unpin?: string;
+  /** The row offers the update log (a failed automatic update). */
+  logs?: boolean;
 };
 
 export type Inputs = {
@@ -103,6 +105,7 @@ export function describe(input: Inputs): View {
       tone: "off",
       text: t("updates.lastFailed", { when: whenText(failedAt, now) }),
       detail: failure.reason,
+      logs: true,
     });
 
   // Heinzel itself.

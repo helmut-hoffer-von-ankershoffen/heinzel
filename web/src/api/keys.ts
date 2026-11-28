@@ -141,5 +141,8 @@ export const keys = {
     navigation: ["ui", "navigation"],
     status: ["ui", "status"],
   },
+  web: {
+    autoUpdateLog: ["web", "auto-update", "log"],
+  },
   "workspace-version": ["workspace-version"],
 } as const;
