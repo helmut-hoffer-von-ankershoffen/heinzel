@@ -31,7 +31,7 @@ def build(tmp_path: Path, html: str = "", css: str = "") -> Path:
 @pytest.mark.parametrize(
     "html",
     [
-        '<img src="https://img.shields.io/badge/a-b-green">',
+        '<img src="https://badges.example.org/badge/a-b-green">',
         '<img srcset="/a.png 1x, https://cdn.example.org/a.png 2x" src="/a.png">',
         '<script src="//cdn.example.org/x.js"></script>',
         '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto">',
@@ -63,7 +63,7 @@ def test_own_origin_relative_urls_and_followed_links_pass(check, tmp_path):
 
 
 def test_a_listed_host_passes_and_must_be_named_in_the_privacy_page(check, tmp_path, monkeypatch):
-    monkeypatch.setitem(check.THIRD_PARTY_HOSTS, "badges.example.org", "status badge")
+    monkeypatch.setattr(check, "THIRD_PARTY_HOSTS", {"badges.example.org": "status badge"})
     check.static_privacy(build(tmp_path, '<img src="https://badges.example.org/x.svg">'), OWN)
     for name in check.LEGAL_PAGES:
         (tmp_path / name).mkdir()
@@ -80,3 +80,63 @@ def test_the_legal_pages_are_in_the_footer_of_every_page():
         assert f"'{page}' | url" in footer
     assert "impressum" not in footer
     assert "datenschutz" not in footer
+
+
+BADGE_HOSTS = {"img.shields.io", "sonarcloud.io"}
+
+
+def trust_badges() -> list[tuple[str, str, str]]:
+    """The homepage's check badges as (link, image, alt text)."""
+    from html.parser import HTMLParser
+
+    section = (
+        (ROOT / "docs/README.md").read_text(encoding="utf-8").split('class="hz-trust-links"')[1].split("</div>")[0]
+    )
+    found: list[tuple[str, str, str]] = []
+
+    class Badges(HTMLParser):
+        link = ""
+
+        def handle_starttag(self, tag, attrs):
+            values = dict(attrs)
+            if tag == "a":
+                self.link = values.get("href") or ""
+            if tag == "img":
+                found.append((self.link, values.get("src") or "", values.get("alt") or ""))
+
+    Badges().feed(section)
+    return found
+
+
+def test_the_homepage_shows_five_live_check_badges_from_the_listed_hosts(check):
+    """6rnr: the browser loads the five badges; each keeps its link and alt text, from a host the site names."""
+    from urllib.parse import urlsplit
+
+    badges = trust_badges()
+    assert len(badges) == 5
+    assert {urlsplit(image).netloc for _link, image, _alt in badges} == BADGE_HOSTS
+    for link, image, alt in badges:
+        assert link.startswith("https://")
+        assert image.startswith("https://")
+        assert alt.strip()
+    assert set(check.THIRD_PARTY_HOSTS) == BADGE_HOSTS
+    assert all(reason.strip() for reason in check.THIRD_PARTY_HOSTS.values())
+
+
+def test_the_badge_hosts_are_named_in_the_privacy_page():
+    privacy = (ROOT / "docs/privacy.md").read_text(encoding="utf-8")
+    for host in BADGE_HOSTS:
+        assert host in privacy
+
+
+def test_the_site_build_never_downloads_the_badges():
+    """The privacy plugin leaves the badge hosts to the browser, so a strict build never waits on them."""
+    from fnmatch import fnmatch
+    from urllib.parse import urlsplit
+
+    config = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    plugin = config.split("  - privacy:", 1)[1].split("\nextra_css:", 1)[0]
+    patterns = [line.strip()[2:].strip() for line in plugin.splitlines() if line.strip().startswith("- ")]
+    for _link, image, _alt in trust_badges():
+        parts = urlsplit(image)
+        assert any(fnmatch(parts.netloc + parts.path, pattern) for pattern in patterns), image

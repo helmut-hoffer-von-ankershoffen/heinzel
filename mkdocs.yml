@@ -71,11 +71,16 @@ extra:
 
 plugins:
   - search
-  # Visitors' browsers contact only this site: at build time the plugin downloads every external image the pages embed
-  # (such as plugin screenshots from their repositories) and serves them from assets/external/. Fonts are the
+  # Visitors' browsers contact this site, and only the hosts scripts/site_privacy.py lists with a reason: at build
+  # time the plugin downloads every other external image the pages embed (such as plugin screenshots from their
+  # repositories) and serves them from assets/external/. The homepage's five check badges are live, so the browser
+  # loads them from img.shields.io and sonarcloud.io and the build never fetches (or waits on) them. Fonts are the
   # system fonts (theme.font is false), the repository link carries no live GitHub facts (docs/overrides/partials/
   # source.html), and scripts/site_check.py fails if a page requests any host not listed there with a reason.
-  - privacy
+  - privacy:
+      assets_exclude:
+        - img.shields.io/*
+        - sonarcloud.io/*
 
 extra_css:
   - assets/website/tokens.css
