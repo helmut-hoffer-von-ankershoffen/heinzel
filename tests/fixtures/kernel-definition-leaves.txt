@@ -23,7 +23,6 @@ src/heinzel/kernel/_directory.py
 src/heinzel/kernel/_discovery.py
 src/heinzel/kernel/_draft_append.py
 src/heinzel/kernel/_exposure.py
-src/heinzel/kernel/_git.py
 src/heinzel/kernel/_head_refresh.py
 src/heinzel/kernel/_head_view.py
 src/heinzel/kernel/_identity.py
