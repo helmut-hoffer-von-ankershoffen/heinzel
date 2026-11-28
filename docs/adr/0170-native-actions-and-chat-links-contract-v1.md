@@ -21,7 +21,7 @@ what does the page answer, and what may a Shortcut or link do with text it carri
 - One contract for the Swift shell, Electron and links, so they can't drift apart.
 - A failure is told, in a closed set of reasons, never silent.
 - A re-delivered action runs once.
-- The owner's answer (2026-11-28): a Shortcut or link that carries text sends it at once, within the chat's limits.
+- The owner's answer: a Shortcut or link that carries text sends it at once, within the chat's limits.
 
 ## Considered Options
 
