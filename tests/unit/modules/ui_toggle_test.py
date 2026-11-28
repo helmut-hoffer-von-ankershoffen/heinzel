@@ -129,10 +129,12 @@ def test_a_pane_status_line_refuses_internal_state_words(field, line):
         _toggle(**{field: line})
 
 
-def test_adr_0056_names_restore_and_why_it_is_off_the_web_head():
+def test_adr_0056_names_restore_on_every_head_and_the_app_restores_all_in_one_write():
     root = Path(__file__).parents[3]
     adr = next((root / "docs/adr").glob("0056-*.md")).read_text()
     code = (root / "src/heinzel/modules/system/ui/__init__.py").read_text()
-    assert 'heads={"cli", "mcp"}' in code.split("def restore(")[0].rsplit("@module.operation", 1)[1]
+    assert "heads=HEADS" in code.split("def restore(")[0].rsplit("@module.operation", 1)[1]
     assert "`hz system ui restore [--slot <slot>]`" in adr
-    assert 'CLI and MCP heads only (`heads={"cli", "mcp"}`), not on the web head' in adr
+    assert "`POST /system/ui/restore`" in adr
+    web = (root / "web/src/components/HiddenWidgets.tsx").read_text()
+    assert '"/system/ui/restore"' in web

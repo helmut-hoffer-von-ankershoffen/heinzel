@@ -457,6 +457,10 @@ describe("Contributions", () => {
         off.delete(item(request));
         return listNow();
       },
+      "/api/system/ui/restore": () => {
+        off.clear();
+        return listNow();
+      },
     });
   }
 
@@ -482,7 +486,7 @@ describe("Contributions", () => {
   });
 
   it("lists hidden widgets on Today with a count, restores one or all, and goes away when none is hidden", async () => {
-    stateful();
+    const { calls } = stateful();
     const user = userEvent.setup();
     renderAt("/");
     await screen.findByText("2/3");
@@ -505,6 +509,8 @@ describe("Contributions", () => {
     expect(await screen.findByRole("button", { name: "Hidden widgets (1)" })).toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restore all" }));
     await screen.findByText("Roadmap");
+    const restores = calls.filter((request) => new URL(request.url).pathname === "/api/system/ui/restore");
+    expect(restores.map((request) => new URL(request.url).searchParams.get("slot"))).toEqual(["today"]);
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Hidden widgets/ })).not.toBeInTheDocument());
   });
 

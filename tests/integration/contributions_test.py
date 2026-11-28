@@ -78,6 +78,18 @@ def test_the_web_head_serves_them_behind_its_token(kernel):
     assert client.get("/api/system/ui/status", params={"item": "nope"}, headers=AUTH).status_code == 400
 
 
+def test_the_web_head_restores_a_slot_in_one_call(kernel):
+    client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url="http://127.0.0.1:8000")
+    assert client.post("/api/system/ui/restore", params={"slot": "footer"}).status_code == 401
+    nothing_hidden = client.post("/api/system/ui/restore", headers=AUTH)
+    assert nothing_hidden.status_code == 200
+    assert client.post("/api/system/ui/hide", params={"item": "org:meeting"}, headers=AUTH).status_code == 200
+    restored = client.post("/api/system/ui/restore", params={"slot": "footer"}, headers=AUTH)
+    assert restored.status_code == 200
+    assert next(info for info in restored.json() if info["id"] == "org:meeting")["slots"] == {"footer": True}
+    assert client.post("/api/system/ui/restore", params={"slot": "nowhere"}, headers=AUTH).status_code == 422
+
+
 def acme() -> Module:
     """A module whose status item offers a write the app runs only after the person confirms it."""
     module = Module("acme", "Acme reviews.")

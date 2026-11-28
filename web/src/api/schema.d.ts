@@ -4448,6 +4448,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/ui/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring back every contribution you hid from a slot, such as the widgets hidden from Today.
+         * @description Bring back every contribution you hid from a slot, such as the widgets hidden from Today.
+         *
+         *     Hiding only takes a card off the screen: the module behind it keeps running, and its widget comes back here.
+         *
+         *     Raises:
+         *         HeinzelError: If the user file's table isn't valid; nothing is overwritten.
+         */
+        post: operations["system_ui_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/ui/show": {
         parameters: {
             query?: never;
@@ -25725,6 +25750,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NavEntry"][];
+                };
+            };
+        };
+    };
+    system_ui_restore: {
+        parameters: {
+            query?: {
+                /** @description Where to bring hidden items back: `today` (default), `footer`, `sidebar` or `header`. */
+                slot?: "footer" | "sidebar" | "header" | "today";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributionInfo"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
