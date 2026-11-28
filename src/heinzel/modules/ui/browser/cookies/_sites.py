@@ -1,94 +1,193 @@
 """Which site a cookie belongs to, and whether that site is a sensitive one (ADR 0173).
 
 A site is a registrable domain: the public suffix and one label before it (`mail.example.co.uk` is
-`example.co.uk`). hz carries no full Public Suffix List; `SUFFIXES` holds the multi-label suffixes people meet most
-(country second levels and shared hosting). An unknown multi-label suffix falls back to the last two labels, so a
-site there can come out wider than the list would make it; the dry run shows every site before anything is
-imported, and the person picks.
+`example.co.uk`, `www.kcb.co.ke` is `kcb.co.ke`). The public suffixes come from the Public Suffix List
+(`public_suffix_list.dat`, publicsuffix.org, MPL 2.0, shipped with hz and read once), with its wildcard and exception
+rules and its private section (shared hosting such as `github.io`), so one tick never covers two owners below one
+generic second level. A host whose ending is on no rule falls back to the list's default rule `*`: its last label is
+the suffix.
 """
 
 import contextlib
+import functools
 import ipaddress
-from typing import Final, Literal
+from importlib import resources
+from typing import Final, Literal, NamedTuple
 
 Category = Literal["email", "money", "sign-in"]
 
-SUFFIXES: Final = frozenset(
-    {
-        *(f"{second}.{country}" for country in ("uk",) for second in ("co", "org", "ac", "gov", "me", "net", "ltd")),
-        *(f"{second}.au" for second in ("com", "net", "org", "edu", "gov", "id")),
-        *(f"{second}.nz" for second in ("co", "net", "org", "govt", "ac")),
-        *(f"{second}.jp" for second in ("co", "ne", "or", "ac", "go")),
-        *(f"{second}.kr" for second in ("co", "or", "ne", "go")),
-        *(f"{second}.za" for second in ("co", "org", "gov")),
-        *(f"{second}.in" for second in ("co", "net", "org", "gov")),
-        *(
-            f"com.{country}"
-            for country in ("br", "cn", "mx", "tr", "tw", "sg", "hk", "ar", "my", "ph", "pk", "ua", "pl", "es", "co")
-        ),
-        *("co.at", "or.at", "co.il", "org.il", "co.id", "or.id", "com.de", "co.th", "in.th"),
-        *(
-            "github.io",
-            "githubusercontent.com",
-            "gitlab.io",
-            "herokuapp.com",
-            "vercel.app",
-            "netlify.app",
-            "pages.dev",
-            "workers.dev",
-            "web.app",
-            "firebaseapp.com",
-            "appspot.com",
-            "blogspot.com",
-            "azurewebsites.net",
-            "cloudfront.net",
-            "s3.amazonaws.com",
-            "fly.dev",
-            "onrender.com",
-            "glitch.me",
-            "repl.co",
-        ),
-    }
-)
-"""Multi-label public suffixes; a site directly below one of them is three labels long."""
+LIST: Final = "public_suffix_list.dat"
+
+
+class _Rules(NamedTuple):
+    exact: frozenset[str]
+    wildcards: frozenset[str]
+    """`*.ck` is kept as `ck`: every label below it is a suffix."""
+    exceptions: frozenset[str]
+    """`!www.ck` is kept as `www.ck`: a registrable domain although a wildcard covers it."""
+
+
+def _ascii(rule: str) -> str | None:
+    try:
+        return ".".join(label.encode("idna").decode("ascii") for label in rule.split("."))
+    except UnicodeError:
+        return None
+
+
+@functools.cache
+def _rules() -> _Rules:
+    exact: set[str] = set()
+    wildcards: set[str] = set()
+    exceptions: set[str] = set()
+    text = resources.files(__package__).joinpath(LIST).read_text(encoding="utf-8")
+    for line in text.splitlines():
+        rule = line.strip().split(" ", 1)[0].lower()
+        if not rule or rule.startswith("//"):
+            continue
+        target, name = (exceptions, rule[1:]) if rule.startswith("!") else (exact, rule)
+        if name.startswith("*."):
+            target, name = wildcards, name[2:]
+        for form in {name, _ascii(name)}:
+            if form:
+                target.add(form)
+    return _Rules(frozenset(exact), frozenset(wildcards), frozenset(exceptions))
+
+
+def public_suffix(labels: list[str]) -> int:
+    """How many of the trailing `labels` are the public suffix, by the list's rules (at least one)."""
+    rules = _rules()
+    longest = 1
+    for count in range(1, len(labels) + 1):
+        name = ".".join(labels[-count:])
+        if name in rules.exceptions:
+            return count - 1
+        if name in rules.exact:
+            longest = max(longest, count)
+        if count < len(labels) and name in rules.wildcards:
+            longest = max(longest, count + 1)
+    return longest
+
 
 SENSITIVE: Final[dict[str, Category]] = {
-    "gmail.com": "email",
-    "outlook.com": "email",
-    "live.com": "email",
-    "yahoo.com": "email",
-    "icloud.com": "email",
-    "proton.me": "email",
-    "protonmail.com": "email",
-    "fastmail.com": "email",
-    "gmx.de": "email",
-    "gmx.net": "email",
-    "web.de": "email",
-    "posteo.de": "email",
-    "mailbox.org": "email",
-    "tutanota.com": "email",
-    "paypal.com": "money",
-    "stripe.com": "money",
-    "wise.com": "money",
-    "revolut.com": "money",
-    "n26.com": "money",
-    "klarna.com": "money",
-    "coinbase.com": "money",
-    "kraken.com": "money",
-    "binance.com": "money",
-    "google.com": "sign-in",
-    "apple.com": "sign-in",
-    "microsoft.com": "sign-in",
-    "microsoftonline.com": "sign-in",
-    "okta.com": "sign-in",
-    "auth0.com": "sign-in",
-    "github.com": "sign-in",
-    "facebook.com": "sign-in",
-    "amazon.com": "sign-in",
+    **dict.fromkeys(
+        (
+            "gmail",
+            "googlemail",
+            "outlook",
+            "hotmail",
+            "live",
+            "yahoo",
+            "aol",
+            "icloud",
+            "proton",
+            "protonmail",
+            "fastmail",
+            "gmx",
+            "posteo",
+            "tutanota",
+            "tuta",
+            "zoho",
+            "t-online",
+            "freenet",
+            "mail",
+        ),
+        "email",
+    ),
+    **dict.fromkeys(
+        (
+            "paypal",
+            "stripe",
+            "wise",
+            "revolut",
+            "n26",
+            "klarna",
+            "coinbase",
+            "kraken",
+            "binance",
+            "ing",
+            "dkb",
+            "comdirect",
+            "consorsbank",
+            "commerzbank",
+            "postbank",
+            "deutsche-bank",
+            "db",
+            "hypovereinsbank",
+            "targobank",
+            "santander",
+            "barclays",
+            "hsbc",
+            "lloydsbank",
+            "natwest",
+            "monzo",
+            "chase",
+            "wellsfargo",
+            "bankofamerica",
+            "citi",
+            "citibank",
+            "capitalone",
+            "americanexpress",
+            "amex",
+            "schwab",
+            "fidelity",
+            "vanguard",
+            "robinhood",
+            "traderepublic",
+            "trade-republic",
+            "elster",
+            "venmo",
+            "visa",
+            "mastercard",
+            "adyen",
+            "sofort",
+            "giropay",
+            "bunq",
+            "bitpanda",
+        ),
+        "money",
+    ),
+    **dict.fromkeys(
+        (
+            "google",
+            "apple",
+            "microsoft",
+            "microsoftonline",
+            "office",
+            "office365",
+            "okta",
+            "auth0",
+            "github",
+            "gitlab",
+            "bitbucket",
+            "facebook",
+            "instagram",
+            "linkedin",
+            "x",
+            "twitter",
+            "amazon",
+            "aws",
+            "1password",
+            "bitwarden",
+            "lastpass",
+            "dropbox",
+            "slack",
+            "atlassian",
+            "salesforce",
+            "onelogin",
+            "yubico",
+        ),
+        "sign-in",
+    ),
 }
-"""Sites whose session reaches mail, money or other accounts; they start unchecked in the picker."""
+"""Names whose session reaches mail, money or other accounts, on every ending (`google.de`, `amazon.co.uk`).
 
-_MONEY_WORDS: Final = ("bank", "sparkasse", "volksbank", "paypal", "broker", "invest", "wallet", "card")
+They get a badge in the picker and stay out of "Select all without a badge"; nothing starts ticked anyway.
+"""
+
+_MONEY_WORDS: Final = (
+    "bank", "sparkasse", "volksbank", "raiffeisen", "paypal", "broker", "invest", "wallet", "card", "pay", "finanz",
+    "finance", "credit", "kredit", "depot", "trading", "crypto", "versicherung", "insurance", "steuer",
+)  # fmt: skip
 
 
 def site_of(host: str) -> str | None:
@@ -104,21 +203,26 @@ def site_of(host: str) -> str | None:
     with contextlib.suppress(ValueError):
         return str(ipaddress.ip_address(name))
     labels = name.split(".")
-    length = 2  # a label and its top-level domain
-    if ".".join(labels[-2:]) in SUFFIXES:
-        length = 3
-    elif ".".join(labels[-3:]) in SUFFIXES:
-        length = 4
-    return ".".join(labels[-length:])
+    suffix = public_suffix(labels)
+    if suffix >= len(labels):
+        return name if len(labels) == 1 else None  # a public suffix itself is nobody's site
+    return ".".join(labels[-(suffix + 1) :])
 
 
 def category_of(site: str) -> Category | None:
-    """Email, money or sign-in for a site whose session reaches more than itself; None for any other."""
-    known = SENSITIVE.get(site)
+    """Email, money or sign-in for a site whose session reaches more than itself; None for any other.
+
+    The name is the site's label before its public suffix, so `google.de` and `amazon.co.uk` count like `google.com`.
+    """
+    labels = site.split(".")
+    suffix = public_suffix(labels)
+    if suffix >= len(labels):
+        return None
+    name = labels[-(suffix + 1)]
+    known = SENSITIVE.get(name)
     if known is not None:
         return known
-    first = site.split(".", 1)[0]
-    return "money" if any(word in first for word in _MONEY_WORDS) else None
+    return "money" if any(word in name for word in _MONEY_WORDS) else None
 
 
 def host_in_site(host: str, site: str) -> bool:
