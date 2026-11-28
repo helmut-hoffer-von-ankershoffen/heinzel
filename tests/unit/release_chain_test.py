@@ -721,7 +721,7 @@ def test_rules_without_required_checks_refuse_the_merge():
     [
         (None, None),
         ("head", "head differs"),
-        ("run", "first-attempt run moved"),
+        ("run", "or run moved"),
         ("tree", "merged with a different tree"),
     ],
 )

@@ -321,7 +321,7 @@ jobs:
         with:
           enable-cache: false
       - id: proof
-        name: Wait for the full first-attempt candidate run and verify it
+        name: Wait for the full candidate run (at most 3 attempts) and verify it
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ needs.cut.outputs.pr || needs.plan.outputs.pr }}

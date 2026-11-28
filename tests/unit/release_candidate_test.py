@@ -82,6 +82,9 @@ def evidence(event="pull_request"):
             "status": "completed",
             "conclusion": conclusion,
             "runner_id": index if conclusion == "success" else 0,
+            "runner_name": f"runner {index}",
+            "started_at": "2026-01-01T00:01:00Z",
+            "completed_at": "2026-01-01T00:10:00Z",
             "steps": [{"conclusion": "success"}],
         }
         for index, (name, conclusion) in enumerate(sorted(candidate.expected_jobs(event).items()), 1)
@@ -299,6 +302,7 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
                         "id": 10,
                         "name": candidate.ARTIFACT,
                         "expired": False,
+                        "created_at": "2026-01-01T00:05:00Z",
                         "workflow_run": {"id": RUN, "head_sha": HEAD},
                     }
                 ],
@@ -332,7 +336,9 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
     assert calls.count(f"actions/runs/{RUN}") == 2
 
 
-@pytest.mark.parametrize("defect", ["none", "duplicate", "rerun", "wrong-head", "missing", "truncated"])
+@pytest.mark.parametrize(
+    "defect", ["none", "rerun", "duplicate", "competing-rerun", "attempt-4", "wrong-head", "missing", "truncated"]
+)
 def test_discovery_never_samples_a_later_green_or_retries_failed_heads(defect):
     run = evidence()["run"]
     rows = [run]
@@ -340,12 +346,16 @@ def test_discovery_never_samples_a_later_green_or_retries_failed_heads(defect):
         rows.append(run | {"id": RUN + 1})
     elif defect == "rerun":
         rows[0] = run | {"run_attempt": 2}
+    elif defect == "competing-rerun":
+        rows.append(run | {"id": RUN + 1, "run_attempt": 2})
+    elif defect == "attempt-4":
+        rows[0] = run | {"run_attempt": 4}
     elif defect == "wrong-head":
         rows[0] = run | {"head_sha": "0" * 40}
     elif defect in ("missing", "truncated"):
         rows = []
     payload = {"total_count": 1 if defect == "truncated" else len(rows), "workflow_runs": rows}
-    if defect != "none":
+    if defect not in ("none", "rerun"):
         with pytest.raises(candidate.CandidateError, match=r".+"):
             candidate.discover(lambda _: payload, HEAD)
     else:
@@ -565,3 +575,199 @@ def test_postmerge_read_requires_the_same_squash_and_tested_base_and_preserves_o
     data["pr"]["merge_commit_sha"] = "7" * 40
     with pytest.raises(candidate.CandidateError, match="release PR"):
         candidate.validate(data, expected, PINS)
+
+
+FLAKY = "Test (macos-latest, Python 3.15, integration)"
+ELECTRON = "Electron (macos-latest)"
+STARTS = {1: "2026-01-01T00:00:00Z", 2: "2026-01-01T00:20:00Z", 3: "2026-01-01T00:40:00Z"}
+
+
+def rerun(attempts=2, red=(FLAKY, "CI OK"), still_red=False):
+    """A run whose `red` jobs failed on every attempt but the last; the last attempt reruns only them."""
+    value = evidence()
+    final = value["run"] | {"run_attempt": attempts, "run_started_at": STARTS[attempts]}
+    final["updated_at"] = "2026-01-01T00:59:00Z"
+    original = copy.deepcopy(value["jobs"])
+    history = {}
+    for number in range(1, attempts + 1):
+        rows = []
+        for job in original:
+            row = job | {"id": job["id"] + 1000 * number, "run_attempt": number}
+            if job["name"] in red and number > 1:
+                row |= {
+                    "runner_id": job["id"] + 1000 * number,
+                    "started_at": f"2026-01-01T00:{20 * number - 19:02}:00Z",
+                    "completed_at": f"2026-01-01T00:{20 * number - 11:02}:00Z",
+                }
+            if job["name"] in red and (number < attempts or still_red):
+                row["conclusion"] = "failure"
+            rows.append(row)
+        history[number] = rows
+    value["run"] = final
+    value["jobs"] = history.pop(attempts)
+    value["attempts"] = {
+        number: {
+            "run": final | {"run_attempt": number, "conclusion": "failure", "run_started_at": STARTS[number]},
+            "jobs": rows,
+        }
+        for number, rows in history.items()
+    }
+    return value
+
+
+def test_a_green_rerun_attempt_of_the_same_run_is_accepted_with_its_provenance():
+    result = validate(rerun())
+    assert result["run_attempt"] == 2
+    assert result["reruns"] == [
+        {"job": "CI OK", "attempt": 2, "first_conclusion": "failure"},
+        {"job": FLAKY, "attempt": 2, "first_conclusion": "failure"},
+    ]
+    assert result["job_count"] == 65
+    assert validate(evidence())["reruns"] == []
+
+
+def test_a_third_attempt_records_each_jobs_executing_attempt():
+    result = validate(rerun(attempts=3))
+    assert result["run_attempt"] == 3
+    assert {row["job"]: row["attempt"] for row in result["reruns"]} == {"CI OK": 3, FLAKY: 3}
+
+
+def _four_attempts(value):
+    value.update(rerun(attempts=3))
+    value["run"]["run_attempt"] = 4
+    value["jobs"] = [job | {"run_attempt": 4} for job in value["jobs"]]
+    value["attempts"][3] = {"run": value["run"] | {"run_attempt": 3, "conclusion": "failure"}, "jobs": []}
+
+
+def _repeat_passed_job(value):
+    job = next(job for job in value["jobs"] if job["name"] == "Build")
+    job.update(started_at="2026-01-01T00:21:00Z", completed_at="2026-01-01T00:22:00Z")
+
+
+RERUN_DEFECTS = {
+    "still-red": lambda value: None,
+    "attempt-4": _four_attempts,
+    "missing-attempt": lambda value: value.pop("attempts"),
+    "earlier-green": lambda value: value["attempts"][1]["run"].update(conclusion="success"),
+    "earlier-other-head": lambda value: value["attempts"][1]["run"].update(head_sha="0" * 40),
+    "earlier-other-run": lambda value: value["attempts"][1]["run"].update(id=RUN + 1),
+    "job-other-head": lambda value: value["attempts"][1]["jobs"][0].update(head_sha="0" * 40),
+    "passed-job-repeated": _repeat_passed_job,
+    "renamed-job": lambda value: value["attempts"][1]["jobs"][0].update(name="Another job"),
+    "rerun-before-attempt": lambda value: value["run"].update(run_started_at="2026-01-01T00:30:00Z"),
+    "proof-attempt": lambda value: value["proof"].update(run_attempt=2),
+    "tree": lambda value: value["proof"].update(tree="0" * 40),
+    "head": lambda value: value["run"].update(head_sha="0" * 40),
+}
+
+
+@pytest.mark.parametrize(
+    ("defect", "reason"),
+    [
+        ("still-red", "candidate is not completed successfully|candidate job failed"),
+        ("attempt-4", "first 3 attempts"),
+        ("missing-attempt", "lacks the evidence of an earlier attempt"),
+        ("earlier-green", "not a failed attempt of the same run and head"),
+        ("earlier-other-head", "not a failed attempt of the same run and head"),
+        ("earlier-other-run", "not a failed attempt of the same run and head"),
+        ("job-other-head", "unbound or incomplete job"),
+        ("passed-job-repeated", "repeated a passed job"),
+        ("renamed-job", "different job inventory"),
+        ("rerun-before-attempt", "outside its attempt"),
+        ("proof-attempt", "recorded by its job's executing attempt"),
+        ("tree", "source artifact differs"),
+        ("head", "not the exact expected head"),
+    ],
+)
+def test_a_rerun_is_refused_unless_every_job_is_green_on_the_same_run_head_and_tree(defect, reason):
+    value = rerun(still_red=defect == "still-red")
+    RERUN_DEFECTS[defect](value)
+    with pytest.raises(candidate.CandidateError, match=reason):
+        validate(value)
+
+
+def _serve(value, artifacts):
+    """The GitHub reads verify() makes for `value`, with the given artifact listing."""
+    blobs = {path: f"source {path}".encode() for path in PINS}
+    pins = {path: hashlib.sha256(blob).hexdigest() for path, blob in blobs.items()}
+    value["proof"]["sources"] = pins
+    final = value["run"]["run_attempt"]
+    mapping = {
+        f"actions/runs/{RUN}": value["run"],
+        f"actions/runs/{RUN}/attempts/{final}/jobs?per_page=100&page=1": {
+            "total_count": len(value["jobs"]),
+            "jobs": value["jobs"],
+        },
+        f"actions/runs/{RUN}/artifacts?per_page=100": {"total_count": len(artifacts), "artifacts": artifacts},
+        f"pulls/{PR}": value["pr"],
+        f"commits/{HEAD}": value["head"],
+        f"commits/{MERGE}": value["source"],
+        **{
+            f"contents/{path}?ref={MERGE}": {
+                "type": "file",
+                "encoding": "base64",
+                "content": base64.b64encode(blob).decode(),
+            }
+            for path, blob in blobs.items()
+        },
+    }
+    for number, attempt in value.get("attempts", {}).items():
+        mapping[f"actions/runs/{RUN}/attempts/{number}"] = attempt["run"]
+        mapping[f"actions/runs/{RUN}/attempts/{number}/jobs?per_page=100&page=1"] = {
+            "total_count": len(attempt["jobs"]),
+            "jobs": attempt["jobs"],
+        }
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr(candidate.PROOF_FILE, json.dumps(value["proof"]))
+    return mapping.__getitem__, lambda _: archive.getvalue(), pins
+
+
+def _artifact(identity, name, created):
+    return {
+        "id": identity,
+        "name": name,
+        "expired": False,
+        "created_at": created,
+        "digest": f"sha256:{identity:064}",
+        "workflow_run": {"id": RUN, "head_sha": HEAD},
+    }
+
+
+def test_a_rerun_build_job_binds_the_artifacts_of_its_latest_successful_attempt():
+    value = rerun(red=(ELECTRON, candidate.SOURCE_JOB, "CI OK"))
+    value["proof"]["run_attempt"] = 2
+    artifacts = [
+        _artifact(10, candidate.ARTIFACT, "2026-01-01T00:05:00Z"),
+        _artifact(11, candidate.ARTIFACT, "2026-01-01T00:25:00Z"),
+        _artifact(20, "release-desktop-macos-arm64", "2026-01-01T00:05:00Z"),
+        _artifact(21, "release-desktop-macos-arm64", "2026-01-01T00:25:00Z"),
+        _artifact(30, "notifier", "2026-01-01T00:05:00Z"),
+    ]
+    get, download, pins = _serve(value, artifacts)
+    result = candidate.verify(get, download, candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
+    assert result["run_attempt"] == 2
+    assert result["artifacts"] == {
+        candidate.ARTIFACT: {"id": 11, "job": candidate.SOURCE_JOB, "attempt": 2},
+        "release-desktop-macos-arm64": {"id": 21, "digest": f"sha256:{21:064}", "job": ELECTRON, "attempt": 2},
+        "notifier": {"id": 30, "digest": f"sha256:{30:064}", "job": "Heinzel Notifier (macOS app)", "attempt": 1},
+    }
+    assert {row["job"] for row in result["reruns"]} == {ELECTRON, candidate.SOURCE_JOB, "CI OK"}
+    # Only the earlier attempt's upload: the rerun job produced nothing the candidate can bind.
+    get, download, pins = _serve(value, [artifacts[1], artifacts[2], artifacts[4]])
+    with pytest.raises(candidate.CandidateError, match="release-desktop-macos-arm64 artifact"):
+        candidate.verify(get, download, candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
+
+
+def test_verification_refuses_a_fourth_attempt_before_reading_its_jobs():
+    value = rerun(attempts=3)
+    value["run"]["run_attempt"] = 4
+    get, download, pins = _serve(value, [])
+    with pytest.raises(candidate.CandidateError, match="first 3 attempts"):
+        candidate.verify(get, download, candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
+
+
+def test_a_competing_run_on_the_same_head_is_never_substituted():
+    value = rerun()
+    with pytest.raises(candidate.CandidateError, match="competing run"):
+        candidate.validate(value, candidate.ExpectedCandidate(RUN + 1, PR, HEAD, TREE), PINS)
