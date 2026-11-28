@@ -449,3 +449,199 @@ enum WorkspaceKeychain {
         return result == errSecSuccess || result == errSecItemNotFound
     }
 }
+
+/// One stable order for the directory: by display name, case- and locale-aware, then by address.
+/// Reachability never reorders rows, so the list does not jump while probes arrive.
+enum WorkspaceDirectoryOrder {
+    static func sorted(_ rows: [RecentWorkspace]) -> [RecentWorkspace] {
+        rows.sorted { lhs, rhs in
+            switch lhs.name.localizedStandardCompare(rhs.name) {
+            case .orderedAscending: true
+            case .orderedDescending: false
+            case .orderedSame: lhs.address < rhs.address
+            }
+        }
+    }
+}
+
+/// Live reachability per workspace. A result counts only while it is younger than `freshness`; an iCloud record,
+/// a saved workspace or an old success never reads as Online.
+struct WorkspaceReachabilityLedger {
+    static let freshness: TimeInterval = 30
+    static let interval: TimeInterval = 15
+
+    struct Entry {
+        let probe: WorkspaceHostProbe
+        let at: Date
+    }
+
+    private(set) var entries: [URL: Entry] = [:]
+    private(set) var probing: Set<URL> = []
+    private(set) var liveVersions: [URL: (version: String, at: Date)] = [:]
+
+    mutating func begin(_ origins: [URL]) { probing.formUnion(origins) }
+
+    mutating func record(_ probe: WorkspaceHostProbe, for origin: URL, at now: Date) {
+        probing.remove(origin)
+        entries[origin] = Entry(probe: probe, at: now)
+        if probe.reachability != .online || probe.issue != nil { liveVersions.removeValue(forKey: origin) }
+    }
+
+    mutating func recordVersion(_ version: String, for origin: URL, at now: Date) {
+        liveVersions[origin] = (version, now)
+    }
+
+    mutating func forget(_ origin: URL) {
+        entries.removeValue(forKey: origin)
+        probing.remove(origin)
+    }
+
+    mutating func reset() {
+        entries.removeAll()
+        probing.removeAll()
+    }
+
+    func fresh(_ origin: URL, now: Date) -> WorkspaceHostProbe? {
+        guard let entry = entries[origin], now.timeIntervalSince(entry.at) <= Self.freshness,
+              entry.at <= now.addingTimeInterval(1) else { return nil }
+        return entry.probe
+    }
+
+    func freshResults(now: Date) -> [URL: WorkspaceHostProbe] {
+        entries.compactMapValues { entry in
+            now.timeIntervalSince(entry.at) <= Self.freshness ? entry.probe : nil
+        }
+    }
+
+    func isReachable(_ origin: URL, now: Date) -> Bool {
+        guard let probe = fresh(origin, now: now) else { return false }
+        return probe.reachability == .online && probe.issue == nil
+    }
+
+    /// A version read live from the backend while it is reachable; `nil` means only a recorded one may be shown.
+    func liveVersion(_ origin: URL, now: Date) -> String? {
+        guard isReachable(origin, now: now), let live = liveVersions[origin],
+              now.timeIntervalSince(live.at) <= 10 * 60 else { return nil }
+        return live.version
+    }
+
+    func needsVersionRead(_ origin: URL, now: Date) -> Bool {
+        guard let live = liveVersions[origin] else { return true }
+        return now.timeIntervalSince(live.at) > 5 * 60
+    }
+
+    /// Probe every listed workspace, at most `width` at a time, through `prober`.
+    @MainActor
+    static func probeAll(_ origins: [URL], width: Int = 3, now: @escaping () -> Date = Date.init,
+                         prober: @escaping @Sendable (URL) async -> WorkspaceHostProbe,
+                         isCurrent: () -> Bool,
+                         record: (URL, WorkspaceHostProbe, Date) -> Void) async {
+        var pending = origins.makeIterator()
+        await withTaskGroup(of: (URL, WorkspaceHostProbe).self) { group in
+            func enqueue(_ origin: URL) {
+                group.addTask { (origin, await prober(origin)) }
+            }
+            for _ in 0..<max(1, width) { if let origin = pending.next() { enqueue(origin) } }
+            for await (origin, result) in group {
+                guard !Task.isCancelled, isCurrent() else { group.cancelAll(); return }
+                record(origin, result, now())
+                if let origin = pending.next() { enqueue(origin) }
+            }
+        }
+    }
+}
+
+/// The status line of a directory row: live reachability first, then the one problem to act on.
+enum WorkspaceRowStatus {
+    static func text(network: Bool?, fresh: WorkspaceHostProbe?, probing: Bool, needsSignIn: Bool) -> String {
+        if network == false { return "No network on this device" }
+        guard let fresh else { return probing || network == true ? "Checking…" : "Unknown" }
+        if fresh.reachability == .online && fresh.issue == nil {
+            return needsSignIn ? "Online · Sign in" : "Online"
+        }
+        return ["Not reachable", fresh.issue.flatMap(problem)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// A short instruction for the problem; reachability itself is already in the first part.
+    static func problem(_ issue: WorkspaceProblem) -> String? {
+        switch issue {
+        case .offline, .unavailable, .slow, .interrupted: nil
+        case .serviceUnavailable: "Service unavailable"
+        case .signIn: "Sign in"
+        case .denied: "Access denied"
+        case .wrongAddress: "Check the address"
+        case .insecure: "Certificate problem"
+        }
+    }
+}
+
+/// The version beside a workspace name. Only a live read is shown plainly; a recorded one says when it was seen.
+enum WorkspaceVersionLabel {
+    static func text(live: String?, recorded: WorkspaceVersionObservation?) -> String {
+        if let live { return "v" + live }
+        guard let recorded else { return "Version unknown" }
+        return "v" + recorded.version + " · last seen " + recorded.observedAt.formatted(.dateTime.day().month(.abbreviated))
+    }
+
+    static func accessibility(live: String?, recorded: WorkspaceVersionObservation?) -> String {
+        if let live { return "Server version " + live }
+        guard let recorded else { return "Server version unknown" }
+        return "Server version " + recorded.version + ", last seen " +
+            recorded.observedAt.formatted(date: .abbreviated, time: .omitted)
+    }
+}
+
+/// Connecting from the directory happens in a sheet: progress with Cancel, then Retry, Choose another workspace
+/// or Close on failure. The sheet ends on success, cancel or another choice.
+struct WorkspaceConnectFlow: Identifiable, Equatable {
+    enum Phase: Equatable { case connecting, failed(String) }
+    enum Choice { case cancel, retry, chooseAnother, close }
+
+    let address: String
+    let name: String
+    var phase: Phase = .connecting
+    var id: String { address }
+
+    /// The attempt returned: success or a sign-in hand-off ends the sheet; an error keeps it open with choices.
+    static func finished(_ flow: Self?, address: String, connected: Bool, error: String?) -> Self? {
+        guard var flow, flow.address == address else { return flow }
+        if connected { return nil }
+        guard let error else { return nil }
+        flow.phase = .failed(error)
+        return flow
+    }
+
+    /// What remains after a choice, and whether the inline error must be cleared.
+    static func choose(_ choice: Choice, in flow: Self) -> (flow: Self?, clearsError: Bool, retries: Bool) {
+        switch choice {
+        case .cancel: (nil, true, false)
+        case .retry:
+            (Self(address: flow.address, name: flow.name), true, true)
+        case .chooseAnother: (nil, true, false)
+        case .close: (nil, false, false)
+        }
+    }
+}
+
+/// When the live probe sees the recovering workspace reachable again, start it over once: drop the stale recovery,
+/// reload the page, and let the monitor confirm it. A reachable host that still fails is retried at most every minute.
+struct WorkspaceRecoveryRestart {
+    static let retryAfter: TimeInterval = 60
+    private var wasReachable: Bool?
+    private var lastRestart: Date?
+
+    mutating func observe(reachable: Bool, recovering: Bool, now: Date) -> Bool {
+        defer { wasReachable = reachable }
+        guard recovering, reachable else { return false }
+        if wasReachable != true || lastRestart.map({ now.timeIntervalSince($0) >= Self.retryAfter }) ?? true {
+            lastRestart = now
+            return true
+        }
+        return false
+    }
+
+    mutating func reset() {
+        wasReachable = nil
+        lastRestart = nil
+    }
+}
