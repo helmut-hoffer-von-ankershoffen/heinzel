@@ -330,6 +330,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         for name in [AlbumLibrary.changed, AlbumLibrary.progress, SoundscapePlayback.changed] {
             NotificationCenter.default.addObserver(self, selector: #selector(albumChanged), name: name, object: nil)
         }
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        NotificationCenter.default.addObserver(self, selector: #selector(webNowPlayingCommand(_:)),
+                                               name: SoundscapePlayback.webCommandRequested, object: nil)
+        #endif
         NotificationCenter.default.addObserver(
             self, selector: #selector(nativeNoticeOpened), name: WorkspaceNotifications.opened, object: nil
         )
@@ -564,6 +568,29 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         workspace.evaluateJavaScript("window.dispatchEvent(new Event('heinzel-album-change'))")
     }
 
+    #if os(iOS) && HEINZEL_APP_INTENTS
+    /// The page's report: `{title, artist, playing}` for its player, or `null` once it is gone.
+    /// The outer optional is a malformed report; the inner nil clears the page's Now Playing.
+    static func webNowPlaying(_ body: Any) -> SoundscapePlayback.WebNowPlaying?? {
+        if body is NSNull { return .some(nil) }
+        guard let body = body as? [String: Any], Set(body.keys) == Set(["title", "artist", "playing"]),
+              let title = body["title"] as? String, !title.isEmpty, title.utf8.count <= 256,
+              let artist = body["artist"] as? String, artist.utf8.count <= 256,
+              let playing = body["playing"] as? NSNumber, CFGetTypeID(playing) == CFBooleanGetTypeID() else { return nil }
+        return .some(SoundscapePlayback.WebNowPlaying(title: title, artist: artist, playing: playing.boolValue))
+    }
+
+    /// A system transport command for the page's own player.
+    @objc private func webNowPlayingCommand(_ note: Notification) {
+        guard let action = note.userInfo?["action"] as? String, ["play", "pause", "stop"].contains(action),
+              isSelected(), hasCommittedWorkspace, case .idle = provisionalLoad,
+              let workspace, workspace.url.map(endpoint.owns) == true else { return }
+        workspace.evaluateJavaScript(
+            "window.dispatchEvent(new CustomEvent('heinzel-now-playing-command', { detail: { action: '\(action)' } }))"
+        )
+    }
+    #endif
+
     @objc private func widgetAlbumPlaybackRequested() {
         guard isSelected(), hasCommittedWorkspace, case .idle = provisionalLoad,
               let workspace, workspace.url.map(endpoint.owns) == true else { return }
@@ -656,22 +683,20 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     return (nil, "Workspace command unavailable")
                 }
                 snapshot["media"] = library.mediaSnapshot(selectedID: playback.selectedID)
-                snapshot["positionSeconds"] = playback.playbackPosition
-                snapshot["durationSeconds"] = playback.albumDuration
-                #if os(iOS)
-                snapshot["active"] = playback.hasActiveSession
-                snapshot["advancing"] = playback.isAdvancing
-                snapshot["albumArtwork"] = playback.showsAlbumArtwork
-                #endif
-                snapshot["playing"] = playback.isPlaying
-                snapshot["volume"] = playback.volume
-                snapshot["muted"] = playback.muted
-                snapshot["effectiveGain"] = playback.effectiveGain
-                snapshot["title"] = playback.currentTitle
-                snapshot["repeatMode"] = playback.repeatMode
+                snapshot.merge(playback.transportSnapshot()) { _, transport in transport }
                 return (snapshot, nil)
             } catch { return (nil, "Album action failed. Check Sound for download status.") }
         }
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        if message.name == "heinzelNowPlaying" {
+            guard revision == documentRevision, case .idle = provisionalLoad else {
+                return (nil, "Workspace command unavailable")
+            }
+            guard let state = Self.webNowPlaying(message.body) else { return (nil, "Now Playing state unavailable") }
+            SoundscapePlayback.shared.publishWebNowPlaying(state)
+            return (true, nil)
+        }
+        #endif
         if message.name == "heinzelNotices", let request = message.body as? [String: Any] {
             guard revision == documentRevision, case .idle = provisionalLoad else {
                 return (nil, "Workspace command unavailable")
@@ -921,8 +946,13 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     func close(_ view: WKWebView) {
         NotificationCenter.default.removeObserver(self, name: SoundscapePlayback.dockRequested, object: nil)
         NotificationCenter.default.removeObserver(self, name: SoundscapePlayback.widgetPlaybackRequested, object: nil)
+        NotificationCenter.default.removeObserver(self, name: SoundscapePlayback.webCommandRequested, object: nil)
         if workspace === view { reportWidgetBackendUnsupported(false); workspace = nil }
         documentRevision &+= 1
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        // A new or lost document has no web player; only its replacement may report one.
+        SoundscapePlayback.shared.publishWebNowPlaying(nil)
+        #endif
         versionRefresh.cancel()
         enrollmentTask?.cancel()
         NotificationCenter.default.removeObserver(self, name: WorkspaceNotifications.opened, object: nil)
@@ -932,6 +962,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         }
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelWorkspaces", contentWorld: .page)
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelAlbum", contentWorld: .page)
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelNowPlaying", contentWorld: .page)
+        #endif
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelNotices", contentWorld: .page)
         view.configuration.userContentController.removeScriptMessageHandler(
             forName: "heinzelExternalLink", contentWorld: .defaultClient
@@ -959,6 +992,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         reportWidgetBackendUnsupported(false)
         currentNavigation = navigation
         documentRevision &+= 1
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        // A new or lost document has no web player; only its replacement may report one.
+        SoundscapePlayback.shared.publishWebNowPlaying(nil)
+        #endif
         versionRefresh.cancel()
         #if os(iOS)
         noticeAlert?.dismiss(animated: false)
@@ -1142,6 +1179,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard webView === workspace else { return }
         reportWidgetBackendUnsupported(false)
         documentRevision &+= 1
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        // A new or lost document has no web player; only its replacement may report one.
+        SoundscapePlayback.shared.publishWebNowPlaying(nil)
+        #endif
         versionRefresh.cancel()
         currentNavigation = nil
         provisionalLoad = .idle
