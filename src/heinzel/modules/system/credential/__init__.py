@@ -4,7 +4,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from heinzel import Check, Credentials, Exposure, Module
+from heinzel import Check, Credentials, Module
 from heinzel.modules.system.credential._models import CredentialInfo, CredentialSettings, RemovedCredential
 from heinzel.modules.system.credential._service import CredentialService, KeyringBackend, make_credentials
 
@@ -22,7 +22,7 @@ Service = Annotated[
 ]
 
 
-@module.operation(name="list", exposure=Exposure.READ_ONLY)
+@module.operation(name="list")
 def list_(manager: CredentialService) -> list[CredentialInfo]:
     """List the credentials modules declare and whether each is stored, never their values."""
     return manager.declared()

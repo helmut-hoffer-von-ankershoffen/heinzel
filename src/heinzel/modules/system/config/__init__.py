@@ -6,7 +6,7 @@ from typing import Annotated
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import ConfigEditor, Exposure, Module
+from heinzel import ConfigEditor, Module
 from heinzel.modules.system.config._models import (
     ConfigFileInfo,
     ConfigReport,
@@ -30,7 +30,7 @@ module.service(ConfigService)
 module.service(ConfigEditor, ConfigService)  # how setup steps write settings (ADR 0032)
 
 
-@module.operation(render=render_report, exposure=Exposure.READ_ONLY)
+@module.operation(render=render_report)
 def show(service: ConfigService) -> ConfigReport:
     """Show the configuration files Heinzelmännchen reads and every setting in effect."""
     return service.report()
@@ -50,7 +50,7 @@ Key = Annotated[str, Field(description="Setting as section.key, e.g. hz.log_leve
 ScopeOption = Annotated[Scope, Field(description="Which file to change: user, or the project's hz.toml.")]
 
 
-@module.operation(exposure=Exposure.READ_ONLY)
+@module.operation
 def get(service: ConfigService, key: Key) -> SettingInfo:
     """Show one setting in effect, with its environment variable."""
     return service.get(key)

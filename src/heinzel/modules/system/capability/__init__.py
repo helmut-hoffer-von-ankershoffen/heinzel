@@ -2,7 +2,7 @@
 
 from rich.console import RenderableType
 
-from heinzel import Check, Exposure, Module
+from heinzel import Check, Module
 from heinzel.modules.system.capability._models import (
     AdapterInfo,
     CapabilityInfo,
@@ -23,7 +23,7 @@ module = Module("capability", "Show which adapters serve which capabilities, and
 module.service(CapabilityService)
 
 
-@module.operation(name="list", render=render_report, exposure=Exposure.READ_ONLY)
+@module.operation(name="list", render=render_report)
 def list_(service: CapabilityService) -> CapabilityReport:
     """List capabilities, their bindings and adapters, and every requirement with its adapter and hosts."""
     return service.report()

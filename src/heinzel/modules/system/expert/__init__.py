@@ -7,7 +7,7 @@ disabled: every command runs when typed, and MCP and REST always list every oper
 from rich.console import RenderableType
 from rich.text import Text
 
-from heinzel import Exposure, Module
+from heinzel import Module
 from heinzel.modules.system.expert._models import ExpertMode, OperationAudience
 from heinzel.modules.system.expert._service import ExpertService
 
@@ -35,7 +35,7 @@ def render(result: ExpertMode) -> RenderableType:
     return Text("\n".join(lines))
 
 
-@module.operation(render=render, audience="everyday", exposure=Exposure.READ_ONLY)
+@module.operation(render=render, audience="everyday")
 def expert(service: ExpertService) -> ExpertMode:
     """Show whether expert mode is on: `on` lists every command, `off` just the everyday ones."""
     return service.mode()

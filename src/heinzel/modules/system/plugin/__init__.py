@@ -7,7 +7,7 @@ from typing import Annotated, Literal, cast
 from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
-from heinzel import Check, CurrentUser, Exposure, HeinzelError, Kernel, Module, Prompter
+from heinzel import Check, CurrentUser, HeinzelError, Kernel, Module, Prompter
 from heinzel.kernel import DaemonInstallationLifecycle, Installation, WebHeadRefresh
 from heinzel.modules.system.plugin._models import (
     AvailablePlugin,
@@ -125,7 +125,7 @@ def _then_restart(
     return change.model_copy(update={"restart": service.restart_web()})
 
 
-@module.operation(name="list", render=render_list, exposure=Exposure.READ_ONLY)
+@module.operation(name="list", render=render_list)
 def list_(
     service: PluginService,
     user: CurrentUser,

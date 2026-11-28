@@ -14,7 +14,7 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import Exposure, Module, SoundAssets
+from heinzel import Module, SoundAssets
 from heinzel.modules.system.sound._models import (
     SoundAssetView,
     SoundEarconView,
@@ -73,7 +73,7 @@ def render(result: SoundList) -> RenderableType:
     return Group(*parts)
 
 
-@module.operation(name="list", render=render, exposure=Exposure.READ_ONLY)
+@module.operation(name="list", render=render)
 def list_(service: SoundService) -> SoundList:
     """List the soundscapes of the web app, where each comes from, which one is picked and which plays."""
     return service.listing()

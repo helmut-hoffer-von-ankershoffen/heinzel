@@ -152,7 +152,9 @@ def test_rest_endpoints(kernel):
     client = TestClient(api.build(kernel), base_url="http://localhost")
     assert client.get("/example/fail").status_code == 405  # state-changing operations are POST
 
-    doctor = client.get("/system/doctor")
+    assert client.get("/system/doctor").status_code == 403  # closed without a credential (ADR 0176)
+    private = TestClient(api.build(kernel, token="t"), base_url="http://localhost")
+    doctor = private.get("/system/doctor", headers={"Authorization": "Bearer t"})
     assert doctor.status_code == 503  # the example module's check is down
     assert doctor.json()["status"] == "down"
 

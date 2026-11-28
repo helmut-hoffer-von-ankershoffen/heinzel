@@ -17,7 +17,7 @@ from typing import Annotated
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import Check, Exposure, Module, Status
+from heinzel import Check, Module, Status
 from heinzel.kernel import OrgContext
 from heinzel.modules.team._context import TeamContext
 from heinzel.modules.team._models import ROLES, Adopted, Manifest, Member, Roster, TeamPlan, TeamSettings, TeamShow
@@ -119,7 +119,7 @@ def add(  # noqa: PLR0913, PLR0917 - the options of one command
     return service.add(handle, login=login, role=role, owner=owner, by=by, yes=yes)
 
 
-@module.operation(render=render_show, audience="everyday", exposure=Exposure.READ_ONLY)
+@module.operation(render=render_show, audience="everyday")
 def show(service: TeamService) -> TeamShow:
     """Show your team: its repository, checkout and members, and what is wrong with them."""
     return service.show()

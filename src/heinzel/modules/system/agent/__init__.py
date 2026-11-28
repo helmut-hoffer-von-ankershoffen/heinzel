@@ -1,6 +1,6 @@
 """The agent module: Heinzelmännchen's Agent Skills and their installation for coding agents."""
 
-from heinzel import Exposure, Module
+from heinzel import Module
 from heinzel.modules.system.agent._models import AgentSettings, InstalledSkill, Skill
 from heinzel.modules.system.agent._service import AgentService
 
@@ -9,7 +9,7 @@ module.settings(AgentSettings)
 module.service(AgentService)
 
 
-@module.operation(exposure=Exposure.READ_ONLY)
+@module.operation
 def skills(service: AgentService) -> list[Skill]:
     """List the Agent Skills that ship with Heinzelmännchen."""
     return service.skills()

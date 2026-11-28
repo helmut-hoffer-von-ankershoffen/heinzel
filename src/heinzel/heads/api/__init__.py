@@ -2,7 +2,8 @@
 
 Read-only operations default to `GET` and the others to `POST`. Private operations may opt into a bounded JSON body
 and `POST` even for reads. A `HeinzelError` becomes `400 {"error": ...}`. An operation whose exit code would be
-non-zero answers `503`, so `GET /system/doctor` doubles as a health probe.
+non-zero answers `503`, so `GET /system/doctor` doubles as a health probe on a server with a credential
+(`--private`): the doctor shows paths and settings, so a server without one refuses it.
 
 The default server has no authentication, so it answers only requests that name a loopback host (or one listed in
 `[hz] api_allowed_hosts`) on its own port, and refuses requests from another origin with `403`: a web page in your

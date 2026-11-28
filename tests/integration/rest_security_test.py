@@ -206,7 +206,7 @@ def test_spending_and_unattended_operations_are_not_rest_endpoints(make_kernel):
     assert client.post("/heinzel/wake", params={"name": "x"}).status_code == 404
     assert client.post("/workflow/run", params={"name": "x"}).status_code == 404
     assert client.get("/heinzel/list").status_code == 404  # the module's HTTP API is the web app's (ADR 0051)
-    assert client.get("/system/info").status_code == 200
+    assert client.get("/system/info").status_code == 403  # an endpoint, closed without a credential (ADR 0176)
 
 
 def test_the_split_of_host_headers():
@@ -222,7 +222,7 @@ def test_serve_passes_its_port(monkeypatch, make_kernel):
     served = {}
     monkeypatch.setattr(uvicorn, "run", lambda app, host, port: served.update(app=app, host=host, port=port))
     api.serve("127.0.0.1", 8123)
-    assert TestClient(served["app"], base_url="http://localhost:8123").get("/system/doctor").status_code in {200, 503}
+    assert TestClient(served["app"], base_url="http://localhost:8123").get("/openapi.json").status_code == 200
     assert TestClient(served["app"], base_url="http://localhost:8000").get("/system/doctor").status_code == 403
     assert (served["host"], served["port"]) == ("127.0.0.1", 8123)
 

@@ -140,13 +140,13 @@ module.prerequisite(
 )
 
 
-@module.operation(render=render_info, exposure=Exposure.READ_ONLY)
+@module.operation(render=render_info)
 def info(service: SystemService) -> SystemInfo:
     """Show versions, interpreter, settings, modules and what modules report."""
     return service.info()
 
 
-@module.operation(render=render_modules, exposure=Exposure.READ_ONLY)
+@module.operation(render=render_modules)
 def modules(service: SystemService) -> list[ModuleInfo]:
     """List every module and the lets it advertises."""
     return service.modules()
@@ -159,7 +159,7 @@ def render_tools(reference: ToolReference) -> RenderableType:
     return render_tools(reference)
 
 
-@module.operation(render=render_tools, exposure=Exposure.READ_ONLY)
+@module.operation(render=render_tools)
 def tools(
     kernel: Kernel,
     output: Annotated[

@@ -171,7 +171,8 @@ def test_cli_inventory_refresh_uses_the_same_explicit_read_only_contract(kernel,
 
 
 def test_inventory_schema_declares_optional_fresh_boolean_without_a_mutation_route(kernel):
-    paths = api.build(kernel, port=8000).openapi()["paths"]
+    # Closed without a credential (ADR 0176): the schema of a server with one lists it.
+    paths = api.build(kernel, port=8000, token="t").openapi()["paths"]
     endpoint = paths["/system/plugin/list"]
     assert set(endpoint) == {"get"}
     parameter = next(value for value in endpoint["get"]["parameters"] if value["name"] == "fresh")
