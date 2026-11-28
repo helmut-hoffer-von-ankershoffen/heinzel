@@ -1732,6 +1732,24 @@ def test_search_discovers_monorepo_plugins_without_a_manifest(make_kernel, tmp_p
     ]
 
 
+def test_search_leaves_out_a_plugin_that_asks_to_stay_unlisted(make_kernel, tmp_path, monkeypatch):
+    hidden = (
+        '[project]\nname="heinzel-tracker"\n'
+        '[project.entry-points."heinzel.modules"]\ntracker="heinzel_tracker:module"\n'
+        "[tool.heinzel.catalog]\nlisted = false\n"
+    )
+    monorepo(
+        monkeypatch,
+        {
+            "plugins": [{"name": "heinzel-weather", "type": "dir"}, {"name": "heinzel-tracker", "type": "dir"}],
+            "plugins/heinzel-weather/pyproject.toml": plugin_project("heinzel-weather"),
+            "plugins/heinzel-tracker/pyproject.toml": contents(hidden),
+        },
+    )
+    community = [p.name for p in service_for(make_kernel, tmp_path).search().plugins if p.community]
+    assert community == ["heinzel-weather"]
+
+
 def test_topic_repository_must_declare_a_plugin_entry_point(make_kernel, tmp_path, monkeypatch):
     monorepo(monkeypatch, {})
     assert service_for(make_kernel, tmp_path).search().plugins == []

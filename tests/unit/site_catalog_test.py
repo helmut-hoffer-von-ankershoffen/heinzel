@@ -60,6 +60,13 @@ def test_unknown_plugin_needs_no_registration_or_import():
     assert result["id"] in pages.cards({"plugins": [result]}, "CATALOG/")
 
 
+def test_a_plugin_that_asks_to_stay_unlisted_is_not_in_the_public_catalog():
+    unlisted = copy.deepcopy(PROJECT)
+    unlisted["tool"]["heinzel"]["catalog"]["listed"] = False
+    assert catalog.project_record(SOURCE, "pyproject.toml", unlisted) is None
+    assert catalog.project_record(SOURCE, "pyproject.toml", PROJECT) is not None
+
+
 def test_identity_includes_repository_and_collection_path():
     root = record()
     collection = record(path="plugins/harbor/pyproject.toml")

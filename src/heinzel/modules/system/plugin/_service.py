@@ -1824,10 +1824,14 @@ class PluginService:
                 f"Catalog {repository}: metadata for {path} is unavailable; retaining its last entry."
             )
             return previous.get(path)
-        project = _table(_toml(text), "project")
+        data = _toml(text)
+        project = _table(data, "project")
         dist = project.get("name")
+        # `[tool.heinzel.catalog] listed = false`: a maintainers' plugin, installed by its spec, never offered.
+        listed = _table(_table(_table(data, "tool"), "heinzel"), "catalog").get("listed") is not False
         if (
-            isinstance(dist, str)
+            listed
+            and isinstance(dist, str)
             and NAME.fullmatch(dist)
             and dist.startswith("heinzel-")
             and _table(_table(project, "entry-points"), ENTRY_POINT_GROUP)

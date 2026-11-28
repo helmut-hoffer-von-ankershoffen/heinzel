@@ -289,6 +289,8 @@ def project_record(source: Object, path: str, data: Object) -> Object | None:
         return None
     owner = object_data(object_data(data.get("tool")).get("heinzel"))
     presentation, plugin = object_data(owner.get("catalog")), object_data(owner.get("plugin"))
+    if presentation.get("listed") is False:  # a maintainers' plugin installed by its spec, never offered
+        return None
     folder = PurePosixPath(path).parent.as_posix()
     prefix = "" if folder == "." else folder + "/"
     requirements = strings(project.get("dependencies"), 100)
