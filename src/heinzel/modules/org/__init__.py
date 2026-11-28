@@ -175,7 +175,7 @@ def calendar_reminders_status(notifications: Notifications, kernel: Kernel) -> C
 
 # Reminders as a task of the resident background service (ADR 0169): it runs 0126's worker cycle under the same
 # consent and maintenance locks, and retires the separate worker unit for this profile when that is unchanged.
-@module.job(resident=True, name="calendar-reminders", requires=["calendar:read"])
+@module.job(resident=True, name="calendar-reminders")
 def calendar_reminders(kernel: Kernel, notifications: Notifications, view: CapabilityView) -> JobInactive | None:
     """Deliver meeting reminders on time, refreshing your calendar about every 30 seconds."""
     if not notifications.enabled(NoticeKind.CALENDAR):
