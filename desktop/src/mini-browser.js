@@ -1,5 +1,6 @@
 import { siblingStack } from "./sibling-stack.js";
-import { applyChromeIdentity } from "./chrome-identity.js";
+import { fileURLToPath } from "node:url";
+import { applyChromeIdentity, BRANDS_PRELOAD, chromeBrandsArgument } from "./chrome-identity.js";
 import { randomBytes } from "node:crypto";
 import { createGuestNetwork } from "./mini-browser-network.js";
 import { builtInBrowserLink, classifyUiLink, createUserActivation, grantOnNativeInput } from "./ui-navigation.js";
@@ -277,7 +278,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     if (partition) return partition;
     partition = createSession(BROWSER_PARTITION);
     // Websites see the matching desktop Chrome, never Electron or the app (some admit only Chrome).
-    applyChromeIdentity(partition, { platform });
+    applyChromeIdentity(partition, { platform, preload: fileURLToPath(BRANDS_PRELOAD) });
     // For every guest of the partition, the media player's included: no dictionary is asked for or fetched.
     if (!spellcheck) { partition.setSpellCheckerEnabled?.(false); partition.setSpellCheckerLanguages?.([]); }
     partition.setPermissionCheckHandler((_contents, permission) => DEVICE_PERMISSIONS.has(permission));
@@ -439,7 +440,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       view = createView({ webPreferences: {
         session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
         nodeIntegrationInSubFrames: false, webviewTag: false, navigateOnDragDrop: false,
-        safeDialogs: true, disableDialogs: true, spellcheck,
+        safeDialogs: true, disableDialogs: true, spellcheck, additionalArguments: [chromeBrandsArgument()],
       } });
       const guest = { id: newTabId(window), owner: agent ? agentOwner(agent.id) : "person", agent, paused: false, shown: false, expected: [],
         blank: true, view, session: partition, network, status: "empty", notice: null, navigationURL: null };

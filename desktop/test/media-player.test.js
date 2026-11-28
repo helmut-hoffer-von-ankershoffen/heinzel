@@ -22,7 +22,7 @@ function fixture({ answer = () => ({ ready: true, state: 1, error: false }), pla
     const session = Object.assign(new EventEmitter(), { partition, cookies: new Map(), clearStorageData: async () => session.cookies.clear(),
       setPermissionCheckHandler: () => {}, setPermissionRequestHandler: () => {}, setDevicePermissionHandler: () => {},
       setBluetoothPairingHandler: () => {}, setDisplayMediaRequestHandler: () => {},
-      setUserAgent: () => {},
+      setUserAgent: () => {}, registerPreloadScript: () => {},
       webRequest: { onBeforeRequest: (handler) => { session.before = handler; }, onBeforeSendHeaders: () => {} } });
     sessions.push(session);
     return session;
