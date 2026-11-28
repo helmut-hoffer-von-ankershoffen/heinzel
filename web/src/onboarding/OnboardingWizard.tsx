@@ -23,6 +23,9 @@ import { NotificationTest } from "@/notifications/NotificationTest";
 import { loadProgress, type Progress, ROLES, STEPS, type StepId, saveProgress, setupIncomplete } from "./progress";
 
 /** The wizard where the Shell mounts it: open while `?onboarding` is in the URL, or by itself on a first run. */
+/** How long the first profile read may take before an unknown profile gates the app. */
+const FIRST_READ_GRACE_MS = 400;
+
 export function Onboarding() {
   const [params, setParams] = useSearchParams();
   const profile = useProfile();
@@ -37,6 +40,12 @@ export function Onboarding() {
   const unfinished = !progress.closed && (progress.step !== "you" || progress.visited.length > 0);
   // Answering the required step shouldn't close the wizard while the person is still using it.
   const [auto, setAuto] = useState(false);
+  // A healthy profile answers within moments; gating before that would flash the wizard over every page load.
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), FIRST_READ_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, []);
   useEffect(() => {
     if (!first) return;
     setAuto(true);
@@ -52,6 +61,7 @@ export function Onboarding() {
   if (
     params.has("settings") ||
     (temporarilyHidden && unknown) ||
+    (unknown && !asked && !waited && !profile.isError) ||
     (!asked && !first && !unknown && !auto && !unfinished)
   )
     return null;

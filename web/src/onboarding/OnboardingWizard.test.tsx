@@ -125,6 +125,24 @@ describe("Onboarding", { timeout: 20_000 }, () => {
     expect(localStorage.getItem("hz.onboarding")).toBe(saved);
   });
 
+  it("does not flash setup over the page while a healthy profile's first read is answered", async () => {
+    let finish!: (value: typeof profile) => void;
+    const pending = new Promise<typeof profile>((resolve) => {
+      finish = resolve;
+    });
+    mockApi({ ...answers, "/api/org/show": () => pending });
+    renderAt("/doctor");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument();
+    finish(profile);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument();
+  });
+
   it("does not reopen setup when a healthy profile refresh fails", async () => {
     let fail = false;
     mockApi({ ...answers, "/api/org/show": () => (fail ? { status: 400, body: { error: "unavailable" } } : profile) });
