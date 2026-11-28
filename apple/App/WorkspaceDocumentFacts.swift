@@ -28,18 +28,29 @@ import WebKit
                         clientIdentity: String = "") async -> WorkspaceVersionObservation? {
         let data = try? await view.callAsyncJavaScript(authorityScript + """
             \nif (expected && identity !== expected) return null;
-            const signal = AbortSignal.timeout(5000);
+            // Each read has its own deadline: a slow full report must not use up the time of the fallback.
+            // A timeout or network failure is a missing answer (undefined), distinct from an answer (a Response).
             const read = async path => {
                 for (const key of keys) {
                     if (!current()) return null;
                     const headers = {Authorization: 'Bearer ' + key};
                     if (path === '/api/workspace-version' && clientIdentity) headers['X-Heinzel-Client'] = clientIdentity;
-                    const response = await fetch(path, {headers,
-                        mode: 'same-origin', redirect: 'error', credentials: 'omit', cache: 'no-store', signal});
+                    let response;
+                    try {
+                        response = await fetch(path, {headers, mode: 'same-origin', redirect: 'error', credentials: 'omit',
+                            cache: 'no-store', signal: AbortSignal.timeout(5000)});
+                    } catch { return current() ? undefined : null; }
                     if (!current()) return null;
                     if (response.status !== 401) return response;
                 }
                 return null;
+            };
+            // The minimal version every backend answers, as the native sign-in check does.
+            const lifecycle = async () => {
+                const reply = await read('/api/lifecycle');
+                if (!reply?.ok) return null;
+                const info = await reply.json().catch(() => null);
+                return typeof info?.version === 'string' ? {version: info.version} : null;
             };
             const facts = await (async () => {
                 const date = value => {
@@ -52,9 +63,13 @@ import WebKit
                     const ms = Date.parse(value); return Number.isFinite(ms) ? ms : null;
                 };
                 const response = await read('/api/workspace-version');
-                if (!response) return null;
+                if (response === null) return null;
+                // A slow, failing or unparsable full report (a proxy's 502, a 0.9.57 host timing out on its daemon
+                // check) still has a version: the backend is answering this very session.
+                if (response === undefined || response.status >= 500) return await lifecycle();
                 if (response.ok) {
-                    const info = await response.json();
+                    const info = await response.json().catch(() => null);
+                    if (!info || typeof info?.web?.version !== 'string') return await lifecycle();
                     const flag = value => typeof value === 'boolean' ? value : null;
                     return {version:info?.web?.version ?? null, backendObservedAt:date(info?.observed_at),
                             backendIP:info?.web?.backend_ip ?? null,
@@ -72,9 +87,9 @@ import WebKit
                 }
                 if (response.status !== 404) return null;
                 const fallback = await read('/api/system/info');
-                if (!fallback?.ok) return null;
-                const info = await fallback.json();
-                return {version:info?.version ?? null};
+                if (!fallback?.ok) return await lifecycle();
+                const info = await fallback.json().catch(() => null);
+                return typeof info?.version === 'string' ? {version: info.version} : await lifecycle();
             })();
             return current() ? facts : null;
             """, arguments: ["origin": origin.absoluteString, "expected": authority ?? "", "clientIdentity": clientIdentity], in: nil,
