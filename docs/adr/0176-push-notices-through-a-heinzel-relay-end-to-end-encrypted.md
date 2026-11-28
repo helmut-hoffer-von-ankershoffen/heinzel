@@ -52,7 +52,10 @@ the install that made them). A forged relay request fails its signature; a repla
 it, the relay's memory of signatures already seen (every hz request carries a fresh nonce); a stale or replayed notice
 is dropped by the device by the time sealed inside it. A lost locked
 device shows notices on its lock screen as iOS's own settings allow, but can't approve, reject or reply without unlock
-(Face ID / passcode). Out of scope: a compromised hz install or unlocked device (it can read everything anyway), and
+(Face ID / passcode). Accepted risk: another install that learns a device's APNs token can register it under its
+own route and push to it; the device can't open such a push and shows only the placeholder. The relay does not refuse
+a token another install holds, since that would let an attacker who registers a victim's token first block the
+device's own install. Out of scope: a compromised hz install or unlocked device (it can read everything anyway), and
 traffic analysis by timing.
 
 **Key exchange.** The app generates a random device id and an X25519 key pair per workspace (hz install) in the
@@ -85,6 +88,9 @@ transport error included, answers 500 or 502 without detail.
   random, made by hz; the relay keeps only route → install, token, environment and topic. At most 20 routes per
   install (409 beyond), 60 route writes an hour per install; a route expires after 60 days and an install key after
   90 unless registered again (the apps register on every launch).
+- **Release signing.** A Developer ID (release) Mac build must be signed and authorized for the `production` push
+  environment, and only an Apple Development-signed local build for `development`; the Mac release checks refuse
+  anything else, as the iOS archive check requires `production`.
 - **Production only, one topic.** The APNs key is Production-only and topic-specific to the app's bundle id
   (`team.heinzel.apple`, the Worker's `APNS_TOPIC`): the relay refuses a `sandbox` route or another topic, and hz
   already refuses a sandbox registration with that reason. TestFlight and App Store builds receive pushes; Debug and

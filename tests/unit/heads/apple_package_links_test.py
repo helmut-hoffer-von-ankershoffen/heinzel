@@ -237,9 +237,10 @@ def _write_signing_fixture(contents: Path, *, widget: bool, problem: str | None)
     else:
         signed["com.apple.security.device.audio-input"] = True
         signed["keychain-access-groups"] = [app_id, f"{prefix}.team.heinzel.push"]
-        signed["com.apple.developer.aps-environment"] = "production"
+        # The fixture package is an Apple Development build (the script's default): development pushes only.
+        signed["com.apple.developer.aps-environment"] = "development"
         authorized["keychain-access-groups"] = [f"{prefix}.*"]
-        authorized["com.apple.developer.aps-environment"] = "production"
+        authorized["com.apple.developer.aps-environment"] = "development"
     profile = {
         "Platform": ["OSX"],
         "TeamIdentifier": [team],
@@ -262,7 +263,7 @@ def _write_signing_fixture(contents: Path, *, widget: bool, problem: str | None)
     if not widget and problem == "keychain":
         authorized["keychain-access-groups"] = [f"{prefix}.team.heinzel.wrong"]
     if not widget and problem == "push":
-        authorized["com.apple.developer.aps-environment"] = "development"
+        authorized["com.apple.developer.aps-environment"] = "production"
     if widget and problem == "group":
         signed["com.apple.security.application-groups"] = [f"{team}.team.heinzel.wrong"]
     (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle}))

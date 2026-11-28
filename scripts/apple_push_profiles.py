@@ -10,7 +10,9 @@ Through the App Store Connect API, idempotently:
 1. registers team.heinzel.apple.notifications (the notification service extension) as an iOS bundle identifier;
 2. enables Push Notifications on team.heinzel.apple;
 3. creates the App Store profiles of the app and the extension with the Apple Distribution certificate, under the
-   names apple/distribution/ExportOptions-testflight.plist uses, replacing an older profile of the same name.
+   names apple/distribution/ExportOptions-testflight.plist uses, and only after each is written removes the older
+   profile of the same name. If Apple refuses a second profile of that name, nothing is deleted: remove the old one
+   in the developer account and run again.
 
 Each profile's base64 is written to a private file in OUT; only the file paths are printed, named by the GitHub secret
 they belong to:
@@ -124,17 +126,16 @@ def distribution_certificate(call: Call, chosen: str | None, now: datetime) -> s
 
 
 def make_profile(call: Call, identifier: str, bundle: str, certificate: str, out: pathlib.Path) -> pathlib.Path:
-    """Replace the profile of the export options' name and write its base64 privately.
+    """Make the profile of the export options' name, write its base64 privately, then remove the older one.
+
+    The new profile comes first, as in apple_devid_profiles.py: a refused or empty answer leaves the old profile in
+    place, so the release is never left without one.
 
     Raises:
-        ProfileError: If Apple returns no profile content.
+        ProfileError: If Apple refuses the new profile or returns no content; nothing was deleted then.
     """
     _secret, name = TARGETS[identifier]
     existing = call("GET", _shared._query(f"/v1/bundleIds/{bundle}/profiles"), None).get("data", [])  # noqa: SLF001
-    for item in existing:
-        attributes = item.get("attributes", {})
-        if attributes.get("profileType") == PROFILE_TYPE and attributes.get("name") == name:
-            call("DELETE", f"/v1/profiles/{item['id']}", None)  # names are unique: the old one goes first
     created = call(
         "POST",
         "/v1/profiles",
@@ -150,14 +151,20 @@ def make_profile(call: Call, identifier: str, bundle: str, certificate: str, out
         },
     )
     content = created.get("data", {}).get("attributes", {}).get("profileContent")
+    new = created.get("data", {}).get("id")
     if not isinstance(content, str) or not content:
-        msg = f"Apple returned no profile content for {identifier}."
+        msg = f"Apple returned no profile content for {identifier}; the old profile is kept."
         raise ProfileError(msg)
     target = out / f"{identifier}.mobileprovision.b64"
     descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w") as handle:
         handle.write(content)
     target.chmod(0o600)
+    # Only after the new profile is safely written: the older ones of the same name stop being needed.
+    for item in existing:
+        attributes = item.get("attributes", {})
+        if attributes.get("profileType") == PROFILE_TYPE and attributes.get("name") == name and item.get("id") != new:
+            call("DELETE", f"/v1/profiles/{item['id']}", None)
     return target
 
 

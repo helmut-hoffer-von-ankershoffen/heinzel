@@ -21,8 +21,10 @@ VALID = "2030-01-01T00:00:00.000+00:00"
 class FakeAPI:
     """Bundle ids, capabilities, certificates and profiles as App Store Connect answers them."""
 
-    def __init__(self, *, notifications=False, push=False, certificates=None):
+    def __init__(self, *, notifications=False, push=False, certificates=None, out=None, refuse_create=False):
         self.calls = []
+        self.out = out
+        self.refuse_create = refuse_create
         self.bundles = {"team.heinzel.apple": "B-APP"}
         if notifications:
             self.bundles["team.heinzel.apple.notifications"] = "B-NOT"
@@ -44,7 +46,7 @@ class FakeAPI:
             "B-NOT": [],
         }
 
-    def __call__(self, method, path, body):  # noqa: PLR0911 - one answer per endpoint
+    def __call__(self, method, path, body):  # noqa: C901, PLR0911 - one answer per endpoint, as Apple gives them
         self.calls.append((method, path, body))
         if method == "GET" and path.startswith("/v1/certificates?"):
             assert "filter%5BcertificateType%5D=DISTRIBUTION%2CIOS_DISTRIBUTION" in path
@@ -67,6 +69,9 @@ class FakeAPI:
         if method == "GET" and "/profiles" in path:
             return {"data": self.profiles[path.split("/")[3]]}
         if method == "POST" and path == "/v1/profiles":
+            if self.refuse_create:
+                msg = "POST /v1/profiles: HTTP 409 ENTITY_ERROR"
+                raise subject.ProfileError(msg)
             bundle = body["data"]["relationships"]["bundleId"]["data"]["id"]
             # The capability must exist before the app's profile is made, or the profile lacks push.
             if bundle == "B-APP":
@@ -75,6 +80,9 @@ class FakeAPI:
                 )
             return {"data": {"id": f"NEW-{bundle}", "attributes": {"profileContent": f"Q09OVEVOVC0{bundle}"}}}
         if method == "DELETE":
+            if self.out is not None:
+                # The replacement is written before the old profile goes.
+                assert (self.out / "team.heinzel.apple.mobileprovision.b64").read_text() == "Q09OVEVOVC0B-APP"
             return {}
         raise AssertionError((method, path))
 
@@ -137,3 +145,17 @@ def test_main_prints_only_the_error_without_credentials(tmp_path, monkeypatch, c
     monkeypatch.setenv("ASC_ENV_FILE", str(tmp_path / "missing.env"))
     assert subject.main([str(tmp_path / "out")]) == 1
     assert "Missing App Store Connect credentials" in capsys.readouterr().err
+
+
+def test_the_replacement_is_made_and_written_before_the_old_profile_goes(tmp_path):
+    api = FakeAPI(out=tmp_path / "out")
+    subject.run(api, tmp_path / "out", now=NOW)
+    order = [(method, path) for method, path, _ in api.calls if method in {"POST", "DELETE"} and "profiles" in path]
+    assert order.index(("DELETE", "/v1/profiles/P-OLD")) > order.index(("POST", "/v1/profiles"))
+
+
+def test_a_refused_replacement_keeps_the_old_profile(tmp_path):
+    api = FakeAPI(refuse_create=True)
+    with pytest.raises(subject.ProfileError, match="409"):
+        subject.run(api, tmp_path / "out", now=NOW)
+    assert not [path for method, path, _ in api.calls if method == "DELETE"]
