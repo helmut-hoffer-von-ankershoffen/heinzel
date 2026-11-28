@@ -6,7 +6,7 @@ import {
   type Edge,
   MiniMap,
   type Node,
-  type NodeChange,
+  type NodeChangeset,
   type NodeMouseHandler,
   type NodeTypes,
   ReactFlow,
@@ -62,8 +62,8 @@ export function GraphCanvas<N extends TonedNode>({
 }) {
   const click: NodeMouseHandler<N> = (_, node) => onSelect?.(node.id);
   // Keyboard selection (Enter on a focused node) arrives as a change, since the nodes are ours to keep.
-  const change = (changes: NodeChange<N>[]) => {
-    for (const item of changes) if (item.type === "select" && item.selected) onSelect?.(item.id);
+  const change = (changes: NodeChangeset<N>) => {
+    for (const item of changes.getByType("select")) if (item.selected) onSelect?.(item.id);
   };
   return (
     <ReactFlow
