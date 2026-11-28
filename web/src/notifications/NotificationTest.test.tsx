@@ -58,7 +58,9 @@ describe("The notification test", () => {
     expect(result).toHaveTextContent("This app is open");
     expect(result).toHaveTextContent("Add to Home Screen");
     expect(result).not.toHaveTextContent(/macOS|Native pop-ups|Daemon/);
-    expect(within(result).queryByRole("button", { name: /settings|Install daemon/ })).not.toBeInTheDocument();
+    expect(
+      within(result).queryByRole("button", { name: /settings|Install background service/ }),
+    ).not.toBeInTheDocument();
     const test = calls.find((call) => call.url.includes("/system/notify/test"));
     expect(new URL(test?.url ?? "").searchParams.get("native")).toBe("false");
     await expectAccessible(container);
@@ -111,7 +113,7 @@ describe("The notification test", () => {
 
     const opened = vi.fn();
     window.addEventListener(OPEN_TERMINAL, opened);
-    await user.click(within(result).getByRole("button", { name: "Install daemon" }));
+    await user.click(within(result).getByRole("button", { name: "Install background service" }));
     const confirm = await screen.findByRole("dialog", { name: /Keep my Heinzelmännchen working/ });
     expect(confirm).not.toHaveTextContent("hz system daemon install"); // Expert mode only
     expect(confirm).toHaveTextContent("checks for due work");

@@ -71,7 +71,15 @@ describe("The Today card from your profile", () => {
 
 describe("The Today cards from notices", () => {
   const now = Date.parse("2026-11-11T12:00:00Z");
-  const notice = (id: string, at: string, kind = "info") => ({ id, at, kind, title: id, body: "b", route: "/x" });
+  const notice = (id: string, at: string, kind = "info", key = `${kind}:${id}`) => ({
+    id,
+    at,
+    kind,
+    key,
+    title: id,
+    body: "b",
+    route: "/x",
+  });
   const list = (...notices: ReturnType<typeof notice>[]) => ({ notices }) as unknown as SchemaNoticeList;
 
   it("keeps only the notices of the last day", () => {
@@ -96,6 +104,14 @@ describe("The Today cards from notices", () => {
       now,
     ).map((card) => card.tone);
     expect(tones).toEqual(["bad", "warn", "info"]);
+  });
+
+  it("calls a doctor notice of a down check bad, from its key", () => {
+    const [card] = eventCards(
+      list(notice("d", "2026-11-11T11:00:00Z", "doctor", "doctor:down:system.disk: storage")),
+      now,
+    );
+    expect(card?.tone).toBe("bad");
   });
 
   it("has none when the notify module is off", () => {

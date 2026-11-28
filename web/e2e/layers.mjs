@@ -58,7 +58,7 @@ export async function verifyLayers(page, shots, screenshot) {
           slots: { footer: true },
           problem: null,
           item: {
-            text: "Daemon running",
+            text: "Background service running",
             tone: "ok",
             icon: "bot",
             detail: [{ text: "Version 0.7.2", tone: "neutral" }],
@@ -262,8 +262,8 @@ export async function verifyLayers(page, shots, screenshot) {
     await versionPane.waitFor({ state: "hidden" });
     await page.mouse.move(0, 0);
     await park();
-    await page.getByRole("button", { name: "Daemon running, OK" }).click();
-    await front(`${mode}-daemon`, page.getByRole("region", { name: "Daemon running" }));
+    await page.getByRole("button", { name: "Background service running, OK" }).click();
+    await front(`${mode}-daemon`, page.getByRole("region", { name: "Background service running" }));
     await page.keyboard.press("Escape");
     await page.mouse.move(0, 0);
     await park();

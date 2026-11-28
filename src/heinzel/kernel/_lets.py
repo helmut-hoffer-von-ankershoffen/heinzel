@@ -6,8 +6,8 @@ would turn the same operations into tools and a REST head into endpoints, withou
 This is the published path: the declarations live in `heinzel.spec._lets` (and the basic and health lets in
 `heinzel.spec._basic_lets` and `heinzel.spec._health`). Every class keeps this module as its `__module__`, and the
 checks read `schedule_problem`, `host_of`, `settings_parameters`, `NAME_PATTERN`, `CRON_ALIASES`, `AUDIENCES`,
-`AGENT_WRITES`, `clean_text` and `LOGIN_TEXT` here at call time, so setting one here (a test's `monkeypatch`) still
-applies.
+`AGENT_WRITES`, `CAPABILITIES`, `MODES`, `NO_ADAPTER`, `clean_text` and `LOGIN_TEXT` here at call time, so setting one
+here (a test's `monkeypatch`) still applies.
 """
 
 import inspect
@@ -31,7 +31,7 @@ from rich.console import RenderableType
 from heinzel.kernel._config import ModuleSettings
 from heinzel.kernel._text import clean_text as _clean_text
 from heinzel.kernel.ai._agent_writes import AGENT_WRITES, AgentWrites, ByArguments
-from heinzel.kernel.ai._capabilities import Mode, Requirement
+from heinzel.kernel.ai._capabilities import CAPABILITIES, MODES, NO_ADAPTER, Mode, Requirement
 from heinzel.spec._basic_lets import (
     SETUP_PHASES as _SETUP_PHASES,
 )
@@ -75,6 +75,7 @@ from heinzel.spec._lets import (
     SettingsLet,
     host_of,
     schedule_problem,
+    served_modes,
     settings_parameters,
 )
 
@@ -107,9 +108,12 @@ _HOST_NAME = HOST_NAME
 __all__ = [
     "AGENT_WRITES",
     "AUDIENCES",
+    "CAPABILITIES",
     "CRON_ALIASES",
     "LOGIN_TEXT",
+    "MODES",
     "NAME_PATTERN",
+    "NO_ADAPTER",
     "SETUP_PHASES",
     "_CRON_FIELD",
     "_HOST_NAME",
@@ -158,6 +162,7 @@ __all__ = [
     "model_validator",
     "re",
     "schedule_problem",
+    "served_modes",
     "settings_parameters",
     "timedelta",
     "urlsplit",

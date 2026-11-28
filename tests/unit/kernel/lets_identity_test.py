@@ -104,3 +104,15 @@ def test_a_resident_generation_keeps_its_let_classes(monkeypatch):
     for name in LETS:
         assert fresh[name] is generation[name]
     assert fresh["Spec"] is generation["Spec"]
+
+
+def test_patched_capability_names_on_the_published_path_reach_served_modes(monkeypatch):
+    assert published.served_modes is home.served_modes
+    assert home.served_modes.__module__ == "heinzel.kernel._lets"
+    assert published.served_modes("tracker", ["read"], "acme") == frozenset({"read"})
+    monkeypatch.setattr(published, "NO_ADAPTER", "acme")
+    with pytest.raises(ValueError, match="'acme' is reserved"):
+        published.served_modes("tracker", ["read"], "acme")
+    monkeypatch.setattr(published, "CAPABILITIES", {})
+    with pytest.raises(ValueError, match="Unknown capability 'tracker'"):
+        published.served_modes("tracker", ["read"], "other")

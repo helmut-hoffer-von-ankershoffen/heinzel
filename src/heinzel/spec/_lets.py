@@ -6,8 +6,8 @@ would turn the same operations into tools and a REST head into endpoints, withou
 The declarations of `heinzel.kernel._lets` and `heinzel.kernel._spec`, which stay their published paths: every class
 keeps its path as its `__module__`, and a process that holds a class there keeps its own after a wheel swap. The
 checks read `schedule_problem`, `host_of`, `settings_parameters`, `NAME_PATTERN`, `CRON_ALIASES`, `AUDIENCES`,
-`AGENT_WRITES` and `ByArguments` on `heinzel.kernel._lets` at call time when it is loaded, so setting one there (a
-test's `monkeypatch`) still applies.
+`AGENT_WRITES`, `ByArguments`, `CAPABILITIES`, `MODES` and `NO_ADAPTER` on `heinzel.kernel._lets` at call time when it
+is loaded, so setting one there (a test's `monkeypatch`) still applies.
 """
 
 import inspect
@@ -26,7 +26,7 @@ from rich.console import RenderableType
 
 from heinzel.spec._agent_write_policy import AGENT_WRITES, AgentWrites, ByArguments
 from heinzel.spec._basic_lets import Let, published_let
-from heinzel.spec._capability_types import Mode, Requirement
+from heinzel.spec._capability_types import CAPABILITIES, MODES, NO_ADAPTER, Mode, Requirement
 from heinzel.spec._config import ModuleSettings
 
 _PUBLISHED_MODULE = "heinzel.kernel._lets"
@@ -331,6 +331,32 @@ class JobLet(Let):
             raise ValueError(msg)
 
 
+def served_modes(capability: str, modes: Iterable[Mode], adapter: str) -> frozenset[Mode]:
+    """The modes an adapter named `adapter` declares for `capability`, checked against the capability (ADR 0028).
+
+    Raises:
+        ValueError: If the capability or a mode is unknown, or the adapter name is malformed or reserved.
+    """
+    capabilities = _published("CAPABILITIES", CAPABILITIES)
+    spec = capabilities.get(capability)
+    if spec is None:
+        msg = f"Unknown capability {capability!r}; known: {', '.join(sorted(capabilities))}"
+        raise ValueError(msg)
+    served = frozenset(modes)
+    if not served or not served <= spec.modes or not served <= set(_published("MODES", MODES)):
+        msg = f"Adapter of {capability} must serve some of {sorted(spec.modes)}, not {sorted(served)}"
+        raise ValueError(msg)
+    name_pattern = _published("NAME_PATTERN", NAME_PATTERN)
+    if not name_pattern.fullmatch(adapter):
+        msg = f"Adapter name {adapter!r} must match {name_pattern.pattern}"
+        raise ValueError(msg)
+    no_adapter = _published("NO_ADAPTER", NO_ADAPTER)
+    if adapter == no_adapter:
+        msg = f"Adapter name {no_adapter!r} is reserved: `[capabilities] <capability> = {no_adapter!r}` binds nothing"
+        raise ValueError(msg)
+    return served
+
+
 @published_let
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ProviderLet(Let):
@@ -425,7 +451,7 @@ class Spec:
         raise NotImplementedError
 
 
-for _function in (schedule_problem, host_of, settings_parameters):
+for _function in (schedule_problem, host_of, settings_parameters, served_modes):
     _function.__module__ = _PUBLISHED_MODULE
 
 __all__ = [
@@ -449,5 +475,6 @@ __all__ = [
     "hookspec",
     "host_of",
     "schedule_problem",
+    "served_modes",
     "settings_parameters",
 ]

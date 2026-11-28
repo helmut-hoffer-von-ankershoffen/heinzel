@@ -437,8 +437,9 @@ def test_on_a_terminal_the_preview_asks_and_installs_on_yes_and_json_stays_two_s
     assert "Not installed." in declined.output
     assert "hz system plugin add heinzel-crm==1.1.0 --confirm" in declined.output
     assert kernel.runs == []
-    accepted = CliRunner().invoke(app, ["system", "plugin", "add", "heinzel-crm"], input="y\n")
+    accepted = CliRunner().invoke(app, ["system", "plugin", "add", "heinzel-crm"], input="y\nn\n")
     assert accepted.exit_code == 0, accepted.output
+    assert "Restart hz ui now to load it? [Y/n]" in accepted.output
     assert "✓ Installed heinzel-crm 1.1.0." in accepted.output
     assert "click Restart and apply in the footer, or restart hz ui" in accepted.output
     assert len(kernel.runs) == 1

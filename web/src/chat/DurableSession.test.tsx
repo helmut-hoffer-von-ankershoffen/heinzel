@@ -973,11 +973,11 @@ describe("personal conversation links", () => {
       }),
     );
     renderAt(`/heinzel?chat=${sessionId}`);
-    fireEvent.click(await screen.findByRole("button", { name: "Inspect daemon turn" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Inspect background turn" }));
     expect(await screen.findByText(/No model work has been recorded as started/)).toBeInTheDocument();
     const action = screen.getByRole("button", { name: "Set aside this unstarted turn" });
     expect(action).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: /unstarted daemon turn will be set aside/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /unstarted background turn will be set aside/ }));
     fireEvent.click(action);
     expect(await screen.findByText(/This turn was set aside/)).toBeInTheDocument();
     expect(posts).toBe(1);
@@ -992,7 +992,7 @@ describe("personal conversation links", () => {
       },
     });
     renderAt(`/heinzel?chat=${sessionId}`);
-    const trigger = (await screen.findByText("Daemon")).closest("[data-message-speaker]") as HTMLElement;
+    const trigger = (await screen.findByText("Background service")).closest("[data-message-speaker]") as HTMLElement;
     expect(trigger).toHaveAttribute("data-message-speaker", "daemon");
     // A waiting message says so in words, never as the stored status.
     expect(trigger).toHaveTextContent("Queued");
@@ -1542,7 +1542,7 @@ describe("personal conversation links", () => {
         status: 400,
         body: {
           error:
-            "Check-ins are blocked because the daemon unit version is 0.7.27 and the last daemon service tick version is 0.7.27; run `hz system daemon restart`, wait for a service-managed tick from the current Heinzel, then review this action again",
+            "Check-ins are blocked because the background service version is 0.7.27 and the last daemon service tick version is 0.7.27; run `hz system daemon restart`, wait for a service-managed tick from the current Heinzel, then review this action again",
         },
       },
     });
@@ -1643,13 +1643,18 @@ describe("personal conversation links", () => {
     });
     renderAt(`/heinzel?chat=${sessionId}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
-    expect(await panel.findByText(/no background daemon is installed, so check-ins are dormant/i)).toBeInTheDocument();
-    expect(panel.getByRole("link", { name: "Open daemon settings" })).toHaveAttribute("href", "/?settings=daemon");
+    expect(
+      await panel.findByText(/the background service is not installed, so check-ins are dormant/i),
+    ).toBeInTheDocument();
+    expect(panel.getByRole("link", { name: "Open background service settings" })).toHaveAttribute(
+      "href",
+      "/?settings=daemon",
+    );
     expect(panel.queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
   });
 
   it.each([
-    ["paused", { paused: true }, /background daemon is paused, so check-ins are dormant/i],
+    ["paused", { paused: true }, /background service is paused, so check-ins are dormant/i],
     ["version mismatch", { version_mismatch: true }, /not verified running the installed Heinzel version/i],
     [
       "version mismatch with unknown cadence",
@@ -1689,7 +1694,10 @@ describe("personal conversation links", () => {
     renderAt(`/heinzel?chat=${sessionId}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
     expect(await panel.findByText(copy)).toBeInTheDocument();
-    expect(panel.getByRole("link", { name: "Open daemon settings" })).toHaveAttribute("href", "/?settings=daemon");
+    expect(panel.getByRole("link", { name: "Open background service settings" })).toHaveAttribute(
+      "href",
+      "/?settings=daemon",
+    );
   });
 
   it("tolerates a small future heartbeat skew without claiming a daemon failure", async () => {
@@ -1714,7 +1722,7 @@ describe("personal conversation links", () => {
     renderAt(`/heinzel?chat=${sessionId}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
     expect(await panel.findByText("active")).toBeInTheDocument();
-    expect(panel.queryByRole("link", { name: "Open daemon settings" })).not.toBeInTheDocument();
+    expect(panel.queryByRole("link", { name: "Open background service settings" })).not.toBeInTheDocument();
   });
 
   it("rechecks readiness as an unchanged daemon heartbeat ages across status polls", async () => {
@@ -1756,7 +1764,7 @@ describe("personal conversation links", () => {
       await act(async () => {
         await client.refetchQueries({ queryKey: daemonStatusKey });
       });
-      expect(schedule.queryByRole("link", { name: "Open daemon settings" })).not.toBeInTheDocument();
+      expect(schedule.queryByRole("link", { name: "Open background service settings" })).not.toBeInTheDocument();
       now += 11 * 60_000;
       await act(async () => {
         await client.refetchQueries({ queryKey: daemonStatusKey });

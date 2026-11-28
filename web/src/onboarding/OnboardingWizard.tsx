@@ -11,7 +11,9 @@ import { Gnome } from "@/components/Gnome";
 import { OperationDialog } from "@/components/OperationDialog";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
+import { TEAM_SHORT_NAME_KEY, useTeamShortName } from "@/features/team/shortName";
 import { type MessageKey, t } from "@/i18n";
+import { toToml } from "@/layout/settingSchema";
 import { ThemePreviews } from "@/layout/ThemePreviews";
 import { TimeZonePicker } from "@/layout/TimeZonePicker";
 import { isLocalServer } from "@/lib/browser";
@@ -20,7 +22,17 @@ import { requestOperation } from "@/lib/operationRun";
 import { cn } from "@/lib/utils";
 import { nativeNotices, notificationStateKey, setDesktop, useDesktopState } from "@/notifications/desktop";
 import { NotificationTest } from "@/notifications/NotificationTest";
-import { loadProgress, type Progress, ROLES, STEPS, type StepId, saveProgress, setupIncomplete } from "./progress";
+import {
+  loadProgress,
+  type Progress,
+  publishOnboardingOpen,
+  ROLES,
+  STEPS,
+  type StepId,
+  saveProgress,
+  setupIncomplete,
+  wizardOpen,
+} from "./progress";
 
 /** The wizard where the Shell mounts it: open while `?onboarding` is in the URL, or by itself on a first run. */
 /** How long the first profile read may take before an unknown profile gates the app. */
@@ -58,13 +70,20 @@ export function Onboarding() {
     saveProgress(required);
     setProgress(required);
   }, [first, progress]);
-  if (
-    params.has("settings") ||
-    (temporarilyHidden && unknown) ||
-    (unknown && !asked && !waited && !profile.isError) ||
-    (!asked && !first && !unknown && !auto && !unfinished)
-  )
-    return null;
+  const shown = wizardOpen({
+    settings: params.has("settings"),
+    asked,
+    first,
+    unknown,
+    waited,
+    failed: profile.isError,
+    temporarilyHidden,
+    auto,
+    unfinished,
+  });
+  useEffect(() => publishOnboardingOpen(shown), [shown]);
+  useEffect(() => () => publishOnboardingOpen(false), []);
+  if (!shown) return null;
   const ready = profile.isSuccess && profile.data.complete;
   const current = ready ? progress : { ...progress, step: "you" as const };
   const update = (next: Progress) => {
@@ -595,6 +614,7 @@ function TeamForm() {
         <p className="text-xs text-muted-foreground">{t("onboarding.team.nameHint")}</p>
         <Saved state={set.status} error={set.error?.message} />
       </div>
+      <TeamShortNameField name={name} />
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.url} className="text-sm">
           {t("onboarding.team.repository")}
@@ -643,6 +663,46 @@ function TeamForm() {
         </div>
       )}
       <SettingsLink section="plugins" label="onboarding.team.plugins" />
+    </div>
+  );
+}
+
+function TeamShortNameField({ name }: { name: string }) {
+  const { override, suggestion, source } = useTeamShortName(name);
+  const [text, setText] = useState(override);
+  const save = useSetSetting();
+  const id = useId();
+  useEffect(() => setText(override), [override]);
+  const commit = () => {
+    const shortName = text.trim();
+    if (shortName === override) return;
+    if (!shortName && source !== "user") {
+      setText(override);
+      return;
+    }
+    save.mutate({ key: TEAM_SHORT_NAME_KEY, value: shortName ? toToml(shortName) : null });
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-sm">
+        {t("onboarding.team.shortName")}
+      </label>
+      <input
+        id={id}
+        className={cn(field, "text-base sm:text-sm")}
+        value={text}
+        placeholder={suggestion}
+        aria-describedby={`${id}-hint`}
+        autoComplete="off"
+        disabled={source === "env" || save.isPending}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+      />
+      <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+        {t("onboarding.team.shortNameHint")}
+      </p>
+      <Saved state={save.status} error={save.error?.message} />
     </div>
   );
 }

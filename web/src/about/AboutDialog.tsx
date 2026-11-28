@@ -83,7 +83,7 @@ export function detailsText(
     `python ${info.python_version} (${info.python_executable})`,
     `platform ${info.platform}`,
     `installation ${info.installation}${info.installed ? ` (installed ${info.installed})` : ""}`,
-    `daemon running ${info.version}`,
+    `background service running ${info.version}`,
   );
   const app = desktopApp(info, desktop);
   if (app) lines.push(`desktop ${app.name} ${app.path}`);

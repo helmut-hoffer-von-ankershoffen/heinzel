@@ -173,7 +173,7 @@ describe("OperationDialog", () => {
     const live = liveStream();
     mount();
     act(() => requestOperation(DAEMON_RESTART));
-    expect(await screen.findByText("Restarting the daemon…", { selector: "output" })).toBeInTheDocument();
+    expect(await screen.findByText("Restarting the background service…", { selector: "output" })).toBeInTheDocument();
     expect(live.fetchMock).toHaveBeenCalledOnce();
     expect(screen.queryByText(/This changes something/)).not.toBeInTheDocument();
     expect(screen.queryByText("hz system daemon restart")).not.toBeInTheDocument();
@@ -182,7 +182,7 @@ describe("OperationDialog", () => {
     await live.phase("unit", "failed");
     await live.end("error", { error: "previous handover cannot be verified" });
     const failed = await screen.findByRole("alert");
-    expect(failed).toHaveTextContent("The daemon could not restart. Try again in a moment.");
+    expect(failed).toHaveTextContent("Background service could not restart. Try again soon.");
     expect(failed).not.toHaveTextContent("handover");
     const steps = within(screen.getByRole("list", { name: "Steps" }));
     expect(steps.getByText(/Checking this is your Mac.s desktop session/)).toHaveTextContent("done");
@@ -190,14 +190,14 @@ describe("OperationDialog", () => {
   });
 
   it.each([
-    [true, "Restart sent. Waiting for the daemon's next check-in."],
-    [false, "The daemon was not restarted. Install it and try again."],
-    [null, "The restart result is unavailable. Check the daemon status."],
+    [true, "Restart sent. Waiting for its next check-in."],
+    [false, "Not restarted. Install the service and try again."],
+    [null, "Restart result unavailable. Check the service status."],
   ])("reports the streamed restart outcome %s accurately", async (restarted, message) => {
     const live = liveStream();
     mount();
     act(() => requestOperation(DAEMON_RESTART));
-    expect(await screen.findByText("Restarting the daemon…", { selector: "output" })).toBeInTheDocument();
+    expect(await screen.findByText("Restarting the background service…", { selector: "output" })).toBeInTheDocument();
     await live.end("result", { data: restarted === null ? {} : { restarted } });
     expect(await screen.findByRole("status")).toHaveTextContent(message);
     expect(screen.queryByText("The daemon restarted.")).not.toBeInTheDocument();
@@ -326,7 +326,7 @@ describe("OperationDialog", () => {
       );
       const user = userEvent.setup();
       await user.click(screen.getByRole("button", { name: "Footer restart" }));
-      expect(await screen.findByText("Restarting the daemon…", { selector: "output" })).toBeInTheDocument();
+      expect(await screen.findByText("Restarting the background service…", { selector: "output" })).toBeInTheDocument();
       if (failure === "disconnect") await live.close();
       else await act(async () => timeout.abort(new DOMException("Timed out", "TimeoutError")));
       expect(await screen.findByRole("alert")).toHaveTextContent("Restart unconfirmed");
@@ -350,7 +350,7 @@ describe("OperationDialog", () => {
       timer.mockRestore();
       const next = liveStream();
       await user.click(screen.getByRole("button", { name: "Footer restart" }));
-      await screen.findByText("Restarting the daemon…", { selector: "output" });
+      await screen.findByText("Restarting the background service…", { selector: "output" });
       expect(next.fetchMock).toHaveBeenCalledOnce();
       await next.end("result", { data: { restarted: true } });
       await user.click(await screen.findByRole("button", { name: "Done" }));
@@ -370,7 +370,7 @@ describe("OperationDialog", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Footer restart" }));
     await live.end("result", { data: result });
-    expect(await screen.findByText("The restart result is unavailable. Check the daemon status.")).toBeInTheDocument();
+    expect(await screen.findByText("Restart result unavailable. Check the service status.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Footer restart" }));
     expect(live.fetchMock).toHaveBeenCalledOnce();
     await user.click(screen.getByRole("button", { name: "Done" }));

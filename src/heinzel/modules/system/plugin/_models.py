@@ -7,6 +7,7 @@ from pydantic import AliasChoices, BaseModel, Field, SecretStr, StringConstraint
 from pydantic_settings import SettingsConfigDict
 
 from heinzel import ModuleSettings
+from heinzel.kernel import HeadRefresh
 
 Source = Literal["pypi", "git", "path", "unknown"]
 """Where a plugin's code comes from: a package index (PyPI), a git repository, a directory on this machine, or
@@ -335,6 +336,11 @@ class PluginChange(BaseModel):
         default_factory=list[PluginBinding],
         description="For a confirmed add: the connector bindings its playbooks recommend, with what the add did; "
         "`hz system plugin unbind <module>` undoes those it wrote.",
+    )
+    restart: HeadRefresh | None = Field(
+        default=None,
+        description="The CLI only (`--restart`, or yes at the terminal's question): how restarting hz ui went; "
+        "none when it was not restarted.",
     )
 
 

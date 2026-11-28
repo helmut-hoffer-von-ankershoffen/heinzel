@@ -21,7 +21,7 @@ def unit_dir(platform: str) -> Path:
 class DaemonSettings(ModuleSettings):
     """Settings of the daemon module: the `[system.daemon]` table or `HZ_SYSTEM_DAEMON__*` variables."""
 
-    section_title: ClassVar[str | None] = "Daemon"  # the heading in Settings
+    section_title: ClassVar[str | None] = "Background service"  # the heading in Settings
 
     unit_dir: Path = Field(
         default_factory=lambda: unit_dir(sys.platform),

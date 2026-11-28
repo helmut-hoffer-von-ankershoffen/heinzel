@@ -138,6 +138,7 @@ from heinzel.modules.system.daemon._runtime import (
     within,
     write_private,
 )
+from heinzel.modules.system.daemon._unit_plan import UnitPlan as _UnitPlan
 from heinzel.modules.system.daemon._units import (
     LABEL,
     LOGIN_ITEM_HINT,
@@ -146,12 +147,6 @@ from heinzel.modules.system.daemon._units import (
     PLATFORMS,
     SYSTEMD_NAME,
     check_interval,
-    launchd_plist,
-    plist_path,
-    systemd_paths,
-    systemd_resident_timer,
-    systemd_service,
-    systemd_timer,
 )
 
 if TYPE_CHECKING:
@@ -221,7 +216,7 @@ def _budget(seconds: float) -> str:
     return f"{seconds:g} s" if seconds < _SECONDS_SHOWN_BELOW else f"{round(seconds / 60)} min"
 
 
-class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
+class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPlan):
     """Installs, inspects and pauses the daemon, and runs ticks."""
 
     def __init__(  # noqa: PLR0913, PLR0917 - the seams tests replace, all defaulted
@@ -593,30 +588,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             else:
                 write_private(path, content, shared_dir=True)
             expected[path] = content.encode()
-
-    def _install_commands(self, previous: ManagerState, wanted: ManagerState, mode: str = "tick") -> list[list[str]]:
-        if self._platform == "darwin":
-            return [
-                *([["/bin/launchctl", "bootout", f"gui/{self._uid()}/{LABEL}"]] if previous.registered else []),
-                *(
-                    [["/bin/launchctl", "bootstrap", f"gui/{self._uid()}", str(plist_path(self.unit_dir))]]
-                    if wanted.registered
-                    else []
-                ),
-            ]
-        timer = f"{SYSTEMD_NAME}.timer"
-        service = f"{SYSTEMD_NAME}.service"
-        return [
-            ["/usr/bin/systemctl", "--user", "daemon-reload"],
-            ["/usr/bin/systemctl", "--user", "enable" if wanted.enabled else "disable", timer],
-            ["/usr/bin/systemctl", "--user", "restart" if wanted.active else "stop", timer],
-            # The resident supervisor drains on the restart's SIGTERM and starts again with the new definition.
-            *(
-                [["/usr/bin/systemctl", "--user", "restart" if wanted.active else "stop", service]]
-                if mode == "resident"
-                else []
-            ),
-        ]
 
     def _load_and_verify(
         self, phases: Phases, commands: list[list[str]], executable: Path, wanted: ManagerState
@@ -1758,35 +1729,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             msg = f"`uv tool dir --bin` failed: {result.stderr.strip()}"
             raise HeinzelError(msg)
         return Path(result.stdout.strip()) / "hz"
-
-    def _unit_paths(self) -> list[Path]:
-        if self._platform == "darwin":
-            return [plist_path(self.unit_dir)]
-        if self._platform == "linux":
-            return list(systemd_paths(self.unit_dir))
-        msg = f"The daemon supports macOS (launchd) and Linux (systemd), not {self._platform}."
-        raise HeinzelError(msg)
-
-    def _wanted_mode(self) -> str:
-        """The mode a restart or update installs: what was chosen, else the setting (a 0.9.58 or older install)."""
-        recorded = self._read_state("install.json").get("mode")
-        return str(recorded) if recorded in MODES else self._daemon.mode
-
-    def _mode(self) -> str:
-        """How the installed service runs: `resident` when the install record says so, else `tick` (ADR 0169)."""
-        return "resident" if self._read_state("install.json").get("mode") == "resident" else "tick"
-
-    def _unit_files(self, executable: Path, minutes: int, mode: str | None = None) -> dict[Path, str]:
-        paths = self._unit_paths()
-        resident = (mode or self._mode()) == "resident"
-        if self._platform == "darwin":
-            return {
-                paths[0]: launchd_plist(executable, minutes, self.log_path.parent, self._profile, resident=resident)
-            }
-        return {
-            paths[0]: systemd_service(executable, self._profile, resident=resident),
-            paths[1]: systemd_resident_timer() if resident else systemd_timer(minutes),
-        }
 
     def _command(self, executable: str, *args: str) -> list[str]:
         """A command with its executable resolved on PATH.
