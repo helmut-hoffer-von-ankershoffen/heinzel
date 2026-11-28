@@ -27,6 +27,7 @@ class TelemetrySettings(ModuleSettings):
         title="Roster handle",
         description="Your handle in your team's roster; every entry you report carries it.",
         examples=["mira"],
+        json_schema_extra={"x-options": {"source": "provider", "free": True}},  # the roster's handles
     )
 
     ignored_in_project: ClassVar[frozenset[str]] = frozenset({"user"})

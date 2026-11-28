@@ -156,3 +156,16 @@ def test_a_lookup_receives_injected_services(make_kernel, module):
         return [settings.plain]
 
     assert options.lookup(make_kernel(pick=module)) == {"pick.flavour": (["x"], {})}
+
+
+def test_core_settings_offer_what_this_machine_has(make_kernel):
+    report = ConfigService(make_kernel(builtins=True)).report(options=True)
+    schemas = {f"{s.section}.{s.key}": s.json_schema or {} for s in report.settings}
+    # Pydantic AI's current defaults are always known; a typed vendor:model stays possible.
+    model = schemas["ai.access.model"]["x-options"]
+    assert model["source"] == "values"
+    assert model["values"]
+    assert model["free"] is True
+    # No layer is installed here: the setting stays as declared, so the app shows text and the value stays.
+    assert schemas["team.layer"]["x-options"] == {"source": "provider", "free": False}
+    assert schemas["ai.access.gateway_runner"]["x-options"]["source"] == "adapters"

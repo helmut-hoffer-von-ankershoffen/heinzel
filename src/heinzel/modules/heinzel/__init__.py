@@ -141,6 +141,12 @@ module.settings(HeinzelSettings)
 module.service(HeinzelService, HeinzelService.for_user)
 
 
+@module.options("heinzel.schedule_team")
+def _team_contracts(service: HeinzelService) -> list[str]:
+    """Your team's contracts by name, for Settings to offer to run on their schedule."""
+    return [contract.name for contract in service.contracts() if contract.namespace == "team"]
+
+
 def _compiled(service: HeinzelService, sessions: SessionCrud, schedules: AutonomousSchedules) -> CompiledJobs:
     return service.compiled(sessions=sessions, schedules=schedules)
 
