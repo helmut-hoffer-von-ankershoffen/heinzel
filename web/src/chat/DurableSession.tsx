@@ -173,6 +173,20 @@ function revealNewest(box: HTMLElement | null, marker: HTMLElement | null) {
 const PAGE_REVIEWS = ["contract-chat", "schedule-chat", "notification-chat", "connected-chat"] as const;
 
 /** One Heinzel's chat (ADR 0157): every chat is with a Heinzel, and Close collapses the panel. */
+/** How long after a message was accepted the chat keeps polling for a reply written elsewhere. */
+export const ANSWERING_WINDOW_MS = 5 * 60_000;
+
+/** The poll interval while a queue head this tab did not send is recent enough to still be answering. */
+export function answeringElsewhere(
+  head: { id: string; at: string } | null | undefined,
+  ownRequest: string | undefined,
+  now = Date.now(),
+): number | false {
+  if (!head || head.id === ownRequest) return false;
+  const at = Date.parse(head.at);
+  return Number.isFinite(at) && now - at < ANSWERING_WINDOW_MS ? 2000 : false;
+}
+
 export function DurableSession({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
   const authority = useSyncExternalStore(subscribeAuthority, authorityEpoch);
   return <DurableSessionView key={authority} authority={authority} sessionId={sessionId} onClose={onClose} />;
@@ -298,6 +312,9 @@ function DurableSessionView({
     },
     retry: false,
     placeholderData: (previous) => previous,
+    // A message another surface sent (the Mac menu bar's quick entry) may still be answering: keep the page fresh
+    // until its reply lands, so opening the chat mid-turn shows it without a manual check.
+    refetchInterval: (current) => answeringElsewhere(current.state.data?.queue_head, pending?.request_id),
   });
   useEffect(() => {
     if (

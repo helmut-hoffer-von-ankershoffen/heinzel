@@ -100,3 +100,16 @@ apple/.build/menubar-quick-entry-tests "${TMPDIR:-/tmp}/menubar-proof-$(uuidgen)
 It checks the default target, per-workspace recents, the Sent, replied and failed states of the send path through
 an injected transport, Return and Shift-Return, and the Dock presence rule. It never contacts a host or launches
 the app; the panel's layout, VoiceOver and the calendar view still need a signed build.
+
+## Native chat answer
+
+The app, not the workspace page, waits for a sent prompt's reply, so reloading the page or closing the panel never
+cuts it off. Probe the request shape and outcomes with an injected transport (no network):
+
+```sh
+xcrun swiftc -parse-as-library -swift-version 6 apple/App/NativePrompt.swift apple/App/NativeChatAnswer.swift apple/tests/NativeChatAnswerTests.swift -o apple/.build/native-chat-answer-tests
+apple/.build/native-chat-answer-tests
+```
+
+`tests/integration/apple_prompt_dispatch_test.py` checks the host side: a client that disconnects mid-turn still
+gets its reply recorded once.
