@@ -7,6 +7,7 @@ import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Combobox } from "./Combobox";
 import { asRow, type Control, controlFor, initial, type JsonSchema, ownZone, TIMEZONE, unwrap } from "./settingSchema";
 import { cityOf, TimeZonePicker } from "./TimeZonePicker";
 
@@ -71,20 +72,25 @@ export function SchemaValue({ id, label, schema, control = controlFor(schema), v
           }}
         />
       );
-    case "choice":
+    case "choice": {
+      const current = value === undefined || value === null ? "" : String(value);
+      // A stored value the list doesn't have (an older version's, a hand-edited file) is shown as it is, never as the
+      // first choice: the select would otherwise display another value than the one in effect.
+      const unlisted = current !== "" && !control.options.some((option) => String(option) === current);
       return (
         <select
           id={id}
           aria-label={id ? undefined : label}
-          value={value === undefined || value === null ? "" : String(value)}
+          value={current}
           disabled={disabled}
           onChange={(event) => {
             const picked = control.options.find((option) => String(option) === event.target.value);
-            onChange(picked);
+            if (picked !== undefined) onChange(picked);
           }}
           className={selectField}
         >
-          {(value === undefined || value === null) && <option value="">{t("settings.notSet")}</option>}
+          {current === "" && <option value="">{t("settings.notSet")}</option>}
+          {unlisted && <option value={current}>{t("settings.unlisted", { value: current })}</option>}
           {control.options.map((option) => (
             <option key={String(option)} value={String(option)}>
               {metadata["x-labels"]?.[String(option)] ?? shown(option, hours)}
@@ -92,6 +98,7 @@ export function SchemaValue({ id, label, schema, control = controlFor(schema), v
           ))}
         </select>
       );
+    }
     case "values":
       return <ValuesChoice {...{ id, label, control, value, disabled, onChange }} />;
     case "object":
@@ -158,6 +165,9 @@ export function SchemaValue({ id, label, schema, control = controlFor(schema), v
         <Chips
           label={label}
           value={Array.isArray(value) ? value.map(String) : []}
+          suggestions={control.suggestions}
+          labels={control.labels}
+          free={control.free ?? true}
           disabled={disabled}
           onChange={onChange}
         />
@@ -177,32 +187,62 @@ export function SchemaValue({ id, label, schema, control = controlFor(schema), v
   }
 }
 
-/** A list of words: one chip each with ×, and a field that adds one on Enter. */
+/** At most this many known words are switches; more are chips with a searchable field. */
+const FEW_WORDS = 12;
+
+/** A list of words: one chip each with ×, and a field that adds one on Enter, offering the known words not yet in
+ *  it. A short closed list of known words is a switch each instead. A stored word that is not known stays shown. */
 function Chips({
   label,
   value,
+  suggestions = [],
+  labels = {},
+  free,
   disabled,
   onChange,
 }: {
   label: string;
   value: string[];
+  suggestions?: string[];
+  labels?: Record<string, string>;
+  free: boolean;
   disabled: boolean;
   onChange: (value: string[]) => void;
 }) {
-  const [text, setText] = useState("");
-  const add = () => {
-    const word = text.trim();
+  const add = (word: string) => {
     if (word && !value.includes(word)) onChange([...value, word]);
-    setText("");
   };
+  if (!free && suggestions.length > 0 && suggestions.length <= FEW_WORDS) {
+    const choices = [...suggestions, ...value.filter((word) => !suggestions.includes(word))];
+    return (
+      <fieldset aria-label={label} className="m-0 flex min-w-0 flex-wrap gap-3 border-0 p-0">
+        {choices.map((word) => (
+          <label key={word} className="flex items-center gap-1.5 text-sm">
+            <input
+              type="checkbox"
+              checked={value.includes(word)}
+              disabled={disabled}
+              onChange={(event) =>
+                onChange(event.target.checked ? [...value, word] : value.filter((other) => other !== word))
+              }
+            />
+            {suggestions.includes(word) ? (labels[word] ?? word) : t("settings.unlisted", { value: word })}
+          </label>
+        ))}
+      </fieldset>
+    );
+  }
+  const offered = suggestions
+    .filter((word) => !value.includes(word))
+    .map((word) => ({ value: word, label: labels[word] }));
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       {value.map((word) => (
         <span
           key={word}
-          className="flex items-center gap-1 rounded-full border border-border bg-muted py-0.5 pr-1 pl-2.5 text-sm"
+          className="flex min-w-0 items-center gap-1 rounded-full border border-border bg-muted py-0.5 pr-1 pl-2.5 text-sm"
         >
-          {word}
+          <span className="truncate">{labels[word] ?? word}</span>
           <Button
             type="button"
             variant="ghost"
@@ -217,22 +257,48 @@ function Chips({
           </Button>
         </span>
       ))}
-      <input
-        value={text}
-        disabled={disabled}
-        aria-label={t("settings.addTo", { what: label })}
-        placeholder={t("settings.addItem")}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            add();
-          }
-        }}
-        onBlur={add}
-        className={cn(field, "w-36")}
-      />
+      {suggestions.length > 0 ? (
+        <Combobox
+          label={t("settings.addTo", { what: label })}
+          value=""
+          options={offered}
+          free={free}
+          clearOnTake
+          disabled={disabled}
+          placeholder={t("settings.addItem")}
+          onTake={add}
+          className="w-36 max-sm:w-full"
+        />
+      ) : (
+        <WordField label={label} disabled={disabled} onAdd={add} />
+      )}
     </div>
+  );
+}
+
+/** The field that adds a word to a list nobody knows the words of, on Enter or when it is left. */
+function WordField({ label, disabled, onAdd }: { label: string; disabled: boolean; onAdd: (word: string) => void }) {
+  const [text, setText] = useState("");
+  const add = () => {
+    onAdd(text.trim());
+    setText("");
+  };
+  return (
+    <input
+      value={text}
+      disabled={disabled}
+      aria-label={t("settings.addTo", { what: label })}
+      placeholder={t("settings.addItem")}
+      onChange={(event) => setText(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          add();
+        }
+      }}
+      onBlur={add}
+      className={cn(field, "w-36")}
+    />
   );
 }
 
@@ -276,6 +342,20 @@ function ValuesChoice({
   useEffect(() => {
     if (!listed) setOther(true);
   }, [listed]);
+  if (control.free && control.values.length > FEW_WORDS)
+    return (
+      <Combobox
+        id={id}
+        label={label}
+        value={current}
+        options={control.values.map((name) => ({ value: name, label: control.labels[name] }))}
+        free
+        disabled={disabled}
+        placeholder={t("settings.notSet")}
+        onTake={onChange}
+        className="w-60 max-md:w-48 max-sm:w-full"
+      />
+    );
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
       <select

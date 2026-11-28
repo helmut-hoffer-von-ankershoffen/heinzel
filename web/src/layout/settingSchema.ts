@@ -85,7 +85,8 @@ export type Control =
   | { kind: "number"; integer: boolean; min?: number; max?: number }
   | { kind: "timezone" }
   | { kind: "range"; options: number[] }
-  | { kind: "chips" }
+  /** A list of words; `suggestions` are known ones to pick from, `free` lets a person add one not listed. */
+  | { kind: "chips"; suggestions?: string[]; labels?: Record<string, string>; free?: boolean }
   | { kind: "table"; item: JsonSchema; columns: [string, JsonSchema][] }
   | { kind: "text" };
 
@@ -114,7 +115,15 @@ export function controlFor(raw: JsonSchema | undefined | null): Control {
       multiple: type === "array" || options.multiple === true,
     };
   }
-  if (options?.source === "values" && Array.isArray(options.values) && type !== "array") {
+  if (options?.source === "values" && Array.isArray(options.values) && type === "array") {
+    return {
+      kind: "chips",
+      suggestions: options.values.map(String),
+      labels: options.labels ?? {},
+      free: options.free === true,
+    };
+  }
+  if (options?.source === "values" && Array.isArray(options.values)) {
     return {
       kind: "values",
       values: options.values.map(String),
@@ -158,6 +167,14 @@ export function controlFor(raw: JsonSchema | undefined | null): Control {
     }
     if (item && typeOf(item) === "string" && (!item.format || item.format === "path") && !item.enum)
       return { kind: "chips" };
+    // A list of known words (`list[Literal[...]]`): each one on or off, nothing else.
+    if (item?.enum?.length && item.enum.every((value) => typeof value === "string"))
+      return {
+        kind: "chips",
+        suggestions: item.enum as string[],
+        labels: item["x-labels"] ?? schema["x-labels"] ?? {},
+        free: false,
+      };
   }
   return { kind: "text" };
 }

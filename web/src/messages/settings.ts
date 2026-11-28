@@ -119,6 +119,7 @@ export const settings = {
   "settings.missing": "not there",
   "settings.notSet": "not set",
   "settings.other": "Other…",
+  "settings.unlisted": "{value} (not offered)",
   "settings.otherName": "{what}: other",
   "settings.onlyInstalled": "not set: {adapter} serves it, the only one installed",
   "settings.linkOverlap": "Links refused: two connectors claim the same host",
