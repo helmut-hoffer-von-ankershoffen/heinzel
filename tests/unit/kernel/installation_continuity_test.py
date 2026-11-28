@@ -286,8 +286,11 @@ def test_foreign_owner_and_writable_external_python_are_refused(tool, tmp_path, 
     assert not python.samefile(sys._base_executable)
     python.chmod(0o644)
     tmp_path.chmod(0o777)
-    with pytest.raises(HeinzelError, match="interpreter directory"):
+    with pytest.raises(HeinzelError, match="interpreter directory") as refused:
         tool.startup_fingerprint()
+    # The refusal names the folder and the fix (bead c2s.1: Homebrew's admin-writable folders).
+    assert str(tmp_path.resolve()) in str(refused.value)
+    assert "uv tool install --reinstall --managed-python heinzel" in str(refused.value)
 
 
 def test_prefix_replacement_after_atomic_write_is_reported_uncertain(tool, monkeypatch):

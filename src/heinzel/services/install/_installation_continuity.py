@@ -86,7 +86,11 @@ def _external_parents(path: Path) -> None:
         info = parent.stat()
         sticky_root = info.st_uid == 0 and bool(info.st_mode & stat.S_ISVTX)
         if info.st_uid not in {0, os.getuid()} or (info.st_mode & 0o022 and not sticky_root):
-            msg = "External interpreter directory has unsafe ownership or permissions."
+            # Homebrew's group-writable folders land here: name the folder and the uv-managed Python that avoids it.
+            msg = (
+                f"External interpreter directory {parent} has unsafe ownership or permissions. "
+                "Reinstall with a uv-managed Python: uv tool install --reinstall --managed-python heinzel"
+            )
             raise HeinzelError(msg)
 
 

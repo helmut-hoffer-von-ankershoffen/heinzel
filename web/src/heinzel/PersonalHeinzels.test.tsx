@@ -321,7 +321,7 @@ describe("personal identities", () => {
     await waitFor(() => expect(sessionStorage.getItem(key)).toBeNull());
   });
 
-  it("retains a committed but unacknowledged save after reload without sending it again", async () => {
+  it("settles a committed but unacknowledged save after reload without sending it again", async () => {
     let attempts = 0;
     const key = `hz.personal-heinzel.profile-save.${first}`;
     sessionStorage.removeItem(key);
@@ -347,9 +347,40 @@ describe("personal identities", () => {
     renderAt("/heinzel");
     section = await openAlpha();
     await waitFor(() => expect(section.getByLabelText("Name")).toHaveValue("Committed Alpha"));
-    expect(section.getByRole("button", { name: "Retry save" })).toBeEnabled();
+    // The reloaded profile holds exactly this save at a newer revision: settled, not an unresolved save.
+    expect(await section.findByRole("button", { name: "Save name and look" })).toBeInTheDocument();
+    expect(section.queryByRole("button", { name: "Retry save" })).toBeNull();
+    expect(section.queryByText(/unresolved/i)).toBeNull();
     expect(attempts).toBe(1);
-    expect(sessionStorage.getItem(key)).not.toBeNull();
+    await waitFor(() => expect(sessionStorage.getItem(key)).toBeNull());
+  });
+
+  it("shows the saved profile after a reload that came between a save's commit and its handling", async () => {
+    // A phone reloaded as the 200 arrived: the request is still stored, and the profile already holds it.
+    const key = `hz.personal-heinzel.profile-save.${first}`;
+    const blue = { ...look, hat: "blue" };
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({ request_id: "answered-save", name: "Alpha", appearance: blue, expected_revision: 1 }),
+    );
+    let attempts = 0;
+    mockApi({
+      ...shell,
+      "/api/heinzel/sessions": { sessions },
+      "/api/heinzel/session": { ...snapshot(first, "Alpha"), appearance: blue, profile_revision: 2 },
+      "/api/heinzel/profile": () => {
+        attempts += 1;
+        return { status: 503, body: {} };
+      },
+    });
+    renderAt("/heinzel");
+    const section = await openAlpha();
+    expect(await section.findByRole("button", { name: "Save name and look" })).toBeInTheDocument();
+    expect(section.queryByRole("button", { name: "Retry save" })).toBeNull();
+    expect(section.queryByRole("button", { name: "Check saved profile" })).toBeNull();
+    expect(section.queryByText(/unresolved/i)).toBeNull();
+    await waitFor(() => expect(sessionStorage.getItem(key)).toBeNull());
+    expect(attempts).toBe(0);
   });
 
   it("allows an explicit retry when a profile changed while an old save was unresolved", async () => {

@@ -31,7 +31,7 @@ class SelfChatLedger:
 
     @contextmanager
     def locked(self) -> Generator[dict[str, dict[str, str]]]:
-        """The ledger under an exclusive lock; what the block leaves in it is written back.
+        """The ledger under an exclusive lock; what the block changed in it is written back, a pure read writes nothing.
 
         Yields:
             Each part's entries by key.
@@ -42,8 +42,11 @@ class SelfChatLedger:
             fcntl.flock(handle, fcntl.LOCK_EX)
             try:
                 state = self._read()
+                before = _entries(state)
                 yield state
-                self._write(state)
+                # A live ask checks the owner every poll: rewriting an unchanged file each time is needless I/O.
+                if _entries(state) != before:
+                    self._write(state)
             finally:
                 fcntl.flock(handle, fcntl.LOCK_UN)
 
@@ -67,3 +70,8 @@ class SelfChatLedger:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(bounded, handle)
         partial.replace(self.path)
+
+
+def _entries(state: dict[str, dict[str, str]]) -> list[tuple[str, list[tuple[str, str]]]]:
+    """The ledger's entries in order: the order decides which entries the bound drops first."""
+    return [(part, list(entries.items())) for part, entries in state.items()]

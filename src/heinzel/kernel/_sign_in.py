@@ -118,7 +118,9 @@ class SignInProgress(BaseModel):
     @classmethod
     def _https(cls, value: str) -> str:
         value = value.strip()
-        if len(value) > URL_TEXT or not _HTTPS.fullmatch(value):
+        # Only printable ASCII: no control, bidi or invisible characters (ESC, BEL, U+202E, U+200B) in a page to open.
+        printable = all("!" <= char <= "~" for char in value)
+        if len(value) > URL_TEXT or not printable or not _HTTPS.fullmatch(value):
             msg = "A consent page must be one https address"
             raise ValueError(msg)
         return value
