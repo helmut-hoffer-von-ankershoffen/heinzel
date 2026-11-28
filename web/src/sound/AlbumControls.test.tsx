@@ -628,20 +628,24 @@ describe("Share in the player header (q0h28)", () => {
   };
   const header = (player: HTMLElement) => player.querySelector("header") as HTMLElement;
 
-  it("puts pop-out and close on the title's line and Share beside the byline", async () => {
+  it("puts Share, pop-out and close in one row on the album title's line, the byline full width below", async () => {
     vi.stubGlobal("heinzelDesktop", { album: await playing() });
     await open();
     const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
     const top = header(player).querySelector("[data-player-title-row]") as HTMLElement;
     const byline = header(player).querySelector("[data-player-byline-row]") as HTMLElement;
     expect(within(top).getByText(ALBUM_TITLE)).toBeInTheDocument();
-    expect(within(top).getByRole("button", { name: "Pop the player out of the sidebar" })).toBeInTheDocument();
-    expect(within(top).getByRole("button", { name: "Stop and close the player" })).toBeInTheDocument();
+    const chrome = top.querySelector("[data-pane-chrome]") as HTMLElement;
+    const names = within(chrome)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    expect(names).toEqual(["Share", "Pop the player out of the sidebar", "Stop and close the player"]);
+    // One row: the controls never wrap under each other.
+    expect(chrome).toHaveClass("flex-nowrap");
+    expect(within(chrome).getByRole("button", { name: "Share" })).toHaveAttribute("title", "Share");
+    // The byline has the card's full width: nothing else shares its row.
     expect(within(byline).getByText(/Latent Heinzels/)).toBeInTheDocument();
-    const share = within(byline).getByRole("button", { name: "Share" });
-    expect(share).toHaveAttribute("title", "Share");
-    // It overlaps the header's padding so the byline row keeps its text height.
-    expect(share.className).toMatch(/-my-2/);
+    expect(within(byline).queryAllByRole("button")).toEqual([]);
   });
 
   it("hands the current track's page to the native host's share sheet", async () => {

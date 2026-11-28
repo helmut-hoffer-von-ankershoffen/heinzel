@@ -100,27 +100,55 @@ try {
         assert.ok(corner >= 6, `${where}: rounded docked artwork (${corner}px)`);
         await shot("docked-artwork");
 
-        // q0h28: pop-out and close share the title's first line; Share beside the byline adds no height.
+        // q0h28: Share, pop-out and close in one row at the top right on the album title's line; the byline keeps
+        // the full width; the header is no taller than two title lines (or the controls) plus the byline.
         const head = player.locator("header");
         const layout = await head.evaluate((header) => {
           const box = (element) => element.getBoundingClientRect();
-          const title = header.querySelector("[data-player-title-row] p");
-          const close = header.querySelector('[aria-label="Stop and close the player"]');
+          const row = header.querySelector("[data-player-title-row]");
+          const title = row.querySelector("p");
+          const byline = header.querySelector("[data-player-byline-row]");
+          const controls = [...row.querySelectorAll("[data-pane-chrome] button")].map(box);
           const share = header.querySelector('[aria-label="Share"]');
           const withShare = box(header).height;
           share.style.display = "none";
           const without = box(header).height;
           share.style.display = "";
+          const style = getComputedStyle(header);
           return {
+            names: [...row.querySelectorAll("[data-pane-chrome] button")].map((b) => b.getAttribute("aria-label")),
+            tops: new Set(controls.map((rect) => Math.round(rect.top))).size,
             titleTop: box(title).top,
-            closeTop: box(close).top,
-            closeBottom: box(close).bottom,
+            controlTop: controls[0].top,
+            controlHeight: controls[0].height,
+            lineHeight: Number.parseFloat(getComputedStyle(title).lineHeight),
+            row: box(row).height,
+            bylineWidth: box(byline).width,
+            headerInner:
+              box(header).width - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight),
+            bylineHeight: box(byline).height,
+            padding: Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom),
+            gap: Number.parseFloat(style.rowGap) || 0,
             withShare,
             without,
           };
         });
-        assert.equal(layout.withShare, layout.without, `${where}: Share adds no height ${JSON.stringify(layout)}`);
-        assert.ok(layout.closeTop <= layout.titleTop + 2, `${where}: close is on the title's first line`);
+        const facts = JSON.stringify(layout);
+        assert.deepEqual(layout.names.slice(0, 1), ["Share"], `${where}: Share leads the controls ${facts}`);
+        assert.ok(layout.names.includes("Stop and close the player"), `${where}: close in the row ${facts}`);
+        assert.equal(layout.tops, 1, `${where}: the controls share one row ${facts}`);
+        assert.ok(layout.controlTop <= layout.titleTop + 2, `${where}: on the album title's line ${facts}`);
+        assert.ok(Math.abs(layout.bylineWidth - layout.headerInner) <= 1, `${where}: byline full width ${facts}`);
+        assert.ok(
+          layout.row <= Math.max(2 * layout.lineHeight + 6, layout.controlHeight) + 1,
+          `${where}: title row no taller than two lines or the controls ${facts}`,
+        );
+        assert.ok(
+          layout.withShare <= layout.padding + layout.row + layout.gap + layout.bylineHeight + 1,
+          `${where}: header height ${facts}`,
+        );
+        assert.equal(layout.withShare, layout.without, `${where}: Share adds no height ${facts}`);
+        await shot("header-layout");
         await player.getByRole("button", { name: "Share", exact: true }).click();
         assert.deepEqual(await page.evaluate(() => window.shared.at(-1)), {
           title: "Berlin Morning",
@@ -191,6 +219,12 @@ try {
           );
         });
         assert.equal(await stage.getAttribute("data-fullscreen"), "true", `${where}: full screen`);
+        assert.ok(
+          await stage
+            .locator("img")
+            .evaluate((image) => image.clientHeight <= innerHeight && image.clientWidth <= innerWidth),
+          `${where}: the track art is contained, never cropped`,
+        );
         await shot("full-screen");
         // A headless browser keeps Escape for its own full screen UI, so leave with the same button here; the
         // window-filling fallback's Escape is covered by AlbumControls.test.tsx.
@@ -305,6 +339,38 @@ try {
             .first()
             .waitFor();
           await shot("title-after-album-pick");
+
+          // Full screen for static artwork too: the album cover, contained on a dark backdrop; playback goes on.
+          const cover = player.locator("[data-player-stage] img");
+          await cover.waitFor();
+          const coverCalls = await page.evaluate(() => window.albumCalls.length);
+          await player.getByRole("button", { name: "Full screen", exact: true }).focus();
+          await page.keyboard.press("Enter");
+          await page.waitForFunction(() => {
+            const stage = document.querySelector("[data-player-stage]");
+            const box = stage?.getBoundingClientRect();
+            return (
+              stage?.hasAttribute("data-fullscreen") && box.width >= innerWidth - 1 && box.height >= innerHeight - 1
+            );
+          });
+          const look = await cover.evaluate((image) => ({
+            fit: getComputedStyle(image).objectFit,
+            backdrop: getComputedStyle(image.closest("[data-player-stage]")).backgroundColor,
+            inside: image.clientWidth <= innerWidth && image.clientHeight <= innerHeight,
+          }));
+          assert.ok(look.inside, `${where}: the whole artwork fits the window ${JSON.stringify(look)}`);
+          assert.equal(look.fit, "contain", `${where}: contained`);
+          assert.equal(look.backdrop, "rgb(0, 0, 0)", `${where}: dark backdrop`);
+          await shot("cover-full-screen");
+          await player.getByRole("button", { name: "Exit full screen", exact: true }).click();
+          await page.waitForFunction(
+            () => !document.querySelector("[data-player-stage]")?.hasAttribute("data-fullscreen"),
+          );
+          const transport = await page.evaluate(
+            (from) => window.albumCalls.slice(from).filter(([action]) => action !== "status"),
+            coverCalls,
+          );
+          assert.deepEqual(transport, [], `${where}: no transport command around cover full screen`);
         }
         assert.deepEqual(errors, [], `${where}: page errors`);
         results.push({ engine: engineName, form, ok: true });
