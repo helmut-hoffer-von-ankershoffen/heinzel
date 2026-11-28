@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -185,6 +186,53 @@ def test_install_reports_loaded_separately_from_live_ready_and_never_persists_a_
     assert manager.active
     assert not service.status().ready
     assert service.install(port).changed is False
+
+
+class Phased:
+    """A `Progress` that remembers the steps a head would show, as (id, state) pairs."""
+
+    def __init__(self):
+        self.events = []
+
+    def emitter(self):
+        return lambda kind, data: self.events.append(dict(data)) if kind == "phase" else None
+
+    @contextmanager
+    def task(self, description, total=None):
+        yield lambda _amount: None
+
+
+def test_install_shows_its_steps_like_the_daemon_install(service):
+    """`hz ui install` is a long-running command: its write, load and check show as steps (c0z)."""
+    service, _, port = service
+    phased = Phased()
+    service.install(port, progress=phased)
+    told = [(event["id"], event["state"]) for event in phased.events]
+    assert told == [
+        ("unit", "pending"),
+        ("load", "pending"),
+        ("verify", "pending"),
+        ("unit", "running"),
+        ("unit", "done"),
+        ("load", "running"),
+        ("load", "done"),
+        ("verify", "running"),
+        ("verify", "done"),
+    ]
+    assert phased.events[2]["label"] == "Checking that it is loaded"
+    again = Phased()
+    assert service.install(port, progress=again).changed is False
+    assert again.events == []  # nothing to do, nothing to show
+
+
+def test_a_failed_load_ends_its_step_as_failed(service):
+    service, manager, port = service
+    manager.fail_load = True
+    phased = Phased()
+    with pytest.raises(HeinzelError, match="could not be loaded"):
+        service.install(port, progress=phased)
+    told = [(event["id"], event["state"]) for event in phased.events if event["state"] != "pending"]
+    assert told == [("unit", "running"), ("unit", "done"), ("load", "running"), ("load", "failed")]
 
 
 def test_dry_run_and_status_never_create_files_or_load_jobs(service):

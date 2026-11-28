@@ -10,7 +10,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from heinzel import Check, Config, Kernel, Module, Settings, Status, __version__
+from heinzel import Check, Config, Kernel, Module, Progress, Settings, Status, __version__
 from heinzel import HeinzelError as HeinzelError
 from heinzel.kernel import HeadRefresh, Installation, PersistentWeb, WebHeadRefresh, WebOverview
 from heinzel.modules.system.lifecycle._runtime import runtime_checks
@@ -110,11 +110,12 @@ def runtime(kernel: Kernel) -> list[Check]:
 @module.operation(read_only=False, heads={"cli"}, audience="everyday")
 def install(
     service: WebService,
+    progress: Progress,
     port: Annotated[int, Field(description="Fixed loopback port for the web workspace.", ge=1, le=65535)] = 8737,
     dry_run: Annotated[bool, Field(description="Show the exact service definition without changing anything.")] = False,
 ) -> WebChange:
     """Install web availability after login, separately from scheduled Heinzels."""
-    return service.install(port, dry_run=dry_run)
+    return service.install(port, dry_run=dry_run, progress=progress)
 
 
 @module.operation(heads={"cli"}, audience="everyday", render=render_status)
