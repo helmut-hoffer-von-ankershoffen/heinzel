@@ -228,6 +228,8 @@ struct HeinzelApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(LocalService.self) private var service
     @State private var menu = MacStatusMenu()
+    #else
+    @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
     #endif
 
     init() { WorkspaceNotifications.shared.install() }

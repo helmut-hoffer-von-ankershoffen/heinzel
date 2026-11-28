@@ -47,6 +47,23 @@ For a release managed by the chain, its immutable pre-merge receipt supplies the
 
 In notification settings, choose **Notify me on this device**. Heinzel confirms the workspace and asks for system permission. Notifications come from the connected workspace while the app is open. Tapping an alert opens the notice when its workspace is connected. On iPhone and iPad, keep Heinzel active to receive new notices.
 
+### Push notifications (preview, ADR 0176)
+
+Builds with `HEINZEL_PUSH=YES` offer **Push to this device** in Settings > Notifications while the workspace has the
+preview feature `push_notices`. The app makes this device's key pair once (Keychain group `team.heinzel.push`, never
+synced), gets an APNs token and the page registers both over its paired connection. Pushes are end-to-end encrypted;
+the `HeinzelNotificationService` extension opens them on iPhone and iPad, and the Mac app opens them itself while it
+runs. Reply, Approve and Reject require unlock and open the app: Reply sends its text into that chat, Approve and
+Reject open the review. Only TestFlight and App Store builds receive pushes: the APNs key is Production-only.
+
+Push stays dark until it is provisioned: the extension target is in the project but not embedded in the app, and the
+app keeps its current entitlements. To turn it on, enable Push Notifications for `team.heinzel.apple`, create the App
+ID and an App Store profile for `team.heinzel.apple.notifications` with the keychain group `team.heinzel.push`, embed
+the extension in the app's "Embed App Extensions" phase, and build with `HEINZEL_PUSH=YES` and
+`HEINZEL_IOS_ENTITLEMENTS=Shared/PushActivity.entitlements`. The Mac app also needs `com.apple.developer.aps-environment`
+and the push keychain group in its entitlements. Clearing a notice seen elsewhere uses a background push; on iPhone and
+iPad that needs the `remote-notification` background mode, which the release check does not allow yet.
+
 In the local macOS workspace, system audio uses a private Core Audio tap and macOS audio recording permission. On iOS/iPadOS 27 or later, it uses the system ScreenCaptureKit picker where available. iOS Simulator builds omit system audio because their SDK does not expose ScreenCaptureKit. The microphone uses WebKit’s permission prompt in the workspace.
 
 Electron also offers **Workspace audio**, which is still unavailable in Swift. In a macOS 27.0.1 playback probe,

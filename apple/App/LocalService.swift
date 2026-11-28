@@ -330,6 +330,23 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         watch()
     }
 
+    func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        PushNotifications.shared.received(token: token)
+    }
+
+    func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        PushNotifications.shared.failed()
+    }
+
+    // A Mac opens its pushes itself (ADR 0176): a notice to post, or the notices seen elsewhere to remove.
+    func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        let sealed = userInfo["e"] as? String
+        Task { @MainActor in
+            guard let sealed else { return }
+            await PushNotifications.shared.received(remote: ["e": sealed])
+        }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         monitor?.cancel()
         let managed = installation != nil

@@ -749,6 +749,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             return await notices.setEnabled(false, for: endpoint, workspaceIsCurrent: current) { false }
         case "show": return await notices.show(request, for: endpoint, workspaceIsCurrent: current)
         case "take": return notices.takeOpenedPath(for: endpoint)
+        case "push-enable":
+            guard current() else { return ["problem": "Open this workspace first."] }
+            return await PushNotifications.shared.enable(scope: notices.scope(for: endpoint))
+        case "push-disable": return PushNotifications.shared.disable()
         default: return nil
         }
     }
@@ -804,6 +808,23 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard let workspace, workspace.url.map(endpoint.owns) == true else { return }
         workspace.evaluateJavaScript("window.dispatchEvent(new Event('hz:native-notice'))") { _, _ in
             // The event is advisory; a disconnected page needs no completion action.
+        }
+        if let reply = PushNotifications.shared.takeReply(scope: WorkspaceNotifications.shared.scope(for: endpoint)) {
+            Task { await deliverReply(reply, to: workspace) }
+        }
+    }
+
+    /// Hand a notification's inline reply to the page as a v1 `compose` (ADR 0170), retrying while it isn't ready.
+    private func deliverReply(_ envelope: [String: Any], to view: WKWebView) async {
+        for _ in 0..<20 {
+            let answer = try? await view.callAsyncJavaScript("""
+                const contract = window.heinzelNativeContract;
+                if (!contract || !contract.versions.includes(1)) return "not-ready";
+                const ack = await contract.deliver(envelope);
+                return ack && ack.ok === false ? ack.reason : "ok";
+                """, arguments: ["envelope": envelope], contentWorld: .page)
+            guard answer as? String == "not-ready" else { return }
+            try? await Task.sleep(for: .milliseconds(500))
         }
     }
 
