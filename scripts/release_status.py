@@ -91,6 +91,38 @@ def gather(version: str, get: Callable[[str], Any], pypi: Callable[[str], bool])
     return [Row("fact:tag", "yes", commit), *stage_rows(statuses), *fact_rows(release, latest, tag, pypi(version))]
 
 
+def audit_record(version: str, get: Callable[[str], Any], rows: list[Row]) -> dict[str, Any]:
+    """The release's audit record (`release-record.json`, uploaded beside `acceptance.json` at the verdict).
+
+    Every `release/*` status with its whole history (GitHub keeps each post per context), the Release control runs
+    of this version (actor, act, conclusion), and the stage table at the time of writing. Statuses alone are
+    forgeable, so the record also keeps the primary facts; it is evidence of who did what, never a gate.
+    """
+    commit = next((row.detail for row in rows if row.stage == "fact:tag"), "")
+    history = []
+    if commit:
+        history = [
+            {key: item.get(key) for key in ("context", "state", "description", "target_url", "created_at")}
+            | {"creator": (item.get("creator") or {}).get("login", "")}
+            for item in get(f"commits/{commit}/statuses?per_page=100") or []
+            if str(item.get("context", "")).startswith("release/")
+        ]
+    controls = [
+        {key: run.get(key) for key in ("id", "display_title", "conclusion", "created_at", "html_url")}
+        | {"actor": (run.get("actor") or {}).get("login", "")}
+        for run in (get("actions/workflows/release-control.yml/runs?per_page=100") or {}).get("workflow_runs", [])
+        if str(run.get("display_title", "")).startswith(f"Release control v{version}:")
+    ]
+    return {
+        "schema": 1,
+        "version": version,
+        "commit": commit,
+        "statuses": history,
+        "control_runs": controls,
+        "table": [asdict(row) for row in rows],
+    }
+
+
 def render(rows: list[Row]) -> str:
     """A plain table."""
     width = max(len(row.stage) for row in rows)
@@ -111,9 +143,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("version")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--record", type=Path, help="also write the audit record (release-record.json) here")
     args = parser.parse_args(argv)
     try:
-        rows = gather(args.version, lambda path: retag.gh_api(f"repos/{retag.REPOSITORY}/{path}"), retag.pypi_has)
+
+        def read(path: str) -> Any:  # noqa: ANN401 - JSON
+            return retag.gh_api(f"repos/{retag.REPOSITORY}/{path}")
+
+        rows = gather(args.version, read, retag.pypi_has)
+        if args.record:
+            args.record.write_text(
+                json.dumps(audit_record(args.version, read, rows), indent=2) + "\n", encoding="utf-8"
+            )
     except (ValueError, retag.RetagError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

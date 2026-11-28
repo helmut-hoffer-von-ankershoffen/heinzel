@@ -29,6 +29,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -51,6 +52,7 @@ STAGES = frozenset(
         "ios",
         "rerun",
         "control",
+        "hold",
     }
 )
 STATES = frozenset({"pending", "success", "failure"})
@@ -77,6 +79,55 @@ def held(stage: str, hold: str) -> bool:
         msg = f"RELEASE_HOLD names unknown stages: {', '.join(sorted(unknown))}"
         raise ControlError(msg)
     return "all" in names or stage in names
+
+
+WAIT_POLL = 60
+
+
+def live_hold(commit: str, env: Mapping[str, str], api: Callable[[str], Any]) -> str:
+    """RELEASE_HOLD as it is now, not as the job started.
+
+    `vars.*` is frozen at job start, so a waiting gate reads the variable (a token with Variables read), else Release
+    control's `release/hold` status mirror on the release commit, else the value the job started with.
+    """
+    variable = api("actions/variables/RELEASE_HOLD")
+    if isinstance(variable, dict) and isinstance(variable.get("value"), str):
+        return str(variable["value"])
+    if SHA.fullmatch(commit):
+        for item in api(f"commits/{commit}/statuses?per_page=100") or []:  # newest first
+            if item.get("context") == "release/hold":
+                return "" if item.get("state") == "success" else str(item.get("description") or "")
+    return env.get("RELEASE_HOLD", "")
+
+
+def gate(  # noqa: PLR0913 - the readers, the clock and the poster are injected for tests
+    stage: str,
+    *,
+    env: Mapping[str, str],
+    commit: str = "",
+    wait: float = 0,
+    api: Callable[[str], Any] | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+    post: Callable[[str], None] | None = None,
+) -> int:
+    """0 when the stage is not held; HELD when it is (after waiting up to `wait` seconds for the hold to clear).
+
+    A held gate posts `release/STAGE` pending "held ..." on the release commit, so `resume` without a stage finds it.
+    A wait keeps the job, and with it this run's first-attempt evidence, instead of failing it (the verdict).
+    """
+    hold = env.get("RELEASE_HOLD", "")
+    if not held(stage, hold):
+        return 0
+    if post is not None:
+        post(f"held by RELEASE_HOLD ({hold}); resume in Release control")
+    deadline = clock() + wait
+    while wait and clock() < deadline and api is not None:
+        sleep(min(WAIT_POLL, max(0.0, deadline - clock())))
+        hold = live_hold(commit, env, api)
+        if not held(stage, hold):
+            return 0
+    return HELD
 
 
 def status_payload(stage: str, state: str, description: str, env: Mapping[str, str]) -> list[str]:
@@ -160,6 +211,14 @@ class Facts:
     candidate_run: dict[str, Any] | None = None  # the newest CI run on release/vX.Y.Z
     main_tip: str = ""
     main_message: str = ""
+    release_commit: str = ""  # the merged `chore(release): vX.Y.Z` commit on main, found also before any tag
+    held: tuple[str, ...] = ()  # stages whose newest status on the release commit says a gate held them
+    active_runs: tuple[int, ...] = ()  # running Release tag, tail and iOS runs of this version
+
+    @property
+    def commit(self) -> str:
+        """The commit the release's statuses live on: the tag's, else the merged release commit."""
+        return self.tag_commit or self.release_commit
 
 
 def authorize(action: str, actor: str, operators: str, reason: str, bead: str) -> None:
@@ -202,7 +261,15 @@ def _retry(stage: str, version: str, facts: Facts) -> list[tuple[Any, ...]]:
         return [("dispatch", "release-ios.yml", {"version": version})]
     if stage in RERUN_STAGES:
         run = facts.release_tag_run or {}
-        if run.get("status") != "completed" or run.get("conclusion") not in {"failure", "cancelled"}:
+        failed = run.get("status") == "completed" and run.get("conclusion") in {"failure", "cancelled"}
+        attempts_left = int(run.get("run_attempt", MAX_ATTEMPTS)) < MAX_ATTEMPTS
+        if not facts.tag_commit and not (failed and attempts_left):
+            # A held tag stage never created the tag: run Release tag again on the release commit, while it is main.
+            if facts.release_commit and facts.main_tip == facts.release_commit:
+                return [("dispatch", "release-tag.yml", {"sha": facts.release_commit})]
+            msg = "no tag, no failed Release tag run, and main moved on: merge a recovery release commit"
+            raise ControlError(msg)
+        if not failed:
             msg = "no failed Release tag run of the tag's commit to rerun"
             raise ControlError(msg)
         if int(run.get("run_attempt", MAX_ATTEMPTS)) >= MAX_ATTEMPTS:
@@ -226,6 +293,24 @@ def _waive(stage: str, facts: Facts, text: str) -> list[tuple[Any, ...]]:
     return [("rerun", int(run["id"])), ("status", "rerun", "pending", str(run.get("head_sha", "")), text)]
 
 
+def _hold(  # noqa: PLR0913 - one act: its inputs, the facts and the current hold
+    action: str, stage: str, version: str, facts: Facts, *, current_hold: str, text: str
+) -> list[tuple[Any, ...]]:
+    """Hold, resume (a stage, or every stage a gate held) or abort (hold all and cancel the version's runs)."""
+    hold = new_hold(current_hold, action, stage)
+    ops: list[tuple[Any, ...]] = [("set-hold", hold)]
+    if facts.commit:  # the live copy a waiting gate reads (`gate --wait`)
+        ops.append(("status", "hold", "pending" if hold else "success", facts.commit, hold or "clear"))
+    if action == "abort":
+        ops += [("cancel", run_id) for run_id in facts.active_runs]
+        if facts.commit:
+            ops.append(("status", "control", "failure", facts.commit, text))
+    if action == "resume":
+        for name in [stage] if stage else list(facts.held):
+            ops.extend(op for op in _retry(name, version, facts) if op not in ops)
+    return ops
+
+
 def plan(  # noqa: PLR0913 - one act: its inputs, the facts and the current hold
     action: str, stage: str, version: str, facts: Facts, *, current_hold: str, text: str
 ) -> list[tuple[Any, ...]]:
@@ -243,12 +328,7 @@ def plan(  # noqa: PLR0913 - one act: its inputs, the facts and the current hold
     if action == "status":
         return [("summary",)]
     if action in {"hold", "resume", "abort"}:
-        ops: list[tuple[Any, ...]] = [("set-hold", new_hold(current_hold, action, stage))]
-        if action == "abort" and facts.tag_commit:
-            ops.append(("status", "control", "failure", facts.tag_commit, text))
-        if action == "resume" and stage:
-            ops += _retry(stage, version, facts)
-        return ops
+        return _hold(action, stage, version, facts, current_hold=current_hold, text=text)
     if action == "retry":
         return _retry(stage, version, facts)
     if action == "waive":
@@ -282,25 +362,61 @@ def gather(version: str, repository: str) -> Facts:
         except ControlError:
             return None
 
+    return read_facts(version, api)
+
+
+def read_facts(version: str, api: Callable[[str], Any]) -> Facts:
+    """The facts from GitHub reads (`api(path)` returns JSON, None when absent)."""
     tag = f"v{version}"
     ref = api(f"git/ref/tags/{tag}") or {}
     target = ref.get("object") or {}
     commit = str(target.get("sha", ""))
     if target.get("type") == "tag":
         commit = str(((api(f"git/tags/{commit}") or {}).get("object") or {}).get("sha", ""))
-    runs = (api(f"actions/workflows/release-tag.yml/runs?head_sha={commit}&per_page=20") or {}).get("workflow_runs", [])
+    commit = commit if SHA.fullmatch(commit) else ""
+    recent = api("commits?sha=main&per_page=50") or []
+    release = next(
+        (
+            str(row.get("sha", ""))
+            for row in recent
+            if str((row.get("commit") or {}).get("message", "")).startswith(f"chore(release): {tag}")
+        ),
+        "",
+    )
+    anchor = commit or release
+    runs = (api(f"actions/workflows/release-tag.yml/runs?head_sha={anchor}&per_page=20") or {}).get("workflow_runs", [])
     candidates = (api(f"actions/workflows/ci.yml/runs?branch=release/{tag}&per_page=20") or {}).get("workflow_runs", [])
     tip = api("commits/main") or {}
+    held_stages: list[str] = []
+    if anchor:
+        seen: set[str] = set()
+        for item in api(f"commits/{anchor}/statuses?per_page=100") or []:  # newest first
+            context = str(item.get("context", ""))
+            if context.startswith("release/") and context not in seen:
+                seen.add(context)
+                if str(item.get("description") or "").startswith("held") and context[8:] in STAGES:
+                    held_stages.append(context[8:])
+    active = [int(row["id"]) for row in runs if row.get("status") != "completed"]
+    for workflow in ("release-tail.yml", "release-ios.yml"):
+        rows = (api(f"actions/workflows/{workflow}/runs?per_page=30") or {}).get("workflow_runs", [])
+        active.extend(
+            int(row["id"])
+            for row in rows
+            if row.get("status") != "completed" and str(row.get("display_title", "")).endswith(f" {tag}")
+        )
 
     def newest(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
         return max(rows, key=lambda row: int(row.get("id", 0)), default=None)
 
     return Facts(
-        tag_commit=commit if SHA.fullmatch(commit) else "",
-        release_tag_run=newest(runs) if commit else None,
+        tag_commit=commit,
+        release_tag_run=newest(runs) if anchor else None,
         candidate_run=newest(candidates),
         main_tip=str(tip.get("sha", "")),
         main_message=str((tip.get("commit") or {}).get("message", "")),
+        release_commit=release,
+        held=tuple(held_stages),
+        active_runs=tuple(active),
     )
 
 
@@ -328,6 +444,9 @@ def execute(ops: list[tuple[Any, ...]], *, version: str, env: Mapping[str, str])
         elif kind == "rerun":
             gh(["api", "--method", "POST", f"repos/{repository}/actions/runs/{op[1]}/rerun-failed-jobs"])
             done.append(f"reran the failed jobs of run {op[1]}")
+        elif kind == "cancel":
+            gh(["api", "--method", "POST", f"repos/{repository}/actions/runs/{op[1]}/cancel"])
+            done.append(f"cancelled run {op[1]}")
         elif kind == "status":
             post_status(op[1], op[2], op[3], op[4], env=env)
             done.append(f"release/{op[1]} {op[2]}: {op[4]}")
@@ -336,12 +455,39 @@ def execute(ops: list[tuple[Any, ...]], *, version: str, env: Mapping[str, str])
     return done
 
 
+def gate_command(stage: str, commit: str, wait: float, env: Mapping[str, str]) -> int:
+    """The gate step of a workflow job."""
+    repository = env.get("GITHUB_REPOSITORY", "")
+
+    def api(path: str) -> Any:  # noqa: ANN401 - JSON
+        try:
+            return json.loads(gh(["api", f"repos/{repository}/{path}"]) or "{}")
+        except (ControlError, ValueError, OSError):
+            return None
+
+    def post(text: str) -> None:
+        if SHA.fullmatch(commit) and env.get("GH_TOKEN"):
+            try:
+                post_status(stage, "pending", commit, text, env=env)
+            except (ControlError, KeyError) as exc:
+                print(f"note: {exc}", file=sys.stderr)
+
+    code = gate(stage, env=env, commit=commit, wait=wait, api=api if wait else None, post=post)
+    if code:
+        print(f"held: RELEASE_HOLD holds {stage}; clear it and resume in Release control", file=sys.stderr)
+    else:
+        print(f"ok   release stage {stage} not held")
+    return code
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """The command line."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    gate = sub.add_parser("gate")
-    gate.add_argument("stage")
+    gate_cmd = sub.add_parser("gate")
+    gate_cmd.add_argument("stage")
+    gate_cmd.add_argument("--commit", default="", help="the release commit: post the held status there")
+    gate_cmd.add_argument("--wait", type=float, default=0, help="seconds to wait for the hold to clear")
     status = sub.add_parser("status")
     status.add_argument("stage")
     status.add_argument("state")
@@ -357,11 +503,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "gate":
-            if held(args.stage, os.environ.get("RELEASE_HOLD", "")):
-                print(f"held: RELEASE_HOLD holds {args.stage}; clear it and rerun this job to resume", file=sys.stderr)
-                return HELD
-            print(f"ok   release stage {args.stage} not held")
-            return 0
+            return gate_command(args.stage, args.commit, args.wait, os.environ)
         if args.command == "control":
             env = os.environ
             actor = env.get("GITHUB_ACTOR", "")
