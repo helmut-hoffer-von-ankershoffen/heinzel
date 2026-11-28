@@ -20,9 +20,9 @@ from typing import TYPE_CHECKING, Any
 from fastapi.responses import StreamingResponse
 from pydantic_core import to_jsonable_python
 
+from heinzel.heads._error_body import error_body
 from heinzel.heads._presence import mark_authenticated_presence
 from heinzel.kernel import CurrentUser, Emit, HeinzelError, OperationLet, Progress
-from heinzel.kernel._errors import NotSupportedError, SubscriptionUsageLimitError
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -68,15 +68,6 @@ class StreamProgress(Progress):
 
 def _drop(kind: str, data: Mapping[str, object]) -> None:
     del kind, data
-
-
-def error_body(exc: HeinzelError, *, private: bool) -> dict[str, str]:
-    """What a call answers for `exc`: its message, and the code the app acts on; the same on a stream (`error`)."""
-    if private and isinstance(exc, SubscriptionUsageLimitError):
-        return {"error": SubscriptionUsageLimitError.message, "code": "subscription_usage_limit"}
-    if isinstance(exc, NotSupportedError):
-        return {"error": str(exc), "code": "not_supported", "capability": exc.capability, "method": exc.method}
-    return {"error": str(exc)}
 
 
 def frame(kind: str, data: object) -> str:

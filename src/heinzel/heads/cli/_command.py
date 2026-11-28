@@ -1,6 +1,7 @@
 """Turn an `OperationLet` into a Typer command."""
 
 import inspect
+import json
 from collections.abc import Callable
 from datetime import date, datetime, time
 from enum import StrEnum
@@ -13,6 +14,7 @@ from pydantic.fields import FieldInfo
 from rich.console import Console
 from rich.text import Text
 
+from heinzel.heads._error_body import error_body
 from heinzel.heads._presence import mark_presence
 from heinzel.heads.cli import _playful
 from heinzel.heads.cli._progress import ConsoleProgress
@@ -61,6 +63,7 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
     text. Progress goes to stderr, so stdout always holds just the result. With JSON output an operation's named
     steps go to stderr as one JSON object per `phase` event, and are left out when stderr is stdout (`2>&1`).
     `prologue` runs before text output, with the result, and `epilogue` after it; neither runs for JSON.
+    A failure prints `Error: ...`; with JSON output it is one JSON error object on stderr (`_say_failure`).
     """
     operation_parameters = [
         parameter
@@ -112,13 +115,9 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
                     result = kernel.invoke(operation, **kwargs)
                 finally:
                     progress.finish()
-        except HeinzelError as exc:
-            if not as_json and _playful.allowed(kernel.settings, err_console):
-                err_console.print(_playful.glyph(), end=" ")
-            err_console.print(message("Error:", str(exc)), highlight=False, soft_wrap=True)
-            raise typer.Exit(code=1) from exc
-        except OSError as exc:
-            err_console.print(message("Error:", str(exc)), highlight=False, soft_wrap=True)
+        except (HeinzelError, OSError) as exc:
+            playful = isinstance(exc, HeinzelError) and not as_json and _playful.allowed(kernel.settings, err_console)
+            _say_failure(err_console, exc, as_json=as_json, private=operation.private, playful=playful)
             raise typer.Exit(code=1) from exc
         except Exception as exc:
             if kernel.settings.log_level == "DEBUG":
@@ -143,6 +142,27 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
     run.__doc__ = inspect.getdoc(operation.func)
     run.__name__ = operation.name
     return run
+
+
+def _say_failure(
+    err_console: Console, exc: HeinzelError | OSError, *, as_json: bool, private: bool, playful: bool
+) -> None:
+    """An expected failure on stderr: `Error: ...`, or under `--json` one line of JSON (`error`, and `code`).
+
+    The JSON is the body REST and the web stream answer for the same failure; an OSError has the code `os_error`.
+    Non-ASCII is escaped, so no bidirectional or control character reaches a terminal raw.
+    """
+    if as_json:
+        body = (
+            error_body(exc, private=private)
+            if isinstance(exc, HeinzelError)
+            else {"error": str(exc), "code": "os_error"}
+        )
+        err_console.print(json.dumps(body, ensure_ascii=True), markup=False, highlight=False, soft_wrap=True)
+        return
+    if playful:
+        err_console.print(_playful.glyph(), end=" ")
+    err_console.print(message("Error:", str(exc)), highlight=False, soft_wrap=True)
 
 
 def _present(

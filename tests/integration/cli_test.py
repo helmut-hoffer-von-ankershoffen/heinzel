@@ -14,7 +14,7 @@ import typer
 from pydantic import BaseModel, Field
 from typer.testing import CliRunner
 
-from heinzel import Config, HeinzelError, Module, OperationLet, Prompter, Settings, __version__
+from heinzel import Config, HeinzelError, Module, NotSupportedError, OperationLet, Prompter, Settings, __version__
 from heinzel.heads.cli import build
 from heinzel.kernel import ReleaseCache
 from heinzel.kernel._exposure import restricts
@@ -633,6 +633,58 @@ def test_unexpected_errors_are_reported_as_bugs(make_kernel):
     result = runner.invoke(app, ["broken", "explode"])
     assert result.exit_code == 1
     assert "This is a bug" in result.output
+
+
+def _failing(make_kernel):
+    failing = Module("failing", "f")
+
+    @failing.operation
+    def refuse(kind: str = "heinzel") -> None:
+        """Refuse."""
+        if kind == "unsupported":
+            capability, why = "code-host", "the API has no attachments"
+            raise NotSupportedError(capability, "attach_file", why)
+        if kind == "os":
+            msg = "disk full \x1b[2J"
+            raise OSError(msg)
+        msg = "no such thing \u202e"
+        raise HeinzelError(msg)
+
+    return build(make_kernel(builtins=True, failing=failing))
+
+
+@pytest.mark.parametrize(
+    ("kind", "body"),
+    [
+        ("heinzel", {"error": "no such thing \u202e"}),
+        (
+            "unsupported",
+            {
+                "error": "This code-host connector can't attach file: the API has no attachments.",
+                "code": "not_supported",
+                "capability": "code-host",
+                "method": "attach_file",
+            },
+        ),
+        ("os", {"error": "disk full \x1b[2J", "code": "os_error"}),
+    ],
+)
+def test_a_failure_under_json_is_one_json_error_object_on_stderr(make_kernel, kind, body):
+    """Scripts and agents read a failure as `{error, code}`, as REST and the web stream answer it (aj7c)."""
+    result = CliRunner().invoke(_failing(make_kernel), ["failing", "refuse", "--kind", kind, "--json"])
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    [line] = result.stderr.splitlines()
+    assert json.loads(line) == body
+    assert "\x1b" not in line
+    assert "\u202e" not in line  # escaped, never sent raw to a terminal
+
+
+def test_a_failure_as_text_still_says_error(make_kernel):
+    result = CliRunner().invoke(_failing(make_kernel), ["failing", "refuse"])
+    assert result.exit_code == 1
+    assert "Error: no such thing" in result.stderr
+    assert not result.stderr.lstrip().startswith("{")
 
 
 def test_invalid_arguments_are_rejected_before_running(make_kernel):
