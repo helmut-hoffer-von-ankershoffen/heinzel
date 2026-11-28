@@ -609,6 +609,34 @@ class IndexPluginPin:
     generation: str
 
 
+def _refuse_unresolved_links(directory: Path, owned: Mapping[str, tuple[int, int, str]] | None) -> None:
+    """Refuse when uv's executable directory holds a symlink to nothing, naming each one and how to fix it.
+
+    Raises:
+        HeinzelError: If a symlink in `directory` does not resolve and is not one this update owns.
+    """
+    broken: list[str] = []
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            if not entry.is_symlink():
+                continue
+            try:
+                entry.stat(follow_symlinks=True)
+            except OSError:
+                link_info = entry.stat(follow_symlinks=False)
+                target = str(Path(entry.path).readlink())
+                if owned is None or owned.get(entry.name) != (link_info.st_dev, link_info.st_ino, target):
+                    broken.append(f"{entry.path} -> {target}")
+    if broken:
+        names = "; ".join(sorted(broken))
+        detail = (
+            f"Repair unresolved uv executable symlinks before updating: {names}. Each points to a file that no "
+            "longer exists. Reinstall the tool that owns it with `uv tool install --force NAME`, or remove the link "
+            "with `rm PATH` when no installed tool needs it."
+        )
+        raise HeinzelError(detail)
+
+
 class Installation:
     """The environment Heinzelmännchen runs in, and the commands that install into it. Injected by type."""
 
@@ -1293,17 +1321,7 @@ class Installation:
                     raise HeinzelError(msg)
                 info = path.stat()
                 if key == "UV_TOOL_BIN_DIR":
-                    with os.scandir(path) as entries:
-                        for entry in entries:
-                            if entry.is_symlink():
-                                try:
-                                    entry.stat(follow_symlinks=True)
-                                except OSError as exc:
-                                    link_info = entry.stat(follow_symlinks=False)
-                                    current = (link_info.st_dev, link_info.st_ino, str(Path(entry.path).readlink()))
-                                    if owned is None or owned.get(entry.name) != current:
-                                        detail = "Repair unresolved uv executable symlinks before updating."
-                                        raise HeinzelError(detail) from exc
+                    _refuse_unresolved_links(path, owned)
                 result.append((info.st_dev, info.st_ino))
         except (OSError, KeyError) as exc:
             raise HeinzelError(msg) from exc
