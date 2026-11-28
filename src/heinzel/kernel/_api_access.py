@@ -1,48 +1,16 @@
-"""Host-owned configured API identity and one-use provider construction contract."""
+"""Host-owned configured API identity and one-use provider construction contract.
 
-from dataclasses import dataclass
-from typing import Any
+Historical import path of `heinzel.spec._api_access`, sharing its globals, classes and patch points.
+"""
 
+import sys
 
-@dataclass(frozen=True, slots=True)
-class ConfiguredApiSnapshot:
-    """Secret-free selected API configuration; the fingerprint is not a provider-account identity."""
+from heinzel.spec import _api_access
 
-    owner: str
-    access: str
-    model: str
-    endpoint: str
-    credential_fingerprint: str
+ConfiguredApiSnapshot = _api_access.ConfiguredApiSnapshot
+ConfiguredApiLease = _api_access.ConfiguredApiLease
+ConfiguredApiAccess = _api_access.ConfiguredApiAccess
 
-
-class ConfiguredApiLease:
-    """Private one-use lease; a provider must use the credential captured in the snapshot."""
-
-    @property
-    def snapshot(self) -> ConfiguredApiSnapshot:
-        """Secret-free identity of the captured credential."""
-        raise NotImplementedError
-
-    def discard(self) -> None:
-        """Drop the captured credential without constructing a provider."""
-        raise NotImplementedError
-
-    def build_approved(self, approved: ConfiguredApiSnapshot) -> Any:  # noqa: ANN401
-        """Construct at most once, only for the exact approved snapshot."""
-        raise NotImplementedError
-
-
-class ConfiguredApiAccess:
-    """Trusted host service for the already-selected, owner-bound configured API."""
-
-    def capture(self) -> ConfiguredApiSnapshot:
-        """Capture a secret-free identity without a provider call."""
-        raise NotImplementedError
-
-    def recheck(self, snapshot: ConfiguredApiSnapshot) -> None:
-        """Reject if the current selected access or captured identity changed."""
-        raise NotImplementedError
-
-    def lease(self) -> ConfiguredApiLease:
-        """Capture the credential once for an exact approved provider build."""
-        raise NotImplementedError
+# Explicit re-exports advertise the historical API to static consumers. Runtime imports share the moved module's
+# globals, so a patch set at either path reaches every caller.
+sys.modules[__name__] = _api_access

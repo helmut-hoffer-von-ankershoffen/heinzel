@@ -1,53 +1,18 @@
-"""Narrow explicit owner recovery of legacy daemon integration (ADR 0132)."""
+"""Narrow explicit owner recovery of legacy daemon integration (ADR 0132).
 
-from collections.abc import Callable
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Literal
+Historical import path of `heinzel.spec._daemon_recovery`, sharing its globals, classes and patch points.
+"""
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+import sys
 
+from heinzel.spec import _daemon_recovery
 
-@dataclass(frozen=True, slots=True)
-class DaemonRecoverySelection:
-    """The dedicated head's validated standard receipt, bound again by the daemon authority."""
+DaemonRecoverySelection = _daemon_recovery.DaemonRecoverySelection
+DaemonRecoveryPlan = _daemon_recovery.DaemonRecoveryPlan
+DaemonRecoveryResult = _daemon_recovery.DaemonRecoveryResult
+DaemonLegacyRecovery = _daemon_recovery.DaemonLegacyRecovery
+DaemonPackageHandoverRecovery = _daemon_recovery.DaemonPackageHandoverRecovery
 
-    standard_receipt: Path
-    content: bytes
-
-
-class DaemonRecoveryPlan(BaseModel):
-    """An immutable read-only observation; the digest is explicit removal consent."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    digest: str = Field(pattern=r"^[a-f0-9]{64}$")
-    historical_profile: Literal["unknown"] = "unknown"
-    facts: dict[str, JsonValue]
-
-
-class DaemonRecoveryResult(BaseModel):
-    """A historical terminal operation, not a claim about the current service."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    digest: str = Field(pattern=r"^[a-f0-9]{64}$")
-    status: Literal["retired", "restored"]
-    message: str
-
-
-@dataclass(frozen=True, slots=True)
-class DaemonLegacyRecovery:
-    """Trusted candidate console only; ordinary lifecycle operations never invoke it."""
-
-    plan: Callable[[], DaemonRecoveryPlan]
-    retire: Callable[[str], DaemonRecoveryResult]
-    restore_plan: Callable[[str], DaemonRecoveryPlan]
-    restore: Callable[[str, str], DaemonRecoveryResult]
-
-
-@dataclass(frozen=True, slots=True)
-class DaemonPackageHandoverRecovery:
-    """Candidate console for one verified post-trial automatic update interruption."""
-
-    # Separately reviewed incident SHA-256s: mutation, request, automatic updater failure.
-    plan: Callable[[tuple[str, str, str]], dict[str, JsonValue]]
-    resume: Callable[[tuple[str, str, str], str], dict[str, JsonValue]]
+# Explicit re-exports advertise the historical API to static consumers. Runtime imports share the moved module's
+# globals, so a patch set at either path reaches every caller.
+sys.modules[__name__] = _daemon_recovery
