@@ -144,14 +144,14 @@ describe("Mounted footer measurements", () => {
           refresh: 60,
           problem: null,
           slots: { footer: true },
-          item: { text: "Daemon running", tone: "ok", icon: "bot" },
+          item: { text: "Background service running", tone: "ok", icon: "bot" },
         },
       ],
       "/api/heinzel/sessions": { sessions: [] },
     });
     renderAt("/doctor");
     const footer = await screen.findByRole("contentinfo");
-    expect(await within(footer).findByRole("button", { name: "Daemon running, OK" })).toBeInTheDocument();
+    expect(await within(footer).findByRole("button", { name: "Background service running, OK" })).toBeInTheDocument();
     expect(within(footer).getByRole("button", { name: /System health/ })).toBeInTheDocument();
     expect(within(footer).getByRole("button", { name: "0 Heinzelmännchen, off" })).toBeInTheDocument();
     expect(footer.textContent).not.toContain("🐻");
@@ -244,7 +244,7 @@ describe("Footer items are icons with a state and a pane", () => {
           problem: null,
           slots: { footer: true },
           item: {
-            text: "Daemon not installed",
+            text: "Background service not installed",
             tone: "neutral",
             icon: "bot",
             actions: [
@@ -258,7 +258,7 @@ describe("Footer items are icons with a state and a pane", () => {
     const user = userEvent.setup();
     const notInstalledView = renderAt("/doctor");
     const footer = await screen.findByRole("contentinfo");
-    const daemon = await within(footer).findByRole("button", { name: "Daemon not installed, off" });
+    const daemon = await within(footer).findByRole("button", { name: "Background service not installed, off" });
     await user.click(daemon);
     expect(await screen.findByRole("button", { name: "Install" })).toBeInTheDocument();
     notInstalledView.unmount();
@@ -268,14 +268,14 @@ describe("Footer items are icons with a state and a pane", () => {
       "/api/system/ui/status": [
         {
           ...notInstalled["/api/system/ui/status"][0],
-          item: { text: "Daemon running", tone: "ok", icon: "bot", actions: [] },
+          item: { text: "Background service running", tone: "ok", icon: "bot", actions: [] },
         },
       ],
     };
     mockApi(installed);
     renderAt("/doctor");
     const installedDaemon = await within(await screen.findByRole("contentinfo")).findByRole("button", {
-      name: "Daemon running, OK",
+      name: "Background service running, OK",
     });
     await user.click(installedDaemon);
     expect(screen.queryByRole("button", { name: "Install" })).not.toBeInTheDocument();

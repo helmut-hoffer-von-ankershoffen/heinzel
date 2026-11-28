@@ -252,7 +252,7 @@ describe("Onboarding", { timeout: 20_000 }, () => {
     expect(await within(dialog).findByLabelText("What do you call it?")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Back" }));
     expect(within(dialog).getByRole("heading", { name: "Notifications" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Install the daemon" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Install the background service" })).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Skip" }));
     await user.click(within(dialog).getByRole("button", { name: "Finish" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -363,12 +363,14 @@ describe("Onboarding focus and answers", { timeout: 20_000 }, () => {
     renderAt("/doctor?onboarding=");
     const dialog = await screen.findByRole("dialog", { name: "Set up hz" });
     await user.click(within(dialog).getByRole("button", { name: /Notifications/ }));
-    await user.click(within(dialog).getByRole("button", { name: "Install the daemon" }));
+    await user.click(within(dialog).getByRole("button", { name: "Install the background service" }));
     expect(await screen.findByRole("button", { name: "Cancel" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: /Keep my Heinzelmännchen working/ })).not.toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Set up hz" })).toBeInTheDocument();
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Install the daemon" })).toHaveFocus());
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Install the background service" })).toHaveFocus(),
+    );
     await user.click(within(dialog).getByRole("button", { name: /AI access/ }));
     await user.click(within(dialog).getByRole("button", { name: "Configure model access" }));
     expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument();
@@ -471,7 +473,7 @@ describe("Onboarding notifications step", { timeout: 20_000 }, () => {
     const { user, dialog } = await open({ "/api/system/notify/test": blocked });
     expect(within(dialog).getByRole("button", { name: "Allow notifications" })).toBeDisabled();
     expect(within(dialog).getByText(/Add to Home Screen/)).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "Install the daemon" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Install the background service" })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Send a test notice" }));
     const result = await within(dialog).findByRole("region", { name: "How the test went" });
     expect(result).not.toHaveTextContent(/macOS|native detail/);
@@ -485,7 +487,7 @@ describe("Onboarding notifications step", { timeout: 20_000 }, () => {
     await user.click(within(dialog).getByRole("button", { name: "Send a test notice" }));
     const result = await within(dialog).findByRole("region", { name: "How the test went" });
     expect(within(result).getByText(/native detail/)).toBeInTheDocument();
-    expect(within(result).getByRole("button", { name: "Install daemon" })).toBeInTheDocument();
+    expect(within(result).getByRole("button", { name: "Install background service" })).toBeInTheDocument();
   });
 
   it("says why the test notice failed", async () => {
@@ -511,7 +513,7 @@ describe("Onboarding notifications step", { timeout: 20_000 }, () => {
           {},
         ),
     });
-    await user.click(within(dialog).getByRole("button", { name: "Install the daemon" }));
+    await user.click(within(dialog).getByRole("button", { name: "Install the background service" }));
     const confirm = await screen.findByRole("dialog", { name: /Keep my Heinzelmännchen working/ });
     expect(confirm).not.toHaveTextContent("hz system daemon install"); // Expert mode only
     await user.click(within(confirm).getByRole("button", { name: "Install background service" }));
@@ -525,8 +527,10 @@ describe("Onboarding notifications step", { timeout: 20_000 }, () => {
     const running = await open({
       "/api/system/daemon/status": { ...idle, installed: true, loaded: true },
     });
-    expect(await within(running.dialog).findByText("Daemon installed and running")).toBeInTheDocument();
-    expect(within(running.dialog).queryByRole("button", { name: "Install the daemon" })).not.toBeInTheDocument();
+    expect(await within(running.dialog).findByText("Background service installed and running")).toBeInTheDocument();
+    expect(
+      within(running.dialog).queryByRole("button", { name: "Install the background service" }),
+    ).not.toBeInTheDocument();
   });
 
   it("says when the daemon is installed but not running", async () => {

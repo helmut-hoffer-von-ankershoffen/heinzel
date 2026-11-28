@@ -117,7 +117,7 @@ export function appMenuTemplate({ name, send, open, devTools = false }) {
           submenu: [
             { label: "Run Doctor", click: () => send("doctor") },
             { label: "Copy Diagnostics", click: () => send("copy") },
-            { label: "Restart Daemon\u2026", click: () => send("daemon") },
+            { label: "Restart Background Service\u2026", click: () => send("daemon") },
           ],
         },
         { type: "separator" },

@@ -19,7 +19,7 @@ STALE_INTERVALS = 2
 
 INSTALL = WidgetAction(label="Install", icon="play", effect=RunOperation(operation="install"))
 UNINSTALL = WidgetAction(label="Uninstall", icon="circle-alert", effect=RunOperation(operation="uninstall"))
-RESTART = WidgetAction(label="Restart daemon", icon="zap", effect=RunOperation(operation="restart"))
+RESTART = WidgetAction(label="Restart background service", icon="zap", effect=RunOperation(operation="restart"))
 PAUSE = WidgetAction(label="Pause", icon="timer", effect=RunOperation(operation="pause"))
 RESUME = WidgetAction(label="Resume", icon="play", effect=RunOperation(operation="resume"))
 LOGS = WidgetAction(label="Logs", icon="file-text", effect=RunCommand(command="hz system daemon logs"))
@@ -39,11 +39,11 @@ def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem
     now = now or datetime.now(UTC)
     if status.platform not in PLATFORMS:
         return StatusItem(
-            text="Daemon unsupported here", icon="bot", detail=[DetailLine(text="Needs launchd or systemd")]
+            text="Background service unsupported here", icon="bot", detail=[DetailLine(text="Needs launchd or systemd")]
         )
     if not status.installed:
         return StatusItem(
-            text="Daemon not installed",
+            text="Background service not installed",
             icon="bot",
             detail=[
                 DetailLine(text="Keeps your Heinzelmännchen working while the app is closed"),
@@ -77,31 +77,35 @@ def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem
     stale = bool(last and interval and now - last > STALE_INTERVALS * interval)
     if status.paused:
         return StatusItem(
-            text="Daemon paused", tone="warn", icon="bot", detail=detail, actions=[*restart, RESUME, LOGS, UNINSTALL]
+            text="Background service paused",
+            tone="warn",
+            icon="bot",
+            detail=detail,
+            actions=[*restart, RESUME, LOGS, UNINSTALL],
         )
     if not status.loaded or status.failing or stale or (last is None and not waiting):
         text = (
-            "Daemon not loaded"
+            "Background service not loaded"
             if not status.loaded
-            else f"Daemon failing: {len(status.failing)} of {status.jobs} jobs"
+            else f"Background service failing: {len(status.failing)} of {status.jobs} jobs"
             if status.failing
-            else "Daemon not ticking"
+            else "Background service not ticking"
         )
         return StatusItem(text=text, tone="bad", icon="bot", detail=detail, actions=[*restart, LOGS, PAUSE, UNINSTALL])
     if last is None:
         return StatusItem(
-            text=f"Daemon starting · first check within {minutes} min",
+            text=f"Background service starting · first check within {minutes} min",
             icon="bot",
             detail=detail,
             actions=[*restart, LOGS, PAUSE, UNINSTALL],
         )
     upcoming = last + interval if interval else None
     return StatusItem(
-        text="Daemon needs a restart"
+        text="Background service needs a restart"
         if status.version_mismatch
-        else "Daemon running · next check"
+        else "Background service running · next check"
         if upcoming
-        else "Daemon running",
+        else "Background service running",
         tone="warn" if status.version_mismatch else "ok",
         icon="bot",
         live=LiveTime(at=upcoming) if upcoming else None,

@@ -223,7 +223,7 @@ describe("Settings: Preferences, Customize, This computer", () => {
       "Skills",
       "You",
       "Team",
-      "Daemon",
+      "Background service",
       "Configuration files",
       "From Claude",
       "Updates",

@@ -111,15 +111,15 @@ private struct WorkspaceVersionDetails: View {
         fact("Web server initialized", date(version.webObservedSince))
         fact("Installed version", version.differentInstalledVersion)
         fact("Installation updated", date(version.installedUpdatedAt))
-        fact("Daemon running version", version.daemonRunningVersion)
-        fact("Daemon running since", date(version.daemonRunningSince))
-        fact("Daemon observed version", version.daemonLastVersion)
-        fact("Daemon tick observed", date(version.daemonLastObservedAt))
+        fact("Background service running version", version.daemonRunningVersion)
+        fact("Background service running since", date(version.daemonRunningSince))
+        fact("Background service observed version", version.daemonLastVersion)
+        fact("Background service tick observed", date(version.daemonLastObservedAt))
         fact("Tick stale at report", version.daemonObservationStale.map { $0 ? "Yes" : "No" })
-        fact("Daemon registration recorded", date(version.daemonRegisteredAt))
-        fact("Daemon loaded at report", version.daemonLoaded.map { $0 ? "Yes" : "No" })
-        fact("Daemon ownership verified at report", version.daemonOwned.map { $0 ? "Yes" : "No" })
-        fact("Daemon status observed", date(version.daemonStatusObservedAt))
+        fact("Background service registration recorded", date(version.daemonRegisteredAt))
+        fact("Background service loaded at report", version.daemonLoaded.map { $0 ? "Yes" : "No" })
+        fact("Background service ownership verified at report", version.daemonOwned.map { $0 ? "Yes" : "No" })
+        fact("Background service status observed", date(version.daemonStatusObservedAt))
         if version.version.range(of: #"^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$"#, options: .regularExpression) != nil,
            let release = URL(string: "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v" + version.version) {
             Link("Release details", destination: release)
@@ -587,7 +587,7 @@ private struct WorkspaceCommands: Commands {
             Menu("Troubleshooting") {
                 command("Run Doctor", .doctor)
                 command("Copy Diagnostics", .copy)
-                command("Restart Daemon…", .daemon)
+                command("Restart Background Service…", .daemon)
             }
             Divider()
             external("Get Support", repository + "/issues")

@@ -112,7 +112,7 @@ def test_schedule_activation_is_blocked_without_daemon_attestation(service):
     ],
 )
 def test_schedule_activation_is_blocked_while_the_daemon_runs_another_version(service, status):
-    with pytest.raises(HeinzelError, match="daemon unit version is"):
+    with pytest.raises(HeinzelError, match="background service version is"):
         _issuer(service, status).check_daemon("heinzel", "schedule-control", {"action": "activate"})
 
 
