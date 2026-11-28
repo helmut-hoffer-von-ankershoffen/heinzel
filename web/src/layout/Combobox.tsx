@@ -22,6 +22,9 @@ type Props = {
   /** Clear the field after a take: it adds to a list (chips) instead of holding a value. */
   clearOnTake?: boolean;
   onTake: (value: string) => void;
+  /** Every keystroke's text, for a form that needs it before the field is left (its submit button). */
+  onInput?: (text: string) => void;
+  maxLength?: number;
 };
 
 const field =
@@ -38,6 +41,8 @@ export function Combobox({
   className,
   clearOnTake = false,
   onTake,
+  onInput,
+  maxLength,
 }: Props) {
   const [text, setText] = useState<string | null>(null); // null: not edited, the field shows `value`
   const [open, setOpen] = useState(false);
@@ -45,6 +50,13 @@ export function Combobox({
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
   const shown = text ?? value;
+  // A new value from outside (saved, reset, another tab) replaces what was typed; the typed text itself handed up
+  // through `onInput` does not.
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    if (text !== value) setText(null);
+  }
   const needle = (text ?? "").trim().toLowerCase();
   const matches = useMemo(
     () =>
@@ -83,11 +95,13 @@ export function Combobox({
         autoComplete="off"
         value={clearOnTake ? (text ?? "") : shown}
         placeholder={placeholder}
+        maxLength={maxLength}
         disabled={disabled}
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}
         onChange={(event) => {
           setText(event.target.value);
+          onInput?.(event.target.value);
           setOpen(true);
           setActive(-1);
         }}
@@ -104,10 +118,12 @@ export function Combobox({
             event.preventDefault();
             setActive((index) => Math.max(index - 1, 0));
           } else if (event.key === "Enter") {
-            event.preventDefault();
             const picked = open ? matches[active] : undefined;
-            if (picked) take(picked.value);
-            else if (text !== null) take(text);
+            // Taking a listed value stays in the field; typed text is taken and lets a form submit on.
+            if (picked) {
+              event.preventDefault();
+              take(picked.value);
+            } else if (text !== null) take(text);
             else setOpen(false);
           } else if (event.key === "Escape") {
             if (open || text !== null) event.stopPropagation();
