@@ -108,7 +108,8 @@ export function describe(input: Inputs): View {
     rows.push({ id: "core", tone: "off", text: t("updates.checking"), busy: true });
   } else if (coreUnknown) {
     const known = lastOk ? t("updates.lastGood", { when: whenText(lastOk, now) }) : t("updates.neverChecked");
-    const detail = plan?.error ? `${plan.error} ${known}` : known;
+    const why = plan?.error ?? status?.check_error;
+    const detail = why ? `${why} ${known}` : known;
     rows.push({ id: "core", tone: "off", text: t("updates.coreUnknown"), detail });
   } else if (status) {
     rows.push({

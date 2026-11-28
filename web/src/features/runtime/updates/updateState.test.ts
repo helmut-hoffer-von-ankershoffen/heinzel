@@ -98,6 +98,15 @@ it("shows why a check or an update failed instead of saying nothing", () => {
   expect(plugins.tone).not.toBe("ok");
 });
 
+it("gives the release source's own reason when the last check could not ask", () => {
+  const view = describe({
+    ...base,
+    status: { ...status, check_failed: true, check_error: "ConnectError: no route to host" },
+  });
+  expect(view.rows[0]).toMatchObject({ text: "Couldn't check for updates right now" });
+  expect(view.rows[0]?.detail).toMatch(/^ConnectError: no route to host Last successful check: /);
+});
+
 it("says there has been no successful check yet, and checks while the first answer is awaited", () => {
   const never = describe({ ...base, status: { ...status, last_ok_at: null, check_failed: true } });
   expect(never.rows[0]).toMatchObject({

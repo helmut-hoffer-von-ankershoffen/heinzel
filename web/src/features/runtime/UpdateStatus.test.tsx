@@ -409,7 +409,9 @@ it("stops the check icon and shows the error when the check fails", async () => 
   await user.click(await screen.findByRole("button", { name: "Updates available, warning" }));
   const button = await screen.findByRole("button", { name: "Check for updates" });
   await user.click(button);
-  expect(await screen.findByRole("alert")).toHaveTextContent("The check for updates did not finish.");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The check for updates did not finish. Automatic updates answered 503.",
+  );
   expect(button.querySelector("svg")).not.toHaveAttribute("data-spinning");
 });
 
@@ -417,13 +419,15 @@ it("shows why the check could not ask", async () => {
   mockApi({
     ...shell,
     "/api/update-status": status,
-    "/api/auto-update/check": { status: 503, body: {} },
+    "/api/auto-update/check": { status: 503, body: { error: "GitHub didn't answer in time." } },
   });
   const user = userEvent.setup();
   renderAt("/");
   await user.click(await screen.findByRole("button", { name: "Updates available, warning" }));
   await user.click(await screen.findByRole("button", { name: "Check for updates" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("The check for updates did not finish.");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The check for updates did not finish. GitHub didn't answer in time.",
+  );
 });
 
 const planWith = {

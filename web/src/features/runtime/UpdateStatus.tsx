@@ -460,7 +460,7 @@ export function UpdateStatus() {
         <AutoUpdateToggle />
         {check.isError && (
           <p role="alert" className="text-bad">
-            {t("updates.checkFailed")}
+            {t("updates.checkFailed")} {check.error.message}
           </p>
         )}
       </div>

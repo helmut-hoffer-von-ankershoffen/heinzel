@@ -90,6 +90,7 @@ def test_update_facts_are_authenticated_cache_only_and_keep_source_intent(make_k
         "checked_at": "2026-01-02T12:00:00Z",
         "last_ok_at": "2026-01-02T12:00:00Z",
         "check_failed": False,
+        "check_error": None,
         "reason": None,
         "installed": None,
         "idle": True,
@@ -102,6 +103,7 @@ def test_a_failed_check_is_reported_and_keeps_the_last_answer(make_kernel, tmp_p
     ReleaseCache(tmp_path / "cache").stamp(error="offline", checked_at=datetime(2026, 1, 3, 8, tzinfo=UTC))
     status = app.get("/api/update-status", headers=AUTH).json()
     assert status["check_failed"]
+    assert status["check_error"] == "offline"
     assert status["checked_at"] == "2026-01-03T08:00:00Z"
     assert status["last_ok_at"] == "2026-01-02T12:00:00Z"
     assert status["latest"] == "99.0.0"

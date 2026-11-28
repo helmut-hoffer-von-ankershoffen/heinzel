@@ -52,7 +52,12 @@ export async function call(method: "GET" | "POST", path: string, signal?: AbortS
         headers: { Authorization: `Bearer ${token() ?? ""}` },
       }),
     );
-    if (!response.ok) throw new Error(`Automatic updates answered ${response.status}.`);
+    if (!response.ok) {
+      // The server's own words when it wrote them (`{"error": …}`), else the status it answered with.
+      const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
+      const said = typeof body?.error === "string" && body.error.trim() ? body.error.trim() : null;
+      throw new Error(said ?? `Automatic updates answered ${response.status}.`);
+    }
     return (await response.json()) as AutoUpdateStatus;
   };
   // Postpone and dismiss must keep their original request and response, even on a slow connection.

@@ -88,6 +88,9 @@ class UpdateStatus(BaseModel):
     check_failed: bool = Field(
         default=False, description="Whether the last time the release source was asked it did not answer."
     )
+    check_error: str | None = Field(
+        default=None, description="Why the release source did not answer, in one short line; None when it did."
+    )
     reason: str | None = Field(description="Why a manual update is required; contains no private installation source.")
     installed: str | None = Field(
         default=None,
@@ -290,6 +293,7 @@ def add_updates(
             checked_at=cache.checked_at if enabled else None,
             last_ok_at=cache.ok_at if enabled else None,
             check_failed=enabled and cache.error is not None,
+            check_error=" ".join(cache.error.split())[:300] if enabled and cache.error else None,
             reason=reason,
             installed=_installed_core(installation) if restartable else None,
             idle=not busy(),

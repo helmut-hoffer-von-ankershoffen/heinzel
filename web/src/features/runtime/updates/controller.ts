@@ -25,6 +25,8 @@ export type UpdateStatus = {
   /** When the release source last answered. */
   last_ok_at?: string | null;
   check_failed?: boolean;
+  /** Why the release source did not answer, in one line; older servers omit it. */
+  check_error?: string | null;
   reason: string | null;
   /** The core the installation holds when it differs from the one this server loaded; older servers omit it. */
   installed?: string | null;
