@@ -292,6 +292,7 @@
     ],
     "Test (macos-latest, Python 3.15, integration)": [
       "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
+      "Prepare the Debug Mac app outside the timed integration sessions",
       "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
     ],
     "Test (macos-latest, Python 3.15, unit)": [
@@ -358,5 +359,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "0831b9eef59f76ec1de8d2422001eac13a62f98f76d2644db42e8d43da6f3564"
+  "workflow_sha256": "5eb7f8687749066cffb8527114c8fc27ca0e59afa2ef1d002c7932caddbcfd14"
 }
