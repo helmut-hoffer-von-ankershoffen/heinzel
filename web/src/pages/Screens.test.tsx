@@ -93,11 +93,16 @@ describe("Profile", () => {
           },
         ],
       }),
-      "/api/system/config/set": (request: Request) => {
-        handle = new URL(request.url).searchParams.get("value");
+      "/api/system/config/set-many": (request: Request) => {
+        const change = new URL(request.url).searchParams
+          .getAll("assign")
+          .find((item) => item.startsWith("org.handle="));
+        handle = change?.slice("org.handle=".length) ?? null;
         return "config.toml";
       },
     });
+    const saved = () =>
+      calls.some((call) => new URL(call.url).searchParams.getAll("assign").includes("org.handle=mira-two"));
     const user = userEvent.setup();
     const view = renderAt("/profile");
     expect(await screen.findByRole("button", { name: "Edit profile" })).toBeInTheDocument();
@@ -107,9 +112,9 @@ describe("Profile", () => {
     const input = within(settings).getByRole("textbox", { name: "Handle" });
     await user.clear(input);
     await user.type(input, "mira-two{Enter}");
-    expect(calls.some((call) => call.url.includes("key=org.handle&value=mira-two"))).toBe(false);
+    expect(saved()).toBe(false);
     await user.click(screen.getByRole("button", { name: "Save staged setting" }));
-    await waitFor(() => expect(calls.some((call) => call.url.includes("key=org.handle&value=mira-two"))).toBe(true));
+    await waitFor(() => expect(saved()).toBe(true));
     await user.keyboard("{Escape}");
     expect(await screen.findByRole("button", { name: "Edit Handle, currently mira-two" })).toBeInTheDocument();
     view.unmount();

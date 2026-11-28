@@ -2583,6 +2583,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/config/set-many": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change several settings at once: validated together, then written in one save or not at all.
+         * @description Change several settings at once: validated together, then written in one save or not at all.
+         */
+        post: operations["system_config_set_many"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/config/show": {
         parameters: {
             query?: never;
@@ -23674,6 +23694,42 @@ export interface operations {
                 key: string;
                 /** @description New value; TOML syntax for numbers, booleans and lists. */
                 value: string;
+                /** @description Which file to change: user, or the project's hz.toml. */
+                scope?: "user" | "project";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_config_set_many: {
+        parameters: {
+            query?: {
+                /** @description A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each. */
+                assign?: string[] | null;
+                /** @description A setting to remove so its default applies again; repeat for each. */
+                unset?: string[] | null;
                 /** @description Which file to change: user, or the project's hz.toml. */
                 scope?: "user" | "project";
             };

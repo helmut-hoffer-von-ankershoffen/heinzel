@@ -152,6 +152,23 @@ export const useSetSetting = () => {
   });
 };
 
+/** `hz system config set-many`: every change waiting for a restart, validated together and written in one save. */
+export const useSetSettings = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (variables: { assign: string[]; unset: string[] }) =>
+      unwrap(api.POST("/system/config/set-many", { params: { query: { ...variables, scope: "user" } } })),
+    onSettled: async (_data, _error, variables) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: keys.system.config.show }),
+        ...([...variables.assign, ...variables.unset].some((change) => change.startsWith("org."))
+          ? [client.invalidateQueries({ queryKey: keys.org.show })]
+          : []),
+      ]);
+    },
+  });
+};
+
 /** `hz system config reveal <scope>`: the file manager on the hz machine opens at that configuration file. */
 export const useRevealConfig = () =>
   useMutation({
