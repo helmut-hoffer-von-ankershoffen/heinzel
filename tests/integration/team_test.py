@@ -14,12 +14,12 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from typer.testing import CliRunner
 
-from heinzel.heads.cli import build
 from heinzel.kernel import boot, user_config_dir
 from heinzel.modules.heinzel import HeinzelService
 from heinzel.modules.team import TeamService
+from heinzel.testing import scaled
+from heinzel.testing.heads import operate
 
 pytestmark = pytest.mark.integration
 
@@ -95,12 +95,9 @@ def person(monkeypatch, tmp_path: Path, login: str | None) -> None:
         monkeypatch.delenv("GH_FAKE_LOGIN", raising=False)
 
 
-def hz(*args: str) -> tuple[int, dict]:
-    result = CliRunner().invoke(build(boot()), [*args, "--json"])
-    try:
-        return result.exit_code, json.loads(result.output)
-    except json.JSONDecodeError:
-        return result.exit_code, {"output": result.output}
+def hz(operation: str, **arguments: object) -> tuple[int, dict]:
+    result = operate("cli", boot(), operation, **arguments)
+    return result.status, result.payload if isinstance(result.payload, dict) else {"output": result.detail}
 
 
 def gh_calls(tmp_path: Path) -> list[list[str]]:
@@ -122,7 +119,7 @@ def bare(github: Path) -> Path:
 
 
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True, timeout=30).stdout
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True, timeout=scaled(30)).stdout
 
 
 def bare_file(github: Path, path: str, ref: str = "main") -> str:
@@ -133,15 +130,15 @@ def bare_file(github: Path, path: str, ref: str = "main") -> str:
 def created(github, tmp_path, monkeypatch) -> Path:
     """Mira's team payments on 'GitHub', its roster drafted from a GitHub team."""
     person(monkeypatch, tmp_path, "mira-example")
-    roster = ("--roster", "github:acme-example/payments")
-    code, plan = hz("team", "new", "payments", "--github", "acme-example/hz-team-payments", *roster, "--yes")
+    roster = "github:acme-example/payments"
+    code, plan = hz("team.new", name="payments", github="acme-example/hz-team-payments", roster=roster, yes=True)
     assert code == 0, plan
     return github
 
 
 def test_new_without_yes_only_shows_the_steps_and_creates_nothing(github, tmp_path, monkeypatch):
     person(monkeypatch, tmp_path, "mira-example")
-    code, plan = hz("team", "new", "payments", "--github", "acme-example/hz-team-payments")
+    code, plan = hz("team.new", name="payments", github="acme-example/hz-team-payments")
     assert code == 0
     assert not plan["done"]
     assert [a["what"] for a in plan["actions"] if a["remote"]] == [
@@ -168,7 +165,7 @@ def test_new_creates_the_repository_with_the_creator_as_owner_and_a_drafted_rost
 
 def test_a_rostered_person_joins_by_the_url_alone_without_any_pull_request(created, tmp_path, monkeypatch):
     person(monkeypatch, tmp_path, "theo-example")
-    code, plan = hz("team", "join", URL, "--yes")
+    code, plan = hz("team.join", url=URL, yes=True)
     assert code == 0, plan
     assert plan["done"]
     assert plan["member"]["handle"] == "theo-example"
@@ -179,18 +176,18 @@ def test_a_rostered_person_joins_by_the_url_alone_without_any_pull_request(creat
 
 def test_someone_not_on_the_roster_can_read_and_proposes_to_be_added(created, tmp_path, monkeypatch):
     person(monkeypatch, tmp_path, "jonas-example")
-    code, plan = hz("team", "join", URL, "--yes")
+    code, plan = hz("team.join", url=URL, yes=True)
     assert code == 0
     assert plan["member"] is None
     assert "--propose" in plan["next"][0]
-    code, plan = hz("team", "join", URL, "--propose", "--role", "product-manager")
+    code, plan = hz("team.join", url=URL, propose=True, role="product-manager")
     assert code == 0
     assert not plan["done"]
     assert [a["what"] for a in plan["actions"] if a["remote"]] == [
         "push hz/join-jonas-example",
         "open a pull request on acme-example/hz-team-payments",
     ]
-    code, plan = hz("team", "join", URL, "--propose", "--role", "product-manager", "--yes")
+    code, plan = hz("team.join", url=URL, propose=True, role="product-manager", yes=True)
     assert code == 0, plan
     assert plan["pull_request"] == "https://github.com/acme-example/hz-team-payments/pull/7"
     assert "handle: jonas-example" in bare_file(created, "team/roster.yaml", "hz/join-jonas-example")
@@ -203,16 +200,16 @@ def test_someone_not_on_the_roster_can_read_and_proposes_to_be_added(created, tm
 
 
 def test_an_owner_adds_someone_by_a_pull_request(created, tmp_path, monkeypatch):
-    code, plan = hz("team", "add", "priya", "--login", "priya-example", "--role", "product-manager", "--yes")
+    code, plan = hz("team.add", handle="priya", login="priya-example", role="product-manager", yes=True)
     assert code == 0, plan
     assert plan["pull_request"]
     assert "handle: priya" in bare_file(created, "team/roster.yaml", "hz/add-priya")
 
 
 def test_no_name_email_or_token_reaches_any_branch_of_the_team_repository(created, tmp_path, monkeypatch):
-    assert hz("team", "add", "priya", "--login", "priya-example", "--yes")[0] == 0
+    assert hz("team.add", handle="priya", login="priya-example", yes=True)[0] == 0
     person(monkeypatch, tmp_path, "jonas-example")
-    assert hz("team", "join", URL, "--propose", "--yes")[0] == 0
+    assert hz("team.join", url=URL, propose=True, yes=True)[0] == 0
     for ref in ("main", "hz/add-priya", "hz/join-jonas-example"):
         files = git("-C", str(bare(created)), "ls-tree", "-r", "--name-only", ref).split()
         text = "".join(bare_file(created, path, ref) for path in files)
@@ -223,14 +220,14 @@ def test_no_name_email_or_token_reaches_any_branch_of_the_team_repository(create
 
 def test_a_member_who_is_not_an_owner_cannot_add_anyone(created, tmp_path, monkeypatch):
     person(monkeypatch, tmp_path, "theo-example")
-    assert hz("team", "join", URL, "--yes")[0] == 0
-    code, out = hz("team", "add", "priya", "--login", "priya-example")
+    assert hz("team.join", url=URL, yes=True)[0] == 0
+    code, out = hz("team.add", handle="priya", login="priya-example")
     assert code != 0
     assert "Only owners add members" in out["output"]
 
 
 def test_show_lists_the_team_and_its_members(created):
-    code, shown = hz("team", "show")
+    code, shown = hz("team.show")
     assert code == 0
     assert shown["name"] == "payments"
     assert [m["handle"] for m in shown["members"]] == ["mira-example", "theo-example"]
@@ -249,10 +246,10 @@ def test_a_hostile_team_repository_schedules_installs_and_binds_nothing(created,
     git("-C", str(checkout), "push", "--quiet", "origin", "main")
     person(monkeypatch, tmp_path, "theo-example")
     before = len(gh_calls(tmp_path))
-    assert hz("team", "join", URL, "--yes")[0] == 0
+    assert hz("team.join", url=URL, yes=True)[0] == 0
     assert gh_calls(tmp_path)[before:] == [["api", "user", "--jq", ".login"]]
     assert set(user_config()) == {"team"}
-    code, listed = hz("heinzel", "list")
+    code, listed = hz("heinzel.list")
     assert code == 0
     [team_contract] = [c for c in listed["heinzelmaennchen"] if c["namespace"] == "team"]
     assert not team_contract["scheduled"]
@@ -265,9 +262,9 @@ def test_a_hostile_team_repository_schedules_installs_and_binds_nothing(created,
 def test_a_url_git_would_run_as_a_command_is_refused_before_anything_runs(github, tmp_path, monkeypatch, url, reason):
     person(monkeypatch, tmp_path, "theo-example")
     marker = tmp_path / "pwned"
-    result = CliRunner().invoke(build(boot()), ["team", "join", "--json", "--", url.format(marker=marker)])
-    assert result.exit_code != 0
-    assert reason in " ".join(result.output.split())
+    result = operate("cli", boot(), "team.join", url=url.format(marker=marker))
+    assert result.status != 0
+    assert reason in " ".join(result.detail.split())
     assert not marker.exists()
     assert not (tmp_path / "theo-example" / "data" / "team").exists()
     assert gh_calls(tmp_path) == []
@@ -275,8 +272,8 @@ def test_a_url_git_would_run_as_a_command_is_refused_before_anything_runs(github
 
 def test_workflow_finds_the_team_contracts_in_the_joined_checkout(created, tmp_path, monkeypatch):
     person(monkeypatch, tmp_path, "theo-example")
-    assert hz("team", "join", URL, "--yes")[0] == 0
-    code, listed = hz("heinzel", "list")
+    assert hz("team.join", url=URL, yes=True)[0] == 0
+    code, listed = hz("heinzel.list")
     assert code == 0
     team = next(d for d in listed["directories"] if d["namespace"] == "team")
     assert team == {"namespace": "team", "path": str(Path(team_config()["checkout"]) / "workflows"), "exists": True}
