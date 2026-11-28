@@ -223,6 +223,96 @@ describe("Contributions", () => {
     expect(screen.getByText("A longer explanation that belongs on demand only.")).toBeVisible();
   });
 
+  it("shows a switch's one provider line as its status line, with no Details that only repeat it", async () => {
+    const call = (operation: string) => ({
+      method: "POST",
+      path: `/acme/${operation}`,
+      query: {},
+      body: {},
+      command: `hz acme ${operation}`,
+      summary: `${operation} sharing`,
+      read_only: false,
+    });
+    const item = (detail: string[]) => ({
+      ...entry,
+      id: "acme:share",
+      slots: { footer: true },
+      item: {
+        text: "Sharing",
+        icon: "link",
+        tone: "neutral",
+        detail: detail.map((text) => ({ text, tone: "neutral" })),
+        toggle: {
+          label: "Share over Acme",
+          checked: false,
+          requested: false,
+          enable: { operation: "enable", arguments: {}, call: call("enable") },
+          disable: { operation: "disable", arguments: {}, call: call("disable") },
+          apply_settings: {},
+          status: null,
+          problem: null,
+        },
+      },
+    });
+    mockApi({ ...answers, "/api/system/ui/status": [item(["Private sharing is off."])] });
+    renderAt("/doctor");
+    await userEvent.hover(await screen.findByRole("button", { name: /^Sharing/ }));
+    const pane = await screen.findByRole("region", { name: "Sharing" });
+    await within(pane).findByRole("switch", { name: "Share over Acme" });
+    expect(within(pane).getByRole("status")).toHaveTextContent(/^Private sharing is off\.$/);
+    expect(within(pane).queryByText("Details")).toBeNull();
+  });
+
+  it("keeps a switch's further provider lines in Details after its status line", async () => {
+    const call = (operation: string) => ({
+      method: "POST",
+      path: `/acme/${operation}`,
+      query: {},
+      body: {},
+      command: `hz acme ${operation}`,
+      summary: `${operation} sharing`,
+      read_only: false,
+    });
+    mockApi({
+      ...answers,
+      "/api/system/ui/status": [
+        {
+          ...entry,
+          id: "acme:share",
+          slots: { footer: true },
+          item: {
+            text: "Sharing",
+            icon: "link",
+            tone: "warn",
+            detail: [
+              { text: "Sharing is blocked.", tone: "neutral" },
+              { text: "Another service uses this address.", tone: "neutral" },
+            ],
+            toggle: {
+              label: "Share over Acme",
+              checked: false,
+              requested: false,
+              enable: { operation: "enable", arguments: {}, call: call("enable") },
+              disable: { operation: "disable", arguments: {}, call: call("disable") },
+              apply_settings: {},
+              status: null,
+              problem: null,
+            },
+          },
+        },
+      ],
+    });
+    renderAt("/doctor");
+    await userEvent.hover(await screen.findByRole("button", { name: /^Sharing/ }));
+    const pane = await screen.findByRole("region", { name: "Sharing" });
+    await within(pane).findByRole("switch", { name: "Share over Acme" });
+    expect(within(pane).getByRole("status")).toHaveTextContent(/^Sharing is blocked\.$/);
+    expect(within(pane).getByText("Another service uses this address.")).not.toBeVisible();
+    expect(within(pane).getAllByText("Sharing is blocked.")).toHaveLength(1);
+    await userEvent.click(within(pane).getByText("Details"));
+    expect(within(pane).getByText("Another service uses this address.")).toBeVisible();
+  });
+
   it("draws a switch's Share, Copy and Open with the provider's actions in the pane's one frame row", async () => {
     const call = (operation: string) => ({
       method: "POST",
