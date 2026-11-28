@@ -49,8 +49,7 @@ export const settings = {
   "mcp.addConfirm": "Add",
   "mcp.cancel": "Cancel",
   "mcp.owned": "The app's own MCP server",
-  "mcp.ownedHint":
-    "The Heinzel app runs it with a fresh private profile and its own read token each time. The same as hz system serve mcp-owned-start, -check and -stop.",
+  "mcp.ownedHint": "The Heinzel app runs it with a fresh private profile and its own read token each time.",
   "mcp.ownedReady": "Running at {endpoint} with {tools} tools",
   "mcp.ownedStopped": "Stopped",
   "mcp.ownedUnverified": "Its state could not be confirmed; check again.",

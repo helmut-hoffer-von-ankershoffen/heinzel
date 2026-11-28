@@ -20,6 +20,7 @@ import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
 import { runCommand } from "@/components/CommandActions";
 import { PaneAction, PaneChrome } from "@/components/PaneActions";
+import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { appCallFor } from "@/lib/operationCalls";
 import { cn } from "@/lib/utils";
@@ -84,16 +85,16 @@ function ChangelogShot({ src, alt }: { src: string; alt: string }) {
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button
+      <Button
         ref={opener}
         type="button"
         aria-label={t("prose.enlarge", { alt })}
         title={t("prose.enlarge", { alt })}
         onClick={() => setOpen(true)}
-        className="my-1 block max-w-full rounded-md border border-border"
+        className="my-1 block h-auto max-w-full rounded-md border border-border p-0"
       >
         <img src={src} alt={alt} loading="lazy" className="max-h-40 max-w-full rounded-md" />
-      </button>
+      </Button>
       {open && <ShotDialog src={src} alt={alt} opener={opener} onClose={() => setOpen(false)} />}
     </>
   );

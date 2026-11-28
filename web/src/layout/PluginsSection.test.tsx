@@ -1165,8 +1165,8 @@ describe("PluginsSection", () => {
     const plan = [
       "Preserving your open work",
       "Installing heinzel-crm",
-      "Restarting hz",
-      "Waiting for hz to come back",
+      "Restarting Heinzelmännchen",
+      "Waiting for Heinzelmännchen to come back",
       "Reloading the page",
       "Checking that the plugin is installed",
     ];
