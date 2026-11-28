@@ -6,7 +6,9 @@ import importlib.util
 import math
 import os
 import re
+import shutil
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -45,25 +47,52 @@ def _no_hook_git_environment() -> None:
 _ACCOUNT_HOME = account_home()
 
 
-@pytest.fixture(autouse=True)
-def _no_real_home(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, hz_isolation: None
-) -> Iterator[None]:
-    """No test runs in the developer's home: each gets an empty HOME next to its HZ directories (e2e lanes keep
-    theirs), and fails when HOME or an HZ directory leads into the real home at its start or end. A test once ran
-    `hz app install` against the Mini's own desktop app (szpt2)."""
-    del hz_isolation  # runs first: it sets the HZ directories checked here
-    e2e = request.node.get_closest_marker("e2e") is not None
-    if not e2e:
-        isolate_home(monkeypatch, Path(os.environ["HZ_STATE_DIR"]).parent / "home", _ACCOUNT_HOME)
-    names = OWN_DIRECTORIES if e2e else ("HOME", *OWN_DIRECTORIES)
+_OWN_HOME = pytest.StashKey[tuple[pytest.MonkeyPatch, Path]]()
+
+
+def _home_variables(item: pytest.Item) -> tuple[str, ...]:
+    """What the guard checks: HOME and the HZ directories; e2e lanes keep their HOME, so only the HZ ones there."""
+    return OWN_DIRECTORIES if item.get_closest_marker("e2e") is not None else ("HOME", *OWN_DIRECTORIES)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> Iterator[None]:
+    """Each test but e2e gets an empty HOME of its own before any fixture runs (szpt2: a test once ran `hz app
+    install` against the Mini's own desktop app). It is set through a MonkeyPatch of its own, never the test's, so a
+    test that calls `monkeypatch.undo()` can't bring the real HOME back; it is undone after the last teardown."""
+    if item.get_closest_marker("e2e") is None:
+        patch = pytest.MonkeyPatch()
+        directory = Path(tempfile.mkdtemp(prefix="hz-home-"))
+        item.stash[_OWN_HOME] = (patch, directory)
+        isolate_home(patch, directory, _ACCOUNT_HOME)
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
+    """A test fails when HOME or an HZ directory leads into the real home as it starts or as it ends."""
+    names = _home_variables(item)
     if found := reaching_home(os.environ, _ACCOUNT_HOME, names):
         pytest.fail(f"{', '.join(found)} lead into the real home {_ACCOUNT_HOME}; give the test its own directory")
-    yield
+    result = yield
     if found := reaching_home(os.environ, _ACCOUNT_HOME, names):
         pytest.fail(
             f"the test pointed {', '.join(found)} into the real home {_ACCOUNT_HOME}; use a directory of its own"
         )
+    return result
+
+
+@pytest.hookimpl(wrapper=True, trylast=True)
+def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> Iterator[None]:
+    """After every fixture is torn down (the test's monkeypatch too), the test's own HOME goes and HOME is as before."""
+    del nextitem
+    try:
+        return (yield)
+    finally:
+        if (own := item.stash.get(_OWN_HOME, None)) is not None:
+            patch, directory = own
+            patch.undo()
+            shutil.rmtree(directory, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)

@@ -294,6 +294,14 @@ def test_no_test_runs_in_the_accounts_real_home():
     assert not any(Path.home().iterdir())  # and the one it has is empty
 
 
+def test_undoing_the_tests_monkeypatch_keeps_its_own_home(monkeypatch):
+    own = Path.home()
+    monkeypatch.setenv("HOME", "/somewhere")
+    monkeypatch.undo()
+    assert Path.home() == own
+    assert own.resolve() != account_home()
+
+
 @pytest.mark.parametrize(
     ("value", "reaches"),
     [
