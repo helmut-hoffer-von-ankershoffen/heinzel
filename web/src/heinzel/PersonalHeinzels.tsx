@@ -622,7 +622,23 @@ export function ProfileEditor({
   const [draftStorageFailed, setDraftStorageFailed] = useState(false);
   const [draft] = useState(() => readProfileDraft(initial.session_id));
   const [snapshot, setSnapshot] = useState(initial);
-  const [savedRequest] = useState(() => readProfileSave(initial.session_id));
+  // A reload between a save's commit and its handling leaves the request stored. When the snapshot already holds
+  // exactly that save at a newer revision, it is settled (the acknowledgement's own rule) and the old compare-and-swap
+  // can no longer apply: show the saved profile instead of an unresolved save.
+  const [savedRequest] = useState(() => {
+    const stored = readProfileSave(initial.session_id);
+    return stored.pending && profileSaveApplied(stored.pending, initial)
+      ? { pending: null, invalid: false, settled: true }
+      : { ...stored, settled: false };
+  });
+  useEffect(() => {
+    if (!savedRequest.settled) return;
+    try {
+      sessionStorage.removeItem(profileSaveKey(initial.session_id));
+    } catch {
+      setDraftStorageFailed(true);
+    }
+  }, [savedRequest.settled, initial.session_id]);
   const [name, setName] = useState(savedRequest.pending?.name ?? draft?.name ?? initial.name);
   const [look, setLook] = useState<SchemaHeinzelAppearance>(
     savedRequest.pending?.appearance ?? draft?.appearance ?? initial.appearance ?? { age: "grown", build: "regular" },
