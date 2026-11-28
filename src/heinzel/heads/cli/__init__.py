@@ -184,8 +184,7 @@ def main() -> None:
     if bare:
         _banner(kernel)
     if interactive:
-        show(kernel, console)
-        console.print()
+        show(kernel, console)  # the help opens with its own blank line, so none is added here
         build(kernel)(args=["--help"], standalone_mode=False)
         return
     try:

@@ -381,6 +381,23 @@ def test_tool_install_refuses_unverified_target_without_running_uv(tmp_path, dam
         installation.attempt(installation.tool_install_command("heinzel", []), "fixture")
 
 
+def test_tool_install_names_each_unresolved_uv_symlink_and_the_fix(tmp_path):
+    """An update refuses a dangling link in uv's executable directory and says which one and what to do (bead fmoe)."""
+    prefix, bin_dir = _target_fixture(tmp_path)
+    (bin_dir / "stale").symlink_to(tmp_path / "removed-tool" / "stale")
+    (bin_dir / "older").symlink_to(tmp_path / "removed-tool" / "older")
+    installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=lambda *_args: pytest.fail("uv ran"))
+    with pytest.raises(HeinzelError) as refused:
+        installation.attempt(installation.tool_install_command("heinzel", []), "fixture")
+    text = str(refused.value)
+    assert text.startswith("Repair unresolved uv executable symlinks before updating: ")
+    older = f"{bin_dir / 'older'} -> {tmp_path / 'removed-tool' / 'older'}"
+    stale = f"{bin_dir / 'stale'} -> {tmp_path / 'removed-tool' / 'stale'}"
+    assert f"{older}; {stale}. " in text
+    assert "uv tool install --force NAME" in text
+    assert "rm PATH" in text
+
+
 def test_tool_target_reaches_guarded_subprocess_and_drops_credentials(tmp_path, monkeypatch):
     import json
 
