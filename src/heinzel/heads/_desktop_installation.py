@@ -458,20 +458,18 @@ def _owns_any(home: Path, config: Path) -> bool:
 
 
 def _chosen_flavor(flavor: DesktopFlavor | None, home: Path, config: Path) -> DesktopFlavor:
-    """The flavor to install: as asked, else the installed app's (owned or not), else the record's, else native.
-
-    An Electron app already on this Mac stays Electron: only `--flavor native` switches it.
-    """
+    """As asked, else the app's on this Mac (owned or not), else its record's while an app is there, else native."""
     if flavor is not None:
         return flavor
-    for bundle in _bundles(home):
+    for bundle in (present := [bundle for bundle in _bundles(home) if os.path.lexists(bundle)]):
         with suppress(DesktopInstallationError):
-            if os.path.lexists(bundle) and (record := _owned_installation(bundle, config)) is not None:
+            if (record := _owned_installation(bundle, config)) is not None:
                 return DesktopFlavor(record.flavor)
         if (found := read_bundle(bundle)) is not None and found.variant is not None:
             return DesktopFlavor(found.variant)
     with suppress(ValidationError, TypeError):
-        return DesktopFlavor(_Receipt.model_validate_json(_read_metadata(config / _RECEIPT) or b"").flavor)
+        if present:  # a receipt left after its app was removed (a reset) does not choose the flavor (l8jsj)
+            return DesktopFlavor(_Receipt.model_validate_json(_read_metadata(config / _RECEIPT) or b"").flavor)
     return NEW_INSTALL_FLAVOR
 
 
