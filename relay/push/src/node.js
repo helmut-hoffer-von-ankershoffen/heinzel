@@ -21,6 +21,10 @@ export class FileStore {
     this.path = path;
     this.clock = clock;
     this.memory = new Map();
+    // Memory entries by the minute they expire in: whole minutes are dropped at once, at most once a second, so a
+    // write never walks the map (the relay's own limits bound how many entries a minute can hold).
+    this.buckets = new Map();
+    this.pruned = 0;
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     try {
       this.values = JSON.parse(readFileSync(path, "utf8"));
@@ -34,6 +38,20 @@ export class FileStore {
     const partial = join(dirname(this.path), `.${process.pid}.relay.json`);
     writeFileSync(partial, JSON.stringify(this.values), { mode: 0o600 });
     renameSync(partial, this.path);
+  }
+  #prune() {
+    const now = this.clock();
+    if (now === this.pruned) return;
+    this.pruned = now;
+    const minute = Math.floor(now / 60);
+    for (const [bucket, keys] of this.buckets) {
+      if (bucket >= minute) continue;
+      for (const key of keys) {
+        const entry = this.memory.get(key);
+        if (entry && entry.expires <= now) this.memory.delete(key);
+      }
+      this.buckets.delete(bucket);
+    }
   }
   #table(key) {
     return EPHEMERAL.test(key) ? this.memory : null;
@@ -53,8 +71,12 @@ export class FileStore {
     const entry = { value, expires: options.expirationTtl ? this.clock() + options.expirationTtl : undefined };
     const memory = this.#table(key);
     if (memory) {
+      this.#prune();
       memory.set(key, entry);
-      if (memory.size > 100_000) for (const [old, item] of memory) if (item.expires <= this.clock()) memory.delete(old);
+      const bucket = Math.floor((entry.expires ?? this.clock() + 60) / 60);
+      let keys = this.buckets.get(bucket);
+      if (!keys) this.buckets.set(bucket, (keys = new Set()));
+      keys.add(key);
       return;
     }
     this.values[key] = entry;

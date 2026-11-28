@@ -13,7 +13,7 @@ HPKE ciphertext. The relay stores route → install, token, environment and topi
 
 Every request is signed: headers `Heinzel-Install`, `Heinzel-Timestamp` (Unix seconds, within five minutes) and
 `Heinzel-Signature`, Ed25519 over `heinzel-push-v1`, the method, the path, the timestamp and the body's hex SHA-256,
-one per line, each signature accepted once (hz puts a fresh nonce in every body). Limits are in `src/relay.js`: at
+one per line, in canonical base64url, each signature accepted once (hz puts a fresh nonce in every body). Limits are in `src/relay.js`: at
 most 20 routes per install, route writes and pushes rate-limited (429 with `Retry-After`), routes expiring after 60
 days and install keys after 90 unless registered again. The relay never throws; anything unexpected answers 500.
 
@@ -39,7 +39,8 @@ a test push from a deployed Worker shows APNs accepting it, plan on the containe
 - **Container** (`Dockerfile`, `src/node.js`): the same `handle` and `createApns`, with `node:http2` for APNs and a
   private JSON file for routing and limits (`RELAY_STATE`, default `/data/relay.json`, on a volume). Put TLS in front
   of it for `push.heinzel.team`; set `TRUST_PROXY=1` only when that proxy sets `X-Forwarded-For`.
-- **Worker** (`wrangler.toml`, `src/worker.js`): KV for routing and limits, if a test push succeeds.
+- **Worker** (`wrangler.toml`, `src/worker.js`): not supported. Besides the HTTP/2 question, KV is eventually
+  consistent, so its rate limits and replay check are approximate. The container is the supported deployment.
 
 ## Deploy (the owner, once)
 

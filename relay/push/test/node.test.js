@@ -130,3 +130,15 @@ test("counters and seen signatures stay in memory; the file holds only routing",
   assert.equal(await store.get("limit:x:3600:1"), "5");
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(path, "utf8"))), ["route:r"]);
 });
+
+test("expired counters and seen signatures leave memory by time bucket, without walking the whole map", async () => {
+  let now = 1_000;
+  const store = new FileStore(join(scratch(), "relay.json"), () => now);
+  for (let index = 0; index < 500; index++) await store.put(`seen:${index}`, "1", { expirationTtl: 600 });
+  await store.put("limit:keep", "1", { expirationTtl: 7200 });
+  assert.equal(store.memory.size, 501);
+  now += 601 + 60;
+  await store.put("seen:new", "1", { expirationTtl: 600 });
+  assert.equal(store.memory.size, 2, "the expired bucket went at once");
+  assert.equal(await store.get("limit:keep"), "1");
+});

@@ -21,6 +21,7 @@ export const ROUTE_TTL = 60 * 86400;
 export const INSTALL_TTL = 90 * 86400;
 export const LIMITS = Object.freeze({
   enrol: { per: 3600, max: 20 }, // per client address
+  requests: { per: 60, max: 120 }, // per install, every signed request, before its signature is remembered
   routeWrites: { per: 3600, max: 60 }, // per install: PUT and DELETE
   installHour: { per: 3600, max: 300 },
   installDay: { per: 86400, max: 3000 },
@@ -129,10 +130,14 @@ async function authenticate(request, path, body, store, now, publicKey) {
   const key = publicKey ?? fromB64url((await store.get(`install:${id}`)) ?? "");
   const raw = fromB64url(signature);
   if (!key || key.byteLength !== 32 || !raw || raw.byteLength !== 64) return { id: null };
+  // The last of 86 characters carries 4 unused bits: 16 spellings decode to the same 64 bytes. Only the canonical
+  // one is accepted, so a replay can't pass as a new signature (the seen key is the canonical text too).
+  if (b64url(raw) !== signature) return { id: null };
   if ((await installId(key)) !== id) return { id: null };
   const text = await signedText(request.method, path, timestamp, body);
   if (!(await verify(key, raw, text))) return { id: null };
-  const seen = `seen:${signature}`;
+  if (!(await allowed(store, `requests:${id}`, LIMITS.requests, now))) return { id: null, limited: true };
+  const seen = `seen:${b64url(raw)}`;
   if (await store.get(seen)) return { id: null, replayed: true };
   await store.put(seen, "1", { expirationTtl: 2 * SKEW_SECONDS });
   return { id };
@@ -262,7 +267,8 @@ async function answer(request, deps) {
   const body = await readBody(request);
   if (body === null) return refuse(413, "body too large");
   if (request.method === "POST" && path === "/v1/installs") return enrol(request, path, body, deps, now);
-  const { id, replayed } = await authenticate(request, path, body, deps.store, now);
+  const { id, replayed, limited } = await authenticate(request, path, body, deps.store, now);
+  if (limited) return refuse(429, "too many requests", { "retry-after": String(LIMITS.requests.per) });
   if (replayed) return refuse(409, "replayed request");
   if (id === null) return refuse(401, "unauthenticated");
   const routeMatch = /^\/v1\/routes\/([A-Za-z0-9_-]{16,64})$/.exec(path);

@@ -55,7 +55,8 @@ device shows notices on its lock screen as iOS's own settings allow, but can't a
 (Face ID / passcode). Accepted risk: another install that learns a device's APNs token can register it under its
 own route and push to it; the device can't open such a push and shows only the placeholder. The relay does not refuse
 a token another install holds, since that would let an attacker who registers a victim's token first block the
-device's own install. Out of scope: a compromised hz install or unlocked device (it can read everything anyway), and
+device's own install. iOS shows that placeholder: an extension can't suppress an alert without the
+notification-filtering entitlement, which the app doesn't have. Out of scope: a compromised hz install or unlocked device (it can read everything anyway), and
 traffic analysis by timing.
 
 **Key exchange.** The app generates a random device id and an X25519 key pair per workspace (hz install) in the
@@ -76,11 +77,15 @@ the apps CryptoKit's `HPKE` (`Curve25519_SHA256_ChachaPoly`); a fixture made by 
 minutes ahead), and for a notice
 its id, title, body (cut to fit), the Heinzel's name, route, kind and the actions offered; for `clear` the ids seen.
 
-**Relay API** (`https://push.heinzel.team/v1`, in `relay/push/`: one implementation, run as a small container with
-Node's HTTP/2 client, or as a Cloudflare Worker once a test push shows a Worker reaches APNs: APNs takes HTTP/2 only,
-and Cloudflare documents Worker subrequests over HTTP/1.1). Every request but enrolment is
-signed by the install: Ed25519 over method, path, timestamp and the body's SHA-256, within five minutes, each signature
-accepted once (remembered for ten minutes; a replay answers 409), its key registered once (`POST /v1/installs` with the
+**Relay API** (`https://push.heinzel.team/v1`, in `relay/push/`: one implementation. The supported deployment is a
+small container with Node's HTTP/2 client, which keeps counters and seen signatures in one process, so limits and the
+replay check are exact. The Cloudflare Worker variant is not supported: APNs takes HTTP/2 only and Cloudflare documents
+Worker subrequests over HTTP/1.1, and its KV is eventually consistent, so its limits and replay check are only
+approximate: two edges can each accept the same signature once.) Every request but enrolment is
+signed by the install: Ed25519 over method, path, timestamp and the body's SHA-256, within five minutes, in canonical
+base64url only (the last character's unused bits must be zero, so a signature has one spelling), each signature
+accepted once (remembered for ten minutes; a replay answers 409), at most 120 signed requests a minute per install
+before anything is remembered for them, its key registered once (`POST /v1/installs` with the
 public key, signed by it; the install id is a digest of the key). The relay never throws: anything unexpected, an APNs
 transport error included, answers 500 or 502 without detail.
 

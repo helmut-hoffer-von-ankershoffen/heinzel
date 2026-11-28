@@ -309,3 +309,37 @@ test("the device's key hint reaches APNs, nothing else of the push", async () =>
   assert.equal(sent[0].payload.k, "hint-1234567");
   assert.equal((await handle(await push(who, { hint: "bad hint!" }), deps)).status, 400);
 });
+
+const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+test("a replay with the signature re-encoded (its last character's unused bits) is refused", async () => {
+  const { deps, sent } = relay();
+  const who = await enrolled(deps);
+  await handle(await route(who), deps);
+  const first = await push(who);
+  const body = await first.clone().arrayBuffer();
+  const signature = first.headers.get("heinzel-signature");
+  assert.equal((await handle(first, deps)).status, 200);
+  const last = ALPHABET.indexOf(signature.at(-1));
+  for (const flip of [1, 2, 4, 8]) {
+    const other = signature.slice(0, -1) + ALPHABET[last ^ flip];
+    const headers = new Headers(first.headers);
+    headers.set("heinzel-signature", other);
+    const replay = await handle(new Request(first.url, { method: "POST", headers, body }), deps);
+    assert.ok([401, 409].includes(replay.status), `flip ${flip}: ${replay.status}`);
+  }
+  assert.equal(sent.length, 1);
+});
+
+test("requests per install are limited before anything is remembered for them", async () => {
+  const { deps } = relay();
+  const who = await enrolled(deps);
+  let limited = 0;
+  for (let index = 0; index < LIMITS.requests.max + 5; index++) {
+    const answer = await handle(await signed(who, "POST", "/v1/nowhere", {}), deps);
+    if (answer.status === 429) limited++;
+  }
+  assert.equal(limited, 6, "the enrolment was the install's first request");
+  const seen = [...deps.store.values.keys()].filter((key) => key.startsWith("seen:"));
+  assert.equal(seen.length, LIMITS.requests.max, "a limited request leaves nothing behind");
+});
