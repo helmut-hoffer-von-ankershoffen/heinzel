@@ -29,6 +29,7 @@ from heinzel.kernel import (
 from heinzel.modules.system.updater import _schedule as auto
 from heinzel.modules.system.updater import _schedule_policy
 from heinzel.modules.system.updater._schedule import Plan
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 START = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
@@ -1308,7 +1309,7 @@ def test_check_now_endpoint_looks_at_most_once_a_minute_even_when_asked_at_once(
     def check(now):
         looks.append(now)
         inside.set()
-        assert release.wait(5)
+        assert release.wait(scaled(5))
         made._looked = (now, True, True)
         return True
 
@@ -1319,14 +1320,14 @@ def test_check_now_endpoint_looks_at_most_once_a_minute_even_when_asked_at_once(
     answers: list[int] = []
     first = threading.Thread(target=lambda: answers.append(client.post("/auto-update/check").status_code))
     first.start()
-    assert inside.wait(5)
+    assert inside.wait(scaled(5))
     # A second press while the first look runs waits for it and shares it; it never starts its own.
     second = threading.Thread(target=lambda: answers.append(client.post("/auto-update/check").status_code))
     second.start()
-    second.join(0.2)
+    second.join(scaled(0.2))
     release.set()
-    first.join(5)
-    second.join(5)
+    first.join(scaled(5))
+    second.join(scaled(5))
     assert answers == [200, 200]
     assert len(looks) == 1
     clock.now += timedelta(seconds=30)
