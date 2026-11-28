@@ -37,14 +37,22 @@ def labels(item) -> list[str]:
 
 def test_running_says_when_it_ticks_next():
     item = status_item(daemon(), NOW)
-    assert (item.text, item.tone, labels(item)) == ("Daemon running · next check", "ok", ["Logs", "Pause", "Uninstall"])
+    assert (item.text, item.tone, labels(item)) == (
+        "Background service running · next check",
+        "ok",
+        ["Logs", "Pause", "Uninstall"],
+    )
     assert item.live == LiveTime(at=NOW + timedelta(minutes=3))
     assert [line.text for line in item.detail] == ["Last check 2 min ago", "Jobs: 3", f"Running hz {__version__}"]
 
 
 def test_paused_warns_and_offers_resume():
     item = status_item(daemon(paused=True), NOW)
-    assert (item.text, item.tone, labels(item)) == ("Daemon paused", "warn", ["Resume", "Logs", "Uninstall"])
+    assert (item.text, item.tone, labels(item)) == (
+        "Background service paused",
+        "warn",
+        ["Resume", "Logs", "Uninstall"],
+    )
     resume = item.actions[0].effect
     assert isinstance(resume, RunOperation)
     assert resume.operation == "resume"
@@ -52,7 +60,7 @@ def test_paused_warns_and_offers_resume():
 
 def test_not_installed_offers_install_as_an_operation_the_person_confirms():
     item = status_item(daemon(installed=False, loaded=False, last_tick=None), NOW)
-    assert (item.text, item.tone, labels(item)) == ("Daemon not installed", "neutral", ["Install"])
+    assert (item.text, item.tone, labels(item)) == ("Background service not installed", "neutral", ["Install"])
     install = item.actions[0].effect
     assert isinstance(install, RunOperation)
     assert install.operation == "install"
@@ -73,8 +81,8 @@ def test_uninstall_is_an_operation_too():
             {"failing": ["weekly-report", "standup"], "alarming": ["weekly-report", "standup"]},
             "Background service has problems: 2 of 3 jobs",
         ),
-        ({"last_tick": NOW - timedelta(minutes=11)}, "Daemon not ticking"),
-        ({"loaded": False}, "Daemon not loaded"),
+        ({"last_tick": NOW - timedelta(minutes=11)}, "Background service not ticking"),
+        ({"loaded": False}, "Background service not loaded"),
     ],
 )
 def test_problems_are_bad_and_offer_the_logs(fields, text):
@@ -90,13 +98,13 @@ def test_failing_jobs_are_listed():
 def test_a_long_ago_tick_reads_in_hours():
     hours = status_item(daemon(last_tick=NOW - timedelta(hours=3), interval_minutes=None), NOW)
     assert "Last check 3 h ago" in [line.text for line in hours.detail]
-    assert hours.text == "Daemon running"
+    assert hours.text == "Background service running"
 
 
 def test_just_installed_says_it_is_starting_and_when_the_first_check_comes_without_asking_for_a_restart():
     item = status_item(daemon(last_tick=None, version=None, installed_at=NOW - timedelta(minutes=1), jobs=2), NOW)
     assert (item.text, item.tone, labels(item)) == (
-        "Daemon starting · first check within 5 min",
+        "Background service starting · first check within 5 min",
         "neutral",
         ["Logs", "Pause", "Uninstall"],
     )
@@ -106,26 +114,26 @@ def test_just_installed_says_it_is_starting_and_when_the_first_check_comes_witho
 def test_an_unknown_version_is_not_a_reason_to_restart():
     item = status_item(daemon(version=None), NOW)
     assert labels(item) == ["Logs", "Pause", "Uninstall"]
-    assert (item.text, item.tone) == ("Daemon running · next check", "ok")
+    assert (item.text, item.tone) == ("Background service running · next check", "ok")
     assert not any("unknown" in line.text or "restart" in line.text for line in item.detail)
 
 
 def test_no_first_check_after_two_intervals_is_not_ticking():
     item = status_item(daemon(last_tick=None, installed_at=NOW - timedelta(minutes=11)), NOW)
-    assert (item.text, item.tone) == ("Daemon not ticking", "bad")
+    assert (item.text, item.tone) == ("Background service not ticking", "bad")
 
 
 def test_other_platforms_are_unsupported():
     item = status_item(daemon(platform="win32", installed=False), NOW)
-    assert (item.text, item.actions) == ("Daemon unsupported here", [])
+    assert (item.text, item.actions) == ("Background service unsupported here", [])
 
 
 def test_a_tick_from_an_older_hz_warns_and_offers_a_restart():
     item = status_item(daemon(version="0.0.1", installed_version="0.0.1", version_mismatch=True), NOW)
     assert (item.text, item.tone, labels(item)) == (
-        "Daemon needs a restart",
+        "Background service needs a restart",
         "warn",
-        ["Restart daemon", "Logs", "Pause", "Uninstall"],
+        ["Restart background service", "Logs", "Pause", "Uninstall"],
     )  # fmt: skip
     assert f"The background service still runs hz 0.0.1; restart it to use {__version__}." in [
         line.text for line in item.detail
@@ -140,3 +148,23 @@ def test_one_failed_run_the_doctor_calls_a_hiccup_keeps_the_tray_calm():
     item = status_item(daemon(failing=["standup"], alarming=[]), NOW)
     assert item.tone == "ok"
     assert any(line.text == "Failing: standup" for line in item.detail)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"platform": "win32"},
+        {"installed": False},
+        {"paused": True},
+        {"loaded": False},
+        {"failing": ["workflow:me-weekly"], "alarming": ["workflow:me-weekly"]},
+        {"last_tick": None, "installed_at": NOW},
+        {"version": "0.0.1"},
+    ],
+)
+def test_the_status_bar_says_background_service_never_daemon(fields):
+    """Owner decision o70a: people read "background service"; "daemon" stays in `hz system daemon` commands."""
+    item = status_item(daemon(**fields), NOW)
+    shown = [item.text, *labels(item), *(line.text for line in item.detail)]
+    assert not [text for text in shown if "daemon" in text.lower()]

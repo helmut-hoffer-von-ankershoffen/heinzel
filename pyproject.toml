@@ -355,9 +355,9 @@ source_modules = ["heinzel.kernel"]
 forbidden_modules = ["heinzel.heads", "heinzel.modules"]
 
 [[tool.importlinter.contracts]]
-name = "The kernel never imports keyring: the keychain backend belongs to system.credential (ADR 0030)"
+name = "The kernel and its services never import keyring: the keychain backend belongs to system.credential (ADR 0030)"
 type = "forbidden"
-source_modules = ["heinzel.kernel"]
+source_modules = ["heinzel.kernel", "heinzel.services", "heinzel.spec"]
 forbidden_modules = ["keyring"]
 
 [[tool.importlinter.contracts]]

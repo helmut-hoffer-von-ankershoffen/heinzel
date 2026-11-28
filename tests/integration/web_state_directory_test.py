@@ -15,6 +15,7 @@ from heinzel.modules.system.client import _state_directory as storage
 from heinzel.modules.system.client._devices import Devices
 from heinzel.modules.system.updater import StateFiles
 from heinzel.modules.system.updater import _schedule as auto
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 TOKEN = "shared-directory-session"
@@ -233,7 +234,7 @@ def test_concurrent_path_replacement_cannot_redirect_verified_descriptor(make_ke
     ready, replaced = threading.Event(), threading.Event()
 
     def replace_directory():
-        if ready.wait(5):
+        if ready.wait(scaled(5)):
             directory.rename(moved)
             directory.symlink_to(outside, target_is_directory=True)
             replaced.set()
@@ -244,7 +245,7 @@ def test_concurrent_path_replacement_cannot_redirect_verified_descriptor(make_ke
     def replace_after_verification(*args, **kwargs):
         with original_directory(*args, **kwargs) as folder:
             ready.set()
-            assert replaced.wait(5), "replacement thread did not complete"
+            assert replaced.wait(scaled(5)), "replacement thread did not complete"
             yield folder
 
     monkeypatch.setattr(AutoUpdater, "files", StateFiles(replace_after_verification, storage.open_updater_file))
@@ -270,7 +271,7 @@ def test_concurrent_path_replacement_cannot_redirect_verified_descriptor(make_ke
             assert device.id in (moved / "devices.json").read_text()
     finally:
         ready.set()
-        worker.join(timeout=5)
+        worker.join(timeout=scaled(5))
     assert not worker.is_alive()
     assert (outside / "auto-update.json").read_bytes() == b"outside must remain untouched"
     assert {path.name for path in outside.iterdir()} == {"auto-update.json"}
@@ -319,14 +320,14 @@ def test_concurrent_owner_entry_insertion_does_not_bypass_file_validation(make_k
     original_chmod = os.fchmod
 
     def insert_entry():
-        if ready.wait(5):
+        if ready.wait(scaled(5)):
             (directory / entry).write_bytes(b"concurrent legacy state")
             inserted.set()
 
     def insert_before_chmod(descriptor, mode):
         attempts.append(mode)
         ready.set()
-        assert inserted.wait(5), "legacy writer did not complete"
+        assert inserted.wait(scaled(5)), "legacy writer did not complete"
         return original_chmod(descriptor, mode)
 
     monkeypatch.setattr(storage.os, "fchmod", insert_before_chmod)
@@ -334,7 +335,7 @@ def test_concurrent_owner_entry_insertion_does_not_bypass_file_validation(make_k
     worker.start()
     try:
         updater = AutoUpdater(kernel, restart=None)
-        assert inserted.wait(5)
+        assert inserted.wait(scaled(5))
         updater.plan.message = "safe updater persistence"
         updater._save()
         if entry == "devices.json":
@@ -347,7 +348,7 @@ def test_concurrent_owner_entry_insertion_does_not_bypass_file_validation(make_k
             assert devices.pair("permitted")[0].name == "permitted"
     finally:
         ready.set()
-        worker.join(timeout=5)
+        worker.join(timeout=scaled(5))
     assert not worker.is_alive()
     assert attempts == [0o700]
     assert stat.S_IMODE(directory.stat().st_mode) == 0o700
@@ -375,7 +376,7 @@ def test_directory_swap_before_chmod_tightens_only_the_opened_inode(tmp_path, mo
     original_chmod = os.fchmod
 
     def swap():
-        if ready.wait(5):
+        if ready.wait(scaled(5)):
             source = directory if which == "child" else parent
             source.rename(moved)
             source.symlink_to(outside, target_is_directory=True)
@@ -383,7 +384,7 @@ def test_directory_swap_before_chmod_tightens_only_the_opened_inode(tmp_path, mo
 
     def swap_before_chmod(descriptor, mode):
         ready.set()
-        assert replaced.wait(5), "replacement thread did not complete"
+        assert replaced.wait(scaled(5)), "replacement thread did not complete"
         return original_chmod(descriptor, mode)
 
     monkeypatch.setattr(storage.os, "fchmod", swap_before_chmod)
@@ -397,7 +398,7 @@ def test_directory_swap_before_chmod_tightens_only_the_opened_inode(tmp_path, mo
             assert os.listdir(folder) == ["original"]  # noqa: PTH208 - prove descriptor-relative contents after rename
     finally:
         ready.set()
-        worker.join(timeout=5)
+        worker.join(timeout=scaled(5))
     assert not worker.is_alive()
     assert stat.S_IMODE(outside.stat().st_mode) == 0o755
     assert stat.S_IMODE(outside_child.stat().st_mode) == 0o755

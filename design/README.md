@@ -166,7 +166,7 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
 | Container | Good |
 |---|---|
 | Heinzelmännchen pane, empty | "No persisted Heinzels yet."; divider; [+ Create a personal Heinzel] [💬] |
-| Calendar pane | Now and next meeting; divider; [🎥 Join] [📅 Open calendar] [🛡 Allow changes] until the connector may write, then [Decline] [Extend] [Running late] instead of Allow |
+| Calendar pane | Now and next meeting; divider; [🎥 Join] [📅 Open calendar]. [🛡 Calendar permissions] only once a calendar write action exists and the connector is read-only (`writable: false`); none exists yet |
 | Calendar side pane | Day-grouped agenda, dates in sticky day headers, times in rows; divider; [📅 Today] [‹] [›] [🔧] |
 | System health pane | Check summary; divider; [🩺 Open Doctor] [⟳] |
 | Updates pane | Status lines, automatic-updates switch; divider; [⬇ Update now] [⟳] |

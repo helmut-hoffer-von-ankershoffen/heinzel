@@ -4,7 +4,6 @@ A made-up plugin brings streaming `FunctionModel`s, so nothing leaves the machin
 `hz system serve mcp --chat <session>`, started by the engine runner over stdio.
 """
 
-import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -12,11 +11,10 @@ from typing import Any
 import pytest
 from pydantic_ai.messages import ModelMessage, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCalls, FunctionModel
-from typer.testing import CliRunner
 
 from heinzel import Config, Kernel, ModelOffer, Module
-from heinzel.heads.cli import build
 from heinzel.modules.ai.access._engine_runner import ENGINE
+from heinzel.testing.heads import Outcome, operate
 from tests.integration.chat_test import AUTH, stream_events, web_client
 
 pytestmark = pytest.mark.integration
@@ -57,19 +55,19 @@ def kernel(make_kernel: Any) -> Kernel:
     return make_kernel(builtins=True, streammodels=streaming_models(), config=config)
 
 
-def hz(kernel: Kernel, *args: str) -> Any:
-    return CliRunner().invoke(build(kernel), list(args))
+def hz(kernel: Kernel, operation: str, **arguments: object) -> Outcome:
+    return operate("cli", kernel, operation, **arguments)
 
 
 def test_a_chat_on_a_plugins_model_answers_and_continues_its_session(kernel: Kernel) -> None:
-    session = json.loads(hz(kernel, "chat", "open", "--json").output)["id"]
+    session = hz(kernel, "system.runner.chat.open").payload["id"]
 
-    first = hz(kernel, "chat", "send", session, "hi", "--json")
-    second = hz(kernel, "chat", "send", session, "and again", "--model", "deep", "--effort", "high", "--json")
+    first = hz(kernel, "system.runner.chat.send", session=session, message="hi")
+    second = hz(kernel, "system.runner.chat.send", session=session, message="and again", model="deep", effort="high")
 
-    assert first.exit_code == 0, first.output
-    assert second.exit_code == 0, second.output
-    shown = json.loads(hz(kernel, "chat", "show", session, "--json").output)
+    assert first.status == 0, first.detail
+    assert second.status == 0, second.detail
+    shown = hz(kernel, "system.runner.chat.show", session=session).payload
     answers = [m for m in shown["messages"] if m["role"] == "assistant"]
     assert [a["text"] for a in answers] == ["Hello from fast", "Hello from deep"]
     assert answers[1]["model"] == "deep"
@@ -79,19 +77,19 @@ def test_a_chat_on_a_plugins_model_answers_and_continues_its_session(kernel: Ker
     assert asked2 == ["User: hi", "User: and again"]  # the session's history, then only the new message
     history = kernel.settings.state_dir / "chat" / session / "engine-history.json"
     assert history.is_file()
-    removed = hz(kernel, "chat", "remove", session, "--json")
-    assert removed.exit_code == 0, removed.output
+    removed = hz(kernel, "system.runner.chat.remove", session=session)
+    assert removed.status == 0, removed.detail
     assert not history.exists()  # the history goes with its chat
     assert tools1
     assert all(name.startswith("mcp__hz__") for name in tools1)  # hz's own chat server, nothing else
 
 
 def test_an_unavailable_model_is_refused_naming_others(kernel: Kernel) -> None:
-    session = json.loads(hz(kernel, "chat", "open", "--json").output)["id"]
+    session = hz(kernel, "system.runner.chat.open").payload["id"]
 
-    refused = hz(kernel, "chat", "send", session, "hi", "--model", "retired", "--json")
+    refused = hz(kernel, "system.runner.chat.send", session=session, message="hi", model="retired")
 
-    answer = json.loads(refused.output)["messages"][-1]
+    answer = refused.payload["messages"][-1]
     assert answer["status"] == "failed"
     assert "The model retired is unavailable" in answer["detail"]
     assert "fast" in answer["detail"]

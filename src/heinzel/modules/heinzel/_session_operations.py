@@ -144,8 +144,8 @@ class _SessionApprovalIssuer(ApprovalIssuer):
                 observed = status.version or "unknown"
                 installed = status.installed_version or "unknown"
                 msg = (
-                    f"Check-ins are blocked because the daemon unit version is {installed} and the last daemon "
-                    f"service tick version is {observed}; run `hz system daemon restart`, wait for a service-managed "
+                    f"Check-ins are blocked because the background service version is {installed} and its last "
+                    f"tick version is {observed}; run `hz system daemon restart`, wait for a service-managed "
                     "tick from the current Heinzel, then review this action again"
                 )
                 raise HeinzelError(msg)

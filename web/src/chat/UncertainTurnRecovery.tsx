@@ -152,7 +152,7 @@ export function UncertainTurnRecovery({
           <p>
             {allowPendingExpired
               ? "This input is no longer retained and no model work has been recorded as started. Setting it aside cancels this input without replaying it."
-              : "No model work has been recorded as started for this daemon turn. Setting it aside prevents a later launch."}
+              : "No model work has been recorded as started for this background turn. Setting it aside prevents a later launch."}
           </p>
           <label className="flex items-start gap-2">
             <input
@@ -163,7 +163,7 @@ export function UncertainTurnRecovery({
             <span>
               {allowPendingExpired
                 ? "I understand this expired, unstarted input will be set aside."
-                : "I understand this unstarted daemon turn will be set aside."}
+                : "I understand this unstarted background turn will be set aside."}
             </span>
           </label>
           <Button

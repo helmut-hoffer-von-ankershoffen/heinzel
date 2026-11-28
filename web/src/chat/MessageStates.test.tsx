@@ -331,7 +331,7 @@ describe("message states", () => {
     renderAt("/doctor");
     const chat = within(await screen.findByRole("complementary", { name: "Chat" }));
     const recovery = within(await chat.findByRole("region", { name: "Resolve an uncertain turn" }));
-    await userEvent.click(await recovery.findByRole("checkbox", { name: /unstarted daemon turn/ }));
+    await userEvent.click(await recovery.findByRole("checkbox", { name: /unstarted background turn/ }));
     status = "unresolved";
     await userEvent.click(recovery.getByRole("button", { name: "Check saved turn" }));
     const uncertain = await recovery.findByRole("checkbox", { name: /will not retry/ });

@@ -221,7 +221,9 @@ export function AgentScheduleReview({
         </div>
       )}
       {review.data?.status === "approved" && (
-        <p role="status">This schedule was approved. Approval alone does not indicate that the daemon is running.</p>
+        <p role="status">
+          This schedule was approved. Approval alone does not indicate that the background service is running.
+        </p>
       )}
       {review.isError && (
         <p role="alert">These terms could not be verified. Refresh the conversation to review them again.</p>

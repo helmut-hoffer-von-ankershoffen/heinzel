@@ -279,7 +279,7 @@ function DurableSessionView({
   };
   const visibleScheduleError = (reason: unknown): string | null => {
     const message = reason instanceof Error ? reason.message : "";
-    return message.startsWith("Check-ins are blocked because the daemon unit version") ? message : null;
+    return message.startsWith("Check-ins are blocked because the background service version") ? message : null;
   };
   const controlRequest = useRef<string | null>(params.get("approval-request"));
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -1845,7 +1845,7 @@ function DaemonTurnInspection({
   return (
     <div>
       <Button type="button" size="sm" variant="outline" onClick={() => setOpen(!open)}>
-        {open ? "Hide turn state" : "Inspect daemon turn"}
+        {open ? "Hide turn state" : "Inspect background turn"}
       </Button>
       {open && (
         <UncertainTurnRecovery sessionId={sessionId} requestId={requestId} allowPendingDaemon onResolved={onResolved} />

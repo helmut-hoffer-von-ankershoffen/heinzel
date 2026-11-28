@@ -34,7 +34,7 @@ def test_the_cli_lists_the_built_in_status_items_with_their_slots(kernel):
     code, entries = hz(kernel, "system.ui.status")
     assert code == 0
     by_id = {entry["id"]: entry for entry in entries}  # type: ignore[union-attr]
-    assert by_id["system.daemon:daemon"]["item"]["text"] == "Daemon not installed"
+    assert by_id["system.daemon:daemon"]["item"]["text"] == "Background service not installed"
     assert by_id["system.daemon:daemon"]["slots"] == {"footer": True}
     agenda = by_id["org:meeting"]
     # Optional: without a usable calendar it degrades, never fails. Which one depends on the installed plugins: none

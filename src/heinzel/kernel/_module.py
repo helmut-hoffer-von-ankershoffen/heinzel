@@ -36,13 +36,14 @@ from heinzel.kernel._lets import (
     SetupLet,
     SetupPhase,
     host_of,
+    served_modes,
 )
 from heinzel.kernel._prerequisites import Homebrew, ManualInstall, PrerequisiteContext, PrerequisiteLet
 from heinzel.kernel._prompter import Prompter
 from heinzel.kernel._sign_in import Grant, SignInLet, SignInProvider, grants_of
 from heinzel.kernel._spec import hookimpl
 from heinzel.kernel.ai._agent_writes import AgentWrites, ByArguments
-from heinzel.kernel.ai._capabilities import CAPABILITIES, MODES, NO_ADAPTER, Mode, Requirement, parse_requirements
+from heinzel.kernel.ai._capabilities import CAPABILITIES, Mode, Requirement, parse_requirements
 from heinzel.kernel.ai._playbooks import (
     AssetType,
     ChatDraftTemplate,
@@ -417,23 +418,8 @@ class Module:
             ValueError: If the capability, a mode or the name is unknown or malformed, a host or link is not a host
                 name or URL, or the hosts or links function takes anything but settings.
         """
-        spec = CAPABILITIES.get(capability)
-        if spec is None:
-            msg = f"Unknown capability {capability!r}; known: {', '.join(sorted(CAPABILITIES))}"
-            raise ValueError(msg)
-        served = frozenset(modes)
-        if not served or not served <= spec.modes or not served <= set(MODES):
-            msg = f"Adapter of {capability} must serve some of {sorted(spec.modes)}, not {sorted(served)}"
-            raise ValueError(msg)
         adapter = name or self.name
-        if not NAME_PATTERN.fullmatch(adapter):
-            msg = f"Adapter name {adapter!r} must match {NAME_PATTERN.pattern}"
-            raise ValueError(msg)
-        if adapter == NO_ADAPTER:
-            msg = (
-                f"Adapter name {NO_ADAPTER!r} is reserved: `[capabilities] <capability> = {NO_ADAPTER!r}` binds nothing"
-            )
-            raise ValueError(msg)
+        served = served_modes(capability, modes, adapter)
         configured = hosts if callable(hosts) else None
         static = () if callable(hosts) else tuple(host_of(host) or host for host in hosts)
         configured_links = links if callable(links) else None

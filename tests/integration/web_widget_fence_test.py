@@ -15,6 +15,7 @@ from heinzel import HeinzelError
 from heinzel.heads import web
 from heinzel.modules.system.client._devices import Devices, digest
 from heinzel.modules.system.client._widget_fence import FenceConflictError, Request
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 SESSION = "fixture-session-token"
@@ -280,10 +281,10 @@ def test_separate_processes_cannot_both_rotate_same_revision(tmp_path):
     ]
     deadline = time.monotonic() + 5
     while not all((tmp_path / value).exists() for value in ("a", "b")) and time.monotonic() < deadline:
-        time.sleep(0.01)
+        time.sleep(scaled(0.01))
     ready = all((tmp_path / value).exists() for value in ("a", "b"))
     (tmp_path / "release").touch()
-    outcomes = [process.communicate(timeout=10)[0].strip() for process in processes]
+    outcomes = [process.communicate(timeout=scaled(10))[0].strip() for process in processes]
     assert ready
     assert all(process.returncode == 0 for process in processes)
     assert sorted(outcomes) == ["lost", "won"]

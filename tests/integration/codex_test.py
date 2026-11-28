@@ -9,10 +9,9 @@ import os
 import sys
 
 import pytest
-from typer.testing import CliRunner
 
 from heinzel import Config, Kernel
-from heinzel.heads.cli import build
+from heinzel.testing.heads import operate
 
 pytestmark = pytest.mark.integration
 
@@ -47,10 +46,10 @@ def codex(tmp_path, monkeypatch):
     return bin_dir / "calls.jsonl"
 
 
-def hz(kernel: Kernel, *args: str) -> tuple[int, dict]:
-    result = CliRunner().invoke(build(kernel), [*args, "--json"])
-    assert result.output.startswith("{"), result.output
-    return result.exit_code, json.loads(result.output)
+def hz(kernel: Kernel, operation: str, **arguments: object) -> tuple[int, dict]:
+    result = operate("cli", kernel, operation, **arguments)
+    assert isinstance(result.payload, dict), result.detail
+    return result.status, result.payload
 
 
 def calls(log) -> list[dict]:
@@ -59,10 +58,10 @@ def calls(log) -> list[dict]:
 
 def test_codex_is_an_access_option_that_is_signed_in_and_tests_read_only(make_kernel, codex):
     kernel = make_kernel(builtins=True)
-    _, listing = hz(kernel, "ai", "access", "list")
+    _, listing = hz(kernel, "ai.access.list")
     [option] = [o for o in listing["options"] if o["name"] == "codex"]
     assert (option["status"], option["runner"]) == ("signed in", "codex")
-    code, report = hz(kernel, "ai", "access", "test", "--name", "codex")
+    code, report = hz(kernel, "ai.access.test", name="codex")
     assert (code, report["ok"], report["detail"]) == (0, True, "OK from codex")
     [*_, run] = calls(codex)
     assert run["args"][:6] == ["exec", "--json", "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check"]
@@ -72,7 +71,7 @@ def test_codex_is_an_access_option_that_is_signed_in_and_tests_read_only(make_ke
 def test_the_chat_and_questions_can_run_on_codex(make_kernel, codex):
     config = Config(files=(), data={"capabilities": {"agent_runner": "codex"}})
     kernel = make_kernel(builtins=True, config=config)
-    code, answer = hz(kernel, "system", "runner", "ask", "What is hz?")
+    code, answer = hz(kernel, "system.runner.ask", prompt="What is hz?")
     assert (code, answer["status"], answer["runner"], answer["draft"]) == (0, "completed", "codex", "OK from codex")
     assert answer["usage"]["cache_read_tokens"] == 10
     assert any("prevents writes, not reads" in warning for warning in answer["warnings"])
@@ -82,6 +81,6 @@ def test_the_chat_and_questions_can_run_on_codex(make_kernel, codex):
 
 def test_doctor_checks_the_bound_codex_login(make_kernel, codex):
     config = Config(files=(), data={"capabilities": {"agent_runner": "codex"}})
-    _, report = hz(make_kernel(builtins=True, config=config), "system", "doctor")
+    _, report = hz(make_kernel(builtins=True, config=config), "system.doctor")
     [check] = report["checks"]["system.runner"]
     assert (check["name"], check["status"]) == ("codex", "up")

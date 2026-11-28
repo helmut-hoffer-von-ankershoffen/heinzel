@@ -103,7 +103,7 @@ async function startStreamingRestart(body: ReadableStream<Uint8Array>) {
     </Providers>,
   );
   await userEvent.setup().click(await screen.findByRole("button", { name: "Restart" }));
-  await screen.findByText("Restarting the daemon…", { selector: "output" });
+  await screen.findByText("Restarting the background service…", { selector: "output" });
   return calls;
 }
 
@@ -155,7 +155,7 @@ describe("Daemon Settings", () => {
         <SettingsDialog section="daemon" initialQuery="" onSection={vi.fn()} onClose={vi.fn()} />
       </Providers>,
     );
-    const controls = await screen.findByRole("region", { name: "Daemon status and controls" });
+    const controls = await screen.findByRole("region", { name: "Background service status and controls" });
     expect(await within(controls).findAllByText("1.2.3")).toHaveLength(installed ? 2 : 1);
     expect(within(controls).getByText("3")).toBeInTheDocument();
     expect(screen.queryByLabelText("Service folder")).not.toBeInTheDocument();
@@ -198,7 +198,7 @@ describe("Daemon Settings", () => {
         <SettingsDialog section="daemon" initialQuery="" onSection={vi.fn()} onClose={vi.fn()} />
       </Providers>,
     );
-    const controls = await screen.findByRole("region", { name: "Daemon status and controls" });
+    const controls = await screen.findByRole("region", { name: "Background service status and controls" });
     const heading = await screen.findByRole("heading", { name: "Service configuration" });
     expect(controls.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(heading.closest(".mt-8")).not.toBeNull();
@@ -220,7 +220,7 @@ describe("Daemon Settings", () => {
   it("confirms Pause and Resume and reconciles the status without replay or reload", async () => {
     const { calls, user } = show();
     await user.click(await screen.findByRole("button", { name: "Pause" }));
-    const paused = screen.getByRole("alertdialog", { name: "Pause the daemon?" });
+    const paused = screen.getByRole("alertdialog", { name: "Pause the background service?" });
     // Plain words; the raw command is for Expert mode only.
     expect(within(paused).getByText("Scheduled work waits until you resume it.")).toBeInTheDocument();
     expect(within(paused).queryByText("hz system daemon pause")).not.toBeInTheDocument();
@@ -232,7 +232,9 @@ describe("Daemon Settings", () => {
     await waitFor(() => expect(resume).toBeEnabled());
     await user.click(resume);
     await user.click(
-      within(screen.getByRole("alertdialog", { name: "Resume the daemon?" })).getByRole("button", { name: "Resume" }),
+      within(screen.getByRole("alertdialog", { name: "Resume the background service?" })).getByRole("button", {
+        name: "Resume",
+      }),
     );
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Running"));
     expect(
@@ -248,7 +250,7 @@ describe("Daemon Settings", () => {
       );
       const label = action === "install" ? "Install" : "Uninstall";
       await user.click(await screen.findByRole("button", { name: label }));
-      const dialog = screen.getByRole("alertdialog", { name: `${label} the daemon?` });
+      const dialog = screen.getByRole("alertdialog", { name: `${label} the background service?` });
       expect(dialog).not.toHaveTextContent(`hz system daemon ${action}`);
       expect(dialog).toHaveTextContent("starts when you sign in");
       expect(calls.filter((request) => request.method === "POST")).toHaveLength(0);
@@ -283,7 +285,7 @@ describe("Daemon Settings", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(await screen.findByText("2.0.0")).toBeInTheDocument();
     expect(screen.getByText("Checking the service")).toBeInTheDocument();
-    expect(screen.getByText("Restart sent. Waiting for the daemon's next check-in.")).toBeInTheDocument();
+    expect(screen.getByText("Restart sent. Waiting for its next check-in.")).toBeInTheDocument();
     expect(calls.filter((request) => new URL(request.url).pathname.endsWith("/restart"))).toHaveLength(1);
   });
 
@@ -318,7 +320,7 @@ describe("Daemon Settings", () => {
       );
       stream.close();
     });
-    expect(await screen.findByText("Restart sent. Waiting for the daemon's next check-in.")).toBeInTheDocument();
+    expect(await screen.findByText("Restart sent. Waiting for its next check-in.")).toBeInTheDocument();
     expect(screen.getByText("Checking the service")).toBeInTheDocument();
     expect(calls.filter((request) => new URL(request.url).pathname.endsWith("/restart"))).toHaveLength(1);
   });
@@ -395,23 +397,21 @@ describe("Daemon Settings", () => {
       </Providers>,
     );
     await userEvent.setup().click(await screen.findByRole("button", { name: "Restart" }));
-    expect(await screen.findByText("The daemon was not restarted. Install it and try again.")).toBeInTheDocument();
+    expect(await screen.findByText("Not restarted. Install the service and try again.")).toBeInTheDocument();
     expect(screen.queryByText("The daemon restarted.")).not.toBeInTheDocument();
   });
 
   it("explains a daemon version mismatch and restarts without a confirmation", async () => {
     const { user } = show({ version: "1.0.0", installed_version: "2.0.0", version_mismatch: true });
-    expect(
-      await screen.findByText("1.0.0 is still running; 2.0.0 is installed. Restart to switch."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Runs 1.0.0; 2.0.0 is installed. Restart.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Restart" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(await screen.findByText("Restart sent. Waiting for the daemon's next check-in.")).toBeInTheDocument();
+    expect(await screen.findByText("Restart sent. Waiting for its next check-in.")).toBeInTheDocument();
   });
 
   it.each([
-    [{ version: null, installed_version: "2.0.0" }, "The running version isn't known yet. Restart to switch to 2.0.0."],
-    [{ version: "2.0.0", installed_version: "2.0.0" }, "The daemon hasn't switched to 2.0.0 yet. Restart to switch."],
+    [{ version: null, installed_version: "2.0.0" }, "Running version unknown. Restart to use 2.0.0."],
+    [{ version: "2.0.0", installed_version: "2.0.0" }, "Not on 2.0.0 yet. Restart to switch."],
   ])("names the versions it knows in a mismatch: %o", async (versions, words) => {
     show({ ...versions, version_mismatch: true });
     expect(await screen.findByText(words)).toBeInTheDocument();
@@ -420,7 +420,7 @@ describe("Daemon Settings", () => {
   it("names the exact pause command in its confirmation only in Expert mode", async () => {
     const { user } = show({}, false, false, true, true);
     await user.click(await screen.findByRole("button", { name: "Pause" }));
-    const paused = screen.getByRole("alertdialog", { name: "Pause the daemon?" });
+    const paused = screen.getByRole("alertdialog", { name: "Pause the background service?" });
     expect(within(paused).getByText("hz system daemon pause")).toBeInTheDocument();
   });
 
@@ -441,28 +441,28 @@ describe("Daemon Settings", () => {
       false,
     );
     await user.click(await screen.findByRole("button", { name: "Restart" }));
-    expect(await screen.findByText("The daemon was not restarted. Install it and try again.")).toBeInTheDocument();
-    expect(screen.queryByText("Restart sent. Waiting for the daemon's next check-in.")).not.toBeInTheDocument();
+    expect(await screen.findByText("Not restarted. Install the service and try again.")).toBeInTheDocument();
+    expect(screen.queryByText("Restart sent. Waiting for its next check-in.")).not.toBeInTheDocument();
   });
 
   it.each([null, false, 0, "unexpected"])("reports an unknown restart result for %s", async (response) => {
     const { user, calls } = show({ loaded: false }, false, false, true, false, response);
     await user.click(await screen.findByRole("button", { name: "Restart" }));
-    expect(await screen.findByText("The restart result is unavailable. Check the daemon status.")).toBeInTheDocument();
+    expect(await screen.findByText("Restart result unavailable. Check the service status.")).toBeInTheDocument();
     const restart = screen.queryByRole("button", { name: "Restart" });
     if (restart) {
       expect(restart).toBeDisabled();
       await user.click(restart);
     }
     expect(calls.filter((request) => new URL(request.url).pathname.endsWith("/restart"))).toHaveLength(1);
-    expect(screen.queryByText("Restart sent. Waiting for the daemon's next check-in.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Restart sent. Waiting for its next check-in.")).not.toBeInTheDocument();
   });
 
   it("shows the failed step and its detail alongside the plain failure message", async () => {
     const { user } = show({ version: "1.0.0", installed_version: "2.0.0", version_mismatch: true }, false, true);
     await user.click(await screen.findByRole("button", { name: "Restart" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("The daemon could not restart. Try again in a moment.");
+    expect(alert).toHaveTextContent("Background service could not restart. Try again soon.");
     expect(alert).not.toHaveTextContent("handover");
     expect(screen.getByText("Checking the service")).toBeInTheDocument();
     expect(screen.getByText("previous handover cannot be verified")).toBeInTheDocument();

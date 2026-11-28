@@ -136,6 +136,7 @@ set of modules truly needs a restart.
 | `system.ui.contributions` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.ui.audio_visualizer` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `team.name` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
+| `team.short_name` | no | Read through the current configuration report when displaying the team label. |
 | `team.repository` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `team.checkout` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `team.layer` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |

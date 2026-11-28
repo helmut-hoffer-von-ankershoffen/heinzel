@@ -8,6 +8,7 @@ import { useConfig, useSetSetting } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { RestartAndApply } from "@/features/runtime/lifecycle/RestartAndApply";
 import { useAutoUpdateHeld } from "@/features/runtime/updates/autoUpdateApi";
+import { TEAM_SHORT_NAME_KEY, useTeamShortName } from "@/features/team/shortName";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { ChannelStatement } from "./ChannelStatement";
@@ -57,11 +58,10 @@ function asConfig(value: unknown): string {
 const AUTO_UPDATE = "hz.auto_update";
 
 export function Row({ setting }: { setting: SchemaSettingInfo }) {
-  return `${setting.section}.${setting.key}` === AUTO_UPDATE ? (
-    <AutoUpdateRow setting={setting} />
-  ) : (
-    <SettingRowEditor setting={setting} managed={null} />
-  );
+  const key = `${setting.section}.${setting.key}`;
+  if (key === AUTO_UPDATE) return <AutoUpdateRow setting={setting} />;
+  if (key === TEAM_SHORT_NAME_KEY) return <TeamShortNameRow setting={setting} />;
+  return <SettingRowEditor setting={setting} managed={null} />;
 }
 
 /** Automatic updates never run while hz runs for development: its switch is off, disabled, and says why. */
@@ -69,7 +69,20 @@ function AutoUpdateRow({ setting }: { setting: SchemaSettingInfo }) {
   return <SettingRowEditor setting={setting} managed={useAutoUpdateHeld()} />;
 }
 
-function SettingRowEditor({ setting, managed }: { setting: SchemaSettingInfo; managed: string | null }) {
+function TeamShortNameRow({ setting }: { setting: SchemaSettingInfo }) {
+  const { suggestion } = useTeamShortName();
+  return <SettingRowEditor setting={setting} managed={null} suggestion={suggestion} />;
+}
+
+function SettingRowEditor({
+  setting,
+  managed,
+  suggestion,
+}: {
+  setting: SchemaSettingInfo;
+  managed: string | null;
+  suggestion?: string;
+}) {
   const save = useSetSetting();
   const [staged, setStaged] = useState<unknown | undefined>(undefined);
   const [editorVersion, setEditorVersion] = useState(0);
@@ -103,7 +116,7 @@ function SettingRowEditor({ setting, managed }: { setting: SchemaSettingInfo; ma
   const commit = (next: unknown) => {
     setDropped(false);
     if (live) {
-      save.mutate({ key, value: next === null ? null : asConfig(next) });
+      save.mutate({ key, value: next === null ? null : key === TEAM_SHORT_NAME_KEY ? toToml(next) : asConfig(next) });
       return;
     }
     setStaged(next);
@@ -166,10 +179,12 @@ function SettingRowEditor({ setting, managed }: { setting: SchemaSettingInfo; ma
       id={inputId}
       value={setting.value === null || setting.value === undefined ? "" : asConfig(setting.value)}
       placeholder={
-        setting.default === null || setting.default === undefined ? t("settings.notSet") : asConfig(setting.default)
+        suggestion ||
+        (setting.default === null || setting.default === undefined ? t("settings.notSet") : asConfig(setting.default))
       }
       numeric={typeof value === "number"}
       disabled={disabled}
+      className={key === TEAM_SHORT_NAME_KEY ? "text-base sm:text-sm" : undefined}
       onCommit={(text) => commit(text === "" ? null : text)}
     />
   );
@@ -305,11 +320,12 @@ type TextValueProps = {
   placeholder: string;
   numeric: boolean;
   disabled: boolean;
+  className?: string;
   onCommit: (text: string) => void;
 };
 
 /** A value edited in place and saved on Enter or when leaving the field; Escape restores it. */
-function TextValue({ id, value, placeholder, numeric, disabled, onCommit }: TextValueProps) {
+function TextValue({ id, value, placeholder, numeric, disabled, className, onCommit }: TextValueProps) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const commit = () => {
@@ -334,6 +350,7 @@ function TextValue({ id, value, placeholder, numeric, disabled, onCommit }: Text
       className={cn(
         "h-8 rounded-lg border border-border bg-input px-2.5 text-sm outline-none placeholder:text-muted-foreground focus:border-muted-foreground/50 disabled:opacity-50",
         numeric ? "w-24 text-right" : "w-60 max-md:w-40",
+        className,
       )}
     />
   );

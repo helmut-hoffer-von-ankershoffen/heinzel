@@ -1,0 +1,78 @@
+"""Feature flags: big work merges dark and stays off until someone switches it on by name (ADR 0115).
+
+A flag hides behaviour, not data: a state schema change follows the rule that schemas are only ever fixed forward.
+Register a flag here when the work starts, and delete it with its checks when the work ships.
+
+The declarations of `heinzel.kernel.ai._features`, which stays the published path: the functions keep it as their
+`__module__` and read `FEATURES` and `RETIRED_FEATURES` there at call time when it is loaded, so setting one there (a
+test's `monkeypatch`) still applies.
+"""
+
+import sys
+from collections.abc import Set as AbstractSet
+from typing import Protocol, cast
+
+_PUBLISHED_MODULE = "heinzel.kernel.ai._features"
+
+FEATURES: dict[str, str] = {
+    "native_audio": "Music tracks from media.heinzel.team in the sound player; a project's hz.toml can't switch it.",
+}
+"""Every flag and what it switches on; everything is off unless named in the setting `features`."""
+
+
+RETIRED_FEATURES = frozenset(
+    {
+        "persistent_web",
+        "sidebar_browser",
+        "durable_agents",
+        "one_chat",
+        "connected_frontdoor",
+        "connected_channels",
+        "captured_writes",
+    }
+)
+"""Flags that shipped or were removed (one_chat: the one kind of chat, ADR 0157; connected_channels: deleted, notices
+and questions go to the owner's own chat, ADR 0160; captured_writes: deleted, ADR 0121 was not built); a setting still
+naming one is ignored, not reported."""
+
+
+class _Flagged(Protocol):
+    """What the flags read of settings (`heinzel.kernel.Settings`)."""
+
+    @property
+    def features(self) -> AbstractSet[str]: ...
+
+
+def _published[T](name: str, default: T) -> T:
+    """`name` on the published path when that module is loaded, else `default`: read on every call."""
+    published = sys.modules.get(_PUBLISHED_MODULE)
+    return default if published is None else cast("T", vars(published).get(name, default))
+
+
+def feature_catalog() -> dict[str, str]:
+    """Return the registered preview flags and their user-facing descriptions."""
+    return _published("FEATURES", FEATURES).copy()
+
+
+def feature_enabled(settings: _Flagged, name: str) -> bool:
+    """Whether the flag `name` is on.
+
+    Raises:
+        KeyError: If `name` is not registered, so a typo in code can't silently leave work dark forever.
+    """
+    if name not in _published("FEATURES", FEATURES):
+        raise KeyError(name)
+    return name in settings.features
+
+
+def unknown_features(settings: _Flagged) -> list[str]:
+    """Names in the setting that no flag has, to report; they switch nothing on."""
+    # Shipped work no longer has a gate; older selected profiles may still name these retired flags.
+    known = _published("FEATURES", FEATURES).keys()
+    return sorted(set(settings.features) - known - _published("RETIRED_FEATURES", RETIRED_FEATURES))
+
+
+for _function in (feature_catalog, feature_enabled, unknown_features):
+    _function.__module__ = _PUBLISHED_MODULE
+
+__all__ = ["FEATURES", "RETIRED_FEATURES", "feature_catalog", "feature_enabled", "unknown_features"]
