@@ -487,6 +487,14 @@ def test_intro_names_combine_members_in_order():
     assert chain.intro_from(["docs: x"]) == "Reliability and maintenance fixes."
 
 
+def test_intro_names_integrated_changes_in_order():
+    message = (
+        "feat: integrate Heinzel 0.9.59 (#1010)\n\nSummary.\n\nIntegrated changes:\n\n"
+        "- Integrates feat(web): first (#5) [bead ab12c]\n- Integrates fix: second\n  wrapped\n"
+    )
+    assert chain.commit_subjects(message) == ["feat(web): first (#5)", "fix: second wrapped"]
+
+
 def test_the_notes_must_name_every_commit_and_every_combine_member():
     notes = f"- a ([abc]({TIP})) ([#5](u))"
     commits = [
