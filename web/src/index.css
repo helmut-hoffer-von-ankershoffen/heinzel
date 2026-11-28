@@ -435,6 +435,10 @@ body {
     min-width: 44px;
     min-height: 44px;
   }
+  /* Every sidebar navigation row, bookmarks included (layout/navRows.ts): one touch target, whatever the theme's row. */
+  .nav-row {
+    min-height: 44px;
+  }
 }
 
 :root {

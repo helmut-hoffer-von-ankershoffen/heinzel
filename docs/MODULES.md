@@ -274,6 +274,7 @@ Keep the built-in browser's bookmarks: a tree of folders and bookmarks.
 | Remove a bookmark, or a folder with everything in it; `restore` brings it back. | `hz system bookmark remove` | `system_bookmark_remove` | — | `POST /api/system/bookmark/remove` | yes | expert |
 | Bring back a removed bookmark or folder to where it was. | `hz system bookmark restore` | `system_bookmark_restore` | — | `POST /api/system/bookmark/restore` | yes | expert |
 | Keep the small icon a bookmarked site showed, per origin. | — | — | — | `POST /api/system/bookmark/favicon` | yes | expert |
+| Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time. | — | — | — | `POST /api/system/bookmark/fetch-favicons` | yes | expert |
 
 ## `system.capability`
 
