@@ -49,6 +49,8 @@ def test_countdown_postpone_and_apply_with_a_fake_newer_release(tmp_path):
         "HZ_STATE_DIR": str(tmp_path / "state"),
         "HZ_LOG_DIR": str(tmp_path / "log"),
         "HZ_SYSTEM_DAEMON__UNIT_DIR": str(tmp_path / "units"),
+        # HOME stays the real one here, so the MCP server switches must not be read from or written to it (ADR 0146).
+        "HZ_CLAUDE_SWITCH_DIR": str(tmp_path / "switch"),
         "HZ_SYSTEM_CREDENTIAL__BACKEND": "environment",
         # This is an existing installation's update journey, with a profile already supplied through normal config.
         # First-run setup is exercised separately by the onboarding and CLI setup journeys.
