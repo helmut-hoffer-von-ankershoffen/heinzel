@@ -1,6 +1,6 @@
 """Chrome's cookies into the built-in browser, for the person only, one chosen site at a time (ADR 0173).
 
-Who may start one: the person at the terminal (`hz ui browser cookies ...` on a terminal) or signed in to the web
+Who may start one: the person at the terminal (`hz ui browser cookie ...` on a terminal) or signed in to the web
 app (Settings > Browser). A Heinzel's turn, an MCP client, a token, a paired device, the daemon and a call with no
 caller are refused here, whatever head they came through; the operations are also on no MCP head, so no agent ever
 sees them as tools. This check cannot hold back code that runs inside a call the person started (a plugin's
@@ -51,8 +51,8 @@ from heinzel.kernel._browser_relay import relay
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._private_control import private_directory
 from heinzel.kernel.ai._agent_writes import caller_or_none
-from heinzel.modules.ui.browser.cookies import _chrome, _crypto, _keychain
-from heinzel.modules.ui.browser.cookies._models import (
+from heinzel.modules.ui.browser.cookie import _chrome, _crypto, _keychain
+from heinzel.modules.ui.browser.cookie._models import (
     ChromeProfileInfo,
     ChromeProfiles,
     CookieImportResult,
@@ -63,9 +63,9 @@ from heinzel.modules.ui.browser.cookies._models import (
     ImportedSites,
     SiteImport,
 )
-from heinzel.modules.ui.browser.cookies._sites import category_of, host_in_site, site_of
+from heinzel.modules.ui.browser.cookie._sites import category_of, host_in_site, site_of
 
-audit = get_logger("browser.cookies")
+audit = get_logger("browser.cookie")
 
 PERSON_AUTHENTICATIONS: Final = frozenset({"cli", "web-session"})
 """The person at this computer's terminal, or signed in to the web app; never a token or a paired device."""
@@ -503,7 +503,7 @@ class CookieImport:
             self._end(grant)
         log_event(
             audit,
-            "browser.cookies.import",
+            "browser.cookie.import",
             by=authentication,
             profile=profile,
             sites=len(chosen),
@@ -646,7 +646,7 @@ class CookieImport:
             for site in chosen:
                 current.pop(site, None)
             self._write_ledger(current)
-        log_event(audit, "browser.cookies.remove", by=authentication, sites=len(chosen), cookies=len(removals))
+        log_event(audit, "browser.cookie.remove", by=authentication, sites=len(chosen), cookies=len(removals))
         return CookieRemoval(sites=chosen, cookies=len(removals))
 
     # --- the desktop ---
@@ -694,7 +694,7 @@ class CookieImport:
         try:
             self._send("cookies_end", {"grant": grant})
         except HeinzelError as exc:
-            log_event(audit, "browser.cookies.grant_not_ended", level=logging.WARNING, error=str(exc))
+            log_event(audit, "browser.cookie.grant_not_ended", level=logging.WARNING, error=str(exc))
 
     def _send(self, action: str, arguments: dict[str, JsonValue]) -> dict[str, JsonValue]:
         """Hand one request to the desktop, here or through the process that holds its bridge.

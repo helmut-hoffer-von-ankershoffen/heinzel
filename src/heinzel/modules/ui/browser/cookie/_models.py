@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from heinzel.modules.ui.browser.cookies._sites import Category
+from heinzel.modules.ui.browser.cookie._sites import Category
 
 
 class ChromeProfileInfo(BaseModel):

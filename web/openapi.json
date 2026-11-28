@@ -24819,7 +24819,7 @@
         "title": "system_state_reset_Input",
         "type": "object"
       },
-      "ui_browser_cookies_import_Input": {
+      "ui_browser_cookie_import_Input": {
         "additionalProperties": false,
         "properties": {
           "profile": {
@@ -24843,10 +24843,10 @@
         "required": [
           "site"
         ],
-        "title": "ui_browser_cookies_import_Input",
+        "title": "ui_browser_cookie_import_Input",
         "type": "object"
       },
-      "ui_browser_cookies_remove_Input": {
+      "ui_browser_cookie_remove_Input": {
         "additionalProperties": false,
         "properties": {
           "every": {
@@ -24872,7 +24872,7 @@
             "title": "Site"
           }
         },
-        "title": "ui_browser_cookies_remove_Input",
+        "title": "ui_browser_cookie_remove_Input",
         "type": "object"
       }
     }
@@ -35647,15 +35647,15 @@
         ]
       }
     },
-    "/ui/browser/cookies/import": {
+    "/ui/browser/cookie/import": {
       "post": {
         "description": "Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.",
-        "operationId": "ui_browser_cookies_import",
+        "operationId": "ui_browser_cookie_import",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ui_browser_cookies_import_Input"
+                "$ref": "#/components/schemas/ui_browser_cookie_import_Input"
               }
             }
           },
@@ -35689,10 +35689,10 @@
         ]
       }
     },
-    "/ui/browser/cookies/imported": {
+    "/ui/browser/cookie/imported": {
       "get": {
         "description": "List the sites whose Chrome cookies are in the built-in browser.",
-        "operationId": "ui_browser_cookies_imported",
+        "operationId": "ui_browser_cookie_imported",
         "responses": {
           "200": {
             "content": {
@@ -35711,10 +35711,10 @@
         ]
       }
     },
-    "/ui/browser/cookies/preview": {
+    "/ui/browser/cookie/preview": {
       "get": {
         "description": "Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.",
-        "operationId": "ui_browser_cookies_preview",
+        "operationId": "ui_browser_cookie_preview",
         "parameters": [
           {
             "description": "Chrome's profile folder, such as Default or Profile 1.",
@@ -35757,10 +35757,10 @@
         ]
       }
     },
-    "/ui/browser/cookies/profiles": {
+    "/ui/browser/cookie/profiles": {
       "get": {
         "description": "List the Chrome profiles on this Mac you can import sign-ins from.",
-        "operationId": "ui_browser_cookies_profiles",
+        "operationId": "ui_browser_cookie_profiles",
         "responses": {
           "200": {
             "content": {
@@ -35779,15 +35779,15 @@
         ]
       }
     },
-    "/ui/browser/cookies/remove": {
+    "/ui/browser/cookie/remove": {
       "post": {
         "description": "Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.",
-        "operationId": "ui_browser_cookies_remove",
+        "operationId": "ui_browser_cookie_remove",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ui_browser_cookies_remove_Input"
+                "$ref": "#/components/schemas/ui_browser_cookie_remove_Input"
               }
             }
           },

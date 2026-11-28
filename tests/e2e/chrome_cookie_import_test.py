@@ -16,7 +16,7 @@ import pytest
 
 from heinzel import Config
 from heinzel.heads import web
-from heinzel.modules.ui.browser.cookies._service import AGENTS_ACT, CookieImport
+from heinzel.modules.ui.browser.cookie._service import AGENTS_ACT, CookieImport
 from tests._fake_chrome import EXPIRES, PASSWORD, SECRETS, fixture_cipher, make_chrome
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer

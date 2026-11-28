@@ -17,9 +17,9 @@ from heinzel.kernel._browser_relay import relay
 from heinzel.kernel._exposure import API_PRIVATE, MCP_HTTP, MCP_STDIO, exposed
 from heinzel.kernel._identity import LOCAL_PERMISSIONS
 from heinzel.modules.system.runner.chat._service import ChatService
-from heinzel.modules.ui.browser.cookies import _chrome, _crypto, _keychain
-from heinzel.modules.ui.browser.cookies import consent_list as cli_consent_list
-from heinzel.modules.ui.browser.cookies._service import (
+from heinzel.modules.ui.browser.cookie import _chrome, _crypto, _keychain
+from heinzel.modules.ui.browser.cookie import consent_list as cli_consent_list
+from heinzel.modules.ui.browser.cookie._service import (
     AGENTS_ACT,
     ALWAYS_ALLOW,
     CookieImport,
@@ -28,14 +28,14 @@ from heinzel.modules.ui.browser.cookies._service import (
     forward,
     wire_cookie,
 )
-from heinzel.modules.ui.browser.cookies._sites import category_of, site_of
+from heinzel.modules.ui.browser.cookie._sites import category_of, site_of
 from tests._fake_chrome import EXPIRES, FUTURE, NOW, PASSWORD, SECRETS, encrypt, fixture_cipher, make_chrome
 
 pytestmark = pytest.mark.unit
 
-_service = importlib.import_module("heinzel.modules.ui.browser.cookies._service")  # the package names a function so
+_service = importlib.import_module("heinzel.modules.ui.browser.cookie._service")  # the package names a function so
 
-QUALNAME = "ui.browser.cookies"
+QUALNAME = "ui.browser.cookie"
 
 
 GRANT = "g" * 43
@@ -398,7 +398,7 @@ def test_values_are_in_no_log_result_or_ledger(kernel, service, desktop, caplog)
     seen = "\n".join([*outputs, ledger, caplog.text, *(repr(record.__dict__) for record in caplog.records)])
     assert not [secret for secret in SECRETS if secret in seen]
     assert PASSWORD.decode() not in seen
-    [line] = [record for record in caplog.records if record.getMessage() == "browser.cookies.import"]
+    [line] = [record for record in caplog.records if record.getMessage() == "browser.cookie.import"]
     assert "sid" not in repr(line.__dict__)
     cookie = _chrome.read(service._chrome / "Default", values=True)[1][0]
     assert "secret" not in repr(cookie)
@@ -678,8 +678,8 @@ def test_two_owners_under_one_generic_second_level_are_two_sites(kernel, tmp_pat
 
 
 def test_the_cli_head_with_a_piped_yes_imports_nothing(kernel, service, desktop, password):
-    """`hz ui browser cookies import` with `y` on a pipe: no terminal, so the courtesy question already says no."""
-    result = CliRunner().invoke(build(kernel), ["ui", "browser", "cookies", "import", "example.org"], input="y\n")
+    """`hz ui browser cookie import` with `y` on a pipe: no terminal, so the courtesy question already says no."""
+    result = CliRunner().invoke(build(kernel), ["ui", "browser", "cookie", "import", "example.org"], input="y\n")
     assert result.exit_code != 0
     assert "Nothing was imported" in result.output
     assert password.asked == 0

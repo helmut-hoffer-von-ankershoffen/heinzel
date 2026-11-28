@@ -13,7 +13,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from heinzel.modules.ui.browser.cookies import _crypto
+from heinzel.modules.ui.browser.cookie import _crypto
 
 PASSWORD = b"made-up-safe-storage-password"
 """The fake Safe Storage password; never a real one."""

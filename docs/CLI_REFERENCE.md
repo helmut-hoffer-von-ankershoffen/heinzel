@@ -5402,16 +5402,16 @@ $ hz ui browser [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `cookies`: (expert) Bring your Chrome sign-ins into...
+* `cookie`: (expert) Bring your Chrome sign-ins into...
 
-#### `hz ui browser cookies`
+#### `hz ui browser cookie`
 
 (expert) Bring your Chrome sign-ins into the built-in browser, one site at a time.
 
 **Usage**:
 
 ```console
-$ hz ui browser cookies [OPTIONS] COMMAND [ARGS]...
+$ hz ui browser cookie [OPTIONS] COMMAND [ARGS]...
 ```
 
 **Options**:
@@ -5426,14 +5426,14 @@ $ hz ui browser cookies [OPTIONS] COMMAND [ARGS]...
 * `profiles`: (expert) List the Chrome profiles on this...
 * `remove`: (expert) Take a site&#x27;s imported cookies...
 
-##### `hz ui browser cookies import`
+##### `hz ui browser cookie import`
 
 (expert) Import the chosen sites&#x27; Chrome cookies into the built-in browser; the desktop app asks you first.
 
 **Usage**:
 
 ```console
-$ hz ui browser cookies import [OPTIONS] {site}...
+$ hz ui browser cookie import [OPTIONS] {site}...
 ```
 
 **Arguments**:
@@ -5447,14 +5447,14 @@ $ hz ui browser cookies import [OPTIONS] {site}...
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
-##### `hz ui browser cookies imported`
+##### `hz ui browser cookie imported`
 
 (expert) List the sites whose Chrome cookies are in the built-in browser.
 
 **Usage**:
 
 ```console
-$ hz ui browser cookies imported [OPTIONS]
+$ hz ui browser cookie imported [OPTIONS]
 ```
 
 **Options**:
@@ -5463,14 +5463,14 @@ $ hz ui browser cookies imported [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
-##### `hz ui browser cookies preview`
+##### `hz ui browser cookie preview`
 
 (expert) Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
 
 **Usage**:
 
 ```console
-$ hz ui browser cookies preview [OPTIONS]
+$ hz ui browser cookie preview [OPTIONS]
 ```
 
 **Options**:
@@ -5480,14 +5480,14 @@ $ hz ui browser cookies preview [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
-##### `hz ui browser cookies profiles`
+##### `hz ui browser cookie profiles`
 
 (expert) List the Chrome profiles on this Mac you can import sign-ins from.
 
 **Usage**:
 
 ```console
-$ hz ui browser cookies profiles [OPTIONS]
+$ hz ui browser cookie profiles [OPTIONS]
 ```
 
 **Options**:
@@ -5496,14 +5496,14 @@ $ hz ui browser cookies profiles [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
-##### `hz ui browser cookies remove`
+##### `hz ui browser cookie remove`
 
 (expert) Take a site&#x27;s imported cookies out of the built-in browser again; the desktop app asks you first.
 
 **Usage**:
 
 ```console
-$ hz ui browser cookies remove [OPTIONS]
+$ hz ui browser cookie remove [OPTIONS]
 ```
 
 **Options**:

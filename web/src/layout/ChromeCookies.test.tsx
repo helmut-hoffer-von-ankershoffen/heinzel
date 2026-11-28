@@ -36,10 +36,10 @@ function mount() {
 it("lists the sites, ticks none, keeps sensitive ones out of Select all and imports only the ticked", async () => {
   let imported = { sites: [] as object[] };
   const api = mockApi({
-    "/api/ui/browser/cookies/profiles": PROFILES,
-    "/api/ui/browser/cookies/imported": () => imported,
-    "/api/ui/browser/cookies/preview": SITES,
-    "/api/ui/browser/cookies/import": () => {
+    "/api/ui/browser/cookie/profiles": PROFILES,
+    "/api/ui/browser/cookie/imported": () => imported,
+    "/api/ui/browser/cookie/preview": SITES,
+    "/api/ui/browser/cookie/import": () => {
       imported = { sites: [{ site: "example.org", cookies: 3, profile: "Default", at: "2026-11-28T10:00:00Z" }] };
       return { profile: "Default", sites: [{ site: "example.org", imported: 3, skipped: 0 }], imported: 3, skipped: 0 };
     },
@@ -70,7 +70,7 @@ it("lists the sites, ticks none, keeps sensitive ones out of Select all and impo
   fireEvent.click(within(dialog).getByRole("button", { name: "Import" }));
   expect(await screen.findByText("Imported 3 cookies for 1 site")).toBeVisible();
   expect(screen.queryByRole("dialog")).toBeNull();
-  const call = api.calls.find((request) => new URL(request.url).pathname === "/api/ui/browser/cookies/import");
+  const call = api.calls.find((request) => new URL(request.url).pathname === "/api/ui/browser/cookie/import");
   expect(await call?.json()).toEqual({ profile: "Default", site: ["example.org"] });
   expect(await screen.findByText("1 site imported from Chrome")).toBeVisible();
 });
@@ -81,9 +81,9 @@ it("removes one imported site on its own", async () => {
     { site: "example.co.uk", cookies: 1, profile: "Default", at: "2026-11-28T10:00:00Z" },
   ];
   const api = mockApi({
-    "/api/ui/browser/cookies/profiles": PROFILES,
-    "/api/ui/browser/cookies/imported": () => ({ sites }),
-    "/api/ui/browser/cookies/remove": () => {
+    "/api/ui/browser/cookie/profiles": PROFILES,
+    "/api/ui/browser/cookie/imported": () => ({ sites }),
+    "/api/ui/browser/cookie/remove": () => {
       sites = sites.filter((item) => item.site !== "example.org");
       return { sites: ["example.org"], cookies: 3 };
     },
@@ -95,16 +95,16 @@ it("removes one imported site on its own", async () => {
   ).toBeVisible();
   await waitFor(() => expect(screen.queryByRole("button", { name: "Remove example.org" })).toBeNull());
   expect(screen.getByRole("button", { name: "Remove example.co.uk" })).toBeVisible();
-  const call = api.calls.find((request) => new URL(request.url).pathname === "/api/ui/browser/cookies/remove");
+  const call = api.calls.find((request) => new URL(request.url).pathname === "/api/ui/browser/cookie/remove");
   expect(await call?.json()).toEqual({ site: ["example.org"], every: false });
 });
 
 it("says why an import failed and keeps the dialog open", async () => {
   mockApi({
-    "/api/ui/browser/cookies/profiles": PROFILES,
-    "/api/ui/browser/cookies/imported": { sites: [] },
-    "/api/ui/browser/cookies/preview": SITES,
-    "/api/ui/browser/cookies/import": {
+    "/api/ui/browser/cookie/profiles": PROFILES,
+    "/api/ui/browser/cookie/imported": { sites: [] },
+    "/api/ui/browser/cookie/preview": SITES,
+    "/api/ui/browser/cookie/import": {
       status: 400,
       body: { error: "macOS did not allow reading Chrome's Safe Storage password, so nothing was imported." },
     },
@@ -119,8 +119,8 @@ it("says why an import failed and keeps the dialog open", async () => {
 
 it("says it is not available where the computer cannot import", async () => {
   mockApi({
-    "/api/ui/browser/cookies/profiles": { supported: false, reason: "Importing from Chrome works on macOS only." },
-    "/api/ui/browser/cookies/imported": { sites: [] },
+    "/api/ui/browser/cookie/profiles": { supported: false, reason: "Importing from Chrome works on macOS only." },
+    "/api/ui/browser/cookie/imported": { sites: [] },
   });
   mount();
   expect(await screen.findByText("Not available on this computer")).toBeVisible();

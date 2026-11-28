@@ -4723,7 +4723,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/ui/browser/cookies/import": {
+    "/ui/browser/cookie/import": {
         parameters: {
             query?: never;
             header?: never;
@@ -4736,14 +4736,14 @@ export interface paths {
          * Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.
          * @description Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.
          */
-        post: operations["ui_browser_cookies_import"];
+        post: operations["ui_browser_cookie_import"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/ui/browser/cookies/imported": {
+    "/ui/browser/cookie/imported": {
         parameters: {
             query?: never;
             header?: never;
@@ -4754,7 +4754,7 @@ export interface paths {
          * List the sites whose Chrome cookies are in the built-in browser.
          * @description List the sites whose Chrome cookies are in the built-in browser.
          */
-        get: operations["ui_browser_cookies_imported"];
+        get: operations["ui_browser_cookie_imported"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4763,7 +4763,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/ui/browser/cookies/preview": {
+    "/ui/browser/cookie/preview": {
         parameters: {
             query?: never;
             header?: never;
@@ -4774,7 +4774,7 @@ export interface paths {
          * Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
          * @description Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
          */
-        get: operations["ui_browser_cookies_preview"];
+        get: operations["ui_browser_cookie_preview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4783,7 +4783,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/ui/browser/cookies/profiles": {
+    "/ui/browser/cookie/profiles": {
         parameters: {
             query?: never;
             header?: never;
@@ -4794,7 +4794,7 @@ export interface paths {
          * List the Chrome profiles on this Mac you can import sign-ins from.
          * @description List the Chrome profiles on this Mac you can import sign-ins from.
          */
-        get: operations["ui_browser_cookies_profiles"];
+        get: operations["ui_browser_cookie_profiles"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4803,7 +4803,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/ui/browser/cookies/remove": {
+    "/ui/browser/cookie/remove": {
         parameters: {
             query?: never;
             header?: never;
@@ -4816,7 +4816,7 @@ export interface paths {
          * Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.
          * @description Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.
          */
-        post: operations["ui_browser_cookies_remove"];
+        post: operations["ui_browser_cookie_remove"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19117,8 +19117,8 @@ export interface components {
         system_state_push_Input: Record<string, never>;
         /** system_state_reset_Input */
         system_state_reset_Input: Record<string, never>;
-        /** ui_browser_cookies_import_Input */
-        ui_browser_cookies_import_Input: {
+        /** ui_browser_cookie_import_Input */
+        ui_browser_cookie_import_Input: {
             /**
              * Profile
              * @description Chrome's profile folder, such as Default or Profile 1.
@@ -19131,8 +19131,8 @@ export interface components {
              */
             site: string[];
         };
-        /** ui_browser_cookies_remove_Input */
-        ui_browser_cookies_remove_Input: {
+        /** ui_browser_cookie_remove_Input */
+        ui_browser_cookie_remove_Input: {
             /**
              * Every
              * @description Remove the imported cookies of every site.
@@ -19579,8 +19579,8 @@ export type SchemaSystemConnectorOpenInput = components['schemas']['system_conne
 export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['schemas']['system_runner_chat_propose_release_draft_share_Input'];
 export type SchemaSystemStatePushInput = components['schemas']['system_state_push_Input'];
 export type SchemaSystemStateResetInput = components['schemas']['system_state_reset_Input'];
-export type SchemaUiBrowserCookiesImportInput = components['schemas']['ui_browser_cookies_import_Input'];
-export type SchemaUiBrowserCookiesRemoveInput = components['schemas']['ui_browser_cookies_remove_Input'];
+export type SchemaUiBrowserCookieImportInput = components['schemas']['ui_browser_cookie_import_Input'];
+export type SchemaUiBrowserCookieRemoveInput = components['schemas']['ui_browser_cookie_remove_Input'];
 export type $defs = Record<string, never>;
 export interface operations {
     web_chatgpt_sign_in: {
@@ -26476,7 +26476,7 @@ export interface operations {
             };
         };
     };
-    ui_browser_cookies_import: {
+    ui_browser_cookie_import: {
         parameters: {
             query?: never;
             header?: never;
@@ -26485,7 +26485,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ui_browser_cookies_import_Input"];
+                "application/json": components["schemas"]["ui_browser_cookie_import_Input"];
             };
         };
         responses: {
@@ -26509,7 +26509,7 @@ export interface operations {
             };
         };
     };
-    ui_browser_cookies_imported: {
+    ui_browser_cookie_imported: {
         parameters: {
             query?: never;
             header?: never;
@@ -26529,7 +26529,7 @@ export interface operations {
             };
         };
     };
-    ui_browser_cookies_preview: {
+    ui_browser_cookie_preview: {
         parameters: {
             query?: {
                 /** @description Chrome's profile folder, such as Default or Profile 1. */
@@ -26561,7 +26561,7 @@ export interface operations {
             };
         };
     };
-    ui_browser_cookies_profiles: {
+    ui_browser_cookie_profiles: {
         parameters: {
             query?: never;
             header?: never;
@@ -26581,7 +26581,7 @@ export interface operations {
             };
         };
     };
-    ui_browser_cookies_remove: {
+    ui_browser_cookie_remove: {
         parameters: {
             query?: never;
             header?: never;
@@ -26590,7 +26590,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ui_browser_cookies_remove_Input"];
+                "application/json": components["schemas"]["ui_browser_cookie_remove_Input"];
             };
         };
         responses: {

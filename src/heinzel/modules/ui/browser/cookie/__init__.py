@@ -18,17 +18,17 @@ from rich.text import Text
 
 from heinzel import Kernel, Module
 from heinzel.kernel import Prompter
-from heinzel.modules.ui.browser.cookies._models import (
+from heinzel.modules.ui.browser.cookie._models import (
     ChromeProfiles,
     CookieImportResult,
     CookieRemoval,
     CookieSites,
     ImportedSites,
 )
-from heinzel.modules.ui.browser.cookies._service import AGENTS_ACT, ALWAYS_ALLOW, CookieImport
-from heinzel.modules.ui.browser.cookies._sites import category_of
+from heinzel.modules.ui.browser.cookie._service import AGENTS_ACT, ALWAYS_ALLOW, CookieImport
+from heinzel.modules.ui.browser.cookie._sites import category_of
 
-module = Module("cookies", "Bring your Chrome sign-ins into the built-in browser, one site at a time.")
+module = Module("cookie", "Bring your Chrome sign-ins into the built-in browser, one site at a time.")
 
 
 def _service(kernel: Kernel) -> CookieImport:

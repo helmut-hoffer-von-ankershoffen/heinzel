@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Final, cast
 
 from heinzel.kernel import HeinzelError
-from heinzel.modules.ui.browser.cookies._sites import site_of
+from heinzel.modules.ui.browser.cookie._sites import site_of
 
 PROFILE: Final = re.compile(r"(Default|Profile [1-9][0-9]{0,2})")
 LOCAL_STATE_LIMIT: Final = 4 * 1024 * 1024
@@ -96,7 +96,7 @@ def profile_folder(chrome: Path, profile: str) -> Path:
         HeinzelError: If `profile` is not a profile Chrome lists here.
     """
     if not PROFILE.fullmatch(profile) or profile not in {item.id for item in profiles(chrome)}:
-        msg = f"Chrome has no profile {profile!r} here; `hz ui browser cookies profiles` lists them."
+        msg = f"Chrome has no profile {profile!r} here; `hz ui browser cookie profiles` lists them."
         raise HeinzelError(msg)
     return chrome / profile
 

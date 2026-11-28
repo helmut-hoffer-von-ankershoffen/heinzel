@@ -26,18 +26,18 @@ export function ChromeCookies() {
   const [status, setStatus] = useState<{ text: string; failed: boolean } | null>(null);
   const profiles = useQuery({
     queryKey: keys.ui.browserCookies.profiles,
-    queryFn: () => unwrap(api.GET("/ui/browser/cookies/profiles")),
+    queryFn: () => unwrap(api.GET("/ui/browser/cookie/profiles")),
   });
   const imported = useQuery({
     queryKey: keys.ui.browserCookies.imported,
-    queryFn: () => unwrap(api.GET("/ui/browser/cookies/imported")),
+    queryFn: () => unwrap(api.GET("/ui/browser/cookie/imported")),
   });
   if (!profiles.data) return null;
   const sites = imported.data?.sites ?? [];
   const remove = async (site: string) => {
     setStatus(null);
     try {
-      await unwrap(api.POST("/ui/browser/cookies/remove", { body: { site: [site], every: false } }));
+      await unwrap(api.POST("/ui/browser/cookie/remove", { body: { site: [site], every: false } }));
       setStatus({ text: t("cookies.removed", { site }), failed: false });
     } catch (error) {
       setStatus({ text: t("cookies.removeFailed", { site, reason: reason(error) }), failed: true });
@@ -112,7 +112,7 @@ function ImportDialog({
   const [failure, setFailure] = useState<string | null>(null);
   const preview = useQuery({
     queryKey: keys.ui.browserCookies.preview(profile),
-    queryFn: () => unwrap(api.GET("/ui/browser/cookies/preview", { params: { query: { profile } } })),
+    queryFn: () => unwrap(api.GET("/ui/browser/cookie/preview", { params: { query: { profile } } })),
   });
   const all = preview.data?.sites ?? [];
   const shown = useMemo(() => all.filter((item) => item.site.includes(filter.trim().toLowerCase())), [all, filter]);
@@ -129,7 +129,7 @@ function ImportDialog({
     setFailure(null);
     try {
       const result = await unwrap(
-        api.POST("/ui/browser/cookies/import", { body: { profile, site: [...chosen].sort() } }),
+        api.POST("/ui/browser/cookie/import", { body: { profile, site: [...chosen].sort() } }),
       );
       const count = result.imported ?? 0;
       const sites = (result.sites ?? []).length;

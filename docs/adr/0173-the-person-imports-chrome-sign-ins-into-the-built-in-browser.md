@@ -49,7 +49,7 @@ and keeps values between Chrome's file and the browser's store.
 
 **Who may.**
 
-`hz ui browser cookies` (`profiles`, `preview`, `import`, `imported`, `remove`) is on the `cli` and `web` heads only,
+`hz ui browser cookie` (`profiles`, `preview`, `import`, `imported`, `remove`) is on the `cli` and `web` heads only,
 never MCP, so no agent sees it as a tool and no chat tool policy offers it. Every call checks, in the service, that
 the head named the person as caller (`Caller.kind == "person"`) and that the authentication is `cli` or
 `web-session`; a Heinzel's turn, `mcp-stdio`, a token (`api-bearer`, even the owner's), a paired device or the widget
@@ -130,7 +130,7 @@ The ledger `ui/browser-cookies.json` (state folder, mode 0600, read without foll
 Chrome profile, the time and each cookie's URL, name, domain and path, never a value; it is what `remove` undoes.
 It is written after every batch the desktop took (a batch is at most 40 KiB), so a hand-over that fails half way
 (the desktop timed out or quit) still leaves an undo for every cookie that came in.
-The audit lines `browser.cookies.import` and `browser.cookies.remove` hold who (`cli`/`web-session`), the profile
+The audit lines `browser.cookie.import` and `browser.cookie.remove` hold who (`cli`/`web-session`), the profile
 and counts. Results hold sites and counts. No telemetry event exists for any of this.
 
 **Undo.**
@@ -165,7 +165,7 @@ data (ADR 0140) still removes everything.
 
 ### Confirmation
 
-- `tests/unit/modules/ui_browser_cookies_test.py`: a synthetic Chrome folder and a made-up password; decryption
+- `tests/unit/modules/ui_browser_cookie_test.py`: a synthetic Chrome folder and a made-up password; decryption
   (v10, v11, version 23 and 24, host binding, wrong key), the macOS cipher on macOS, sites and categories, profile
   path checks, the dry run without the Keychain, attribute mapping, refusals for every non-person caller and on
   other systems, no exposure on MCP or chat tools, no value in any log, result or the ledger, the per-site undo, the
