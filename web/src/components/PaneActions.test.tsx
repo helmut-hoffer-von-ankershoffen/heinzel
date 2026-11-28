@@ -200,6 +200,40 @@ describe("PaneActions", () => {
     expect(screen.getByRole("button", { name: "Uninstall" })).toHaveClass("bg-bad");
   });
 
+  it("commits a dialog row in solid ink, never the rust accent; red when it destroys", () => {
+    render(
+      <PaneActions align="end" words="all">
+        <PaneAction icon={X} onClick={() => {}}>
+          Cancel
+        </PaneAction>
+        <PaneAction icon={Plug} primary onClick={() => {}}>
+          Install
+        </PaneAction>
+      </PaneActions>,
+    );
+    const commit = screen.getByRole("button", { name: "Install" });
+    expect(commit).toHaveClass("bg-foreground", "text-background");
+    expect(commit).not.toHaveClass("bg-primary");
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass("border");
+  });
+
+  it("draws a primary lead outside a dialog row outlined, and warns in development", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    render(
+      <PaneActions>
+        <PaneAction icon={Plug} primary onClick={() => {}}>
+          Connect
+        </PaneAction>
+      </PaneActions>,
+    );
+    const lead = screen.getByRole("button", { name: "Connect" });
+    expect(lead).toHaveClass("border");
+    expect(lead).not.toHaveClass("bg-primary");
+    expect(lead).not.toHaveClass("bg-foreground");
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/committing action of a dialog row/));
+    warn.mockRestore();
+  });
+
   it("puts chrome as ghost icons at the right of the title row", () => {
     render(
       <PaneTitle

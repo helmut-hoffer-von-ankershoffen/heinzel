@@ -152,7 +152,7 @@ type Target = { onClick?: () => void; to?: string; href?: string };
 /**
  * One action. `icon` is required and `children` are its words: shown beside the icon when the row says so (the
  * lead, or every action of a dialog's row), otherwise the accessible name and the tooltip. Outlined; `primary` is
- * the container's one filled action, `destructive` is red (and last, behind a confirming dialog), `ghost` is chrome
+ * a dialog row's committing action in solid ink (outlined anywhere else), `destructive` is red (and last, behind a confirming dialog), `ghost` is chrome
  * or a list row's action. `to` navigates inside the app, `href` opens outside it in a new tab.
  */
 export function PaneAction({
@@ -192,19 +192,25 @@ export function PaneAction({
       leave();
     };
   }
+  // Solid ink only for a dialog row's committing action; elsewhere a lead stands out by its words, outlined (ceoe).
+  const commits = primary && slot.words === "all";
+  if (primary && !commits && import.meta.env.DEV)
+    console.warn(
+      'PaneAction primary is the committing action of a dialog row (PaneActions words="all"); drawn outlined',
+    );
   const words = slot.words === "all" || ((slot.words === "lead" || slot.words === "wrap") && slot.index === 0);
   // The lead of a wrapped row fills its own line. `whitespace-nowrap` keeps its words on one line, so a lead too
   // wide even alone overflows measurably and steps to its icon instead of breaking its words onto a second line.
   const alone = slot.words === "wrap" && slot.index === 0;
   const look = {
     size: "sm" as const,
-    variant: primary ? ("default" as const) : ghost ? ("ghost" as const) : ("outline" as const),
+    variant: commits ? ("solid" as const) : ghost ? ("ghost" as const) : ("outline" as const),
     className: cn(
       "shrink-0 pointer-coarse:h-11",
       !words && "w-8 px-0 pointer-coarse:w-11",
       alone && "basis-full whitespace-nowrap",
       // Red: the outlined icon in place, or the filled committing button of a dialog that destroys something.
-      destructive && (primary ? "bg-bad text-white" : "text-bad"),
+      destructive && (commits ? "bg-bad text-white" : "text-bad"),
       className,
     ),
     "data-pane-action": words ? "text" : "icon",

@@ -163,3 +163,18 @@ it("keeps every action on the shared components: no new hand-drawn divider, end 
   expect(counts.unnamed).toEqual(UNNAMED_ICONS);
   expect(counts.raw).toEqual(RAW);
 });
+
+it("keeps rust a state: no accent-filled action, no default variant, primary only beside a dialog row", () => {
+  const violations: string[] = [];
+  for (const [file, source] of sources) {
+    // The Button itself names the alias it keeps for plugin views.
+    if (!file.endsWith("/ui/button.tsx") && /variant=["{]+default/.test(source))
+      violations.push(`${file}: variant="default" is an alias for plugin views; actions are outline or solid`);
+    const primaries = openingTags(source, "PaneAction").filter((tag) => /\sprimary\b/.test(tag));
+    if (primaries.length && !/words[=:] ?\{?"all"/.test(source))
+      violations.push(`${file}: primary is a dialog row's committing action (PaneActions words="all")`);
+    for (const tag of [...openingTags(source, "Button"), ...openingTags(source, "PaneAction")])
+      if (/\bbg-primary\b(?!\/)/.test(tag)) violations.push(`${file}: bg-primary fill on an action`);
+  }
+  expect(violations).toEqual([]);
+});

@@ -137,12 +137,16 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
    targets. Only a lead too wide even alone draws as an icon. Measured before paint and again on every resize, so a
    row that grows gets its one line back. Words never truncate.
 4. **Dialogs answer a question**, so their row is right-aligned and every action keeps its words: Cancel (outline)
-   first, the committing action (filled) last, red when it destroys something. Inline confirmations follow the same
+   first, the committing action (solid ink) last, red when it destroys something. Inline confirmations follow the same
    order. A destructive action anywhere else is a red icon that opens such a dialog.
 5. **One look.** Buttons are 32px high, with a 44px minimum target on touch-capable devices and at phone viewport sizes.
    Icon-only buttons are as wide as high, with 16px icons and 6px gaps.
-   Content actions are outlined; the one `primary` per container is filled; chrome and list-row actions are ghost.
-   A disabled action is the same button dimmed. Pages put at most two outlined icon+words actions in their header.
+   Content actions are outlined, chrome and list-row actions are ghost; the lead stands out by its words, never by a
+   fill. The only filled action is the committing action of a dialog or inline confirmation: solid ink
+   (`color-foreground` on `color-background`, `PaneAction primary` in a `words="all"` row), red when it destroys.
+   `color-primary` is never an action's fill: rust always means a state (the chosen segment or chip, a switch that
+   is on, a count that wants attention, progress). A disabled action is the same button dimmed. Pages put at most two
+   outlined icon+words actions in their header.
 6. **No links as actions.** A text link exists only inside running text (see Links below). `to=` navigates inside
    the app (a real link styled as a button), `href=` opens outside it in a new tab.
 7. **Exception:** the version pane (about card and release notes are prose), marked `freeform` with its reason.
@@ -161,7 +165,7 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
 
 | Container | Good |
 |---|---|
-| Heinzelmännchen pane, empty | "No persisted Heinzels yet."; divider; [+ Create a personal Heinzel] (primary) [💬] |
+| Heinzelmännchen pane, empty | "No persisted Heinzels yet."; divider; [+ Create a personal Heinzel] [💬] |
 | Calendar pane | Now and next meeting; divider; [🎥 Join] [📅 Open calendar] [🛡 Allow changes] until the connector may write, then [Decline] [Extend] [Running late] instead of Allow |
 | Calendar side pane | Day-grouped agenda, dates in sticky day headers, times in rows; divider; [📅 Today] [‹] [›] [🔧] |
 | System health pane | Check summary; divider; [🩺 Open Doctor] [⟳] |

@@ -337,12 +337,12 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
           </PaneAction>
         )}
         {setUp && (
-          <PaneAction key="background" icon={service === "paused" ? Play : BellRing} primary onClick={backgroundAction}>
+          <PaneAction key="background" icon={service === "paused" ? Play : BellRing} onClick={backgroundAction}>
             {t(service === "paused" ? "calendar.resumeBackground" : "calendar.setUpWorker")}
           </PaneAction>
         )}
         {repair && (
-          <PaneAction key="doctor" icon={Stethoscope} primary to="/doctor">
+          <PaneAction key="doctor" icon={Stethoscope} to="/doctor">
             {t("calendar.openDoctor")}
           </PaneAction>
         )}

@@ -347,19 +347,18 @@ export function UpdateStatus() {
         // The lead is what the pane is for: finish a pending update, else install one; checking again is an icon.
         <>
           {recovery === "verify" && (
-            <PaneAction icon={RotateCcw} primary disabled={busy} onClick={() => void run(true)}>
+            <PaneAction icon={RotateCcw} disabled={busy} onClick={() => void run(true)}>
               {t("updates.verify")}
             </PaneAction>
           )}
           {canLoad && (
-            <PaneAction icon={RotateCcw} primary onClick={() => void run(false, installedCore)}>
+            <PaneAction icon={RotateCcw} onClick={() => void run(false, installedCore)}>
               {t("updates.loadInstalled", { version: installedCore })}
             </PaneAction>
           )}
           {canUpdateDesktop && (
             <PaneAction
               icon={manualRestart ? RotateCcw : Download}
-              primary={view.count === 0}
               onClick={() => {
                 countdown.cancel();
                 runDesktopUpdate(false);
@@ -369,7 +368,7 @@ export function UpdateStatus() {
             </PaneAction>
           )}
           {canUpdate && (
-            <PaneAction icon={Download} primary={view.count > 0} disabled={preview.isPending} onClick={install}>
+            <PaneAction icon={Download} disabled={preview.isPending} onClick={install}>
               {view.count > 1
                 ? t("updates.allAction")
                 : view.count === 1
