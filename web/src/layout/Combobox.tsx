@@ -25,6 +25,8 @@ type Props = {
   /** Every keystroke's text, for a form that needs it before the field is left (its submit button). */
   onInput?: (text: string) => void;
   maxLength?: number;
+  /** The form can't be sent while it is empty. */
+  required?: boolean;
 };
 
 const field =
@@ -43,6 +45,7 @@ export function Combobox({
   onTake,
   onInput,
   maxLength,
+  required,
 }: Props) {
   const [text, setText] = useState<string | null>(null); // null: not edited, the field shows `value`
   const [open, setOpen] = useState(false);
@@ -96,6 +99,7 @@ export function Combobox({
         value={clearOnTake ? (text ?? "") : shown}
         placeholder={placeholder}
         maxLength={maxLength}
+        required={required}
         disabled={disabled}
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}
