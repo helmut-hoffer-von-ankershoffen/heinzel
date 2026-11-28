@@ -56,7 +56,7 @@ function row(entry, duplicates) {
   const version = entry.version || (active ? state.workspace?.version : null);
   line.append(element("strong", title), element("small", version ? "v" + version.replace(/^v/, "") : "Version unknown"));
   const status = phases[phase] || (active ? "Online" : local && state.localAvailable ? "Running" : "Unknown");
-  const source = local ? "Local backend" : entry.source ?? "Manual";
+  const source = local ? "Local workspace" : entry.source ?? "Manual";
   text.append(line, element("small", [status, source, active ? "Selected" : null].filter(Boolean).join(" · "), "detail"));
   if (duplicates.has(title)) text.append(element("small", origin, "detail"));
   choose.append(icon, text);

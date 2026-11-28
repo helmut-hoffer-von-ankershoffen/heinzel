@@ -128,7 +128,8 @@ class BrowserCommand:
     """One command to the desktop's browser, for one agent and at most one of its tabs."""
 
     actor: str
-    kind: CallerKind
+    kind: CallerKind | Literal["person"]
+    """`person` only for the person's own cookie import (ADR 0173); the desktop runs no tab command for it."""
     action: str
     tab: str | None = None
     arguments: Mapping[str, JsonValue] = field(default_factory=dict[str, JsonValue])

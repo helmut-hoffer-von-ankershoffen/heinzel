@@ -96,8 +96,8 @@ struct WorkspaceDirectoryRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-        .accessibilityHint(disconnect && localBackend ? "Leaves the local backend running." : "")
-        .help(disconnect && localBackend ? "Leave workspace. The local backend keeps running." : label)
+        .accessibilityHint(disconnect && localBackend ? "Leaves the local workspace running." : "")
+        .help(disconnect && localBackend ? "Leave workspace. The local workspace keeps running." : label)
         .disabled(action == .remove && busy)
     }
 

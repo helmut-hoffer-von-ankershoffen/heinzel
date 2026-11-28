@@ -279,6 +279,7 @@ CPY = "CPY" # ruff rule prefix (flake8-copyright)
 Prompty = "Prompty" # a prompt file format, cited in docs/research/workflow-contracts.md
 Univeral = "Univeral" # Chrome DevTools Protocol parameter, misspelled by Chrome itself
 intoto = "intoto" # in-toto attestations, as in provenance.intoto.jsonl
+normale = "normale" # French, "école normale" in the team short-name vectors
 
 [tool.typos.default]
 extend-ignore-re = [
@@ -287,4 +288,4 @@ extend-ignore-re = [
 ]
 
 [tool.typos.files]
-extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md"] # plugins own their sources and docs; the two German legal pages are not English
+extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md", "src/heinzel/modules/ui/browser/cookie/public_suffix_list.dat"] # plugins own their sources and docs; the two German legal pages are not English; the Public Suffix List is domain names, not words

@@ -66,12 +66,14 @@ def complete_generation(published: ModuleType, required: Iterable[str], load: Ca
     return resident if all(hasattr(resident, name) for name in required) else load()
 
 
-def publish_namespace(namespace: dict[str, Any], published: str) -> None:
+def publish_namespace(namespace: dict[str, Any], published: str, *, alias: bool = False) -> None:
     """Give the module's own classes and functions their historical `__module__`; adopt a complete resident module.
 
     A process that loaded the historical module before a wheel swap keeps it; a fresh module executed later then
     serves that resident namespace, so patches and class identities stay one. A facade that is still importing this
-    module is partial and is never adopted.
+    module is partial and is never adopted. With `alias`, a module that is the whole published path (a same-module
+    facade) also answers at it when nothing holds that path yet, so its classes resolve where their `__module__`
+    says even when only this module was imported (built-in modules load lazily, ADR 0174).
     """
     name = namespace["__name__"]
     contract = {key for key, value in tuple(namespace.items()) if getattr(value, "__module__", None) == name}
@@ -85,6 +87,8 @@ def publish_namespace(namespace: dict[str, Any], published: str) -> None:
         and contract <= vars(resident).keys()
     ):
         sys.modules[name] = resident
+    elif alias and name in sys.modules:
+        sys.modules.setdefault(published, sys.modules[name])
 
 
 def keep_patch_points(name: str) -> None:

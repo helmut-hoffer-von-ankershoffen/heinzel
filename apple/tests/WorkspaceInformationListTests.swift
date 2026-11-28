@@ -14,7 +14,7 @@ import SwiftUI
         workspace.details = [.plain("Last tick", "28 Nov 2026 at 20:00")]
         workspace.link = ("Release details", URL(string: "https://example.com/releases/v0.9.57")!)
         return [
-            InformationSection(title: "App", rows: [
+            InformationSection(title: "Application", rows: [
                 .plain("Version", "0.9.59 (40)"),
                 .technical("Revision", sha, display: InformationText.revision(sha)),
                 .plain("First seen", nil),
@@ -40,7 +40,7 @@ import SwiftUI
                                                  build: "25A123")
         precondition(os == "macOS 27.0 (25A123)", os)
         let text = InformationText.copyAll(sections)
-        precondition(text.hasPrefix("## App\n"), text)
+        precondition(text.hasPrefix("## Application\n"), text)
         precondition(text.contains("Revision: " + sha), "Copy all must carry the full revision")
         precondition(text.contains("First seen: Not available"))
         precondition(text.contains("Internet: Passed - A public HTTPS site answered"))

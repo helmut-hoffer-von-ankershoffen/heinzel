@@ -11,9 +11,6 @@ def _published[T](contract: type[T]) -> type[T]:
     contract.__module__ = "heinzel.kernel.session._chat_services"
     resident = sys.modules.get(contract.__module__)
     if resident is None or "CheckInHistoryMessage" not in vars(resident):
-        # The pre-.54 kernel exposed these contracts directly from its flat namespace.
-        resident = sys.modules.get("heinzel.kernel._chat_services")
-    if resident is None:
         return contract
     return cast("type[T]", vars(resident).get(contract.__name__, contract))
 

@@ -437,11 +437,9 @@ def _http(head: Literal["api", "web"], kernel: HeadKernel, item: Exposed, argume
     else:
         from heinzel.heads.api import build as api  # noqa: PLC0415 - local in-process API only
 
-        # Without a credential the REST head only reads (bfd7); a write goes over the same head with a bearer.
-        token = None if item.operation.read_only else uuid4().hex
-        app = api(kernel, token=token)
+        app = api(kernel)
         path = "/" + "/".join(item.path)
-        headers = {} if token is None else {"Authorization": f"Bearer {token}"}
+        headers = {}
     method = item.operation.http_method
     request_body = item.operation.private and method == "POST"
     with TestClient(app, base_url="http://localhost") as client:

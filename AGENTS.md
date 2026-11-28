@@ -84,6 +84,9 @@ upgrade lane and macOS selection); until they merge, the current workflows apply
   touching a branch someone else started.
 - When a pushed branch needs an update, use `git merge origin/main`, not a rebase (PRs squash-merge).
   Core's merge queue uses each PR's tested head without an automatic update to `main`; green `CI OK` remains required.
+- Integration PRs (`integrate/*` into `main`): the body is the release summary plus the block from
+  `uv run --script scripts/integration_changelog.py --head integrate/NNN --changelog CHANGELOG.md`, so the changelog
+  lists every change ([Commits, branches and releases](docs/CODING_STANDARDS.md#commits-branches-and-releases)).
 - Big work merges dark: register a flag in `src/heinzel/spec/_feature_flags.py` (the compatibility path
   `src/heinzel/kernel/ai/_features.py` re-exports it), check it with `feature_enabled`, delete both when it ships
   (ADR 0115). A flag hides behaviour, not state schema changes.

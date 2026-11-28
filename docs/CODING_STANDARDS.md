@@ -172,6 +172,11 @@ known flake cannot block every merge and release:
 - `main` changes only through pull requests ([ADR 0013](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0013-pull-request-based-development-and-releases.md)).
   They are squash-merged; the PR title must be a conventional commit and becomes the commit on `main`.
 - Releases are pull requests too, opened by the Release workflow; merging one tags and publishes it.
+- An integration pull request (a release assembled on an `integrate/*` branch, one squash commit) lists every
+  change in its body so the changelog gets one entry each: put the release summary first, then the block
+  `uv run --script scripts/integration_changelog.py --head integrate/NNN --changelog CHANGELOG.md` prints. The
+  release script expands it (`scripts/changelog_combines.py`); a published section is corrected in a PR with
+  `changelog_combines.py CHANGELOG.md --version X.Y.Z --body SHA=FILE`.
 - Versions follow [SemVer](https://semver.org) and are derived from commits by git-cliff. While on 0.x, `feat`
   bumps the minor version, everything else the patch version.
 

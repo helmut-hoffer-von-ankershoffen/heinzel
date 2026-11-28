@@ -128,6 +128,13 @@ import Foundation
         precondition(ClientIdentity.header(appVersion: nil, backendVersion: nil, machine: bounded + "extra")
                      == "flavor=native;app=unknown;backend=unknown;machine="
                         + bounded.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)
+        precondition(ClientIdentity.header(appVersion: "0.9.59", backendVersion: nil, machine: "iPhone", kind: .iPhone)
+                     == "flavor=ios;app=0.9.59;backend=unknown;machine=iPhone;platform=iphone")
+        precondition(ClientIdentity.header(appVersion: "0.9.59", backendVersion: "0.9.59", machine: "Demo iPad", kind: .iPad)
+                     == "flavor=ios;app=0.9.59;backend=0.9.59;machine=Demo%20iPad;platform=ipad")
+        // This probe runs on the Mac: the shared request identity is the Mac app's, with its version field.
+        precondition(ClientIdentity.current().hasPrefix("flavor=native;app="))
+        print("PASS: every native app sends its kind and platform")
         ClientIdentity.backendVersion = "0.9.54"
         precondition(ClientIdentity.backendVersion == "0.9.54")
         ClientIdentity.backendVersion = nil

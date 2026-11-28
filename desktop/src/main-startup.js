@@ -4,6 +4,7 @@ import { acquireDesktopGate } from "./owned-cli.js";
 import { createController } from "./main-controller.js";
 import { registerWorkspaceIpc } from "./main-ipc.js";
 import { installAppMenu } from "./main-menu.js";
+import { installMenuBar } from "./main-menu-bar.js";
 import { keepDesktopGate, showConnection } from "./main-picker.js";
 import { ctx } from "./main-state.js";
 
@@ -12,6 +13,7 @@ export function startWhenReady() {
     if (ctx.stopping) return;
     createController();
     registerWorkspaceIpc();
+    installMenuBar();
     installAppMenu();
     // CLI and Settings ask this owner to start, check or stop the MCP server; it starts nothing by itself.
     void ctx.mcpOwner?.start();

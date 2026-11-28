@@ -134,6 +134,7 @@ struct MenuBarQuickEntry: View {
                 ProgressView().controlSize(.small)
             } else {
                 Image(systemName: "arrow.up.circle.fill").font(.title2)
+                    .foregroundStyle(composer.canSend ? Color.accentColor : Color.secondary)
             }
         }
         .buttonStyle(.borderless)

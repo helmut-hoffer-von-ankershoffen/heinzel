@@ -1,14 +1,10 @@
 # Kernel leaves that still define classes or functions (refactor plan 0.9.59). Remove entries as code moves to
 # spec or services behind a re-export facade; never add one.
-src/heinzel/kernel/_bindings.py
 src/heinzel/kernel/_boot.py
-src/heinzel/kernel/_claude_code.py
 src/heinzel/kernel/_discovery.py
 src/heinzel/kernel/_exposure.py
 src/heinzel/kernel/_head_view.py
-src/heinzel/kernel/_injection_types.py
 src/heinzel/kernel/_kernel.py
 src/heinzel/kernel/_module.py
 src/heinzel/kernel/_paths.py
 src/heinzel/kernel/_source_loading.py
-src/heinzel/kernel/recent_clients.py

@@ -9,9 +9,6 @@ keep it as their `__module__`, a process that holds them there keeps its own cla
 functions read `CAPABILITIES` there at call time when that module is loaded, so setting it on the published path (a
 test's `monkeypatch`, a resident generation) still applies. The protocols come from their published paths when those
 are loaded, so a registration made after a swap names the protocols the process already holds.
-
-The file has its own name, not `_capabilities`, so a process of 0.9.52 or 0.9.53 that holds these classes from
-`heinzel.kernel._capabilities` is not told to load them a second time under that name.
 """
 
 import re
@@ -28,7 +25,7 @@ from heinzel.spec._ai_model_types import AiModels
 from heinzel.spec._calendar_sources import CalendarSources
 
 _PUBLISHED_MODULE = "heinzel.kernel.ai._capabilities"
-_RESIDENT_PATHS = (_PUBLISHED_MODULE, "heinzel.kernel._capabilities")
+_RESIDENT_PATHS = (_PUBLISHED_MODULE,)
 
 Mode = Literal["read", "write"]
 MODES: tuple[Mode, ...] = ("read", "write")

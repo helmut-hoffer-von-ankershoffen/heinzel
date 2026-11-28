@@ -4723,6 +4723,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ui/browser/cookie/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.
+         * @description Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.
+         */
+        post: operations["ui_browser_cookie_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ui/browser/cookie/imported": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the sites whose Chrome cookies are in the built-in browser.
+         * @description List the sites whose Chrome cookies are in the built-in browser.
+         */
+        get: operations["ui_browser_cookie_imported"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ui/browser/cookie/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
+         * @description Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
+         */
+        get: operations["ui_browser_cookie_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ui/browser/cookie/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the Chrome profiles on this Mac you can import sign-ins from.
+         * @description List the Chrome profiles on this Mac you can import sign-ins from.
+         */
+        get: operations["ui_browser_cookie_profiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ui/browser/cookie/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.
+         * @description Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.
+         */
+        post: operations["ui_browser_cookie_remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspace-version": {
         parameters: {
             query?: never;
@@ -7014,6 +7114,44 @@ export interface components {
             state: "not-installed" | "not-connected" | "needs-attention" | "connected";
         };
         /**
+         * ChromeProfileInfo
+         * @description A Chrome profile to import from.
+         */
+        ChromeProfileInfo: {
+            /**
+             * Id
+             * @description Chrome's folder name, such as `Default` or `Profile 1`.
+             */
+            id: string;
+            /**
+             * Name
+             * @description The name the person gave the profile in Chrome.
+             */
+            name: string;
+        };
+        /**
+         * ChromeProfiles
+         * @description Whether this computer can import from Chrome, and from which profiles.
+         */
+        ChromeProfiles: {
+            /**
+             * Profiles
+             * @description Chrome's profiles on this computer.
+             * @default []
+             */
+            profiles: components["schemas"]["ChromeProfileInfo"][];
+            /**
+             * Reason
+             * @description Why not, when `supported` is false.
+             */
+            reason?: string | null;
+            /**
+             * Supported
+             * @description False where hz has no supported way to read Chrome's cookies.
+             */
+            supported: boolean;
+        };
+        /**
          * ClaudeScan
          * @description `hz system claude list`: what Claude has configured on this computer. Nothing here is started.
          */
@@ -7837,6 +7975,103 @@ export interface components {
              * @description What people know it by: the action's label, or its name in words.
              */
             title: string;
+        };
+        /**
+         * CookieImportResult
+         * @description An import into the built-in browser; undo a site with `remove`.
+         */
+        CookieImportResult: {
+            /**
+             * Imported
+             * @description Cookies imported in all.
+             * @default 0
+             */
+            imported: number;
+            /**
+             * Profile
+             * @description The Chrome profile imported from.
+             */
+            profile: string;
+            /**
+             * Sites
+             * @description Each chosen site.
+             * @default []
+             */
+            sites: components["schemas"]["SiteImport"][];
+            /**
+             * Skipped
+             * @description Cookies left out in all.
+             * @default 0
+             */
+            skipped: number;
+        };
+        /**
+         * CookieRemoval
+         * @description Imported cookies taken out of the built-in browser again.
+         */
+        CookieRemoval: {
+            /**
+             * Cookies
+             * @description Cookies removed.
+             * @default 0
+             */
+            cookies: number;
+            /**
+             * Sites
+             * @description The sites removed.
+             * @default []
+             */
+            sites: string[];
+        };
+        /**
+         * CookieSite
+         * @description One site with cookies in the Chrome profile.
+         */
+        CookieSite: {
+            /**
+             * Category
+             * @description `email`, `money` or `sign-in` for a site whose session reaches more than itself; such sites start unchosen.
+             */
+            category?: ("email" | "money" | "sign-in") | null;
+            /**
+             * Cookies
+             * @description How many of its cookies would be imported.
+             */
+            cookies: number;
+            /**
+             * Imported
+             * @description Whether cookies of this site were imported before.
+             * @default false
+             */
+            imported: boolean;
+            /**
+             * Site
+             * @description The registrable domain, such as `example.org`.
+             */
+            site: string;
+        };
+        /**
+         * CookieSites
+         * @description A dry run: the sites an import from this profile could bring in. Nothing was read from the Keychain.
+         */
+        CookieSites: {
+            /**
+             * Profile
+             * @description The Chrome profile.
+             */
+            profile: string;
+            /**
+             * Sites
+             * @description Its sites, by name.
+             * @default []
+             */
+            sites: components["schemas"]["CookieSite"][];
+            /**
+             * Skipped
+             * @description Cookies that are never imported: expired, or kept per embedding site (partitioned).
+             * @default 0
+             */
+            skipped: number;
         };
         /**
          * CredentialDoc
@@ -9639,6 +9874,45 @@ export interface components {
             cask: boolean;
             /** Package */
             package: string;
+        };
+        /**
+         * ImportedSite
+         * @description A site whose Chrome cookies are in the built-in browser.
+         */
+        ImportedSite: {
+            /**
+             * At
+             * Format: date-time
+             * @description When they were imported.
+             */
+            at: string;
+            /**
+             * Cookies
+             * @description How many cookies were imported for it.
+             */
+            cookies: number;
+            /**
+             * Profile
+             * @description The Chrome profile they came from.
+             */
+            profile: string;
+            /**
+             * Site
+             * @description The registrable domain.
+             */
+            site: string;
+        };
+        /**
+         * ImportedSites
+         * @description The sites imported from Chrome, each removable on its own.
+         */
+        ImportedSites: {
+            /**
+             * Sites
+             * @description By name.
+             * @default []
+             */
+            sites: components["schemas"]["ImportedSite"][];
         };
         /**
          * IndexedHistoryPage
@@ -14803,6 +15077,28 @@ export interface components {
             tool: "ready" | "missing" | "unsupported";
         };
         /**
+         * SiteImport
+         * @description What came in for one site.
+         */
+        SiteImport: {
+            /**
+             * Imported
+             * @description Cookies now in the built-in browser.
+             */
+            imported: number;
+            /**
+             * Site
+             * @description The registrable domain.
+             */
+            site: string;
+            /**
+             * Skipped
+             * @description Cookies left out: expired, partitioned, unreadable or refused by the browser.
+             * @default 0
+             */
+            skipped: number;
+        };
+        /**
          * Skill
          * @description An Agent Skill (agentskills.io) that ships with Heinzelmännchen.
          */
@@ -18821,6 +19117,34 @@ export interface components {
         system_state_push_Input: Record<string, never>;
         /** system_state_reset_Input */
         system_state_reset_Input: Record<string, never>;
+        /** ui_browser_cookie_import_Input */
+        ui_browser_cookie_import_Input: {
+            /**
+             * Profile
+             * @description Chrome's profile folder, such as Default or Profile 1.
+             * @default Default
+             */
+            profile: string;
+            /**
+             * Site
+             * @description A site as the dry run lists it, such as example.org; repeat for each.
+             */
+            site: string[];
+        };
+        /** ui_browser_cookie_remove_Input */
+        ui_browser_cookie_remove_Input: {
+            /**
+             * Every
+             * @description Remove the imported cookies of every site.
+             * @default false
+             */
+            every: boolean;
+            /**
+             * Site
+             * @description An imported site to take out again; repeat for each.
+             */
+            site?: string[] | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -18886,6 +19210,8 @@ export type SchemaCheckAction = components['schemas']['CheckAction'];
 export type SchemaCheckReport = components['schemas']['CheckReport'];
 export type SchemaChecklist = components['schemas']['Checklist'];
 export type SchemaChecklistRow = components['schemas']['ChecklistRow'];
+export type SchemaChromeProfileInfo = components['schemas']['ChromeProfileInfo'];
+export type SchemaChromeProfiles = components['schemas']['ChromeProfiles'];
 export type SchemaClaudeScan = components['schemas']['ClaudeScan'];
 export type SchemaClaudeSummary = components['schemas']['ClaudeSummary'];
 export type SchemaColourDoc = components['schemas']['ColourDoc'];
@@ -18907,6 +19233,10 @@ export type SchemaContractGraph = components['schemas']['ContractGraph'];
 export type SchemaContractReviewView = components['schemas']['ContractReviewView'];
 export type SchemaContractVersion = components['schemas']['ContractVersion'];
 export type SchemaContributionInfo = components['schemas']['ContributionInfo'];
+export type SchemaCookieImportResult = components['schemas']['CookieImportResult'];
+export type SchemaCookieRemoval = components['schemas']['CookieRemoval'];
+export type SchemaCookieSite = components['schemas']['CookieSite'];
+export type SchemaCookieSites = components['schemas']['CookieSites'];
 export type SchemaCredentialDoc = components['schemas']['CredentialDoc'];
 export type SchemaCredentialInfo = components['schemas']['CredentialInfo'];
 export type SchemaCrossHistoryPage = components['schemas']['CrossHistoryPage'];
@@ -18959,6 +19289,8 @@ export type SchemaHintView = components['schemas']['HintView'];
 export type SchemaHistorySearchPage = components['schemas']['HistorySearchPage'];
 export type SchemaHistorySearchRequest = components['schemas']['HistorySearchRequest'];
 export type SchemaHomebrew = components['schemas']['Homebrew'];
+export type SchemaImportedSite = components['schemas']['ImportedSite'];
+export type SchemaImportedSites = components['schemas']['ImportedSites'];
 export type SchemaIndexedHistoryPage = components['schemas']['IndexedHistoryPage'];
 export type SchemaInputSnapshotPage = components['schemas']['InputSnapshotPage'];
 export type SchemaInputSnapshotView = components['schemas']['InputSnapshotView'];
@@ -19110,6 +19442,7 @@ export type SchemaSetupDoc = components['schemas']['SetupDoc'];
 export type SchemaSignInFlow = components['schemas']['SignInFlow'];
 export type SchemaSignInProgress = components['schemas']['SignInProgress'];
 export type SchemaSignInStatus = components['schemas']['SignInStatus'];
+export type SchemaSiteImport = components['schemas']['SiteImport'];
 export type SchemaSkill = components['schemas']['Skill'];
 export type SchemaSkillDetail = components['schemas']['SkillDetail'];
 export type SchemaSkillDraft = components['schemas']['SkillDraft'];
@@ -19246,6 +19579,8 @@ export type SchemaSystemConnectorOpenInput = components['schemas']['system_conne
 export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['schemas']['system_runner_chat_propose_release_draft_share_Input'];
 export type SchemaSystemStatePushInput = components['schemas']['system_state_push_Input'];
 export type SchemaSystemStateResetInput = components['schemas']['system_state_reset_Input'];
+export type SchemaUiBrowserCookieImportInput = components['schemas']['ui_browser_cookie_import_Input'];
+export type SchemaUiBrowserCookieRemoveInput = components['schemas']['ui_browser_cookie_remove_Input'];
 export type $defs = Record<string, never>;
 export interface operations {
     web_chatgpt_sign_in: {
@@ -26137,6 +26472,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamShow"];
+                };
+            };
+        };
+    };
+    ui_browser_cookie_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ui_browser_cookie_import_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CookieImportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ui_browser_cookie_imported: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportedSites"];
+                };
+            };
+        };
+    };
+    ui_browser_cookie_preview: {
+        parameters: {
+            query?: {
+                /** @description Chrome's profile folder, such as Default or Profile 1. */
+                profile?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CookieSites"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ui_browser_cookie_profiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChromeProfiles"];
+                };
+            };
+        };
+    };
+    ui_browser_cookie_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ui_browser_cookie_remove_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CookieRemoval"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

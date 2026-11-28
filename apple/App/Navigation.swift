@@ -33,6 +33,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private var attemptedEnrollment = false
     private var widgetRefreshRevision = 0
     private var chatLink = ChatDeepLink()
+    var answer = NativeChatAnswer()
 
     func sendPrompt(_ request: NativePromptRequest,
                     onDelivered: (@MainActor () -> Void)? = nil) async -> NativePromptOutcome {
@@ -49,6 +50,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 workspace.url.map(endpoint.owns) == true
         }
         do {
+            // The reply is awaited by the app, not the page, so it needs the page's credential before the send.
+            guard let token = try await inspectWorkspace(in: workspace, body: "return token;") as? String else {
+                return .unavailable
+            }
+            guard token.wholeMatch(of: /[A-Za-z0-9_-]{32,}/) != nil else { return .signIn }
+            guard current() else { return .unavailable }
             let inbox = try await inspectWorkspace(in: workspace, arguments: arguments, body: """
                 const response = await fetch('/api/heinzel/chat', {
                     ...options, method: 'POST',
@@ -71,20 +78,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             case "rejected": return .rejected
             default: return .unconfirmed
             }
-            // Acceptance only writes the inbox. The answer operation runs or safely recovers this exact turn.
-            let result = try await inspectWorkspace(in: workspace, arguments: arguments, body: """
-                const reply = await fetch('/api/heinzel/answer-chat', {
-                    ...options, method: 'POST', signal: AbortSignal.timeout(300000),
-                    headers: { ...options.headers, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ session_id: sessionID, request_id: requestID })
-                });
-                if (!reply.ok) return 'unconfirmed';
-                const result = await reply.json();
-                return result.session_id === sessionID && result.request_id === requestID &&
-                    result.message?.role === 'assistant' ? 'accepted' : 'unconfirmed';
-                """) as? String
-            guard current() else { return .unconfirmed }
-            return result == "accepted" ? .accepted : .unconfirmed
+            // Acceptance only writes the inbox. The answer operation runs or safely recovers this exact turn; the
+            // app waits for it, so a reload of this page (Open chat) or a closed window does not cut it off.
+            return await answer.answer(origin: endpoint.origin, token: token,
+                                       sessionID: request.recipientID, requestID: request.requestID)
         } catch {
             return .unconfirmed
         }
@@ -893,6 +890,8 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         mouseMonitor = nil
         observedWindow = window
         guard let window else { return }
+        // The window buttons share the web title bar row's vertical centre (WindowButtons).
+        WindowButtons.attach(window)
         for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
             center.addObserver(self, selector: #selector(windowChanged), name: name, object: window)
         }
@@ -1101,13 +1100,8 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     private func resolveWorkspaceVersion(in view: WKWebView) async -> WorkspaceVersionObservation? {
         guard view.url.map(endpoint.owns) == true else { return nil }
-        #if os(macOS)
-        let machine = ProcessInfo.processInfo.hostName
-        let identity = ClientIdentity.header(appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                                             backendVersion: ClientIdentity.backendVersion, machine: machine)
-        #else
-        let identity = ""
-        #endif
+        // The iOS app sends the same self-reported identity as the Mac app (5kx2d).
+        let identity = ClientIdentity.current()
         let revision = documentRevision
         for attempt in 0..<5 {
             guard !Task.isCancelled, workspace === view, revision == documentRevision,

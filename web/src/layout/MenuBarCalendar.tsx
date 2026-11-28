@@ -8,17 +8,32 @@ import { Providers, queryClient } from "@/app/providers";
 import { PaneActions } from "@/components/PaneActions";
 import { CalendarPaneBody, useCalendarPane } from "./CalendarPane";
 import { calendarActions } from "./CalendarSummary";
+import { QuickEntry } from "./QuickEntry";
 
+/** The Mac app's panel draws its own quick entry and shows only the calendar page. */
 export const MENU_BAR_SURFACE = "menubar-calendar";
+/** The Electron panel shows the whole panel: the quick entry and the calendar. */
+export const MENU_BAR_PANEL_SURFACE = "menubar";
 
-type HostMessage = { type: "ready" } | { type: "height"; value: number } | { type: "open-calendar" };
+type HostMessage =
+  | { type: "ready" }
+  | { type: "height"; value: number }
+  | { type: "open-calendar" }
+  | { type: "open-chat"; session: string }
+  | { type: "close" };
 type MessageHandler = { postMessage: (message: HostMessage) => void };
+type HostWindow = Window & {
+  webkit?: { messageHandlers?: { heinzelMenuBar?: MessageHandler } };
+  heinzelDesktop?: { menuBar?: { post?: (message: HostMessage) => void } };
+};
 
-/** The native panel's message handler, or null outside it (a plain browser shows the page and posts nothing). */
+/** The panel's host: the Mac app's message handler or the Electron preload; null in a plain browser. */
 function host(): MessageHandler | null {
-  const handler = (window as Window & { webkit?: { messageHandlers?: { heinzelMenuBar?: MessageHandler } } }).webkit
-    ?.messageHandlers?.heinzelMenuBar;
-  return handler && typeof handler.postMessage === "function" ? handler : null;
+  const view = window as HostWindow;
+  const handler = view.webkit?.messageHandlers?.heinzelMenuBar;
+  if (handler && typeof handler.postMessage === "function") return handler;
+  const post = view.heinzelDesktop?.menuBar?.post;
+  return typeof post === "function" ? { postMessage: post } : null;
 }
 
 export const postToHost = (message: HostMessage) => {
@@ -29,9 +44,27 @@ export const postToHost = (message: HostMessage) => {
   }
 };
 
-/** Whether this page load asks for the menu bar surface rather than the app. */
-export const isMenuBarSurface = (location: Location = window.location) =>
-  new URLSearchParams(location.search).get("surface") === MENU_BAR_SURFACE;
+/** Which menu bar surface this page load asks for, or null for the app. */
+export function menuBarSurface(location: Location = window.location): "calendar" | "panel" | null {
+  const surface = new URLSearchParams(location.search).get("surface");
+  return surface === MENU_BAR_SURFACE ? "calendar" : surface === MENU_BAR_PANEL_SURFACE ? "panel" : null;
+}
+
+/** Whether this page load asks for a menu bar surface rather than the app. */
+export const isMenuBarSurface = (location: Location = window.location) => menuBarSurface(location) !== null;
+
+/** Report this element's height to the host, so the panel fits its content. */
+function useReportedHeight(element: React.RefObject<HTMLElement | null>, enabled = true) {
+  useLayoutEffect(() => {
+    const node = element.current;
+    if (!enabled || !node) return;
+    const report = () => postToHost({ type: "height", value: Math.ceil(node.getBoundingClientRect().height) });
+    const observer = new ResizeObserver(report);
+    observer.observe(node);
+    report();
+    return () => observer.disconnect();
+  }, [element, enabled]);
+}
 
 function useMinuteClock(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -42,20 +75,14 @@ function useMinuteClock(): number {
   return now;
 }
 
-export function MenuBarCalendar() {
+export function MenuBarCalendar({ embedded = false }: { embedded?: boolean }) {
   const now = useMinuteClock();
   const pane = useCalendarPane(now);
   const root = useRef<HTMLElement>(null);
-  useEffect(() => postToHost({ type: "ready" }), []);
-  useLayoutEffect(() => {
-    const element = root.current;
-    if (!element) return;
-    const report = () => postToHost({ type: "height", value: Math.ceil(element.getBoundingClientRect().height) });
-    const observer = new ResizeObserver(report);
-    observer.observe(element);
-    report();
-    return () => observer.disconnect();
-  }, []);
+  useEffect(() => {
+    if (!embedded) postToHost({ type: "ready" });
+  }, [embedded]);
+  useReportedHeight(root, !embedded);
   return (
     <section ref={root} aria-label="Calendar summary" className="text-ui text-foreground">
       <CalendarPaneBody pane={pane} now={now} />
@@ -74,13 +101,35 @@ export function MenuBarCalendar() {
   );
 }
 
+/** The Electron panel: the shared quick entry above the calendar pane. */
+export function MenuBarPanel() {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => postToHost({ type: "ready" }), []);
+  useReportedHeight(root);
+  // Escape closes the panel from anywhere in it; the quick entry handles its own first.
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) postToHost({ type: "close" });
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, []);
+  return (
+    <div ref={root} className="space-y-3 p-3">
+      <QuickEntry
+        onOpenChat={(session) => postToHost({ type: "open-chat", session })}
+        onClose={() => postToHost({ type: "close" })}
+      />
+      <MenuBarCalendar embedded />
+    </div>
+  );
+}
+
 /** The page root: the app's providers and a router for links inside the pane, without the shell. */
-export function MenuBarSurface() {
+export function MenuBarSurface({ surface = "calendar" }: { surface?: "calendar" | "panel" }) {
   return (
     <Providers client={queryClient()}>
-      <MemoryRouter>
-        <MenuBarCalendar />
-      </MemoryRouter>
+      <MemoryRouter>{surface === "panel" ? <MenuBarPanel /> : <MenuBarCalendar />}</MemoryRouter>
     </Providers>
   );
 }

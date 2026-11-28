@@ -107,22 +107,6 @@ def _execute_published_path():
     return fresh
 
 
-def test_a_resident_052_module_serves_the_fresh_published_path(monkeypatch):
-    # A 0.9.52 or 0.9.53 process holds every name at the old path; after a swap the new file reuses them.
-    resident = ModuleType("heinzel.kernel._ai_models")
-    for name in (*published._DECLARED, *published._SERVED, "PluginModelChoice"):
-        setattr(resident, name, object())
-    resident.MODEL_ID_PATTERN = published.MODEL_ID_PATTERN  # the fresh settings class is built from it
-    monkeypatch.setitem(sys.modules, resident.__name__, resident)
-    monkeypatch.setitem(sys.modules, published.__name__, published)
-    fresh = _execute_published_path()
-    for name in (*published._DECLARED, *published._SERVED, "PluginModelChoice"):
-        assert getattr(fresh, name) is getattr(resident, name), name
-    fresh.LIST_TTL = 9.0
-    assert resident.LIST_TTL == 9.0
-    assert runtime.LIST_TTL is types.LIST_TTL
-
-
 def test_an_incomplete_resident_module_uses_the_whole_new_contract(monkeypatch):
     resident = ModuleType("heinzel.kernel._ai_models")
     resident.ModelOffer = object()
@@ -136,6 +120,6 @@ def test_an_incomplete_resident_module_uses_the_whole_new_contract(monkeypatch):
 def test_the_plugin_model_choice_is_the_spec_class_and_keeps_project_isolation():
     assert published.PluginModelChoice is types.PluginModelChoice
     assert published._export("PluginModelChoice") is types.PluginModelChoice
-    assert published._leaves() == {"types": types, "runtime": runtime}
+    assert published._sources == (types, runtime)
     assert published.PluginModelChoice.ignored_in_project == frozenset({"plugin_model", "plugin_effort"})
     assert published.PluginModelChoice(plugin_model="acme/large").plugin_model == "acme/large"

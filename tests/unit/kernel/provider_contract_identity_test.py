@@ -26,6 +26,9 @@ def test_public_identity_schema_pickle_and_runtime_annotations(leaf):
         contract = getattr(leaf, name)
         assert getattr(facade, name) is contract
         assert getattr(heinzel, name) is contract
+        if not isinstance(contract, type):  # a limit such as `SELF_OPTIONS`: one value at every path, no identity
+            assert isinstance(contract, int), name
+            continue
         assert contract.__module__ == facade.__name__
         assert contract.__qualname__ == name
         assert pickle.loads(pickle.dumps(contract)) is contract  # noqa: S301 - our own public classes

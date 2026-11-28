@@ -121,11 +121,7 @@ private struct WorkspaceVersionDetails: View {
     }
 
     private var sections: [InformationSection] {
-        var result = [appSection]
-        #if os(macOS)
-        result.append(signingSection)
-        #endif
-        result.append(deviceSection)
+        var result = [appSection, deviceSection]
         if let workspace = workspaceSection { result.append(workspace) }
         return result
     }
@@ -141,32 +137,35 @@ private struct WorkspaceVersionDetails: View {
         var rows: [InformationRow] = [
             .plain("Name", "Heinzelmännchen"),
             .plain("Version", build.map { $0.version + " (" + $0.number + ")" }),
-            .plain("Type", "Native"),
+            .plain("Variant", "Swift (native)"),
             .technical("Revision", build?.revision, display: InformationText.revision(build?.revision)),
         ]
         #if os(macOS)
         rows.append(.plain("Installed", InformationText.date(signing?.installedAt)))
         #endif
         rows.append(.plain("First seen", InformationText.date(app?.observedSince)))
-        rows.append(.technical("Location", path, display: InformationText.location(
+        rows.append(.technical("Bundle path", path, display: InformationText.location(
             path, home: NSHomeDirectory(), mobile: mobile)))
-        return InformationSection(title: "App", rows: rows)
+        #if os(macOS)
+        rows += signingRows
+        #endif
+        return InformationSection(title: "Application", rows: rows)
     }
 
     #if os(macOS)
-    private var signingSection: InformationSection {
+    private var signingRows: [InformationRow] {
         let cloud = CloudSignInCapability.enabled(Bundle.main.infoDictionary)
         let notarized: InformationRow = switch signing?.notarized {
         case nil: signing == nil ? .status("Notarized", .checking, "Checking") : .status("Notarized", .off, "Unknown")
         case true?: .status("Notarized", .ok, "Yes")
         case false?: .status("Notarized", .off, "No")
         }
-        return InformationSection(title: "Signing", rows: [
-            .plain("Signed with", signing?.distributionLabel),
-            .plain("Team", signing.map { $0.team ?? "None" }),
+        return [
+            .plain("Signing", signing?.distributionLabel),
+            .plain("Signing team", signing.map { $0.team ?? "None" }),
             notarized,
             .status("iCloud sign-in", cloud ? .ok : .off, cloud ? "In this build" : "Not in this build"),
-        ])
+        ]
     }
     #endif
 
@@ -198,12 +197,7 @@ private struct WorkspaceVersionDetails: View {
             .technical("Address", origin.absoluteString),
             connectionRow,
         ])
-        guard let live else {
-            section.placeholder = request == nil ? nil : "No report from this workspace yet"
-            section.rows.append(.plain("Found via", source))
-            return section
-        }
-        let service = live.backgroundServiceStatus
+        let service = live?.backgroundServiceStatus ?? "Unknown"
         let serviceState: InformationRow.State = switch service {
         case "Active": .ok
         case "Last tick overdue": .attention
@@ -211,15 +205,19 @@ private struct WorkspaceVersionDetails: View {
         default: .off
         }
         section.rows += [
+            .plain("Install source", live?.installSourceLabel),
+            .plain("Update channel", live?.channelLabel),
+            .plain("Installed", InformationText.date(live?.installedUpdatedAt)),
             .status("Background service", serviceState, service),
-            .plain("Install source", live.installSourceLabel),
-            .plain("Update channel", live.channelLabel),
-            .plain("Installed", InformationText.date(live.installedUpdatedAt)),
-            .plain("Running since", InformationText.date(live.webRunningSince)),
-            .plain("Uptime", live.uptimeAtObservation.map(uptime)),
-            .technical("IP address", live.backendIP),
+            .plain("Server running since", InformationText.date(live?.webRunningSince)),
+            .plain("Uptime", live?.uptimeAtObservation.map(uptime)),
+            .technical("IP address", live?.backendIP),
             .plain("Found via", source),
-        ].filter { $0.display != nil || $0.label == "Heinzel version" }
+        ]
+        guard let live else {
+            if request != nil { section.placeholder = "No report from this workspace yet" }
+            return section
+        }
         func yes(_ value: Bool?) -> String? { value.map { $0 ? "Yes" : "No" } }
         section.details = [
             .plain("Version report", InformationText.date(live.backendObservedAt ?? live.observedAt)),
@@ -605,7 +603,7 @@ private struct MacStatusMenuView: View {
                         // Without the item and the window the app would be unreachable: bring the window back.
                         if !shown { open(.workspace) }
                     }))
-                    Text("Global shortcut · Off by default").font(.caption)
+                    Text("Global shortcut · Default ⌥Space").font(.caption)
                     if let shortcut = menu.preferences.shortcut {
                         Text("Saved shortcut: \(shortcut.label)").font(.caption)
                     }
@@ -2418,7 +2416,7 @@ struct ConnectionView: View {
             let localOrigin = endpoint?.origin.scheme == "http" ? endpoint?.origin : nil
             let localSession = WorkspaceDirectoryRow.Session(origin: localOrigin, retained: endpoint?.origin, confirmed: confirmedOrigin)
             WorkspaceDirectoryRow(name: "This Mac", detail: service.recovery?.detail ??
-                (localBackend == nil ? "Open local workspace" : "Running · Local backend"),
+                (localBackend == nil ? "Open local workspace" : "Running · Local workspace"),
                 version: localBackend?.version ?? localVersion?.version,
                 versionNote: localBackend == nil ? localVersion.map(WorkspaceVersionLabel.note) : nil,
                 symbol: "desktopcomputer", session: localSession, localBackend: true, userAdded: false, busy: connecting,

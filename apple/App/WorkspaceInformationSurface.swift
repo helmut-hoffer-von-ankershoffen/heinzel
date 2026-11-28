@@ -383,7 +383,7 @@ private struct InformationRowView: View {
         .contextMenu {
             if let full = row.copied { Button("Copy", systemImage: "doc.on.doc") { InformationPasteboard.copy(full) } }
             #if os(macOS)
-            if row.label == "Location", let full = row.full {
+            if row.label == "Bundle path", let full = row.full {
                 Button("Show in Finder", systemImage: "folder") {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: full)])
                 }

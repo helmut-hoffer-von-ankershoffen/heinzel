@@ -2,6 +2,8 @@ import Foundation
 import Synchronization
 #if os(macOS)
 import CFNetwork
+#elseif canImport(UIKit)
+import UIKit
 #endif
 
 enum ClientIdentity {
@@ -19,13 +21,36 @@ enum ClientIdentity {
         set { backend.set(newValue) }
     }
 
-    static func header(appVersion: String?, backendVersion: String?, machine: String?) -> String {
+    /// Which native app sends the header: the Mac app keeps its original `flavor=native` text; the iOS app says
+    /// `flavor=ios` and names iPhone or iPad, so the workspace lists it with its platform.
+    enum Kind: Equatable { case mac, iPhone, iPad }
+
+    static func header(appVersion: String?, backendVersion: String?, machine: String?, kind: Kind = .mac) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: ".-_+"))
         func field(_ value: String?) -> String {
             guard let value, !value.isEmpty else { return "unknown" }
             return String(String.UnicodeScalarView(value.unicodeScalars.prefix(64))).addingPercentEncoding(withAllowedCharacters: allowed) ?? "unknown"
         }
-        return "flavor=native;app=\(field(appVersion));backend=\(field(backendVersion));machine=\(field(machine))"
+        let fields = "app=\(field(appVersion));backend=\(field(backendVersion));machine=\(field(machine))"
+        switch kind {
+        case .mac: return "flavor=native;" + fields
+        case .iPhone: return "flavor=ios;" + fields + ";platform=iphone"
+        case .iPad: return "flavor=ios;" + fields + ";platform=ipad"
+        }
+    }
+
+    /// This app's header for its workspace requests, on every platform: one place, shared by all request paths.
+    @MainActor static func current() -> String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        #if os(macOS)
+        return header(appVersion: version, backendVersion: backendVersion, machine: ProcessInfo.processInfo.hostName)
+        #elseif canImport(UIKit)
+        let device = UIDevice.current
+        return header(appVersion: version, backendVersion: backendVersion, machine: device.name,
+                      kind: device.userInterfaceIdiom == .pad ? .iPad : .iPhone)
+        #else
+        return ""
+        #endif
     }
 }
 

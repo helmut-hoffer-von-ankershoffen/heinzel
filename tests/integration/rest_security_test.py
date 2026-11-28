@@ -39,7 +39,8 @@ def test_local_requests_work(app, base):
     assert client.get("/notes/title", headers={"Origin": base}).json() == "Weekly"
 
 
-def test_an_unauthenticated_write_is_refused_and_never_runs(make_kernel):
+def test_without_a_credential_writes_run_and_are_in_the_schema(make_kernel):
+    """Owner decision 2026-11-28: a REST server without login runs every operation it exposes, writes included."""
     ran = []
     module = Module("notes", "Test-only operations.")
 
@@ -52,17 +53,9 @@ def test_an_unauthenticated_write_is_refused_and_never_runs(make_kernel):
     client = TestClient(
         api.build(make_kernel(builtins=True, notes=module), port=8000), base_url="http://localhost:8000"
     )
-    response = client.post("/notes/touch")
-    assert response.status_code == 403
-    assert "--private" in response.json()["error"]
-    assert ran == []
-
-
-def test_a_public_read_still_answers_and_writes_stay_out_of_the_schema(app):
-    client = TestClient(app, base_url="http://localhost:8000")
-    assert client.get("/notes/title").json() == "Weekly"
-    assert "/notes/title" in client.get("/openapi.json").json()["paths"]
-    assert "/notes/touch" not in client.get("/openapi.json").json()["paths"]
+    assert "/notes/touch" in client.get("/openapi.json").json()["paths"]
+    assert client.post("/notes/touch").json() == "touched"
+    assert ran == [True]
 
 
 def test_with_a_private_credential_a_write_runs(make_kernel, tmp_path):
@@ -79,23 +72,6 @@ def test_with_a_private_credential_a_write_runs(make_kernel, tmp_path):
     assert client.post("/notes/touch").status_code == 401
     headers = {"Authorization": f"Bearer {credential.secret}"}
     assert client.post("/notes/touch", headers=headers).json() == "touched"
-
-
-def test_the_audited_writes_the_public_head_refuses(make_kernel):
-    """Every non-private write of the built-in modules, refused without a credential (bfd7 audit, shrink-only)."""
-    from pathlib import Path
-
-    from heinzel.heads._exposure import exposed
-
-    writes = sorted(item.name for item in exposed(make_kernel(builtins=True), "api") if not item.operation.read_only)
-    audit = Path(__file__).parents[1] / "fixtures" / "public-api-writes.txt"
-    listed = [line for line in audit.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
-    assert writes == listed, "a new non-private write: give it a private head or heads that leave out api"
-    client = TestClient(api.build(make_kernel(builtins=True)), base_url="http://localhost")
-    paths = {route.path: route for route in client.app.routes}  # type: ignore[attr-defined]
-    for item in exposed(make_kernel(builtins=True), "api"):
-        if not item.operation.read_only:
-            assert paths["/" + "/".join(item.path)].endpoint.__name__ == f"{item.name}_refused"
 
 
 def test_a_configured_host_works(app):

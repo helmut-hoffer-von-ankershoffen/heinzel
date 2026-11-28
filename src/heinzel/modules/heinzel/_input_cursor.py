@@ -117,7 +117,7 @@ class InputCursors:
                 if f"{wake.updated_at.isoformat()}|{wake.key}" not in known:
                     pending.append(wake.as_json())
                     known.add(f"{wake.updated_at.isoformat()}|{wake.key}")
-        entry["cursor"] = self._advance(cursor if isinstance(cursor, dict) else None, seen)
+        entry["cursor"] = self._advance(cast("dict[str, Any]", cursor) if isinstance(cursor, dict) else None, seen)
         entry["pending"] = pending
         entry["looked_at"] = now.isoformat()
         self._save(state)
