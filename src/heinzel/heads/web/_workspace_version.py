@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request, Response
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
-from heinzel.modules.system.client import WorkspaceVersion, observe_workspace_version
+from heinzel.modules.system.client import SlowWorkspaceFacts, WorkspaceVersion, observe_workspace_version
 
 _MAX_PORT = 65_535
 
@@ -31,10 +31,12 @@ def _backend_ip(server: object) -> str | None:
 def add_workspace_version(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
     """Expose transport status only behind the web API's existing authentication middleware."""
     initialized = datetime.now(UTC)
+    # The installed-version and daemon checks can take seconds; answer from their last result (iPhone waits 5 s).
+    facts = SlowWorkspaceFacts(kernel)
 
     @app.get("/workspace-version", tags=["web"])
     def workspace_version(request: Request, response: Response) -> WorkspaceVersion:
         response.headers["Cache-Control"] = "no-store"
-        result = observe_workspace_version(kernel, initialized)
+        result = observe_workspace_version(kernel, initialized, facts)
         result.web.backend_ip = _backend_ip(request.scope.get("server"))
         return result
