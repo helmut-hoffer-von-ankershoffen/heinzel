@@ -2,7 +2,6 @@
 # spec or services behind a re-export facade; never add one.
 src/heinzel/kernel/_bindings.py
 src/heinzel/kernel/_boot.py
-src/heinzel/kernel/_claude_code.py
 src/heinzel/kernel/_discovery.py
 src/heinzel/kernel/_exposure.py
 src/heinzel/kernel/_head_view.py

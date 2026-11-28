@@ -35,6 +35,7 @@ MOVED = {
     "heinzel.kernel._local_overview": "heinzel.services.core._local_overview",
     "heinzel.kernel._layers": "heinzel.services.core._layers",
     "heinzel.kernel._injection_types": "heinzel.services.core._injection_types",
+    "heinzel.kernel._claude_code": "heinzel.services.core._claude_code",
 }
 PAIRS = sorted(MOVED.items())
 
