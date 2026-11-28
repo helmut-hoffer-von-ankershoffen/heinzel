@@ -74,9 +74,23 @@ MediaPlayer requests Now Playing artwork on its own queue. Build the probe for t
 
 ```sh
 printf 'import Foundation\nenum ActivityWidgetData { static func sharedCatalogURL() -> URL? { nil } }\n' > apple/.build/GroupURL.swift
-xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 6 -D HEINZEL_APP_INTENTS -target arm64-apple-ios18.0-simulator apple/Shared/AlbumLibrary.swift apple/Shared/SoundscapePlayback.swift apple/tests/NowPlayingArtworkTests.swift apple/.build/GroupURL.swift -o apple/.build/now-playing-artwork-tests
+xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 6 -D HEINZEL_APP_INTENTS -target arm64-apple-ios18.0-simulator apple/Shared/AlbumLibrary.swift apple/Shared/SoundscapeRepeat.swift apple/Shared/SoundscapePlayback.swift apple/tests/NowPlayingArtworkTests.swift apple/.build/GroupURL.swift -o apple/.build/now-playing-artwork-tests
 xcrun simctl spawn booted apple/.build/now-playing-artwork-tests
 ```
+
+## Now Playing and remote commands
+
+iOS shows Heinzel in Now Playing and the Dynamic Island for the native album and for a YouTube soundscape that the
+workspace page reports. The probe plays one generated, silent saved track from a scratch library, then checks the
+system Now Playing facts, the remote commands for each source, the hand-over between them and the transport facts
+that drive the page's player and footer speaker. Build it like the artwork probe and run it in a booted simulator:
+
+```sh
+xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 6 -D HEINZEL_APP_INTENTS -target arm64-apple-ios18.0-simulator apple/Shared/AlbumLibrary.swift apple/Shared/SoundscapeRepeat.swift apple/Shared/SoundscapePlayback.swift apple/tests/NowPlayingWiringTests.swift apple/.build/GroupURL.swift -o apple/.build/now-playing-wiring-tests
+xcrun simctl spawn booted apple/.build/now-playing-wiring-tests
+```
+
+The Dynamic Island, the Lock Screen player and audible output still need a signed build on a physical iPhone.
 
 ## Start directory pull to refresh
 
