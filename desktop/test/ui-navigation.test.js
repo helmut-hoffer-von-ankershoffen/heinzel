@@ -267,6 +267,44 @@ test("an embed's open without a gesture, after only moves or key-ups, or to anot
   assert.deepEqual(logs, [{ event: "desktop.external_link.without_gesture" }]);
 });
 
+test("typing is no gesture: only Enter among native key presses lets an embed open one link", async () => {
+  const contents = embedContents();
+  const opened = [];
+  let clock = 10_000;
+  guardUiNavigation(contents, connection, (url) => { opened.push(url); }, { now: () => clock, log: () => {} });
+  const ad = "https://ads.example.com/landing";
+  // An embed timer popup right after the person typed into the composer.
+  for (const key of ["a", " ", "Tab", "Backspace", undefined]) {
+    for (const type of ["rawKeyDown", "keyDown"]) contents.emit("before-input-event", {}, { type, key });
+    assert.deepEqual(contents.open(fromEmbed(ad)), { action: "deny" });
+  }
+  clock += 5000;
+  contents.emit("before-input-event", {}, { type: "rawKeyDown", key: "Enter" });
+  contents.open(fromEmbed(ad));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(opened, [ad]);
+});
+
+test("mailto: opens only after the main frame's own gesture, never from native input an embed received", async () => {
+  const contents = embedContents();
+  const opened = [];
+  let clock = 10_000;
+  const activation = guardUiNavigation(contents, connection, (url) => { opened.push(url); }, { now: () => clock, log: () => {} });
+  const draft = "mailto:a@example.com?subject=Hi&body=Text";
+  // A click inside the embed reaches only the main process; the embed then asks for a prefilled draft.
+  contents.emit("input-event", {}, { type: "mouseDown" });
+  assert.deepEqual(contents.open(fromEmbed(draft)), { action: "deny" });
+  clock += 5000;
+  contents.emit("before-mouse-event", {}, { type: "mouseDown" });
+  contents.emit("will-navigate", { url: draft, isMainFrame: true, preventDefault: () => {} });
+  clock += 5000;
+  // The preload reports a trusted click in the product's own document.
+  activation.grant("frame");
+  contents.emit("will-navigate", { url: draft, isMainFrame: true, preventDefault: () => {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(opened, [draft]);
+});
+
 test("native input grants change nothing for main-frame navigation and app routes", async () => {
   const contents = embedContents();
   const opened = [];
@@ -294,6 +332,13 @@ test("user activation expires after its window and is consumed by one open", () 
   assert.equal(activation.consume(), false);
   activation.grant();
   clock = 2001;
+  assert.equal(activation.consume(), false);
+  // A frame-only open needs the main frame's gesture; native input alone never satisfies it, and either is spent.
+  activation.grant();
+  assert.equal(activation.consume(true), false);
+  assert.equal(activation.consume(), false);
+  activation.grant("frame");
+  assert.equal(activation.consume(true), true);
   assert.equal(activation.consume(), false);
 });
 
@@ -427,7 +472,8 @@ test("links open in the built-in browser when the setting is on, in the system's
   const activation = guardUiNavigation(contents, connection, (url) => { system.push(url); }, {
     now: () => clock, log: () => {}, browserOn: () => on, browser: (url) => { inBrowser.push(url); },
   });
-  const click = (url) => { clock += 5000; activation.grant(); open({ url }); };
+  // The person's click in the product's own document, as the preload reports it.
+  const click = (url) => { clock += 5000; activation.grant("frame"); open({ url }); };
   click("https://heinzel.team/learn");
   click("http://example.com/plain");
   click("http://127.0.0.1:30124/private");

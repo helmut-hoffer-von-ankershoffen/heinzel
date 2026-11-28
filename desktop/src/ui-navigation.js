@@ -208,11 +208,17 @@ export function openUiLinkExternally(target, connection, openExternal) {
  */
 export function createUserActivation({ now = Date.now, windowMs = 1000 } = {}) {
   let until = Number.NEGATIVE_INFINITY;
+  let frameUntil = Number.NEGATIVE_INFINITY;
   return {
-    grant: () => { until = now() + windowMs; },
-    consume: () => {
-      const active = now() <= until;
-      until = Number.NEGATIVE_INFINITY;
+    // `frame`: the gesture is the main frame's own (reported by the preload), not native input to any frame.
+    grant: (source = "native") => {
+      until = now() + windowMs;
+      if (source === "frame") frameUntil = until;
+    },
+    // `frameOnly`: only a main-frame gesture counts (mailto:, which an embed must never prefill).
+    consume: (frameOnly = false) => {
+      const active = now() <= (frameOnly ? frameUntil : until);
+      until = frameUntil = Number.NEGATIVE_INFINITY;
       return active;
     },
   };
@@ -225,10 +231,16 @@ export function createUserActivation({ now = Date.now, windowMs = 1000 } = {}) {
  * key-up are no gesture.
  */
 const GESTURE_INPUT = new Set(["mouseDown", "mouseUp", "pointerDown", "pointerUp", "touchEnd", "gestureTap", "rawKeyDown", "keyDown"]);
+const KEY_INPUT = new Set(["rawKeyDown", "keyDown"]);
 
 /** Grant the window's activation from trusted native input to any of its frames. */
 export function grantOnNativeInput(contents, activation) {
-  const grant = (input) => { if (GESTURE_INPUT.has(input?.type)) activation.grant(); };
+  // A key activates a link only as Enter; any other key (typing) is no gesture.
+  const grant = (input) => {
+    if (!GESTURE_INPUT.has(input?.type)) return;
+    if (KEY_INPUT.has(input.type) && input.key !== "Enter") return;
+    activation.grant();
+  };
   // Keyboard input is delegated per WebContents and covers every frame; mouse and touch come as
   // input-event and before-mouse-event. Listening never prevents the event.
   for (const name of ["before-input-event", "input-event", "before-mouse-event"])
@@ -257,8 +269,9 @@ export function guardUiNavigation(contents, connection, openExternal, options = 
   // `toBrowser` is false for the window's own "Open in browser" button, which always goes to the system.
   const openWith = (target, toBrowser) => {
     const inBrowser = toBrowser && typeof browser === "function" && browserOn?.() !== false ? builtInBrowserLink(target, connection) : null;
-    if (!inBrowser && classifyUiLink(target, connection).kind !== "external") return false;
-    if (!activation.consume()) {
+    const link = inBrowser ? null : classifyUiLink(target, connection);
+    if (link && link.kind !== "external") return false;
+    if (!activation.consume(link?.url.startsWith("mailto:") === true)) {
       if (!refusedLogged) log({ event: "desktop.external_link.without_gesture" });
       refusedLogged = true;
       return false;
