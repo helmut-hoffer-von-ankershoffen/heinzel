@@ -1904,7 +1904,7 @@ $ hz org calendar-reminders-install [OPTIONS]
 
 ### `hz org calendar-reminders-status`
 
-(expert) Show calendar reminder consent and the supervised worker&#x27;s state.
+(expert) Show calendar reminder consent and who delivers them: the background service or the separate worker.
 
 **Usage**:
 
@@ -3103,19 +3103,23 @@ $ hz system daemon [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `install`: (expert) Install and load scheduled...
+* `install`: (expert) Install and load the background...
 * `jobs`: (expert) List every job with its schedule,...
 * `logs`: (expert) Show the latest lines of the...
+* `migrate`: (expert) Move an unchanged tick install to...
 * `pause`: (expert) Pause the daemon: ticks run no...
 * `restart`: (expert) Restart the daemon so it runs...
 * `resume`: (expert) Resume a paused daemon.
+* `resume-job`: (expert) Let a job the background service...
+* `run-job`: (expert) Run one job once and write its...
+* `serve`: (expert) Run the resident background...
 * `status`: (expert) Check-ins need a resumed daemon...
 * `tick`: (expert) Run the jobs that are due and...
 * `uninstall`: (expert) Unload and remove the daemon&#x27;s...
 
 #### `hz system daemon install`
 
-(expert) Install and load scheduled Heinzels; native notifier installation is a separate choice.
+(expert) Install and load the background service for scheduled Heinzels; the notifier is a separate choice.
 
 **Usage**:
 
@@ -3128,6 +3132,7 @@ $ hz system daemon install [OPTIONS]
 * `--interval <str>`: Minutes between ticks, dividing an hour: 1m … 30m, or 1h.  [default: 5m]
 * `--dry-run / --no-dry-run`: Only show the unit that would be written.  [default: no-dry-run]
 * `--notifier / --no-notifier`: Also install the native notifier; otherwise choose it separately.  [default: no-notifier]
+* `--mode <resident|tick>`: resident: one background process runs every task when due; tick: a timer every --interval. By default the `mode` setting, resident unless changed.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3161,6 +3166,23 @@ $ hz system daemon logs [OPTIONS]
 **Options**:
 
 * `--lines <int>`: How many of the latest lines to show.  [default: 50]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system daemon migrate`
+
+(expert) Move an unchanged tick install to the resident background service.
+
+**Usage**:
+
+```console
+$ hz system daemon migrate [OPTIONS]
+```
+
+**Options**:
+
+* `--after-pid <int>`: Wait until this process ended first.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3209,6 +3231,64 @@ $ hz system daemon resume [OPTIONS]
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system daemon resume-job`
+
+(expert) Let a job the background service stopped after repeated failures run again.
+
+**Usage**:
+
+```console
+$ hz system daemon resume-job [OPTIONS] {job}
+```
+
+**Arguments**:
+
+* `job <str>`: The job, as `&lt;module&gt;:&lt;job&gt;` from `hz system daemon jobs`.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system daemon run-job`
+
+(expert) Run one job once and write its receipt; what the background service starts for each run.
+
+**Usage**:
+
+```console
+$ hz system daemon run-job [OPTIONS] {job}
+```
+
+**Arguments**:
+
+* `job <str>`: The job, as `&lt;module&gt;:&lt;job&gt;` from `hz system daemon jobs`.  [required]
+
+**Options**:
+
+* `--slot <str>`: The schedule slot this run covers, as ISO 8601; none for a resident job.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system daemon serve`
+
+(expert) Run the resident background service: start each due task as its own process until stopped.
+
+**Usage**:
+
+```console
+$ hz system daemon serve [OPTIONS]
+```
+
+**Options**:
+
+* `--foreground / --no-foreground`: Run the background service in this terminal instead of under launchd or systemd.  [default: no-foreground]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

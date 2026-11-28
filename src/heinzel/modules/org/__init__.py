@@ -17,6 +17,7 @@ from heinzel import (
     Check,
     ConfigEditor,
     HeinzelError,
+    JobInactive,
     Kernel,
     Module,
     NoticeKind,
@@ -24,8 +25,9 @@ from heinzel import (
     Prompter,
     Status,
 )
-from heinzel.kernel import CapabilityView
+from heinzel.kernel import CapabilityView, DaemonAttestation
 from heinzel.modules.org._agenda import (
+    CALENDAR,
     Agenda,
     CalendarSelection,
     CalendarWeek,
@@ -37,16 +39,15 @@ from heinzel.modules.org._agenda import (
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
+from heinzel.modules.org._reminder_service import Profile as ReminderProfile
 from heinzel.modules.org._reminder_service import (
-    UNVERIFIED,
-    installed,
+    home_relative,
     lifecycle,
-    manual_removal,
+    retire,
     unit_path,
-    unit_problem,
+    unit_state,
     verify_binding,
 )
-from heinzel.modules.org._reminder_service import Profile as ReminderProfile
 from heinzel.modules.org._reminder_service import install as install_reminders
 from heinzel.modules.org._reminder_service import status as reminder_service_status
 from heinzel.modules.org._reminder_service import uninstall as uninstall_reminders
@@ -99,7 +100,9 @@ def agenda(calendar: Calendar, view: CapabilityView, settings: OrgSettings) -> A
     return read_agenda(calendar, view, local_now(settings.timezone))
 
 
-@module.operation(name="calendar-reminders-install", read_only=False, heads={"cli", "web"})
+# The separate login worker of ADR 0126, kept for the tick mode: with the resident background service reminders are its
+# task, so the web app offers turning on the background service instead (ADR 0169).
+@module.operation(name="calendar-reminders-install", read_only=False, heads={"cli"})
 def calendar_reminders_install(
     confirm: Annotated[
         bool, Field(description="Confirm installing a persistent login worker for this profile.")
@@ -136,53 +139,56 @@ class CalendarReminderStatus(BaseModel):
 
     enabled: bool = Field(description="Whether this profile permits background calendar reads and reminders.")
     service: str = Field(
-        description="The local supervisor state for the selected calendar reminder profile: `not installed`, "
-        "`changed` (edited or replaced by a link outside Heinzel), `unverified` (written for another hz "
-        "installation, or this one can't be verified), `loaded`, `running` or `unknown`."
+        description="running, paused (the background service is paused), not installed, loaded, unknown, changed "
+        "(the separate reminder service was changed outside Heinzel) or unverified (it runs another hz)."
+    )
+    owner: str | None = Field(
+        default=None, description="Who runs them: daemon (the background service) or worker (the separate service)."
     )
     unit: str | None = Field(
-        default=None,
-        description="This profile's service file relative to your home (`~/Library/LaunchAgents/….plist`); none "
-        "where reminders are not supported.",
+        default=None, description="The changed or unverified separate reminder service file, home as ~."
     )
+
+
+REMINDER_TASK = "org:calendar-reminders"
 
 
 @module.operation(name="calendar-reminders-status", heads={"cli", "web"})
-def calendar_reminders_status(notifications: Notifications) -> CalendarReminderStatus:
-    """Show calendar reminder consent and the supervised worker's state."""
-    return CalendarReminderStatus(
-        enabled=notifications.enabled(NoticeKind.CALENDAR), service=reminder_service_status(), unit=unit_path()
-    )
-
-
-REINSTALL = "`hz org calendar-reminders-install --confirm`"
-
-
-def calendar_reminders() -> list[Check]:
-    """The calendar reminder service file is the one Heinzel wrote; a changed one names its file and the way out."""
-    if not installed():
-        return []
-    problem = unit_problem()
-    if problem is None:
-        return [Check(name="calendar reminders", status=Status.UP, detail="service file unchanged")]
-    unit = unit_path()
-    detail = (
-        f"{unit} was written for another hz installation, or this one can't be verified; Heinzel leaves it alone."
-        if problem == UNVERIFIED
-        else f"{unit} was changed outside Heinzel; Heinzel leaves it alone."
-    )
-    try:
-        removal = manual_removal()
-    except HeinzelError:
-        removal = f"remove {unit}"
-    return [
-        Check(
-            name="calendar reminders",
-            status=Status.DEGRADED,
-            detail=detail,
-            fix=f"To keep reminders, stop and remove it yourself with {removal}, then run {REINSTALL}.",
+def calendar_reminders_status(notifications: Notifications, kernel: Kernel) -> CalendarReminderStatus:
+    """Show calendar reminder consent and who delivers them: the background service or the separate worker."""
+    enabled = notifications.enabled(NoticeKind.CALENDAR)
+    daemon = kernel.resolve(DaemonAttestation) if kernel.provides(DaemonAttestation) else None
+    if daemon is not None and daemon.task_running(REMINDER_TASK):
+        return CalendarReminderStatus(enabled=enabled, service="running", owner="daemon")
+    service = reminder_service_status()
+    if service in {"changed", "unverified"}:
+        path = unit_path()
+        return CalendarReminderStatus(
+            enabled=enabled, service=service, unit=home_relative(path) if path is not None else None
         )
-    ]
+    if service == "not installed" and daemon is not None and daemon.paused():
+        return CalendarReminderStatus(enabled=enabled, service="paused", owner="daemon")
+    return CalendarReminderStatus(
+        enabled=enabled, service=service, owner="worker" if service in {"running", "loaded"} else None
+    )
+
+
+# Reminders as a task of the resident background service (ADR 0169): it runs 0126's worker cycle under the same
+# consent and maintenance locks, and retires the separate worker unit for this profile when that is unchanged.
+@module.job(resident=True, name="calendar-reminders", requires=["calendar:read"])
+def calendar_reminders(kernel: Kernel, notifications: Notifications, view: CapabilityView) -> JobInactive | None:
+    """Deliver meeting reminders on time, refreshing your calendar about every 30 seconds."""
+    if not notifications.enabled(NoticeKind.CALENDAR):
+        return JobInactive(reason="Calendar reminders are off.")
+    if view.serves(CALENDAR)[0] is None:
+        return JobInactive(reason="No calendar is connected.")
+    selected = ReminderProfile.selected()
+    if retire(selected) in {"changed", "unverified", "kept"}:
+        return JobInactive(
+            reason="The separate reminder service was changed outside Heinzel and still runs; doctor names it."
+        )
+    run_reminders(WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected)), notifications)
+    return None
 
 
 @module.operation(name="calendar-reminder-worker", read_only=False, heads={"cli"})
@@ -246,9 +252,9 @@ module.status(source="agenda", name="meeting", order=800)(status_item)
 
 @module.health
 def profile(service: ProfileService, recommendations: SyncService) -> list[Check]:
-    """Your profile, drift from what your team recommends, and a reminder service file changed outside Heinzel."""
+    """Your profile names your handle, role and time zone; and drift from what your team recommends."""
     found = service.profile()
-    drift = [*recommendations.health(), *calendar_reminders()]
+    drift = recommendations.health()
     if not found.complete:
         return [
             Check(
@@ -260,7 +266,29 @@ def profile(service: ProfileService, recommendations: SyncService) -> list[Check
             *drift,
         ]
     detail = f"{found.handle}, {found.role}, {found.timezone} {found.working_hours}"
-    return [Check(name="profile", status=Status.UP, detail=detail), *drift]
+    return [Check(name="profile", status=Status.UP, detail=detail), *drift, *_reminder_unit_checks()]
+
+
+def _reminder_unit_checks() -> list[Check]:
+    """A separate reminder service changed outside Heinzel: name it and how to remove it (isjn, ADR 0133)."""
+    state, path = unit_state(), unit_path()
+    if state not in {"changed", "unverified"} or path is None:
+        return []
+    shown = home_relative(path)
+    stop = (
+        f"launchctl bootout gui/$(id -u) {shown}"
+        if path.suffix == ".plist"
+        else f"systemctl --user disable --now {path.name}"
+    )
+    reason = "was changed outside Heinzel" if state == "changed" else "runs another hz than this one"
+    return [
+        Check(
+            name="calendar reminder service",
+            status=Status.DEGRADED,
+            detail=f"{shown} {reason}, so Heinzel leaves it alone",
+            fix=f"Stop it with `{stop}` and delete {shown}; the background service then delivers reminders",
+        )
+    ]
 
 
 def _accepts(arguments: Mapping[str, Any]) -> bool:

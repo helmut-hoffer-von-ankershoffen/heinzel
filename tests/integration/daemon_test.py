@@ -56,7 +56,7 @@ def calls() -> list[str]:
 @pytest.fixture
 def without_workflow(settings):
     """Isolate daemon tests from the built-in Heinzel and state jobs."""
-    return settings.model_copy(update={"disabled_modules": frozenset({"heinzel", "system.state"})})
+    return settings.model_copy(update={"disabled_modules": frozenset({"heinzel", "system.state", "org"})})
 
 
 @pytest.fixture
@@ -155,13 +155,18 @@ def test_install_dry_run_and_uninstall_with_a_fake_service_manager(kernel, setti
     )
     manager.attach(service)
     kernel.bind(DaemonService, service)
-    dry = hz(kernel, "system", "daemon", "install", "--interval", "10m", "--dry-run").output
+    dry = hz(kernel, "system", "daemon", "install", "--interval", "10m", "--mode", "tick", "--dry-run").output
     assert "OnCalendar=*:0/10" in dry
     assert "Would run" in dry
+    resident = hz(kernel, "system", "daemon", "install", "--dry-run").output
+    assert "system daemon serve, kept running in the background." in " ".join(resident.split())
     installed = json.loads(hz(kernel, "system", "daemon", "install", "--json").stdout)
-    assert installed["interval_minutes"] == 5
+    assert (installed["interval_minutes"], installed["mode"]) == (1, "resident")
     assert ["/usr/bin/systemctl", "--user", "enable", "hz-daemon.timer"] in manager.commands
     assert ["/usr/bin/systemctl", "--user", "restart", "hz-daemon.timer"] in manager.commands
+    assert ["/usr/bin/systemctl", "--user", "restart", "hz-daemon.service"] in manager.commands
+    status = json.loads(hz(kernel, "system", "daemon", "status", "--json").stdout)
+    assert (status["mode"], status["supervisor"], status["tasks"], status["keeping"]) == ("resident", None, [], [])
     assert "Installed" in hz(kernel, "system", "daemon", "install").output
     removed = json.loads(hz(kernel, "system", "daemon", "uninstall", "--json").stdout)
     assert len(removed["removed"]) == 2

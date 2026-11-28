@@ -141,6 +141,8 @@ does not inherit it.
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `unit_dir` | `HZ_SYSTEM_DAEMON__UNIT_DIR` | platform-specific | Where installing the daemon writes its LaunchAgent on macOS, or its systemd user units on Linux. |
+| `mode` | `HZ_SYSTEM_DAEMON__MODE` | `'resident'` | resident: one background process runs every task when it is due (ADR 0169); tick: a timer starts a short run every few minutes. Applies when the service is installed, restarted or updated. Choices: resident, tick. |
+| `max_children` | `HZ_SYSTEM_DAEMON__MAX_CHILDREN` | `4` | How many tasks the resident background service runs at once, each in its own process. |
 
 ## `[system.directory]`
 
@@ -160,7 +162,7 @@ does not inherit it.
 | `doctor` | `HZ_SYSTEM_NOTIFY__DOCTOR` | `True` | Notify when a health check finds something degraded or down. Never read from a project's hz.toml. |
 | `release` | `HZ_SYSTEM_NOTIFY__RELEASE` | `False` | Notify when a newer release of Heinzelmännchen is out. Never read from a project's hz.toml. |
 | `plugin` | `HZ_SYSTEM_NOTIFY__PLUGIN` | `True` | Notify when an installed plugin reports something that needs attention. Never read from a project's hz.toml. |
-| `calendar` | `HZ_SYSTEM_NOTIFY__CALENDAR` | `False` | Allow background calendar reads and reminders before meetings start and end; set up the worker in Calendar. Never read from a project's hz.toml. |
+| `calendar` | `HZ_SYSTEM_NOTIFY__CALENDAR` | `False` | Remind you before meetings start and end. The background service reads your calendar about every 30 seconds, also while the app is closed. Never read from a project's hz.toml. |
 | `sound` | `HZ_SYSTEM_NOTIFY__SOUND` | `False` | Play the system notification sound with Heinzel Notifier on macOS. Never read from a project's hz.toml. |
 | `quiet` | `HZ_SYSTEM_NOTIFY__QUIET` | `False` | Keep notices in the list but never pop one up, not even an urgent one. Never read from a project's hz.toml. |
 | `working_hours` | `HZ_SYSTEM_NOTIFY__WORKING_HOURS` | `True` | Hold notices that aren't urgent until your working hours start, Monday to Friday, in your time zone (both under Your profile). Never read from a project's hz.toml. |

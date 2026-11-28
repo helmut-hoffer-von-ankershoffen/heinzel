@@ -457,9 +457,11 @@ def test_status_of_a_missing_unit_is_not_installed(installed_unit, platform):
 
 
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
-def test_unit_path_is_home_relative(installed_unit, platform, tmp_path):
+def test_unit_path_is_shown_home_relative(installed_unit, platform, tmp_path):
     path, _shim = installed_unit(platform)
-    assert supervisor.unit_path() == f"~/{path.relative_to(tmp_path)}"
+    unit = supervisor.unit_path()
+    assert unit == path
+    assert supervisor.home_relative(unit) == f"~/{path.relative_to(tmp_path)}"
 
 
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
@@ -469,17 +471,16 @@ def test_doctor_names_a_changed_unit_and_the_exact_commands(installed_unit, plat
 
     path, _shim = installed_unit(platform)
     path.write_text(path.read_text() + "\n")
-    [check] = org.calendar_reminders()
+    [check] = org._reminder_unit_checks()
     assert check.status == Status.DEGRADED
-    assert check.name == "calendar reminders"
-    unit = supervisor.unit_path()
-    assert unit is not None
-    assert unit in check.detail
+    assert check.name == "calendar reminder service"
+    shown = supervisor.home_relative(path)
+    assert shown in check.detail
     assert "changed outside Heinzel" in check.detail
     stop = "launchctl bootout" if platform == "darwin" else "systemctl --user disable --now"
+    assert check.fix is not None
     assert stop in check.fix
-    assert f"rm {unit}" in check.fix
-    assert check.fix.endswith("`hz org calendar-reminders-install --confirm`.")
+    assert f"delete {shown}" in check.fix
 
 
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
@@ -489,30 +490,16 @@ def test_doctor_says_an_unverified_unit_runs_another_installation(installed_unit
 
     installed_unit(platform)
     monkeypatch.setattr(supervisor, "_shim", lambda: tmp_path / "moved" / "hz")
-    [check] = org.calendar_reminders()
+    [check] = org._reminder_unit_checks()
     assert check.status == Status.DEGRADED
-    assert "can't be verified" in check.detail
-    assert "hz org calendar-reminders-install --confirm" in check.fix
+    assert "runs another hz" in check.detail
 
 
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
-def test_doctor_is_up_for_an_unchanged_unit_and_silent_without_one(installed_unit, platform):
-    from heinzel import Status
+def test_doctor_is_silent_for_an_unchanged_or_missing_unit(installed_unit, platform):
     from heinzel.modules import org
 
     path, _shim = installed_unit(platform)
-    [check] = org.calendar_reminders()
-    assert check.status == Status.UP
+    assert org._reminder_unit_checks() == []
     path.unlink()
-    assert org.calendar_reminders() == []
-
-
-def test_reminder_status_names_the_unit(installed_unit):
-    from heinzel.modules import org
-
-    installed_unit("darwin")
-    notifications = SimpleNamespace(enabled=lambda _kind: True)
-    result = org.calendar_reminders_status(notifications)
-    assert result.service == "running"
-    assert result.unit == supervisor.unit_path()
-    assert result.unit.startswith("~/Library/LaunchAgents/")
+    assert org._reminder_unit_checks() == []
