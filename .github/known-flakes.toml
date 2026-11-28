@@ -5,6 +5,7 @@
 # [[known]]
 # match = "Unit tests (macos-latest, 3.15)"   # exact job name or an fnmatch pattern
 # signature = "README budget .* exceeded"       # regular expression searched in the failed job's log
+# tests = ["tests/e2e/docs_test.py::test_readme_instructions"]  # every pytest node the log names as failed
 # bead = "omr0c"                                # the flaky bead
 # added = 2026-11-28
 # until = 2026-12-05                            # at most 7 days after added

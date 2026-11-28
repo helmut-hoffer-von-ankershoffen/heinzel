@@ -382,3 +382,52 @@ def test_signing_rechecks_the_pinned_original_candidate_before_merge(latest, mon
             )["run_id"]
             == 77
         )
+
+
+def _ci_run(run_id, **changes):
+    row = {
+        "id": run_id,
+        "head_sha": HEAD,
+        "head_branch": f"release/{TAG}",
+        "path": ".github/workflows/ci.yml",
+        "event": "workflow_dispatch",
+        "status": "completed",
+    }
+    row.update(changes)
+    return row
+
+
+@pytest.mark.parametrize(
+    ("runs", "expected"),
+    [
+        ([_ci_run(77)], "77"),
+        ([_ci_run(77), _ci_run(78)], ""),  # two candidates of one head: ambiguous, derive nothing
+        ([_ci_run(77, head_branch="main")], ""),
+        ([_ci_run(77, status="in_progress")], ""),
+        ([_ci_run(77, event="schedule")], ""),
+        ([_ci_run(77, head_sha=MERGE)], ""),
+        ([], ""),
+    ],
+)
+def test_the_candidate_run_is_derived_from_the_merged_head(latest, runs, expected):
+    """ADR 0172: no operator-set HEINZEL_MAC_CANDIDATE_RUN; the one CI run of the release head is the candidate."""
+    answers = {f"actions/workflows/ci.yml/runs?head_sha={HEAD}&per_page=100": {"workflow_runs": runs}}
+    assert latest.derived_candidate_run(TAG, HEAD, answers.get) == expected
+
+
+def test_signing_uses_the_derived_run_without_a_configured_one(latest, monkeypatch):
+    rows = lineage(marked=False)
+    rows["pulls/9"]["merged_at"] = "2026-11-26T02:15:00Z"
+    rows[f"actions/workflows/ci.yml/runs?head_sha={HEAD}&per_page=100"] = {"workflow_runs": [_ci_run(77)]}
+    candidate = latest.chain.load_candidate_module()
+    monkeypatch.setattr(latest.chain, "load_candidate_module", lambda: candidate)
+    monkeypatch.setattr(candidate, "source_bytes", lambda _get, path, ref: path.encode())
+    seen = []
+
+    def validate(_read, _download, expected, pins):
+        seen.append(expected.run_id)
+        return {"run_id": expected.run_id, "updated_at": "2026-11-26T02:00:00Z"}
+
+    monkeypatch.setattr(candidate, "verify", validate)
+    assert latest.signing_candidate(TAG, MERGE, TITLE, read=rows.get, configured_run="")["run_id"] == 77
+    assert seen == [77]

@@ -214,3 +214,52 @@ def test_incomplete_inventory_is_an_error(rerun):
 
     with pytest.raises(RuntimeError, match="incomplete"):
         rerun.attempt_jobs(get, RUN)
+
+
+NODE_REGISTRY = REGISTRY.replace(
+    'note = "slow CLI start"', 'note = "slow CLI start"\ntests = ["tests/e2e/docs_test.py::test_readme_instructions"]'
+)
+
+
+@pytest.mark.parametrize(
+    ("log", "registry", "rerun_expected"),
+    [
+        (
+            "README budget of 12 s exceeded\nFAILED tests/e2e/docs_test.py::test_readme_instructions - Assert",
+            NODE_REGISTRY,
+            True,
+        ),
+        (
+            (
+                "README budget of 12 s exceeded\nFAILED tests/e2e/docs_test.py::test_readme_instructions - x\n"
+                "FAILED tests/unit/kernel_test.py::test_new_bug - AssertionError"
+            ),
+            NODE_REGISTRY,
+            False,
+        ),
+        (
+            "README budget of 12 s exceeded\nFAILED tests/e2e/docs_test.py::test_readme_instructions - x",
+            REGISTRY,
+            False,
+        ),
+        (
+            (
+                "README budget of 12 s exceeded\n"
+                "2026-11-28T10:00:00Z ERROR tests/e2e/docs_test.py::test_readme_instructions"
+            ),
+            NODE_REGISTRY,
+            True,
+        ),
+    ],
+)
+def test_failing_test_nodes_must_all_be_listed(rerun, log, registry, rerun_expected):
+    entries = rerun.load_registry(registry, TODAY)
+    jobs = [_job(1, "Unit tests (macos-latest, 3.15)", "failure")]
+    decision = rerun.decide(_run(), jobs, entries, lambda job: log)
+    assert decision.rerun is rerun_expected
+
+
+def test_tests_must_be_node_ids(rerun):
+    broken = REGISTRY.replace('note = "slow CLI start"', 'tests = ["readme"]')
+    with pytest.raises(rerun.RegistryError, match="node ids"):
+        rerun.load_registry(broken, TODAY)

@@ -9,13 +9,15 @@
 
 The candidate is rerun only when all of these hold: the run is CI (`.github/workflows/ci.yml`) on a `release/v*`
 branch, it completed with `failure` on attempt 1, and every failed job of attempt 1 other than the `CI OK` aggregate
-matches an in-date registry entry by job name and by the entry's signature in that job's log. A failed job that may
+matches an in-date registry entry by job name and by the entry's signature in that job's log, and every failing test
+node id the log's pytest summary names is listed in the entry's `tests`. A failed job that may
 never be rerun automatically (the candidate source, the quarantine registry) or an UNKNOWN failure keeps the red run
 for a person. The rerun makes attempt 2; scripts/release_candidate.py accepts up to MAX_ATTEMPTS, so attempt 3 stays a
 person's decision.
 
 Registry entries (`[[known]]`): `match` (exact job name or an fnmatch pattern), `signature` (a regular expression found
-in the failed job's log), `bead` (the flaky bead), `added` and `until` (at most KNOWN_DAYS later), `note`. An entry
+in the failed job's log), `tests` (the pytest node ids that may fail; required when the job runs pytest), `bead`
+(the flaky bead), `added` and `until` (at most KNOWN_DAYS later), `note`. An entry
 past `until` matches nothing; a malformed registry refuses every rerun.
 """
 
@@ -48,7 +50,10 @@ KNOWN_DAYS = 7
 MAX_ENTRIES = 16
 MAX_SIGNATURE = 200
 LOG_BYTES = 4 << 20  # the tail of a job log a signature is searched in
-FIELDS = frozenset({"match", "signature", "bead", "added", "until", "note"})
+FIELDS = frozenset({"match", "signature", "bead", "added", "until", "note", "tests"})
+# pytest's short summary names each failing test; a job whose log names any must have every one listed.
+FAILED_NODE = re.compile(r"^(?:\S+\s+)?(?:FAILED|ERROR) (tests/[^\s:]+\.py::\S+)", re.MULTILINE)
+NODE = re.compile(r"tests/[A-Za-z0-9_/]+\.py::\S+")
 FAILED = frozenset({"failure", "timed_out", "cancelled", "startup_failure"})
 AGGREGATES = frozenset({"CI OK"})
 NEVER = frozenset({"Release candidate source", "Quarantine registry"})
@@ -88,6 +93,7 @@ class Entry:
     signature: re.Pattern[str]
     bead: str
     until: dt.date
+    tests: frozenset[str] = frozenset()
 
     def covers(self, job: str, log: str) -> bool:
         """The job's name and its log both match."""
@@ -143,9 +149,12 @@ def _entry(row: object, where: str, today: dt.date, problems: list[str]) -> Entr
         problems.append(f"{where}: until must be within {KNOWN_DAYS} days after added")
     if added and added > today:
         problems.append(f"{where}: added in the future")
+    tests = row.get("tests", [])
+    if not isinstance(tests, list) or not all(isinstance(test, str) and NODE.fullmatch(test) for test in tests):
+        problems.append(f"{where}: tests must be a list of pytest node ids")
     if len(problems) > before or pattern is None or until is None or today > until:
         return None
-    return Entry(row["match"], pattern, row["bead"], until)
+    return Entry(row["match"], pattern, row["bead"], until, frozenset(tests))
 
 
 def load_registry(text: str, today: dt.date) -> list[Entry]:
@@ -202,11 +211,13 @@ def decide(
         name = str(job.get("name"))
         candidates = [entry for entry in entries if fnmatch.fnmatchcase(name, entry.match)]
         log = log_of(int(job["id"])) if candidates else ""
-        bead = next((entry.bead for entry in candidates if entry.covers(name, log)), None)
-        if bead is None:
+        covering = [entry for entry in candidates if entry.covers(name, log)]
+        nodes = set(FAILED_NODE.findall(log))
+        listed = set().union(*(entry.tests for entry in covering)) if covering else set()
+        if not covering or not nodes <= listed:
             unknown.append(name)
         else:
-            known[name] = bead
+            known[name] = covering[0].bead
     if unknown:
         return refuse(f"UNKNOWN failure: {', '.join(sorted(unknown))}", known)
     beads = ", ".join(f"{name}=KNOWN({bead})" for name, bead in sorted(known.items()))
