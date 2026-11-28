@@ -420,6 +420,24 @@ def test_valid_import_syntax_keeps_its_dependents_in_the_graph(tmp_path, monkeyp
     assert "tests/unit/example_test.py" in graph.dependents({"src/heinzel/kernel/__init__.py"})
 
 
+def test_reading_imports_walks_only_statement_blocks_so_a_cold_graph_stays_cheap(monkeypatch):
+    """The first test per worker builds the whole-tree graph inside the unit limit; expressions hold no imports."""
+    walked = []
+    every_node = scoped_related.ast.iter_child_nodes
+
+    def counted(node):
+        walked.append(type(node).__name__)
+        return every_node(node)
+
+    monkeypatch.setattr(scoped_related.ast, "iter_child_nodes", counted)
+    text = "import a\nx = [f(y) for y in z]\ntry:\n    import b\nexcept E:\n    import c\nelse:\n    import d\n"
+    text += "match v:\n    case 1:\n        import e\nclass K:\n    def m(self):\n        from f import g\n"
+    found = [(top, node.names[0].name) for top, node in scoped_related.import_statements(text)]
+    monkeypatch.undo()
+    assert walked == []  # walking every node of every expression doubled the cost of a cold graph
+    assert sorted(found) == [(False, "b"), (False, "c"), (False, "d"), (False, "e"), (False, "g"), (True, "a")]
+
+
 def test_every_import_resolves_to_a_file_of_the_tree_even_on_a_case_insensitive_disk():
     """`from heinzel import Kernel` once resolved to a `heinzel/Kernel` package only a macOS disk claims."""
     graph = scoped_related.graph()
