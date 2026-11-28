@@ -463,11 +463,12 @@ def test_reading_imports_walks_only_statement_blocks_so_a_cold_graph_stays_cheap
         walked.append(type(node).__name__)
         return every_node(node)
 
-    monkeypatch.setattr(scoped_related.ast, "iter_child_nodes", counted)
     text = "import a\nx = [f(y) for y in z]\ntry:\n    import b\nexcept E:\n    import c\nelse:\n    import d\n"
     text += "match v:\n    case 1:\n        import e\nclass K:\n    def m(self):\n        from f import g\n"
-    found = [(top, node.names[0].name) for top, node in scoped_related.import_statements(text)]
-    monkeypatch.undo()
+    # A local context: undo() would also undo the shared isolation of HOME and the HZ directories.
+    with monkeypatch.context() as patch:
+        patch.setattr(scoped_related.ast, "iter_child_nodes", counted)
+        found = [(top, node.names[0].name) for top, node in scoped_related.import_statements(text)]
     assert walked == []  # walking every node of every expression doubled the cost of a cold graph
     assert sorted(found) == [(False, "b"), (False, "c"), (False, "d"), (False, "e"), (False, "g"), (True, "a")]
 
