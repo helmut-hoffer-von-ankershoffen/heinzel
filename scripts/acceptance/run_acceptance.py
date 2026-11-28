@@ -653,6 +653,7 @@ class Case:
             BROWSER="true",
             NO_COLOR="1",
             FORCE_COLOR="0",
+            HZ_DESKTOP_ISOLATED="1",
             HZ_UPDATE_CHECK="false",
             HZ_SYSTEM_CREDENTIAL__BACKEND="environment",
             HZ_SYSTEM_DAEMON__UNIT_DIR=str(self.root / "units"),

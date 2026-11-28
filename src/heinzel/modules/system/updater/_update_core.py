@@ -26,7 +26,7 @@ from heinzel.kernel import (
     WebHeadRefresh,
     subprocess_environment,
 )
-from heinzel.kernel._desktop_app import DesktopApp, installed_desktop_app
+from heinzel.kernel._desktop_app import DesktopApp, desktop_isolated, installed_desktop_app
 from heinzel.kernel._logging import log_event
 from heinzel.kernel.install._tool_python import PythonNeed, newer_python
 from heinzel.modules.system._models import UpdateResult
@@ -371,6 +371,8 @@ class UpdateCore:
 
     def _app_open(self) -> bool:
         """Whether the managed desktop app is open now: one of its processes runs from inside its folder."""
+        if desktop_isolated():
+            return False
         try:
             listing = self._runner.run(["/bin/ps", "-ww", "-axo", "comm="], timeout=10).stdout
         except (OSError, subprocess.SubprocessError):
@@ -379,6 +381,8 @@ class UpdateCore:
 
     def _app_install(self, *, restart: bool = False) -> tuple[int, str]:
         """Run `hz app install` in a fresh interpreter, which is the new hz; its exit code and what it printed."""
+        if desktop_isolated():
+            return 1, "The desktop app is disabled by HZ_DESKTOP_ISOLATED=1."
         flags = ["-I", "-B"] if sys.dont_write_bytecode else ["-I"]
         result = self._runner.run(
             [sys.executable, *flags, "-m", "heinzel", "app", "install", *(["--restart"] if restart else [])],
