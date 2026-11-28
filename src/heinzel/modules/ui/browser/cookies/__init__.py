@@ -1,4 +1,4 @@
-"""Bring your Chrome sign-ins into the built-in browser, one site at a time, and take them out again (ADR 0172).
+"""Bring your Chrome sign-ins into the built-in browser, one site at a time, and take them out again (ADR 0173).
 
 Only you: in Settings > Browser of the web app, or on your own terminal. No Heinzel, MCP client, token, paired
 device or plugin can list, import or remove these cookies, and the operations are on no MCP head. A dry run lists

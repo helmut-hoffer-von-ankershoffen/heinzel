@@ -1,4 +1,4 @@
-"""A synthetic Google Chrome folder for the cookie import (ADR 0172): made-up profiles, sites and a test password.
+"""A synthetic Google Chrome folder for the cookie import (ADR 0173): made-up profiles, sites and a test password.
 
 Nothing here reads a real Chrome profile or the Keychain. Values are encrypted the way Chrome does on macOS
 (`v10`, AES-128-CBC, PBKDF2-SHA1 of the password), with macOS CommonCrypto where it exists, else `cryptography`.

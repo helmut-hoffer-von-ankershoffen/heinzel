@@ -1,4 +1,4 @@
-// Settings > Browser > Sign-ins from Chrome (ADR 0172): the person's own import, one ticked site at a time, and the
+// Settings > Browser > Sign-ins from Chrome (ADR 0173): the person's own import, one ticked site at a time, and the
 // undo per site. The API refuses everyone but the signed-in person; values never reach this page, only sites and counts.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Trash2, X } from "lucide-react";

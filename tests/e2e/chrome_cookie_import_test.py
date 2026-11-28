@@ -1,4 +1,4 @@
-"""Mounted Settings > Browser > Sign-ins from Chrome (ADR 0172): the person's import as they use it, in Chromium.
+"""Mounted Settings > Browser > Sign-ins from Chrome (ADR 0173): the person's import as they use it, in Chromium.
 
 The web head serves a test kernel on its own free port. Chrome is a synthetic folder, the Keychain a made-up password
 and the desktop the app's own bridge client and cookie code with an in-memory store (web/e2e/chrome-cookies.mjs).

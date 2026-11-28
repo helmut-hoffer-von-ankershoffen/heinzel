@@ -1,4 +1,4 @@
-"""Chrome's password from the macOS login Keychain, through the Security framework (ADR 0172).
+"""Chrome's password from the macOS login Keychain, through the Security framework (ADR 0173).
 
 `SecItemCopyMatching` asks for the generic password "Chrome Safe Storage" (account "Chrome"). hz is not on that
 item's access list, so macOS asks the person first, in its own dialog, naming the app that asks; Deny ends the import

@@ -1,4 +1,4 @@
-"""Chrome cookie import (ADR 0172) on a synthetic Chrome folder and a fake desktop: no real profile, no Keychain."""
+"""Chrome cookie import (ADR 0173) on a synthetic Chrome folder and a fake desktop: no real profile, no Keychain."""
 
 import json
 import logging

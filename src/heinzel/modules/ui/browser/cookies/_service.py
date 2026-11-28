@@ -1,4 +1,4 @@
-"""Chrome's cookies into the built-in browser, for the person only, one chosen site at a time (ADR 0172).
+"""Chrome's cookies into the built-in browser, for the person only, one chosen site at a time (ADR 0173).
 
 Who may: the person at the terminal (`hz ui browser cookies ...` on a terminal) or signed in to the web app
 (Settings > Browser). A Heinzel's turn, an MCP client, a token, a paired device, the daemon and a plugin's

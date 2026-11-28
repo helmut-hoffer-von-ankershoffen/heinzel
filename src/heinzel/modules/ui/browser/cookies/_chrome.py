@@ -1,4 +1,4 @@
-"""Google Chrome's profiles and cookie database, read from a private copy (ADR 0172).
+"""Google Chrome's profiles and cookie database, read from a private copy (ADR 0173).
 
 A profile is a folder Chrome lists in its `Local State`, named `Default` or `Profile N`; no other name becomes a
 path. Its `Network/Cookies` (older Chrome: `Cookies`) is copied with its write-ahead log into a new folder only the

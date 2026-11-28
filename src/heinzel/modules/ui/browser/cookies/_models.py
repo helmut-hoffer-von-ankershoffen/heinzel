@@ -1,4 +1,4 @@
-"""What the cookie import returns: sites, counts and categories, never a cookie's name or value (ADR 0172)."""
+"""What the cookie import returns: sites, counts and categories, never a cookie's name or value (ADR 0173)."""
 
 from datetime import datetime
 

@@ -1,5 +1,5 @@
 /**
- * The desktop's end of the person's Chrome cookie import (ADR 0172): hz hands over cookies it decrypted for the sites
+ * The desktop's end of the person's Chrome cookie import (ADR 0173): hz hands over cookies it decrypted for the sites
  * the person chose, and this writes them into the built-in browser's website partition, never the product's session.
  *
  * Bridge commands (browser-bridge.js), for the agent `{id: "person:cookie-import", kind: "person"}` only:

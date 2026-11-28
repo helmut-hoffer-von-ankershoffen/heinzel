@@ -1,4 +1,4 @@
-"""Which site a cookie belongs to, and whether that site is a sensitive one (ADR 0172).
+"""Which site a cookie belongs to, and whether that site is a sensitive one (ADR 0173).
 
 A site is a registrable domain: the public suffix and one label before it (`mail.example.co.uk` is
 `example.co.uk`). hz carries no full Public Suffix List; `SUFFIXES` holds the multi-label suffixes people meet most

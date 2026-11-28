@@ -1,4 +1,4 @@
-// The Chrome sign-in import end to end against a real `hz ui` (ADR 0172): Settings > Browser, the dry run's sites,
+// The Chrome sign-in import end to end against a real `hz ui` (ADR 0173): Settings > Browser, the dry run's sites,
 // per-site ticks, Import, the cookies arriving in the desktop's store through the real bridge client, and Remove.
 // The desktop end is the app's own bridge and cookie code with an in-memory cookie store; no Chrome, no Keychain.
 // Usage: BRIDGE_TOKEN=... node e2e/chrome-cookies.mjs URL SCREENSHOT_DIR

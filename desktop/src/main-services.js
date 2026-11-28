@@ -69,7 +69,7 @@ export function createServices() {
         return focused && windows.has(focused) && !focused.isDestroyed() ? focused : ownedWindows()[0] ?? null;
       },
     }),
-    // The person's Chrome import (ADR 0172) writes into the website partition only, never the product's session.
+    // The person's Chrome import (ADR 0173) writes into the website partition only, never the product's session.
     createCookieImport({ cookies: () => session.fromPartition(BROWSER_PARTITION).cookies })),
     listen: ctx.miniBrowser.agents.listen,
   });

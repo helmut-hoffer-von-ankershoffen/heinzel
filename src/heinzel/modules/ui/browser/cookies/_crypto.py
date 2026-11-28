@@ -1,4 +1,4 @@
-"""Chrome's cookie encryption on macOS, and AES through the system's CommonCrypto (ADR 0172).
+"""Chrome's cookie encryption on macOS, and AES through the system's CommonCrypto (ADR 0173).
 
 Chrome on macOS keeps a random password in the login Keychain as "Chrome Safe Storage". The cookie key is
 PBKDF2-HMAC-SHA1 of it with the salt `saltysalt`, 1003 rounds, 16 bytes. A value is `v10` followed by AES-128-CBC

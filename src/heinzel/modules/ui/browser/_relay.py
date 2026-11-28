@@ -35,7 +35,7 @@ def handle(kernel: Kernel, kind: str, session: str, tool: str, arguments: dict[s
         if kind == "external":
             return _for_local_agent(kernel, tool, arguments)
         if kind == "cookies":
-            # The person's terminal hands over a cookie import (ADR 0172): checked, then only passed to the desktop.
+            # The person's terminal hands over a cookie import (ADR 0173): checked, then only passed to the desktop.
             return {"result": forward(kernel, tool, arguments)}
     except ChatToolError as exc:
         return {"error": str(exc)}
