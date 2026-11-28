@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
 import ts from "typescript";
 
+const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // a bare sort, spelled out: never locale order
+
 export const WIDTHS = [
   { name: "desktop", width: 1440, height: 900, touch: false },
   { name: "tablet", width: 820, height: 1180, touch: true },
@@ -29,7 +31,7 @@ export function routes(source) {
     ts.forEachChild(node, visit);
   };
   visit(file);
-  return [...found].sort();
+  return [...found].sort(byCodeUnit);
 }
 
 /** Runs in the page: the four findings of one screen, as plain data. */

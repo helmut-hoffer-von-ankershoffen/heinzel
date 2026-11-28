@@ -10,6 +10,8 @@ import { BridgeError } from "../../desktop/src/browser-agent.js";
 import { createBrowserBridge } from "../../desktop/src/browser-bridge.js";
 import { createCookieImport, withCookieImport } from "../../desktop/src/cookie-import.js";
 
+const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // a bare sort, spelled out: never locale order
+
 const [url, shots] = process.argv.slice(2);
 const token = process.env.BRIDGE_TOKEN;
 const secrets = (process.env.SECRETS ?? "").split(",").filter(Boolean);
@@ -98,7 +100,7 @@ try {
   await section.getByRole("button", { name: "Remove example.org" }).click();
   await section.getByText("Removed the cookies imported for example.org from the built-in browser").waitFor();
   await section.getByText("1 site imported from Chrome").waitFor();
-  result.afterRemove = [...kept.values()].map((cookie) => cookie.name).sort();
+  result.afterRemove = [...kept.values()].map((cookie) => cookie.name).sort(byCodeUnit);
   result.dialogs = asked.map((options) => ({
     message: options.message,
     buttons: options.buttons,

@@ -14,11 +14,11 @@ import uvicorn
 from fastapi.testclient import TestClient
 
 from heinzel import CurrentUser
-from heinzel.heads import web
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from heinzel.testing import scaled
+from heinzel.testing.transports import WebHarness
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 from tests.integration.chat_test import AUTH, TOKEN, web_client
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude
@@ -143,7 +143,7 @@ def test_a_reply_completes_after_the_client_goes_away(make_kernel, tmp_path):
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
     (tmp_path / "index.html").write_text("<!doctype html>", encoding="utf-8")
-    app = web.build(kernel, port=port, token=TOKEN, static=tmp_path)
+    app = WebHarness(kernel, port=port, token=TOKEN, static=tmp_path).app
     client = TestClient(app, base_url=f"http://127.0.0.1:{port}")
     server = uvicorn.Server(uvicorn.Config(app, lifespan="off", log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
@@ -152,7 +152,7 @@ def test_a_reply_completes_after_the_client_goes_away(make_kernel, tmp_path):
         deadline = time.monotonic() + scaled(10)
         while not server.started:
             assert time.monotonic() < deadline, "the server did not start"
-            time.sleep(0.05)
+            time.sleep(scaled(0.05))
         session = client.post("/api/heinzel/new-chat", headers=AUTH, json={"request_id": "new"}).json()["session_id"]
         accepted = client.post(
             "/api/heinzel/chat",
@@ -166,7 +166,7 @@ def test_a_reply_completes_after_the_client_goes_away(make_kernel, tmp_path):
         connection.request("POST", "/api/heinzel/answer-chat", body, {**AUTH, "Content-Type": "application/json"})
         while not (tmp_path / "model-calls").exists():
             assert time.monotonic() < deadline + scaled(10), "the turn never reached the model"
-            time.sleep(0.05)
+            time.sleep(scaled(0.05))
         connection.close()
         # The chat page polls the session while a message waits for its answer; the reply lands there.
         snapshot: dict = {}
@@ -175,7 +175,7 @@ def test_a_reply_completes_after_the_client_goes_away(make_kernel, tmp_path):
             snapshot = client.get("/api/heinzel/session", headers=AUTH, params={"session_id": session}).json()
             if snapshot.get("queue_head") is None and snapshot["messages"][-1]["role"] == "assistant":
                 break
-            time.sleep(0.1)
+            time.sleep(scaled(0.1))
         assert snapshot["queue_head"] is None
         assert snapshot["messages"][-1]["role"] == "assistant"
         # Asking again returns the recorded reply; the turn never runs twice.

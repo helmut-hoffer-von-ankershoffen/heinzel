@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.e2e
 ROOT = Path(__file__).resolve().parents[2]
 BROWSER_CACHE = Path.home() / ("Library/Caches/ms-playwright" if sys.platform == "darwin" else ".cache/ms-playwright")
@@ -32,7 +34,7 @@ def test_a_hanging_cleanup_during_an_update_does_not_stall_navigations(tmp_path)
         start_new_session=True,
     )
     try:
-        stdout, stderr = driver.communicate(timeout=150)
+        stdout, stderr = driver.communicate(timeout=scaled(150))
     except subprocess.TimeoutExpired:
         _stop_group(driver)
         stdout, stderr = driver.communicate()
@@ -47,7 +49,7 @@ def _stop_group(driver: subprocess.Popen[str]) -> None:
     except ProcessLookupError:  # the group ended between the timeout and the stop
         return
     with contextlib.suppress(subprocess.TimeoutExpired):
-        driver.wait(10)
+        driver.wait(scaled(10))
     with contextlib.suppress(ProcessLookupError):  # the whole group already ended
         os.killpg(driver.pid, signal.SIGKILL)
 
@@ -55,5 +57,5 @@ def _stop_group(driver: subprocess.Popen[str]) -> None:
 def test_stopping_a_driver_whose_group_already_ended_does_not_fail():
     """A timeout that races the driver's own end must still report the timeout, not a ProcessLookupError."""
     ended = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
-    ended.wait(10)
+    ended.wait(scaled(10))
     _stop_group(ended)

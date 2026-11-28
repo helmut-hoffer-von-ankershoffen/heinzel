@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api, type SchemaBookmarkList, unwrap } from "@/api/client";
+import { compareCodeUnits } from "@/lib/sort";
 import type { Place } from "./tree";
 
 export const BOOKMARKS_KEY = ["system", "bookmark", "list"] as const;
@@ -59,7 +60,7 @@ export function useFetchMissingFavicons(list: SchemaBookmarkList | undefined) {
       (origin): origin is string =>
         Boolean(origin) && !list?.favicons?.[origin as string] && !asked.has(origin as string),
     );
-  const key = [...new Set(missing)].sort().join(" ");
+  const key = [...new Set(missing)].sort(compareCodeUnits).join(" ");
   useEffect(() => {
     if (!key) return;
     for (const origin of key.split(" ").slice(0, FETCH_PER_CALL)) asked.add(origin);

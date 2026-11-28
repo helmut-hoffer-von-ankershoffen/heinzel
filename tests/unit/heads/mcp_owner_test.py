@@ -16,6 +16,7 @@ import pytest
 
 from heinzel.heads import _mcp_owner as owner
 from heinzel.kernel import HeinzelError, Settings
+from heinzel.testing import scaled
 from heinzel.testing.transports import CliHarness
 
 pytestmark = pytest.mark.unit
@@ -72,7 +73,7 @@ class Owner:
                 connection.sendall(answer)
 
     def close(self) -> None:
-        self._thread.join(timeout=5)
+        self._thread.join(timeout=scaled(5))
         self._server.close()
 
 

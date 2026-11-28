@@ -16,6 +16,7 @@ from heinzel.heads import web
 from heinzel.heads.web import _workspace_version as route
 from heinzel.heads.web._workspace_version import _backend_ip
 from heinzel.modules.system.client import _workspace_version as subject
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -355,7 +356,7 @@ def _until(read, done, *, seconds=5.0):
         value = read()
         if done(value) or time.monotonic() >= deadline:
             return value
-        time.sleep(0.02)
+        time.sleep(scaled(0.02))
 
 
 def test_slow_daemon_status_never_holds_the_version_request(make_kernel, monkeypatch):
@@ -365,7 +366,7 @@ def test_slow_daemon_status_never_holds_the_version_request(make_kernel, monkeyp
 
     def slow_daemon(_kernel, now):
         calls.append(now)
-        release.wait(30)
+        release.wait(scaled(30))
         return subject.WorkspaceDaemonVersion(loaded=True, status_observed_at=now)
 
     monkeypatch.setattr(subject, "_installed", lambda _kernel: subject.WorkspaceInstalledVersion(version="0.9.57"))

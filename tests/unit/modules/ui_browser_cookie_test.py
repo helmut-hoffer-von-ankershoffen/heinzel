@@ -7,10 +7,8 @@ import sys
 from contextlib import contextmanager
 
 import pytest
-from typer.testing import CliRunner
 
 from heinzel import HeinzelError
-from heinzel.heads.cli import build
 from heinzel.kernel import Caller, CallIdentity, CurrentUser, OperationLet, Prompter, calling, chat_tools
 from heinzel.kernel._browser import BrowserBridge, BrowserCommand, BrowserError
 from heinzel.kernel._browser_relay import relay
@@ -29,6 +27,7 @@ from heinzel.modules.ui.browser.cookie._service import (
     wire_cookie,
 )
 from heinzel.modules.ui.browser.cookie._sites import category_of, site_of
+from heinzel.testing.transports import CliHarness
 from tests._fake_chrome import EXPIRES, FUTURE, NOW, PASSWORD, SECRETS, encrypt, fixture_cipher, make_chrome
 
 pytestmark = pytest.mark.unit
@@ -679,7 +678,7 @@ def test_two_owners_under_one_generic_second_level_are_two_sites(kernel, tmp_pat
 
 def test_the_cli_head_with_a_piped_yes_imports_nothing(kernel, service, desktop, password):
     """`hz ui browser cookie import` with `y` on a pipe: no terminal, so the courtesy question already says no."""
-    result = CliRunner().invoke(build(kernel), ["ui", "browser", "cookie", "import", "example.org"], input="y\n")
+    result = CliHarness(kernel).invoke(["ui", "browser", "cookie", "import", "example.org"], stdin="y\n")
     assert result.exit_code != 0
     assert "Nothing was imported" in result.output
     assert password.asked == 0

@@ -51,7 +51,7 @@ export function parseRequest(line: string): McpControlOp | null {
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const data = value as Record<string, unknown>;
-  const keys = Object.keys(data).sort();
+  const keys = Object.keys(data).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)); // code units, never locale order
   if (keys.length !== 2 || keys[0] !== "op" || keys[1] !== "version" || data.version !== 1) return null;
   return typeof data.op === "string" && OPERATIONS.has(data.op) ? (data.op as McpControlOp) : null;
 }

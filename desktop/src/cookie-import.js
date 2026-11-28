@@ -24,6 +24,8 @@ import { BridgeError } from "./browser-agent.js";
 import { BROWSER_PARTITION } from "./mini-browser.js";
 import { hasExactKeys } from "./mini-browser-policy.js";
 
+const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // a bare sort, spelled out: never locale order
+
 export const COOKIE_COMMANDS = Object.freeze(["cookies_consent", "cookies_set", "cookies_remove", "cookies_end", "cookies_probe"]);
 export const GRANT_MS = 5 * 60 * 1000;
 export const MAX_CONSENT_SECONDS = 100;
@@ -67,7 +69,7 @@ const text = (value) => typeof value === "string" && value.length <= MAX_TEXT &&
 export function cookieDetails(cookie) {
   if (!cookie || typeof cookie !== "object" || Array.isArray(cookie)) return null;
   const extra = OPTIONAL.filter((key) => key in cookie);
-  if (!hasExactKeys(cookie, [...REQUIRED, ...extra].sort())) return null;
+  if (!hasExactKeys(cookie, [...REQUIRED, ...extra].sort(byCodeUnit))) return null;
   const match = typeof cookie.url === "string" ? URL_PATTERN.exec(cookie.url) : null;
   if (!match || !text(cookie.name) || !cookie.name || !text(cookie.value) || typeof cookie.path !== "string" ||
       !cookie.path.startsWith("/") || cookie.path.length > 1024 || typeof cookie.secure !== "boolean" ||
@@ -102,7 +104,7 @@ export function inSites(host, sites) {
 /** The checked consent request, or null. */
 export function consentRequest(args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
-  const keys = ["purpose", "seconds", "sites", ...("profile" in args ? ["profile"] : [])].sort();
+  const keys = ["purpose", "seconds", "sites", ...("profile" in args ? ["profile"] : [])].sort(byCodeUnit);
   if (!hasExactKeys(args, keys) || !["import", "remove"].includes(args.purpose)) return null;
   if ("profile" in args && (typeof args.profile !== "string" || !PROFILE_PATTERN.test(args.profile))) return null;
   if (!Number.isInteger(args.seconds) || args.seconds < 1 || args.seconds > MAX_CONSENT_SECONDS) return null;

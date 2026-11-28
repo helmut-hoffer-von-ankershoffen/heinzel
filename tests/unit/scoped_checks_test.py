@@ -156,7 +156,7 @@ def test_no_check_inherits_the_git_variables_of_the_pre_push_hook(monkeypatch, g
         monkeypatch.setenv(key, "the-pushing-worktree")
     monkeypatch.setenv("CHECK_KEPT_VARIABLE", "1")
 
-    scoped.run_check(["make", "check-fast"], timeout=300)
+    scoped.run_check(["make", "check-fast"], timeout=scaled(300))
 
     [(_, kwargs)] = calls
     assert [key for key in kwargs["env"] if key.startswith("GIT_")] == []

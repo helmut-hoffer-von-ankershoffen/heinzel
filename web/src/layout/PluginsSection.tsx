@@ -331,13 +331,13 @@ function RepositoryLine({ url }: { url: string | null | undefined }) {
   // A source that is no https URL (a repository on this machine) is shown as plain text: no link, no URL parsing.
   if (url && !/^https:\/\//i.test(url)) {
     return (
-      <span className="block truncate text-xs text-muted-foreground/80" title={url}>
+      <span className="block truncate text-xs text-muted-foreground" title={url}>
         {t("plugins.fromPrefix")} {url.replace(/^git\+/, "")}
       </span>
     );
   }
   return url ? (
-    <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground/80">
+    <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
       <span className="min-w-0 truncate" title={url}>
         {t("plugins.fromPrefix")} {repositoryLabel(url)}
       </span>
@@ -346,7 +346,7 @@ function RepositoryLine({ url }: { url: string | null | undefined }) {
       </PaneAction>
     </span>
   ) : (
-    <span className="block text-xs text-muted-foreground/60">{t("plugins.sourceUnknown")}</span>
+    <span className="block text-xs text-muted-foreground">{t("plugins.sourceUnknown")}</span>
   );
 }
 

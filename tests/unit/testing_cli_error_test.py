@@ -4,11 +4,10 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from typer.testing import CliRunner
 
 from heinzel import HeinzelError, Module, NotSupportedError
-from heinzel.heads.cli import build
 from heinzel.testing import Result, cli_error_message
+from heinzel.testing.transports import CliHarness
 
 pytestmark = pytest.mark.unit
 
@@ -27,18 +26,18 @@ def _app(make_kernel):
         msg = "gh is missing; install it, then run `gh auth login`"
         raise HeinzelError(msg)
 
-    return build(make_kernel(builtins=True, failing=failing))
+    return CliHarness(make_kernel(builtins=True, failing=failing))
 
 
 @pytest.mark.parametrize("as_json", [False, True])
 def test_a_failed_command_reads_the_same_as_text_and_as_json(make_kernel, as_json):
     app = _app(make_kernel)
     flags = ["--json"] if as_json else []
-    result = CliRunner().invoke(app, ["failing", "refuse", *flags])
+    result = app.invoke(["failing", "refuse", *flags])
     assert cli_error_message(result) == "gh is missing; install it, then run `gh auth login`"
-    unsupported = CliRunner().invoke(app, ["failing", "refuse", "--kind", "unsupported", *flags])
+    unsupported = app.invoke(["failing", "refuse", "--kind", "unsupported", *flags])
     assert cli_error_message(unsupported) == "This code-host connector can't attach file: the API has no attachments."
-    assert cli_error_message(CliRunner().invoke(app, ["failing", "refuse", "--kind", "fine", *flags])) is None
+    assert cli_error_message(app.invoke(["failing", "refuse", "--kind", "fine", *flags])) is None
 
 
 def test_it_reads_the_hz_fixture_result_and_any_failure_shape():
