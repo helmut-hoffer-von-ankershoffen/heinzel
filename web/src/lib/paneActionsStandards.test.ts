@@ -65,10 +65,8 @@ const OWN_ROWS: Record<string, { count: number; reason: string }> = {
     reason: "the inline Restart and apply card on the Plugins settings page",
   },
 };
-// Raw links in files that draw a footer pane: only the version pane's release link (freeform). Only shrinks.
-const RAW_LINKS: Record<string, number> = {
-  "../layout/StatusBar.tsx": 1,
-};
+// Raw links in files that draw a footer pane: none; the version pane's release link is a PaneAction (eu8z).
+const RAW_LINKS: Record<string, number> = {};
 
 it("keeps footer pane actions in the frame's one row: no own row, no raw link, no underlined text", () => {
   const rows: Record<string, number> = {};

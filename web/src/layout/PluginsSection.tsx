@@ -1501,8 +1501,9 @@ function GalleryContents({ spec }: { spec: string }) {
                   className="min-h-0 w-full flex-1 object-contain"
                 />
                 <p className="break-words text-center text-sm">{shot.caption}</p>
+                {shots.length > 1 && <hr className="border-border" />}
                 {shots.length > 1 && (
-                  <div className="flex justify-center gap-3 border-t border-border pt-3">
+                  <div className="flex justify-center gap-3">
                     <Button
                       variant="outline"
                       aria-label={t("plugins.previousScreenshot")}
