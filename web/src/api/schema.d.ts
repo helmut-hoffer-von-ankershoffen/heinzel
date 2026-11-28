@@ -7964,6 +7964,11 @@ export interface components {
              */
             module: string;
             /**
+             * Replaces
+             * @description Ids of earlier widgets this one took over, e.g. `weather:forecast-today`; their choices are its.
+             */
+            replaces?: string[];
+            /**
              * Slots
              * @description Each slot it may show in, and whether it does now.
              */
@@ -9489,8 +9494,51 @@ export interface components {
             maintained: boolean;
         };
         /**
+         * GraphicRow
+         * @description One compact entry under a graphic, e.g. a day of a forecast: `Sun`, an icon, `-4 to 0°C`, `0% rain`.
+         */
+        GraphicRow: {
+            /**
+             * Detail
+             * @description A short second figure, e.g. `0% rain`.
+             */
+            detail?: string | null;
+            /**
+             * Hint
+             * @description More on the entry, shown as its tooltip.
+             */
+            hint?: string | null;
+            /**
+             * Icon
+             * @description An icon beside the label; needs `icon_label`.
+             */
+            icon?: ("activity" | "alarm-clock" | "bell" | "bot" | "briefcase-business" | "calendar" | "calendar-clock" | "chart-line" | "circle-alert" | "circle-check" | "clock" | "cloud" | "cloud-drizzle" | "cloud-fog" | "cloud-lightning" | "cloud-rain" | "cloud-snow" | "cloud-sun" | "code" | "file-text" | "git-pull-request" | "globe" | "heart" | "inbox" | "info" | "link" | "list-checks" | "mail" | "message-square" | "moon" | "party-popper" | "play" | "rocket" | "star" | "sun" | "terminal" | "timer" | "users" | "video" | "wind" | "zap") | null;
+            /**
+             * Icon Label
+             * @description The icon in words for people who can't see it, e.g. `Snow`; required with `icon`.
+             */
+            icon_label?: string | null;
+            /**
+             * Label
+             * @description What the entry is, up to 16 characters, e.g. `Sun`.
+             */
+            label: string;
+            /**
+             * Tone
+             * @description How the value reads: neutral, ok, warn or bad.
+             * @default neutral
+             * @enum {string}
+             */
+            tone: "neutral" | "ok" | "warn" | "bad";
+            /**
+             * Value
+             * @description Its figure as shown, up to 16 characters, e.g. `-4 to 0°C`.
+             */
+            value: string;
+        };
+        /**
          * GraphicWidget
-         * @description A big value with a picture: an icon or a Heinzelmännchen, and a line under it.
+         * @description A big value with a picture: an icon or a Heinzelmännchen, a line under it, and an optional compact row.
          */
         GraphicWidget: {
             /** @description A Heinzelmännchen beside the value; wins over `icon`. */
@@ -9500,6 +9548,11 @@ export interface components {
              * @description A line under the value, e.g. `Light traffic`.
              */
             caption?: string | null;
+            /**
+             * Detail
+             * @description A longer second line under the caption, up to 160 characters, e.g. `Partly cloudy · feels like -7°C, wear a scarf`.
+             */
+            detail?: string | null;
             /**
              * Icon
              * @description An icon beside the value.
@@ -9515,6 +9568,11 @@ export interface components {
              * @description What it shows, e.g. `Commute home`.
              */
             label: string;
+            /**
+             * Rows
+             * @description Up to five compact entries under the value, e.g. the next days of a forecast; each label once.
+             */
+            rows?: components["schemas"]["GraphicRow"][];
             /**
              * Size
              * @description Room in the Today grid; each kind has a default.
@@ -19277,6 +19335,7 @@ export type SchemaGraph = components['schemas']['Graph'];
 export type SchemaGraphEdge = components['schemas']['GraphEdge'];
 export type SchemaGraphMetadata = components['schemas']['GraphMetadata'];
 export type SchemaGraphNode = components['schemas']['GraphNode'];
+export type SchemaGraphicRow = components['schemas']['GraphicRow'];
 export type SchemaGraphicWidget = components['schemas']['GraphicWidget'];
 export type SchemaHttpValidationError = components['schemas']['HTTPValidationError'];
 export type SchemaHeadRefresh = components['schemas']['HeadRefresh'];

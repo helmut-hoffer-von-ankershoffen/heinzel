@@ -5446,6 +5446,14 @@
             "title": "Module",
             "type": "string"
           },
+          "replaces": {
+            "description": "Ids of earlier widgets this one took over, e.g. `weather:forecast-today`; their choices are its.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Replaces",
+            "type": "array"
+          },
           "slots": {
             "additionalProperties": {
               "type": "boolean"
@@ -8056,9 +8064,144 @@
         "title": "GraphNode",
         "type": "object"
       },
+      "GraphicRow": {
+        "additionalProperties": false,
+        "description": "One compact entry under a graphic, e.g. a day of a forecast: `Sun`, an icon, `-4 to 0°C`, `0% rain`.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A short second figure, e.g. `0% rain`.",
+            "title": "Detail"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "More on the entry, shown as its tooltip.",
+            "title": "Hint"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "enum": [
+                  "activity",
+                  "alarm-clock",
+                  "bell",
+                  "bot",
+                  "briefcase-business",
+                  "calendar",
+                  "calendar-clock",
+                  "chart-line",
+                  "circle-alert",
+                  "circle-check",
+                  "clock",
+                  "cloud",
+                  "cloud-drizzle",
+                  "cloud-fog",
+                  "cloud-lightning",
+                  "cloud-rain",
+                  "cloud-snow",
+                  "cloud-sun",
+                  "code",
+                  "file-text",
+                  "git-pull-request",
+                  "globe",
+                  "heart",
+                  "inbox",
+                  "info",
+                  "link",
+                  "list-checks",
+                  "mail",
+                  "message-square",
+                  "moon",
+                  "party-popper",
+                  "play",
+                  "rocket",
+                  "star",
+                  "sun",
+                  "terminal",
+                  "timer",
+                  "users",
+                  "video",
+                  "wind",
+                  "zap"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An icon beside the label; needs `icon_label`.",
+            "title": "Icon"
+          },
+          "icon_label": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The icon in words for people who can't see it, e.g. `Snow`; required with `icon`.",
+            "title": "Icon Label"
+          },
+          "label": {
+            "description": "What the entry is, up to 16 characters, e.g. `Sun`.",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "tone": {
+            "default": "neutral",
+            "description": "How the value reads: neutral, ok, warn or bad.",
+            "enum": [
+              "neutral",
+              "ok",
+              "warn",
+              "bad"
+            ],
+            "title": "Tone",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its figure as shown, up to 16 characters, e.g. `-4 to 0°C`.",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "GraphicRow",
+        "type": "object"
+      },
       "GraphicWidget": {
         "additionalProperties": false,
-        "description": "A big value with a picture: an icon or a Heinzelmännchen, and a line under it.",
+        "description": "A big value with a picture: an icon or a Heinzelmännchen, a line under it, and an optional compact row.",
         "properties": {
           "avatar": {
             "anyOf": [
@@ -8084,6 +8227,20 @@
             ],
             "description": "A line under the value, e.g. `Light traffic`.",
             "title": "Caption"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A longer second line under the caption, up to 160 characters, e.g. `Partly cloudy · feels like -7°C, wear a scarf`.",
+            "title": "Detail"
           },
           "icon": {
             "anyOf": [
@@ -8153,6 +8310,15 @@
             "minLength": 1,
             "title": "Label",
             "type": "string"
+          },
+          "rows": {
+            "description": "Up to five compact entries under the value, e.g. the next days of a forecast; each label once.",
+            "items": {
+              "$ref": "#/components/schemas/GraphicRow"
+            },
+            "maxItems": 5,
+            "title": "Rows",
+            "type": "array"
           },
           "size": {
             "anyOf": [
