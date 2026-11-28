@@ -30,7 +30,6 @@ src/heinzel/kernel/_injection_types.py
 src/heinzel/kernel/_jobs.py
 src/heinzel/kernel/_kernel.py
 src/heinzel/kernel/_layers.py
-src/heinzel/kernel/_lets.py
 src/heinzel/kernel/_local_overview.py
 src/heinzel/kernel/_module.py
 src/heinzel/kernel/_org.py
@@ -39,7 +38,6 @@ src/heinzel/kernel/_prerequisites.py
 src/heinzel/kernel/_runner_snapshot.py
 src/heinzel/kernel/_sign_in.py
 src/heinzel/kernel/_source_loading.py
-src/heinzel/kernel/_spec.py
 src/heinzel/kernel/ai/_agent_writes.py
 src/heinzel/kernel/ai/_agents.py
 src/heinzel/kernel/ai/_ai.py
