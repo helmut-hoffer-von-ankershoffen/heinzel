@@ -8,7 +8,7 @@ import { PlanChanged, readUpdatePlan, startUpdate, updateDesktopApp } from "@/fe
 import { type Phase, type PhaseState, resetOperationRun } from "@/lib/operationRun";
 import { zoneDateTime } from "@/lib/zoneTime";
 import { shell } from "@/test/fixtures";
-import { expectPane } from "@/test/pane";
+import { expectPane, expectReadmeRow } from "@/test/pane";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { UpdateStatus } from "./UpdateStatus";
@@ -773,4 +773,13 @@ it("announces a check result through one live region for the whole pane", async 
   const regions = within(pane).getAllByRole("status");
   expect(regions).toHaveLength(1);
   expect(regions[0]).toHaveTextContent("Heinzelmännchen 0.2.0 is available");
+});
+
+it("matches its README row: status lines, switch; divider; [Update now] [check again] (43q.2)", async () => {
+  mockApi({ ...shell, "/api/update-status": status });
+  renderAt("/");
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Updates available, warning" }));
+  const pane = await screen.findByRole("region", { name: "Updates available" });
+  await within(pane).findByText("Heinzelmännchen 0.2.0 is available");
+  expectReadmeRow(pane, "Update now", ["Check for updates"]);
 });
