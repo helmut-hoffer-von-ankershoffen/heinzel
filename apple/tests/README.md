@@ -113,3 +113,17 @@ apple/.build/native-chat-answer-tests
 
 `tests/integration/apple_prompt_dispatch_test.py` checks the host side: a client that disconnects mid-turn still
 gets its reply recorded once.
+
+## Menu bar panel harness
+
+Renders the quick entry in an unordered offscreen AppKit window (a plain binary, no app bundle, nothing shown on
+screen), writes light and dark PNG snapshots of each state, and drives real key events: Shift-Return adds a line,
+Return sends to the default Heinzel, Escape closes. Use a new, nonexistent output directory:
+
+```sh
+xcrun swiftc -parse-as-library -swift-version 6 apple/App/NativePrompt.swift apple/App/MenuBarQuickEntryModel.swift apple/App/MenuBarPanel.swift apple/tests/MenuBarPanelHarness.swift -o apple/.build/menubar-panel-harness
+apple/.build/menubar-panel-harness "${TMPDIR:-/tmp}/menubar-snapshots-$(uuidgen)"
+```
+
+The harness binary has no app icon, so the snapshots show a generic icon where the app shows its own. The status item,
+the panel's placement under it and VoiceOver still need a signed build.
