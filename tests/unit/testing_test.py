@@ -13,8 +13,11 @@ from heinzel.testing import (
     CATEGORIES,
     OWN_DIRECTORIES,
     TIMEOUTS,
+    account_home,
     hz_isolation,
+    isolate_home,
     pytest_collection_modifyitems,
+    reaching_home,
     scaled,
     timeout_scale,
 )
@@ -282,3 +285,51 @@ def test_assert_adapter_skips_what_an_adapter_declares_unsupported_and_checks_se
 
     with pytest.raises(AssertionError, match=r"ask_self takes \(question, options=\(\), timeout\), the protocol"):
         assert_adapter(SelfOnly, "chat", modes={"read", "write"})
+
+
+def test_no_test_runs_in_the_accounts_real_home():
+    real = account_home()
+    assert Path.home().resolve() != real
+    assert Path(os.environ["HOME"]).resolve() != real
+    assert not any(Path.home().iterdir())  # and the one it has is empty
+
+
+@pytest.mark.parametrize(
+    ("value", "reaches"),
+    [
+        ("{home}", True),
+        ("{home}/.local/share/heinzel", True),
+        ("{home}/Library/Application Support/heinzel", True),
+        ("{home}/Applications", True),
+        ("{home}/Code/heinzel/.pytest-tmp/hz", False),  # a checkout's own temporary folder
+        ("{other}", False),
+    ],
+)
+def test_a_directory_reaches_the_home_when_it_is_the_home_or_where_its_settings_live(tmp_path, value, reaches):
+    home, other = tmp_path / "home", tmp_path / "other"
+    environ = {"HZ_DATA_DIR": value.format(home=home, other=other)}
+    assert reaching_home(environ, home.resolve(), ["HZ_DATA_DIR"]) == (["HZ_DATA_DIR"] if reaches else [])
+
+
+def test_a_missing_home_reaches_the_real_one_and_an_unset_hz_directory_does_not(tmp_path):
+    assert reaching_home({}, tmp_path, ["HOME", "HZ_DATA_DIR"]) == ["HOME"]
+
+
+def test_isolating_the_home_keeps_the_download_caches_only_where_nothing_moved_them(monkeypatch, tmp_path):
+    home = tmp_path / "real"
+    (home / ".cache/uv").mkdir(parents=True)
+    (home / ".npm").mkdir()
+    for name in ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "PLAYWRIGHT_BROWSERS_PATH", "NPM_CONFIG_CACHE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    monkeypatch.setenv("NPM_CONFIG_CACHE", "/elsewhere")
+    with pytest.MonkeyPatch.context() as patch:
+        isolate_home(patch, tmp_path / "own", home)
+        assert os.environ["HOME"] == str(tmp_path / "own")
+        assert os.environ["UV_CACHE_DIR"] == str(home / ".cache/uv")
+        assert os.environ["NPM_CONFIG_CACHE"] == "/elsewhere"  # set already: kept
+        assert "UV_PYTHON_INSTALL_DIR" not in os.environ  # no such cache in that home
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    with pytest.MonkeyPatch.context() as patch:
+        isolate_home(patch, tmp_path / "own", home)
+        assert "UV_CACHE_DIR" not in os.environ  # uv already caches under XDG_CACHE_HOME

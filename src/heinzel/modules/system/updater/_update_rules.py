@@ -272,6 +272,19 @@ def _pinned_plan(pin: CorePin, name: str, version: str | None, found: PinnedPlug
     pinned = pinned_ref(pin)
     short = pinned[:12] if pinned and pin.kind == "commit" else pinned
     index = pin.kind == "index"
+    if (released := found.to_index.get(name)) is not None:
+        newer = version is not None and parse_version(released.version) > parse_version(version)
+        return PluginPlan(
+            distribution=name,
+            installed=version,
+            target=released.version if newer else None,
+            action="update" if newer else "current",
+            detail=(
+                f"Installed from git; moves to release {released.version} on PyPI, the files of its GitHub release, "
+                "then it follows the package index. Its settings stay."
+            ),
+            moves_to=f"{pin.name}>={released.version}",
+        )
     if (release := found.newer.get(name)) is not None:
         moves_to = f"{pin.name}>={release.version}" if index else _at_commit(pin, release.commit)
         how = "then it follows the package index" if index else "to the commit of its release tag"

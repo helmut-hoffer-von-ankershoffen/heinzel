@@ -18,7 +18,7 @@ from heinzel.kernel import Origin, _desktop_app, discover
 from heinzel.modules.org import _discovery as discovery
 from heinzel.modules.system import _github
 from heinzel.modules.system.prerequisite._host import ToolHost
-from heinzel.testing import CATEGORIES
+from heinzel.testing import CATEGORIES, OWN_DIRECTORIES, account_home, isolate_home, reaching_home
 
 TEST_ORIGIN = Origin(distribution="heinzel-test", version="9.9.9", builtin=False)
 
@@ -40,6 +40,30 @@ def pytest_configure_git_environment(config: pytest.Config) -> None:
 def _no_hook_git_environment() -> None:
     """For the whole session no test or child git inherits the GIT_* of a hook that started pytest."""
     _strip_git_environment()
+
+
+_ACCOUNT_HOME = account_home()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_home(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, hz_isolation: None
+) -> Iterator[None]:
+    """No test runs in the developer's home: each gets an empty HOME next to its HZ directories (e2e lanes keep
+    theirs), and fails when HOME or an HZ directory leads into the real home at its start or end. A test once ran
+    `hz app install` against the Mini's own desktop app (szpt2)."""
+    del hz_isolation  # runs first: it sets the HZ directories checked here
+    e2e = request.node.get_closest_marker("e2e") is not None
+    if not e2e:
+        isolate_home(monkeypatch, Path(os.environ["HZ_STATE_DIR"]).parent / "home", _ACCOUNT_HOME)
+    names = OWN_DIRECTORIES if e2e else ("HOME", *OWN_DIRECTORIES)
+    if found := reaching_home(os.environ, _ACCOUNT_HOME, names):
+        pytest.fail(f"{', '.join(found)} lead into the real home {_ACCOUNT_HOME}; give the test its own directory")
+    yield
+    if found := reaching_home(os.environ, _ACCOUNT_HOME, names):
+        pytest.fail(
+            f"the test pointed {', '.join(found)} into the real home {_ACCOUNT_HOME}; use a directory of its own"
+        )
 
 
 @pytest.fixture(autouse=True)

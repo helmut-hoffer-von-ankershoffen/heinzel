@@ -38,6 +38,13 @@ MAX_TAGS = 1000
 """At most this many release tags of one plugin are read; a repository with more is read only that far."""
 COMMIT = re.compile(r"[0-9a-f]{40}")
 """A full commit; always matched whole (`fullmatch`), so a trailing newline is no commit."""
+SHA256 = re.compile(r"[0-9a-f]{64}")
+"""A file's SHA-256 as PyPI and GitHub write it; always matched whole."""
+FIRST_PARTY = frozenset(
+    {("helmut-hoffer-von-ankershoffen", "heinzel"), ("helmut-hoffer-von-ankershoffen", "heinzel-plugins")}
+)
+"""The maintainer's repositories, as GitHub owner and name; the same as `plugin._provenance.is_first_party`, which a
+system submodule may not import."""
 UNRELEASED = "its release tag has no published GitHub Release"
 """Why a tagged plugin release waits: only a published GitHub Release dates a tag (ADR 0137)."""
 
@@ -62,6 +69,9 @@ class PinnedPlugins:
     version), mapped to that release: an update never lowers a version, so their pin stays."""
     unasked: dict[str, str] = field(default_factory=dict[str, str])
     """Pinned plugins whose releases couldn't be asked, each with why; they stay as they are."""
+    to_index: dict[str, PluginRelease] = field(default_factory=dict[str, PluginRelease])
+    """First-party plugins pinned to a GitHub commit whose newest release is on PyPI, as exactly the files of its
+    GitHub Release, and not older than the installed version: an update moves them to the package index."""
 
 
 class PyPIPluginReleases(PluginReleases):
@@ -174,8 +184,68 @@ class PyPIPluginReleases(PluginReleases):
                 continue
             self._sort(found, plugin, installed.get(plugin), latest, "PyPI names no stable release of it")
         for plugin, repository in tagged.items():
-            self._ask_tags(found, plugin, _base(repository), installed.get(plugin), timeout)
+            if not self._ask_index(found, plugin, repository, installed.get(plugin), timeout):
+                self._ask_tags(found, plugin, _base(repository), installed.get(plugin), timeout)
         return found
+
+    def _ask_index(
+        self, found: PinnedPlugins, name: str, repository: tuple[str, str], current: str | None, timeout: float
+    ) -> bool:
+        """File a first-party plugin pinned to a GitHub commit under `to_index` when PyPI has its newest release.
+
+        It was installed from git before its releases went to PyPI; the package index is where it is released now.
+        PyPI's files must be exactly files of the published GitHub Release of that version (the same SHA-256), so a
+        project of that name on PyPI that the plugin's own repository did not release is never installed, and a
+        private plugin, which PyPI doesn't have, stays. A release older than the installed version never moves it
+        back. Whatever can't be asked or doesn't match leaves the plugin to its release tags (False).
+        """
+        if current is None or (repository[0].lower(), repository[1].lower().removesuffix(".git")) not in FIRST_PARTY:
+            return False
+        try:
+            latest = self._latest(name, timeout)
+            if latest is None or Version(latest.version) < Version(current):
+                return False
+            files = self._index_digests(name, latest.version, timeout)
+            released = self._release_digests(_base(repository), name, latest.version)
+        except (OSError, ValueError, LookupError):
+            return False
+        if not files or not files <= released:
+            return False
+        found.to_index[name] = latest
+        return True
+
+    def _index_digests(self, name: str, version: str, timeout: float) -> set[str]:
+        """The SHA-256 of each file of release `version` on PyPI; empty when one is yanked or has no digest."""
+        url = f"{PYPI}/pypi/{urllib.parse.quote(name)}/{urllib.parse.quote(version)}/json"
+        data: object = self._fetch(url, timeout)
+        files = cast("dict[str, object]", data).get("urls") if isinstance(data, dict) else None
+        if not isinstance(files, list):
+            return set()
+        digests: set[str] = set()
+        for entry in cast("list[object]", files):
+            item = cast("dict[str, Any]", entry) if isinstance(entry, dict) else {}
+            digest = cast("dict[str, Any]", item.get("digests") or {}).get("sha256")
+            if item.get("yanked") or not isinstance(digest, str) or not SHA256.fullmatch(digest):
+                return set()
+            digests.add(digest)
+        return digests
+
+    def _release_digests(self, base: str, name: str, version: str) -> set[str]:
+        """The SHA-256 of each file of the published GitHub Release `<name>/v<version>`; empty for a draft.
+
+        Raises:
+            LookupError: If the repository has no such Release.
+        """
+        release: object = self._get()(f"{base}/releases/tags/{urllib.parse.quote(name)}/v{urllib.parse.quote(version)}")
+        item = cast("dict[str, Any]", release) if isinstance(release, dict) else {}
+        if item.get("draft") or item.get("prerelease") or not isinstance(item.get("assets"), list):
+            return set()
+        digests: set[str] = set()
+        for asset in cast("list[object]", item["assets"]):
+            digest = cast("dict[str, Any]", asset).get("digest") if isinstance(asset, dict) else None
+            if isinstance(digest, str) and SHA256.fullmatch(digest.removeprefix("sha256:")):
+                digests.add(digest.removeprefix("sha256:"))
+        return digests
 
     def _ask_tags(self, found: PinnedPlugins, name: str, base: str, current: str | None, timeout: float) -> None:
         """Sort a plugin pinned to a GitHub commit by its newest release tag; one without tags is left out.

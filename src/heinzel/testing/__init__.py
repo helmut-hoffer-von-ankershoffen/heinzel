@@ -23,7 +23,7 @@ run in that order, and each test has its level's timeout (`TIMEOUTS`) unless it 
 
 import json
 import os
-from collections.abc import Callable, Iterable, MutableMapping
+from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -114,6 +114,19 @@ OWN_DIRECTORIES = (
 )
 """Each test gets its own empty directory for each of these."""
 
+HOME_CACHES = (
+    ("UV_CACHE_DIR", "XDG_CACHE_HOME", ".cache/uv"),
+    ("UV_PYTHON_INSTALL_DIR", "XDG_DATA_HOME", ".local/share/uv/python"),
+    ("PLAYWRIGHT_BROWSERS_PATH", None, "Library/Caches/ms-playwright"),
+    ("PLAYWRIGHT_BROWSERS_PATH", None, ".cache/ms-playwright"),
+    ("NPM_CONFIG_CACHE", None, ".npm"),
+)
+"""Download caches that stay where they are when a test gets its own HOME (`isolate_home`): the variable that moves
+one, the XDG variable that already moved it elsewhere, and its default place in the home. Never Heinzel's state."""
+
+HOME_SETTINGS = ("Library", "Applications")
+"""Folders of a home, besides its dot folders, where installed apps and their settings live."""
+
 
 @dataclass(frozen=True, slots=True)
 class Result:
@@ -126,6 +139,45 @@ class Result:
     def json(self) -> Any:  # noqa: ANN401 - whatever the command printed
         """The output parsed as JSON (the command must have run with `--json`, which `hz(...)` adds)."""
         return json.loads(self.output)
+
+
+def account_home() -> "Path":
+    """The home of the account that runs the tests, from the user database: what HOME was before any test moved it."""
+    import pwd  # noqa: PLC0415 - POSIX only, like the suites that guard their home
+    from pathlib import Path  # noqa: PLC0415 - see the note on imports above
+
+    return Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+
+
+def reaching_home(environ: Mapping[str, str], home: "Path", names: Iterable[str]) -> list[str]:
+    """The variables among `names` that lead into `home`: the home itself, or its dot folders, Library or Applications.
+
+    HOME missing counts too, since `Path.home()` then falls back to the account's home. A folder elsewhere in the home
+    (a checkout's own temporary folder) is fine.
+    """
+    from pathlib import Path  # noqa: PLC0415 - see the note on imports above
+
+    found: list[str] = []
+    for name in names:
+        value = environ.get(name)
+        if not value:
+            if name == "HOME":
+                found.append(name)
+            continue
+        path = Path(value).expanduser().resolve()
+        inside = path.relative_to(home).parts if path.is_relative_to(home) else None
+        if inside is not None and (not inside or inside[0].startswith(".") or inside[0] in HOME_SETTINGS):
+            found.append(name)
+    return found
+
+
+def isolate_home(monkeypatch: pytest.MonkeyPatch, directory: "Path", home: "Path") -> None:
+    """Give a test the empty `directory` as its HOME; the download caches of `home` (`HOME_CACHES`) stay in use."""
+    for name, moved_by, place in HOME_CACHES:
+        if name not in os.environ and not (moved_by and os.environ.get(moved_by)) and (home / place).is_dir():
+            monkeypatch.setenv(name, str(home / place))
+    directory.mkdir(mode=0o700, exist_ok=True)
+    monkeypatch.setenv("HOME", str(directory))
 
 
 def pin_terminal(environ: MutableMapping[str, str]) -> None:
