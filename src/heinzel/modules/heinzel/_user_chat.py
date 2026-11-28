@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
-from heinzel import Config, CurrentUser, HeinzelError, Kernel, Notifications, SessionEvent, SessionWriter, UsageEntry
+from heinzel import Config, CurrentUser, HeinzelError, Kernel, Notifications, SessionEvent, UsageEntry
 from heinzel.kernel import (
     PRIVATE_WRITE,
     AiModelsSource,
@@ -32,8 +32,6 @@ from heinzel.kernel import ProcessOutcome as Outcome
 from heinzel.kernel import run_bounded_process as run_bounded
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.kernel.ai._ai_models import PluginModelChoice, PluginModelError, build_model, choose, list_offers
-from heinzel.modules.heinzel._captured_write_binding import SelectedWriteService
-from heinzel.modules.heinzel._captured_write_tools import DocumentDraftTools
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSetReviews
@@ -548,7 +546,6 @@ class UserChatService:
             prepare=prepare,
             connected=connected,
             connected_set=connected_set,
-            draft_tools=lambda writer: self._document_drafts(session, turn, connected, writer),
             scheduled_notifications=scheduled_notice,
             backend_binding=binding,
             capabilities=hooks,
@@ -721,46 +718,6 @@ class UserChatService:
             level=plugin.level,
         )
         return model, unchanged, binding, hook
-
-    def _document_drafts(
-        self, session: str, turn: str, connected: ConnectedReadGrants | None, writer: SessionWriter
-    ) -> DocumentDraftTools | None:
-        """Offer inert proposals only through the source-bound default-off write service."""
-        kernel = self._playbook_kernel
-        if connected is None or kernel is None:
-            return None
-        try:
-            selected = kernel.resolve(SelectedWriteService)
-            selected.check_available()
-        except HeinzelError:
-            return None
-
-        def approved_reference() -> str | None:
-            try:
-                grant = connected.approved(session)
-                connected.verify_approved(session, grant)
-            except HeinzelError:
-                return None
-            ref = grant.review.fixed_arguments.get("ref")
-            if grant.capability != "documents" or grant.method != "read" or not isinstance(ref, str):
-                return None
-            # The connector that holds the document takes its drafts, routed as the approved read was; none is
-            # offered for an ambiguous reference or one whose connector can't write (ADR 0161).
-            try:
-                selected.owning(ref)
-            except HeinzelError:
-                return None
-            return ref
-
-        return DocumentDraftTools(
-            self._crud,
-            self.current,
-            selected,
-            session=session,
-            turn=turn,
-            writer=writer,
-            approved_reference=approved_reference,
-        )
 
     def turn_state(self, session: str, request: str) -> UserTurnState:
         """Read the exact turn state without retrying or claiming an unresolved process has stopped.

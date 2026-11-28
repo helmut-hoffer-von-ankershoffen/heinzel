@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.kernel.install._installation_continuity import external_python
+from heinzel.testing import scaled
 
 
 def copy_managed_installation(installation, copied):
@@ -51,7 +52,7 @@ def uv_python_path(args, env):
             capture_output=True,
             text=True,
             check=True,
-            timeout=10,
+            timeout=scaled(10),
         ).stdout.strip()
     )
     if not path.is_absolute():
@@ -110,7 +111,7 @@ def managed_source(version, base_executable, shared, environ):
                     ],
                     env=env,
                     check=True,
-                    timeout=60,
+                    timeout=scaled(60),
                 )
                 source = find_managed_source(version, directory, env)
             except (OSError, subprocess.SubprocessError, pytest.fail.Exception):
@@ -151,7 +152,7 @@ def fixture_managed_python(tmp_path_factory):
         capture_output=True,
         text=True,
         check=True,
-        timeout=10,
+        timeout=scaled(10),
     ).stdout.strip()
     if copied_version != version:
         pytest.fail("the private managed interpreter version differs from the test runner")
@@ -171,7 +172,7 @@ def reviewed_pyyaml(tmp_path_factory):
                 ["bash", str(root / "scripts/bootstrap-pyyaml.sh"), "--wheel-dir", str(wheels)],
                 cwd=root,
                 check=True,
-                timeout=300,
+                timeout=scaled(300),
             )
             (wheels / "complete").touch()
     previous = os.environ.get("UV_FIND_LINKS")

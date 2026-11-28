@@ -148,16 +148,41 @@ class Agreed:
     """Each pinned plugin that moves, by canonical name, mapped to the requirement it goes in with."""
     asked: frozenset[str] = frozenset()
     """The pinned plugins whose releases the plan asked and found nothing newer or moved: none is "not checked"."""
+    targets: Mapping[str, str] = field(default_factory=dict[str, str])
+    """The version each plugin the plan asked ends at, by canonical name: its newer release, or the one it has."""
+    core: str | None = None
+    """hz's newest release as the plan asked it; None if it couldn't be asked, or without a plan."""
+    planned: bool = False
+    """Whether a person agreed to a plan at all: only then is anything held to exact versions."""
 
     @classmethod
     def of(cls, plan: UpdatePlan | None) -> "Agreed":
         """The moves of `plan`; nothing without one."""
         if plan is None:
             return cls()
+        targets = {p.distribution: p.target for p in plan.plugins if p.action == "update" and p.target}
+        targets.update({p.distribution: p.installed for p in plan.plugins if p.action == "current" and p.installed})
         return cls(
             moves={p.distribution: p.moves_to for p in plan.plugins if p.moves_to},
             asked=frozenset(p.distribution for p in plan.plugins if p.action in {"update", "current"}),
+            targets=targets,
+            core=plan.latest,
+            planned=True,
         )
+
+    def exact(self, core: str | None) -> dict[str, str]:
+        """What this agreement holds to exact versions, by canonical name: each asked plugin, and hz at `core`.
+
+        uv gets them as transient `==` constraints (never in the receipt), so a release published after the plan was
+        agreed to can't come in instead (`exact_guards`). Nothing without a plan.
+        """
+        if not self.planned:
+            return {}
+        return {**({"heinzel": core} if core is not None else {}), **self.targets}
+
+
+DISAGREED = "A newer release appeared; look at the plan again."
+"""Why an agreed update that didn't install the plan's versions was put back."""
 
 
 AGREED: ContextVar[Agreed] = ContextVar("heinzel_update_agreed", default=Agreed())  # noqa: B039 - frozen, never changed

@@ -130,8 +130,18 @@ class GitHub:
                 self.answers[f"{API}/git/ref/tags/{name}/v{version}"] = {"object": {"sha": sha, "type": "commit"}}
                 when = (dates or {}).get(sha, TAGGED)
                 self.answers[f"{API}/commits/{sha}"] = {"sha": sha, "commit": {"committer": {"date": when.isoformat()}}}
+                self.release(name, version, when)
         for (name, sha), answer in (projects or {}).items():
             self.answers[f"{API}/contents/plugins/{name}/pyproject.toml?ref={sha}"] = answer
+
+    def release(self, name, version, published, *, draft=False):
+        """Publish a GitHub Release for the tag `<name>/v<version>`."""
+        self.answers[f"{API}/releases/tags/{name}/v{version}"] = {
+            "tag_name": f"{name}/v{version}",
+            "draft": draft,
+            "prerelease": False,
+            "published_at": None if published is None else published.isoformat(),
+        }
 
     def __call__(self, path):
         self.asked.append(path)
@@ -161,7 +171,7 @@ def test_a_plugin_pinned_to_a_github_commit_is_offered_its_newest_stable_tag_wit
         "heinzel-weather": PluginRelease("0.4.1", TAGGED, commit=NEW["heinzel-weather"]),  # as old as its commit
     }
     assert github.asked[0] == f"{API}/git/matching-refs/tags/heinzel-weather/v"  # one listing of its own tags
-    assert len(github.asked) == 2  # and the commit of the newest one: bounded
+    assert len(github.asked) == 3  # and the commit and the Release of the newest one: bounded
 
 
 def test_an_annotated_tag_is_as_old_as_the_later_of_its_commit_and_itself():
@@ -175,9 +185,43 @@ def test_an_annotated_tag_is_as_old_as_the_later_of_its_commit_and_itself():
         "tagger": {"date": "2026-11-06T08:00:00Z"},  # tagged yesterday on an older commit
     }
     github.answers[f"{API}/commits/{sha}"] = {"commit": {"committer": {"date": TAGGED.isoformat()}}}
+    github.release("heinzel-weather", "0.4.1", TAGGED)
     receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
     found = PyPIPluginReleases(receipt, github=github).newer_releases(5.0)
     assert found == {"heinzel-weather": PluginRelease("0.4.1", datetime(2026, 11, 6, 8, tzinfo=UTC), commit=sha)}
+
+
+def test_a_tagged_release_is_as_old_as_its_github_release_never_older_than_its_commit():
+    published = datetime(2026, 11, 6, 8, tzinfo=UTC)
+    github = GitHub({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]})
+    github.release("heinzel-weather", "0.4.1", published)  # a backdated commit, released only yesterday
+    receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
+    found = PyPIPluginReleases(receipt, github=github).newer_releases(5.0)
+    assert found["heinzel-weather"].uploaded_at == published
+    assert f"{API}/releases/tags/heinzel-weather/v0.4.1" in github.asked
+
+
+@pytest.mark.parametrize("released", ["none", "draft"])
+def test_a_tag_without_a_published_github_release_is_never_announced_and_says_why(released):
+    github = GitHub({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]}, weather())
+    if released == "none":
+        del github.answers[f"{API}/releases/tags/heinzel-weather/v0.4.1"]
+    else:
+        github.release("heinzel-weather", "0.4.1", None, draft=True)
+    receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
+    news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, lambda r: True)
+    assert news.releases == {}
+    assert news.held == ["heinzel-weather 0.4.1 waits: its release tag has no published GitHub Release."]
+    assert news.followed == ["heinzel-weather"]
+
+
+def test_a_tag_naming_a_commit_with_a_trailing_newline_is_never_offered():
+    github = GitHub({})
+    github.answers[f"{API}/git/matching-refs/tags/heinzel-weather/v"] = [
+        {"ref": "refs/tags/heinzel-weather/v0.4.1", "object": {"sha": NEW["heinzel-weather"] + "\n", "type": "commit"}}
+    ]
+    receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
+    assert PyPIPluginReleases(receipt, github=github).newer_releases(5.0) == {}
 
 
 def test_git_plugins_on_a_branch_or_another_host_and_untagged_ones_are_never_offered_and_stay_by_hand():

@@ -111,6 +111,71 @@ def router(
     return app
 
 
+def api_app(
+    kernel: HeadKernel,
+    *,
+    port: int | None,
+    token: str,
+    restart: Callable[[], None] | None,
+    accept: Callable[[str], str | None] | None,
+) -> FastAPI:
+    """The web head's API: the API head's endpoints for head `web`, behind the token, and `POST /restart`."""
+    app = web.api.build(
+        kernel,
+        port=port,
+        allowed_origins=lambda: kernel.resolve(web.LocalWebRuntime).loaded_origins,
+        head=web.HEAD,
+        token=token,
+        docs=False,
+        accept=accept,
+    )
+
+    web.add_lifecycle(app, kernel, restart)
+    web.add_workspace_version(app, kernel)
+    app.state.chatgpt_sign_in = sign_in = web.ChatGptSignIn(kernel, port)
+    sign_in.add_start(app)
+    return app
+
+
+def add_views(app: FastAPI, kernel: HeadKernel) -> None:
+    """Serve only bounded immutable assets of active provider declarations."""
+
+    @app.get("/plugin-sdk/v1/{name}.js", include_in_schema=False)
+    def sdk_asset(name: str) -> Response:
+        allowed = {"react", "react-dom", "react-router", "jsx-runtime"}
+        if name not in allowed:
+            return Response(status_code=404)
+        # Fixed core files, never a caller-selected path or a plugin's source tree.
+        from importlib.resources import files  # noqa: PLC0415 - no optional runtime initialization
+
+        content = files("heinzel.kernel").joinpath("assets", "plugin-sdk", "v1", f"{name}.js").read_bytes()
+        return Response(content, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/plugin-assets/{owner}/{name}/{fingerprint}/{asset:path}", include_in_schema=False)
+    def plugin_asset(owner: str, name: str, fingerprint: str, asset: str) -> Response:
+        # Module requests cannot carry bearer headers. Only active, fingerprinted installed assets are served;
+        # the existing exact-origin middleware still guards this same-origin script endpoint.
+        for record, declaration in kernel.lets(web.ViewLet):
+            try:
+                view = declaration.prepared()
+            except (OSError, ValueError):
+                continue
+            if record.qualname == owner and view.name == name and view.fingerprint == fingerprint:
+                try:
+                    content = web.read_view_asset(view, asset)
+                except (OSError, ValueError):
+                    break
+                media = (
+                    "text/javascript"
+                    if asset.endswith(".js")
+                    else "text/css"
+                    if asset.endswith(".css")
+                    else "application/octet-stream"
+                )
+                return Response(content, media_type=media, headers={"Cache-Control": "no-cache"})
+        return Response(status_code=404)
+
+
 def build(  # noqa: PLR0913 - all but the kernel by keyword
     kernel: HeadKernel,
     *,

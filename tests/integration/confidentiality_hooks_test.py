@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.integration
 
 REPO = Path(__file__).resolve().parents[2]
@@ -24,7 +26,7 @@ TERMS = "acme\nglobex\nproject zebra\n"
 
 def git(repo: Path, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", *args], cwd=repo, capture_output=True, text=True, check=False, env=os.environ | env, timeout=60
+        ["git", *args], cwd=repo, capture_output=True, text=True, check=False, env=os.environ | env, timeout=scaled(60)
     )
 
 
@@ -79,13 +81,13 @@ def _create(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     (work / "README.md").write_text("Hello.\n", encoding="utf-8")
     git(work, "init", "-q", "-b", "main")
     git(work, "config", "user.name", "Red Team")
-    subprocess.run([PREK, "install", "-q"], cwd=work, check=True, capture_output=True, timeout=60)
+    subprocess.run([PREK, "install", "-q"], cwd=work, check=True, capture_output=True, timeout=scaled(60))
     subprocess.run(
         [sys.executable, REPO / "scripts" / "install_push_hook.py"],
         cwd=work,
         check=True,
         capture_output=True,
-        timeout=60,
+        timeout=scaled(60),
     )
     git(work, "add", "-A")
     assert git(work, "commit", "-q", "-m", "chore: start").returncode == 0

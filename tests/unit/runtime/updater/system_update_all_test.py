@@ -824,6 +824,69 @@ def test_the_plans_token_changes_exactly_when_what_it_would_install_changes(tmp_
     assert first.token != later.token
 
 
+def receipt_constraints(target) -> list[object]:
+    import tomllib
+
+    return tomllib.loads((target.prefix / "uv-receipt.toml").read_text(encoding="utf-8"))["tool"].get("constraints", [])
+
+
+def test_a_release_published_after_the_plan_is_never_installed_the_planned_one_is(tmp_path):
+    uv = FakeUv("0.2.0")
+    uv.available = {"heinzel-acme": "1.2.0"}
+    target = tool(tmp_path, AT_VERSION, uv)
+    service = UpdateService(target, FakeReleases("0.4.0"), pinned=newer(commit=None))
+    plan = service.plan(current="0.2.0")
+    uv.available = {"heinzel-acme": "1.3.0"}  # published between the person's yes and the install
+    result = service.update(current="0.2.0", agreed=plan)
+    assert uv.commands[-1][-1] == "heinzel-acme>=1.2.0"  # the receipt keeps its floor, so the pin follows releases
+    assert "heinzel-acme==1.2.0" in uv.constraint_contents[-1].splitlines()
+    assert (result.plugins[0].status, result.plugins[0].after) == ("upgraded", "1.2.0")
+    assert receipt_constraints(target) == []  # the exact guard is gone again: nothing in the receipt is frozen
+
+
+def test_the_core_of_an_index_installation_is_held_to_the_planned_release(tmp_path):
+    uv = FakeUv("0.2.0")
+    target = installation(tmp_path, "", uv)
+    releases = FakeReleases("0.4.0")
+    service = UpdateService(target, releases)
+    plan = service.plan(current="0.2.0")
+    releases.highest = "0.5.0"
+    result = service.update(current="0.2.0", agreed=plan)
+    lines = uv.constraint_contents[-1].splitlines()
+    assert "heinzel==0.4.0" in lines
+    assert not [line for line in lines if line.startswith("heinzel>=")]  # the exact guard replaces the floor
+    assert (result.after, result.latest) == ("0.4.0", "0.4.0")
+    assert receipt_constraints(target) == []
+
+
+class IgnoringUv(FakeUv):
+    """A resolver that ignores the exact guard and changes the tool folder while it installs."""
+
+    def __call__(self, command, environment=None):
+        if command[1:3] == ["tool", "install"]:
+            (self.prefix / "marker").write_text("after", encoding="utf-8")
+        return super().__call__(command, environment)
+
+
+def test_a_version_other_than_the_plans_is_put_back_and_says_to_look_again(tmp_path):
+    uv = IgnoringUv("0.2.0")
+    uv.obeys_exact = False
+    uv.available = {"heinzel-acme": "1.2.0"}
+    target = tool(tmp_path, AT_VERSION, uv)
+    state = FileInstallationState(tmp_path / "state")
+    service = UpdateService(target, FakeReleases("0.4.0"), pinned=newer(commit=None), state=state)
+    plan = service.plan(current="0.2.0")
+    uv.available = {"heinzel-acme": "1.3.0"}
+    receipt = (target.prefix / "uv-receipt.toml").read_bytes()
+    marker = target.prefix / "marker"
+    marker.write_text("before", encoding="utf-8")
+    with pytest.raises(HeinzelError, match="A newer release appeared; look at the plan again"):
+        service.update(current="0.2.0", agreed=plan)
+    assert marker.read_text(encoding="utf-8") == "before"  # the tool folder is as it was
+    assert (target.prefix / "uv-receipt.toml").read_bytes() == receipt
+    assert not list((tmp_path / "state").glob("before-update*"))
+
+
 def test_the_agreement_belongs_to_one_call_and_is_gone_afterwards(tmp_path):
     uv = FakeUv("0.2.0")
     uv.available = {"heinzel-acme": "1.2.0"}

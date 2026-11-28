@@ -26,7 +26,8 @@ from heinzel.kernel import (
     WebHeadRefresh,
     subprocess_environment,
 )
-from heinzel.kernel._desktop_app import DesktopApp, desktop_isolated, installed_desktop_app
+from heinzel.kernel._desktop_app import DesktopApp, installed_desktop_app
+from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._logging import log_event
 from heinzel.kernel.install._tool_python import PythonNeed, newer_python
 from heinzel.modules.system._models import UpdateResult

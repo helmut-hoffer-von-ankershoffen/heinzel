@@ -1,7 +1,7 @@
 ---
-status: proposed
-date: 2026-11-04
-implementation: partial
+status: rejected
+date: 2026-11-28
+implementation: planned
 related: 0049, 0068, 0099, 0115
 ---
 
@@ -57,3 +57,10 @@ Chosen option: **one captured conditional mutation per human approval**, because
 Focused provider fixtures prove foreign-owner/stale-proof denial, exact scope/source/account checks, durable intent
 before mutation, cleanup fencing and no replay after unknown effects. Trusted chat integration verifies the same
 proof and confirmation boundary; real provider and OS lifecycle acceptance remain distinct from these tests.
+
+## More Information
+
+Amended 2026-11-28: rejected and not built. The `captured_writes` preview (the write binding, host, tools, operations,
+the chat review and the web activity panel) was deleted: no plugin provides a captured-write service, and finishing
+it is provider work in plugins with its own security review. The SDK contracts in `heinzel.kernel` stay exported;
+journal entries a profile wrote while the flag was on stay in place, unread. A future redesign starts from a new ADR.

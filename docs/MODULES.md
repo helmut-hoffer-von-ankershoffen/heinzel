@@ -173,15 +173,6 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Search the current owner's conversations with explicit bounded progress. | — | — | — | `POST /api/heinzel/search-agent-conversations` | yes |  |
 | Search privately by POST so terms do not appear in request URLs; this changes no state. | — | — | — | `POST /api/heinzel/search-conversation` | yes |  |
 | Search a disposable private text index; its coverage is not a completeness guarantee. | — | — | — | `POST /api/heinzel/indexed-conversation-search` | yes |  |
-| Persist a local draft without writing to a provider or granting authority. | — | — | — | `POST /api/heinzel/propose-captured-write` | yes |  |
-| Execute one exact confirmed conditional write or leave its outcome uncertain. | — | — | — | `POST /api/heinzel/execute-captured-write` | yes |  |
-| Drafts waiting for your decision, with their exact terms; reading them writes nothing. | — | — | — | `GET /api/heinzel/pending-captured-writes` |  |  |
-| Set a draft aside without writing it. | — | — | — | `POST /api/heinzel/discard-captured-write` | yes |  |
-| Read the owner's recorded disposition without repeating a provider operation. | — | — | — | `GET /api/heinzel/captured-write-status` |  |  |
-| Inspect recorded write activity without contacting a provider or authorizing effects. | — | — | — | `GET /api/heinzel/captured-write-activity-page` |  |  |
-| Stage exact posting terms for separate human consent; no message is sent. | — | — | — | `POST /api/heinzel/propose-channel-item` | yes |  |
-| Post one exact human-confirmed message; posting consent does not approve the draft. | — | — | — | `POST /api/heinzel/deliver-channel-item` | yes |  |
-| Read the recorded posting outcome without retrying it. | — | — | — | `GET /api/heinzel/channel-item-status` |  |  |
 | Read bounded release draft activity in the owner's personal chat. | — | — | — | `GET /api/heinzel/release-draft-activity` |  |  |
 | Capture the current edited draft and return the identity for a separate chat confirmation. | — | — | — | `POST /api/heinzel/prepare-release-draft-share` | yes |  |
 | Request review of exact private draft and target; membership and authority are unverified. | — | — | — | `POST /api/heinzel/propose-skill-sharing` | yes |  |
@@ -449,6 +440,7 @@ Find, add, remove, enable, disable, list and scaffold plugins.
 | Show what a plugin would install, then add it with `--confirm`; adding it again replaces it. | `hz system plugin add` | `system_plugin_add` | — | `POST /api/system/plugin/add` | yes | expert |
 | Add an optional client of hz itself, such as OpenAI's for the ChatGPT plan; a restart loads it. | `hz system plugin add-extra` | `system_plugin_add_extra` | — | `POST /api/system/plugin/add-extra` | yes | expert |
 | Install every plugin an installed plugin requires that is missing or too old, from the same catalog. | `hz system plugin repair` | `system_plugin_repair` | — | `POST /api/system/plugin/repair` | yes | expert |
+| Add back the recorded plugins the environment lacks, as after a rebuilt tool environment. | `hz system plugin restore` | `system_plugin_restore` | — | `POST /api/system/plugin/restore` | yes | expert |
 | Remove an exact index version pin while keeping the installed plugin. | `hz system plugin unpin` | — | — | `POST /api/system/plugin/unpin` | yes | expert |
 | List plugins changed on this machine since this server started: what a restart would load. | `hz system plugin pending` | `system_plugin_pending` | — | `GET /api/system/plugin/pending` |  | expert |
 | Read the status and result of a plugin add without repeating it. | `hz system plugin operation` | `system_plugin_operation` | — | `GET /api/system/plugin/operation` |  | expert |
@@ -466,6 +458,8 @@ Find, add, remove, enable, disable, list and scaffold plugins.
 | Undo the connector bindings setup wrote for a module; one you changed since stays as you set it. | `hz system plugin unbind` | `system_plugin_unbind` | — | `POST /api/system/plugin/unbind` | yes | expert |
 
 Settings: [`[system.plugin]`](CONFIGURATION.md#systemplugin).
+
+Health checks: reported by `hz system doctor`.
 
 ## `system.plugin.docs`
 
@@ -516,8 +510,6 @@ Chat with the agent runner about where you are; it acts through hz once you conf
 | Stage a schedule action for review in chat; creating the proposal never changes or activates it. | `hz chat propose-schedule-control` | — | — | `POST /api/system/runner/chat/propose-schedule-control` | yes |  |
 | Stage the exact current model policy for human review; no grant or model call is made. | `hz chat propose-model-policy` | — | — | `POST /api/system/runner/chat/propose-model-policy` | yes |  |
 | Stage current agent contract terms for human review. | `hz chat propose-agent-contract` | — | — | `POST /api/system/runner/chat/propose-agent-contract` | yes |  |
-| Stage exact owner-private captured write terms for separate human confirmation. | `hz chat propose-captured-write` | — | — | `POST /api/system/runner/chat/propose-captured-write` | yes |  |
-| Stage exact owner-private channel posting terms for separate human confirmation. | `hz chat propose-channel-item` | — | — | `POST /api/system/runner/chat/propose-channel-item` | yes |  |
 | Stage one exact notification draft for a human decision; no notice is sent. | `hz chat propose-agent-notification` | — | — | `POST /api/system/runner/chat/propose-agent-notification` | yes |  |
 | Stage current connected-read terms for an explicit human decision. | `hz chat propose-connected-read-review` | — | — | `POST /api/system/runner/chat/propose-connected-read-review` | yes |  |
 | Stage the current read-set review for an explicit human decision. | `hz chat propose-connected-read-set-review` | — | — | `POST /api/system/runner/chat/propose-connected-read-set-review` | yes |  |

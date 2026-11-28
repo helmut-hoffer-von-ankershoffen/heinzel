@@ -8,7 +8,7 @@ from pathlib import Path
 
 from heinzel.heads import _desktop_widget as widget
 from heinzel.heads._desktop_log import step
-from heinzel.kernel._desktop_app import desktop_isolated
+from heinzel.kernel._desktop_isolation import desktop_isolated
 
 QUIT_SECONDS = 20.0
 """How long `hz app install --restart` waits for an open app to quit.

@@ -321,3 +321,45 @@ def test_host_cannot_replace_structurally_injected_kernel(settings):
     for services in ({Kernel: object()}, ServiceSet(factories={Kernel: object})):
         with pytest.raises(HeinzelError, match="Host services cannot replace"):
             FakeKernel(settings=settings, services=services)
+
+
+@pytest.mark.parametrize("fixture", ["fake", "real"])
+@pytest.mark.parametrize("factory", [False, True])
+def test_supplied_identity_skips_the_default_on_both_backends(settings, monkeypatch, fixture, factory):
+    from heinzel.kernel import CurrentUser
+    from heinzel.kernel._compose import ServiceSet
+    from heinzel.testing import heads
+
+    monkeypatch.setattr(heads._MemoryUser, "__init__", lambda *a, **kw: pytest.fail("Overridden default built"))
+    user = CurrentUser(settings.state_dir / "identity")
+    services = ServiceSet(factories={CurrentUser: lambda: user}) if factory else {CurrentUser: user}
+    backend = FakeKernel if fixture == "fake" else heads.RealKernelFixture
+    assert backend(settings=settings, services=services).resolve(CurrentUser) is user
+
+
+def test_fixture_services_compose_through_the_kernel_service_set():
+    from heinzel.kernel._compose import ServiceSet
+    from heinzel.testing._services import fixture_services
+
+    class Default:
+        pass
+
+    class Other:
+        pass
+
+    built = []
+
+    def default():
+        built.append("default")
+        return Default()
+
+    composed = fixture_services(None, {Default: default})
+    assert isinstance(composed, ServiceSet)
+    assert isinstance(composed.instances[Default], Default)
+    override = Default()
+    assert fixture_services({Default: override}, {Default: default}).instances[Default] is override
+    lazy = fixture_services(ServiceSet(factories={Default: Default}), {Default: default, Other: Other})
+    assert Default not in lazy.instances
+    assert lazy.factories == {Default: Default}
+    assert isinstance(lazy.instances[Other], Other)
+    assert built == ["default"]

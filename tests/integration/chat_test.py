@@ -49,6 +49,7 @@ from heinzel.modules.heinzel._session_repository import PersonalSessionRepositor
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.runner.chat._models import ChatMessage
 from heinzel.modules.system.runner.chat._service import ChatService, server_command
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -1008,7 +1009,7 @@ def test_stdio_mcp_can_require_direct_human_terminal_approval_without_a_bearer( 
                 response = anyio.run(call_tool)
             finally:
                 connected_event.set()  # never leave the reader waiting if the connection itself failed
-            reader.join(timeout=3)
+            reader.join(timeout=scaled(3))
             os.close(master)
             os.close(slave)
             assert not reader.is_alive()
@@ -1482,7 +1483,7 @@ def test_a_quiet_long_operation_stream_sends_keepalives(make_kernel, tmp_path, m
     def install(progress: Progress) -> str:
         """Report an install before doing quiet work."""
         with progress.task("Installing plugin"):
-            time.sleep(0.04)
+            time.sleep(scaled(0.04))
         return "installed"
 
     monkeypatch.setattr(operation_stream, "HEARTBEAT_SECONDS", 0.01)

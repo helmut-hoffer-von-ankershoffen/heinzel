@@ -14,7 +14,6 @@ import {
   type SchemaUserChatAnswer,
 } from "@/api/client";
 import { useDaemonStatus } from "@/api/daemon";
-import { useConfig } from "@/api/queries";
 import { type StreamEvent, stream } from "@/api/stream";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { ActionCard } from "@/chat/ActionCard";
@@ -193,9 +192,6 @@ function DurableSessionView({
   useEffect(() => () => shareDecision.current?.abort(), []);
   const [params, setParams] = useSearchParams();
   const { state: routeState } = useLocation();
-  const config = useConfig();
-  const features = config.data?.settings.find(({ section, key }) => section === "hz" && key === "features")?.value;
-  const capturedWrites = Array.isArray(features) && features.includes("captured_writes");
   const [searchOpen, setSearchOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [diagnostics, setDiagnostics] = useState<{ id: string; snapshot: Diagnostics }[]>([]);
@@ -452,9 +448,7 @@ function DurableSessionView({
   const agentActions = (agentChat?.actions ?? []).filter(
     (action) =>
       action.module === "heinzel" &&
-      (action.operation === "propose-check-in" ||
-        action.operation === "share-draft-link" ||
-        (capturedWrites && action.operation === "execute-captured-write")) &&
+      (action.operation === "propose-check-in" || action.operation === "share-draft-link") &&
       action.arguments?.session_id === sessionId,
   );
   const pendingAgentActions = agentActions.filter((action) => action.status === "pending");
@@ -1329,7 +1323,6 @@ function DurableSessionView({
         {pendingAgentActions.length > 0 && (
           <ol className="space-y-2">
             {pendingAgentActions.map((action) => {
-              const isWrite = action.operation === "execute-captured-write";
               const isShare = action.operation === "share-draft-link";
               const shareReview = isShare ? releaseDraftReview(action, sessionId) : undefined;
               if (isShare && !shareReview) {
@@ -1339,17 +1332,11 @@ function DurableSessionView({
                   </li>
                 );
               }
-              const decisionKind = isWrite ? "write" : isShare ? "draft-share" : null;
-              const decisionKey = decisionKind
-                ? `hz.${decisionKind}-decision:${sessionId}:${agentChat?.id}:${action.id}`
-                : null;
+              const decisionKey = isShare ? `hz.draft-share-decision:${sessionId}:${agentChat?.id}:${action.id}` : null;
               if (decisionKey && savedWriteDecision(decisionKey)) {
                 return (
                   <li key={action.id} className="space-y-2" role="status">
-                    <p>
-                      {isShare ? "Draft share" : "Write"} decision submitted. Check the recorded outcome before taking
-                      another action.
-                    </p>
+                    <p>Draft share decision submitted. Check the recorded outcome before taking another action.</p>
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => void agentChatQuery.refetch()}>
                       Check outcome
                     </Button>
@@ -1361,23 +1348,13 @@ function DurableSessionView({
                   key={`${agentChat?.id}-${action.id}`}
                   action={action}
                   busy={busy}
-                  proposalTitle={
-                    isShare
-                      ? "Review release draft share"
-                      : isWrite
-                        ? "Review document write"
-                        : t("durable.scheduleActionTitle")
-                  }
+                  proposalTitle={isShare ? "Review release draft share" : t("durable.scheduleActionTitle")}
                   reviewDetails={shareReview && <ReleaseDraftReviewDetails review={shareReview} />}
                   onDecide={(confirm) => {
                     if (!agentChat || busy || (isShare && (!authorityCurrent() || shareDecision.current))) return;
                     if (decisionKey && !recordWriteDecision(decisionKey)) {
                       setScheduleError(true);
-                      setScheduleErrorMessage(
-                        isShare
-                          ? "Couldn’t safely record the draft share decision. No request was sent."
-                          : "Couldn’t safely record the write decision. No request was sent.",
-                      );
+                      setScheduleErrorMessage("Couldn’t safely record the draft share decision. No request was sent.");
                       return;
                     }
                     const controller = isShare ? new AbortController() : undefined;
@@ -1401,24 +1378,16 @@ function DurableSessionView({
                               }),
                         );
                         if (!decisionCurrent()) return;
-                        if (isWrite || isShare) {
+                        if (isShare) {
                           const recorded = updated.actions?.find((item) => item.id === action.id);
                           if (
                             recorded?.module !== action.module ||
                             recorded.operation !== action.operation ||
-                            (isShare
-                              ? canonical(recorded.arguments) !== canonical(action.arguments)
-                              : JSON.stringify(recorded.arguments) !== JSON.stringify(action.arguments))
+                            canonical(recorded.arguments) !== canonical(action.arguments)
                           ) {
-                            throw new Error(
-                              isShare
-                                ? "The response did not match the reviewed draft share."
-                                : "The response did not match the reviewed write.",
-                            );
+                            throw new Error("The response did not match the reviewed draft share.");
                           }
-                          await client.invalidateQueries({
-                            queryKey: ["heinzel", isShare ? "release-draft-activity" : "captured-write-activity"],
-                          });
+                          await client.invalidateQueries({ queryKey: ["heinzel", "release-draft-activity"] });
                         }
                         if (!decisionCurrent()) return;
                         rememberChat(updated, agentChat.id);

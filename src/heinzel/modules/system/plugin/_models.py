@@ -356,6 +356,26 @@ class PluginRepair(BaseModel):
     message: str = Field(description="One line: what was repaired, or that nothing needed it.")
 
 
+class RecordedPlugin(BaseModel):
+    """A plugin the history records as added and not removed since, with the requirement a restore adds it with."""
+
+    distribution: str = Field(description="Distribution name, e.g. heinzel-clock.")
+    requirement: str = Field(
+        description="What a restore installs: the recorded requirement, an exact index pin as a floor (`>=`) so it "
+        "follows releases again, a git spec at its recorded commit."
+    )
+
+
+class PluginRestore(BaseModel):
+    """The recorded plugins missing from the environment and, once confirmed, that they were added back."""
+
+    missing: list[RecordedPlugin] = Field(description="Each recorded plugin that is not installed, in history order.")
+    done: bool = Field(description="Whether they were added back; false for a preview, which only shows them.")
+    restart_required: bool = Field(description="Whether a running server must restart to load what was added.")
+    next: list[str] = Field(default_factory=list[str], description="The command that confirms, for a preview.")
+    message: str = Field(description="One line: what is missing, what was added back, or that nothing is missing.")
+
+
 CoreExtra = Literal["openai", "anthropic"]
 """Optional clients of hz itself (`heinzel[openai]`), for the Model API and the ChatGPT plan: extras, not plugins."""
 

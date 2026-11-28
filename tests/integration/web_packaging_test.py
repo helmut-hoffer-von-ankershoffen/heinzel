@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.integration
 REPO = Path(__file__).resolve().parents[2]
 
@@ -80,12 +82,12 @@ def test_wheel_packaging_waits_for_a_browser_build_and_reuses_its_complete_outpu
         assert wheel_channel.poll(10)
         observed = wheel_channel.recv()
         browser_channel.send("finish")
-        browser.join(10)
-        wheel.join(10)
+        browser.join(scaled(10))
+        wheel.join(scaled(10))
         assert browser.exitcode == wheel.exitcode == 0, observed
         assert (tmp_path / "complete.html").read_text() == "complete app"
     finally:
         for process in (browser, wheel):
             if process.is_alive():
                 process.terminate()
-                process.join(10)
+                process.join(scaled(10))

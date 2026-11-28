@@ -32,7 +32,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
-from heinzel import HeinzelError, Kernel, NoticeKind, Notifications, Progress, ResolveWhen, __version__
+from heinzel import Check, HeinzelError, Kernel, NoticeKind, Notifications, Progress, ResolveWhen, __version__
 from heinzel._phases import Phases
 from heinzel.kernel import (
     CORE_DISTRIBUTION,
@@ -56,6 +56,7 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._logging import get_logger, log_event, step
 from heinzel.modules.system._github import GITHUB_API, RateLimitedError
+from heinzel.modules.system.plugin import _documents, _restore
 from heinzel.modules.system.plugin._feed import feed_showcase, load_feed, raw_image_size, raw_text, soundscape_hints
 from heinzel.modules.system.plugin._models import (
     Action,
@@ -73,13 +74,24 @@ from heinzel.modules.system.plugin._models import (
     PluginPending,
     PluginPendingChange,
     PluginRepair,
+    PluginRestore,
     PluginSearch,
     PluginSettings,
     PluginShowcase,
     PluginUnpin,
+    RecordedPlugin,
     Source,
     plugin_kinds,
 )
+from heinzel.modules.system.plugin._needs import MAX_NEED_DEPTH, NEEDS_FILE
+from heinzel.modules.system.plugin._needs import NeedsMemory as _NeedsMemory
+from heinzel.modules.system.plugin._needs import bind_detail as _bind_detail
+from heinzel.modules.system.plugin._needs import need_label as _need_label
+from heinzel.modules.system.plugin._needs import need_name as _need_name
+from heinzel.modules.system.plugin._needs import need_step as _need_step
+from heinzel.modules.system.plugin._needs import require_trusted_need as _require_trusted_need
+from heinzel.modules.system.plugin._needs import satisfies as _satisfies
+from heinzel.modules.system.plugin._needs import step_of as _step
 from heinzel.modules.system.plugin._receipts import PluginReceipts
 from heinzel.modules.system.plugin._showcase import public_showcase, raw_showcase
 from heinzel.modules.system.plugin._sources import (
@@ -109,6 +121,7 @@ from heinzel.modules.system.plugin._sources import (
     siblings_from_github,
 )
 
+_dicts, _toml, _table = _documents.dicts, _documents.toml, _documents.table
 log = get_logger("plugin")
 
 TEMPLATE = "gh:helmut-hoffer-von-ankershoffen/heinzel"
@@ -439,6 +452,68 @@ class PluginService:
             with contextlib.suppress(ValueError):  # a torn or hand-edited line costs that line, not the history
                 events.append(PluginEvent.model_validate_json(line))
         return events
+
+    # The recorded set: what the history says is installed, read back after a rebuilt environment dropped it (25i3).
+
+    def recorded(self) -> dict[str, str] | None:
+        """The history folded into `{distribution: requirement}`; None without a readable history (`_restore`)."""
+        return _restore.recorded(self._history_path())
+
+    def _missing(self, recorded: Mapping[str, str]) -> list[RecordedPlugin]:
+        """Each recorded plugin the environment doesn't have, with the requirement a restore adds it with."""
+        return _restore.missing(recorded, _restore.present(self._installation.requirements(), self.installed))
+
+    def missing_check(self) -> Check:
+        """Health: every plugin the history records is in the environment; else each one and the fix."""
+        recorded = self.recorded()
+        return _restore.missing_check(self._history_path(), recorded, lambda: self._missing(recorded or {}))
+
+    def restore(self, *, confirm: bool = False) -> PluginRestore:
+        """Show the recorded plugins the environment lacks; with `confirm`, add them all back in one add run.
+
+        Each goes in as `RecordedPlugin.requirement` says, through the same package change, checks and record as
+        `add`. It never signs in anywhere (ADR 0047: preview first, then confirm).
+
+        Raises:
+            HeinzelError: If the history can't be read, another plugin change runs, or installing fails.
+        """
+        recorded = self.recorded()
+        if recorded is None:
+            msg = "The plugin history is missing or can't be read, so there is nothing to restore from."
+            raise HeinzelError(msg)
+        missing = self._missing(recorded)
+        if (answer := _restore.preview(missing, confirm=confirm)) is not None:
+            return answer
+        names = ", ".join(p.distribution for p in missing)
+        with (
+            step(log, "plugin.restore.run", operation="restore", plugins=[p.distribution for p in missing]),
+            self._mutation() as mutation,
+            self._receipts.installing(),
+            self._exclusive(),
+        ):
+            *also, last = [p.requirement for p in missing]
+            generation = self._run_package_change(
+                self.add_command(last, also),
+                "Failed to restore the recorded plugins.",
+                f"Restoring {names}",
+                self._git_environment(),
+                context=(mutation, ()),
+                adding=last,
+                alongside=frozenset(p.distribution for p in missing[:-1]),
+            )
+            now = self._versions_now()
+            if absent := [p.distribution for p in missing if p.distribution not in now]:
+                msg = f"uv finished, but {', '.join(absent)} is not present after the restore."
+                raise HeinzelError(msg)
+            self._verify_candidate_generation(mutation)
+            for plugin in missing:
+                self._record(
+                    "add", plugin.distribution, requirement=plugin.requirement, version=now[plugin.distribution]
+                )
+            self._remember_package_change(generation)
+        return PluginRestore(
+            missing=missing, done=True, restart_required=True, message=f"Added back {names}; restart to load them."
+        )
 
     # Adding.
 
@@ -2344,29 +2419,6 @@ def _raise_missing_result() -> None:
     raise HeinzelError(msg)
 
 
-def _dicts(value: object) -> list[dict[str, object]]:
-    """The objects in a free-form JSON or TOML list; anything else yields none."""
-    if not isinstance(value, list):
-        return []
-    return [cast("dict[str, object]", item) for item in cast("list[object]", value) if isinstance(item, dict)]
-
-
-def _toml(text: str | None) -> dict[str, object]:
-    """A TOML document as a table; empty if it is absent or invalid."""
-    if text is None:
-        return {}
-    try:
-        return tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
-        return {}
-
-
-def _table(document: dict[str, object], key: str) -> dict[str, object]:
-    """The table under `key`; empty if there is none."""
-    value = document.get(key)
-    return cast("dict[str, object]", value) if isinstance(value, dict) else {}
-
-
 def _catalog_entry_is_plain(name: str, path: str, _summary: str) -> bool:
     """A catalog entry whose name is a plain distribution name and whose directory is a plain relative path.
 
@@ -2511,34 +2563,6 @@ def _source_of(
     return None, browser_url(url), None
 
 
-MAX_NEED_DEPTH = 8
-"""How deep plugins may require plugins that require plugins: a bound, not a design target."""
-NEEDS_FILE = "plugin-needs.json"
-"""In the state folder: what each installed plugin version requires, and which the automatic repair already tried."""
-
-
-@contextlib.contextmanager
-def _step(phases: Phases | None, id_: str, label: str) -> Generator[None]:
-    """`phases.step`, or nothing when the steps aren't told (a required plugin's own add, inside its one step)."""
-    if phases is None:
-        yield
-        return
-    with phases.step(id_, label):
-        yield
-
-
-def _satisfies(requirement: Requirement, version: str) -> bool:
-    """Whether an installed `version` (empty: not installed) meets `requirement`; an unreadable one meets no range."""
-    if not version:
-        return False
-    if not requirement.specifier:
-        return True
-    try:
-        return requirement.specifier.contains(Version(version), prereleases=True)
-    except InvalidVersion:
-        return False
-
-
 def _offered(
     recommends: Sequence[str], requirer: str, seen: set[str], installed: Mapping[str, str | None]
 ) -> list[PluginNeed]:
@@ -2561,59 +2585,6 @@ def _offered(
             )
         )
     return offered
-
-
-def _need_name(declared: str) -> str:
-    return canonicalize_name(Requirement(declared).name)
-
-
-def _owner(url: str) -> str | None:
-    """The GitHub owner of a repository URL, lower-cased; None for anything else."""
-    parts = urlsplit(url)
-    if (parts.hostname or "").lower() != "github.com":
-        return None
-    owner = parts.path.strip("/").split("/", 1)[0]
-    return owner.lower() or None
-
-
-def _require_trusted_need(requirer: PluginCandidate, found: PluginCandidate, needed_by: str) -> None:
-    """A required plugin is installed only from a first-party catalog or the requirer's own GitHub owner.
-
-    Raises:
-        HeinzelError: If the catalog entry comes from anyone else.
-    """
-    if found.first_party or (_owner(found.url) is not None and _owner(found.url) == _owner(requirer.url)):
-        return
-    msg = (
-        f"{needed_by} needs {found.distribution or found.spec}, but the catalog's {found.url or 'entry'} is neither "
-        "first-party nor from the same publisher; install it yourself if you trust it. Nothing was installed."
-    )
-    raise HeinzelError(msg)
-
-
-def _need_label(need: PluginNeed) -> str:
-    verb = "Installing" if need.state == "install" else "Updating"
-    return f"{verb} {need.distribution}, which {need.needed_by} {'needs' if need.required else 'recommends'}"
-
-
-def _need_step(need: PluginNeed) -> str:
-    return f"{'requires' if need.required else 'recommends'}:{need.distribution}"
-
-
-def _bind_detail(bindings: Sequence[PluginBinding], *, decline: bool) -> str:
-    """The bind step's detail: `Tracker → atlassian, …; kept code-host (yours)`."""
-    if decline:
-        return "Not asked to: no binding set"
-    if not bindings:
-        return "No playbook recommends a connector"
-    parts: list[str] = []
-    if written := [f"{b.capability} → {b.adapter}" for b in bindings if b.state == "written"]:
-        parts.append(", ".join(written))
-    if kept := [b.capability for b in bindings if b.state == "kept"]:
-        parts.append(f"kept {', '.join(kept)} (yours)")
-    if conflicts := [b.capability for b in bindings if b.state == "conflict"]:
-        parts.append(f"choose {', '.join(conflicts)}")
-    return "; ".join(parts) or "Nothing to set"
 
 
 def _also(candidate: PluginCandidate, needs: Sequence[PluginNeed]) -> str:
@@ -2664,45 +2635,3 @@ def _bare_candidate(plugin: PluginInfo) -> dict[str, object]:
         "installed_version": plugin.version,
         "warnings": [],
     }
-
-
-class _NeedsMemory:
-    """What each installed plugin version requires, read once from its catalog, and the automatic repairs tried."""
-
-    def __init__(self, path: Path) -> None:
-        self._path = path
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
-        table = cast("dict[str, object]", data) if isinstance(data, dict) else {}
-        requires, tried = table.get("requires"), table.get("tried")
-        self._requires: dict[str, list[str]] = {
-            str(k): [str(v) for v in cast("list[object]", vs)]
-            for k, vs in (cast("dict[str, object]", requires) if isinstance(requires, dict) else {}).items()
-            if isinstance(vs, list)
-        }
-        self._tried: set[str] = {str(k) for k in cast("list[object]", tried)} if isinstance(tried, list) else set()
-
-    def requires(self, key: str) -> list[str] | None:
-        return self._requires.get(key)
-
-    def remember(self, key: str, declared: list[str]) -> None:
-        self._requires[key] = declared
-        self._save()
-
-    def tried(self, key: str) -> bool:
-        return key in self._tried
-
-    def try_once(self, key: str) -> None:
-        self._tried.add(key)
-        self._save()
-
-    def _save(self) -> None:
-        with contextlib.suppress(OSError):
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = self._path.with_suffix(".tmp")
-            temporary.write_text(
-                json.dumps({"requires": self._requires, "tried": sorted(self._tried)}, indent=2), encoding="utf-8"
-            )
-            temporary.replace(self._path)

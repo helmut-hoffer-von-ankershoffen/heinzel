@@ -110,6 +110,7 @@ _STARTUP_MODULES = {
     "heinzel/kernel/_discovery.py",
     "heinzel/kernel/_kernel.py",
     "heinzel/kernel/_private_control.py",
+    "heinzel/services/core/_private_control.py",
     "typer/main.py",
     "fastapi/routing.py",
     "pydantic/_internal/_generate_schema.py",

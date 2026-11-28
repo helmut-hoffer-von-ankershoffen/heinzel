@@ -4,10 +4,9 @@ import inspect
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Literal, Never, cast
 from uuid import uuid4
-
-from pydantic import ConfigDict, ValidationError, validate_call
 
 from heinzel.kernel import Config, CurrentUser, HeinzelError, Installation, Kernel, ModuleRecord, Principal, Settings
 from heinzel.kernel._bindings import CAPABILITIES_SECTION, CapabilitySettings, CapabilityView
@@ -15,17 +14,11 @@ from heinzel.kernel._compose import ServiceSet
 from heinzel.kernel._config import KERNEL_SECTION, ModuleSettings
 from heinzel.kernel._exposure import Exposed, command_words, exposed
 from heinzel.kernel._head_view import HeadKernel
-from heinzel.kernel._identity import PRIVATE_READ, PRIVATE_WRITE
-from heinzel.kernel._injection_types import injected_type as _injected_type
-from heinzel.kernel._injection_types import is_caller as _is_caller
-from heinzel.kernel._injection_types import service_contract as _service_contract
 from heinzel.kernel._layers import LayerStack
 from heinzel.kernel._lets import JobLet, Let, OperationLet, ServiceLet, SettingsLet
 from heinzel.kernel._local_web import LocalWebRuntime
-from heinzel.kernel._notifications import notice_producer_scope
-from heinzel.kernel.ai._agent_writes import Caller, current_caller
-from heinzel.kernel.ai._capabilities import capability_of
 from heinzel.testing._head_registry import HeadRegistry, fixture_records
+from heinzel.testing._services import FixtureServices, fixture_services
 
 type Head = Literal["cli", "api", "mcp", "web"]
 
@@ -104,30 +97,26 @@ class FakeKernel:
             raise ValueError(msg)
         records = fixture_records(lets) if lets is not None else records
         self._registry = HeadRegistry(records, settings.disabled_modules)
-        supplied = services if isinstance(services, ServiceSet) else ServiceSet(instances=services or {})
-        instances = dict(supplied.instances)
-        # Retain eager identity unless the host supplies its own lifetime.
-        if CurrentUser not in instances and CurrentUser not in supplied.factories:
-            instances[CurrentUser] = _MemoryUser(settings)
-        if Installation not in instances and Installation not in supplied.factories:
-            instances[Installation] = _UnmanagedInstallation()
-        if LocalWebRuntime not in instances and LocalWebRuntime not in supplied.factories:
-            instances[LocalWebRuntime] = LocalWebRuntime()
+        # Retain eager identity unless the host supplies its own lifetime; installation access fails closed.
+        supplied = fixture_services(
+            services,
+            {
+                CurrentUser: partial(_MemoryUser, settings),
+                Installation: _UnmanagedInstallation,
+                LocalWebRuntime: LocalWebRuntime,
+            },
+        )
         self._settings = settings
         self._config = Config.empty()
         # Operations may request Kernel while using only the fixture's structural surface.
         # Concrete/provenance-dependent methods below still fail closed.
-        self._instances: dict[type[object], object] = {Kernel: self, Settings: settings, Config: self._config}
-        self._factories: dict[type[object], Callable[..., object]] = {}
+        self._services = FixtureServices({Kernel: self, Settings: settings, Config: self._config})
         self._errors = dict(self._registry.errors)
-        self._resolving: set[type[object]] = set()
         self._register_services()
-        if {Kernel, Settings, Config, CapabilityView} & (instances.keys() | supplied.factories.keys()):
-            msg = "Host services cannot replace the kernel, configuration, settings, or capability view."
-            raise HeinzelError(msg)
         for _, declared in self.lets(SettingsLet):
-            if declared.model not in self._instances and declared.model not in self._factories:
-                self._factories[declared.model] = declared.model
+            bound = self._services.instances.keys() | self._services.factories.keys()
+            if declared.model not in bound:
+                self._services.factories[declared.model] = declared.model
         self.capability_settings = CapabilitySettings()
         self._operation_owners: dict[Callable[..., Any], str] = {}
         self._register_operation_owners()
@@ -137,11 +126,10 @@ class FakeKernel:
             callback_owners.setdefault(id(declaration.func), set()).add(
                 f"{record.origin.distribution}:{record.qualname}"
             )
-        self._callback_owners = {
+        self._services.callback_owners = {
             callback: next(iter(owners)) for callback, owners in callback_owners.items() if len(owners) == 1
         }
-        self._factories.update(supplied.factories)
-        self._instances.update(instances)
+        self._services.apply(supplied, frozenset({Kernel, Settings, Config, CapabilityView}))
 
     def _register_services(self) -> None:
         """Register module factories in precedence order without constructing services.
@@ -149,18 +137,19 @@ class FakeKernel:
         Raises:
             HeinzelError: If a built-in service duplicates an existing binding.
         """
+        bindings = self._services
         for record, service in sorted(
             self.lets(ServiceLet), key=lambda pair: (not pair[0].origin.builtin, pair[0].path)
         ):
             kind = service.provides
-            if kind in self._instances or kind in self._factories:
+            if kind in bindings.instances or kind in bindings.factories:
                 problem = f"{kind.__name__} is already provided by another module"
                 if record.origin.builtin:
                     msg = f"Built-in module {record.qualname!r}: {problem}"
                     raise HeinzelError(msg)
                 self._errors[record.qualname] = f"Service skipped: {problem}"
             else:
-                self._factories[kind] = service.factory
+                bindings.factories[kind] = service.factory
 
     def _register_operation_owners(self) -> None:
         """Associate each operation function with its owning declaration.
@@ -203,31 +192,15 @@ class FakeKernel:
 
     def provides(self, kind: object) -> bool:
         """Implement provides with explicit in-memory bindings."""
-        kind = _injected_type(kind)
-        return isinstance(kind, type) and (kind in self._instances or kind in self._factories or kind is Caller)
+        return self._services.provides(kind)
 
     def bind[T](self, kind: type[T], instance: T) -> None:
         """Implement bind with explicit in-memory bindings."""
-        self._instances[kind] = instance
+        self._services.bind(kind, instance)
 
     def available(self, func: Callable[..., Any]) -> bool:
         """Implement available with explicit in-memory bindings."""
-        return self._available(func, frozenset())
-
-    def _available(self, func: Callable[..., Any], seen: frozenset[type[object]]) -> bool:
-        for parameter in inspect.signature(func, eval_str=True).parameters.values():
-            kind = _injected_type(parameter.annotation)
-            if _service_contract(kind, _injected_type) and not self.provides(kind):
-                return False
-            if (
-                isinstance(kind, type)
-                and kind in self._factories
-                and kind not in self._instances
-                and kind not in seen
-                and not self._available(self._factories[kind], seen | {kind})
-            ):
-                return False
-        return True
+        return self._services.available(func)
 
     def resolve[T](self, kind: type[T]) -> T:
         """Resolve and cache an explicit instance or lazy service factory.
@@ -235,30 +208,11 @@ class FakeKernel:
         Raises:
             HeinzelError: If a service is missing or its dependencies form a cycle.
         """
-        if kind not in self._instances:
-            if kind not in self._factories:
-                msg = f"No module provides {kind.__name__}"
-                raise HeinzelError(msg)
-            if kind in self._resolving:
-                msg = f"Cyclic fixture service: {kind.__name__}"
-                raise HeinzelError(msg)
-            self._resolving.add(kind)
-            try:
-                self._instances[kind] = self.call(self._factories[kind])
-            finally:
-                self._resolving.remove(kind)
-        return cast("T", self._instances[kind])
+        return self._services.resolve(kind)
 
     def call[R](self, func: Callable[..., R], /, **kwargs: Any) -> R:  # noqa: ANN401 - forwards operation arguments and results
         """Implement call with explicit in-memory bindings."""
-        for name, parameter in inspect.signature(func, eval_str=True).parameters.items():
-            kind = _injected_type(parameter.annotation)
-            if kind is Caller:
-                kwargs[name] = current_caller()
-            elif name not in kwargs and (self.provides(kind) or _service_contract(kind, _injected_type)):
-                kwargs[name] = self.resolve(kind)
-        with notice_producer_scope(self._callback_owners.get(id(func))):
-            return func(**kwargs)
+        return self._services.call(func, **kwargs)
 
     def invoke(self, operation: OperationLet, /, **kwargs: Any) -> Any:  # noqa: ANN401 - operations return anything
         """Run an operation for a head: inject dependencies and validate the arguments against their annotations.
@@ -266,45 +220,10 @@ class FakeKernel:
         `Annotated[int, Field(ge=1)]` and the like are enforced here, so every head behaves the same.
 
         Raises:
-            HeinzelError: If an argument is invalid, with a message naming it.
+            HeinzelError: If the operation is unknown, unauthorized or an argument is invalid.
         """
-        if not any(item is operation for _, item in self.lets(OperationLet)):
-            msg = "Unknown fixture operation"
-            raise HeinzelError(msg)
-        if operation.private:
-            permission = PRIVATE_READ if operation.read_only else PRIVATE_WRITE
-            if permission not in self.resolve(CurrentUser).context().permissions:
-                msg = "This credential does not permit the requested private operation"
-                raise HeinzelError(msg)
-        func = operation.func
-        signature = inspect.signature(func, eval_str=True)
-        # Who calls is what the head established, never an argument: no head, model or request can pass one.
-        if forged := [
-            n for n, p in signature.parameters.items() if n in kwargs and _is_caller(p.annotation, _injected_type)
-        ]:
-            msg = f"{operation.name} takes no {', '.join(forged)} argument: the caller is never an argument"
-            raise HeinzelError(msg)
-        # What the kernel injects is its own and not validated; everything the caller passes is, before anything is
-        # injected, so invalid input never builds a service or an adapter. Capability protocols aren't
-        # runtime-checkable, so a caller passing one explicitly is validated as Any.
-        public = [
-            p.replace(annotation=Any) if capability_of(_injected_type(p.annotation)) else p
-            for name, p in signature.parameters.items()
-            if name in kwargs or not (self.provides(p.annotation) or _service_contract(p.annotation, _injected_type))
-        ]
-
-        def collect(**arguments: Any) -> dict[str, Any]:  # noqa: ANN401 - whatever the operation takes
-            return arguments
-
-        collect.__signature__ = signature.replace(parameters=public)  # type: ignore[attr-defined]  # pydantic reads it
-        collect.__annotations__ = {p.name: p.annotation for p in public if p.annotation is not inspect.Parameter.empty}
-        try:
-            arguments = validate_call(config=ConfigDict(arbitrary_types_allowed=True))(collect)(**kwargs)
-        except ValidationError as exc:
-            problems = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'input'}: {e['msg']}" for e in exc.errors())
-            msg = f"Invalid arguments for {operation.name}: {problems}"
-            raise HeinzelError(msg) from exc
-        return self.call(func, **arguments)
+        registered = (item for _, item in self.lets(OperationLet))
+        return self._services.invoke(operation, registered, **kwargs)
 
     def lets[L: Let](self, kind: type[L]) -> list[tuple[ModuleRecord, L]]:
         """Collect declarations from the independent registry."""
@@ -387,14 +306,9 @@ class RealKernelFixture:
             raise ValueError(msg)
         records = fixture_records(lets) if lets is not None else records
         self._registry = HeadRegistry(records, settings.disabled_modules)
-        supplied = services if isinstance(services, ServiceSet) else ServiceSet(instances=services or {})
-        instances = dict(supplied.instances)
         # Retain eager identity unless the host supplies its own lifetime.
-        if CurrentUser not in instances and CurrentUser not in supplied.factories:
-            instances[CurrentUser] = _MemoryUser(settings)
-        self._kernel = Kernel(
-            settings, records, config=Config.empty(), services=ServiceSet(instances, supplied.factories)
-        )
+        supplied = fixture_services(services, {CurrentUser: partial(_MemoryUser, settings)})
+        self._kernel = Kernel(settings, records, config=Config.empty(), services=supplied)
 
         # Bound methods preserve the concrete signatures without a dynamic fallback.
         self.provides = self._kernel.provides

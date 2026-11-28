@@ -8,54 +8,73 @@ with one more `--with`, and updating Heinzelmännchen means reinstalling it with
 environment (a development checkout) packages are installed with `uv pip install` instead.
 """
 
-import json
 import os
-import re
 import shlex
 import stat
 import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Callable, Collection, Generator, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
 from dataclasses import field as _field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
-from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
+from types import ModuleType as _ModuleType
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from heinzel.kernel.install._offline_uv import VerifiedUV
 
-import tomlkit
 from packaging.requirements import InvalidRequirement, Requirement
-from packaging.specifiers import SpecifierSet
-from packaging.utils import (
-    InvalidSdistFilename,
-    InvalidWheelFilename,
-    canonicalize_name,
-    parse_sdist_filename,
-    parse_wheel_filename,
-)
-from packaging.version import InvalidVersion, Version
+from packaging.utils import canonicalize_name
+from packaging.version import Version
 
-from heinzel.kernel._credentials import subprocess_environment
 from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._progress import Progress
 from heinzel.kernel.install import _installation_continuity, _installed_metadata, _tool_python
 from heinzel.kernel.install._receipt_overrides import OVERRIDE_ERROR, without_verified_overrides
 from heinzel.kernel.install._uv_locate import find_uv, missing_uv_message, with_search_path
+from heinzel.services.core._environment import subprocess_environment
+from heinzel.services.install import _installation as _policy
+from heinzel.services.install import _receipt_pins, _tool_links
 from heinzel.services.install._installation import ToolConstraintPolicy as _ToolConstraintPolicy
-from heinzel.services.install._installation import validate_receipt_policy as _validate_receipt_policy
 
 ToolConstraintPolicy = _ToolConstraintPolicy
 field = _field  # Historical module export.
+_refuse_unresolved_links = _tool_links.refuse_unresolved_links
+_validate_receipt_policy = _policy.validate_receipt_policy
+
+# Receipt and pin parsing lives in services (K2a); these names stay this module's historical exports and patch
+# points (`_CompatibilityModule` below forwards a patch to the leaf that reads it).
+CORE_DISTRIBUTION = _receipt_pins.CORE_DISTRIBUTION
+EDGE_WHEEL_PREFIX = _receipt_pins.EDGE_WHEEL_PREFIX
+CorePin = _receipt_pins.CorePin
+IndexPluginPin = _receipt_pins.IndexPluginPin
+PinKind = _receipt_pins.PinKind
+_COMMIT = _receipt_pins.COMMIT
+_CONSTRAINT_ERROR = _receipt_pins.CONSTRAINT_ERROR
+_RECEIPT_ERROR = _receipt_pins.RECEIPT_ERROR
+_RELEASE_PARTS = _receipt_pins.RELEASE_PARTS
+_RETAG_ERROR = _receipt_pins.RETAG_ERROR
+_UNPIN_ERROR = _receipt_pins.UNPIN_ERROR
+_constraint_mismatch = _receipt_pins.constraint_mismatch
+_constraint_policy = _receipt_pins.constraint_policy
+_constraints_from_receipt = _receipt_pins.constraints_from_receipt
+_core_by_tag = _receipt_pins.core_by_tag
+_core_requirement = _receipt_pins.core_requirement
+_is_release_tag = _receipt_pins.is_release_tag
+_remove_transient_constraint = _receipt_pins.remove_transient_constraint
+_requirements_from = _receipt_pins.requirements_from
+_transient_entry = _receipt_pins.transient_entry
+_transient_wheel_entry = _receipt_pins.transient_wheel_entry
+_unpinned_index_requirement = _receipt_pins.unpinned_index_requirement
+_without_added_options = _receipt_pins.without_added_options
+pin_from_receipt = _receipt_pins.pin_from_receipt
+requirement_from_receipt = _receipt_pins.requirement_from_receipt
 
 RECEIPT_FILENAME = "uv-receipt.toml"
 _MAX_RECEIPT_BYTES = 1024 * 1024
-CORE_DISTRIBUTION = "heinzel"
 
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 """Runs a command and returns the completed process: `runner(command)`, or `runner(command, environment)` with
@@ -144,497 +163,6 @@ def _run_exact(command: Sequence[str], environment: Mapping[str, str]) -> subpro
         )
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(command, 124, "", "Offline removal timed out; inspect its local outcome.")
-
-
-def _core_requirement(source: str) -> str:  # noqa: C901 - validate several source forms before invoking uv
-    """Bind a selected source to the Heinzel distribution before asking uv to resolve it.
-
-    Raises:
-        HeinzelError: If a requirement or identifiable artifact names another distribution.
-    """
-    message = "The selected source must install the heinzel distribution."
-    try:
-        requirement = Requirement(source)
-    except InvalidRequirement:
-        parts = urlsplit(source)
-        if parts.scheme in {"https", "http", "file", "git+https", "git+ssh", "git+file"}:
-            url = source
-        else:
-            try:
-                path = Path(source).expanduser().resolve(strict=True)
-                url = path.as_uri()
-            except (OSError, ValueError) as exc:
-                raise HeinzelError(message) from exc
-        try:
-            requirement = Requirement(f"{CORE_DISTRIBUTION} @ {url}")
-        except InvalidRequirement as exc:
-            raise HeinzelError(message) from exc
-    if canonicalize_name(requirement.name) != CORE_DISTRIBUTION or requirement.marker:
-        raise HeinzelError(message)
-    if requirement.url:
-        filename = Path(urlsplit(requirement.url).path).name
-        name: str
-        try:
-            if filename.endswith(".whl"):
-                name, _, _, _ = parse_wheel_filename(filename)
-            elif filename.endswith((".tar.gz", ".zip")):
-                name, _ = parse_sdist_filename(filename)
-            else:
-                name = CORE_DISTRIBUTION
-        except (InvalidWheelFilename, InvalidSdistFilename) as exc:
-            raise HeinzelError(message) from exc
-        if canonicalize_name(name) != CORE_DISTRIBUTION:
-            raise HeinzelError(message)
-    return str(requirement)
-
-
-def requirement_from_receipt(entry: dict[str, Any]) -> str:
-    """Turn a requirement from a uv tool receipt back into a PEP 508 string uv accepts on the command line."""
-    name = str(entry["name"])
-    if extras := entry.get("extras"):
-        name = f"{name}[{','.join(extras)}]"
-    if "git" in entry:
-        parts = urlsplit(str(entry["git"]))
-        query = parse_qs(parts.query)
-        ref = next((query[key][0] for key in ("rev", "tag", "branch") if key in query), None)
-        url = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
-        fragment = f"#subdirectory={query['subdirectory'][0]}" if "subdirectory" in query else ""
-        return f"{name} @ git+{url}{'@' + ref if ref else ''}{fragment}"
-    for key in ("directory", "editable", "path"):
-        if key in entry:
-            return f"{name} @ {Path(entry[key]).resolve().as_uri()}"
-    if "url" in entry:
-        return f"{name} @ {entry['url']}"
-    return f"{name}{entry.get('specifier', '')}"
-
-
-def _constraints_from_receipt(data: dict[str, Any]) -> list[str]:
-    tool = _validate_receipt_policy(data)
-    entries = tool.get("constraints", [])
-    if not isinstance(entries, list):
-        msg = "The receipt constraints are malformed."
-        raise TypeError(msg)
-    result: list[str] = []
-    for entry in cast("list[object]", entries):
-        if isinstance(entry, str):
-            text = entry
-        elif isinstance(entry, dict):
-            entry = cast("dict[str, Any]", entry)
-            allowed = {"name", "extras", "specifier", "git", "url", "directory", "path", "marker"}
-            if set(entry) - allowed or "name" not in entry:
-                msg = "The receipt constraint has unsupported fields."
-                raise ValueError(msg)
-            sources = [key for key in ("specifier", "git", "url", "directory", "path") if key in entry]
-            if (
-                "git" in entry
-                or len(sources) > 1
-                or any(
-                    key in entry and (not isinstance(entry[key], str) or not Path(entry[key]).is_absolute())
-                    for key in ("directory", "path")
-                )
-            ):
-                msg = "The receipt constraint has an ambiguous source."
-                raise ValueError(msg)
-            text = requirement_from_receipt(entry)
-            if entry.get("marker"):
-                text += f"; {entry['marker']}"
-        else:
-            msg = "The receipt constraint is malformed."
-            raise TypeError(msg)
-        result.append(str(Requirement(text)))
-    return result
-
-
-_CONSTRAINT_ERROR = "The uv receipt constraints changed unexpectedly; inspect the installation manually."
-
-
-def _constraint_policy(data: dict[str, Any]) -> ToolConstraintPolicy:
-    _constraints_from_receipt(data)
-    tool = data["tool"]
-    return ToolConstraintPolicy(
-        present="constraints" in tool,
-        entries=tuple(
-            json.dumps(entry, sort_keys=True, separators=(",", ":")) for entry in tool.get("constraints", [])
-        ),
-    )
-
-
-def _transient_entry(added: str) -> str:
-    """The receipt entry one exact-version or hash-bound local wheel guard becomes.
-
-    Raises:
-        HeinzelError: If `added` is not a supported exact-version or hash-bound local wheel requirement.
-    """
-    requirement = Requirement(added)
-    if requirement.url is not None:
-        return _transient_wheel_entry(requirement)
-    specifiers = list(requirement.specifier)
-    if requirement.marker or requirement.extras or len(specifiers) != 1:
-        msg = f"{_CONSTRAINT_ERROR} (unsupported temporary version guard)"
-        raise HeinzelError(msg)
-    specifier = specifiers[0]
-    if specifier.operator != "==" or "*" in specifier.version:
-        msg = f"{_CONSTRAINT_ERROR} (unsupported temporary version guard)"
-        raise HeinzelError(msg)
-    Version(specifier.version)
-    entry = {"name": canonicalize_name(requirement.name, validate=True), "specifier": str(specifier)}
-    return json.dumps(entry, sort_keys=True, separators=(",", ":"))
-
-
-def _transient_wheel_entry(requirement: Requirement) -> str:
-    """Match uv's local wheel constraint entry; metadata verification separately checks the selected hash.
-
-    uv 0.13.7 retains the path in its receipt and drops the hash fragment. Only a hash-bound local wheel is accepted.
-
-    Raises:
-        HeinzelError: If this is not one exact hash-bound local wheel source.
-    """
-    source = urlsplit(requirement.url or "")
-    if (
-        requirement.marker
-        or requirement.extras
-        or source.scheme != "file"
-        or source.netloc
-        or source.query
-        or not source.path.startswith("/")
-        or not re.fullmatch(r"sha256=[a-f0-9]{64}", source.fragment)
-    ):
-        msg = f"{_CONSTRAINT_ERROR} (unsupported temporary wheel guard)"
-        raise HeinzelError(msg)
-    name, _, _, _ = parse_wheel_filename(unquote(source.path.rsplit("/", 1)[-1]))
-    if name != canonicalize_name(requirement.name):
-        msg = f"{_CONSTRAINT_ERROR} (unsupported temporary wheel guard)"
-        raise HeinzelError(msg)
-    entry = {"name": name, "path": unquote(source.path)}
-    return json.dumps(entry, sort_keys=True, separators=(",", ":"))
-
-
-def _without_added_options(raw: bytes, options: Mapping[str, object]) -> bytes:
-    """The receipt without the `[tool.options]` a mutation added: they must be exactly `options`, nothing more.
-
-    The receipt policy allows no options of its own (`_validate_receipt_policy`), so the table goes as a whole.
-
-    Raises:
-        HeinzelError: If the options differ from `options` in any way.
-    """
-    try:
-        data = tomllib.loads(raw.decode("utf-8"))
-        if data["tool"].get("options") != dict(options):
-            msg = f"{_CONSTRAINT_ERROR} (temporary resolver options mismatch)"
-            raise HeinzelError(msg)
-        document = tomlkit.parse(raw.decode("utf-8"))
-        del cast("Any", document)["tool"]["options"]
-        del data["tool"]["options"]
-        # uv separates the table with a blank line; without it the receipt ends as uv writes one with no options.
-        replacement = (tomlkit.dumps(document).rstrip("\n") + "\n").encode("utf-8")
-        if tomllib.loads(replacement.decode("utf-8")) != data:
-            msg = f"{_CONSTRAINT_ERROR} (resolver option removal serialization mismatch)"
-            raise HeinzelError(msg)
-    except (KeyError, TypeError, ValueError, UnicodeError) as exc:
-        msg = f"{_CONSTRAINT_ERROR} (invalid receipt during resolver option removal)"
-        raise HeinzelError(msg) from exc
-    else:
-        return replacement
-
-
-def _constraint_mismatch(
-    original: ToolConstraintPolicy, actual: ToolConstraintPolicy, expected: tuple[str, ...]
-) -> str:
-    """Describe a refused comparison without exposing requirement names, sources or credentials."""
-    if not actual.present:
-        return "post-mutation constraints missing"
-    count = len(original.entries) + len(expected)
-    if len(actual.entries) != count:
-        return f"constraint count: expected {count}, observed {len(actual.entries)}"
-    if actual.entries[: len(original.entries)] != original.entries:
-        return "captured constraint entries changed or reordered"
-    return "temporary constraint entries changed or reordered"
-
-
-def _remove_transient_constraint(raw: bytes, original: ToolConstraintPolicy, added: tuple[str, ...]) -> bytes:
-    """Remove exactly the last temporary constraints from a matching receipt.
-
-    Raises:
-        HeinzelError: If the policy or added constraints do not match exactly.
-    """
-    try:
-        snapshot = cast("object", original)
-        if (
-            not isinstance(snapshot, ToolConstraintPolicy)
-            or type(cast("object", snapshot.present)) is not bool
-            or not isinstance(cast("object", snapshot.entries), tuple)
-            or any(not isinstance(entry, str) for entry in cast("tuple[object, ...]", snapshot.entries))
-            or (not snapshot.present and snapshot.entries)
-            or not added
-        ):
-            msg = f"{_CONSTRAINT_ERROR} (invalid captured constraint snapshot)"
-            raise HeinzelError(msg)
-        expected = tuple(_transient_entry(item) for item in added)
-        data = tomllib.loads(raw.decode("utf-8"))
-        actual = _constraint_policy(data)
-        if not actual.present or actual.entries != (*original.entries, *expected):
-            reason = _constraint_mismatch(original, actual, expected)
-            msg = f"{_CONSTRAINT_ERROR} ({reason})"
-            raise HeinzelError(msg)
-        document = tomlkit.parse(raw.decode("utf-8"))
-        table = cast("MutableMapping[str, Any]", document["tool"])
-        for current in (table, data["tool"]):
-            if original.present:
-                for _ in expected:
-                    current["constraints"].pop()
-            else:
-                del current["constraints"]
-        replacement = tomlkit.dumps(document).encode("utf-8")
-        if tomllib.loads(replacement.decode("utf-8")) != data:
-            msg = f"{_CONSTRAINT_ERROR} (constraint removal serialization mismatch)"
-            raise HeinzelError(msg)
-    except (KeyError, TypeError, ValueError, UnicodeError, InvalidRequirement, InvalidVersion) as exc:
-        msg = f"{_CONSTRAINT_ERROR} (invalid post-mutation receipt or guard)"
-        raise HeinzelError(msg) from exc
-    else:
-        return replacement
-
-
-_RECEIPT_ERROR = "The uv receipt's requirements couldn't be put back as they were; inspect the receipt."
-_RETAG_ERROR = "The installed core isn't the commit the release tag named; inspect the uv receipt."
-
-
-def _requirements_from(raw: bytes, original: bytes, names: Sequence[str]) -> bytes:
-    """The receipt `raw` with the requirement entries for `names` exactly as in `original`, nothing else changed.
-
-    Raises:
-        HeinzelError: If an entry is missing, or anything else would change.
-    """
-    wanted = {canonicalize_name(name) for name in names}
-    try:
-        data = tomllib.loads(raw.decode("utf-8"))
-        previous = cast("Any", tomlkit.parse(original.decode("utf-8")))["tool"]["requirements"]
-        before = {canonicalize_name(str(entry["name"])): entry for entry in previous}
-        plain = {
-            canonicalize_name(str(e["name"])): e
-            for e in tomllib.loads(original.decode("utf-8"))["tool"]["requirements"]
-        }
-        document = tomlkit.parse(raw.decode("utf-8"))
-        entries = cast("Any", document)["tool"]["requirements"]
-        for index, entry in enumerate(list(entries)):
-            name = canonicalize_name(str(entry["name"]))
-            if name in wanted:
-                entries[index] = before[name]
-        for index, entry in enumerate(data["tool"]["requirements"]):
-            name = canonicalize_name(str(entry["name"]))
-            if name in wanted:
-                data["tool"]["requirements"][index] = plain[name]
-        replacement = tomlkit.dumps(document).encode("utf-8")
-        if tomllib.loads(replacement.decode("utf-8")) != data:
-            raise HeinzelError(_RECEIPT_ERROR)
-    except (KeyError, IndexError, TypeError, ValueError, UnicodeError) as exc:
-        raise HeinzelError(_RECEIPT_ERROR) from exc
-    else:
-        return replacement
-
-
-_UNPIN_ERROR = "This plugin does not have one supported exact index pin; no requirement was changed."
-
-
-def _unpinned_index_requirement(raw: bytes, distribution: str) -> tuple[str, bytes]:
-    """Project one exact plugin pin removal and preserve every other receipt value.
-
-    Raises:
-        HeinzelError: If the exact pin or the unchanged resolver policy cannot be established.
-    """
-    try:
-        text = raw.decode("utf-8")
-        data = tomllib.loads(text)
-        tool = _validate_receipt_policy(data)
-        if any(canonicalize_name(Requirement(item).name) == distribution for item in _constraints_from_receipt(data)):
-            msg = "This plugin has an additional tool constraint; no requirement was changed."
-            raise HeinzelError(msg)
-        entries = tool["requirements"]
-        matches = [i for i, entry in enumerate(entries) if canonicalize_name(entry["name"]) == distribution]
-        if len(matches) != 1 or matches[0] == 0:
-            raise HeinzelError(_UNPIN_ERROR)
-        index = matches[0]
-        entry = entries[index]
-        if set(entry) != {"name", "specifier"} or not isinstance(entry["specifier"], str):
-            raise HeinzelError(_UNPIN_ERROR)
-        specifiers = list(SpecifierSet(entry["specifier"]))
-        if len(specifiers) != 1 or specifiers[0].operator != "==" or "*" in specifiers[0].version:
-            raise HeinzelError(_UNPIN_ERROR)
-        version = str(Version(specifiers[0].version))
-        document = cast("Any", tomlkit.parse(text))
-        del document["tool"]["requirements"][index]["specifier"]
-        del entry["specifier"]
-        replacement = tomlkit.dumps(document).encode("utf-8")
-        if tomllib.loads(replacement.decode("utf-8")) != data:
-            raise HeinzelError(_UNPIN_ERROR)
-    except (KeyError, IndexError, TypeError, ValueError) as exc:
-        raise HeinzelError(_UNPIN_ERROR) from exc
-    return version, replacement
-
-
-def _core_by_tag(raw: bytes, commit: str, tag: str) -> bytes:
-    """The receipt with its core's git `rev` moved from `commit` to `tag`, and nothing else changed.
-
-    Raises:
-        HeinzelError: If the core isn't from git at exactly `commit`.
-    """
-    try:
-        data = tomllib.loads(raw.decode("utf-8"))
-        document = tomlkit.parse(raw.decode("utf-8"))
-        entries = (document["tool"]["requirements"], data["tool"]["requirements"])
-        parts = urlsplit(str(entries[1][0]["git"]))
-        query = parse_qs(parts.query)
-        if query.get("rev") != [commit] or set(query) - {"rev", "subdirectory"}:
-            raise HeinzelError(_RETAG_ERROR)
-        query["rev"] = [tag]
-        url = urlunsplit(parts._replace(query="&".join(f"{k}={v[0]}" for k, v in sorted(query.items()))))
-        for current in entries:
-            current[0]["git"] = url
-        replacement = tomlkit.dumps(document).encode("utf-8")
-        if tomllib.loads(replacement.decode("utf-8")) != data:
-            raise HeinzelError(_RETAG_ERROR)
-    except (KeyError, IndexError, TypeError, ValueError, UnicodeError) as exc:
-        raise HeinzelError(_RETAG_ERROR) from exc
-    else:
-        return replacement
-
-
-EDGE_WHEEL_PREFIX = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/edge-v"
-"""Where edge wheels live; a pin elsewhere is someone's own choice and stays theirs."""
-
-type PinKind = Literal["release", "ref", "commit", "default", "local", "url", "index"]
-"""What the core requirement installs from: a release tag `vX.Y.Z`, another git ref (a branch or a tag that is no
-release), a commit, a git repository's default branch, a local directory or file, a URL, or a package index."""
-
-_COMMIT = re.compile(r"[0-9a-f]{7,40}")
-_RELEASE_PARTS = 3  # vX.Y.Z
-
-
-def _is_release_tag(ref: str) -> bool:
-    """Whether `ref` is a release tag, `v` and a SemVer version such as `v0.4.0` or `v0.5.0rc1`."""
-    if not ref.startswith("v"):
-        return False
-    try:
-        return len(Version(ref[1:]).release) == _RELEASE_PARTS
-    except InvalidVersion:
-        return False
-
-
-@dataclass(frozen=True, slots=True)
-class CorePin:
-    """Where the core requirement in the uv tool receipt installs Heinzelmännchen from, and what it is pinned to."""
-
-    kind: PinKind
-    requirement: str
-    """The requirement as uv takes it on the command line, e.g. `heinzel @ git+https://github.com/org/heinzel@v0.2.0`."""
-    ref: str | None = None
-    """The git ref, the path, the URL or the version specifier it is pinned to; None if it follows a default."""
-    name: str = CORE_DISTRIBUTION
-    """The distribution with its extras, e.g. `heinzel[web]`."""
-    git: str | None = None
-    """The git repository's URL without ref, query or fragment; None if it isn't installed from git."""
-    subdirectory: str | None = None
-
-    @property
-    def is_edge(self) -> bool:
-        """Whether this is an edge release's wheel, the only pin the edge channel makes (ADR 0114)."""
-        return self.kind == "url" and (self.ref or "").startswith(EDGE_WHEEL_PREFIX)
-
-    @property
-    def version(self) -> str | None:
-        """The version of a release tag (`v0.2.0` is `0.2.0`); None for anything else."""
-        return self.ref[1:] if self.kind == "release" and self.ref else None
-
-    def source_at(self, ref: str) -> str:
-        """The same git repository at `ref`, as `hz system update --source` takes it.
-
-        Raises:
-            HeinzelError: If Heinzelmännchen isn't installed from git.
-        """
-        if self.git is None:
-            msg = f"{self.requirement} isn't installed from git, so it has no ref to move."
-            raise HeinzelError(msg)
-        fragment = f"#subdirectory={self.subdirectory}" if self.subdirectory else ""
-        return f"git+{self.git}@{ref}{fragment}"
-
-    def at(self, ref: str) -> str:
-        """The same requirement at another git ref, e.g. a newer release tag.
-
-        Raises:
-            HeinzelError: If Heinzelmännchen isn't installed from git.
-        """
-        return f"{self.name} @ {self.source_at(ref)}"
-
-
-def pin_from_receipt(entry: dict[str, Any]) -> CorePin:
-    """What a requirement from a uv tool receipt installs from and is pinned to.
-
-    uv records `git+URL@ref` as `?rev=ref` whether the ref is a branch, a tag or a commit, so a ref that looks like
-    neither a release tag nor a commit is a `ref`: a branch, or a tag that is no release.
-    """
-    name = str(entry["name"])
-    if extras := entry.get("extras"):
-        name = f"{name}[{','.join(extras)}]"
-    requirement = requirement_from_receipt(entry)
-    if "git" in entry:
-        parts = urlsplit(str(entry["git"]))
-        query = parse_qs(parts.query)
-        url = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
-        subdirectory = query["subdirectory"][0] if "subdirectory" in query else None
-        ref = next((query[key][0] for key in ("rev", "tag", "branch") if key in query), None)
-        kind: PinKind
-        if ref is None:
-            kind = "default"
-        elif "branch" not in query and _is_release_tag(ref):
-            kind = "release"
-        elif "branch" not in query and "tag" not in query and _COMMIT.fullmatch(ref):
-            kind = "commit"
-        else:
-            kind = "ref"
-        return CorePin(kind, requirement, ref, name, url, subdirectory)
-    for key in ("directory", "editable", "path"):
-        if key in entry:
-            return CorePin("local", requirement, str(Path(entry[key]).resolve()), name)
-    if "url" in entry:
-        return CorePin("url", requirement, str(entry["url"]), name)
-    return CorePin("index", requirement, entry.get("specifier") or None, name)
-
-
-@dataclass(frozen=True, slots=True)
-class IndexPluginPin:
-    """Exact version and installation generation observed before confirming a metadata-only unpin."""
-
-    distribution: str
-    version: str
-    generation: str
-
-
-def _refuse_unresolved_links(directory: Path, owned: Mapping[str, tuple[int, int, str]] | None) -> None:
-    """Refuse when uv's executable directory holds a symlink to nothing, naming each one and how to fix it.
-
-    Raises:
-        HeinzelError: If a symlink in `directory` does not resolve and is not one this update owns.
-    """
-    broken: list[str] = []
-    with os.scandir(directory) as entries:
-        for entry in entries:
-            if not entry.is_symlink():
-                continue
-            try:
-                entry.stat(follow_symlinks=True)
-            except OSError:
-                link_info = entry.stat(follow_symlinks=False)
-                target = str(Path(entry.path).readlink())
-                if owned is None or owned.get(entry.name) != (link_info.st_dev, link_info.st_ino, target):
-                    broken.append(f"{entry.path} -> {target}")
-    if broken:
-        names = "; ".join(sorted(broken))
-        detail = (
-            f"Repair unresolved uv executable symlinks before updating: {names}. Each points to a file that no "
-            "longer exists. Reinstall the tool that owns it with `uv tool install --force NAME`, or remove the link "
-            "with `rm PATH` when no installed tool needs it."
-        )
-        raise HeinzelError(detail)
 
 
 class Installation:
@@ -1307,25 +835,8 @@ class Installation:
     def _target_directories(
         target: Mapping[str, str], owned: Mapping[str, tuple[int, int, str]] | None = None
     ) -> tuple[tuple[int, int], ...]:
-        """Refuse a missing, replaced or symlinked authority directory.
-
-        Raises:
-            HeinzelError: If a target directory cannot be verified.
-        """
-        result: list[tuple[int, int]] = []
-        msg = "The verified uv tool target changed; update it explicitly with uv."
-        try:
-            for key in ("UV_TOOL_DIR", "UV_TOOL_BIN_DIR"):
-                path = Path(target[key])
-                if path.is_symlink() or not path.is_dir() or path.resolve(strict=True) != path:
-                    raise HeinzelError(msg)
-                info = path.stat()
-                if key == "UV_TOOL_BIN_DIR":
-                    _refuse_unresolved_links(path, owned)
-                result.append((info.st_dev, info.st_ino))
-        except (OSError, KeyError) as exc:
-            raise HeinzelError(msg) from exc
-        return tuple(result)
+        """Refuse a missing, replaced or symlinked authority directory (`services.install._tool_links`)."""
+        return _tool_links.target_directories(target, owned)
 
     def _current_tool_target(self, *, recovery: bool = False) -> dict[str, str]:
         scope = self._tool_scope.get()
@@ -1555,3 +1066,31 @@ class Installation:
         if not self._uv:
             raise HeinzelError(missing_uv_message())
         return self._uv
+
+
+_PATCH_POINTS = {
+    name: leaf
+    for name in tuple(vars(sys.modules[__name__]))
+    if not name.startswith("__")
+    for leaf in (name, name.removeprefix("_"))
+    if leaf in vars(_receipt_pins) and vars(_receipt_pins)[leaf] is vars(sys.modules[__name__])[name]
+}
+"""Historical names this module shares with the receipt leaf, and the leaf's name for each: a patch set here
+reaches the parsing code that reads it."""
+
+
+class _CompatibilityModule(_ModuleType):
+    """Keep historical patch points of the moved receipt parsing synchronized, including deletion and restoration."""
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if name in _PATCH_POINTS:
+            setattr(_receipt_pins, _PATCH_POINTS[name], value)
+        super().__setattr__(name, value)
+
+    def __delattr__(self, name: str) -> None:
+        super().__delattr__(name)
+        if name in _PATCH_POINTS:
+            delattr(_receipt_pins, _PATCH_POINTS[name])
+
+
+sys.modules[__name__].__class__ = _CompatibilityModule

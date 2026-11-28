@@ -62,10 +62,8 @@ from heinzel.kernel import (
     record_usage,
     toml_value,
 )
-from heinzel.kernel.ai._features import feature_enabled
 from heinzel.modules.heinzel import _measure, _playbooks
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules, ScheduleBinding
-from heinzel.modules.heinzel._channel_delivery import ChannelDelivery
 from heinzel.modules.heinzel._contracts import Contract, collect, read_contract
 from heinzel.modules.heinzel._draft_workflow_operations import run_workflow, workflow_jobs
 from heinzel.modules.heinzel._draft_workflow_publication import DraftWorkflowPublication
@@ -555,20 +553,6 @@ class HeinzelService:
             jobs.extend(self._check_in_jobs(sessions))
             if schedules is not None:
                 jobs.extend(self._autonomous_jobs(sessions, schedules))
-        if feature_enabled(self._kernel.settings, "connected_channels"):
-
-            def replies() -> JsonValue:
-                return self._kernel.resolve(ChannelDelivery).apply_channel_replies()
-
-            jobs.append(
-                JobLet(
-                    name="consume-channel-replies",
-                    func=replies,
-                    summary="Consume reviewed owner channel replies",
-                    schedule="* * * * *",
-                    retries=0,
-                )
-            )
         if self._kernel.provides(DraftWorkflowPublication):
             host = self._kernel.resolve(DraftWorkflowPublication)
             for session, request in workflow_jobs(host):

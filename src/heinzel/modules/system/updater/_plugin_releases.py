@@ -31,7 +31,10 @@ from heinzel.modules.system.updater._announced import plugin_requires
 
 MAX_TAGS = 1000
 """At most this many release tags of one plugin are read; a repository with more is read only that far."""
-COMMIT = re.compile(r"^[0-9a-f]{40}$")
+COMMIT = re.compile(r"[0-9a-f]{40}")
+"""A full commit; always matched whole (`fullmatch`), so a trailing newline is no commit."""
+UNRELEASED = "its release tag has no published GitHub Release"
+"""Why a tagged plugin release waits: only a published GitHub Release dates a tag (ADR 0137)."""
 
 type Fetch = Callable[[str, float], Any]
 type Requires = Callable[[str], list[str]]
@@ -128,7 +131,7 @@ class PyPIPluginReleases(PluginReleases):
             tags = self._tags(_base(repository), plugin)
             if tags:
                 followed.append(plugin)
-                if (release := self._newest_tag(_base(repository), tags, installed.get(plugin))) is not None:
+                if (release := self._newest_tag(_base(repository), plugin, tags, installed.get(plugin))) is not None:
                     newer[plugin] = release
         return newer, sorted(followed)
 
@@ -179,7 +182,7 @@ class PyPIPluginReleases(PluginReleases):
             if not tags:
                 return
             version = max(tags)
-            release = self._tagged(base, str(version), tags[version])
+            release = self._tagged(base, name, str(version), tags[version])
             if (
                 release is not None
                 and current is not None
@@ -230,12 +233,14 @@ class PyPIPluginReleases(PluginReleases):
             newer[name] = latest
         return newer
 
-    def _newest_tag(self, base: str, tags: dict[Version, dict[str, Any]], current: str | None) -> PluginRelease | None:
+    def _newest_tag(
+        self, base: str, name: str, tags: dict[Version, dict[str, Any]], current: str | None
+    ) -> PluginRelease | None:
         """The newest tagged release when it is newer than `current`, with its commit."""
         version = max(tags)
         if current is None or not _newer(str(version), current):
             return None
-        return self._tagged(base, str(version), tags[version])
+        return self._tagged(base, name, str(version), tags[version])
 
     def _tags(self, base: str, name: str) -> dict[Version, dict[str, Any]]:
         """The stable release tags `<name>/vX.Y.Z` of a repository, by version, with the git object each names."""
@@ -266,12 +271,17 @@ class PyPIPluginReleases(PluginReleases):
             inner = cast("dict[str, Any]", tag.get("object") or {})
             sha, kind = inner.get("sha"), inner.get("type")
             made = _when(cast("dict[str, Any]", tag.get("tagger") or {}).get("date"))
-        if kind != "commit" or not isinstance(sha, str) or not COMMIT.match(sha):
+        if kind != "commit" or not isinstance(sha, str) or not COMMIT.fullmatch(sha):
             return None
         return sha, made
 
-    def _tagged(self, base: str, version: str, target: dict[str, Any]) -> PluginRelease | None:
-        """A tagged release with its commit; as old as the later of its commit and, for an annotated tag, the tag."""
+    def _tagged(self, base: str, name: str, version: str, target: dict[str, Any]) -> PluginRelease | None:
+        """A tagged release with its commit, as old as its published GitHub Release.
+
+        Git dates can be set by anyone (a backdated commit would age at once), so the age is the Release's
+        `published_at`, never earlier than its commit or, for an annotated tag, the tag. A tag without a published
+        Release has no age (`uploaded_at` None): it counts as too new and is never announced.
+        """
         named = self._target(base, target)
         if named is None:
             return None
@@ -282,8 +292,24 @@ class PyPIPluginReleases(PluginReleases):
                 "date"
             )
         )
-        when = None if committed is None else max(committed, made) if made is not None else committed
+        published = self._published(base, name, version)
+        when = None if published is None else max(d for d in (published, committed, made) if d is not None)
         return PluginRelease(version, when, commit=sha)
+
+    def _published(self, base: str, name: str, version: str) -> datetime | None:
+        """When the GitHub Release of the tag `<name>/v<version>` was published; None without one, or for a draft."""
+        try:
+            release: object = self._get()(
+                f"{base}/releases/tags/{urllib.parse.quote(name)}/v{urllib.parse.quote(version)}"
+            )
+        except LookupError:
+            return None
+        if not isinstance(release, dict):
+            return None
+        item = cast("dict[str, Any]", release)
+        if item.get("draft") or item.get("prerelease"):
+            return None
+        return _when(item.get("published_at"))
 
     def tag_commit(self, name: str, version: str, timeout: float) -> str | None:
         """The commit the tag `<name>/v<version>` of a plugin pinned to a GitHub commit names now.
@@ -321,6 +347,10 @@ class PyPIPluginReleases(PluginReleases):
         followed = list(self._followed)
         moving = {name: release for name, release in found.items() if old_enough(release)}
         held: list[str] = list(self._pinned_out)  # an exact pin never moves by itself: say which update moves it
+        for name, release in found.items():
+            if release.commit is not None and release.uploaded_at is None:
+                held.append(f"{name} {release.version} waits: {UNRELEASED}.")
+                moving.pop(name, None)
         needs: dict[str, list[str]] = {}
         for name, release in list(moving.items()):
             lines = self.release_requires(name, release, timeout)
@@ -516,7 +546,7 @@ def _base(repository: tuple[str, str]) -> str:
 
 def _github(pin: CorePin) -> tuple[str, str] | None:
     """Owner and repository of a plugin pinned to a full commit of a GitHub repository; None for any other pin."""
-    if pin.kind != "commit" or pin.git is None or not COMMIT.match(pin.ref or ""):
+    if pin.kind != "commit" or pin.git is None or not COMMIT.fullmatch(pin.ref or ""):
         return None
     return PluginSource(kind="git", name=None, url=pin.git).github
 

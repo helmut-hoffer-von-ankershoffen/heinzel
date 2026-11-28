@@ -17,7 +17,7 @@ from heinzel.heads import _start_messages as words
 from heinzel.heads import install
 from heinzel.heads._tool_install import inspection_guidance, resolve_target
 from heinzel.kernel import FILENAME, Installation
-from heinzel.kernel._desktop_app import desktop_isolated
+from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._logging import get_logger, log_event
 
 if TYPE_CHECKING:

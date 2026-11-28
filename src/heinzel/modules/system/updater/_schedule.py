@@ -42,7 +42,7 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
-from heinzel.modules.system.updater import _schedule_kernel
+from heinzel.modules.system.updater import _schedule_kernel, _schedule_release
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
     CHECK_EVERY,
@@ -544,7 +544,8 @@ class Schedule:
         news: dict[str, Any] = {"core": self.plan.core, "plugins": dict(self.plan.plugins), "commit": self.plan.commit}
         if commits := {n: c for n, c in self.plan.plugin_commits.items() if n in self.plan.plugins}:
             news["plugin_commits"] = commits
-        if (moved := self._tag_moved(news) or self._plugin_tag_moved(news)) is not None:
+        # A moved tag of hz fails the plan; one of a plugin holds only that plugin and what needs it.
+        if (moved := self._tag_moved(news) or self._hold_moved_plugins(news)) is not None:
             self._fail(moved)
             return
         try:
@@ -631,37 +632,17 @@ class Schedule:
 
     def _tag_moved(self, news: dict[str, Any]) -> str | None:
         """Why hz's tag can't be trusted now: it names another commit than when announced, or can't be asked."""
-        core, commit = news["core"], news["commit"]
-        if core is None or commit is None or not self._from_tag():  # from PyPI: no tag, GitHub isn't asked
-            return None
-        try:
-            now = self._kernel.resolve(ReleaseSource).release_facts(core, TIMEOUT).commit
-        except Exception as exc:  # noqa: BLE001 - offline: not now, and say so
-            log.info("automatic update: the tag of hz %s couldn't be asked: %s", core, exc)
-            return failure_message(self._version)
-        if now == commit:
-            return None
-        return (
-            f"The tag of hz {core} names another commit than when it was announced, so nothing was installed and "
-            f"hz {self._version} keeps running. It will look again in 6 hours."
-        )
+        return _schedule_release.core_tag_moved(self._kernel, news, self._version, self._from_tag)
 
-    def _plugin_tag_moved(self, news: dict[str, Any]) -> str | None:
-        """Why a tagged plugin can't be trusted now: its tag names another commit than when announced, or is unasked."""
-        commits: dict[str, str] = news.get("plugin_commits") or {}
-        for name, commit in commits.items():
-            version = news["plugins"][name]
-            try:
-                now = self._kernel.resolve(PluginReleases).tag_commit(name, version, TIMEOUT)
-            except Exception as exc:  # noqa: BLE001 - offline: not now, and say so
-                log.info("automatic update: the tag of %s %s couldn't be asked: %s", name, version, exc)
-                return failure_message(self._version)
-            if now != commit:
-                return (
-                    f"The tag of {name} {version} names another commit than when it was announced, so nothing was "
-                    f"installed and hz {self._version} keeps running. It will look again in 6 hours."
-                )
-        return None
+    def _plugin_tag_moved(self, news: dict[str, Any]) -> dict[str, tuple[str, bool]]:
+        """Each tagged plugin that can't be trusted now, with one line why and whether its tag moved (else unasked)."""
+        return _schedule_release.plugin_tag_moved(self._kernel, news)
+
+    def _hold_moved_plugins(self, news: dict[str, Any]) -> str | None:
+        """Take each untrusted tagged plugin, and every announced plugin that needs it, out of `news` (ADR 0137)."""
+        return _schedule_release.hold_moved_plugins(
+            self._kernel, news, self._version, self._plugin_tag_moved(news), self._editing
+        )
 
     def _recover(self) -> None:
         """Put back an update that a dead process left half done, before anything else (`system.recover-announced`).
@@ -686,17 +667,7 @@ class Schedule:
                     log.exception("finishing an interrupted automatic update failed")
 
     def _update(self, news: dict[str, Any]) -> object:
-        plugins = [f"{name}=={version}" for name, version in news["plugins"].items()]
-        tagged: dict[str, str] = news.get("plugin_commits") or {}
-        commits = [f"{name}@{commit}" for name, commit in tagged.items()]
-        for record, operation in self._kernel.lets(OperationLet):
-            if record.qualname == UPDATE_MODULE and operation.name == UPDATE_OPERATION:
-                with self._kernel.resolve(CurrentUser).local("daemon"):
-                    return self._kernel.invoke(
-                        operation, core=news["core"], plugins=plugins, commit=news["commit"], plugin_commits=commits
-                    )
-        msg = "The system module is off, so hz can't update itself."
-        raise RuntimeError(msg)
+        return _schedule_release.run_update(self._kernel, news)
 
     # What windows see and do -----------------------------------------------------------------------------------------
 

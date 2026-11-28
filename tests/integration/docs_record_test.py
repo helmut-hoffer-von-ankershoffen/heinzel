@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.integration
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/docs_record.py"
@@ -67,7 +69,7 @@ def test_a_silent_web_backend_times_out_and_the_owned_process_is_reaped(tmp_path
         for child in children:
             if child.poll() is None:
                 child.kill()
-                child.wait(5)
+                child.wait(scaled(5))
 
 
 def test_a_ready_backend_yields_only_its_loopback_session_and_stops_on_context_exit(tmp_path):

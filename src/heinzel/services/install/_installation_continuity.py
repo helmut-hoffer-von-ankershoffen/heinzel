@@ -13,6 +13,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
+from heinzel.services.install._interpreter_refusal import RESTORE
+from heinzel.services.install._interpreter_refusal import unverified as _unverified
 from heinzel.spec._errors import HeinzelError
 
 
@@ -89,7 +91,8 @@ def _external_parents(path: Path) -> None:
             # Homebrew's group-writable folders land here: name the folder and the uv-managed Python that avoids it.
             msg = (
                 f"External interpreter directory {parent} has unsafe ownership or permissions. "
-                "Reinstall with a uv-managed Python: uv tool install --reinstall --managed-python heinzel"
+                "Reinstall with a uv-managed Python: uv tool install --reinstall --managed-python heinzel, "
+                f"then add the plugins back: {RESTORE}"
             )
             raise HeinzelError(msg)
 
@@ -724,24 +727,25 @@ def external_python(path: Path) -> tuple[str, str, tuple[int, ...]]:
     Raises:
         HeinzelError: If the interpreter cannot be verified.
     """
-    msg = "The original tool interpreter cannot be verified; inspect the installation before updating."
     try:
         if not path.is_absolute() or path.resolve(strict=True) != path:
-            raise HeinzelError(msg)
+            raise HeinzelError(_unverified(path, "is not a plain absolute path (a link, or relative)"))
         _external_parents(path)
         fd = os.open(path, _FLAGS)
         try:
             info = os.fstat(fd)
+            if info.st_uid not in {os.getuid(), 0}:
+                raise HeinzelError(_unverified(path, "belongs to another user (as a Homebrew Python can)"))
             _owned(info, external=True)
             if not info.st_mode & 0o111:
-                raise HeinzelError(msg)
+                raise HeinzelError(_unverified(path, "is not executable"))
             digest = hashlib.sha256()
             _regular(fd, digest, [0, 0])
             return str(path), digest.hexdigest(), _identity(info)
         finally:
             os.close(fd)
     except OSError as exc:
-        raise HeinzelError(msg) from exc
+        raise HeinzelError(_unverified(path, f"can't be read ({exc.strerror or exc})")) from exc
 
 
 def tool_python(prefix: Path) -> tuple[str, str, tuple[int, ...]]:
@@ -750,21 +754,21 @@ def tool_python(prefix: Path) -> tuple[str, str, tuple[int, ...]]:
     Raises:
         HeinzelError: If the link or target cannot be verified.
     """
-    msg = "The original tool interpreter cannot be verified; inspect the installation before updating."
+    link = prefix / "bin/python"
     try:
         prefix = prefix.resolve(strict=True)
         link = prefix / "bin/python"
         before = link.lstat()
         if not stat.S_ISLNK(before.st_mode):
-            raise HeinzelError(msg)
+            raise HeinzelError(_unverified(link, "is no link to a Python outside the tool"))
         target = link.resolve(strict=True)
         if target.is_relative_to(prefix):
-            raise HeinzelError(msg)
+            raise HeinzelError(_unverified(target, "is inside the tool folder, not outside it"))
         result = external_python(target)
         if _identity(link.lstat()) != _identity(before):
-            raise HeinzelError(msg)
+            raise HeinzelError(_unverified(link, "changed while it was read"))
     except OSError as exc:
-        raise HeinzelError(msg) from exc
+        raise HeinzelError(_unverified(link, f"can't be read ({exc.strerror or exc})")) from exc
     else:
         return result
 
