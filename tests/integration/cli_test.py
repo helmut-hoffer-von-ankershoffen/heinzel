@@ -150,7 +150,7 @@ def test_help_lists_only_everyday_commands_and_says_how_many_are_hidden(app, mak
         for _, let in kernel.lets(OperationLet)
         if kernel.available(let.func) and not restricts(let.heads, "cli")
     )
-    hidden = expert + 8  # The expert commands mounted directly under hz system serve.
+    hidden = expert + 10  # The expert commands mounted directly under hz system serve.
     last = screen.strip().splitlines()[-1].strip()
     headline = re.search(r"(\d+) more commands for experts are hidden; hz system expert on lists them\.", screen)
     assert headline is not None
@@ -658,6 +658,8 @@ SERVERS = {
     "hz system serve mcp",
     "hz system serve mcp-check",
     "hz system serve mcp-install-project",
+    "hz system serve mcp-check-project",  # always prints its fixed JSON contract (4pih.1)
+    "hz system serve mcp-uninstall-project",
     "hz ui",
     "hz ui serve",
     "hz ui open",
