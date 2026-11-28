@@ -1,0 +1,63 @@
+"""`hz system serve mcp-owned-start`, `mcp-owned-check` and `mcp-owned-stop`: ask the app's MCP owner (ADR 0175).
+
+The Heinzel app's native controller is the server's one owner; these commands only name an operation and print its
+receipt as JSON, and exit 1 unless the server is ready (start, check) or stopped (stop). A receipt never claims
+that whatever the server started was stopped: `descendants` stays `unverified`.
+"""
+
+import json
+from typing import TYPE_CHECKING, Annotated
+
+import typer
+from rich.console import Console
+
+from heinzel.heads._compose import message
+from heinzel.kernel import HeinzelError
+
+if TYPE_CHECKING:
+    from heinzel.heads._mcp_owner import Op
+    from heinzel.kernel import _head_view
+
+YES = "Don't ask; for scripts."
+
+
+def add_owned_commands(
+    serve: typer.Typer, footer: str | None, kernel: "_head_view.HeadKernel", err_console: Console
+) -> None:
+    """Register the three commands that ask the app's MCP owner."""
+
+    def run(op: "Op", *, yes: bool = True) -> None:
+        from heinzel.heads import _mcp_owner as owner  # noqa: PLC0415 - imported only for these commands
+
+        if not yes and not typer.confirm(f"Ask the Heinzel app to {op} its MCP server?", err=True):
+            raise typer.Exit(1)
+        try:
+            answer = owner.ask(op, kernel.settings)
+        except HeinzelError as exc:
+            err_console.print(message(f"Can't {op}:", str(exc)))
+            raise typer.Exit(1) from None
+        typer.echo(json.dumps(answer.as_json()))
+        if answer.state == "unavailable":
+            err_console.print("No Heinzel app owns an MCP server here; open the app first.")
+        elif answer.reason == "preview-off":
+            err_console.print("Starting it is a preview: switch on the feature `managed_mcp` first.")
+        if answer.state not in {"ready", "stopped"}:
+            raise typer.Exit(1)
+
+    @serve.command(name="mcp-owned-start", epilog=footer)
+    def mcp_owned_start(yes: Annotated[bool, typer.Option("--yes", "-y", help=YES)] = False) -> None:
+        """Ask the Heinzel app to start its own MCP server: a fresh profile and read token each time.
+
+        The app chooses which hz runs; nothing here can change that.
+        """
+        run("start", yes=yes)
+
+    @serve.command(name="mcp-owned-check", epilog=footer)
+    def mcp_owned_check() -> None:
+        """Ask the Heinzel app whether its MCP server answers an authenticated initialize."""
+        run("check")
+
+    @serve.command(name="mcp-owned-stop", epilog=footer)
+    def mcp_owned_stop(yes: Annotated[bool, typer.Option("--yes", "-y", help=YES)] = False) -> None:
+        """Ask the Heinzel app to stop its MCP server; processes the server started are not checked."""
+        run("stop", yes=yes)

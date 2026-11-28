@@ -4327,6 +4327,9 @@ $ hz system serve [OPTIONS] COMMAND [ARGS]...
 * `mcp-check-project`: (expert) Say whether a harness&#x27;s MCP...
 * `mcp-install`: (expert) Add hz&#x27;s stdio server to a...
 * `mcp-install-project`: (expert) Create a new project MCP config;...
+* `mcp-owned-check`: (expert) Ask the Heinzel app whether its...
+* `mcp-owned-start`: (expert) Ask the Heinzel app to start its...
+* `mcp-owned-stop`: (expert) Ask the Heinzel app to stop its...
 * `mcp-start`: (expert) Serve MCP to other agents at /mcp...
 * `mcp-status`: (expert) Say whether MCP is on, where it...
 * `mcp-stop`: (expert) Stop serving MCP at /mcp; open...
@@ -4463,6 +4466,52 @@ $ hz system serve mcp-install-project [OPTIONS]
 
 * `--client <claude|codex|cursor>`: Client whose project configuration to create.  [required]
 * `--project <path>`: Existing project directory other than home; no global configuration is changed.  [required]
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-owned-check`
+
+(expert) Ask the Heinzel app whether its MCP server answers an authenticated initialize.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-owned-check [OPTIONS]
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-owned-start`
+
+(expert) Ask the Heinzel app to start its own MCP server: a fresh profile and read token each time.
+
+The app chooses which hz runs; nothing here can change that.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-owned-start [OPTIONS]
+```
+
+**Options**:
+
+* `-y, --yes`: Don&#x27;t ask; for scripts.
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-owned-stop`
+
+(expert) Ask the Heinzel app to stop its MCP server; processes the server started are not checked.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-owned-stop [OPTIONS]
+```
+
+**Options**:
+
+* `-y, --yes`: Don&#x27;t ask; for scripts.
 * `--help`: Show this message and exit.
 
 #### `hz system serve mcp-start`
