@@ -90,7 +90,9 @@ it("removes one imported site on its own", async () => {
   });
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Remove example.org" }));
-  expect(await screen.findByText("Removed the cookies imported for example.org from the built-in browser")).toBeVisible();
+  expect(
+    await screen.findByText("Removed the cookies imported for example.org from the built-in browser"),
+  ).toBeVisible();
   await waitFor(() => expect(screen.queryByRole("button", { name: "Remove example.org" })).toBeNull());
   expect(screen.getByRole("button", { name: "Remove example.co.uk" })).toBeVisible();
   const call = api.calls.find((request) => new URL(request.url).pathname === "/api/ui/browser/cookies/remove");

@@ -138,6 +138,11 @@ export const keys = {
   },
   ui: {
     all: ["ui"],
+    browserCookies: {
+      imported: ["ui", "browser", "cookies", "imported"],
+      preview: (profile: string) => ["ui", "browser", "cookies", "preview", profile] as const,
+      profiles: ["ui", "browser", "cookies", "profiles"],
+    },
     navigation: ["ui", "navigation"],
     status: ["ui", "status"],
   },

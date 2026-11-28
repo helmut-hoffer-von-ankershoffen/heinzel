@@ -47,7 +47,7 @@ Chosen option: **hz reads and decrypts, the desktop writes, person-only operatio
 both the Settings action and the terminal, reads the key through the system's Keychain API with macOS's own prompt,
 and keeps values between Chrome's file and the browser's store.
 
-### Who may
+**Who may.**
 
 `hz ui browser cookies` (`profiles`, `preview`, `import`, `imported`, `remove`) is on the `cli` and `web` heads only,
 never MCP, so no agent sees it as a tool and no chat tool policy offers it. Every call checks, in the service, that
@@ -61,7 +61,7 @@ operation of an installed plugin that the person runs from the terminal or the w
 under the same caller, and no in-process check can tell it apart. A script that gives the CLI a pseudo-terminal and
 types `y`, and any process holding the web session token, pass it as well. So this check is not what decides.
 
-### Who decides: the desktop app's native dialog and its one-time grant
+**Who decides: the desktop app's native dialog and its one-time grant.**
 
 Every import and every removal asks the desktop app first (`cookies_consent` with the purpose, the profile and each
 site with its count and kind). The desktop's main process shows a native message box (Electron `dialog`), in front,
@@ -80,7 +80,7 @@ the desktop ask, which the person sees and declines. The terminal's y/N question
 courtesy steps before it. Not covered: a process that can click the person's screen (Accessibility access) could
 also click this dialog.
 
-### What the person agrees to
+**What the person agrees to.**
 
 1. The dry run (`preview`, the dialog's list) reads only hosts and attributes from a private copy of the profile's
    `Cookies` database and lists registrable domains with their counts; expired and partitioned cookies are counted
@@ -96,7 +96,7 @@ also click this dialog.
 6. macOS asks whether the program may read "Chrome Safe Storage"; Deny ends the import with nothing read. Every
    consent tells the person to choose "Allow", not "Always Allow".
 
-### Reading and decrypting (macOS)
+**Reading and decrypting (macOS).**
 
 `SecItemCopyMatching` (Security framework, through ctypes) asks for the generic password `Chrome Safe Storage`,
 account `Chrome`. hz is not on the item's access list, so macOS shows its prompt. The password is a `bytearray`;
@@ -106,13 +106,13 @@ cookie's host, which must match its row, so a value moved to another host does n
 overwritten after the read; copies Python made inside `hashlib` cannot be wiped and are dropped. Nothing caches the
 key: every import asks macOS again.
 
-### Other systems
+**Other systems.**
 
 They refuse, saying why: on **Windows** Chrome 127 and later binds its key to Chrome itself (app-bound encryption):
 there is no supported route for another app. On **Linux** the key is in the desktop keyring (Secret Service,
 `Chrome Safe Storage`); that route exists but is not built or tested, so it refuses. Every other system refuses.
 
-### Where values go
+**Where values go.**
 
 Decrypted cookies exist in the hz process from decryption to the hand-over and are not returned, logged or kept.
 The process that holds the desktop's bridge (the web server, ADR 0162) sends them as `cookies_set` frames to the
@@ -133,7 +133,7 @@ It is written after every batch the desktop took (a batch is at most 40 KiB), so
 The audit lines `browser.cookies.import` and `browser.cookies.remove` hold who (`cli`/`web-session`), the profile
 and counts. Results hold sites and counts. No telemetry event exists for any of this.
 
-### Undo
+**Undo.**
 
 `remove` with sites, or `--every`, asks the desktop's dialog, then sends `cookies_remove` for the ledger's entries of
 those sites under that grant and drops them from the ledger; Settings has a Remove per imported site. A cookie the

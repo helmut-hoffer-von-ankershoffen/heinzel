@@ -4,14 +4,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Trash2, X } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { type MessageKey, t } from "@/i18n";
 
 type Site = components["schemas"]["CookieSite"];
-const PROFILES = ["ui", "browser", "cookies", "profiles"] as const;
-const IMPORTED = ["ui", "browser", "cookies", "imported"] as const;
 const BADGE: Record<NonNullable<Site["category"]>, MessageKey> = {
   email: "cookies.email",
   money: "cookies.money",
@@ -25,8 +24,14 @@ export function ChromeCookies() {
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<{ text: string; failed: boolean } | null>(null);
-  const profiles = useQuery({ queryKey: PROFILES, queryFn: () => unwrap(api.GET("/ui/browser/cookies/profiles")) });
-  const imported = useQuery({ queryKey: IMPORTED, queryFn: () => unwrap(api.GET("/ui/browser/cookies/imported")) });
+  const profiles = useQuery({
+    queryKey: keys.ui.browserCookies.profiles,
+    queryFn: () => unwrap(api.GET("/ui/browser/cookies/profiles")),
+  });
+  const imported = useQuery({
+    queryKey: keys.ui.browserCookies.imported,
+    queryFn: () => unwrap(api.GET("/ui/browser/cookies/imported")),
+  });
   if (!profiles.data) return null;
   const sites = imported.data?.sites ?? [];
   const remove = async (site: string) => {
@@ -37,7 +42,7 @@ export function ChromeCookies() {
     } catch (error) {
       setStatus({ text: t("cookies.removeFailed", { site, reason: reason(error) }), failed: true });
     }
-    await client.invalidateQueries({ queryKey: IMPORTED });
+    await client.invalidateQueries({ queryKey: keys.ui.browserCookies.imported });
   };
   return (
     <section aria-label={t("cookies.title")} className="flex flex-col items-start gap-2 text-sm">
@@ -82,7 +87,7 @@ export function ChromeCookies() {
           onClose={(text) => {
             setOpen(false);
             if (text) setStatus({ text, failed: false });
-            void client.invalidateQueries({ queryKey: IMPORTED });
+            void client.invalidateQueries({ queryKey: keys.ui.browserCookies.imported });
           }}
         />
       )}
@@ -106,7 +111,7 @@ function ImportDialog({
   const [running, setRunning] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const preview = useQuery({
-    queryKey: ["ui", "browser", "cookies", "preview", profile],
+    queryKey: keys.ui.browserCookies.preview(profile),
     queryFn: () => unwrap(api.GET("/ui/browser/cookies/preview", { params: { query: { profile } } })),
   });
   const all = preview.data?.sites ?? [];

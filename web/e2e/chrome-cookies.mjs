@@ -99,7 +99,11 @@ try {
   await section.getByText("Removed the cookies imported for example.org from the built-in browser").waitFor();
   await section.getByText("1 site imported from Chrome").waitFor();
   result.afterRemove = [...kept.values()].map((cookie) => cookie.name).sort();
-  result.dialogs = asked.map((options) => ({ message: options.message, buttons: options.buttons, detail: options.detail }));
+  result.dialogs = asked.map((options) => ({
+    message: options.message,
+    buttons: options.buttons,
+    detail: options.detail,
+  }));
   const html = await page.content();
   result.leaked = secrets.filter((secret) => html.includes(secret) || bodies.some((body) => body.includes(secret)));
   result.apiAnswers = bodies.length;
