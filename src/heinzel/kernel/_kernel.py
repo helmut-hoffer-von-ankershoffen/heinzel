@@ -172,8 +172,7 @@ class Kernel:
         self._layers: Layers | None = None
         self._providers: dict[type[Any], str] = {}
         """The module providing each service type, by qualified name."""
-        # Built-ins first, so a plugin providing a type a built-in provides is the one skipped and reported, whatever
-        # its name sorts as.
+        # Built-ins first: a plugin that provides a built-in's type is the one skipped and reported, however it sorts.
         for record, service in sorted(self.lets(ServiceLet), key=_builtins_first):
             self._provide(service.provides, service.factory, record)
         for record, declared in sorted(self.lets(SettingsLet), key=_builtins_first):
