@@ -120,6 +120,7 @@ def make(make_kernel, settings, tmp_path, bin_dir):
         install_notifier=None,
         settings_=None,
         profile_config=None,
+        mode="tick",
     ) -> DaemonService:
         from heinzel import Progress
         from heinzel.kernel import Installation
@@ -134,7 +135,8 @@ def make(make_kernel, settings, tmp_path, bin_dir):
         service = DaemonService(
             make_kernel(**{m.name: m for m in modules}),
             settings_ or settings,
-            DaemonSettings(unit_dir=tmp_path / "units"),
+            # These tests cover the tick (ADR 0020); the resident default has its own (ADR 0167).
+            DaemonSettings(unit_dir=tmp_path / "units", mode=mode),
             runner=selected_runner,
             platform=platform,
             uid=lambda: 501,
@@ -1456,10 +1458,13 @@ def test_attestation_boundary_exposes_scoped_handover_and_rejects_forged_snapsho
     from heinzel.modules.system.daemon import _attestation, _installation_lifecycle
 
     service = make()
-    # Read-only facts only: the status, and whether a tick runs jobs now (automatic updates wait, ADR 0116).
-    assert [field.name for field in fields(DaemonAttestation)] == ["status", "job_running"]
+    # Read-only facts only: the status, whether a tick runs jobs now (automatic updates wait, ADR 0116), whether the
+    # resident service runs a task, and whether it is paused (ADR 0167).
+    assert [field.name for field in fields(DaemonAttestation)] == ["status", "job_running", "task_running", "paused"]
     assert _attestation(service).status().installed is False
     assert _attestation(service).job_running() is False
+    assert _attestation(service).task_running("org:calendar-reminders") is False
+    assert _attestation(service).paused() is False
     boundary = _installation_lifecycle(service)
     snapshot = boundary.capture()
     assert not boundary.request(snapshot).requested

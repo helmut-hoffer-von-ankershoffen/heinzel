@@ -130,7 +130,9 @@ describe("OperationDialog", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "Keep my Heinzelmännchen working while the app is closed.",
     });
-    expect(dialog).toHaveTextContent("Starts at sign-in and checks for due work every 5 minutes.");
+    expect(dialog).toHaveTextContent(
+      "Starts at sign-in and keeps running, so each task runs when it is due, Calendar reminders included.",
+    );
     // The raw command is for Expert mode only.
     expect(dialog).not.toHaveTextContent("hz system daemon install");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
@@ -247,7 +249,7 @@ describe("OperationDialog", () => {
       await live.phase(id, "done");
     }
     await live.end("result", { data: { dry_run: false } });
-    expect(await screen.findByText("Installed. Its first check comes within 5 minutes.")).toBeInTheDocument();
+    expect(await screen.findByText("Installed. It starts within a few seconds.")).toBeInTheDocument();
     expect(within(dialog).getByRole("progressbar")).toHaveAttribute("value", "4");
     // The footer and the daemon controls ask again for the state, which is what they show.
     await waitFor(() => {

@@ -42,7 +42,6 @@ const PLAIN: Record<string, "pause" | "resume"> = {
 const ACTION_ICON = { pause: Pause, resume: Undo2 };
 /** Writes whose committing button names the action instead of "Run it". */
 const ACTION: Record<string, MessageKey> = {
-  "/org/calendar-reminders-install": "calendar.setUpWorker",
   "/org/calendar-reminders-uninstall": "calendar.turnOff",
   "/system/daemon/pause": "daemon.pause",
   "/system/daemon/resume": "daemon.resume",

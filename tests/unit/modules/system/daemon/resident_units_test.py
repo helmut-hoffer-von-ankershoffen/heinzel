@@ -101,10 +101,10 @@ def test_install_resident_on_macos_writes_the_keepalive_agent_and_records_the_mo
     assert service.status().loaded
 
 
-def test_install_defaults_to_the_tick_in_this_slice(make, bin_dir):  # noqa: F811
+def test_install_records_an_explicit_tick_choice(make, bin_dir):  # noqa: F811
     service = make(runner=Runner(bin_dir))
-    assert service.install(FIVE_MINUTES).mode == "tick"
-    assert "mode" not in json.loads((service.state_dir / "install.json").read_text())
+    assert service.install(FIVE_MINUTES, mode="tick").mode == "tick"
+    assert json.loads((service.state_dir / "install.json").read_text())["mode"] == "tick"
     assert service.status().mode == "tick"
 
 
@@ -159,7 +159,7 @@ def test_ownership_binds_the_mode_s_arguments():
         "\tserve\n}\nworking directory = /u\nenvironment = {\n\tHOME => /u\n}\n"
     )
     unit = Path(f"/u/units/{LABEL}.plist")
-    state = launchd_owned(output, unit, EXE, {"HOME": "/u"}, ("system", "daemon", "serve"))
+    state = launchd_owned(output, unit, EXE, {"HOME": "/u"}, (("system", "daemon", "serve"),))
     assert state.registered
     with pytest.raises(Exception, match="cannot be verified"):
         launchd_owned(output, unit, EXE, {"HOME": "/u"})

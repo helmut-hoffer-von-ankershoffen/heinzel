@@ -398,15 +398,17 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
         )
 
     def install(
-        self, interval: timedelta, *, dry_run: bool = False, notifier: bool = True, mode: str = "tick"
+        self, interval: timedelta, *, dry_run: bool = False, notifier: bool = True, mode: str | None = None
     ) -> Installed:
         """Install under the lifecycle writer lock, or report a concurrent change.
 
-        `mode` is `resident` (one supervisor, ADR 0167) or `tick` (a timer every `interval`, ADR 0020).
+        `mode` is `resident` (one supervisor, ADR 0167) or `tick` (a timer every `interval`, ADR 0020); by default
+        the `mode` setting.
 
         Raises:
             HeinzelError: If another lifecycle writer is active or installation fails.
         """
+        mode = mode or self._daemon.mode
         if mode not in MODES:
             msg = f"The mode must be resident or tick, not {mode!r}."
             raise HeinzelError(msg)
@@ -512,7 +514,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             self.state_dir / "install.json": json.dumps(
                 {
                     "interval_minutes": minutes,
-                    **({"mode": mode} if mode == "resident" else {}),
+                    "mode": mode,
                     "executable": str(executable),
                     "platform": self._platform,
                     "installed_at": self._clock().isoformat(),
@@ -756,7 +758,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             if not installed or "interval_minutes" not in recorded:
                 return Restarted(restarted=False, version=__version__, interval_minutes=None)
             minutes = int(recorded["interval_minutes"])
-            mode = self._mode()
+            mode = self._wanted_mode()
             self._install_locked(timedelta(minutes=minutes), operation="system.daemon.restart", mode=mode)
             return Restarted(restarted=True, version=__version__, interval_minutes=minutes, mode=mode)
 
@@ -1262,6 +1264,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
                         heartbeat["version"] = __version__
                         self._settle_handover_locked(handover, now)
                     self._write_state("heartbeat.json", heartbeat)
+                    self._request_migration(log, scheduled=manager_bound and job is None)
                     self._post_notices(log)
                     log.write(logging.INFO, f"tick done: {len(runs)} run(s)")
                 finally:
@@ -1763,6 +1766,11 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident):
             return list(systemd_paths(self.unit_dir))
         msg = f"The daemon supports macOS (launchd) and Linux (systemd), not {self._platform}."
         raise HeinzelError(msg)
+
+    def _wanted_mode(self) -> str:
+        """The mode a restart or update installs: what was chosen, else the setting (a 0.9.58 or older install)."""
+        recorded = self._read_state("install.json").get("mode")
+        return str(recorded) if recorded in MODES else self._daemon.mode
 
     def _mode(self) -> str:
         """How the installed service runs: `resident` when the install record says so, else `tick` (ADR 0167)."""

@@ -207,7 +207,9 @@ class QuiescenceChecks:
                     msg = "The daemon's manager registration is unknown; nothing was changed."
                     raise HeinzelError(msg)
                 return ManagerState(registered=False, active=False, enabled=False)
-            state = launchd_owned(result.stdout, plist_path(self.unit_dir), executable, environment, self._arguments())
+            state = launchd_owned(
+                result.stdout, plist_path(self.unit_dir), executable, environment, self._loaded_arguments()
+            )
         else:
             outputs: list[str] = []
             for unit in (f"{SYSTEMD_NAME}.service", f"{SYSTEMD_NAME}.timer"):
@@ -225,7 +227,7 @@ class QuiescenceChecks:
                     raise HeinzelError(msg)
                 outputs.append(result.stdout)
             state = systemd_owned(
-                outputs[0], outputs[1], systemd_paths(self.unit_dir), executable, environment, self._arguments()
+                outputs[0], outputs[1], systemd_paths(self.unit_dir), executable, environment, self._loaded_arguments()
             )
         if state.registered and not self.owned_unit_state(binary):
             msg = "A daemon label is loaded without this profile's exact owned files; nothing was changed."
@@ -235,6 +237,15 @@ class QuiescenceChecks:
     def _arguments(self) -> tuple[str, ...]:
         """What the installed unit runs: the resident supervisor or the tick (ADR 0167)."""
         return SERVE if self._read_state("install.json").get("mode") == "resident" else TICK
+
+    def _loaded_arguments(self) -> tuple[tuple[str, ...], ...]:
+        """What a loaded job of this label and profile may run: either mode's command (ADR 0167).
+
+        A switch between the tick and the resident service replaces the files before the manager reloads them, so the
+        loaded job still runs the other mode's command meanwhile. Path, program, profile and the owned files decide.
+        """
+        installed = self._arguments()
+        return (installed, TICK if installed == SERVE else SERVE)
 
     def _quiescence_unit_state(self, binary: Path) -> bool:
         paths = self._unit_paths()

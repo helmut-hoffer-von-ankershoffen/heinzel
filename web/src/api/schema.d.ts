@@ -2125,29 +2125,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/org/calendar-reminders-install": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Install a supervised worker; separately enable calendar reminders to consent to background reads.
-         * @description Install a supervised worker; separately enable calendar reminders to consent to background reads.
-         *
-         *     Raises:
-         *         HeinzelError: If persistent setup has not been explicitly confirmed.
-         */
-        post: operations["org_calendar_reminders_install"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/org/calendar-reminders-status": {
         parameters: {
             query?: never;
@@ -2156,8 +2133,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show calendar reminder consent and the supervised worker's state.
-         * @description Show calendar reminder consent and the supervised worker's state.
+         * Show calendar reminder consent and who delivers them: the background service or the separate worker.
+         * @description Show calendar reminder consent and who delivers them: the background service or the separate worker.
          */
         get: operations["org_calendar_reminders_status"];
         put?: never;
@@ -2999,8 +2976,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Install and load scheduled Heinzels; native notifier installation is a separate choice.
-         * @description Install and load scheduled Heinzels; native notifier installation is a separate choice.
+         * Install and load the background service for scheduled Heinzels; the notifier is a separate choice.
+         * @description Install and load the background service for scheduled Heinzels; the notifier is a separate choice.
          */
         post: operations["system_daemon_install"];
         delete?: never;
@@ -5987,10 +5964,20 @@ export interface components {
              */
             enabled: boolean;
             /**
+             * Owner
+             * @description Who runs them: daemon (the background service) or worker (the separate service).
+             */
+            owner?: string | null;
+            /**
              * Service
-             * @description The local supervisor state for the selected calendar reminder profile.
+             * @description running, paused (the background service is paused), not installed, loaded, unknown, changed (the separate reminder service was changed outside Heinzel) or unverified (it runs another hz).
              */
             service: string;
+            /**
+             * Unit
+             * @description The changed or unverified separate reminder service file, home as ~.
+             */
+            unit?: string | null;
         };
         /**
          * CalendarSource
@@ -8455,11 +8442,6 @@ export interface components {
              * @description Interval recorded by that manager-bound tick; none if it was not recorded.
              */
             last_tick_interval_minutes?: number | null;
-            /**
-             * Leftovers
-             * @description Old units the migration kept because they were changed outside Heinzel.
-             */
-            leftovers?: string[];
             /**
              * Loaded
              * @description Whether launchd or systemd has the unit loaded.
@@ -23052,38 +23034,6 @@ export interface operations {
             };
         };
     };
-    org_calendar_reminders_install: {
-        parameters: {
-            query?: {
-                /** @description Confirm installing a persistent login worker for this profile. */
-                confirm?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     org_calendar_reminders_status: {
         parameters: {
             query?: never;
@@ -24277,8 +24227,8 @@ export interface operations {
                 dry_run?: boolean;
                 /** @description Also install the native notifier; otherwise choose it separately. */
                 notifier?: boolean;
-                /** @description resident: one background process runs every task; tick: a timer every --interval. */
-                mode?: "resident" | "tick";
+                /** @description resident: one background process runs every task when due; tick: a timer every --interval. By default the `mode` setting, resident unless changed. */
+                mode?: ("resident" | "tick") | null;
             };
             header?: never;
             path?: never;

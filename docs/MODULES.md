@@ -213,9 +213,9 @@ Your profile, and the team, org and company you work with.
 | --- | --- | --- | --- | --- | --- | --- |
 | Show your profile: who you are, your role, time zone and working hours, and what is still missing. | `hz org show` | `org_show` | — | `GET /api/org/show` |  |  |
 | Show the meeting you are in now and your next one, from your calendar, or how to connect one. | `hz org agenda` | `org_agenda` | — | `GET /api/org/agenda` |  | expert |
-| Install a supervised worker; separately enable calendar reminders to consent to background reads. | `hz org calendar-reminders-install` | — | — | `POST /api/org/calendar-reminders-install` | yes | expert |
+| Install a supervised worker; separately enable calendar reminders to consent to background reads. | `hz org calendar-reminders-install` | — | — | — | yes | expert |
 | Stop and remove the supervised calendar reminder worker. | `hz org calendar-reminders-uninstall` | — | — | `POST /api/org/calendar-reminders-uninstall` | yes | expert |
-| Show calendar reminder consent and the supervised worker's state. | `hz org calendar-reminders-status` | — | — | `GET /api/org/calendar-reminders-status` |  | expert |
+| Show calendar reminder consent and who delivers them: the background service or the separate worker. | `hz org calendar-reminders-status` | — | — | `GET /api/org/calendar-reminders-status` |  | expert |
 | Run the supervised calendar reminder worker until its periodic restart. | `hz org calendar-reminder-worker` | — | — | — | yes | expert |
 | Show a week from your connected calendar. | `hz org calendar` | `org_calendar` | — | `GET /api/org/calendar` |  | expert |
 | Show what your team recommends beside what you have; apply only what you accept, to your user file. | `hz org sync` | `org_sync` | — | — | yes |  |
@@ -368,12 +368,13 @@ Run modules' jobs in the background, supervised by launchd or systemd.
 
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
-| Install and load scheduled Heinzels; native notifier installation is a separate choice. | `hz system daemon install` | — | — | `POST /api/system/daemon/install` | yes | expert |
+| Install and load the background service for scheduled Heinzels; the notifier is a separate choice. | `hz system daemon install` | — | — | `POST /api/system/daemon/install` | yes | expert |
 | Unload and remove the daemon's unit; receipts and logs stay. | `hz system daemon uninstall` | — | — | `POST /api/system/daemon/uninstall` | yes | expert |
 | Restart the daemon so it runs with the installed hz. | `hz system daemon restart` | `system_daemon_restart` | `POST /system/daemon/restart` | `POST /api/system/daemon/restart` | yes | expert |
 | Check-ins need a resumed daemon with 5m ticks and a matching service version. | `hz system daemon status` | `system_daemon_status` | `GET /system/daemon/status` | `GET /api/system/daemon/status` |  | expert |
 | Show the latest lines of the daemon's log. | `hz system daemon logs` | `system_daemon_logs` | `GET /system/daemon/logs` | `GET /api/system/daemon/logs` |  | expert |
 | Run the jobs that are due and write a receipt for each; exits with 1 if any job failed. | `hz system daemon tick` | `system_daemon_tick` | — | — | yes | expert |
+| Move an unchanged tick install to the resident background service. | `hz system daemon migrate` | — | — | — | yes | expert |
 | Run the resident background service: start each due task as its own process until stopped. | `hz system daemon serve` | — | — | — | yes | expert |
 | Run one job once and write its receipt; what the background service starts for each run. | `hz system daemon run-job` | — | — | — | yes | expert |
 | Let a job the background service stopped after repeated failures run again. | `hz system daemon resume-job` | `system_daemon_resume_job` | `POST /system/daemon/resume-job` | `POST /api/system/daemon/resume-job` | yes | expert |

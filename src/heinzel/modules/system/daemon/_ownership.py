@@ -86,7 +86,7 @@ def launchd_owned(
     unit: Path,
     executable: Path,
     environment: Mapping[str, str],
-    runs: tuple[str, ...] = TICK,
+    runs: tuple[tuple[str, ...], ...] = (TICK,),
 ) -> ManagerState:
     """Require one loaded path, program, argv and explicit profile; unfamiliar manager output refuses.
 
@@ -111,7 +111,7 @@ def launchd_owned(
     if (
         paths != [str(unit)]
         or programs != [str(executable)]
-        or argv != [str(executable), *runs]
+        or argv not in [[str(executable), *arguments] for arguments in runs]
         or directories != [environment["HOME"]]
         or not _environment_matches(values, environment)
     ):
@@ -145,7 +145,7 @@ def systemd_owned(  # noqa: PLR0913, PLR0917 - the observed units and what they 
     units: tuple[Path, Path],
     executable: Path,
     environment: Mapping[str, str],
-    runs: tuple[str, ...] = TICK,
+    runs: tuple[tuple[str, ...], ...] = (TICK,),
 ) -> ManagerState:
     """Bind both systemd units, their activation, argv and environment to this exact profile.
 
@@ -163,7 +163,9 @@ def systemd_owned(  # noqa: PLR0913, PLR0917 - the observed units and what they 
             or value.get("DropInPaths") != ""
         ):
             _refuse()
-    expected = f"{{ path={executable} ; argv[]={executable} {' '.join(runs)} ; ignore_errors=no ;"
+    expected = tuple(
+        f"{{ path={executable} ; argv[]={executable} {' '.join(item)} ; ignore_errors=no ;" for item in runs
+    )
     command = svc.get("ExecStart", "")
     if not command.startswith(expected) or command.count("argv[]=") != 1 or command.count("{ path=") != 1:
         _refuse()

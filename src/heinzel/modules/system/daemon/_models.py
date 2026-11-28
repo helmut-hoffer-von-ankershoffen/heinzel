@@ -4,7 +4,7 @@ import sys
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel, Field, JsonValue
 
@@ -27,6 +27,13 @@ class DaemonSettings(ModuleSettings):
         default_factory=lambda: unit_dir(sys.platform),
         title="Service folder",
         description="Where installing the daemon writes its LaunchAgent on macOS, or its systemd user units on Linux.",
+        json_schema_extra={"x-expert": True},
+    )
+    mode: Literal["resident", "tick"] = Field(
+        default="resident",
+        title="Background service",
+        description="resident: one background process runs every task when it is due (ADR 0167); tick: a timer "
+        "starts a short run every few minutes. Applies when the service is installed, restarted or updated.",
         json_schema_extra={"x-expert": True},
     )
     max_children: int = Field(
@@ -225,9 +232,6 @@ class DaemonStatus(BaseModel):
     tasks: list[TaskInfo] = Field(default_factory=list, description="The resident supervisor's tasks.")
     keeping: list[Keeping] = Field(default_factory=list, description="Why the service keeps running, per reason.")
     overdue: list[str] = Field(default_factory=list, description="Tasks due for over two minutes without running.")
-    leftovers: list[str] = Field(
-        default_factory=list, description="Old units the migration kept because they were changed outside Heinzel."
-    )
     version_mismatch: bool = Field(
         default=False,
         description="Whether the install marker or the last observed tick differs from the hz that answers, or "

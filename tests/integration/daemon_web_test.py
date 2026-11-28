@@ -50,7 +50,7 @@ def test_confirmed_daemon_persistence_action_is_authenticated_and_runs_on_web_he
             dry_run=False,
         )
         expected = {"platform": "darwin", "interval_minutes": 5, "dry_run": False, "commands": []}
-        expected_call = call.install(timedelta(minutes=5), dry_run=False, notifier=False)
+        expected_call = call.install(timedelta(minutes=5), dry_run=False, notifier=False, mode=None)
     else:
         service.uninstall.return_value = Uninstalled(removed=[Path("~/Library/LaunchAgents/hz.plist")], commands=[])
         expected = {"removed": ["~/Library/LaunchAgents/hz.plist"], "commands": []}

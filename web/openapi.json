@@ -1860,10 +1860,34 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who runs them: daemon (the background service) or worker (the separate service).",
+            "title": "Owner"
+          },
           "service": {
-            "description": "The local supervisor state for the selected calendar reminder profile.",
+            "description": "running, paused (the background service is paused), not installed, loaded, unknown, changed (the separate reminder service was changed outside Heinzel) or unverified (it runs another hz).",
             "title": "Service",
             "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The changed or unverified separate reminder service file, home as ~.",
+            "title": "Unit"
           }
         },
         "required": [
@@ -6199,14 +6223,6 @@
             ],
             "description": "Interval recorded by that manager-bound tick; none if it was not recorded.",
             "title": "Last Tick Interval Minutes"
-          },
-          "leftovers": {
-            "description": "Old units the migration kept because they were changed outside Heinzel.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Leftovers",
-            "type": "array"
           },
           "loaded": {
             "description": "Whether launchd or systemd has the unit loaded.",
@@ -30048,56 +30064,9 @@
         ]
       }
     },
-    "/org/calendar-reminders-install": {
-      "post": {
-        "description": "Install a supervised worker; separately enable calendar reminders to consent to background reads.\n\nRaises:\n    HeinzelError: If persistent setup has not been explicitly confirmed.",
-        "operationId": "org_calendar_reminders_install",
-        "parameters": [
-          {
-            "description": "Confirm installing a persistent login worker for this profile.",
-            "in": "query",
-            "name": "confirm",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Confirm installing a persistent login worker for this profile.",
-              "title": "Confirm",
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Org Calendar Reminders Install",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Install a supervised worker; separately enable calendar reminders to consent to background reads.",
-        "tags": [
-          "org"
-        ]
-      }
-    },
     "/org/calendar-reminders-status": {
       "get": {
-        "description": "Show calendar reminder consent and the supervised worker's state.",
+        "description": "Show calendar reminder consent and who delivers them: the background service or the separate worker.",
         "operationId": "org_calendar_reminders_status",
         "responses": {
           "200": {
@@ -30111,7 +30080,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Show calendar reminder consent and the supervised worker's state.",
+        "summary": "Show calendar reminder consent and who delivers them: the background service or the separate worker.",
         "tags": [
           "org"
         ]
@@ -31916,7 +31885,7 @@
     },
     "/system/daemon/install": {
       "post": {
-        "description": "Install and load scheduled Heinzels; native notifier installation is a separate choice.",
+        "description": "Install and load the background service for scheduled Heinzels; the notifier is a separate choice.",
         "operationId": "system_daemon_install",
         "parameters": [
           {
@@ -31956,19 +31925,25 @@
             }
           },
           {
-            "description": "resident: one background process runs every task; tick: a timer every --interval.",
+            "description": "resident: one background process runs every task when due; tick: a timer every --interval. By default the `mode` setting, resident unless changed.",
             "in": "query",
             "name": "mode",
             "required": false,
             "schema": {
-              "default": "tick",
-              "description": "resident: one background process runs every task; tick: a timer every --interval.",
-              "enum": [
-                "resident",
-                "tick"
+              "anyOf": [
+                {
+                  "enum": [
+                    "resident",
+                    "tick"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "title": "Mode",
-              "type": "string"
+              "description": "resident: one background process runs every task when due; tick: a timer every --interval. By default the `mode` setting, resident unless changed.",
+              "title": "Mode"
             }
           }
         ],
@@ -31994,7 +31969,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Install and load scheduled Heinzels; native notifier installation is a separate choice.",
+        "summary": "Install and load the background service for scheduled Heinzels; the notifier is a separate choice.",
         "tags": [
           "system"
         ]

@@ -91,10 +91,11 @@ export const shell = {
   "op.keepWaiting": "Keep waiting",
   "op.stepOf": "Step {done} of {total}: {label}",
   "op.daemon.install.title": "Keep my Heinzelmännchen working while the app is closed.",
-  "op.daemon.install.consent": "Starts at sign-in and checks for due work every 5 minutes.",
+  "op.daemon.install.consent":
+    "Starts at sign-in and keeps running, so each task runs when it is due, Calendar reminders included.",
   "op.daemon.install.button": "Install background service",
   "op.daemon.install.running": "Installing the background service",
-  "op.daemon.install.done": "Installed. Its first check comes within 5 minutes.",
+  "op.daemon.install.done": "Installed. It starts within a few seconds.",
   "op.daemon.pause.title": "Pause the background service?",
   "op.daemon.pause.consent": "Scheduled work waits until you resume it.",
   "op.daemon.resume.title": "Resume the background service?",

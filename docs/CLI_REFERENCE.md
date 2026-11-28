@@ -1948,7 +1948,7 @@ $ hz org calendar-reminders-install [OPTIONS]
 
 ### `hz org calendar-reminders-status`
 
-(expert) Show calendar reminder consent and the supervised worker&#x27;s state.
+(expert) Show calendar reminder consent and who delivers them: the background service or the separate worker.
 
 **Usage**:
 
@@ -3147,9 +3147,10 @@ $ hz system daemon [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `install`: (expert) Install and load scheduled...
+* `install`: (expert) Install and load the background...
 * `jobs`: (expert) List every job with its schedule,...
 * `logs`: (expert) Show the latest lines of the...
+* `migrate`: (expert) Move an unchanged tick install to...
 * `pause`: (expert) Pause the daemon: ticks run no...
 * `restart`: (expert) Restart the daemon so it runs...
 * `resume`: (expert) Resume a paused daemon.
@@ -3162,7 +3163,7 @@ $ hz system daemon [OPTIONS] COMMAND [ARGS]...
 
 #### `hz system daemon install`
 
-(expert) Install and load scheduled Heinzels; native notifier installation is a separate choice.
+(expert) Install and load the background service for scheduled Heinzels; the notifier is a separate choice.
 
 **Usage**:
 
@@ -3175,7 +3176,7 @@ $ hz system daemon install [OPTIONS]
 * `--interval <str>`: Minutes between ticks, dividing an hour: 1m … 30m, or 1h.  [default: 5m]
 * `--dry-run / --no-dry-run`: Only show the unit that would be written.  [default: no-dry-run]
 * `--notifier / --no-notifier`: Also install the native notifier; otherwise choose it separately.  [default: no-notifier]
-* `--mode <resident|tick>`: resident: one background process runs every task; tick: a timer every --interval.  [default: tick]
+* `--mode <resident|tick>`: resident: one background process runs every task when due; tick: a timer every --interval. By default the `mode` setting, resident unless changed.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3209,6 +3210,23 @@ $ hz system daemon logs [OPTIONS]
 **Options**:
 
 * `--lines <int>`: How many of the latest lines to show.  [default: 50]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system daemon migrate`
+
+(expert) Move an unchanged tick install to the resident background service.
+
+**Usage**:
+
+```console
+$ hz system daemon migrate [OPTIONS]
+```
+
+**Options**:
+
+* `--after-pid <int>`: Wait until this process ended first.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

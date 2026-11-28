@@ -77,7 +77,12 @@ module.service(HostServiceManager, SystemHostServiceManager)
 
 def _attestation(service: DaemonService) -> DaemonAttestation:
     """Expose only read-only daemon status through the existing permission boundary."""
-    return DaemonAttestation(status=service.status, job_running=service.job_running)
+    return DaemonAttestation(
+        status=service.status,
+        job_running=service.job_running,
+        task_running=service.task_running,
+        paused=lambda: service.paused and service.status().installed,
+    )
 
 
 def _installation_lifecycle(service: DaemonService) -> DaemonInstallationLifecycle:
@@ -143,11 +148,14 @@ def install(
         bool, Field(description="Also install the native notifier; otherwise choose it separately.")
     ] = False,
     mode: Annotated[
-        Literal["resident", "tick"],
-        Field(description="resident: one background process runs every task; tick: a timer every --interval."),
-    ] = "tick",
+        Literal["resident", "tick"] | None,
+        Field(
+            description="resident: one background process runs every task when due; tick: a timer every --interval. "
+            "By default the `mode` setting, resident unless changed."
+        ),
+    ] = None,
 ) -> Installed:
-    """Install and load scheduled Heinzels; native notifier installation is a separate choice."""
+    """Install and load the background service for scheduled Heinzels; the notifier is a separate choice."""
     return service.install(parse_duration(interval), dry_run=dry_run, notifier=notifier, mode=mode)
 
 
@@ -204,6 +212,17 @@ def tick(
 ) -> TickReport:
     """Run the jobs that are due and write a receipt for each; exits with 1 if any job failed."""
     return service.tick(dry_run=dry_run, job=job)
+
+
+# Started by a manager-bound tick of a new version (ADR 0167): waits for that tick to end, then installs the resident
+# unit through the ordinary verified install. The CLI only.
+@module.operation(read_only=False, heads={"cli"})
+def migrate(
+    service: DaemonService,
+    after_pid: Annotated[int | None, Field(description="Wait until this process ended first.", ge=1)] = None,
+) -> Restarted:
+    """Move an unchanged tick install to the resident background service."""
+    return service.migrate(after_pid)
 
 
 # What launchd or systemd runs in resident mode (ADR 0167); a person runs it with --foreground. The CLI only: it
