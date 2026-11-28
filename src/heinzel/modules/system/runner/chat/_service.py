@@ -13,6 +13,7 @@ the transcript and every tool result are redacted.
 __lazy_modules__ = [
     "heinzel.modules.system.runner.chat._models",
     "heinzel.modules.system.runner.chat._policy",
+    "heinzel.modules.system.runner.chat._retry",
     "heinzel.modules.system.runner.chat._store",
 ]
 
@@ -57,6 +58,7 @@ from heinzel.kernel._logging import log_event
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.system.runner.chat._models import ChatAction, ChatContext, ChatMessage, ChatSession, ChatSettings
 from heinzel.modules.system.runner.chat._policy import guarded_settings, refusal
+from heinzel.modules.system.runner.chat._retry import completed_retry, guard_check_in_retry
 from heinzel.modules.system.runner.chat._store import MAX_MESSAGES, ChatStore, dumps, now
 
 log = logging.getLogger(__name__)
@@ -164,63 +166,6 @@ def transcript(messages: list[ChatMessage], limit: int = TRANSCRIPT_LIMIT) -> st
         lines.insert(0, line)
         size += len(line) + 2
     return redact_emails("\n\n".join(lines))
-
-
-def _guard_check_in_retry(chat: ChatSession) -> None:
-    """Refuse a new check-in turn while the latest runner message has no recorded answer.
-
-    Raises:
-        HeinzelError: If the preceding turn has no saved answer.
-    """
-    if chat.context is None or chat.context.kind != "check-in":
-        return
-    user_index = next(
-        (index for index in range(len(chat.messages) - 1, -1, -1) if chat.messages[index].role == "user"), None
-    )
-    if user_index is None:
-        return
-    last_user = chat.messages[user_index]
-    if any(
-        found.role == "assistant" and found.request_id == last_user.request_id
-        for found in chat.messages[user_index + 1 :]
-    ):
-        return
-    msg = "The previous runner turn has no saved answer, so its outcome may be uncertain. Inspect this chat first."
-    raise HeinzelError(msg)
-
-
-def _completed_retry(chat: ChatSession, text: str, request_id: str | None) -> ChatSession | None:
-    """Return the saved answer for an exact completed retry; never repeat an uncertain runner turn.
-
-    Raises:
-        HeinzelError: If the request id is reused with changed text or an incomplete prior answer.
-    """
-    check_in = chat.context is not None and chat.context.kind == "check-in"
-    prior_index = next(
-        (
-            index
-            for index in range(len(chat.messages) - 1, -1, -1)
-            if chat.messages[index].role == "user"
-            and (chat.messages[index].request_id == request_id if request_id is not None else check_in)
-        ),
-        None,
-    )
-    if prior_index is None:
-        return None
-    prior = chat.messages[prior_index]
-    if prior.text != text:
-        if request_id is None:
-            return None
-        msg = "This chat request id already identifies different message text"
-        raise HeinzelError(msg)
-    if any(
-        found.role == "assistant" and found.request_id == prior.request_id for found in chat.messages[prior_index + 1 :]
-    ):
-        return chat
-    if request_id is None:
-        return None
-    msg = "This message may have started, so it was not sent again. Inspect the chat before sending a new message."
-    raise HeinzelError(msg)
 
 
 def server_command(session: str, project: Path, tools: str = "everyday") -> list[str]:
@@ -704,8 +649,8 @@ class ChatService:
             msg = "Write something: the message is empty."
             raise HeinzelError(msg)
         with self._store.locked(session) as chat:
-            _guard_check_in_retry(chat)
-            if retried := _completed_retry(chat, text, request_id):
+            guard_check_in_retry(chat)
+            if retried := completed_retry(chat, text, request_id):
                 return retried
             if chat.personal_session_id is not None:
                 # A tool profile is only an adapter request, not proof that ambient tools, writes, budget and
