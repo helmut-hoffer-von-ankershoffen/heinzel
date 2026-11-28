@@ -448,7 +448,7 @@ def test_the_self_chat_identity_never_approves():
     from pathlib import Path
 
     allowed = {
-        "kernel/_identity.py",
+        "services/core/_identity.py",
         "kernel/session/_self_chat.py",
         "modules/heinzel/_session_models.py",
         "modules/heinzel/_user_chat.py",
