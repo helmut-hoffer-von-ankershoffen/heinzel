@@ -41,7 +41,7 @@ def test_the_gate_holds_exactly_the_named_stages(control, hold, stage, expected)
     assert control.held(stage, hold) is expected
 
 
-@pytest.mark.parametrize(("hold", "stage"), [("tagg", "tag"), ("", "deploy")])
+@pytest.mark.parametrize(("hold", "stage"), [("tagz", "tag"), ("", "deploy")])
 def test_a_misspelt_hold_or_stage_fails_closed(control, hold, stage):
     with pytest.raises(control.ControlError, match="unknown"):
         control.held(stage, hold)
