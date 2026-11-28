@@ -34,9 +34,11 @@ jobs:
     permissions:
       contents: read
       actions: write
+      statuses: write # the release/<stage> ledger
     outputs:
       wheel: ${{ steps.snapshot.outputs.wheel_sha256 }}
       profile: ${{ steps.snapshot.outputs.profile_sha256 }}
+      commit: ${{ steps.commit.outputs.commit }}
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
@@ -47,10 +49,16 @@ jobs:
       - uses: ./.github/actions/setup-uv
         with:
           enable-cache: false
-      - name: Hold gate
+      - id: commit
+        name: Resolve the release commit the tail's statuses live on
+        run: |
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          echo "commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Hold gate (tail)
         env:
           RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
-        run: python3 -I scripts/release_control.py gate tail
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: python3 -I scripts/release_control.py gate tail --commit "$COMMIT"
       - name: A tail runs only from main, on a published release
         env:
           REF: ${{ github.ref }}
@@ -59,6 +67,15 @@ jobs:
           test "$REF" = refs/heads/main || { echo "error: the tail runs only from main (this run is on $REF)" >&2; exit 1; }
           gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx artifact-manifest.json \
             || { echo "error: v$VERSION has no published release with its producer manifest" >&2; exit 1; }
+      - name: Hold gate (pypi)
+        env:
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: python3 -I scripts/release_control.py gate pypi --commit "$COMMIT"
+      - name: Record release/pypi on the release commit
+        env:
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: python3 -I scripts/release_control.py status pypi pending --commit "$COMMIT" --description "PyPI publish of the release wheel"
       - name: Publish the exact GitHub release bytes to PyPI
         run: |
           if curl -fsS -o /dev/null "https://pypi.org/pypi/heinzel/$VERSION/json"; then echo "ok   PyPI has $VERSION"; exit 0; fi
@@ -77,6 +94,19 @@ jobs:
         run: |
           uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py core-published \
             --version "$VERSION" --wait 300
+      - name: Record release/pypi on the release commit
+        env:
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: python3 -I scripts/release_control.py status pypi success --commit "$COMMIT" --description "PyPI serves the tag's exact Core wheel"
+      - name: Hold gate (compose)
+        env:
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: python3 -I scripts/release_control.py gate compose --commit "$COMMIT"
+      - name: Record release/compose on the release commit
+        env:
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: python3 -I scripts/release_control.py status compose pending --commit "$COMMIT" --description "compose dispatched with the exact version and wheel"
       - name: Compose the standard app from the verified Core wheel
         env:
           CORE_WHEEL: ${{ steps.core-published.outputs.wheel_url }}
@@ -96,10 +126,35 @@ jobs:
           uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py snapshot \
             --version "$VERSION" --wait 3600
 
-  acceptance:
-    name: Published-build acceptance
+      - name: Record release/compose on the release commit
+        env:
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: python3 -I scripts/release_control.py status compose success --commit "$COMMIT" --description "standard app composed; acceptance bytes bound"
+  # A hold before acceptance costs nothing; a hold after it would spend this run's first-attempt evidence (lesson 18).
+  gate-acceptance:
+    name: Hold gate before acceptance
     needs: publish
     if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write # the held status
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Hold gate (acceptance)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+          COMMIT: ${{ needs.publish.outputs.commit }}
+        run: python3 -I scripts/release_control.py gate acceptance --commit "$COMMIT"
+
+  acceptance:
+    name: Published-build acceptance
+    needs: [publish, gate-acceptance]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.gate-acceptance.result == 'success' }}
     permissions:
       contents: read
     uses: ./.github/workflows/acceptance.yml
@@ -109,6 +164,28 @@ jobs:
       expected_wheel_sha256: ${{ needs.publish.outputs.wheel }}
       expected_profile_sha256: ${{ needs.publish.outputs.profile }}
       release_attempt: release-tail-${{ github.run_id }}
+
+  record-acceptance:
+    name: Record release/acceptance
+    needs: [publish, acceptance]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.acceptance.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write # the release/<stage> ledger
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record release/acceptance on the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.publish.outputs.commit }}
+          STATE: ${{ needs.acceptance.result == 'success' && 'success' || 'failure' }}
+        run: >-
+          python3 -I scripts/release_control.py status acceptance "$STATE" --commit "$COMMIT"
+          --description "acceptance in run $GITHUB_RUN_ID: $STATE"
 
   # The iOS app on TestFlight (ADR 0172) is its own run of release-ios.yml, dispatched once acceptance passed. No
   # `needs` edge leads from it to the verdict: Apple's processing never delays or withholds Latest.
@@ -155,7 +232,7 @@ jobs:
     needs: [publish, wait-for-older]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.publish.result == 'success' && needs.wait-for-older.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 350 # the verdict gate may wait up to 330 minutes for a hold to clear
     concurrency:
       group: core-release-latest
       cancel-in-progress: false
@@ -163,6 +240,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      statuses: write # the release/<stage> ledger
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -170,15 +248,18 @@ jobs:
       - uses: ./.github/actions/setup-uv
         with:
           enable-cache: false
-      - name: Hold gate
+      - name: Hold gate (verdict), waiting for the hold to clear so this run's acceptance still counts
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
-        run: python3 -I scripts/release_control.py gate verdict
+          COMMIT: ${{ needs.publish.outputs.commit }}
+        run: python3 -I scripts/release_control.py gate verdict --commit "$COMMIT" --wait 19800
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: acceptance-result-*
           path: receipts
-      - name: Recheck the receipts, published bytes and older tails before writing the marker and Latest
+      - id: verdict
+        name: Recheck the receipts, published bytes and older tails before writing the marker and Latest
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
@@ -190,3 +271,44 @@ jobs:
           uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py verdict \
             --version "$VERSION" --receipts receipts --run-id "$RUN_ID" --attempt "$ATTEMPT" \
             --wheel-sha256 "$WHEEL" --profile-sha256 "$PROFILE"
+      - name: Record release/verdict on the release commit
+        if: ${{ !cancelled() && steps.verdict.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.publish.outputs.commit }}
+          STATE: ${{ steps.verdict.outcome == 'success' && 'success' || 'failure' }}
+        run: >-
+          python3 -I scripts/release_control.py status verdict "$STATE" --commit "$COMMIT"
+          --description "verdict of run $GITHUB_RUN_ID: $STATE"
+      - name: Attach the audit record release-record.json
+        if: ${{ !cancelled() && steps.verdict.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py "$VERSION" \
+            --record "$RUNNER_TEMP/release-record.json" > /dev/null
+          gh release upload "v$VERSION" "$RUNNER_TEMP/release-record.json" -R "$GITHUB_REPOSITORY" --clobber
+
+  close-tail:
+    name: Record release/tail
+    needs: [publish, verdict]
+    if: ${{ always() && needs.publish.outputs.commit != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write # the release/<stage> ledger
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Finish release/tail on the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.publish.outputs.commit }}
+          STATE: ${{ needs.verdict.result == 'success' && 'success' || 'failure' }}
+          VERDICT: ${{ needs.verdict.result }}
+        run: >-
+          python3 -I scripts/release_control.py status tail "$STATE" --commit "$COMMIT"
+          --description "tail run $GITHUB_RUN_ID: verdict $VERDICT"

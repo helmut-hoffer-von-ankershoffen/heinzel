@@ -11,6 +11,7 @@ import {
 import { keys } from "@/api/keys";
 import { ActionCard } from "@/chat/ActionCard";
 import { Button } from "@/components/ui/button";
+import { TimeZonePicker } from "@/layout/TimeZonePicker";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call;
@@ -459,15 +460,15 @@ export function ConnectedReadReview({
                       onChange={(event) => setLookahead(event.target.value)}
                     />
                   </label>
-                  <label className="block">
-                    Display timezone (IANA){" "}
-                    <input
-                      className="rounded border p-1"
-                      defaultValue={timezone}
+                  <span className="flex min-w-56 items-center gap-1">
+                    <span aria-hidden>Display time zone</span>
+                    <TimeZonePicker
+                      label="Display time zone"
+                      value={timezone}
                       disabled={busy || !!pendingProposal}
-                      onChange={(event) => setTimezone(event.target.value)}
+                      onChange={setTimezone}
                     />
-                  </label>
+                  </span>
                 </div>
               )}
             </div>

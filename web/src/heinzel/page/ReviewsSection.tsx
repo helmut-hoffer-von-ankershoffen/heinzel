@@ -4,6 +4,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
 import type { SchemaChatSession } from "@/api/client";
+import { useSetting } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { AgentProposal } from "@/chat/AgentProposal";
@@ -39,6 +40,7 @@ function Records({ snapshot }: { snapshot: Snapshot }) {
 }
 
 function Reviews({ snapshot, busy }: { snapshot: Snapshot; busy: boolean }) {
+  const team = useSetting("team", "name");
   const sessionId = snapshot.session_id;
   const authority = useSyncExternalStore(subscribeAuthority, authorityEpoch);
   const [, setParams] = useSearchParams();
@@ -86,7 +88,7 @@ function Reviews({ snapshot, busy }: { snapshot: Snapshot; busy: boolean }) {
       <NotificationPanel key={`notification:${sessionId}`} sessionId={sessionId} />
       {sourceReview}
       <ContractHistory contracts={snapshot.contracts ?? []} />
-      <SkillDraftPanel key={`skills:${sessionId}`} sessionId={sessionId} />
+      <SkillDraftPanel key={`skills:${sessionId}`} sessionId={sessionId} team={team} />
       {schedules}
       <ReleaseDraftActivity
         key={`release-draft-${sessionId}`}

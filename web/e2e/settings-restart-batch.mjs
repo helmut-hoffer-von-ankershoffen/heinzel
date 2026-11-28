@@ -177,7 +177,7 @@ try {
 
         // Closing asks; Keep for later keeps them for when Settings opens again.
         await dialog.getByRole("button", { name: "Close settings" }).click();
-        const ask = dialog.getByRole("alertdialog", { name: "Apply your changes?" });
+        const ask = dialog.getByRole("alertdialog", { name: "Restart for your changes?" });
         await ask.waitFor();
         await fits(page, ask, "the close question");
         assert.deepEqual(await audit(page, '[role="dialog"]'), []);
@@ -198,7 +198,7 @@ try {
         await confirm.getByRole("button", { name: "Restart and apply hz ui" }).click();
         await page
           .locator("[data-settings-restart-live]")
-          .filter({ hasText: "Restarted. Your changes are applied." })
+          .filter({ hasText: "Restarted. Your changes are in effect." })
           .waitFor({ timeout: 30000 });
         assert.equal(await dialog.getByRole("region", { name: /needs? a restart$/ }).count(), 0);
         assert.deepEqual(writes, [["system.notify.draft=false", "system.notify.failed=false"]]);

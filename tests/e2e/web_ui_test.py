@@ -472,6 +472,13 @@ def test_an_open_app_window_reconnects_when_the_daemon_restarts_on_the_same_port
         _stop_ui(ui)
 
 
+@pytest.mark.timeout(600)
+def test_the_reconnect_observers_see_a_real_failing_probe_and_a_cleared_splash():
+    """The waits the reconnect drivers share, proven in a real browser against fixed pages, with no server."""
+    driven = _node(_browser_ready("chromium"), "reconnect-observation-proof")
+    assert driven.returncode == 0, driven.stdout + driven.stderr
+
+
 @pytest.mark.timeout(900)
 @pytest.mark.parametrize("engine", ["chromium", "webkit"])
 def test_an_installed_window_opened_while_hz_is_down_opens_the_app_by_itself_when_hz_returns(
@@ -741,6 +748,40 @@ def test_theme_image_viewports_preserve_the_cap_hinge_in_actual_chromium(tmp_pat
     assert driven.returncode == 0, driven.stderr
     result = json.loads(driven.stdout.strip().splitlines()[-1])
     assert result == {"comparisons": 27, "reduced": True, "errors": []}
+
+
+@pytest.mark.timeout(600)
+def test_sidebar_heinzels_hop_on_the_album_beat_in_chromium_and_webkit(tmp_path):
+    """Each figure hops at its own rate on the track's measured grid, phased by the host's position; still when
+    paused, in step after a seek, a gentle bob without a grid, and no hop under reduced motion."""
+    run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
+    subprocess.run(
+        [*run, "exec", "playwright-core", "install", "chromium", "webkit"],
+        cwd=REPO,
+        check=True,
+        timeout=scaled(600),
+        capture_output=True,
+    )
+    shots = Path(os.environ.get("HZ_SCREENSHOTS", tmp_path / "screenshots"))
+    driven = subprocess.run(
+        [*run, "exec", "node", "e2e/beat-hops.mjs", str(shots)],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=scaled(110),
+    )
+    assert driven.returncode == 0, driven.stderr
+    result = json.loads(driven.stdout.strip().splitlines()[-1])
+    assert result == {
+        "engines": ["chromium", "webkit"],
+        "synced": [True, True],
+        "paused": [True, True],
+        "seek": [True, True],
+        "bob": [True, True],
+        "reduced": [True, True],
+        "errors": [],
+    }
 
 
 # The sections of web/e2e/mobile-responsive.mjs: viewports, phone flows, and share on both browser engines.

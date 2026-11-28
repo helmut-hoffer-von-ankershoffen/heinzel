@@ -463,7 +463,7 @@ test("a meeting's join link opens in the system's browser, which hands it to the
     "https://teams.microsoft.com/l/meetup-join/19%3a",
     "https://acme.webex.com/meet/someone",
   ]) click(url);
-  // Look-alikes stay in the built-in browser; without a gesture nothing opens.
+  // Lookalike hosts stay in the built-in browser; without a gesture nothing opens.
   click("https://zoom.us.example.com/j/1");
   click("https://notzoom.us/j/1");
   clock += 5000; open({ url: "https://zoom.us/j/scripted" });

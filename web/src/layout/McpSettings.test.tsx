@@ -72,7 +72,10 @@ it("switches MCP on, makes a token shown once with copy buttons, and revokes it"
   await user.click(within(dialog).getByRole("switch", { name: "Serve MCP to other agents" }));
   expect(await within(dialog).findByText("Tokens")).toBeInTheDocument();
   expect(calls.find((request) => request.method === "PUT")?.headers.get("Authorization")).toBe("Bearer test-token");
-  await user.type(within(dialog).getByLabelText("Agent name"), "claude-code");
+  // The agents hz knows are offered; the name is still typed or picked freely.
+  await user.click(within(dialog).getByRole("combobox", { name: "Agent name" }));
+  expect(within(dialog).getByRole("option", { name: /Cursor/ })).toBeInTheDocument();
+  await user.type(within(dialog).getByRole("combobox", { name: "Agent name" }), "claude-code");
   await user.selectOptions(within(dialog).getByLabelText("May"), "write");
   await user.click(within(dialog).getByRole("button", { name: "Make token" }));
   expect(await within(dialog).findByText("hzmcp_secret-shown-once")).toBeInTheDocument();

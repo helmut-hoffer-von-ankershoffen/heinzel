@@ -109,6 +109,7 @@ def repository_files() -> list[str]:
 SHARED = [".claude", ".github/workflows", "scripts"]
 CORE_ONLY = {  # path: why plugins don't get it
     "scripts/contexts.py": "reads Core's contexts.toml and generates its import contracts; plugins have no context map",
+    "scripts/album_beats.py": "measures the beat grid of Core's soundscape album; plugins have no album",
     "scripts/acme_setup_e2e.py": "proves the core plugin catalog installs a company plugin with its required plugins",
     "scripts/check_apple_ci.py": "checks Core Apple fixture results; plugins have no Apple CI job",
     "scripts/apple_push_profiles.py": "provisions push for Core's Apple app (ADR 0176); plugins ship no Apple app",
@@ -156,6 +157,7 @@ CORE_ONLY = {  # path: why plugins don't get it
     ".github/workflows/release-tail.yml": "the tail run of one Core release (release-chain.yml); plugins have none",
     ".github/workflows/release-freeze.yml": "freezes Core's main for its release candidate; plugins have no candidate",
     "scripts/release_chain.py": "the steps of Core's release chain (release-chain.yml), which plugins don't get",
+    "scripts/integration_changelog.py": "writes a Core integration pull request's body; plugins have none",
     "scripts/release_latest.py": "binds deferred Latest to Core's release chain; plugins publish independently",
     ".github/workflows/edge.yml": "releases the core's edge channel from its green main (ADR 0114)",
     "scripts/release_channel.py.lock": "locks that script for the edge workflow (ADR 0114)",

@@ -17,7 +17,7 @@ from typing import Annotated
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import Check, Module, Status
+from heinzel import Check, Kernel, Module, Status
 from heinzel.kernel import OrgContext
 from heinzel.modules.team._context import TeamContext
 from heinzel.modules.team._models import ROLES, Adopted, Manifest, Member, Roster, TeamPlan, TeamSettings, TeamShow
@@ -52,6 +52,19 @@ module = Module(
 module.settings(TeamSettings)
 module.service(TeamService, TeamService.for_user)
 module.service(OrgContext, TeamContext)
+
+
+@module.options("team.layer")
+def _layers(kernel: Kernel) -> dict[str, str]:
+    """The installed layers, for Settings to offer as your team's: each by its name and where it sits."""
+    return {layer.name: f"{layer.name} · {layer.label}" for layer in kernel.layers().layers}
+
+
+@module.options("report.user")
+def _handles(service: TeamService) -> list[str]:
+    """The handles in your team's roster, for Settings to offer as yours."""
+    return [member.handle for member in service.show().members]
+
 
 ROLE_LIST = ", ".join(ROLES)
 Yes = Annotated[

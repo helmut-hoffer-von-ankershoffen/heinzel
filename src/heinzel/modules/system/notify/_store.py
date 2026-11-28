@@ -750,3 +750,18 @@ def _apply(store: Store, now: datetime) -> Recovered:
         keys=len(keys),
         receipt=str(target),
     )
+
+
+def integrity_fix(problem: str) -> str:
+    """What to do about a store whose integrity check failed: never delete its marker or rebuild replay keys."""
+    if problem == INTEGRITY_LEGACY:
+        return (
+            "Restore a coherent trusted backup if you have one; otherwise run "
+            "`hz system notify recover --apply` in your own terminal, which archives the store with a receipt "
+            "and starts a new replay-key set. Do not delete its marker or rebuild replay keys by hand."
+        )
+    return (
+        "Preserve the store for recovery review; "
+        "use a coherent trusted backup if replay evidence is damaged. "
+        "Do not delete its marker or rebuild replay keys."
+    )

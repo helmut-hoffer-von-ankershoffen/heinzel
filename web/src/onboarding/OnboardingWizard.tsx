@@ -637,12 +637,17 @@ function TeamForm() {
           id={ids.layer}
           className={selectField}
           value={layer}
-          disabled={!layers.data?.layers.length}
+          // A stored layer stays choosable away from even when none is installed.
+          disabled={!layers.data?.layers.length && !layer}
           onChange={(event) => set.mutate({ key: "team.layer", value: event.target.value || null })}
         >
           <option value="">
             {layers.data?.layers.length ? t("onboarding.team.noLayer") : t("onboarding.team.none")}
           </option>
+          {/* The stored layer, when it is not installed: shown as it is, never as "no layer". */}
+          {layer && !chosen && (
+            <option value={layer}>{layers.data ? t("onboarding.team.notInstalled", { layer }) : layer}</option>
+          )}
           {layers.data?.layers.map((entry) => (
             <option key={entry.name} value={entry.name}>
               {entry.name} · {entry.label}

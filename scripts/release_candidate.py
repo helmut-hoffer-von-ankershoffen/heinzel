@@ -140,7 +140,7 @@ def dispatch_pull(
     require(valid_sha(head), "candidate dispatch requires the exact source head")
     pulls = get(f"commits/{head}/pulls?per_page={PR_PAGE_SIZE}")
     require(isinstance(pulls, list) and len(pulls) < PR_PAGE_SIZE, "candidate pull request lookup may be truncated")
-    matches = [
+    matches: list[dict[str, Any]] = [
         pr
         for pr in pulls
         if pr["state"] == "open"

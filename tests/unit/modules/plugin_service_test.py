@@ -2108,7 +2108,7 @@ def test_connector_install_prints_the_planned_cli_steps_in_execution_order(make_
     lines = output.getvalue().splitlines()
     assert [line for line in lines if line.endswith(" ...")] == [
         "[1/4] Installing heinzel-crm ...",
-        "[2/4] Verifying the plugin installation ...",
+        "[2/4] Checking the plugin installation ...",
         "[3/4] Recording the add ...",
         "[4/4] Set up which connector serves what ...",
     ]

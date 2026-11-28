@@ -153,6 +153,23 @@ describe("Widget visibility", () => {
     expect(writes).toEqual(["show a today", "show b today", "hide c today"]);
   });
 
+  it("lists a merged card once under its new id and sends a retired id's call to it", async () => {
+    const { calls } = mockApi({
+      "/api/system/ui/list": [
+        { ...item("weather:weather-today", "widget", false, true), replaces: ["weather:forecast-today"] },
+        item("weather:forecast-today", "widget", false, true), // an older listing that still names the retired id
+      ],
+      "/api/system/ui/show": {},
+    });
+    const { result } = renderHook(() => useWidgetVisibility(), { wrapper });
+    await waitFor(() => expect(result.current.hidden.map((w) => w.id)).toEqual(["weather:weather-today"]));
+    await result.current.restore(["weather:forecast-today", "weather:weather-today"]);
+    const writes = calls
+      .filter((request) => request.method === "POST")
+      .map((request) => new URL(request.url).searchParams.get("item"));
+    expect(writes).toEqual(["weather:weather-today"]);
+  });
+
   it("restores all of them in one call on the Today slot", async () => {
     const { calls } = mockApi({ "/api/system/ui/list": [], "/api/system/ui/restore": [] });
     const { result } = renderHook(() => useWidgetVisibility(), { wrapper });

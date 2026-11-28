@@ -29,6 +29,7 @@ GATED = {
     ("publish.yml", "electron-notary-resume"): "sign-electron",
     ("publish.yml", "publish"): "github",
     ("release-tail.yml", "publish"): "tail",
+    ("release-tail.yml", "gate-acceptance"): "acceptance",
     ("release-tail.yml", "verdict"): "verdict",
     ("release-ios.yml", "testflight"): "ios",
     ("release-rerun.yml", "rerun"): "rerun",
@@ -87,3 +88,29 @@ def test_publish_ships_the_notarized_electron_archive():
     names = [str((step.get("with") or {}).get("name", "")) for step in steps]
     assert "electron-developer-id-macos-arm64" in names
     assert not any("desktop-macos-arm64" in name and "developer-id" not in name for name in names)
+
+
+def test_every_stage_of_the_table_is_posted_by_some_job():
+    """Consult 2, 3.3: the ledger covers the tail; release/tail is finished, never left pending."""
+    import sys
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import release_status
+
+    text = "".join(path.read_text(encoding="utf-8") for path in WORKFLOWS.glob("*.yml"))
+    missing = [stage for stage in release_status.ORDER if f"release_control.py status {stage} " not in text]
+    assert missing == []
+    tail = yaml.safe_load((WORKFLOWS / "release-tail.yml").read_text(encoding="utf-8"))["jobs"]
+    assert tail["close-tail"]["if"].startswith("${{ always()")
+    assert "release_control.py status tail" in str(tail["close-tail"]["steps"])
+
+
+def test_a_hold_before_acceptance_or_at_the_verdict_never_spends_acceptance():
+    tail = yaml.safe_load((WORKFLOWS / "release-tail.yml").read_text(encoding="utf-8"))["jobs"]
+    assert tail["acceptance"]["needs"] == ["publish", "gate-acceptance"]
+    assert "needs.gate-acceptance.result == 'success'" in tail["acceptance"]["if"]
+    gate = next(step for step in tail["verdict"]["steps"] if "gate verdict" in str(step.get("run", "")))
+    assert "--wait" in gate["run"]
+    wait = int(gate["run"].split("--wait ", 1)[1].split()[0])
+    assert tail["verdict"]["timeout-minutes"] * 60 > wait
+    assert "release-record.json" in str(tail["verdict"]["steps"])

@@ -173,6 +173,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
         "python3 -I scripts/release_control.py": "the release hold gate, before the stage writes anything (ADR 0172)",
         "gh workflow run release-ios.yml": "starts the iOS TestFlight run once acceptance passed, apart from Latest",
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
+            "writes the audit record release-record.json and attaches it to the release"
+        ),
     },
     "release-ios.yml": {
         '[[ "$VERSION" =~': "binds the release tag's commit to main before any tooling",
@@ -277,7 +280,6 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
     "release-tag.yml": {
         'tag="v$(uv version --short)"': "tags a merged release commit",
         "python3 -I scripts/release_control.py": "the release hold gate and the release/tag status",
-        'gh workflow run release-tail.yml -R "$GITHUB_REPOSITORY"': "starts the tail of the published release",
     },
     "claude-review.yml": {
         'policy="$(git show HEAD:AGENTS.md': "reads the prior owner decisions from the pinned base for the reviewer",

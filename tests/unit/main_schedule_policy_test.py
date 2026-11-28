@@ -344,6 +344,15 @@ def test_generator_refuses_missing_stale_or_unknown_mode(policy, monkeypatch, tm
     assert policy.main(["--unknown"]) == 2
 
 
+def test_contains_matches_github_for_strings_and_arrays_and_fails_closed(policy):
+    context = {"matrix.os": "macos-26", "matrix.levels": "integration"}
+    assert policy.expression("contains(matrix.os, 'MACOS') && matrix.levels == 'integration'", context) is True
+    assert policy.expression("contains(matrix.os, 'ubuntu')", context) is False
+    assert policy.expression("contains(fromJSON('[\"a\", \"B\"]'), 'b')", {}) is True
+    with pytest.raises(policy.SchedulePolicyError):
+        policy.expression("contains(fromJSON('{\"a\": 1}'), 'a')", {})
+
+
 def test_expression_preserves_literals_and_github_string_comparison(policy):
     assert policy.expression("'literal && ! || needs.unknown'", {}) == "literal && ! || needs.unknown"
     assert policy.expression("'SCHEDULE' == 'schedule'", {}) is True

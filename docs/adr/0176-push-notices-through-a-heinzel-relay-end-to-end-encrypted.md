@@ -21,7 +21,7 @@ without the key on every install, and without anyone but the person reading it?
 
 ## Decision Drivers
 
-- The owner's decisions (2026-11-28): a small Heinzel relay holds the APNs key; full text, end-to-end encrypted, the
+- The owner's decisions: a small Heinzel relay holds the APNs key; full text, end-to-end encrypted, the
   relay and Apple see only ciphertext and a device token; every kind of notice is also pushed, each switchable, on by
   default, shown once across devices; approve, reject and inline reply from the notification, sent back over the
   existing authenticated app connection, never through the relay.
@@ -47,13 +47,19 @@ relay holds the APNs key, only the person's devices can read a notice, and nothi
 
 **Threat model.** Adversaries: the relay's operator or a breach of it, Apple, the network, another hz install, and a
 lost locked device. The relay and Apple see the device token, the install id, the ciphertext's size and the time; never
-a title, body, kind, route or notice id. Another install can't push to a device it didn't register (routes belong to
+a title, body, kind, route or notice id.
+
+Another install can't push to a device it didn't register (routes belong to
 the install that made them). A forged relay request fails its signature; a replayed one fails its time window or, inside
 it, the relay's memory of signatures already seen (every hz request carries a fresh nonce); a stale or replayed notice
-is dropped by the device by the time sealed inside it. A lost locked
+is dropped by the device by the time sealed inside it.
+
+A lost locked
 device shows notices on its lock screen as iOS's own settings allow, but can't approve, reject or reply without unlock
 (Face ID / passcode). Accepted risk: another install that learns a device's APNs token can register it under its
-own route and push to it; the device can't open such a push and shows only the placeholder. The relay does not refuse
+own route and push to it; the device can't open such a push and shows only the placeholder.
+
+The relay does not refuse
 a token another install holds, since that would let an attacker who registers a victim's token first block the
 device's own install. iOS shows that placeholder: an extension can't suppress an alert without the
 notification-filtering entitlement, which the app doesn't have. Out of scope: a compromised hz install or unlocked device (it can read everything anyway), and
@@ -63,10 +69,14 @@ traffic analysis by timing.
 Keychain (shared with its notification service extension only, never synced), so a notice opens only with the key of
 the install that sent it and its actions go back to that workspace only. Over the paired connection (the page's device
 token, the registration in the JSON body), it registers with that install: device id, name, platform, APNs token, APNs
-environment, bundle id and the public key. Each push names the key that opens it by an opaque digest of the public key.
+environment, bundle id and the public key.
+
+Each push names the key that opens it by an opaque digest of the public key.
 HPKE base mode does not authenticate the sender: anyone holding a device's public key could seal a notice it shows.
 Only the registering install holds it (the relay never sees it), which is accepted; auth mode with a per-install key is
-the way to close it if that changes. hz keeps the
+the way to close it if that changes.
+
+hz keeps the
 devices in `state_dir/notify/push/` (0700/0600) and never shows a token or key in a listing. hz encrypts each push per
 device with HPKE ([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180)) base mode, DHKEM(X25519, HKDF-SHA256),
 HKDF-SHA256, ChaCha20-Poly1305, `info` = `heinzel-push-v1` and the device id. Python uses `cryptography`'s HPKE,

@@ -21,10 +21,9 @@ import subprocess
 import sys
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol, TypeGuard, cast
+from typing import TypeGuard, cast
 
 from pydantic import JsonValue, TypeAdapter
 
@@ -52,7 +51,7 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._private_control import LIMIT as PRIVATE_CONTROL_LIMIT
 from heinzel.kernel.install._offline_uv import verified_installed_path
-from heinzel.kernel.install._tool_uninstall import OwnedFile, owned_file, remove_owned_file
+from heinzel.kernel.install._tool_uninstall import owned_file, remove_owned_file
 from heinzel.kernel.install._uv_locate import find_uv
 from heinzel.modules.system.lifecycle import _adapter_launchd as launchd
 from heinzel.modules.system.lifecycle import _adapter_systemd as systemd
@@ -71,6 +70,7 @@ from heinzel.modules.system.lifecycle._web_models import (
     SCHEDULE_UNAVAILABLE,
     UpdateSchedule,
     WebChange,
+    WebRemoval,
     WebRestart,
     WebStatus,
 )
@@ -105,25 +105,6 @@ def _encode_registration(record: dict[str, JsonValue]) -> str:
         msg = "The web registration exceeds its control-file budget. No service files were changed."
         raise HeinzelError(msg)
     return text
-
-
-class WebStop(Protocol):
-    """Stopping a historical launcher additionally requires the coordinator's exact compatibility token."""
-
-    def __call__(self, token: str | None = None) -> None:
-        """Stop only after every required fence is owned by this operation."""
-        ...
-
-
-@dataclass(frozen=True)
-class WebRemoval:
-    """One held, preflighted integration: stopping and final file cleanup are separate operations."""
-
-    files: tuple[OwnedFile, ...]
-    stop: WebStop
-    finish: Callable[[], WebChange]
-    manager_units: dict[str, dict[str, object]]
-    compatibility_gates: tuple[Path, ...] = ()
 
 
 class WebService(WebRegistration):

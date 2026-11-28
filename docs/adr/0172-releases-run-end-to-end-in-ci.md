@@ -91,6 +91,13 @@ Chosen option: **CI chain with bounded self-healing and policy-approved signing*
    rerunning the job resumes. Stages post commit statuses `release/<stage>` on the release commit (the notary
    submission id while pending); `scripts/release_status.py X.Y.Z` prints them beside the primary facts (tag, release
    and manifest, Latest, acceptance marker, PyPI). Statuses are display only; no irreversible step trusts them.
+   A held gate posts `release/<stage>` "held"; `resume` without a stage resumes every held stage, and a held `tag`
+   stage is found through the merged release commit before any tag exists. The tail holds before acceptance (job
+   `gate-acceptance`), and the verdict and GitHub-release gates wait for a hold to clear (reading the variable or
+   Release control's `release/hold` mirror) instead of failing, so a hold never spends first-attempt acceptance or
+   a notarization. The tail posts `release/pypi`, `compose`, `acceptance` and `verdict` and finishes `release/tail`;
+   the verdict attaches `release-record.json` (status history, control runs, stage table). `abort` also cancels the
+   version's running Release tag, tail and iOS runs.
    **Release control** (`release-control.yml`) is the one operator surface: status, hold, resume, retry (rerun a
    failed Release tag run's jobs below its last attempt, or dispatch the tail or iOS again), waive (only iOS and a
    candidate's third attempt), abort (hold all) and replace-tag (dispatch Release tag on a recovery release commit).

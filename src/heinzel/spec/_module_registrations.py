@@ -8,7 +8,7 @@ call time when it is loaded, so setting one there (a test's `monkeypatch`) still
 import inspect
 import re
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from rich.console import RenderableType
 
 from heinzel.spec._agent_write_policy import AgentWrites, ByArguments
-from heinzel.spec._basic_lets import CredentialLet, InfoLet, Let, ServiceLet
+from heinzel.spec._basic_lets import CredentialLet, InfoLet, Let, OptionsLet, ServiceLet
 from heinzel.spec._capability_types import Mode, Requirement, parse_requirements
 from heinzel.spec._config import ModuleSettings
 from heinzel.spec._duration import parse_duration
@@ -326,6 +326,18 @@ class CodeRegistrations:
         """
         self.add(SettingsLet(name=model.__name__, model=model))
         return model
+
+    def options[F: Callable[..., Iterable[str] | Mapping[str, str]]](self, setting: str) -> Callable[[F], F]:
+        """Offer the known values of the setting `setting` (`section.key`, e.g. `team.layer`) in Settings.
+
+        The decorated function may ask for injected services; it returns the values, or each value with its label.
+        """
+
+        def decorate(func: F) -> F:
+            self.add(OptionsLet(name=setting, provider=func))
+            return func
+
+        return decorate
 
     def info[F: Callable[..., dict[str, Any] | BaseModel]](self, func: F) -> F:
         """Advertise a section for `hz system info`."""

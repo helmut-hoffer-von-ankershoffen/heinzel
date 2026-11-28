@@ -16,6 +16,7 @@ import { api, authorityMiddleware, unwrap } from "@/api/client";
 import {
   useAiAccess,
   useAiKey,
+  useConfig,
   useRemoveAiKey,
   useSetAiAccess,
   useSetAiKey,
@@ -421,13 +422,25 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
   const fields = FIELDS[kind];
   const suggested = option.suggested ?? [];
   const [values, setValues] = useState<Record<string, string>>({});
+  // What is stored now: a field starts from it, listed or not, and is saved only when it is changed.
+  const config = useConfig();
+  const stored = Object.fromEntries(
+    fields.map((field) => {
+      const found = config.data?.settings.find((setting) => `${setting.section}.${setting.key}` === field.key);
+      return [field.key, typeof found?.value === "string" ? found.value : ""];
+    }),
+  );
   const [saved, setSaved] = useState(false);
   const [secret, setSecret] = useState("");
   const keyState = useAiKey();
   const storeKey = useSetAiKey();
   const removeKey = useRemoveAiKey();
   const busy = save.isPending || storeKey.isPending;
-  const changesSettings = fields.some((field) => values[field.key]?.trim());
+  const edited = (key: string) => {
+    const value = values[key]?.trim();
+    return value !== undefined && value !== "" && value !== stored[key];
+  };
+  const changesSettings = fields.some((field) => edited(field.key));
   const hasEdits = changesSettings || (kind === "model" && !!secret.trim());
   const changed = () => {
     setSaved(false);
@@ -437,7 +450,7 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
     if (!hasEdits || busy) return;
     for (const field of fields) {
       const value = values[field.key]?.trim();
-      if (value) await save.mutateAsync({ key: field.key, value });
+      if (value && edited(field.key)) await save.mutateAsync({ key: field.key, value });
     }
     if (kind === "model" && secret.trim()) {
       await storeKey.mutateAsync(secret.trim());
@@ -461,7 +474,7 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
             // biome-ignore lint/a11y/noAutofocus: the dialog opens to type its first field
             autoFocus={index === 0}
             list={field.list ? listId : undefined}
-            value={values[field.key] ?? ""}
+            value={values[field.key] ?? stored[field.key] ?? ""}
             placeholder={field.list ? (suggested[0] ?? "") : field.placeholder}
             disabled={busy}
             onChange={(event) => {

@@ -1,4 +1,5 @@
-// Offline browser fixture: no server, installed app, provider or downloaded browser.
+// Offline browser proof of reconnect-observation.mjs: no server, installed app or provider; a downloaded Chromium.
+// It needs a browser, so the e2e lane runs it (tests/e2e/web_ui_test.py), not Vitest.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
