@@ -1,6 +1,6 @@
 // Actions (design/README.md, "Actions"): chrome as at most three ghost icons at the right of the title row, content
 // actions in one bottom row under a divider. The first action leads with icon and words, every other one is
-// icon-only (its words are its name and tooltip), destructive last; a lead the row has no room for takes its own line.
+// icon-only (its words are its name and tooltip), destructive last; a lead the row has no room for becomes an icon too.
 import type { LucideIcon } from "lucide-react";
 import {
   Children,
@@ -25,19 +25,19 @@ import { cn } from "@/lib/utils";
  *  what it opened. Outside a pane there is nothing to close. */
 export const PaneLeave = createContext<(() => void) | null>(null);
 
-type Words = "lead" | "wrap" | "all" | "none";
-/** How the lead fits its row: beside the icons, on a line of its own above them, or (alone too wide) as an icon. */
-type Fit = "line" | "wrap" | "icon";
-const MODE: Record<Fit, Words> = { line: "lead", wrap: "wrap", icon: "none" };
+type Words = "lead" | "all" | "none";
+/** How the lead fits its row: with its words beside the icons, or, when the row has no room for them, as an icon. */
+type Fit = "line" | "icon";
+const MODE: Record<Fit, Words> = { line: "lead", icon: "none" };
 /** What the row tells each action: whether it shows its words. Outside a row (chrome) every action is an icon. */
 const Slot = createContext<{ index: number; words: Words }>({ index: 1, words: "lead" });
 
 /**
  * The only action row: a divider, then the actions.
  * `words="lead"` (default): the first action shows its words, the rest are icons on one line. When the row is too
- * narrow for all of them, the lead takes a full-width line of its own above the icons (`data-words="wrap"`), so its
- * words never collapse; only a lead too wide even alone drops to its icon (`data-words="none"`). Measured before
- * paint and again on every resize: a row that grows gets its one line back.
+ * narrow for all of them, the lead shrinks to its icon with its words as tooltip and name (`data-words="none"`): the
+ * row never takes a second line (owner rule, 43q). Measured before paint and again on every resize: a row that grows
+ * gets the lead's words back.
  * `words="all"` with `align="end"`: a dialog's answers, Cancel first and the committing action last.
  */
 export function PaneActions({
@@ -65,8 +65,8 @@ export function PaneActions({
     throw new Error("PaneActions holds only PaneAction children (design/README.md)");
   const row = useRef<HTMLFieldSetElement>(null);
   const [fit, setFit] = useState<Fit>("line");
-  // The row width each roomier fit needs, learnt when it overflowed: one line, and the lead on a line of its own.
-  const needs = useRef({ line: 0, lead: 0 });
+  // The row width the lead's words need beside the icons, learnt when the row overflowed.
+  const needs = useRef({ line: 0 });
   // The row's shape: every action's key and the lead's words. Any change makes the learnt widths stale.
   const shape = items
     .map((item, index) => (isValidElement<{ children?: unknown }>(item) ? `${item.key}` : `${index}`))
@@ -80,7 +80,7 @@ export function PaneActions({
       // A new shape forgets what it learnt and measures from one line; drawn in another fit, it first returns to
       // one line, and the next layout effect measures that.
       measured.current = shape;
-      needs.current = { line: 0, lead: 0 };
+      needs.current = { line: 0 };
       if (fit !== "line") {
         setFit("line");
         return;
@@ -105,7 +105,7 @@ export function PaneActions({
       aria-label={t("pane.actions")}
       className={cn(
         "mt-2 flex min-w-0 items-center gap-1.5 border-t border-border px-1.5 pt-2 pb-1",
-        mode === "wrap" ? "flex-wrap" : "flex-nowrap",
+        "flex-nowrap",
         align === "end" && "justify-end",
         className,
       )}
@@ -120,21 +120,14 @@ export function PaneActions({
 }
 
 /**
- * The fit a row's current layout calls for. Overflow steps down (one line, then the lead on its own line, then the
- * lead's icon) and records the row width the roomier fit needed; a row at least that wide steps back up.
+ * The fit a row's current layout calls for. A row that overflows with the lead's words draws the lead as an icon and
+ * records the width the words needed; a row at least that wide gets them back.
  */
-function nextFit(element: HTMLElement, fit: Fit, needs: { line: number; lead: number }): Fit {
+function nextFit(element: HTMLElement, fit: Fit, needs: { line: number }): Fit {
   const width = element.clientWidth;
-  if (fit === "line") {
-    if (element.scrollWidth <= width + 1) return "line";
-    needs.line = element.scrollWidth;
-    return "wrap";
-  }
-  if (needs.line && width >= needs.line) return "line";
-  if (fit === "icon") return needs.lead && width >= needs.lead ? "wrap" : "icon";
-  const first = element.querySelector<HTMLElement>("[data-pane-action]");
-  if (!first || first.scrollWidth <= first.clientWidth + 1) return "wrap";
-  needs.lead = width + first.scrollWidth - first.clientWidth;
+  if (fit === "icon") return needs.line && width >= needs.line ? "line" : "icon";
+  if (element.scrollWidth <= width + 1) return "line";
+  needs.line = element.scrollWidth;
   return "icon";
 }
 
@@ -198,17 +191,16 @@ export function PaneAction({
     console.warn(
       'PaneAction primary is the committing action of a dialog row (PaneActions words="all"); drawn outlined',
     );
-  const words = slot.words === "all" || ((slot.words === "lead" || slot.words === "wrap") && slot.index === 0);
-  // The lead of a wrapped row fills its own line. `whitespace-nowrap` keeps its words on one line, so a lead too
-  // wide even alone overflows measurably and steps to its icon instead of breaking its words onto a second line.
-  const alone = slot.words === "wrap" && slot.index === 0;
+  // `whitespace-nowrap` keeps the lead's words on one line, so a row too narrow overflows measurably and the lead
+  // steps to its icon instead of breaking its words onto a second line.
+  const words = slot.words === "all" || (slot.words === "lead" && slot.index === 0);
   const look = {
     size: "sm" as const,
     variant: commits ? ("solid" as const) : ghost ? ("ghost" as const) : ("outline" as const),
     className: cn(
       "shrink-0 pointer-coarse:h-11",
       !words && "w-8 px-0 pointer-coarse:w-11",
-      alone && "basis-full whitespace-nowrap",
+      slot.words === "lead" && slot.index === 0 && "whitespace-nowrap",
       // Red: the outlined icon in place, or the filled committing button of a dialog that destroys something.
       destructive && (commits ? "bg-bad text-white" : "text-bad"),
       className,
@@ -326,18 +318,14 @@ export function actionStructureProblems(container: Element): string[] {
     const words = action.getAttribute("data-pane-action") === "text";
     if (!words && !(action.getAttribute("aria-label") && action.getAttribute("title")))
       problems.push(`"${name(action)}" is icon-only without a name and tooltip`);
-    const expected = mode === "all" || ((mode === "lead" || mode === "wrap") && index === 0);
+    const expected = mode === "all" || (mode === "lead" && index === 0);
     if (words !== expected)
       problems.push(`"${name(action)}" ${words ? "shows words; only the lead does" : "is the lead without its words"}`);
   }
-  // One line (measurable wherever layout runs); a wrapped row's lead alone sits above it.
+  // One line, measurable wherever layout runs.
   const top = (action: Element) => Math.round(action.getBoundingClientRect().top);
-  const line = mode === "wrap" ? actions.slice(1) : actions;
-  const tops = new Set(line.map(top));
+  const tops = new Set(actions.map(top));
   if (tops.size > 1) problems.push(`the actions wrap onto ${tops.size} lines`);
-  const [first] = actions;
-  if (mode === "wrap" && first && line.some((action) => top(action) <= top(first)))
-    problems.push("the wrapped lead is not on a line of its own above the other actions");
   return problems;
 }
 
