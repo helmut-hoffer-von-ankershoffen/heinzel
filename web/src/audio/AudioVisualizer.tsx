@@ -29,6 +29,7 @@ import {
   FRAME_MS,
   isSettled,
   readPalette,
+  SOFTWARE_MAX_PIXELS,
   stepState,
 } from "./aurora";
 import { type CapturedAudio, captureAudio, captureMicrophone, hasDesktopAudio, systemAudioAvailable } from "./capture";
@@ -36,7 +37,7 @@ import { useOwnAudio } from "./own";
 import { Analysis, bandRanges } from "./viz/analysis";
 import { watchTheme } from "./viz/color";
 import { drawHalo } from "./viz/halo";
-import { SOFTWARE_AFTER, watchLost } from "./viz/lost";
+import { MAX_REPLACEMENTS, SOFTWARE_AFTER, watchLost } from "./viz/lost";
 import { drawRail } from "./viz/rail";
 import { STYLES, setMaster, setStyle, styleOn, useVizSettings, type VizStyle } from "./viz/settings";
 import { useVizStage } from "./viz/stage";
@@ -204,7 +205,8 @@ export function AudioVisualizer({
   const [hasSignal, setHasSignal] = useState(false);
   /**
    * Bumped when a lost canvas context does not come back: every canvas is keyed by it, so React mounts new elements
-   * with new contexts. After `SOFTWARE_AFTER` replacements they draw in memory, off the GPU that keeps failing.
+   * with new contexts. After `SOFTWARE_AFTER` replacements they draw in memory, off the GPU that keeps failing, at
+   * fewer pixels; after `MAX_REPLACEMENTS` a context that is lost again stays lost instead of remounting forever.
    */
   const [canvasGeneration, setCanvasGeneration] = useState(0);
   const software = canvasGeneration >= SOFTWARE_AFTER;
@@ -470,7 +472,7 @@ export function AudioVisualizer({
     const sizeOf = (element: HTMLCanvasElement, context: CanvasRenderingContext2D) => {
       const width = Math.max(1, element.clientWidth);
       const height = Math.max(1, element.clientHeight);
-      const next = canvasSize(width, height, window.devicePixelRatio);
+      const next = canvasSize(width, height, window.devicePixelRatio, software ? SOFTWARE_MAX_PIXELS : undefined);
       if (element.width !== next.width || element.height !== next.height) {
         element.width = next.width;
         element.height = next.height;
@@ -609,7 +611,7 @@ export function AudioVisualizer({
     };
     // Not back after the grace time (a GPU process that did not recover): replace every canvas.
     const lost = watchLost(canvases, [railContext, skyContext, ringContext, crowdContext], restored, () =>
-      setCanvasGeneration((generation) => generation + 1),
+      setCanvasGeneration((generation) => Math.min(MAX_REPLACEMENTS, generation + 1)),
     );
     document.addEventListener("visibilitychange", visibility);
     visibility();

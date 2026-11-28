@@ -412,6 +412,51 @@ describe("AudioVisualizer", () => {
     }
   });
 
+  it("draws memory canvases at fewer pixels and stops replacing a context that keeps getting lost", async () => {
+    vi.mocked(captureAudio).mockResolvedValue({
+      ...captured,
+      analyser: { frequencyBinCount: 64, getByteFrequencyData: (data: Uint8Array) => data.fill(220) },
+    } as unknown as Awaited<ReturnType<typeof captureAudio>>);
+    const { draw, frames, restore } = paintable();
+    let lost = false;
+    Object.assign(draw, { isContextLost: () => lost });
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1920);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(1080);
+    const ratio = vi.spyOn(window, "devicePixelRatio", "get").mockReturnValue(2);
+    try {
+      render(<AudioVisualizer />);
+      open();
+      fireEvent.click(source("Shared audio"));
+      await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+      for (let generation = 1; generation <= 4; generation += 1) {
+        const before = screen.getByTestId("audio-aurora");
+        lost = true;
+        act(() => before.dispatchEvent(new Event("contextlost")));
+        await waitFor(() => expect(screen.getByTestId("audio-aurora")).not.toBe(before), { timeout: 3000 });
+        lost = false;
+        expect(screen.getByTestId("audio-aurora").dataset.vizGeneration).toBe(String(generation));
+      }
+      const last = screen.getByTestId("audio-aurora");
+      expect(last.dataset.vizRender).toBe("memory");
+      await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+      act(() => frames.at(-1)?.(9000));
+      const sized = last as HTMLCanvasElement;
+      expect(sized.width * sized.height).toBeGreaterThan(1);
+      expect(sized.width * sized.height).toBeLessThanOrEqual(606_000);
+      // Lost once more: the canvases stay instead of remounting without end.
+      lost = true;
+      act(() => last.dispatchEvent(new Event("contextlost")));
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+      expect(screen.getByTestId("audio-aurora")).toBe(last);
+      expect(last.dataset.vizGeneration).toBe("4");
+    } finally {
+      ratio.mockRestore();
+      height.mockRestore();
+      width.mockRestore();
+      restore();
+    }
+  });
+
   it("analyses Heinzel's own sound with no prompt, and honours the master and style switches", () => {
     const analyser = {
       frequencyBinCount: 16,
