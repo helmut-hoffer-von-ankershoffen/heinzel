@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-10-23
 implementation: built
-amended-by: 0039
+amended-by: 0039, 0176
 ---
 
 # 0019: MCP and REST heads derive everything from operations
