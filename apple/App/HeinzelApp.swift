@@ -103,7 +103,7 @@ private struct WorkspaceVersionDetails: View {
             ForEach(checks, id: \.0) { check in fact(check.0, check.1) }
             if let origin, let name {
                 Divider()
-                heading("Backend")
+                heading("Workspace")
                 fact("Name", name)
                 fact("Heinzel version", live?.version ?? "Unknown")
                 fact("Install source", live?.installSourceLabel ?? "Unknown")
@@ -115,7 +115,7 @@ private struct WorkspaceVersionDetails: View {
                 fact("IP address", live?.backendIP ?? "Unavailable")
                 fact("Found via", source)
                 fact("Connection", origin.scheme == "http" ? "Local" : (live != nil ? "Online" : "Unknown"))
-                fact("Backend running since", date(live?.webRunningSince))
+                fact("Server running since", date(live?.webRunningSince))
                 if let live { versionFacts(live) }
             }
         }
