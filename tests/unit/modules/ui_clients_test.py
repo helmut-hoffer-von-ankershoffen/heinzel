@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from heinzel.modules.system.lifecycle._service import WebStatus
+from heinzel.modules.system.lifecycle._web_models import WebStatus
 from heinzel.modules.ui import _clients
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 

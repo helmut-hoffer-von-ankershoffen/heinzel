@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
 
-from pydantic import BaseModel, Field, JsonValue, TypeAdapter
+from pydantic import JsonValue, TypeAdapter
 
 from heinzel import Config, HeinzelError, Kernel, Settings
 from heinzel._adapter_service import Job, LaunchdServiceManager, SystemdServiceManager
@@ -64,6 +64,7 @@ from heinzel.modules.system.lifecycle._profile import (
     validated_profile,
 )
 from heinzel.modules.system.lifecycle._recovery_launcher import interpreter, interpreter_matches, recover_config
+from heinzel.modules.system.lifecycle._web_models import WebChange, WebRestart, WebStatus
 from heinzel.modules.system.lifecycle._web_registration import MAX_PORT, WEB_SERVICE_LABEL, WebRegistration
 from heinzel.ports import ServiceManager
 
@@ -90,38 +91,6 @@ def _encode_registration(record: dict[str, JsonValue]) -> str:
         msg = "The web registration exceeds its control-file budget. No service files were changed."
         raise HeinzelError(msg)
     return text
-
-
-class WebStatus(BaseModel):
-    """Observed OS ownership and live authenticated server identity; never contains a bearer credential."""
-
-    installed: bool = Field(description="Exact owned integration files and private installation record exist.")
-    loaded: bool = Field(description="The service manager identifies the exact installed service.")
-    ready: bool = Field(description="Its live private endpoint confirms PID, generation, port and web instance.")
-    port: int | None = Field(default=None, description="Fixed loopback port installed for this service.")
-    pid: int | None = Field(default=None, description="Current PID reported by the exact owned service manager.")
-    instance: str | None = Field(default=None, description="The live web lifecycle instance, when ready.")
-    version: str | None = Field(default=None, description="Code loaded by that live web server, when ready.")
-    problem: str | None = Field(default=None, description="A safe ownership or readiness problem.")
-
-
-class WebRestart(BaseModel):
-    """A restart request is distinct from observing its replacement."""
-
-    requested: bool = Field(description="The owned server accepted the restart request.")
-    retiring_instance: str = Field(description="The instance accepting the request; a replacement must differ.")
-    message: str = Field(description="How to independently verify the replacement.")
-
-
-class WebChange(BaseModel):
-    """An explicit OS integration change; loaded and ready are distinct observations."""
-
-    changed: bool = Field(description="Whether integration changed.")
-    dry_run: bool = Field(default=False, description="Whether no changes were made.")
-    files: dict[str, str] = Field(
-        default_factory=dict, description="Exact integration files, containing no credentials."
-    )
-    status: WebStatus = Field(description="The independently observed service state.")
 
 
 class WebStop(Protocol):
