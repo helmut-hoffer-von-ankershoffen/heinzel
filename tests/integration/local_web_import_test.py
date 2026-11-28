@@ -26,7 +26,7 @@ assert old.LocalWebRuntime.__module__ == 'heinzel.kernel._local_web'
 namespace = {}
 exec('from heinzel.kernel._local_web import *', namespace)
 assert {key for key in namespace if not key.startswith('_')} == {
-    'Callable', 'LocalWebRuntime', 'PersistentWeb', 'RLock', 'dataclass', 'field'
+    'Callable', 'LocalWebRuntime', 'OwnedWebFacts', 'PersistentWeb', 'RLock', 'dataclass', 'field'
 }
 """
     subprocess.run(

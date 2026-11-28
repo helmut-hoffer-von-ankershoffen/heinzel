@@ -3,6 +3,7 @@
 import ast
 import hashlib
 import json
+import logging
 import os
 import plistlib
 import shlex
@@ -28,9 +29,11 @@ from heinzel.kernel import (
     private_socket_directory,
     private_write,
 )
+from heinzel.modules.system.lifecycle import _supervision
 from heinzel.modules.system.lifecycle._service import LABEL, WebService
 from heinzel.modules.system.lifecycle._web_models import SCHEDULE_UNAVAILABLE, UpdateSchedule
 from heinzel.modules.system.runner.chat._policy import refusal
+from heinzel.services.core._origins import MAX_ORIGINS
 from tests._ports import ephemeral_range, unallocated_port
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
@@ -200,7 +203,7 @@ def test_a_cli_reads_the_listener_and_its_origins_only_from_the_verified_owned_s
         ["https://hz.example-tailnet.ts.net/path"],
         ["https://a\u202e.ts.net"],
         "https://hz.example-tailnet.ts.net",  # not a list
-        [f"https://hz{n}.example-tailnet.ts.net" for n in range(65)],  # more than any policy holds
+        [f"https://hz{n}.example-tailnet.ts.net" for n in range(MAX_ORIGINS + 1)],  # more than any policy holds
     ],
 )
 def test_malformed_origins_are_never_trusted(service, origins):
@@ -211,6 +214,37 @@ def test_malformed_origins_are_never_trusted(service, origins):
         assert service.web_facts() is None
     finally:
         control.close()
+
+
+def test_the_facts_hold_as_many_origins_as_a_policy_does(service):
+    """One limit: as many origins as `validate_origins` accepts, never a larger one of its own (review of ws6g)."""
+    service, _, port = service
+    service.install(port)
+    full = [f"https://hz{n}.example-tailnet.ts.net" for n in range(MAX_ORIGINS)]
+    control = _web_control(service, port, lambda: full)
+    try:
+        assert service.web_facts() == (port, frozenset(full))
+    finally:
+        control.close()
+
+
+def test_a_failing_origins_callback_is_logged_once_at_debug(service, caplog):
+    service, _, port = service
+    service.install(port)
+
+    def broken():
+        raise RuntimeError
+
+    caplog.set_level(logging.DEBUG, logger="heinzel.modules.system.lifecycle._supervision")
+    _supervision._ORIGINS_FAILED.clear()
+    control = _web_control(service, port, broken)
+    try:
+        assert service.web_facts() is None
+        assert service.web_facts() is None
+    finally:
+        control.close()
+    logged = [r for r in caplog.records if r.getMessage() == "web.status.origins_failed"]
+    assert [r.levelno for r in logged] == [logging.DEBUG]
 
 
 def test_a_server_that_tells_no_origins_tells_no_facts(service):
