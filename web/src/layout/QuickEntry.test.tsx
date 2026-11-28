@@ -181,7 +181,7 @@ describe("QuickEntry", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(/^Not sent\. Sign in/);
     await user.click(screen.getByRole("button", { name: "Retry sending" }));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
-    expect(send.mock.calls[1][0].requestId).toBe(send.mock.calls[0][0].requestId);
+    expect(send.mock.calls[1]?.[0].requestId).toBe(send.mock.calls[0]?.[0].requestId);
     expect(await screen.findByRole("status")).toHaveTextContent("Ada replied");
   });
 
