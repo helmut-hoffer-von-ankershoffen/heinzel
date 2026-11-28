@@ -285,3 +285,188 @@ def test_moved_mcp_hooks_keep_their_published_identity():
     for value in (mcp._confirm_schedule_on_tty, mcp.TokenVerifier):
         assert value.__module__ == "heinzel.heads.mcp"
         assert pickle.loads(pickle.dumps(value)) is value  # noqa: S301 - locally serialized
+
+
+# K7b: MCP tools and transport
+
+
+def _tool_item(*, read_only=True, qualname="fixture"):
+    def operation():
+        """Fixture operation."""
+
+    return SimpleNamespace(
+        name="fixture_tool",
+        returns=str,
+        parameters=[],
+        record=SimpleNamespace(qualname=qualname),
+        operation=SimpleNamespace(name="fixture", read_only=read_only, func=operation),
+    )
+
+
+class _ToolKernel:
+    def __init__(self):
+        from contextlib import nullcontext
+
+        self.invoked = []
+        self.user = SimpleNamespace(local=lambda via: nullcontext(), using=lambda value: nullcontext())
+
+    def resolve(self, key):
+        return self.user
+
+    def invoke(self, operation, **arguments):
+        self.invoked.append(arguments)
+        return "ran"
+
+
+def test_mcp_local_tool_resolves_every_runner_hook_per_call(monkeypatch):
+    from contextlib import nullcontext
+
+    from heinzel.heads import mcp
+
+    kernel, item, seen = _ToolKernel(), _tool_item(), []
+    monkeypatch.setattr(mcp, "_returns", lambda actual: seen.append("returns") or int)
+    monkeypatch.setattr(mcp, "_signed", lambda run, actual, returns: seen.append(("signed", returns)) or run)
+    run = mcp.tool(kernel, item)
+    monkeypatch.setattr(mcp, "Caller", lambda kind, via: f"{kind}/{via}")
+    monkeypatch.setattr(mcp, "calling", lambda caller: seen.append(("calling", caller)) or nullcontext())
+    monkeypatch.setattr(mcp, "_browser_actor", lambda actual, actor: seen.append(("actor", actor)) or nullcontext())
+    monkeypatch.setattr(mcp, "mark_authenticated_presence", lambda actual, qualname: seen.append("presence"))
+    monkeypatch.setattr(mcp, "_is_schedule_approval", lambda actual, arguments: True)
+    monkeypatch.setattr(mcp, "_authorize_mcp_schedule", lambda k, i, arguments, local: arguments | {"proof": local})
+    monkeypatch.setattr(
+        mcp, "_run_for_agent", lambda k, i, arguments, caller, challenged: (arguments, caller, challenged)
+    )
+    monkeypatch.setattr(mcp, "_content", lambda result: ("content", result))
+    assert run(value=1) == ("content", ({"value": 1, "proof": True}, "local-agent/mcp-stdio", True))
+    assert seen == [
+        "returns",
+        ("signed", int),
+        ("calling", "local-agent/mcp-stdio"),
+        ("actor", "local"),
+        "presence",
+    ]
+    monkeypatch.setattr(mcp, "_run_for_agent", lambda *args, **kwargs: (_ for _ in ()).throw(mcp.HeinzelError("no")))
+    monkeypatch.setattr(mcp, "ToolError", type("FixtureToolError", (Exception,), {}))
+    with pytest.raises(mcp.ToolError, match="no"):
+        run(value=1)
+
+
+def test_mcp_remote_tool_resolves_the_http_call_hook(monkeypatch):
+    from heinzel.heads import mcp
+
+    kernel, item = _ToolKernel(), _tool_item()
+    run = mcp.tool(kernel, item, local=False)
+    monkeypatch.setattr(mcp, "_authorized_http_call", lambda k, i, arguments: ("http", arguments))
+    assert run(value=2) == ("http", {"value": 2})
+
+
+def test_mcp_http_call_resolves_token_audit_and_runner_hooks(monkeypatch):
+    from contextlib import nullcontext
+
+    from heinzel.heads import mcp
+
+    kernel, item, seen = _ToolKernel(), _tool_item(read_only=False), []
+    access = SimpleNamespace(subject="agent", client_id="t1", scopes=["fixture-write"])
+    monkeypatch.setattr(mcp, "get_access_token", lambda: access)
+    monkeypatch.setattr(mcp, "WRITE", "fixture-write")
+    monkeypatch.setattr(
+        mcp, "step", lambda logger, event, **fields: seen.append((event, fields["scope"])) or nullcontext()
+    )
+    monkeypatch.setattr(mcp, "_browser_actor", lambda actual, actor: seen.append(actor) or nullcontext())
+    monkeypatch.setattr(mcp, "mark_authenticated_presence", lambda actual, qualname: None)
+    monkeypatch.setattr(mcp, "_run_for_agent", lambda k, i, arguments, caller: ("ran", caller.kind))
+    monkeypatch.setattr(mcp, "_content", lambda result: result)
+    assert mcp._authorized_http_call(kernel, item, {}) == ("ran", "token")
+    assert seen == [("mcp.http.call", "write"), "token:agent"]
+    monkeypatch.setattr(mcp, "get_access_token", lambda: None)
+    with pytest.raises(mcp.ToolError, match="needs a bearer token"):
+        mcp._authorized_http_call(kernel, item, {})
+
+
+def test_mcp_agent_runner_resolves_invoke_write_policy_and_relay(monkeypatch):
+    from heinzel.heads import mcp
+
+    kernel, seen = _ToolKernel(), []
+    monkeypatch.setattr(mcp, "agent_write", lambda k, i, arguments, caller: seen.append("policy") or "allow")
+    monkeypatch.setattr(mcp, "note_write", lambda *args, policy, outcome, **kwargs: seen.append((policy, outcome)))
+    monkeypatch.setattr(mcp, "_invoke", lambda k, i, arguments: "invoked")
+    assert mcp._run_for_agent(kernel, _tool_item(read_only=False), {}, "caller") == "invoked"
+    assert seen == ["policy", ("allow", "ran")]
+    monkeypatch.setattr(mcp, "_relayed_browser_call", lambda k, i, arguments: "relayed")
+    assert mcp._tools.invoke(kernel, _tool_item(), {}) == "relayed"
+    monkeypatch.setattr(mcp, "_relayed_browser_call", lambda k, i, arguments: None)
+    assert mcp._tools.invoke(kernel, _tool_item(), {"x": 1}) == "ran"
+    assert kernel.invoked == [{"x": 1}]
+
+
+def test_mcp_browser_relay_resolves_the_relay_hook(monkeypatch):
+    from heinzel.heads import mcp
+
+    kernel = _ToolKernel()
+    kernel.user = SimpleNamespace(available=False)
+    kernel.settings = SimpleNamespace(state_dir=Path("/nonexistent"))
+    monkeypatch.setattr(mcp, "BROWSER_MODULE", "fixture")
+    monkeypatch.setattr(mcp, "relay", lambda state, kind, token, name, arguments: {"result": "relayed"})
+    assert mcp._relayed_browser_call(kernel, _tool_item(), {}) == "relayed"
+
+
+def test_mcp_chat_tool_resolves_content_and_signature_hooks(monkeypatch):
+    from heinzel.heads import mcp
+
+    seen = []
+    chat_item = SimpleNamespace(kind="read", item=_tool_item(), call=lambda arguments: ("called", arguments))
+    monkeypatch.setattr(mcp, "_signed", lambda run, actual, returns: seen.append(returns) or run)
+    run = mcp.chat_tool(chat_item)
+    monkeypatch.setattr(mcp, "_content", lambda result: ("content", result))
+    assert run(a=1) == ("content", ("called", {"a": 1}))
+    assert seen == [str]
+
+
+def test_mcp_serve_resolves_boot_build_and_http_server(monkeypatch):
+    from heinzel.heads import mcp
+
+    kernel, ran = object(), []
+    monkeypatch.setattr(mcp, "boot", lambda: kernel)
+    monkeypatch.setattr(
+        mcp,
+        "build",
+        lambda actual, transport, **kwargs: SimpleNamespace(
+            run=lambda how: ran.append((how, actual is kernel, kwargs))
+        ),
+    )
+    mcp.serve(chat="s1", chat_tools="all")
+    assert ran == [("stdio", True, {"chat": "s1", "chat_tools": "all"})]
+    server = SimpleNamespace(run=lambda how, **kwargs: ran.append((how, kwargs)))
+    monkeypatch.setattr(
+        mcp, "http_server", lambda actual, host, **kwargs: (server, f"security:{host}:{actual is kernel}:{kwargs}")
+    )
+    mcp.serve("streamable-http", "127.0.0.1", 9999, allowed_hosts=("h",))
+    assert ran[1] == (
+        "streamable-http",
+        {
+            "host": "127.0.0.1",
+            "port": 9999,
+            "transport_security": "security:127.0.0.1:True:{'expose': False, 'allowed_hosts': ('h',), 'tokens': None}",
+        },
+    )
+    with pytest.raises(mcp.HeinzelError, match="stdio only"):
+        mcp.serve("streamable-http", chat="s1")
+
+
+def test_mcp_http_server_resolves_reachability_tokens_security_and_build(monkeypatch):
+    from heinzel.heads import mcp
+
+    seen = []
+    tokens = SimpleNamespace(active=lambda: True)
+    monkeypatch.setattr(mcp, "require_reachable_only_as_asked", lambda host, **kwargs: seen.append(("reach", host)))
+    monkeypatch.setattr(mcp, "tokens_for_user", lambda: tokens)
+    monkeypatch.setattr(mcp, "http_security", lambda settings, hosts: ("security", hosts))
+    monkeypatch.setattr(mcp, "build", lambda kernel, transport, tokens: ("server", transport, tokens))
+    assert mcp.http_server("kernel", "127.0.0.1", allowed_hosts=("h",)) == (
+        ("server", "streamable-http", tokens),
+        ("security", ("h",)),
+    )
+    assert seen == [("reach", "127.0.0.1")]
+    monkeypatch.setattr(mcp, "tokens_for_user", lambda: SimpleNamespace(active=lambda: False))
+    with pytest.raises(mcp.HeinzelError, match="needs a token"):
+        mcp.http_server("kernel", "127.0.0.1")

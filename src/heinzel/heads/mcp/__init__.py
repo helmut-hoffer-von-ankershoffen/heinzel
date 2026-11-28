@@ -16,10 +16,10 @@ exposure, so what a UI hides from beginners is still a tool here.
 
 from __future__ import annotations
 
-import base64
-import functools
-import inspect
-import json
+import base64 as base64
+import functools as functools
+import inspect as inspect
+import json as json
 import logging
 import os as os
 import secrets as secrets
@@ -27,18 +27,19 @@ import select as select
 import stat as stat
 import time as time
 from collections.abc import Callable
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager as AbstractContextManager
+from contextlib import nullcontext as nullcontext
 from threading import Lock
 from typing import TYPE_CHECKING, Any, Literal
 
 from mcp import server as sdk
-from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server import transport_security
+from mcp.server.auth.middleware.auth_context import get_access_token as get_access_token
 from mcp.server.auth.provider import AccessToken as AccessToken
-from mcp.server.mcpserver.exceptions import ToolError
-from mcp.server.mcpserver.utilities.types import Image
-from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import TypeAdapter
-from pydantic_core import to_jsonable_python
+from mcp.server.mcpserver.exceptions import ToolError as ToolError
+from mcp.server.mcpserver.utilities.types import Image as Image
+from pydantic import TypeAdapter as TypeAdapter
+from pydantic_core import to_jsonable_python as to_jsonable_python
 
 if TYPE_CHECKING:
     from heinzel.kernel._head_view import HeadKernel
@@ -49,36 +50,42 @@ else:
 
 
 from heinzel.heads import _exposure
-from heinzel.heads._presence import mark_authenticated_presence
-from heinzel.heads.mcp import _auth, _schedule_approval
+from heinzel.heads._presence import mark_authenticated_presence as mark_authenticated_presence
+from heinzel.heads.mcp import _auth, _schedule_approval, _tools, _transport
 from heinzel.heads.mcp._app import build as build
-from heinzel.heads.mcp._app import http_security
-from heinzel.kernel import (
-    CurrentUser,
-    HeinzelError,
-    Kernel,
-    boot,
-)
+from heinzel.heads.mcp._app import http_security as http_security
+from heinzel.kernel import CurrentUser as CurrentUser
+from heinzel.kernel import HeinzelError as HeinzelError
+from heinzel.kernel import Kernel
+from heinzel.kernel import boot as boot
 from heinzel.kernel._approval import ApprovalIssuer as ApprovalIssuer
-from heinzel.kernel._browser import BROWSER_MODULE, BrowserBridge, BrowserCaller, PageImage, browser_caller
-from heinzel.kernel._browser_relay import relay
-from heinzel.kernel._logging import get_logger, step
+from heinzel.kernel._browser import BROWSER_MODULE as BROWSER_MODULE
+from heinzel.kernel._browser import BrowserBridge as BrowserBridge
+from heinzel.kernel._browser import BrowserCaller as BrowserCaller
+from heinzel.kernel._browser import PageImage as PageImage
+from heinzel.kernel._browser import browser_caller as browser_caller
+from heinzel.kernel._browser_relay import relay as relay
+from heinzel.kernel._logging import get_logger
 from heinzel.kernel._logging import log_event as log_event
+from heinzel.kernel._logging import step as step
 from heinzel.kernel.ai import _agents
-from heinzel.kernel.ai._agent_writes import AgentWrites, Caller, calling
-from heinzel.kernel.session._chat_tools import ChatTool, ChatToolError, agent_write, note_write
-from heinzel.modules.system.client import (
-    READ as READ,
-)
+from heinzel.kernel.ai._agent_writes import AgentWrites as AgentWrites
+from heinzel.kernel.ai._agent_writes import Caller as Caller
+from heinzel.kernel.ai._agent_writes import calling as calling
+from heinzel.kernel.session import _chat_tools
+from heinzel.kernel.session._chat_tools import ChatToolError as ChatToolError
+from heinzel.kernel.session._chat_tools import agent_write as agent_write
+from heinzel.kernel.session._chat_tools import note_write as note_write
+from heinzel.modules.system.client import READ as READ
 from heinzel.modules.system.client import SCOPES as SCOPES
-from heinzel.modules.system.client import (
-    WRITE,
-    McpTokens,
-    require_reachable_only_as_asked,
-    tokens_for_user,
-)
+from heinzel.modules.system.client import WRITE as WRITE
+from heinzel.modules.system.client import McpTokens
+from heinzel.modules.system.client import require_reachable_only_as_asked as require_reachable_only_as_asked
+from heinzel.modules.system.client import tokens_for_user as tokens_for_user
 
 KernelType = Kernel
+TransportSecuritySettings = transport_security.TransportSecuritySettings
+ChatTool = _chat_tools.ChatTool
 TokenStore = McpTokens
 MCPServer = sdk.MCPServer
 Exposed = _exposure.Exposed
@@ -125,163 +132,29 @@ def verifier_for(transport: Transport, tokens: McpTokens | None) -> TokenVerifie
     return _verifier(transport, tokens)
 
 
+# Historical names of the moved tool runners. The implementations look these up here at call time, so a patch of
+# `heinzel.heads.mcp.<name>` still takes effect.
+_relayed_browser_call = _tools.relayed_browser_call
+_browser_actor = _tools.browser_actor
+_returns = _tools.returns
+_content = _tools.content
+_run_for_agent = _tools.run_for_agent
+_invoke = _tools.invoke
+_authorized_http_call = _tools.authorized_http_call
+
+
 def tool(kernel: HeadKernel, item: Exposed, *, local: bool = True) -> Callable[..., Any]:
     """A function with the operation's public signature that runs it through the kernel."""
-    # Resolve once at server construction, before concurrent tool calls can race lazy service creation.
-    user = kernel.resolve(CurrentUser)
-
-    def run(**kwargs: Any) -> Any:  # noqa: ANN401 - whatever the operation returns
-        if not local:
-            return _authorized_http_call(kernel, item, kwargs)
-        # An outside agent the person started: never "the person" in what it writes or in the audit (ADR 0162).
-        caller = Caller("local-agent", "mcp-stdio")
-        try:
-            # A browser tool runs for the agent that started hz over stdio: `local`, an outside agent (ADR 0162).
-            with user.local("mcp-stdio"), calling(caller), _browser_actor(item, "local"):
-                mark_authenticated_presence(kernel, item.record.qualname)
-                challenged = _is_schedule_approval(item, kwargs)
-                if challenged:
-                    kwargs = _authorize_mcp_schedule(kernel, item, kwargs, local=local)
-                return _content(_run_for_agent(kernel, item, kwargs, caller, challenged=challenged))
-        except HeinzelError as exc:
-            raise ToolError(str(exc)) from exc
-
-    return _signed(run, item, _returns(item))
-
-
-def _relayed_browser_call(kernel: HeadKernel, item: Exposed, arguments: dict[str, Any]) -> object | None:
-    """Run a browser tool where the desktop is connected, when it is not here (ADR 0162); None to run it here.
-
-    `hz system serve mcp` over stdio is its own process; the desktop's bridge is in the web server. The call goes
-    there as `local` with the tool's name and arguments, and that process gates, limits and logs it.
-
-    Raises:
-        HeinzelError: If the other process refused the call.
-    """
-    if item.record.qualname != BROWSER_MODULE or kernel.resolve(BrowserBridge).available:
-        return None
-    jsonable = to_jsonable_python(arguments, fallback=str)
-    answer = relay(kernel.settings.state_dir, "external", "", item.name, jsonable)
-    if answer is None:
-        return None
-    if "result" not in answer:
-        error = answer.get("error")
-        raise HeinzelError(error if isinstance(error, str) else "The browser call failed in hz.")
-    result: object = TypeAdapter(item.returns).validate_python(answer["result"])
-    return result
-
-
-def _browser_actor(item: Exposed, actor: str) -> AbstractContextManager[None]:
-    """Name the outside agent a browser tool runs for; every other tool runs as before."""
-    if item.record.qualname != BROWSER_MODULE:
-        return nullcontext()
-    return browser_caller(BrowserCaller(actor=actor, kind="external"))
-
-
-def _returns(item: Exposed) -> object:
-    """The tool's return annotation; a picture has none, so the SDK takes the image content as it is."""
-    return inspect.Signature.empty if item.returns is PageImage else item.returns
-
-
-def _content(result: object) -> object:
-    """A picture of a browser tab as MCP image content beside its caption; anything else unchanged."""
-    if not isinstance(result, PageImage):
-        return result
-    caption = json.dumps(result.caption(), ensure_ascii=False)
-    return [caption, Image(data=base64.b64decode(result.data), format="png")]
-
-
-def _run_for_agent(
-    kernel: HeadKernel, item: Exposed, arguments: dict[str, Any], caller: Caller, *, challenged: bool = False
-) -> Any:  # noqa: ANN401 - whatever the operation returns
-    """Run one MCP call; a write first passes the operation's own marker and the budget, and leaves an audit line.
-
-    `challenged`: the person answered the terminal challenge for exactly this call, which is their approval.
-    """
-    operation = item.operation
-    if operation.read_only:
-        return _invoke(kernel, item, arguments)
-    policy: AgentWrites = "approve" if challenged else agent_write(kernel, item, arguments, caller)
-    note = functools.partial(note_write, kernel, caller, item, arguments, policy=policy)
-    try:
-        result = _invoke(kernel, item, arguments)
-    except Exception as exc:
-        note(outcome="failed", error=type(exc).__name__)
-        raise
-    note(outcome="ran")
-    return result
-
-
-def _invoke(kernel: HeadKernel, item: Exposed, arguments: dict[str, Any]) -> Any:  # noqa: ANN401 - the operation's result
-    """Run the operation here, or a browser tool where the desktop is connected when it is not here."""
-    relayed = _relayed_browser_call(kernel, item, arguments)
-    return kernel.invoke(item.operation, **arguments) if relayed is None else relayed
-
-
-def _authorized_http_call(kernel: HeadKernel, item: Exposed, arguments: dict[str, Any]) -> Any:  # noqa: ANN401
-    """Run one HTTP tool call for the token's actor if its scope allows it; one audited step per call.
-
-    Raises:
-        ToolError: If no verified token is present, a read token calls a tool that changes state, or it fails.
-    """
-    access = get_access_token()
-    if access is None:  # the SDK refuses unauthenticated requests; this keeps a server built without tokens shut
-        msg = "MCP over HTTP needs a bearer token; make one with `hz system serve mcp-token create`"
-        raise ToolError(msg)
-    read_only = item.operation.read_only
-    with step(
-        audit,
-        "mcp.http.call",
-        actor=access.subject,
-        key_id=access.client_id,
-        tool=item.name,
-        scope="write" if WRITE in access.scopes else "read",
-        read_only=read_only,
-    ):
-        if not read_only and WRITE not in access.scopes:
-            msg = f"`{item.name}` changes things and this token may only read; make a write token if this agent should"
-            raise ToolError(msg)
-        try:
-            caller = Caller("token", access.client_id)
-            with (
-                kernel.resolve(CurrentUser).using(None),
-                calling(caller),
-                _browser_actor(item, f"token:{access.subject or access.client_id}"),
-            ):
-                mark_authenticated_presence(kernel, item.record.qualname)
-                if _is_schedule_approval(item, arguments):
-                    arguments = _authorize_mcp_schedule(kernel, item, arguments, local=False)
-                return _content(_run_for_agent(kernel, item, arguments, caller))
-        except HeinzelError as exc:
-            raise ToolError(str(exc)) from exc
+    return _tools.tool(kernel, item, local=local)
 
 
 def chat_tool(chat_item: ChatTool) -> Callable[..., Any]:
     """One chat tool over MCP: the kernel's policy decides, this only turns a refusal into a tool error (ADR 0162)."""
-
-    def run(**kwargs: Any) -> Any:  # noqa: ANN401 - the operation's own parameters
-        try:
-            return _content(chat_item.call(kwargs))
-        except ChatToolError as exc:
-            raise ToolError(str(exc)) from exc
-
-    returns = (
-        chat_item.item.returns
-        if chat_item.kind == "confirm-authorized"
-        else inspect.Signature.empty
-        if chat_item.item.returns is PageImage
-        else str
-    )
-    return _signed(run, chat_item.item, returns)
+    return _tools.chat_tool(chat_item)
 
 
 def _signed[F: Callable[..., Any]](run: F, item: Exposed, returns: object, *, name: str | None = None) -> F:
-    run.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
-        [p.replace(kind=inspect.Parameter.KEYWORD_ONLY) for p in item.parameters], return_annotation=returns
-    )
-    run.__doc__ = inspect.getdoc(item.operation.func)
-    run.__name__ = name or item.name
-    return run
+    return _tools.signed(run, item, returns, name=name)
 
 
 def serve(  # noqa: PLR0913 - one parameter per option of `hz system serve mcp`
@@ -304,14 +177,16 @@ def serve(  # noqa: PLR0913 - one parameter per option of `hz system serve mcp`
         HeinzelError: If `chat` is given with another transport than stdio, the host is not loopback without
             `expose`, or no MCP token exists.
     """
-    if chat is not None and transport != "stdio":
-        msg = "A chat's tools are served over stdio only, never on a port."
-        raise HeinzelError(msg)
-    if transport == "stdio":
-        build(boot(), transport, chat=chat, chat_tools=chat_tools).run("stdio")
-        return
-    server, security = http_server(boot(), host, expose=expose, allowed_hosts=allowed_hosts, tokens=tokens)
-    server.run("streamable-http", host=host, port=port, transport_security=security)
+    _transport.serve(
+        transport,
+        host,
+        port,
+        chat=chat,
+        chat_tools=chat_tools,
+        expose=expose,
+        allowed_hosts=allowed_hosts,
+        tokens=tokens,
+    )
 
 
 def http_server(
@@ -327,17 +202,7 @@ def http_server(
     Raises:
         HeinzelError: If the host is not loopback without `expose`, or no unexpired MCP token exists.
     """
-    require_reachable_only_as_asked(host, expose=expose, allowed_hosts=allowed_hosts)
-    tokens = tokens or tokens_for_user()
-    if not tokens.active():
-        msg = (
-            "MCP over HTTP needs a token for each agent first: "
-            "`hz system serve mcp-token create --actor NAME --scope read` (or write)"
-        )
-        raise HeinzelError(msg)
-    security = http_security(TransportSecuritySettings, allowed_hosts)
-    server = build(kernel, "streamable-http", tokens=tokens)
-    return server, security
+    return _transport.http_server(kernel, host, expose=expose, allowed_hosts=allowed_hosts, tokens=tokens)
 
 
 def workspace_tool_handler(
