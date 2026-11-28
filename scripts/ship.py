@@ -118,6 +118,14 @@ DANGEROUS = re.compile(
 # alternatives are disjoint, so matching is linear.
 I18N_ENTRY = re.compile(r'(?:"[\w.-]+":)? ?(?:"(?:[^"\\]|\\.)*",?)?')
 IMPORT = re.compile(r"(?:^\s*(?:import\b|export\b[^\n]{0,200}\bfrom\b))|(?:\brequire\()")
+# The one kind of import a small change may add: a static `import ... from` (or re-export) of a module inside the app,
+# by a relative or `@/` path. No package, no side-effect-only import, no `require`, no dynamic `import()`.
+# One greedy class and single separators, so a hostile line costs linear time.
+STATIC_IMPORT = re.compile(r"""^\s*(?:import|export)\s[\w$*{},\s]*\bfrom\s*(["'])((?:\.{1,2}/|@/)[\w@./-]*)\1;?\s*$""")
+DYNAMIC_IMPORT = re.compile(r"\bimport\s*\(")
+MODULE_SUFFIXES = ("", ".ts", ".tsx", ".js", ".jsx", ".css", ".json", "/index.ts", "/index.tsx")
+# A colocated web test may change only next to its component, in the same diff.
+COLOCATED_TEST = re.compile(r"^(web/src/(?:components|pages|layout|splash)/.+)\.test(\.tsx?)$")
 FENCE = re.compile(r"^\s*(```|~~~)")
 SPAN = re.compile(r"(`[^`\n]+`)|\]\((https?://[^)\s]+)\)|(?<![\w/])(https?://[^\s)>\]]+)")
 LINK = re.compile(r"\]\(([^)\s#]+)(#[^)\s]*)?\)")
@@ -320,6 +328,7 @@ class Change:
     binary: bool = False
     old_text: str = ""
     new_text: str = ""
+    base: str = ""  # the merge base the change was read against
 
     @property
     def lines(self) -> int:
@@ -375,6 +384,7 @@ def collect(head: str | None = None) -> dict[str, Change]:
             if not change.binary:
                 change.added = list(enumerate(data.decode("utf-8", "replace").splitlines(), 1))
     for change in changes.values():
+        change.base = base
         if change.binary:
             continue
         if change.status != "A":
@@ -417,6 +427,44 @@ def path_reason(path: str) -> str | None:
     return None
 
 
+def file_at_base(base: str, path: str) -> bool:
+    """Whether `path` exists in the commit `base`."""
+    code, _ = run(["git", "cat-file", "-e", f"{base or MAIN}:{path}"], timeout=30)
+    return code == 0
+
+
+def app_module(importer: str, spec: str) -> str | None:
+    """The path inside web/src that a relative or `@/` import specifier names, or None when it leaves the app."""
+    joined = "web/src/" + spec[2:] if spec.startswith("@/") else f"{Path(importer).parent}/{spec}"
+    parts: list[str] = []
+    for part in joined.split("/"):
+        if part == "..":
+            if not parts:
+                return None
+            parts.pop()
+        elif part not in ("", "."):
+            parts.append(part)
+    target = "/".join(parts)
+    return target if target.startswith("web/src/") else None
+
+
+def import_reason(change: Change, line: str) -> str | None:
+    """Why an added import line is not small, or None for a static import of an app file that exists at the base."""
+    if DYNAMIC_IMPORT.search(line):
+        return "dynamic import"
+    if not IMPORT.search(line):
+        return None
+    match = STATIC_IMPORT.match(line)
+    if not match:
+        return "new import"
+    target = app_module(change.path, match[2])
+    if target is None:
+        return "import outside the app"
+    if not any(file_at_base(change.base, target + suffix) for suffix in MODULE_SUFFIXES):
+        return f"import of {match[2]}, which does not exist on main"
+    return None
+
+
 def diff_reasons(change: Change) -> list[str]:
     """Why the content of a change is not small."""
     if change.binary:
@@ -441,8 +489,8 @@ def diff_reasons(change: Change) -> list[str]:
                 reasons.append(f"line {number}: not a plain string entry")
             elif DANGEROUS.search(line):
                 reasons.append(f"line {number}: security-sensitive or network code")
-            elif IMPORT.search(line):
-                reasons.append(f"line {number}: new import")
+            elif why := import_reason(change, line):
+                reasons.append(f"line {number}: {why}")
     return reasons[:3]
 
 
@@ -455,6 +503,9 @@ def classify_changes(changes: dict[str, Change]) -> list[str]:
         return ["nothing changed yet"]
     for name in names:
         reason = path_reason(name)
+        colocated = COLOCATED_TEST.match(name)
+        if not reason and colocated and colocated[1] + colocated[2] not in changes:
+            reason = "a colocated test without its component in the same diff"
         if reason:
             reasons.append(f"{name}: {reason}")
         else:
@@ -561,6 +612,7 @@ def cmd_classify(args: argparse.Namespace) -> None:
     if reasons:
         stop("classify", NOT_SMALL + "; ".join(reasons[:4]) + ".", state, not_small=True)
     state["lane"] = "low"
+    state["tested"] = signature(changes)  # merge accepts exactly this content, plus main's own commits
     save(state)
     total = sum(c.lines for c in changes.values())
     ok("classify", f"lane low: {len(changes)} files, {total} lines.", f"{RUN} check", lane="low", files=sorted(changes))
@@ -679,7 +731,7 @@ def stage_check() -> None:
         done += ["biome", "types", "tests"]
     changes = collect()  # biome --write may have formatted files
     state = load()
-    state["checked"] = signature(changes)
+    state["checked"] = state["tested"] = signature(changes)
     save(state)
     example = suggest(changes)
     ok(
@@ -1149,10 +1201,20 @@ def stage_merge(args: argparse.Namespace) -> None:
             ok=False, stage="merge", msg="The pull request head moved while it was read.", next=f"{RUN} merge {number}"
         )
         sys.exit(2)
-    reasons = classify_changes(collect(head))
+    changes = collect(head)
+    reasons = classify_changes(changes)
     if reasons:
         msg = "The label says low but the diff is not. The orchestrator reviews and merges it by hand."
         emit(ok=False, stage="merge", stop=True, lane="escalate", reasons=reasons, msg=msg, next="stop")
+        sys.exit(3)
+    tested = load().get("tested")
+    if not tested:  # a state from before the tested key: it never recorded what it classified
+        msg = "No classified head is on record for this change."
+        emit(ok=False, stage="merge", msg=msg, next=f"{RUN} classify, then {RUN} check, then {RUN} merge {number}")
+        sys.exit(2)
+    if signature(changes) != tested:  # an update from main keeps the signature; any other commit changes it
+        msg = "The head changed after it was classified. The orchestrator reviews and merges it by hand."
+        emit(ok=False, stage="merge", stop=True, lane="escalate", msg=msg, next="stop")
         sys.exit(3)
     blocker = merge_blocker(data)
     if blocker and ORCHESTRATOR:

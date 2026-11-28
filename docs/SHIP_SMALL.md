@@ -16,7 +16,7 @@ is the golden path for that: one command per stage, one JSON line of output, the
 | `pr "TITLE" --body WHY` | Bring the branch up to date with `main` (rebase before the first push, merge after), commit, `sm gate run -- make pr` (draft, so auto-merge never arms), label `risk: low`, ready, auto-merge verified off. A rejected title lists the allowed scopes |
 | `wait` | Waits for `CI OK` at the head; merges `main` in when behind; reruns a known flaky job once |
 | `verify` | After the merge: the Docs run of the merge commit is green and the published page shows the new text |
-| `merge PR` | Merges a `risk: low` pull request without the orchestrator once `CI OK` and every check are green at its exact head and it is `CLEAN`: it re-classifies the diff from GitHub's data at that head (the label alone merges nothing) and squashes with `--match-head-commit`. Not low, not ready or red: refused (the orchestrator queues it with `sm head ship PR`; with `SHIP_ORCHESTRATOR=1`, `merge` queues a not-yet-ready one that way and reports "queued" with exit 4, not "merged") |
+| `merge PR` | Merges a `risk: low` pull request without the orchestrator once `CI OK` and every check are green at its exact head and it is `CLEAN`: it re-classifies the diff from GitHub's data at that head (the label alone merges nothing) and squashes with `--match-head-commit`. `classify` (and `check`, after formatting) records the content it judged; at merge the head's diff against its merge base must be exactly that content, so an update from `main` passes and any other commit escalates as "head changed after it was classified" (a change classified before this record existed runs `classify` again). Not low, not ready or red: refused (the orchestrator queues it with `sm head ship PR`; with `SHIP_ORCHESTRATOR=1`, `merge` queues a not-yet-ready one that way and reports "queued" with exit 4, not "merged") |
 | `status`, `escalate "WHY"`, `reset` | Where am I; stop and hand over; the orchestrator clears a stopped change |
 
 Every stage prints its own usage, an example and the exit codes with `--help`. Exit codes: 0 go on with `next`; 1 the stage failed; 2 wrong usage; 3 STOP; 4 still running (run it again). `check`
@@ -34,7 +34,11 @@ Decided by `scripts/ship.py`, from paths first and the diff second. Lane `low` n
   durable agents, installer, updates, release, security or sandboxes escalate by name.
 - Nothing is added, deleted, renamed or binary.
 - In Markdown: no code block touched, no inline code or external link added or removed. Relative links must resolve.
-- In web code: no network, storage, `innerHTML`, script, credential, URL or new import.
+- In web code: no network, storage, `innerHTML`, script, credential or URL. An added import is only a static
+  `import ... from "./x"` or `"@/x"` of an app file that exists on `main`: no package, no side-effect-only import, no
+  `require`, no dynamic `import()`.
+- A colocated web test (`*.test.ts` or `*.test.tsx` under components, pages, layout or splash) changes only together
+  with its component in the same diff. Everything under `tests/` stays escalated.
 - At most 8 files and 80 changed lines.
 
 Anything else stops the change with the reasons; the orchestrator picks a bigger model. The rules are the tables at

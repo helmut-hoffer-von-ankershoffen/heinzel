@@ -183,11 +183,21 @@ def test_ordinary_lines_are_not_imports(line):
 def test_the_line_patterns_stay_fast_on_hostile_input():
     import time
 
-    hostile = ['"' + "\\" * 20000, '"a": "' + "x" * 50000, "export" + " " * 50000, " " * 50000 + "x", "\\" * 50000]
+    hostile = [
+        '"' + "\\" * 20000,
+        '"a": "' + "x" * 50000,
+        "export" + " " * 50000,
+        " " * 50000 + "x",
+        "\\" * 50000,
+        "import " + "a " * 25000 + "from",
+        "import {" + " ," * 25000,
+    ]
     start = time.monotonic()
     for text in hostile:
         ship.I18N_ENTRY.fullmatch(text.strip())
         ship.IMPORT.search(text)
+        ship.STATIC_IMPORT.match(text)
+        ship.DYNAMIC_IMPORT.search(text)
     assert time.monotonic() - start < 1.0
 
 
@@ -382,6 +392,7 @@ def merger(monkeypatch, tmp_path, data, changes, orchestrator=False):
     monkeypatch.setattr(ship, "ORCHESTRATOR", orchestrator)
     monkeypatch.setattr(ship, "state_file", lambda: tmp_path / "ship.json")
     monkeypatch.setattr(ship, "branch", lambda: "docs/x")
+    ship.save({"tested": ship.signature(changes)})  # classify judged exactly this content
     return sent
 
 
@@ -556,3 +567,105 @@ def test_a_waiting_job_names_the_queue_from_sm_gate_status(monkeypatch):
     assert calls == [["/bin/sm", "gate", "status"]]
     monkeypatch.setattr(ship.shutil, "which", lambda _: None)
     assert ship.gate_queue() == ""
+
+
+# --- 9k4: colocated tests, static imports, the tested head ------------------------------------------------------------
+
+COMPONENT = "web/src/components/Badge.tsx"
+
+
+def web(path, added, removed="<p>Old</p>"):
+    return ship.Change(path, "M", added=[(3, added)], removed=[(3, removed)], new_text=added, base="b" * 40)
+
+
+@pytest.fixture
+def at_base(monkeypatch):
+    files = {"web/src/components/Label.tsx", "web/src/lib/format.ts", "web/src/components/icons/index.ts"}
+    seen = []
+
+    def exists(base, path):
+        seen.append((base, path))
+        return path in files
+
+    monkeypatch.setattr(ship, "file_at_base", exists)
+    return seen
+
+
+def test_a_colocated_test_with_its_component_in_the_same_diff_is_low():
+    test = web("web/src/components/Badge.test.tsx", 'expect(screen.getByText("New")).toBeVisible();')
+    assert lane(web(COMPONENT, "<p>New</p>"), test) == []
+
+
+def test_a_colocated_test_without_its_component_escalates():
+    reasons = lane(web("web/src/pages/Plugins.test.ts", "expect(rows).toHaveLength(2);"))
+    assert any("without its component" in reason for reason in reasons)
+
+
+def test_python_tests_stay_escalated():
+    assert lane(web("tests/unit/badge_test.py", "assert True"))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'import { Label } from "./Label";',
+        "import type { Format } from '@/lib/format';",
+        'export { Label } from "./Label";',
+        'import { Icon } from "./icons";',
+    ],
+)
+def test_a_static_import_of_a_file_existing_at_the_base_is_low(at_base, line):
+    assert lane(web(COMPONENT, line)) == []
+    assert all(base == "b" * 40 for base, _ in at_base)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'import { useState } from "react";',
+        'import { Missing } from "./Missing";',
+        'import "./side-effect.css";',
+        'import { x } from "../../../scripts/x";',
+        "const lazy = await import('./Label');",
+        "const label = require('./Label');",
+        "import {",
+    ],
+)
+def test_a_package_missing_side_effect_dynamic_or_unresolved_import_escalates(at_base, line):
+    assert lane(web(COMPONENT, line))
+
+
+def test_classify_records_the_tested_head_and_merge_accepts_the_same_content(monkeypatch, tmp_path, capsys):
+    sent = merger(monkeypatch, tmp_path, pull(), SMALL)
+    ship.save({"tested": ship.signature(SMALL)})
+    merge()
+    assert len(sent) == 1
+
+
+def test_an_extra_commit_after_classification_escalates_at_merge(monkeypatch, tmp_path, capsys):
+    sent = merger(monkeypatch, tmp_path, pull(), SMALL)
+    ship.save({"tested": "0" * 16})
+    with pytest.raises(SystemExit) as stopped:
+        merge()
+    assert stopped.value.code == 3
+    assert sent == []
+    assert "head changed after it was classified" in json.loads(capsys.readouterr().out.splitlines()[0])["msg"]
+
+
+def test_a_state_without_a_tested_head_needs_classify_again(monkeypatch, tmp_path, capsys):
+    sent = merger(monkeypatch, tmp_path, pull(), SMALL)
+    ship.save({"lane": "low"})  # an in-flight state from before the tested key
+    with pytest.raises(SystemExit) as stopped:
+        merge()
+    assert stopped.value.code == 2
+    assert sent == []
+    assert "classify" in json.loads(capsys.readouterr().out.splitlines()[0])["next"]
+
+
+def test_classify_stores_the_signature_it_judged(monkeypatch, tmp_path):
+    monkeypatch.setattr(ship, "state_file", lambda: tmp_path / "ship.json")
+    monkeypatch.setattr(ship, "branch", lambda: "docs/x")
+    monkeypatch.setattr(ship, "root", lambda: tmp_path)
+    monkeypatch.setattr(ship, "collect", lambda head=None: SMALL)
+    ship.cmd_classify(ship.argparse.Namespace(files=None))
+    assert ship.load()["tested"] == ship.signature(SMALL)
