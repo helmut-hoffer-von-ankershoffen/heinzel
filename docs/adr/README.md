@@ -157,6 +157,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0170](0170-native-actions-and-chat-links-contract-v1.md) Native actions and chat links share one versioned contract, and text they carry is sent at once | accepted · 28 Nov<br>partial |  |
 | [0171](0171-hz-installs-itself-into-coding-harnesses.md) hz installs itself into coding harnesses, at user level by default | accepted · 28 Nov<br>partial |  |
 | [0172](0172-releases-run-end-to-end-in-ci.md) Releases run end to end in CI | proposed · 28 Nov<br>partial |  |
+| [0176](0176-push-notices-through-a-heinzel-relay-end-to-end-encrypted.md) Notices also reach your Apple devices as pushes, end-to-end encrypted, through a Heinzel relay | proposed · 28 Nov<br>partial |  |
 
 </div>
 <!-- adr-index:end -->

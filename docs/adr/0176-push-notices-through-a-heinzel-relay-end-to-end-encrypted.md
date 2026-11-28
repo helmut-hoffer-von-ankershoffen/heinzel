@@ -1,0 +1,125 @@
+---
+status: proposed
+date: 2026-11-28
+implementation: partial
+decision-makers: owner (transport, content, events, actions), architect (shape)
+amends: 0043
+amends-0043: notices may also reach the person's iPhone, iPad and Mac as end-to-end encrypted pushes
+related: 0027, 0046, 0068, 0115, 0120, 0160, 0170
+---
+
+# 0176: Notices also reach your Apple devices as pushes, end-to-end encrypted, through a Heinzel relay
+
+## Context and Problem Statement
+
+A notice pops up only where hz runs: in an open web app, or through the daemon's native notifier
+([0043](0043-desktop-notifications-one-policy-shown-once.md)). The iPhone and iPad apps show a notice only while they
+are open ("keep Heinzel active to receive new notices"). Apple delivers to a closed app only through the Apple Push
+Notification service (APNs), and APNs takes a request only from a holder of the app's APNs auth key. Each hz install
+can't hold that key: it is one secret per app, and every install would carry it. How does a notice reach a closed app
+without the key on every install, and without anyone but the person reading it?
+
+## Decision Drivers
+
+- The owner's decisions (2026-11-28): a small Heinzel relay holds the APNs key; full text, end-to-end encrypted, the
+  relay and Apple see only ciphertext and a device token; every kind of notice is also pushed, each switchable, on by
+  default, shown once across devices; approve, reject and inline reply from the notification, sent back over the
+  existing authenticated app connection, never through the relay.
+- Nothing is sent home ([0027](0027-nothing-is-sent-home.md)): the relay is an opt-in extra place, like chat
+  ([0160](0160-chat-is-an-extra-place-for-notices-and-questions.md)), and learns nothing it could sell or leak.
+- Merge dark ([0115](0115-merge-unfinished-work-dark-behind-named-feature-flags.md)) until the relay is deployed and
+  the APNs key exists.
+
+## Considered Options
+
+- **A Heinzel push relay with per-device HPKE encryption; actions through the app** (chosen)
+- **The APNs key in every install**: one leaked install leaks the key for every person's devices.
+- **Web Push (VAPID)**: rejected in 0043; and iOS shows Web Push only for a home-screen web app, not the native app.
+- **A third-party push service**: a vendor that sees device tokens and timing of every person, with its own account.
+- **Actions through the relay**: the relay would become a path into hz; the owner ruled it out.
+- **Actions from the background with a new per-device action credential**: a second credential next to the paired
+  device token ([0046](0046-an-installable-web-app-with-paired-devices.md)), stored by the app outside the page; not now.
+
+## Decision Outcome
+
+Chosen option: **a Heinzel push relay with per-device HPKE encryption; actions through the app**, because only the
+relay holds the APNs key, only the person's devices can read a notice, and nothing new can act on hz.
+
+**Threat model.** Adversaries: the relay's operator or a breach of it, Apple, the network, another hz install, and a
+lost locked device. The relay and Apple see the device token, the install id, the ciphertext's size and the time; never
+a title, body, kind, route or notice id. Another install can't push to a device it didn't register (routes belong to
+the install that made them). A replayed or forged relay request fails its signature and time window. A lost locked
+device shows notices on its lock screen as iOS's own settings allow, but can't approve, reject or reply without unlock
+(Face ID / passcode). Out of scope: a compromised hz install or unlocked device (it can read everything anyway), and
+traffic analysis by timing.
+
+**Key exchange.** The app generates an X25519 key pair per device in the Keychain (shared with its notification
+service extension only, never synced). Over the paired connection (the page's device token), it registers with its hz
+install: device id (random), name, platform, APNs token, APNs environment, bundle id and its public key. hz keeps the
+devices in `state_dir/notify/push/` (0700/0600) and never shows a token or key in a listing. hz encrypts each push per
+device with HPKE ([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180)) base mode, DHKEM(X25519, HKDF-SHA256),
+HKDF-SHA256, ChaCha20-Poly1305, `info` = `heinzel-push-v1` and the device id. Python uses `cryptography`'s HPKE,
+the apps CryptoKit's `HPKE` (`Curve25519_SHA256_ChachaPoly`); a fixture made by one is opened by the other in tests.
+
+**The payload**, before encryption, is JSON, at most 3,000 bytes: `v`, `type` (`notice` or `clear`), and for a notice
+its id, title, body (cut to fit), the Heinzel's name, route, kind and the actions offered; for `clear` the ids seen.
+
+**Relay API** (`https://push.heinzel.team/v1`, a Cloudflare Worker in `relay/push/`). Every request but enrolment is
+signed by the install: Ed25519 over method, path, timestamp and the body's SHA-256, within five minutes, its key
+registered once (`POST /v1/installs` with the public key, signed by it; the install id is a digest of the key).
+
+- `PUT /v1/routes/{route}` `{token, environment, topic}`: registers or rotates a device's token. The route id is
+  random, made by hz; the relay keeps only route → install, token, environment and topic.
+- `DELETE /v1/routes/{route}`: unregisters it.
+- `POST /v1/push` `{route, ciphertext, collapse, kind}`: `alert` sends `mutable-content` with a fixed placeholder
+  ("New notice") that the extension replaces; `clear` sends a background push. `collapse` is a keyed digest of the
+  notice id, the same for every device, so a later push replaces an earlier one.
+- Rate limits: 20 enrolments an hour per address, 300 pushes an hour and 3,000 a day per install, 60 an hour per route;
+  answers 429 with `Retry-After`. Bodies over 4 KB are refused.
+- APNs `410 Unregistered` or `BadDeviceToken` deletes the route and answers `410`: hz then drops the device.
+- The relay stores no payload, keeps no request logs (observability off, no `console` of bodies) and holds the APNs key
+  as a Worker secret.
+
+**Token rotation and unregister.** The app registers again on every launch and whenever APNs gives it a new token; the
+same device id updates its route. Turning push off in the app, forgetting the device in Settings, or a `410` removes the
+device from hz and its route from the relay. A device's key pair is replaced when the app is reinstalled.
+
+**Which notices, when, shown once.** Everything that pops up today is also pushed under the same policy (kinds, quiet
+mode, working hours, rate limit); `[system.notify] push` switches pushing on (off by default while dark) and
+`push_<kind>` each kind (on by default). A notice is pushed when it is due, unless a head watches (the open web app
+shows it) or it was already shown. When it is shown or acknowledged anywhere, hz sends `clear` to every device, which
+removes it from Notification Center. The Mac app takes the same pushes and posts them itself; it is the app, not the
+daemon's notifier, so a person with both sees the daemon's pop-up only when push is off.
+
+**Actions.** A notice in a Heinzel chat offers Reply (inline text); a notice that offers a decision offers Approve and
+Reject. Each action requires unlock (`authenticationRequired`) and opens the app (`foreground`), which hands it to the
+page: Reply sends the text into that chat at once, as `compose` does
+([0170](0170-native-actions-and-chat-links-contract-v1.md)); Approve and Reject open the notice's review, where the
+existing approval path decides. Nothing acts through the relay or from a locked device.
+
+**Dark.** Behind the feature `push_notices`: off, hz registers no device, sends nothing, and Settings shows nothing.
+
+### Consequences
+
+- Good: notices reach a closed iPhone, iPad or Mac app, readable only there.
+- Good: the relay is small, stateless but for routing, and holds the only APNs key.
+- Bad: a new service the project must run, pay for and keep up; until then the feature stays dark.
+- Bad: a new direct dependency (`cryptography`, already installed through `mcp`); the relay learns when notices happen.
+- Bad: Approve and Reject open the review rather than deciding from the banner: the review's exact terms are the trusted
+  boundary ([0068](0068-human-approval-proofs-and-head-parity.md), [0120](0120-channels-carry-notices-and-approval-claims.md)), and a decision without them would bypass it.
+- Bad: iOS throttles background pushes, so `clear` is best effort; the app also clears on opening.
+
+### Confirmation
+
+Unit tests of the sender fail when a payload leaves hz unencrypted, a switched-off kind or a watched notice is pushed,
+a shown notice sends no `clear`, or a `410` keeps the device; a Python-made fixture must open in the Swift decryption
+test. The relay's Vitest suite fails when an unsigned, stale or foreign request is accepted, a limit is not enforced,
+or a body is logged or stored.
+
+## More Information
+
+Built in 0.9.59, dark: this record, the relay (not deployed), hz's devices, sender, settings and per-kind switches, the
+web settings, the Apple extension, categories and the hand-over of actions. Still to do by the owner: create the APNs
+key, deploy the relay with its secrets, enable the Push Notifications capability and the extension's App ID, then
+switch `push_notices` on. Open: whether Cloudflare Workers reach APNs over HTTP/2 as needed must be verified at deploy;
+if not, the relay runs as a small container with the same API.
