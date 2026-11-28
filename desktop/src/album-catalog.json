@@ -60,6 +60,10 @@
             "bytes": 9565411,
             "sha256": "487b32c3ded8d104300b95e225360065924f03f8a502eea0657c4fc809dd8e9f",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 105.782,
+            "offsetSeconds": 0.1301
           }
         },
         {
@@ -94,6 +98,10 @@
             "bytes": 9623949,
             "sha256": "26b8eebc32f3c24ab06cbd3bb283c3048aaff24dedad4d01544b7a9e5cf3dc80",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 121.914,
+            "offsetSeconds": 0.4664
           }
         },
         {
@@ -179,6 +187,10 @@
             "bytes": 9531088,
             "sha256": "6ed4562b140ebe94fbe917759ea28c7127082a51e19b91916b01da5981cf161f",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 93.487,
+            "offsetSeconds": 0.6112
           }
         },
         {
@@ -213,6 +225,10 @@
             "bytes": 9594473,
             "sha256": "bf9d8716d19c0222e54c4ab4fbe03199948f9768f059ea020b53cb698e571ed8",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 97.172,
+            "offsetSeconds": 0.1662
           }
         },
         {
@@ -247,6 +263,10 @@
             "bytes": 9519683,
             "sha256": "6b41b0b97ccde1a1debd58a368ced03164a52a6a596256cded200ede654f1888",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 124.106,
+            "offsetSeconds": 0.1414
           }
         },
         {
@@ -281,6 +301,10 @@
             "bytes": 9464743,
             "sha256": "ed95ce26289bbcb7d6010259b6ef809b9ecc7c5e2afe6776a5b1cb2b4418c8bc",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.967,
+            "offsetSeconds": 0.2166
           }
         },
         {
@@ -332,6 +356,10 @@
             "bytes": 9510657,
             "sha256": "3e22aea44ead782e8acf7d14ba91f97e796d5f58810c2ccc1d34a3f64106ffd2",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 124.984,
+            "offsetSeconds": 0.3599
           }
         },
         {
@@ -366,6 +394,10 @@
             "bytes": 9274317,
             "sha256": "523ef507c5adf47e5aa676ab7a96636eb3af16a475b35a92530a4bc3b4ec75dc",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 98.435,
+            "offsetSeconds": 0.1629
           }
         },
         {
@@ -400,6 +432,10 @@
             "bytes": 9940833,
             "sha256": "3488b7fb8c0cf75d9edb049e03312ae368863a293224ed85d1cd1ce04b20bccf",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 122.008,
+            "offsetSeconds": 0.102
           }
         },
         {
@@ -417,6 +453,10 @@
             "bytes": 1214558,
             "sha256": "5bc6191da77fef8bf76a1ac2a3a5af4de72c5673e131f774f409aacd358f7828",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 147.862,
+            "offsetSeconds": 0.2964
           }
         },
         {
@@ -434,6 +474,10 @@
             "bytes": 9564514,
             "sha256": "22feaed174e72ef94a2532ad25e46cd363105ebb8687401ff1611df92f06fac3",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 130.101,
+            "offsetSeconds": 0.078
           }
         },
         {
@@ -485,6 +529,10 @@
             "bytes": 8991043,
             "sha256": "5169e0124a28e1a52554329192b87bedb1f5d09c51db9b9e02421bb226925363",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 96.676,
+            "offsetSeconds": 0.3303
           }
         },
         {
@@ -519,6 +567,10 @@
             "bytes": 9353687,
             "sha256": "6c9ffe5daa48b8f23da8a5ee1b0d46f5ff89ed42fac1262908d0c584fa1a5589",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 102.428,
+            "offsetSeconds": 0.4287
           }
         },
         {
@@ -553,6 +605,10 @@
             "bytes": 9547751,
             "sha256": "a7bb9533ab27a676483a2e14ec5443fbd103acb481dcf396e0a0a7ae56edb22d",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 129.948,
+            "offsetSeconds": 0.3184
           }
         },
         {
@@ -570,6 +626,10 @@
             "bytes": 1407269,
             "sha256": "47162cb197d9c913b7c5331a469f3225036ce8eff9de4e87e3af9a0b7cda34e7",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 112.33,
+            "offsetSeconds": 0.165
           }
         },
         {
@@ -587,6 +647,10 @@
             "bytes": 9429655,
             "sha256": "e4aaa200ca006877d867b1ecb00afe1eedd8e94b28c0beae15988db94833a6e0",
             "mimeType": "video/mp4"
+          },
+          "beat": {
+            "bpm": 130.015,
+            "offsetSeconds": 0.4118
           }
         },
         {
