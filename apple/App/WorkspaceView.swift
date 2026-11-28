@@ -62,6 +62,8 @@ struct WorkspaceView: WebRepresentable {
     private func makeWebView(_ context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlaybackIfSupported()
+        // The player's Full screen button takes the artwork or video element itself full screen (myc3g).
+        configuration.preferences.isElementFullscreenEnabled = true
         #if os(macOS)
         configuration.applicationNameForUserAgent = [configuration.applicationNameForUserAgent, "HeinzelAlbum/1"].compactMap { $0 }.joined(separator: " ")
         #endif
@@ -230,6 +232,10 @@ struct WorkspaceView: WebRepresentable {
     addEventListener("pointerdown", activate, true);
     addEventListener("pointerup", event => {
         if (event.target instanceof HTMLInputElement && event.target.hasAttribute("data-album-seek")) activate(event);
+    }, true);
+    // A track chosen from the album's native select menu reaches the page only as a trusted change event.
+    addEventListener("change", event => {
+        if (event.target instanceof HTMLSelectElement && event.target.hasAttribute("data-album-track")) activate(event);
     }, true);
     addEventListener("keydown", activate, true);
     addEventListener("click", activate, true);

@@ -4,7 +4,16 @@
 // nothing overlaps); floating it is a card over the content that can be dragged, moved with the arrow keys, and
 // snapped back by letting go near the dock spot. In the collapsed rail the docked card is hidden, with playback
 // controlled by the rail button; the same iframe remains mounted when the full sidebar returns.
-import { ExternalLink, GripHorizontal, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import {
+  ExternalLink,
+  GripHorizontal,
+  Maximize2,
+  Minimize2,
+  MoveDiagonal2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
+} from "lucide-react";
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -30,6 +39,23 @@ const HEADER = 44;
 /** Movement under this many pixels is a click, not a drag. */
 const DRAG_PX = 6;
 const STEP = 16;
+/** The narrowest a floating card is resized to: the provider's 200px minimum plus its borders. */
+export const MIN_WIDTH = 202;
+/** The widest: beyond this the card covers the content it accompanies. */
+export const MAX_WIDTH = 960;
+/** Media keep their aspect, so height follows width; a resize stops where the card would leave the window. */
+export function resizedWidth(
+  wanted: number,
+  card: { width: number; height: number },
+  viewport: { width: number; height: number },
+): number {
+  const widest = Math.max(1, Math.min(MAX_WIDTH, viewport.width));
+  const narrowest = Math.min(MIN_WIDTH, widest);
+  // Height grows with width (artwork and video are aspect-locked); keep the whole card inside the window.
+  const tallest = card.width > 0 && card.height > 0 ? (card.width * viewport.height) / card.height : widest;
+  const grow = wanted > card.width ? Math.max(card.width, Math.min(widest, tallest)) : widest;
+  return Math.round(Math.max(narrowest, Math.min(wanted, grow)));
+}
 
 type Props = {
   title: string;
@@ -206,6 +232,51 @@ export function PlayerCard({
     floatAt((pref.x ?? rect?.left ?? 0) + by[0], (pref.y ?? rect?.top ?? 0) + by[1]);
   };
 
+  const resizing = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
+  const cardSize = () => {
+    const rect = card.current?.getBoundingClientRect();
+    return { width: rect?.width || geometry.width, height: rect?.height || HEADER };
+  };
+  const resizeTo = (wanted: number) => setFloatingWidth(resizedWidth(wanted, cardSize(), viewport));
+  const resizeDown = (edge: "x" | "y" | "xy") => (event: PointerEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const now = cardSize();
+    resizing.current = {
+      x: edge === "y" ? Number.NaN : event.clientX,
+      y: edge === "x" ? Number.NaN : event.clientY,
+      ...now,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  const resizeMove = (event: PointerEvent<HTMLElement>) => {
+    const r = resizing.current;
+    if (!r) return;
+    const byX = Number.isNaN(r.x) ? 0 : event.clientX - r.x;
+    // Dragging down grows the card by the same proportion as its aspect.
+    const byY = Number.isNaN(r.y) ? 0 : ((event.clientY - r.y) * r.width) / Math.max(1, r.height);
+    const by = Math.abs(byX) >= Math.abs(byY) ? byX : byY;
+    setFloatingWidth(resizedWidth(r.width + by, { width: r.width, height: r.height }, viewport));
+  };
+  const resizeUp = () => {
+    resizing.current = null;
+  };
+  const resizeKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const step = event.shiftKey ? STEP * 4 : STEP;
+    const by: Record<string, number> = { ArrowLeft: -step, ArrowUp: -step, ArrowRight: step, ArrowDown: step };
+    const delta = by[event.key];
+    if (event.key === "Home") resizeTo(MIN_WIDTH);
+    else if (event.key === "End") resizeTo(MAX_WIDTH);
+    else if (delta !== undefined) resizeTo(cardSize().width + delta);
+    else return;
+    event.preventDefault();
+  };
+  const edges = {
+    onPointerMove: resizeMove,
+    onPointerUp: resizeUp,
+    onPointerCancel: resizeUp,
+  };
+
   useEffect(() => {
     if (!chromeIntent) return;
     if (chromeIntent.action === "close") onClose();
@@ -282,7 +353,7 @@ export function PlayerCard({
       {/* Keep this wrapper mounted through every mode: moving an iframe would restart playback. Native guests
           outside the viewport are hidden by useNativeSurface; their existing header help remains reachable here. */}
       <div style={subminimum ? { minWidth: 200 } : undefined}>
-        {artwork}
+        {artwork && <ArtworkStage>{artwork}</ArtworkStage>}
         <header
           onPointerDown={down}
           onPointerMove={move}
@@ -294,7 +365,9 @@ export function PlayerCard({
           className="flex flex-wrap cursor-grab touch-none items-center gap-1 px-3 py-1.5 active:cursor-grabbing"
         >
           <div className="min-w-0 flex-1">
-            <p className={cn("text-ui-sm font-medium", artwork ? "line-clamp-2" : "truncate")}>{title}</p>
+            <p title={title} className={cn("text-ui-sm font-medium", artwork ? "line-clamp-2" : "truncate")}>
+              {title}
+            </p>
             <div className="truncate text-xs text-muted-foreground">
               {sourceUrl ? (
                 <>
@@ -348,17 +421,35 @@ export function PlayerCard({
         </header>
         {children}
         {!docked && viewport.width >= 218 && (
-          <label className="flex items-center gap-2 px-3 py-1 text-ui-sm">
-            {t("sound.playerWidth")}
-            <input
-              type="range"
-              min={Math.min(202, Math.floor(geometry.width))}
-              max={Math.floor(viewport.width)}
-              value={Math.round(geometry.width)}
-              onChange={(event) => setFloatingWidth(event.currentTarget.valueAsNumber)}
-              className="min-w-0 flex-1"
+          <>
+            {/* Window-like resizing: the right and bottom borders drag; the corner is also the keyboard control. */}
+            <div
+              aria-hidden
+              data-player-resize="x"
+              className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize touch-none"
+              onPointerDown={resizeDown("x")}
+              {...edges}
             />
-          </label>
+            <div
+              aria-hidden
+              data-player-resize="y"
+              className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize touch-none"
+              onPointerDown={resizeDown("y")}
+              {...edges}
+            />
+            <button
+              type="button"
+              data-player-resize="xy"
+              aria-label={t("sound.resize")}
+              title={t("sound.resize")}
+              className="absolute right-0 bottom-0 grid size-6 cursor-nwse-resize touch-none place-items-center rounded-br-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onPointerDown={resizeDown("xy")}
+              onKeyDown={resizeKey}
+              {...edges}
+            >
+              <MoveDiagonal2 aria-hidden className="size-3.5 rotate-90" />
+            </button>
+          </>
         )}
       </div>
     </section>
@@ -371,4 +462,71 @@ export function floatingPlayerGeometry(available: number, requestedWidth = WIDTH
   const width = Number.isFinite(available) ? Math.max(0, available) : 200;
   const fit = Math.min(width, requestedWidth);
   return { width: fit, border: fit < 202 || width < 218 ? 0 : 1 };
+}
+
+/**
+ * The artwork or video with a Full screen button at its top left. The same element goes full screen (the browser's
+ * element full screen where it exists, else it fills the window), so nothing remounts and playback goes on at the same
+ * position; Escape or the button leaves it.
+ */
+function ArtworkStage({ children }: { children: ReactNode }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const [native, setNative] = useState(false);
+  const [filled, setFilled] = useState(false);
+  const full = native || filled;
+  useEffect(() => {
+    const change = () => setNative(Boolean(stage.current) && document.fullscreenElement === stage.current);
+    document.addEventListener("fullscreenchange", change);
+    return () => document.removeEventListener("fullscreenchange", change);
+  }, []);
+  useEffect(() => {
+    if (!filled) return;
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setFilled(false);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [filled]);
+  const toggle = () => {
+    const element = stage.current;
+    if (!element) return;
+    if (native) {
+      void document.exitFullscreen?.();
+      return;
+    }
+    if (filled) {
+      setFilled(false);
+      return;
+    }
+    if (typeof element.requestFullscreen === "function")
+      element.requestFullscreen().catch(() => setFilled(true)); // refused (an iPhone, a policy): fill the window
+    else setFilled(true);
+  };
+  const label = t(full ? "sound.exitFullScreen" : "sound.fullScreen");
+  return (
+    <div
+      ref={stage}
+      data-player-stage=""
+      data-fullscreen={full ? "true" : undefined}
+      className={cn(
+        "group/stage relative",
+        full &&
+          "flex items-center justify-center bg-black [&_img]:aspect-auto [&_img]:size-full [&_img]:object-contain [&_video]:size-full",
+        filled && "fixed inset-0 z-(--layer-popover)",
+      )}
+    >
+      {children}
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        onClick={toggle}
+        className="absolute top-2 left-2 grid size-8 place-items-center rounded-md bg-black/45 text-white opacity-80 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+      >
+        {full ? <Minimize2 aria-hidden className="size-4" /> : <Maximize2 aria-hidden className="size-4" />}
+      </button>
+    </div>
+  );
 }
