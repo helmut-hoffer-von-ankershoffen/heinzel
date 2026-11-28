@@ -155,11 +155,10 @@ describe("message states", () => {
     const recovery = within(await chat.findByRole("region", { name: "Resolve an uncertain turn" }));
     expect(chat.getByLabelText("Message Helmi")).toBeDisabled();
     expect(chat.queryByRole("button", { name: "Answer this earlier message" })).not.toBeInTheDocument();
-    const cancel = await recovery.findByRole("button", { name: "Set aside this unstarted turn" });
-    expect(cancel).toBeDisabled();
-    await userEvent.click(recovery.getByRole("checkbox", { name: /expired, unstarted input/ }));
-    await userEvent.click(cancel);
-    await userEvent.click(await recovery.findByRole("button", { name: "Continue conversation" }));
+    // bmfv: never started and no longer kept is "not sent", one Try again; the server re-checks it never started.
+    expect(await recovery.findByText("Not sent. Write it again to retry.")).toBeInTheDocument();
+    expect(recovery.queryByRole("checkbox")).not.toBeInTheDocument();
+    await userEvent.click(recovery.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(chat.getByLabelText("Message Helmi")).toBeEnabled());
     expect(paths(calls, "/api/heinzel/answer-chat")).toHaveLength(0);
     expect(paths(calls, "/api/heinzel/abandon-chat-turn")).toHaveLength(1);
@@ -187,7 +186,7 @@ describe("message states", () => {
     renderAt("/doctor");
     const chat = within(await screen.findByRole("complementary", { name: "Chat" }));
     const recovery = within(await chat.findByRole("region", { name: "Resolve an uncertain turn" }));
-    await userEvent.click(await recovery.findByRole("checkbox", { name: /expired, unstarted input/ }));
+    await recovery.findByRole("button", { name: "Try again" });
     status = "unresolved";
     await userEvent.click(recovery.getByRole("button", { name: "Check saved turn" }));
     expect(await recovery.findByRole("checkbox", { name: /will not retry/ })).not.toBeChecked();
