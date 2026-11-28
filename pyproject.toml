@@ -62,7 +62,7 @@ dev = [
     "shellcheck-py>=0.10",
     "types-croniter>=6.2.4",
     "types-pyyaml>=6.0.12",
-    "typos>=1.51",
+    "typos==1.51.1", # heinzel-plugin-tools 0.4.2 pins it (scripts/plugin-tooling-requirements.txt)
     "zizmor>=1.31",
 ]
 # The documentation site and the recordings of every plugin's page (ADR 0082): `make docs-site`, `make docs-record`.
