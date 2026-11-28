@@ -25,6 +25,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._session_repository",
     "heinzel.modules.heinzel._source_suggestions",
+    "heinzel.modules.heinzel._user_chat_models",
 ]
 
 import asyncio
@@ -115,9 +116,9 @@ from heinzel.modules.heinzel._session_models import (
 )
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 from heinzel.modules.heinzel._source_suggestions import SourceSuggestion, latest_source_suggestion
-from heinzel.modules.heinzel._user_chat import (
+from heinzel.modules.heinzel._user_chat import UserChatService
+from heinzel.modules.heinzel._user_chat_models import (
     UserChatAnswer,
-    UserChatService,
     UserToolActivity,
     UserTurnResolution,
     UserTurnState,

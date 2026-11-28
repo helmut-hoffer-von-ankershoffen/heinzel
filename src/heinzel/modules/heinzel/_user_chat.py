@@ -28,8 +28,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from pydantic import BaseModel, Field
-
 from heinzel import Config, CurrentUser, HeinzelError, Kernel, Notifications, SessionEvent, UsageEntry
 from heinzel.kernel import (
     PRIVATE_WRITE,
@@ -57,12 +55,15 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import (
     QUESTION_ASKED,
     BackendBinding,
-    RequestId,
-    SessionId,
-    SessionMessage,
 )
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
-from heinzel.modules.heinzel._turn_activity import ToolActivity, TurnActivityProjection, interactive_turn_id
+from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
+from heinzel.modules.heinzel._user_chat_models import (
+    UserChatAnswer,
+    UserToolActivity,
+    UserTurnResolution,
+    UserTurnState,
+)
 
 if TYPE_CHECKING:
     from pydantic_ai.capabilities import AbstractCapability
@@ -140,43 +141,6 @@ class PluginTurnChoice:
             "effort": self.effort,
             "budget_mode": self.limits.subscription_budget_mode,
         }
-
-
-class UserChatAnswer(BaseModel):
-    """A persisted answer for exactly the accepted request; not a schedule or approval."""
-
-    session_id: SessionId = Field(description="The authenticated owner's durable agent session.")
-    request_id: RequestId = Field(description="The accepted message request answered by this turn.")
-    message: SessionMessage = Field(description="The persisted assistant reply for this exact request.")
-
-
-class UserTurnResolution(BaseModel):
-    """The exact stopped turn was explicitly set aside, not replayed or undone."""
-
-    session_id: SessionId = Field(description="The authenticated owner's durable agent session.")
-    request_id: RequestId = Field(description="The stopped request explicitly set aside by its owner.")
-    status: Literal["abandoned"] = Field(
-        default="abandoned", description="The turn was set aside without replaying or undoing possible effects."
-    )
-
-
-class UserTurnState(BaseModel):
-    """The recorded state of one owner-bound turn; unresolved may still be running."""
-
-    session_id: SessionId = Field(description="The authenticated owner's durable agent session.")
-    request_id: RequestId = Field(description="The accepted request whose journal state was inspected.")
-    status: Literal["pending", "unresolved", "abandoned", "completed"] = Field(
-        description="Recorded request state; an unresolved turn may still be running."
-    )
-
-
-class UserToolActivity(BaseModel):
-    """Owner-private, host-observed tool decisions without arguments or secrets."""
-
-    session_id: SessionId = Field(description="The authenticated owner's durable agent session.")
-    items: list[ToolActivity] = Field(
-        max_length=100, description="Recent host-recorded tool events, with no arguments or credentials."
-    )
 
 
 class _ClaudeVerifier:
