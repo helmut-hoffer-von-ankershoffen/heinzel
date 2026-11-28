@@ -314,9 +314,13 @@ struct WorkspaceView: WebRepresentable {
 
     private func updateWidgetActivity(_ coordinator: Navigation) {
         coordinator.reportWidgetBackendUnsupported = reportWidgetBackendUnsupported
+        coordinator.isWidgetWorkspaceCurrent = isWidgetWorkspaceCurrent
         guard isSelected() else { return }
         coordinator.refreshWorkspaceVersion(revision: versionRefreshRevision)
         promptComposer?.navigation = coordinator
+        #if os(macOS)
+        MenuBarWorkspaceLink.shared.navigation = coordinator
+        #endif
         coordinator.setWidgetActivityEnabled(reportsWidgetActivity, revision: widgetRefreshRevision)
         if let chatRequest { coordinator.openChat(chatRequest) }
     }

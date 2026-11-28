@@ -34,16 +34,22 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private var widgetRefreshRevision = 0
     private var chatLink = ChatDeepLink()
 
-    func sendPrompt(_ request: NativePromptRequest) async -> NativePromptOutcome {
+    func sendPrompt(_ request: NativePromptRequest,
+                    onDelivered: (@MainActor () -> Void)? = nil) async -> NativePromptOutcome {
         guard request.isValid, let workspace,
               request.workspaceScope == ActivityWidgetData.currentScope(for: endpoint.origin), isWidgetWorkspaceCurrent(), widgetContextCurrent,
               hasCommittedWorkspace, case .idle = provisionalLoad,
               workspace.url.map(endpoint.owns) == true else { return .unavailable }
         let revision = documentRevision
+        let arguments: [String: Any] = [
+            "sessionID": request.recipientID, "requestID": request.requestID, "prompt": request.text
+        ]
+        let current = { [self] in
+            revision == documentRevision && isWidgetWorkspaceCurrent() && widgetContextCurrent &&
+                workspace.url.map(endpoint.owns) == true
+        }
         do {
-            let result = try await inspectWorkspace(in: workspace, arguments: [
-                "sessionID": request.recipientID, "requestID": request.requestID, "prompt": request.text
-            ], body: """
+            let inbox = try await inspectWorkspace(in: workspace, arguments: arguments, body: """
                 const response = await fetch('/api/heinzel/chat', {
                     ...options, method: 'POST',
                     headers: { ...options.headers, 'Content-Type': 'application/json' },
@@ -56,7 +62,17 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 if (answer.session_id !== sessionID || answer.request_id !== requestID ||
                     !['started', 'queued', 'steered'].includes(answer.disposition) ||
                     !Number.isInteger(answer.inbox_position) || answer.inbox_position <= 0) return 'unconfirmed';
-                // Acceptance only writes the inbox. The answer operation runs or safely recovers this exact turn.
+                return 'delivered';
+                """) as? String
+            guard current() else { return .unconfirmed }
+            switch inbox {
+            case "delivered": onDelivered?()
+            case "sign-in", "": return .signIn
+            case "rejected": return .rejected
+            default: return .unconfirmed
+            }
+            // Acceptance only writes the inbox. The answer operation runs or safely recovers this exact turn.
+            let result = try await inspectWorkspace(in: workspace, arguments: arguments, body: """
                 const reply = await fetch('/api/heinzel/answer-chat', {
                     ...options, method: 'POST', signal: AbortSignal.timeout(300000),
                     headers: { ...options.headers, 'Content-Type': 'application/json' },
@@ -67,16 +83,28 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 return result.session_id === sessionID && result.request_id === requestID &&
                     result.message?.role === 'assistant' ? 'accepted' : 'unconfirmed';
                 """) as? String
-            guard revision == documentRevision, isWidgetWorkspaceCurrent(), widgetContextCurrent,
-                  workspace.url.map(endpoint.owns) == true else { return .unconfirmed }
-            if result == "accepted" { return .accepted }
-            if result == "sign-in" || result == "" { return .signIn }
-            if result == "rejected" { return .rejected }
-            return .unconfirmed
+            guard current() else { return .unconfirmed }
+            return result == "accepted" ? .accepted : .unconfirmed
         } catch {
             return .unconfirmed
         }
     }
+
+    #if os(macOS)
+    /// The calendar surface of this workspace with its current session, for the menu bar panel's own view.
+    func menuBarCalendarURL() async -> URL? {
+        guard let workspace, isWidgetWorkspaceCurrent(), widgetContextCurrent, hasCommittedWorkspace,
+              case .idle = provisionalLoad, workspace.url.map(endpoint.owns) == true,
+              let token = try? await inspectWorkspace(in: workspace, body: "return token;") as? String,
+              token.wholeMatch(of: /[A-Za-z0-9_-]{32,}/) != nil,
+              workspace.url.map(endpoint.owns) == true,
+              var url = URLComponents(url: endpoint.origin, resolvingAgainstBaseURL: false) else { return nil }
+        url.path = "/"
+        url.queryItems = [URLQueryItem(name: "surface", value: "menubar-calendar")]
+        url.fragment = "token=" + token
+        return url.url
+    }
+    #endif
 
     func openChat(_ request: HeinzelChatRequest) {
         guard NativeRoute.isSessionID(request.id),
@@ -266,7 +294,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private weak var noticeAlert: UIAlertController?
     #endif
     private let reportError: (WorkspaceProblem) -> Void
-    private let isWidgetWorkspaceCurrent: () -> Bool
+    var isWidgetWorkspaceCurrent: () -> Bool
     private let isMenuWorkspaceCurrent: () -> Bool
     private let openWorkspaceChooser: () -> Bool
     private let selectedWorkspaceName: () -> String?

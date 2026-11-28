@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "@/App";
 import { dropStaleSession, pairDevice } from "@/api/device";
 import { adoptToken, deviceToken, sessionToken } from "@/api/token";
+import { isMenuBarSurface, MenuBarSurface } from "@/layout/MenuBarCalendar";
 import { applyTheme } from "@/layout/theme";
 import { captureInstallPrompt } from "@/pwa/install";
 import { registerServiceWorker } from "@/pwa/register";
@@ -12,33 +13,55 @@ import "./index.css";
 // HTML's scripts are the frontend identity a verified update checks, and only hashed /assets/ files belong to it.
 import "../public/boot-retry.js";
 
-// If the app has not mounted after a while (hz went away while it started), retry with backoff and reload once hz
-// answers, like the offline page.
-(globalThis as { hzBootRetry?: { start: (mode: string) => void } }).hzBootRetry?.start("watch");
+// The Mac menu bar panel loads only the calendar pane: no pairing, service worker or boot retry of its own; the app
+// window owns those.
+if (isMenuBarSurface()) {
+  applyTheme();
+  adoptToken();
+  // The panel draws its own material behind the page, and the app's splash never belongs to it.
+  document.getElementById("splash")?.remove();
+  document.documentElement.style.background = "transparent";
+  document.body.style.background = "transparent";
+  const surface = document.getElementById("root");
+  if (surface)
+    createRoot(surface).render(
+      <StrictMode>
+        <MenuBarSurface />
+      </StrictMode>,
+    );
+} else {
+  await startApp();
+}
 
-applyTheme();
-captureInstallPrompt(); // before the browser fires it, so "Install app" can offer it later
-window.addEventListener("load", () => void registerServiceWorker());
-// A new `#token=…` (e.g. after `hz ui` restarted) replaces the stored one and starts the app afresh. Registered before
-// anything awaits, so a link arriving meanwhile is not missed.
-window.addEventListener("hashchange", () => {
-  if (new URLSearchParams(window.location.hash.replace(/^#/, "")).has("token")) {
-    adoptToken();
-    window.location.reload();
+async function startApp() {
+  // If the app has not mounted after a while (hz went away while it started), retry with backoff and reload once hz
+  // answers, like the offline page.
+  (globalThis as { hzBootRetry?: { start: (mode: string) => void } }).hzBootRetry?.start("watch");
+
+  applyTheme();
+  captureInstallPrompt(); // before the browser fires it, so "Install app" can offer it later
+  window.addEventListener("load", () => void registerServiceWorker());
+  // A new `#token=…` (e.g. after `hz ui` restarted) replaces the stored one and starts the app afresh. Registered before
+  // anything awaits, so a link arriving meanwhile is not missed.
+  window.addEventListener("hashchange", () => {
+    if (new URLSearchParams(window.location.hash.replace(/^#/, "")).has("token")) {
+      adoptToken();
+      window.location.reload();
+    }
+  });
+  let session = adoptToken();
+  // With the link `hz ui` opened, pair this browser once, so the app reopens from the Dock without one (ADR 0046); the
+  // splash says "Signing you in…" meanwhile.
+  splash.send({ type: "pairing" });
+  await dropStaleSession(); // a window that outlived `hz ui` carries a dead session token: use the device token instead
+  session = sessionToken();
+  void pairDevice().finally(() => splash.send({ type: "paired" }));
+  const root = document.getElementById("root");
+  if (root) {
+    createRoot(root).render(
+      <StrictMode>
+        <App hasToken={session !== null || deviceToken() !== null} />
+      </StrictMode>,
+    );
   }
-});
-let session = adoptToken();
-// With the link `hz ui` opened, pair this browser once, so the app reopens from the Dock without one (ADR 0046); the
-// splash says "Signing you in…" meanwhile.
-splash.send({ type: "pairing" });
-await dropStaleSession(); // a window that outlived `hz ui` carries a dead session token: use the device token instead
-session = sessionToken();
-void pairDevice().finally(() => splash.send({ type: "paired" }));
-const root = document.getElementById("root");
-if (root) {
-  createRoot(root).render(
-    <StrictMode>
-      <App hasToken={session !== null || deviceToken() !== null} />
-    </StrictMode>,
-  );
 }
