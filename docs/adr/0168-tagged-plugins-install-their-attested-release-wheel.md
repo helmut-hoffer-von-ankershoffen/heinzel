@@ -16,7 +16,9 @@ related: 0094, 0134
 commit to the commit of its newest release tag. It checks that the tag still names the announced commit and that the
 installed metadata says the tag's version, but nothing checks who made the tag or the commit: anyone who can push a
 tag to the plugin repository can publish an update that installs itself. ADR 0137 says nothing about signatures or
-provenance. The plugin release workflow (`heinzel-plugins` `release.yml`) already builds each release once, verifies
+provenance.
+
+The plugin release workflow (`heinzel-plugins` `release.yml`) already builds each release once, verifies
 it, and attests its distributions with build provenance (`actions/attest-build-provenance`). Core already installs
 only distributions whose attestation is verified ([ADR 0134](0134-promote-signed-core-release-artifacts-to-pypi.md)).
 How does a tagged plugin get the same guarantee?

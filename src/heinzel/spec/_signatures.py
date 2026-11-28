@@ -71,7 +71,8 @@ def annotation_texts(func: object) -> dict[str, str] | None:
         texts = annotationlib.annotations_to_string(fake(annotationlib.Format.VALUE_WITH_FAKE_GLOBALS))
     except Exception:  # noqa: BLE001 - the caller reads the whole signature instead
         return None
-    return texts if all(isinstance(text, str) for text in texts.values()) else None
+    found: dict[str, object] = {**texts}  # typed as text, but a stringifier may still hand back other values
+    return texts if all(isinstance(text, str) for text in found.values()) else None
 
 
 def _unannotated(func: types.FunctionType) -> inspect.Signature:

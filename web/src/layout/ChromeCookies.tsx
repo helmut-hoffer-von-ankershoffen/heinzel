@@ -241,7 +241,7 @@ function ImportDialog({
           {failure && <p role="alert">{failure}</p>}
         </div>
         <div className="px-5 pb-4">
-          <PaneActions>
+          <PaneActions words="all">
             <PaneAction primary icon={Download} onClick={() => void run()} disabled={!chosen.size || running}>
               {t("cookies.run")}
             </PaneAction>

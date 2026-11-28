@@ -29,7 +29,8 @@ from heinzel.kernel.install._uninstall_journal import RemovalCapture, RemovalJou
 if TYPE_CHECKING:
     from heinzel.modules.system.daemon._mutation_scope import DaemonRemoval
     from heinzel.modules.system.daemon._service import DaemonService
-    from heinzel.modules.system.lifecycle._service import WebRemoval, WebService
+    from heinzel.modules.system.lifecycle._service import WebService
+    from heinzel.modules.system.lifecycle._web_models import WebRemoval
 
 
 def uninstall_installation(

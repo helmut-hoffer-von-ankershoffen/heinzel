@@ -100,7 +100,7 @@ class Settings(ModuleSettings):
     expert: bool = Field(
         default=False,
         title="Expert mode",
-        description="List every command in help, shell completion and the web app, not just the everyday ones. "
+        description="List every command in help, shell completion and the web app, not only the everyday ones. "
         "Hidden commands still work, and MCP and REST always list everything. Turn it on or off with hz system "
         "expert; a project's settings can't.",
         json_schema_extra={"x-hidden": True},  # its own switch in General says what it does now

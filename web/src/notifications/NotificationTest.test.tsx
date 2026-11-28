@@ -116,7 +116,7 @@ describe("The notification test", () => {
     await user.click(within(result).getByRole("button", { name: "Install background service" }));
     const confirm = await screen.findByRole("dialog", { name: /Keep my Heinzelmännchen working/ });
     expect(confirm).not.toHaveTextContent("hz system daemon install"); // Expert mode only
-    expect(confirm).toHaveTextContent("checks for due work");
+    expect(confirm).toHaveTextContent("runs each task on time");
     await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
     expect(opened).not.toHaveBeenCalled();
     window.removeEventListener(OPEN_TERMINAL, opened);

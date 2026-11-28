@@ -1,6 +1,13 @@
-"""What the web service reports: its observed status, a restart request and an integration change."""
+"""What the web service reports and holds: its observed status, a restart request, an integration change, a removal."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
 
 from pydantic import BaseModel, Field
+
+from heinzel.kernel.install._tool_uninstall import OwnedFile
 
 
 class WebStatus(BaseModel):
@@ -33,3 +40,22 @@ class WebChange(BaseModel):
         default_factory=dict, description="Exact integration files, containing no credentials."
     )
     status: WebStatus = Field(description="The independently observed service state.")
+
+
+class WebStop(Protocol):
+    """Stopping a historical launcher additionally requires the coordinator's exact compatibility token."""
+
+    def __call__(self, token: str | None = None) -> None:
+        """Stop only after every required fence is owned by this operation."""
+        ...
+
+
+@dataclass(frozen=True)
+class WebRemoval:
+    """One held, preflighted integration: stopping and final file cleanup are separate operations."""
+
+    files: tuple[OwnedFile, ...]
+    stop: WebStop
+    finish: Callable[[], WebChange]
+    manager_units: dict[str, dict[str, object]]
+    compatibility_gates: tuple[Path, ...] = ()

@@ -472,6 +472,13 @@ def test_an_open_app_window_reconnects_when_the_daemon_restarts_on_the_same_port
         _stop_ui(ui)
 
 
+@pytest.mark.timeout(600)
+def test_the_reconnect_observers_see_a_real_failing_probe_and_a_cleared_splash():
+    """The waits the reconnect drivers share, proven in a real browser against fixed pages, with no server."""
+    driven = _node(_browser_ready("chromium"), "reconnect-observation-proof")
+    assert driven.returncode == 0, driven.stdout + driven.stderr
+
+
 @pytest.mark.timeout(900)
 @pytest.mark.parametrize("engine", ["chromium", "webkit"])
 def test_an_installed_window_opened_while_hz_is_down_opens_the_app_by_itself_when_hz_returns(

@@ -27,6 +27,7 @@ import {
 import { createPortal } from "react-dom";
 import { PaneAction } from "@/components/PaneActions";
 import { PublicMediaLink } from "@/components/public-media-link";
+import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { clampToWindow } from "@/lib/placement";
 import { cn } from "@/lib/utils";
@@ -384,7 +385,7 @@ export function PlayerCard({
             >
               {title}
             </p>
-            <div data-pane-chrome="" className="flex shrink-0 flex-nowrap items-center justify-end gap-0.5">
+            <div data-pane-chrome="" className="flex shrink-0 flex-nowrap items-center gap-0.5">
               {share && (
                 <PaneAction ghost icon={Share} onClick={() => void shareLink(share)}>
                   {t("sound.share")}
@@ -460,18 +461,20 @@ export function PlayerCard({
               onPointerDown={resizeDown("y")}
               {...edges}
             />
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               data-player-resize="xy"
               aria-label={t("sound.resize")}
               title={t("sound.resize")}
-              className="absolute right-0 bottom-0 grid size-6 cursor-nwse-resize touch-none place-items-center rounded-br-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="absolute right-0 bottom-0 grid size-6 cursor-nwse-resize touch-none place-items-center rounded-none rounded-br-xl text-muted-foreground hover:bg-transparent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-3.5"
               onPointerDown={resizeDown("xy")}
               onKeyDown={resizeKey}
               {...edges}
             >
               <MoveDiagonal2 aria-hidden className="size-3.5 rotate-90" />
-            </button>
+            </Button>
           </>
         )}
       </div>
@@ -549,15 +552,17 @@ export function ArtworkStage({
       )}
     >
       {children}
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon"
         aria-label={label}
         title={label}
         onClick={toggle}
-        className="absolute top-2 left-2 grid size-8 place-items-center rounded-md bg-black/45 text-white opacity-80 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        className="absolute top-2 left-2 grid size-8 place-items-center rounded-md bg-black/45 text-white opacity-80 transition-opacity hover:bg-black/45 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
       >
         {full ? <Minimize2 aria-hidden className="size-4" /> : <Maximize2 aria-hidden className="size-4" />}
-      </button>
+      </Button>
     </div>
   );
 }
