@@ -154,13 +154,13 @@ def test_no_check_inherits_the_git_variables_of_the_pre_push_hook(monkeypatch, g
         monkeypatch.delenv(key, raising=False)
     for key in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX"):
         monkeypatch.setenv(key, "the-pushing-worktree")
-    monkeypatch.setenv("HZ_KEPT", "1")
+    monkeypatch.setenv("CHECK_KEPT_VARIABLE", "1")
 
     scoped.run_check(["make", "check-fast"], timeout=300)
 
     [(_, kwargs)] = calls
     assert [key for key in kwargs["env"] if key.startswith("GIT_")] == []
-    assert kwargs["env"]["HZ_KEPT"] == "1"
+    assert kwargs["env"]["CHECK_KEPT_VARIABLE"] == "1"
     assert os.environ["GIT_DIR"] == "the-pushing-worktree"  # the runner's own git calls keep the hook's view
 
 
