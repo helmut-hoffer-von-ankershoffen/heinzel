@@ -4,19 +4,17 @@ The Acme test plugin in `tests/fixtures/layers` is a real package with a layer, 
 """
 
 import importlib
-import json
 import sys
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from typer.testing import CliRunner
 
 from heinzel import Config, CurrentUser, Kernel, Settings
 from heinzel.heads import api
 from heinzel.heads.api._auth import ApiBearer
-from heinzel.heads.cli import build
 from heinzel.kernel import Origin, discover, walk
+from heinzel.testing.heads import operate
 
 pytestmark = pytest.mark.integration
 
@@ -34,16 +32,13 @@ def kernel(monkeypatch, settings: Settings) -> Kernel:
     sys.modules.pop("heinzel_acme", None)
 
 
-def hz(kernel: Kernel, *args: str) -> tuple[int, object]:
-    result = CliRunner().invoke(build(kernel), [*args, "--json"])
-    try:
-        return result.exit_code, json.loads(result.output)
-    except json.JSONDecodeError:
-        return result.exit_code, result.output
+def hz(kernel: Kernel, operation: str, **arguments: object) -> tuple[int, object]:
+    result = operate("cli", kernel, operation, **arguments)
+    return result.status, result.detail if result.status else result.payload
 
 
 def test_show_describes_the_plugin_in_every_head(kernel):
-    code, docs = hz(kernel, "system", "plugin", "docs", "show", "--plugin", "acme")
+    code, docs = hz(kernel, "system.plugin.docs.show", plugin="acme")
     assert code == 0, docs
     (page,) = docs["pages"]
     assert page["distribution"] == "heinzel-acme"
@@ -72,14 +67,14 @@ def test_the_same_documentation_is_available_only_through_authenticated_network_
     assert private.get(path, params={"plugin": "acme"}).status_code == 401
     response = private.get(path, params={"plugin": "acme"}, headers={"Authorization": f"Bearer {credential.secret}"})
     assert response.status_code == 200
-    code, cli_documentation = hz(kernel, "system", "plugin", "docs", "show", "--plugin", "acme")
+    code, cli_documentation = hz(kernel, "system.plugin.docs.show", plugin="acme")
     assert code == 0
     assert response.json() == cli_documentation
     assert TestClient(api.build(kernel), base_url="http://localhost").get(path).status_code == 404
 
 
 def test_build_writes_the_pages_and_check_finds_them_current(kernel, tmp_path):
-    code, result = hz(kernel, "system", "plugin", "docs", "build", "--directory", str(tmp_path), "--plugin", "acme")
+    code, result = hz(kernel, "system.plugin.docs.build", directory=str(tmp_path), plugin="acme")
     assert code == 0, result
     assert result["written"] == ["heinzel-acme/index.md", "heinzel-acme/assets/theme-acme.svg", "README.md"]
     page = (tmp_path / "heinzel-acme" / "index.md").read_text(encoding="utf-8")
@@ -87,22 +82,18 @@ def test_build_writes_the_pages_and_check_finds_them_current(kernel, tmp_path):
     assert "## Themes" in page
     assert "## Layers" in page
     assert (tmp_path / "heinzel-acme" / "assets" / "theme-acme.svg").read_text(encoding="utf-8").startswith("<svg")
-    code, check = hz(
-        kernel, "system", "plugin", "docs", "build", "--directory", str(tmp_path), "--plugin", "acme", "--check"
-    )
+    code, check = hz(kernel, "system.plugin.docs.build", directory=str(tmp_path), plugin="acme", check=True)
     assert code == 0
     assert (check["stale"], check["written"], check["stale_pages"]) == (False, [], [])
     (tmp_path / "heinzel-acme" / "index.md").write_text("stale", encoding="utf-8")
-    code, output = hz(
-        kernel, "system", "plugin", "docs", "build", "--directory", str(tmp_path), "--plugin", "acme", "--check"
-    )
+    code, output = hz(kernel, "system.plugin.docs.build", directory=str(tmp_path), plugin="acme", check=True)
     assert code == 1, "`make check` relies on the exit code"
     assert "1 page(s) out of date" in str(output)
     assert "heinzel-acme/index.md" in str(output)
 
 
 def test_an_unknown_plugin_fails_with_what_is_installed(kernel):
-    code, output = hz(kernel, "system", "plugin", "docs", "show", "--plugin", "nope")
+    code, output = hz(kernel, "system.plugin.docs.show", plugin="nope")
     assert code == 1
     assert "No plugin 'nope' is installed" in str(output)
     assert "acme" in str(output)

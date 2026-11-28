@@ -6,15 +6,15 @@ import re
 
 import anyio
 import pytest
-from fastapi.testclient import TestClient
 from mcp import Client
 from typer.testing import CliRunner
 
 from heinzel import CredentialLet, Credentials, Kernel, Module
-from heinzel.heads import api, mcp
+from heinzel.heads import mcp
 from heinzel.heads._exposure import exposed
 from heinzel.heads.cli import build
 from heinzel.testing import MemoryBackend
+from heinzel.testing.heads import operate
 
 pytestmark = pytest.mark.integration
 
@@ -156,8 +156,7 @@ def mcp_outputs(kernel: Kernel) -> list[str]:
 
 
 def rest_outputs(kernel: Kernel) -> list[str]:
-    client = TestClient(api.build(kernel), base_url="http://localhost")
-    return [client.get(path).text for path in ("/system/credential/list", "/system/doctor", "/system/info")]
+    return [operate("api", kernel, path).detail for path in ("system.credential.list", "system.doctor", "system.info")]
 
 
 @pytest.mark.parametrize("backend", ["memory", "environment"])

@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
 from heinzel.heads.cli import build
+from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -60,7 +61,8 @@ def test_turned_off_it_says_how_to_turn_it_on(kernel, monkeypatch):
 
 def test_notices_are_for_the_web_head_behind_its_token_not_the_unauthenticated_rest_head(kernel):
     assert not any(item.path[:2] == ("system", "notify") for item in exposed(kernel, api.HEAD))
-    assert TestClient(api.build(kernel, port=8000), base_url=BASE).get("/system/notify/list").status_code == 404
+    with pytest.raises(OperationNotExposedError):
+        operate("api", kernel, "system.notify.list")
     client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url=BASE)
     assert client.get("/api/system/notify/list").status_code == 401
     listed = client.get("/api/system/notify/list", headers={"Authorization": f"Bearer {TOKEN}"})

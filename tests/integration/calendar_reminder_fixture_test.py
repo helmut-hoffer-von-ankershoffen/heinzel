@@ -11,6 +11,7 @@ from heinzel.kernel._calendar_reminders import cycle
 from heinzel.modules.org import agenda
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._service import _calendar_keys
+from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -161,7 +162,6 @@ def test_web_status_is_authenticated_and_reports_worker_state(make_kernel, setti
 def test_web_setup_requires_authentication_and_confirmation_and_is_not_public(make_kernel, monkeypatch):
     from unittest.mock import Mock
 
-    from heinzel.heads import api
     from heinzel.modules import org
 
     kernel = make_kernel(builtins=True)
@@ -177,5 +177,5 @@ def test_web_setup_requires_authentication_and_confirmation_and_is_not_public(ma
     install.assert_not_called()
     assert client.post(path + "?confirm=true", headers=headers).status_code == 200
     install.assert_called_once()
-    public = TestClient(api.build(kernel), base_url="http://127.0.0.1")
-    assert public.post("/org/calendar-reminders-install?confirm=true").status_code == 404
+    with pytest.raises(OperationNotExposedError):
+        operate("api", kernel, "org.calendar-reminders-install", confirm=True)
