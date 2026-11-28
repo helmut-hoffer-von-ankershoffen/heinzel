@@ -24,6 +24,16 @@ MOVED = {
     "heinzel.kernel._desktop_update_promise": "heinzel.services.core._desktop_update_promise",
     "heinzel.kernel._desktop_app": "heinzel.services.core._desktop_app",
     "heinzel.kernel._bounded_process": "heinzel.services.core._bounded_process",
+    "heinzel.kernel._calendar_reminders": "heinzel.services.core._calendar_reminders",
+    "heinzel.kernel._captured_write": "heinzel.spec._captured_write",
+    "heinzel.kernel._connected_read": "heinzel.spec._connected_read",
+    "heinzel.kernel._directory": "heinzel.services.core._directory",
+    "heinzel.kernel._draft_append": "heinzel.spec._draft_append",
+    "heinzel.kernel._runner_snapshot": "heinzel.services.core._runner_snapshot",
+    "heinzel.kernel._prerequisites": "heinzel.spec._prerequisites",
+    "heinzel.kernel._sign_in": "heinzel.spec._sign_in",
+    "heinzel.kernel._local_overview": "heinzel.services.core._local_overview",
+    "heinzel.kernel._layers": "heinzel.services.core._layers",
 }
 PAIRS = sorted(MOVED.items())
 
@@ -37,6 +47,7 @@ def _own(module):
         and (inspect.isclass(value) or inspect.isfunction(value))
         and getattr(value, "__module__", None) == next(k for k, v in MOVED.items() if v == module.__name__)
         and inspect.getsourcefile(value) == module.__file__
+        and value.__name__ == name  # an alias such as `ORG_SITE_PRECEDENCE` is checked under its own name
     }
 
 

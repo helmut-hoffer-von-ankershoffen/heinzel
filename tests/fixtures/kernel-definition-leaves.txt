@@ -2,23 +2,13 @@
 # spec or services behind a re-export facade; never add one.
 src/heinzel/kernel/_bindings.py
 src/heinzel/kernel/_boot.py
-src/heinzel/kernel/_calendar_reminders.py
-src/heinzel/kernel/_captured_write.py
 src/heinzel/kernel/_claude_code.py
-src/heinzel/kernel/_connected_read.py
-src/heinzel/kernel/_directory.py
 src/heinzel/kernel/_discovery.py
-src/heinzel/kernel/_draft_append.py
 src/heinzel/kernel/_exposure.py
 src/heinzel/kernel/_head_view.py
 src/heinzel/kernel/_injection_types.py
 src/heinzel/kernel/_kernel.py
-src/heinzel/kernel/_layers.py
-src/heinzel/kernel/_local_overview.py
 src/heinzel/kernel/_module.py
 src/heinzel/kernel/_paths.py
-src/heinzel/kernel/_prerequisites.py
-src/heinzel/kernel/_runner_snapshot.py
-src/heinzel/kernel/_sign_in.py
 src/heinzel/kernel/_source_loading.py
 src/heinzel/kernel/recent_clients.py
