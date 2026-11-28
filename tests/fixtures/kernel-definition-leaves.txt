@@ -58,9 +58,7 @@ src/heinzel/kernel/install/_installation.py
 src/heinzel/kernel/install/_installation_mutations.py
 src/heinzel/kernel/install/_metadata_verifier.py
 src/heinzel/kernel/install/_offline_uv.py
-src/heinzel/kernel/install/_tool_uninstall.py
 src/heinzel/kernel/install/_uninstall_journal.py
-src/heinzel/kernel/install/_uninstall_recovery.py
 src/heinzel/kernel/look/_contributions.py
 src/heinzel/kernel/look/_soundscapes.py
 src/heinzel/kernel/look/_theme_signals.py
