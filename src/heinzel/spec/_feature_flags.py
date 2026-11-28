@@ -16,6 +16,8 @@ _PUBLISHED_MODULE = "heinzel.kernel.ai._features"
 
 FEATURES: dict[str, str] = {
     "native_audio": "Music tracks from media.heinzel.team in the sound player; a project's hz.toml can't switch it.",
+    "push_notices": "Notices also pushed to the iPhone, iPad and Mac apps, end-to-end encrypted through the Heinzel "
+    "push relay (ADR 0176); a project's hz.toml can't switch it.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 

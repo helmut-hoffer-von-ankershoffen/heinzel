@@ -1,0 +1,20 @@
+{
+  "comment": "Python seals, the Swift and Python tests open (ADR 0176). The device's test key is SHA-256 of the label, so no key is stored.",
+  "label": "heinzel-push-fixture-v1",
+  "device": "0f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f",
+  "public_key": "GYL7cmPNtBw1DkvjDSVBJv467JKBiWCwTJxW20W_fzg",
+  "sealed": "ektf2kc3x2ewlVRAHVGef9hhrxmJtJAKxbVsS9TSBFWFqbJQ-xDcmwMGoR0S5V-k6E_0AuMR07S7Mhtd3rsqIQ1015VfgKx_kt-d1YGqv4KUOj3Zhu1Hp2yZRl6jsSVW40fMYVPMFwPAvuLoVHD0y9mvJkjxfFFF3DgXDLgVTYFtOcJKdcxyvp-zJ3ezWXrABh1E8Zb4RZGuuPt6PSpeZcVLOfoyWRfcEkt-qQmUqwXtTMZI8uTXVv5vGBPEt5Phnvo3ErlGM-xi1Ix_ab-4RkfHV_OJq0uFEQn-9VNg2IIhxHOZNqktw1DEhY7Xe7lHM37UCOT5Bb50OMF21nwi_5fvwgi7Bvqc-Ec21ea9J9FVQSU-",
+  "payload": {
+    "v": 1,
+    "type": "notice",
+    "id": "20261128T120000-abc",
+    "kind": "heinzel",
+    "title": "Ada checked in",
+    "body": "Your scheduled check-in is due. ü",
+    "route": "/heinzel?chat=s-123&event=20261128T120000-abc",
+    "heinzel": "Ada",
+    "actions": [
+      "reply"
+    ]
+  }
+}

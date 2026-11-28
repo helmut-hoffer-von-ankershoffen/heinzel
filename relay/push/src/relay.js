@@ -2,6 +2,9 @@
 // signs every request with it, registers its devices' APNs tokens under random route ids, and sends ciphertext only.
 // The relay keeps route -> install, token, environment and topic; it never stores or logs a payload.
 //
+// The APNs key is Production-only and topic-specific: only `production` routes of the configured topic (APNS_TOPIC)
+// are accepted. Debug and development builds use the sandbox and can't receive pushes until a sandbox key is added.
+//
 // Pure of the platform: `handle(request, env, deps)` takes the storage, clock and APNs sender, so the tests run it in
 // Node with fakes and the Worker entry (worker.js) passes Cloudflare's KV and fetch.
 
@@ -123,10 +126,11 @@ export function apnsRequest(route, push) {
 
 /**
  * Answer one request. `deps`: `store` (get/put/delete of strings, KV-shaped), `now()` in seconds, `apns(request)`
- * resolving to `{status, reason}`, and `client` (the caller's address, for the enrolment limit).
+ * resolving to `{status, reason}`, `client` (the caller's address, for the enrolment limit) and `topic` (the one bundle
+ * id the APNs key serves).
  */
 export async function handle(request, deps) {
-  const { store, now: clock, apns, client } = deps;
+  const { store, now: clock, apns, client, topic: allowedTopic } = deps;
   const now = clock();
   const url = new URL(request.url);
   const path = url.pathname;
@@ -168,8 +172,11 @@ export async function handle(request, deps) {
     const token = String(value?.token ?? "");
     const environment = value?.environment;
     const topic = String(value?.topic ?? "");
-    if (!TOKEN.test(token) || !["production", "sandbox"].includes(environment) || !TOPIC.test(topic))
-      return refuse(400, "invalid route");
+    if (!TOKEN.test(token) || !TOPIC.test(topic)) return refuse(400, "invalid route");
+    if (!allowedTopic) return refuse(503, "relay has no APNs topic configured");
+    if (environment !== "production")
+      return refuse(400, "only production builds can receive pushes: the APNs key is production-only");
+    if (topic !== allowedTopic) return refuse(400, "this relay's APNs key serves another topic");
     await store.put(key, JSON.stringify({ install: id, token, environment, topic }));
     return json(200, { route: routeMatch[1] });
   }

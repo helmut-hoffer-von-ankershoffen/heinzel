@@ -3195,6 +3195,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/notify/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.
+         * @description Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.
+         *
+         *     Pushes are end-to-end encrypted for each device and go through the Heinzel push relay (ADR 0176). Switch them on
+         *     with `hz system config set system.notify.push true`; each kind with `push_<kind>`. Preview: needs the feature
+         *     `push_notices`.
+         */
+        get: operations["system_notify_push"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/notify/push-register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register this device for pushes, or give it a new APNs token; the same device keeps its route.
+         * @description Register this device for pushes, or give it a new APNs token; the same device keeps its route.
+         *
+         *     Raises:
+         *         HeinzelError: If the feature is off, or the relay refused the device.
+         */
+        post: operations["system_notify_push_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/notify/push-unregister": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop pushing to a device: forget it here and at the relay.
+         * @description Stop pushing to a device: forget it here and at the relay.
+         */
+        post: operations["system_notify_push_unregister"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/notify/settings": {
         parameters: {
             query?: never;
@@ -12903,6 +12970,67 @@ export interface components {
             provided: boolean;
         };
         /**
+         * PushDeviceView
+         * @description A registered device as listed: no token, no key.
+         */
+        PushDeviceView: {
+            /**
+             * Device
+             * @description The device's own id, random, made by the app.
+             */
+            device: string;
+            /**
+             * Name
+             * @description What the app calls the device, such as `iPhone`.
+             */
+            name: string;
+            /**
+             * Platform
+             * @description `ios` (iPhone and iPad) or `macos`.
+             * @enum {string}
+             */
+            platform: "ios" | "macos";
+            /**
+             * Registered
+             * Format: date-time
+             * @description When it last registered.
+             */
+            registered: string;
+        };
+        /**
+         * PushStatus
+         * @description Whether notices also reach your devices as pushes, which kinds, and which devices.
+         */
+        PushStatus: {
+            /**
+             * Detail
+             * @description How it stands, in words.
+             */
+            detail: string;
+            /**
+             * Devices
+             * @description The devices registered for pushes.
+             */
+            devices: components["schemas"]["PushDeviceView"][];
+            /**
+             * Feature
+             * @description Whether the preview feature `push_notices` is on; off, nothing is pushed.
+             */
+            feature: boolean;
+            /**
+             * Kinds
+             * @description Each kind of notice and whether it is pushed.
+             */
+            kinds: {
+                [key: string]: boolean;
+            };
+            /**
+             * On
+             * @description Whether `[system.notify] push` is on.
+             */
+            on: boolean;
+        };
+        /**
          * Pushed
          * @description What a push carried to your personal state repository.
          */
@@ -19035,6 +19163,8 @@ export type SchemaProfile = components['schemas']['Profile'];
 export type SchemaProfileProposal = components['schemas']['ProfileProposal'];
 export type SchemaProgressWidget = components['schemas']['ProgressWidget'];
 export type SchemaPublishStatus = components['schemas']['PublishStatus'];
+export type SchemaPushDeviceView = components['schemas']['PushDeviceView'];
+export type SchemaPushStatus = components['schemas']['PushStatus'];
 export type SchemaPushed = components['schemas']['Pushed'];
 export type SchemaQuestion = components['schemas']['Question'];
 export type SchemaReadSetEntry = components['schemas']['ReadSetEntry'];
@@ -23959,6 +24089,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoticeList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_notify_push: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatus"];
+                };
+            };
+        };
+    };
+    system_notify_push_register: {
+        parameters: {
+            query: {
+                /** @description The device's own id, a UUID the app made. */
+                device: string;
+                /** @description What the device is called, such as `iPhone`. */
+                name: string;
+                /** @description `ios` (iPhone and iPad) or `macos`. */
+                platform: "ios" | "macos";
+                /** @description The APNs environment of the app's build. */
+                environment: "production" | "sandbox";
+                /** @description The app's bundle id. */
+                topic: string;
+                /** @description The device's APNs token, hexadecimal. */
+                token: string;
+                /** @description The device's X25519 public key, base64url. */
+                public_key: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_notify_push_unregister: {
+        parameters: {
+            query: {
+                /** @description The device's id, from `push`. */
+                device: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatus"];
                 };
             };
             /** @description Validation Error */

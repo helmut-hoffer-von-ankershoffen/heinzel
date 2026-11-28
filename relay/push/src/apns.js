@@ -1,6 +1,7 @@
 // The APNs sender: an ES256 provider token signed with the APNs auth key the Worker holds as a secret
 // (APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID), reused for 50 minutes as Apple asks (at most one new token every 20 minutes,
-// each valid for an hour), and one HTTP request per push to the host of the route's environment.
+// each valid for an hour), and one HTTP request per push to the host of the route's environment. The relay accepts
+// production routes only (relay.js); the sandbox host stays for a sandbox key added later.
 import { b64url } from "./relay.js";
 
 const HOSTS = { production: "https://api.push.apple.com", sandbox: "https://api.sandbox.push.apple.com" };

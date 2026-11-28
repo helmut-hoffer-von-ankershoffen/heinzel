@@ -12,6 +12,7 @@ export default {
       now: () => Math.floor(Date.now() / 1000),
       apns,
       client: request.headers.get("cf-connecting-ip") ?? undefined,
+      topic: env.APNS_TOPIC,
     });
   },
 };

@@ -42,6 +42,7 @@ function relay() {
     store: new MemoryStore(),
     now: () => 1_000_000,
     client: "198.51.100.7",
+    topic: "team.example.app",
     apnsAnswer: { status: 200 },
     apns: async (request) => {
       sent.push(request);
@@ -53,7 +54,7 @@ function relay() {
 
 const ROUTE = "route-0123456789abcdef";
 const TOKEN = "ab".repeat(32);
-const route = (who) => signed(who, "PUT", `/v1/routes/${ROUTE}`, { token: TOKEN, environment: "sandbox", topic: "team.example.app" });
+const route = (who) => signed(who, "PUT", `/v1/routes/${ROUTE}`, { token: TOKEN, environment: "production", topic: "team.example.app" });
 const push = (who, extra = {}) =>
   signed(who, "POST", "/v1/push", { route: ROUTE, ciphertext: "Y2lwaGVy", collapse: "collapse-12345678", kind: "alert", ...extra });
 
@@ -98,7 +99,7 @@ test("a signature binds the body: a changed token is refused", async () => {
   const tampered = new Request(good.url, {
     method: "PUT",
     headers: good.headers,
-    body: JSON.stringify({ token: "cd".repeat(32), environment: "sandbox", topic: "team.example.app" }),
+    body: JSON.stringify({ token: "cd".repeat(32), environment: "production", topic: "team.example.app" }),
   });
   assert.equal((await handle(tampered, deps)).status, 401);
 });
@@ -110,7 +111,7 @@ test("a route stores only install, token, environment and topic, and another ins
   assert.deepEqual(JSON.parse(deps.store.values.get(`route:${ROUTE}`)), {
     install: who.id,
     token: TOKEN,
-    environment: "sandbox",
+    environment: "production",
     topic: "team.example.app",
   });
   const other = await enrolled(deps);
@@ -131,7 +132,7 @@ test("a push reaches APNs as the placeholder and the ciphertext, and nothing of 
   assert.deepEqual(sent[0].payload, { aps: { alert: PLACEHOLDER, "mutable-content": 1 }, e: "Y2lwaGVy" });
   assert.equal(sent[0].headers["apns-push-type"], "alert");
   assert.equal(sent[0].headers["apns-collapse-id"], "collapse-12345678");
-  assert.equal(sent[0].environment, "sandbox");
+  assert.equal(sent[0].environment, "production");
   const added = [...deps.store.values.keys()].filter((key) => !before.has(key));
   assert.ok(added.every((key) => key.startsWith("limit:")), added.join());
   assert.ok(![...deps.store.values.values()].some((value) => value.includes("Y2lwaGVy")));
@@ -201,4 +202,23 @@ test("the relay's sources never log", async () => {
     const source = await readFile(new URL(name, directory), "utf8");
     assert.doesNotMatch(source, /console\.|\.log\(/, name);
   }
+});
+
+test("the key is Production-only and topic-specific: a sandbox or foreign-topic route is refused", async () => {
+  const { deps } = relay();
+  const who = await enrolled(deps);
+  const sandbox = await signed(who, "PUT", `/v1/routes/${ROUTE}`, { token: TOKEN, environment: "sandbox", topic: "team.example.app" });
+  const answer = await handle(sandbox, deps);
+  assert.equal(answer.status, 400);
+  assert.match((await answer.json()).error, /production/);
+  const foreign = await signed(who, "PUT", `/v1/routes/${ROUTE}`, { token: TOKEN, environment: "production", topic: "team.other.app" });
+  assert.equal((await handle(foreign, deps)).status, 400);
+  assert.equal(deps.store.values.has(`route:${ROUTE}`), false);
+});
+
+test("without a configured topic no route is accepted", async () => {
+  const { deps } = relay();
+  deps.topic = undefined;
+  const who = await enrolled(deps);
+  assert.equal((await handle(await route(who), deps)).status, 503);
 });

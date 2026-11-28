@@ -14294,6 +14294,89 @@
         "title": "PublishStatus",
         "type": "object"
       },
+      "PushDeviceView": {
+        "description": "A registered device as listed: no token, no key.",
+        "properties": {
+          "device": {
+            "description": "The device's own id, random, made by the app.",
+            "title": "Device",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the app calls the device, such as `iPhone`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "description": "`ios` (iPhone and iPad) or `macos`.",
+            "enum": [
+              "ios",
+              "macos"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "registered": {
+            "description": "When it last registered.",
+            "format": "date-time",
+            "title": "Registered",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "name",
+          "platform",
+          "registered"
+        ],
+        "title": "PushDeviceView",
+        "type": "object"
+      },
+      "PushStatus": {
+        "description": "Whether notices also reach your devices as pushes, which kinds, and which devices.",
+        "properties": {
+          "detail": {
+            "description": "How it stands, in words.",
+            "title": "Detail",
+            "type": "string"
+          },
+          "devices": {
+            "description": "The devices registered for pushes.",
+            "items": {
+              "$ref": "#/components/schemas/PushDeviceView"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "feature": {
+            "description": "Whether the preview feature `push_notices` is on; off, nothing is pushed.",
+            "title": "Feature",
+            "type": "boolean"
+          },
+          "kinds": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Each kind of notice and whether it is pushed.",
+            "title": "Kinds",
+            "type": "object"
+          },
+          "on": {
+            "description": "Whether `[system.notify] push` is on.",
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "feature",
+          "on",
+          "kinds",
+          "devices",
+          "detail"
+        ],
+        "title": "PushStatus",
+        "type": "object"
+      },
       "Pushed": {
         "description": "What a push carried to your personal state repository.",
         "properties": {
@@ -31618,6 +31701,192 @@
           }
         },
         "summary": "Show the latest notices, whether each popped up and who showed it, and how they reach you.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/notify/push": {
+      "get": {
+        "description": "Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.\n\nPushes are end-to-end encrypted for each device and go through the Heinzel push relay (ADR 0176). Switch them on\nwith `hz system config set system.notify.push true`; each kind with `push_<kind>`. Preview: needs the feature\n`push_notices`.",
+        "operationId": "system_notify_push",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/notify/push-register": {
+      "post": {
+        "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nRaises:\n    HeinzelError: If the feature is off, or the relay refused the device.",
+        "operationId": "system_notify_push_register",
+        "parameters": [
+          {
+            "description": "The device's own id, a UUID the app made.",
+            "in": "query",
+            "name": "device",
+            "required": true,
+            "schema": {
+              "description": "The device's own id, a UUID the app made.",
+              "title": "Device",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the device is called, such as `iPhone`.",
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "What the device is called, such as `iPhone`.",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`ios` (iPhone and iPad) or `macos`.",
+            "in": "query",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "description": "`ios` (iPhone and iPad) or `macos`.",
+              "enum": [
+                "ios",
+                "macos"
+              ],
+              "title": "Platform",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The APNs environment of the app's build.",
+            "in": "query",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "description": "The APNs environment of the app's build.",
+              "enum": [
+                "production",
+                "sandbox"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The app's bundle id.",
+            "in": "query",
+            "name": "topic",
+            "required": true,
+            "schema": {
+              "description": "The app's bundle id.",
+              "title": "Topic",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The device's APNs token, hexadecimal.",
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "description": "The device's APNs token, hexadecimal.",
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The device's X25519 public key, base64url.",
+            "in": "query",
+            "name": "public_key",
+            "required": true,
+            "schema": {
+              "description": "The device's X25519 public key, base64url.",
+              "title": "Public Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/notify/push-unregister": {
+      "post": {
+        "description": "Stop pushing to a device: forget it here and at the relay.",
+        "operationId": "system_notify_push_unregister",
+        "parameters": [
+          {
+            "description": "The device's id, from `push`.",
+            "in": "query",
+            "name": "device",
+            "required": true,
+            "schema": {
+              "description": "The device's id, from `push`.",
+              "title": "Device",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop pushing to a device: forget it here and at the relay.",
         "tags": [
           "system"
         ]

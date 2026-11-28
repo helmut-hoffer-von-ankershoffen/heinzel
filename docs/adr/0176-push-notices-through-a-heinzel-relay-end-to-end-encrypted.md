@@ -61,7 +61,7 @@ device with HPKE ([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180)) base mode,
 HKDF-SHA256, ChaCha20-Poly1305, `info` = `heinzel-push-v1` and the device id. Python uses `cryptography`'s HPKE,
 the apps CryptoKit's `HPKE` (`Curve25519_SHA256_ChachaPoly`); a fixture made by one is opened by the other in tests.
 
-**The payload**, before encryption, is JSON, at most 3,000 bytes: `v`, `type` (`notice` or `clear`), and for a notice
+**The payload**, before encryption, is JSON, at most 2,600 bytes (sealed and in base64url it stays under APNs' 4 KB): `v`, `type` (`notice` or `clear`), and for a notice
 its id, title, body (cut to fit), the Heinzel's name, route, kind and the actions offered; for `clear` the ids seen.
 
 **Relay API** (`https://push.heinzel.team/v1`, a Cloudflare Worker in `relay/push/`). Every request but enrolment is
@@ -70,15 +70,19 @@ registered once (`POST /v1/installs` with the public key, signed by it; the inst
 
 - `PUT /v1/routes/{route}` `{token, environment, topic}`: registers or rotates a device's token. The route id is
   random, made by hz; the relay keeps only route → install, token, environment and topic.
+- **Production only, one topic.** The APNs key is Production-only and topic-specific to the app's bundle id
+  (`team.heinzel.apple`, the Worker's `APNS_TOPIC`): the relay refuses a `sandbox` route or another topic, and hz
+  already refuses a sandbox registration with that reason. TestFlight and App Store builds receive pushes; Debug and
+  development builds use the APNs sandbox and can't, until a separate sandbox key is added.
 - `DELETE /v1/routes/{route}`: unregisters it.
 - `POST /v1/push` `{route, ciphertext, collapse, kind}`: `alert` sends `mutable-content` with a fixed placeholder
-  ("New notice") that the extension replaces; `clear` sends a background push. `collapse` is a keyed digest of the
+  ("New notice") that the extension replaces; `background` wakes the app (a Mac's notice, or a clear on any device). `collapse` is a keyed digest of the
   notice id, the same for every device, so a later push replaces an earlier one.
 - Rate limits: 20 enrolments an hour per address, 300 pushes an hour and 3,000 a day per install, 60 an hour per route;
   answers 429 with `Retry-After`. Bodies over 4 KB are refused.
 - APNs `410 Unregistered` or `BadDeviceToken` deletes the route and answers `410`: hz then drops the device.
-- The relay stores no payload, keeps no request logs (observability off, no `console` of bodies) and holds the APNs key
-  as a Worker secret.
+- The relay stores no payload, keeps no request logs (observability off, no `console` in its sources) and holds the
+  APNs key, its key id and team id as Worker secrets; none of them is in the repository.
 
 **Token rotation and unregister.** The app registers again on every launch and whenever APNs gives it a new token; the
 same device id updates its route. Turning push off in the app, forgetting the device in Settings, or a `410` removes the
@@ -87,7 +91,7 @@ device from hz and its route from the relay. A device's key pair is replaced whe
 **Which notices, when, shown once.** Everything that pops up today is also pushed under the same policy (kinds, quiet
 mode, working hours, rate limit); `[system.notify] push` switches pushing on (off by default while dark) and
 `push_<kind>` each kind (on by default). A notice is pushed when it is due, unless a head watches (the open web app
-shows it) or it was already shown. When it is shown or acknowledged anywhere, hz sends `clear` to every device, which
+shows it) or it was already shown. When the web app shows or acknowledges it, hz sends `clear` to every device it went to, which
 removes it from Notification Center. The Mac app takes the same pushes and posts them itself; it is the app, not the
 daemon's notifier, so a person with both sees the daemon's pop-up only when push is off.
 
@@ -105,6 +109,7 @@ existing approval path decides. Nothing acts through the relay or from a locked 
 - Good: the relay is small, stateless but for routing, and holds the only APNs key.
 - Bad: a new service the project must run, pay for and keep up; until then the feature stays dark.
 - Bad: a new direct dependency (`cryptography`, already installed through `mcp`); the relay learns when notices happen.
+- Bad: Debug and development builds can't receive pushes while the only APNs key is Production-only.
 - Bad: Approve and Reject open the review rather than deciding from the banner: the review's exact terms are the trusted
   boundary ([0068](0068-human-approval-proofs-and-head-parity.md), [0120](0120-channels-carry-notices-and-approval-claims.md)), and a decision without them would bypass it.
 - Bad: iOS throttles background pushes, so `clear` is best effort; the app also clears on opening.
@@ -113,13 +118,13 @@ existing approval path decides. Nothing acts through the relay or from a locked 
 
 Unit tests of the sender fail when a payload leaves hz unencrypted, a switched-off kind or a watched notice is pushed,
 a shown notice sends no `clear`, or a `410` keeps the device; a Python-made fixture must open in the Swift decryption
-test. The relay's Vitest suite fails when an unsigned, stale or foreign request is accepted, a limit is not enforced,
-or a body is logged or stored.
+test. The relay's Node test suite fails when an unsigned, stale or foreign request, a sandbox route or another topic is
+accepted, a limit is not enforced, or a body is logged or stored.
 
 ## More Information
 
 Built in 0.9.59, dark: this record, the relay (not deployed), hz's devices, sender, settings and per-kind switches, the
-web settings, the Apple extension, categories and the hand-over of actions. Still to do by the owner: create the APNs
-key, deploy the relay with its secrets, enable the Push Notifications capability and the extension's App ID, then
+web settings, the Apple extension, categories and the hand-over of actions. The Production APNs key exists (outside
+the repository). Still to do by the owner: deploy the relay with its secrets, enable the Push Notifications capability and the extension's App ID, then
 switch `push_notices` on. Open: whether Cloudflare Workers reach APNs over HTTP/2 as needed must be verified at deploy;
 if not, the relay runs as a small container with the same API.

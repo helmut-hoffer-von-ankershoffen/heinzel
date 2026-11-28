@@ -721,6 +721,7 @@ version = "0.9.58"
 source = { editable = "." }
 dependencies = [
     { name = "croniter" },
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "keyring" },
     { name = "mcp" },
@@ -803,6 +804,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "croniter", specifier = ">=6.2.4" },
+    { name = "cryptography", specifier = ">=50.0" },
     { name = "fastapi", specifier = ">=0.161" },
     { name = "keyring", specifier = ">=25.6" },
     { name = "mcp", specifier = ">=2.3" },

@@ -15,6 +15,10 @@ Every request is signed: headers `Heinzel-Install`, `Heinzel-Timestamp` (Unix se
 `Heinzel-Signature`, Ed25519 over `heinzel-push-v1`, the method, the path, the timestamp and the body's hex SHA-256,
 one per line. Limits are in `src/relay.js`; a refused request answers 429 with `Retry-After`.
 
+The APNs key is Production-only and topic-specific (`APNS_TOPIC`, `team.heinzel.apple`): the relay accepts only
+`production` routes of that topic. TestFlight and App Store builds receive pushes; Debug and development builds use
+the APNs sandbox and can't, until a separate sandbox key is added.
+
 ## Test
 
 ```sh
@@ -25,10 +29,10 @@ No dependencies: the Worker uses only Web APIs (WebCrypto Ed25519 and ECDSA P-25
 
 ## Deploy (the owner, once)
 
-1. In the Apple Developer account, create an APNs auth key (Keys → Apple Push Notifications service) and note its key
-   id and the team id.
+1. The APNs auth key (Production, topic `team.heinzel.apple`) exists on the Mini, outside this repository; never
+   commit it.
 2. In Cloudflare, create a KV namespace and put its id into `wrangler.toml`.
 3. `wrangler secret put APNS_KEY` (the `.p8` file's contents), `APNS_KEY_ID`, `APNS_TEAM_ID`.
 4. `wrangler deploy`, which serves `push.heinzel.team`.
-5. Send one sandbox push from a development build and check that APNs accepts the Worker's HTTP/2 request. If it
+5. Send one push to a TestFlight build and check that APNs accepts the Worker's HTTP/2 request. If it
    does not, run the same code in a small container instead.

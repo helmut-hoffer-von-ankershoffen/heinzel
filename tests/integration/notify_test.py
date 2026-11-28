@@ -77,3 +77,28 @@ def test_the_native_test_is_for_people_not_agents_over_mcp(kernel):
     assert not any(item.path == ("system", "notify", "settings") for item in exposed(kernel, "mcp"))
     assert not any(item.path == ("system", "notify", "settings") for item in exposed(kernel, api.HEAD))
     assert any(item.path == ("system", "notify", "settings") for item in exposed(kernel, "web"))
+
+
+def test_push_is_dark_and_says_how_to_switch_it_on(kernel):
+    status = json.loads(hz(kernel, "system", "notify", "push", "--json"))
+    assert status["feature"] is False
+    assert status["devices"] == []
+    assert "push_notices" in status["detail"]
+
+
+def test_a_device_registers_only_through_the_web_head_behind_its_token(kernel, monkeypatch):
+    monkeypatch.setenv("HZ_FEATURES", "push_notices")
+    assert not any(item.path == ("system", "notify", "push-register") for item in exposed(kernel, "cli"))
+    assert not any(item.path == ("system", "notify", "push-register") for item in exposed(kernel, "mcp"))
+    assert not any(item.path == ("system", "notify", "push-unregister") for item in exposed(kernel, "mcp"))
+    client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url=BASE)
+    query = {
+        "device": "0f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f",
+        "name": "iPhone",
+        "platform": "ios",
+        "environment": "production",
+        "topic": "team.example.app",
+        "token": "ab" * 32,
+        "public_key": "A" * 43,
+    }
+    assert client.post("/api/system/notify/push-register", params=query).status_code == 401

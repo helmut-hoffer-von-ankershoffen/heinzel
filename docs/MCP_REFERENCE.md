@@ -3672,6 +3672,20 @@ Module `system.notify`. Read-only. Result: `SelfChatStatus {adapter: string \| n
 }
 ```
 
+## `system_notify_push`
+
+Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.
+
+Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: boolean, kinds: dict[string, boolean], devices: list[PushDeviceView], detail: string}`.
+
+```json
+{
+  "properties": {},
+  "title": "system_notify_pushArguments",
+  "type": "object"
+}
+```
+
 ## `system_plugin_list`
 
 List installed plugins, enabled or not, with their source and the modules and adapters they bring.
