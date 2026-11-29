@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { openDetails, openOrCreateHeinzelWithMessage, recurringTurns } from "./chat-ready.mjs";
+import { openAppWithSetupClosed, openDetails, openOrCreateHeinzelWithMessage, recurringTurns } from "./chat-ready.mjs";
 
 const url = new URL(process.argv[2]);
 /** The Heinzel in the link (`?chat=`), or the one whose page is open (`/heinzel/<id>`) when the chat opened on it. */
@@ -25,11 +25,8 @@ page.on("response", (response) => {
     observed.push({ path, status: response.status() });
 });
 try {
-  await page.goto(url.href);
-  await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
-  const setup = page.getByRole("dialog");
-  await setup.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-  if (await setup.isVisible().catch(() => false)) await setup.getByRole("button", { name: "Close setup" }).click();
+  // Setup closes only after the profile answered and the splash left (chat-ready.mjs); a known person starts it.
+  await openAppWithSetupClosed(page, url);
   const sentence = "Help me keep a private summary of my source current";
   // Its fixture already made the Heinzel the template schedules for: the chat opens on it, as for a returning person.
   await openOrCreateHeinzelWithMessage(page, sentence);

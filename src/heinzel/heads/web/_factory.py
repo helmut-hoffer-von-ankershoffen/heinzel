@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from heinzel.heads import _kit
+from heinzel.heads._route_schema import serialize_routes
 from heinzel.heads._stream import StreamProgress
 from heinzel.heads.web import _terminal
 from heinzel.heads.web._auto_update import Activity, as_work, counts_as_work
@@ -209,7 +210,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
 
     if static is not None and not (static / "index.html").is_file():
         raise web.HeinzelError(web.NOT_BUILT)
-    app = web.FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app = serialize_routes(web.FastAPI(docs_url=None, redoc_url=None, openapi_url=None))  # one route build at a time
     terminal_sessions, runtime, activity = lifecycle(kernel, port, web.WEB_LIFECYCLE_WAIT_SECONDS)
     middleware(app, port, runtime, activity, web.secure)
 

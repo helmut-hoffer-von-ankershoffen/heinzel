@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
-import { openDetails } from "./chat-ready.mjs";
+import { openAppWithSetupClosed, openDetails } from "./chat-ready.mjs";
 
 const require = createRequire(import.meta.url);
 const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
@@ -23,11 +23,8 @@ page.on("response", (response) => {
   if (path.includes("connected-read-set")) outcomes.push(`${response.request().method()} ${path} ${response.status()}`);
 });
 try {
-  await page.goto(url.href);
-  await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
-  const setup = page.getByRole("dialog");
-  await setup.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-  if (await setup.isVisible().catch(() => false)) await setup.getByRole("button", { name: "Close setup" }).click();
+  // Setup closes only after the profile answered and the splash left (chat-ready.mjs); a known person starts it.
+  await openAppWithSetupClosed(page, url);
   if (!(await page.getByLabel(/^Message /).isVisible()))
     await page.getByRole("tab", { name: "Chat", exact: true }).click();
   await openDetails(page);
