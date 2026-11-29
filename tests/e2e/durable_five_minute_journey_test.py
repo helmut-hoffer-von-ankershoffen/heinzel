@@ -23,6 +23,7 @@ from heinzel.modules.system.notify._models import NotifySettings
 from heinzel.modules.system.notify._native import Native
 from heinzel.modules.system.notify._service import NotifyService
 from heinzel.testing import scaled
+from tests.e2e._person import known_person
 
 pytestmark = pytest.mark.e2e
 REPO = Path(__file__).resolve().parents[2]
@@ -133,6 +134,7 @@ def test_mounted_browser_approval_wake_and_restart_deduplicate(  # noqa: PLR0915
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(BROWSER_CACHE))
     home = tmp_path / "home"
     home.mkdir()
+    known_person(monkeypatch)  # the required first setup step is answered: the setup can be closed
     clock = [datetime.now(UTC)]
     native_calls: list[list[str]] = []
     script = _Script()

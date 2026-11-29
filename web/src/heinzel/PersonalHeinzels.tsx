@@ -56,18 +56,24 @@ function readProfileSave(sessionId: string): { pending: ProfileSave | null; inva
   }
 }
 
-function profileSaveApplied(pending: ProfileSave, snapshot: SchemaSessionSnapshot): boolean {
-  const saved = snapshot.appearance ?? { age: "grown", build: "regular" };
-  const requested = pending.appearance;
+/** The same look, field by field: an absent field equals null, and the order of the keys does not matter. */
+function sameLook(saved: SchemaHeinzelAppearance, requested: SchemaHeinzelAppearance): boolean {
   return (
-    snapshot.profile_revision > pending.expected_revision &&
-    snapshot.name === pending.name &&
     saved.age === requested.age &&
     saved.build === requested.build &&
     (saved.beard ?? null) === (requested.beard ?? null) &&
     (saved.hat ?? null) === (requested.hat ?? null) &&
     (saved.shirt ?? null) === (requested.shirt ?? null) &&
     JSON.stringify(saved.accessories ?? []) === JSON.stringify(requested.accessories ?? [])
+  );
+}
+
+function profileSaveApplied(pending: ProfileSave, snapshot: SchemaSessionSnapshot): boolean {
+  const saved = snapshot.appearance ?? { age: "grown", build: "regular" };
+  return (
+    snapshot.profile_revision > pending.expected_revision &&
+    snapshot.name === pending.name &&
+    sameLook(saved, pending.appearance)
   );
 }
 
@@ -674,7 +680,7 @@ export function ProfileEditor({
     const key = profileDraftKey(snapshot.session_id);
     const savedLook = snapshot.appearance ?? { age: "grown", build: "regular" };
     try {
-      if (name === snapshot.name && JSON.stringify(look) === JSON.stringify(savedLook)) sessionStorage.removeItem(key);
+      if (name === snapshot.name && sameLook(savedLook, look)) sessionStorage.removeItem(key);
       else sessionStorage.setItem(key, JSON.stringify({ name, appearance: look }));
       setDraftStorageFailed(false);
     } catch {
@@ -784,7 +790,7 @@ export function ProfileEditor({
     pendingStorageInvalid || (pending !== null && snapshot.profile_revision !== pending.expected_revision);
   const disabled = busy || pending !== null || pendingStorageInvalid;
   const savedLook = snapshot.appearance ?? { age: "grown" as const, build: "regular" as const };
-  const hasUncommittedChanges = name !== snapshot.name || JSON.stringify(look) !== JSON.stringify(savedLook);
+  const hasUncommittedChanges = name !== snapshot.name || !sameLook(savedLook, look);
   useEffect(() => {
     onLock(hasUncommittedChanges || pending !== null || pendingStorageInvalid || busy);
   }, [hasUncommittedChanges, pending, pendingStorageInvalid, busy, onLock]);

@@ -27,12 +27,13 @@ for (const [name, engine] of [
       await page.route("**/api/org/calendar-reminders-status", (route) =>
         route.fulfill({ json: { enabled: true, service: "not installed" } }),
       );
-      await page.route("**/api/stream/org/calendar-reminders-install*", (route) => {
+      await page.route("**/api/stream/system/daemon/install*", (route) => {
         installs += 1;
-        assert.equal(new URL(route.request().url()).searchParams.get("confirm"), "true");
+        // `hz system daemon install` takes no confirm flag: the app's confirmation dialog is the consent.
+        assert.equal(route.request().method(), "POST");
         return route.fulfill({
           contentType: "text/event-stream",
-          body: 'event: result\ndata: {"data":"Calendar reminder service installed."}\n\n',
+          body: 'event: result\ndata: {"data":"Installed. It starts within a few seconds."}\n\n',
         });
       });
       // This journey ends with Today: wall-clock midnight would add Tomorrow and split the running meeting.
@@ -135,7 +136,16 @@ for (const [name, engine] of [
           "meeting time was clipped",
         );
       }
-      await summary.getByRole("link", { name: "Calendar permissions" }).click();
+      // No calendar write action exists yet, so the pane asks for no permission (565d800ff); the guidance it would
+      // open stays reachable by its address.
+      assert.equal(await summary.getByRole("link", { name: "Calendar permissions" }).count(), 0);
+      await page.evaluate(() => {
+        const url = new URL(window.location.href);
+        url.searchParams.set("settings", "connectors");
+        url.searchParams.set("calendarIntent", "write");
+        window.history.pushState(window.history.state, "", url);
+        window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
+      });
       const settings = page.getByRole("dialog", { name: "Settings" });
       const guidance = settings.getByRole("heading", { name: "Calendar write permissions" });
       await guidance.waitFor({ state: "visible" });
@@ -188,7 +198,7 @@ for (const [name, engine] of [
       await scroller.evaluate((element) => {
         element.scrollTop = 0;
       });
-      const band = panel.getByText("Meeting reminders are not on for this computer yet.", { exact: true });
+      const band = panel.getByText("Meeting reminders need the background service on this computer.", { exact: true });
       await band.waitFor();
       assert.equal(await band.locator("a, button").count(), 0, "the reminder band holds a control");
       await page.evaluate(axe.source);
@@ -216,14 +226,16 @@ for (const [name, engine] of [
         0,
         `${name}/${size}: the footer pane is still open; focus=${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160))}`,
       );
-      const turnOn = panel.getByRole("group", { name: "Actions" }).getByRole("button", { name: "Turn on reminders" });
+      const turnOn = panel
+        .getByRole("group", { name: "Actions" })
+        .getByRole("button", { name: "Turn on background service" });
       if (size !== "phone") {
         assert.equal(
           await turnOn.getAttribute("data-pane-action"),
           "text",
-          `${name}/${size}: Turn on reminders lost its words and became an icon`,
+          `${name}/${size}: Turn on background service lost its words and became an icon`,
         );
-        assert.match(await turnOn.textContent(), /Turn on reminders/);
+        assert.match(await turnOn.textContent(), /Turn on background service/);
       }
       if (size === "phone") {
         // The row re-measures on resize: on the phone the lead is an icon with a tooltip, widened it gets its words.
@@ -241,7 +253,7 @@ for (const [name, engine] of [
         assert.equal(phone.words, "none", `${name}/phone: the row has no room for the lead's words beside the icons`);
         assert.ok(
           phone.lead.kind === "icon" &&
-            phone.lead.title === "Turn on reminders" &&
+            phone.lead.title === "Turn on background service" &&
             phone.icons.every((icon) => icon.top === phone.lead.top && icon.kind === "icon"),
           `${name}/phone: the lead is an icon with a tooltip on the one line ${JSON.stringify(phone)}`,
         );
@@ -262,15 +274,15 @@ for (const [name, engine] of [
       await turnOn.click();
       const confirmation = page.locator("[data-operation]");
       await confirmation.waitFor({ state: "visible" });
-      assert.match(await confirmation.textContent(), /at every login/);
-      assert.match(await confirmation.textContent(), /separate consent/);
+      assert.match(await confirmation.textContent(), /Starts at sign-in/);
+      assert.match(await confirmation.textContent(), /reminders too/);
       assert.equal(installs, 0);
       await page.screenshot({ path: join(shots, `${name}-${size}-setup.png`) });
       await confirmation.getByRole("button", { name: "Cancel" }).click();
       assert.equal(installs, 0);
-      await panel.getByRole("button", { name: "Turn on reminders" }).click();
-      await confirmation.getByRole("button", { name: "Turn on reminders" }).click();
-      await confirmation.getByText("Done.", { exact: true }).waitFor();
+      await panel.getByRole("button", { name: "Turn on background service" }).click();
+      await confirmation.getByRole("button", { name: "Install background service" }).click();
+      await confirmation.getByText("Installed. It starts within a few seconds.", { exact: true }).waitFor();
       assert.equal(installs, 1);
       await context.close();
     }

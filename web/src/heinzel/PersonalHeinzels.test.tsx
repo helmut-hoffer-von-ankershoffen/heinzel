@@ -385,6 +385,31 @@ describe("personal identities", () => {
     expect(attempts).toBe(0);
   });
 
+  it("reads a settled save as saved when the server spells the same look in its own key order", async () => {
+    // The server answers with every field, nulls included, in its own order; the stored request has only some.
+    const key = `hz.personal-heinzel.profile-save.${first}`;
+    const requested = { hat: "teal", build: "regular", age: "grown" };
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({ request_id: "answered-save", name: "Alpha", appearance: requested, expected_revision: 1 }),
+    );
+    // The edit that save sent is still kept as the unsaved draft from before it.
+    sessionStorage.setItem(
+      `hz.personal-heinzel.profile-draft.${first}`,
+      JSON.stringify({ name: "Alpha", appearance: requested }),
+    );
+    const served = { age: "grown", beard: null, build: "regular", hat: "teal", shirt: null, accessories: [] };
+    mockApi({
+      ...shell,
+      "/api/heinzel/sessions": { sessions },
+      "/api/heinzel/session": { ...snapshot(first, "Alpha"), appearance: served, profile_revision: 2 },
+    });
+    renderAt("/heinzel");
+    const section = await openAlpha();
+    expect(await section.findByRole("button", { name: "Chat with Alpha" })).toBeEnabled();
+    expect(section.queryByRole("button", { name: "Discard unsaved name and look" })).toBeNull();
+  });
+
   it("allows an explicit retry when a profile changed while an old save was unresolved", async () => {
     const attempts: unknown[] = [];
     const key = `hz.personal-heinzel.profile-save.${first}`;

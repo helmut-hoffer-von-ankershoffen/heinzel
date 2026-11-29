@@ -112,11 +112,16 @@ async function tabOrder(page, count) {
   await page.locator("body").focus();
   await page.evaluate(() => document.activeElement?.blur());
   const labels = [];
+  const stops = [];
   for (let index = 0; index < count; index += 1) {
     await page.keyboard.press("Tab");
     labels.push(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""));
+    stops.push(
+      await page.evaluate(() => document.activeElement?.outerHTML.replace(/ class="[^"]*"/g, "").slice(0, 120)),
+    );
   }
-  return labels;
+  // What each stop was, for a failure message: an unlabelled stop otherwise reads as "".
+  return Object.assign(labels, { stops });
 }
 
 /** Opens Notifications from the bell and checks the pane keeps clear of the row and every control in it is clickable. */
@@ -213,7 +218,11 @@ try {
   const level = await iconCentres(page);
   assertLevel(level, "open");
   const order = await tabOrder(page, 5);
-  assert.deepEqual(order.slice(1, 5), ["Collapse navigation", "Today", "Notifications", "Search"]);
+  assert.deepEqual(
+    order.slice(1, 5),
+    ["Collapse navigation", "Today", "Notifications", "Search"],
+    `tab stops: ${order.stops.join(" | ")}`,
+  );
   await page.screenshot({ path: join(shots, "titlebar-desktop.png") });
   await page.screenshot({
     path: join(shots, "titlebar-desktop-top.png"),

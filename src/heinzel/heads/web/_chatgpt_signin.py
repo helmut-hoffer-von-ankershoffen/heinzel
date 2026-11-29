@@ -53,6 +53,10 @@ def local_callback_navigation(request: Request, port: int | None) -> bool:
     return request.method == "GET" and request.url.path in {CALLBACK, FINISHED} and _local(request, port)
 
 
+_watchers: set[asyncio.Task[None]] = set()
+"""Disconnect watchers of finished attempts, kept referenced until their request's response is sent."""
+
+
 async def _disconnected(request: Request) -> None:
     while (await request.receive())["type"] != "http.disconnect":
         pass
@@ -118,7 +122,12 @@ class ChatGptSignIn:
         finally:
             work.cancel()
             disconnect.cancel()
-            await asyncio.gather(work, disconnect, return_exceptions=True)
+            # Never awaited: under BaseHTTPMiddleware the watcher's `receive()` waits in an anyio task group that can
+            # leave this cancel pending until the response is sent, and the response waits for this block, so awaiting
+            # it hung the request and kept the sign-in slot taken. It ends by itself once the response is out.
+            _watchers.add(disconnect)
+            disconnect.add_done_callback(_watchers.discard)
+            await asyncio.gather(work, return_exceptions=True)
             self._callback = None
             self._login = None
             log_event(logger, "ai.access.chatgpt.web_sign_in", phase="finish", outcome=outcome)
