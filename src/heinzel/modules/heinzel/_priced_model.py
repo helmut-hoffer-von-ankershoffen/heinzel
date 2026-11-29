@@ -40,9 +40,9 @@ MODEL = "openai:gpt-4.1-mini-2025-04-14"
 # https://developers.openai.com/api/docs/models/gpt-4.1-mini
 # https://developers.openai.com/api/docs/deprecations
 # The provider retires this snapshot on 2027-01-14; replace the model before then.
-REVISION = "openai-gpt-4.1-mini-standard-2026-11-12"
-CHECKED = datetime(2026, 11, 12, 7, 47, tzinfo=UTC)
-EXPIRES = datetime(2026, 11, 15, 7, 47, tzinfo=UTC)
+REVISION = "openai-gpt-4.1-mini-standard-2026-11-29"
+CHECKED = datetime(2026, 11, 29, 6, 37, tzinfo=UTC)
+EXPIRES = datetime(2026, 12, 2, 6, 37, tzinfo=UTC)
 CONTEXT = 1_047_576
 MAX_OUTPUT = 32_768
 MAX_REQUESTS = 100
