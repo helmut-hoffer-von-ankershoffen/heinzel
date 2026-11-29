@@ -64,6 +64,7 @@ def test_own_origin_relative_urls_and_followed_links_pass(check, tmp_path):
 
 def test_a_listed_host_passes_and_must_be_named_in_the_privacy_page(check, tmp_path, monkeypatch):
     monkeypatch.setattr(check, "THIRD_PARTY_HOSTS", {"badges.example.org": "status badge"})
+    monkeypatch.setattr(check, "THIRD_PARTY_PAGES", {"badges.example.org": frozenset({""})})
     check.static_privacy(build(tmp_path, '<img src="https://badges.example.org/x.svg">'), OWN)
     for name in check.LEGAL_PAGES:
         (tmp_path / name).mkdir()
@@ -72,6 +73,41 @@ def test_a_listed_host_passes_and_must_be_named_in_the_privacy_page(check, tmp_p
         check.legal_pages_name_hosts(tmp_path)
     (tmp_path / "privacy" / "index.html").write_text("badges.example.org")
     check.legal_pages_name_hosts(tmp_path)
+
+
+def test_a_listed_host_on_a_page_it_is_not_listed_for_fails(check, tmp_path, monkeypatch):
+    """Bead edsr: the privacy page promises the badges on the homepage only, so a badge elsewhere must fail."""
+    monkeypatch.setattr(check, "THIRD_PARTY_HOSTS", {"badges.example.org": "status badge"})
+    monkeypatch.setattr(check, "THIRD_PARTY_PAGES", {"badges.example.org": frozenset({""})})
+    site = build(tmp_path)
+    (site / "catalog").mkdir()
+    (site / "catalog" / "index.html").write_text('<img src="https://badges.example.org/x.svg">')
+    with pytest.raises(check.PrivacyError, match=r"badges\.example\.org \(catalog/index\.html"):
+        check.static_privacy(site, OWN)
+    (site / "catalog" / "index.html").write_text("")
+    (site / "site.css").write_text("a{background:url(https://badges.example.org/x.svg)}")  # a stylesheet is every page
+    with pytest.raises(check.PrivacyError, match=r"badges\.example\.org \(site\.css"):
+        check.static_privacy(site, OWN)
+
+
+@pytest.mark.parametrize(
+    ("file", "page"),
+    [("index.html", ""), ("catalog/index.html", "catalog/"), ("404.html", "404.html"), ("site.css", None)],
+)
+def test_a_built_file_is_checked_as_the_page_a_browser_visits(check, file, page):
+    assert check.page_of(Path(file)) == page
+
+
+def test_the_unlisted_hosts_of_a_page_view(check, monkeypatch):
+    monkeypatch.setattr(check, "THIRD_PARTY_PAGES", {"badges.example.org": frozenset({""})})
+    assert check.unlisted({"badges.example.org", "cdn.example.org"}, "") == ["cdn.example.org"]
+    assert check.unlisted({"badges.example.org"}, "catalog/") == ["badges.example.org"]
+    assert check.unlisted({"badges.example.org"}, None) == ["badges.example.org"]
+
+
+def test_every_listed_host_names_its_pages(check):
+    assert set(check.THIRD_PARTY_PAGES) == set(check.THIRD_PARTY_HOSTS)
+    assert all(check.THIRD_PARTY_PAGES.values())
 
 
 def test_the_legal_pages_are_in_the_footer_of_every_page():

@@ -648,6 +648,12 @@ def early_guard_commands(changed: list[str]) -> list[list[str]]:
     fixture = any(
         path.startswith((TESTS_PREFIX, "template/")) or path.endswith((".py", ".sh", ".jinja")) for path in changed
     )
+    deadlines = any(
+        path.startswith(TESTS_PREFIX)
+        and not path.startswith("tests/fixtures/")
+        and (path.endswith("_test.py") or Path(path).name == "conftest.py")
+        for path in changed
+    )
     guides = any(
         (path.startswith("docs/guides/") and path.endswith(".md"))
         or path == "tests/integration/guides_test.py"
@@ -681,6 +687,8 @@ def early_guard_commands(changed: list[str]) -> list[list[str]]:
         for path in changed
     )
     groups = []
+    if deadlines:
+        groups.append(["tests/unit/deadline_lint_test.py"])
     if ci:
         # Run the owning workflow tests first, in their own session.
         groups.append(["tests/unit/ci_test.py"])

@@ -103,6 +103,8 @@ on:
     paths:
       - ".github/workflows/acceptance.yml"
       - "scripts/acceptance/**"
+      # The separate acceptance-scenario workflow owns this entry point.
+      - "!scripts/acceptance/scenario.py"
       - "tests/unit/acceptance_test.py"
 
 permissions: {}

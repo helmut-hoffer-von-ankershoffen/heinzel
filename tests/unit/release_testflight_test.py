@@ -169,6 +169,66 @@ def test_a_build_automatic_distribution_misses_is_assigned_once(testflight, tmp_
     assert result.in_group
 
 
+REFUSED = (
+    'POST /v1/betaGroups/g1/relationships/builds: HTTP 422 {"errors": [{"status": "422", '
+    '"code": "ENTITY_UNPROCESSABLE", "title": "Builds cannot be assigned to this internal group.", '
+    '"detail": "Cannot add internal group to a build."}]}\n'
+)
+
+
+class LateGroup(FakeAsc):
+    """0.9.55 build 34: the manual assignment races automatic distribution and App Store Connect refuses it."""
+
+    def __init__(self, testflight, builds, *, refusal=REFUSED, joins_after=2):
+        super().__init__(testflight, builds, joins=False)
+        self.refusal = refusal
+        self.joins_after = joins_after
+        self.refused = False
+
+    def assign(self, build):
+        self.refused = True
+        return self.module.Outcome(1, "", self.refusal)
+
+    def status(self, build=None):
+        if self.refused:
+            self.joins_after -= 1
+            if self.joins_after <= 0:
+                for row in self.builds:
+                    row["in_group"] = True
+        return super().status(build)
+
+
+def test_the_internal_group_refusal_is_read_again_until_the_build_is_in_the_group(testflight, tmp_path):
+    """Bead yia89: the 422 means automatic distribution is adding the build; re-read, never a second upload."""
+    fake = LateGroup(testflight, [_row("40")])
+    _, result = _publish(testflight, tmp_path, fake)
+    assert fake.verbs().count("assign") == 1
+    assert fake.verbs().count("upload") == 1
+    assert (result.state, result.in_group, result.beta) == ("VALID", True, "IN_BETA_TESTING")
+
+
+def test_the_internal_group_refusal_still_fails_at_the_deadline_when_the_build_never_joins(testflight, tmp_path):
+    fake = LateGroup(testflight, [_row("40")], joins_after=10**6)
+    with pytest.raises(testflight.IosError, match=r"HTTP 422.*did not appear in the internal group"):
+        _publish(testflight, tmp_path, fake, wait=600)
+    assert fake.verbs().count("assign") == 1
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        REFUSED.replace("HTTP 422", "HTTP 409"),
+        REFUSED.replace("Cannot add internal group to a build.", "Something else."),
+        "POST /v1/builds/b1/relationships/betaGroups: HTTP 422 " + REFUSED.partition("HTTP 422 ")[2],
+        "network down\n",
+    ],
+)
+def test_any_other_assignment_error_fails_at_once(testflight, tmp_path, refusal):
+    fake = LateGroup(testflight, [_row("40")], refusal=refusal)
+    with pytest.raises(testflight.IosError, match="testflight assign exited 1"):
+        _publish(testflight, tmp_path, fake)
+
+
 @pytest.mark.parametrize(
     ("builds", "message"),
     [

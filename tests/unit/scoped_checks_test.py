@@ -406,6 +406,14 @@ def test_a_changed_test_file_runs_itself_and_a_changed_script_runs_the_tests_tha
 
 
 @pytest.mark.parametrize(
+    "changed", ["src/heinzel/__init__.py", "src/heinzel/kernel/__init__.py", "src/heinzel/ports.py"]
+)
+def test_a_change_to_the_public_api_selects_its_snapshot_test(changed):
+    """Bead ashf: a head that changed a public package passed review with public_api_test.py failing on it."""
+    assert "tests/unit/public_api_test.py" in (scoped_related.related_tests([changed]) or [])
+
+
+@pytest.mark.parametrize(
     "changed",
     [
         ["pyproject.toml"],
@@ -505,8 +513,10 @@ def test_the_pre_push_hook_keeps_the_confidentiality_and_commit_checks():
         ("docs/ARCHITECTURE.md", set()),
         ("web/src/main.tsx", set()),
         ("plugins/example/module.py", set()),
-        ("tests/fixtures/example.py", {"standards"}),
+        ("tests/fixtures/example_test.py", {"standards"}),
         ("template/tests/conftest.py", {"standards"}),
+        ("tests/integration/managed_backend_broker_test.py", {"deadline_lint", "standards"}),
+        ("tests/support/conftest.py", {"deadline_lint", "standards"}),
         ("src/heinzel/modules/system/__init__.py", {"standards", "guides"}),
         (
             ".github/workflows/ci.yml",
@@ -514,16 +524,40 @@ def test_the_pre_push_hook_keeps_the_confidentiality_and_commit_checks():
         ),
         (
             "tests/e2e/offline_uninstall_test.py",
-            {"standards", "browser_runtime_setup", "ci_supervised", "ci", "web_build", "e2e_lane_partition"},
+            {
+                "standards",
+                "deadline_lint",
+                "browser_runtime_setup",
+                "ci_supervised",
+                "ci",
+                "web_build",
+                "e2e_lane_partition",
+            },
         ),
         ("Makefile", {"browser_runtime_setup", "ci_supervised", "ci", "web_build", "e2e_lane_partition"}),
         (
             "tests/e2e/new_test.py",
-            {"standards", "browser_runtime_setup", "ci_supervised", "ci", "web_build", "e2e_lane_partition"},
+            {
+                "standards",
+                "deadline_lint",
+                "browser_runtime_setup",
+                "ci_supervised",
+                "ci",
+                "web_build",
+                "e2e_lane_partition",
+            },
         ),
         (
             "tests/unit/web_build_test.py",
-            {"standards", "browser_runtime_setup", "ci_supervised", "ci", "web_build", "e2e_lane_partition"},
+            {
+                "standards",
+                "deadline_lint",
+                "browser_runtime_setup",
+                "ci_supervised",
+                "ci",
+                "web_build",
+                "e2e_lane_partition",
+            },
         ),
     ],
 )
