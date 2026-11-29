@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clampToWindow } from "@/lib/placement";
-import { fitFloatingWidth, floatingPlayerGeometry, MAX_WIDTH, MIN_WIDTH, resizedWidth } from "./PlayerCard";
+import { fitFloatingWidth, floatingPlayerGeometry, MAX_WIDTH, MIN_WIDTH, playerBand, resizedWidth } from "./PlayerCard";
 
 it("keeps the complete provider viewport within every narrow window", () => {
   for (let available = 200; available <= 500; available++) {
@@ -45,5 +45,39 @@ describe("the floating player fits the window's height (landscape phone)", () =>
   });
   it("leaves a card without media alone", () => {
     expect(fitFloatingWidth({ width: 482, cardHeight: 500, mediaHeight: 0, viewportHeight: 375 })).toBe(482);
+  });
+});
+
+describe("the floating player stays below the top bar", () => {
+  it("starts its band at the top bar's lower edge, so the navigation button stays free", () => {
+    const bar = document.createElement("header");
+    bar.className = "workspace-topbar";
+    bar.getBoundingClientRect = () => new DOMRect(0, 0, 667, 48);
+    document.body.append(bar);
+    try {
+      const view = { left: 0, top: 0, width: 667, height: 375 };
+      expect(playerBand(view)).toEqual({ left: 0, top: 48, width: 667, height: 327 });
+      // A card placed over the bar is moved below it, and a tall one never above it.
+      expect(clampToWindow(12, 8, { width: 480, height: 300 }, playerBand(view)).y).toBe(48);
+      // Fitting into that band: the album art may shrink further than a video, whose provider needs 200 px.
+      const art = fitFloatingWidth({
+        width: 480,
+        cardHeight: 470,
+        mediaHeight: 270,
+        viewportHeight: 327,
+        minMediaHeight: 96,
+      });
+      expect(art).toBe(Math.floor((327 - 16 - 200) * (16 / 9)));
+    } finally {
+      bar.remove();
+    }
+  });
+  it("is the whole window without a top bar", () => {
+    expect(playerBand({ left: 0, top: 0, width: 390, height: 844 })).toEqual({
+      left: 0,
+      top: 0,
+      width: 390,
+      height: 844,
+    });
   });
 });

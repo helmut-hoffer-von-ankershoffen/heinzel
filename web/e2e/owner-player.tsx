@@ -42,7 +42,10 @@ host.albumCalls = [];
 host.albumState = state;
 host.heinzelDesktop = {
   clientFlavor: "native",
-  clientOS: "macOS",
+  // `?ios=1`: the iPhone app's workspace view, as the hosted phone journey drives it.
+  ...(new URLSearchParams(location.search).get("ios") === "1"
+    ? { clientOS: "iOS", mobileWorkspace: true, albumRelease: true }
+    : { clientOS: "macOS" }),
   // The host's share sheet: records what it was given.
   share: async (request: { title: string; url: string }) => {
     (window as unknown as { shared: unknown[] }).shared.push(request);
