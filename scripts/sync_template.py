@@ -105,7 +105,14 @@ def makefile() -> str:
         .replace("uv run --quiet --script scripts/build.py", "uv build")
     )
     # Hook runner is repository tooling, not a plugin test dependency or part of its runtime closure.
-    text = text.replace("uv run --quiet prek install", "uv tool run --from prek==0.5.7 prek install")
+    text = text.replace(
+        "\t@# The hooks are shared by every worktree: install them with a uv tool prek (the locked version), never a"
+        " venv's\n"
+        '\t@uv tool install --quiet "$$(uv export --frozen --no-hashes --only-group test --no-emit-project'
+        " | grep '^prek==')\"\n"
+        '\t@"$$(uv tool dir --bin)/prek" install',
+        "\t@uv tool run --from prek==0.5.7 prek install",
+    )
     text = text.replace(" template-test template-sync docs attributions fuzz demo", "")
     text = text.replace(" release clean\n", " release clean update-template preview\n", 1)
     text = text.replace(" (KEEP=dir keeps it)", "")
