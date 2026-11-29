@@ -176,7 +176,9 @@ known flake cannot block every merge and release:
   change in its body so the changelog gets one entry each: put the release summary first, then the block
   `uv run --script scripts/integration_changelog.py --head integrate/NNN --changelog CHANGELOG.md` prints. The
   release script expands it (`scripts/changelog_combines.py`); a published section is corrected in a PR with
-  `changelog_combines.py CHANGELOG.md --version X.Y.Z --body SHA=FILE`.
+  `changelog_combines.py CHANGELOG.md --version X.Y.Z --body SHA=FILE`. The block lists user-facing changes
+  without tracker codes and counts build, CI, test and tooling changes in one Maintenance entry; `--code ID`
+  strips a leading tracker code the script cannot recognize.
 - Versions follow [SemVer](https://semver.org) and are derived from commits by git-cliff. While on 0.x, `feat`
   bumps the minor version, everything else the patch version.
 

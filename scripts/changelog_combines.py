@@ -22,6 +22,7 @@ pull request number when it had one:
     - Integrates fix(web): keep closed browser tabs closed (#1003)
 
 Its entries link the change's pull request if any and the integration as `via #997`. A written introduction is kept.
+The block's closing `Maintenance: N changes ...` line becomes one entry under "Maintenance".
 `--body SHA=FILE` reads a commit's message from FILE instead of git: that corrects a published section whose squash
 body predates the list.
 
@@ -76,7 +77,10 @@ GROUPS = {
     "chore": "🧹 Miscellaneous",
     "style": "🧹 Miscellaneous",
 }
-ORDER = list(dict.fromkeys(GROUPS.values()))
+MAINTENANCE_GROUP = "🧹 Maintenance"
+ORDER = [*dict.fromkeys(GROUPS.values()), MAINTENANCE_GROUP]
+# The count `integration_changelog.py` ends its block with: build, CI and test changes are counted, not listed.
+MAINTENANCE = re.compile(r"(?m)^Maintenance: (?P<count>\d+) changes?\b")
 INTRO_ITEMS = 4
 
 
@@ -153,6 +157,15 @@ def entry(member: Member, combine: str | None, commit_url: str, sha: str) -> str
     return f"- {scope}{title}{refs} ([{sha[:7]}]({commit_url}))"
 
 
+def maintenance_entry(count: int, combine: str | None, commit_url: str) -> str:
+    """The one entry that counts an integration's build, CI, test and tooling changes."""
+    pull = commit_url.rsplit("/commit/", 1)[0] + "/pull/"
+    sha = commit_url.rsplit("/", 1)[1]
+    via = f" (via [\x23{combine}]({pull}{combine}))" if combine else ""
+    noun = "change" if count == 1 else "changes"
+    return f"- {count} {noun} to build, CI, tests and tooling{via} ([{sha[:7]}]({commit_url}))"
+
+
 def intro(combines: list[list[Member]]) -> str:
     """A sentence naming the first features, then fixes, taking turns between the combines.
 
@@ -204,8 +217,10 @@ def expand(changelog: str, version: str, body_of: BodyOf) -> str:
         if not line.strip() or current is None:
             continue
         match = ENTRY.match(line)
-        found = members(body_of(match["sha"])) if match else []
-        if match is None or not found:
+        body = body_of(match["sha"]) if match else ""
+        found = members(body)
+        counted = MAINTENANCE.search(body)
+        if match is None or not (found or counted):
             groups[current].append(line)
             continue
         # git-cliff turned the squash suffix "(#679)" into a linked number: the combine's own.
@@ -213,6 +228,8 @@ def expand(changelog: str, version: str, body_of: BodyOf) -> str:
         pr = combine.group(1) if combine else None
         for member in found:
             groups.setdefault(member.group, []).append(entry(member, pr, match["url"], match["sha"]))
+        if counted:
+            groups.setdefault(MAINTENANCE_GROUP, []).append(maintenance_entry(int(counted["count"]), pr, match["url"]))
         expanded.append(found)
     if not expanded:
         return changelog
@@ -266,7 +283,7 @@ def with_bodies(files: list[str], fallback: BodyOf) -> BodyOf:
 
 def main(argv: list[str] | None = None) -> int:
     """Rewrite the changelog in place."""
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("changelog", type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--repo", type=Path, default=Path())
