@@ -1,4 +1,4 @@
-// Public listening links for the album, copied from the band page (latentheinzels.heinzel.team, its "soundcloud" data
+// Public listening links for the album, copied from the band page (latent-heinzels.heinzel.team, its "soundcloud" data
 // block) and the site's album ticket (docs/overrides/partials/album-ticket.html). Never invent one: a track without
 // its own link shares the album.
 export const ALBUM_URL = "https://soundcloud.com/latentheinzels/sets/dreaming-of-electric-snow";

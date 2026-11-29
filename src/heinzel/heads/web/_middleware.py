@@ -50,8 +50,13 @@ def page_csp(kernel: HeadKernel, *, desktop_album: bool = False) -> str:
     if desktop_album:
         # The desktop dock has one approved film, served online or from the verified host cache.
         digest = "306c4b7f00c9f89aa80b624f7dcaeace22c52a14ece3b3f7a1e9b107d6c0f126"
+        # The band site's previous address still serves the film while installed apps catch up with the new one.
         admitted.extend(
-            (f"https://latentheinzels.heinzel.team/media/sha256/{digest}.mp4", f"heinzel-album://film/{digest}.mp4")
+            (
+                f"https://latent-heinzels.heinzel.team/media/sha256/{digest}.mp4",
+                f"https://latentheinzels.heinzel.team/media/sha256/{digest}.mp4",
+                f"heinzel-album://film/{digest}.mp4",
+            )
         )
     csp = web.CSP
     policy = f"{csp}; frame-src {' '.join(dict.fromkeys(origins))}" if origins else csp

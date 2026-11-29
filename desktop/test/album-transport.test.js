@@ -27,7 +27,7 @@ test("cache verification requires both exact bytes and digest", () => {
 
 
 test("remote objects must match their catalog digest exactly", () => {
-  assert.equal(remoteURL(album.tracks[0].media), "https://latentheinzels.heinzel.team" + album.tracks[0].media.key);
+  assert.equal(remoteURL(album.tracks[0].media), "https://latent-heinzels.heinzel.team" + album.tracks[0].media.key);
   assert.throws(() => remoteURL({ ...album.tracks[0].media, key: "/arbitrary.mp4" }));
 });
 test("film protocol rejects arbitrary paths and methods before filesystem access", async () => {
@@ -57,8 +57,9 @@ function transportFixture() {
   const context = vm.createContext({ document: { querySelector: () => media }, window: {} });
   const ready = readFile(new URL("../src/album-audio.js", import.meta.url), "utf8")
     .then(source => vm.runInContext(source, context));
+  let audioWindow;
   class AudioWindow {
-    constructor() { windows++; }
+    constructor() { windows++; audioWindow = this; }
     isDestroyed() { return false; }
     loadFile() { return Promise.resolve(); }
     webContents = {
@@ -83,6 +84,7 @@ function transportFixture() {
   });
   return {
     transport, calls, changes, media, windows: () => windows,
+    get frame() { return audioWindow.webContents.mainFrame; },
     get privateRequest() { return privateRequest; }, get filterRequests() { return filterRequests; },
     advance: value => { media.currentTime = value; } };
 }
@@ -220,4 +222,24 @@ test("workspace film registration accepts only media for its current owned main 
   connected = false;
   assert.equal(accepts(media), false);
   assert.equal((await handle(new Request(filmURL))).status, 403);
+});
+
+test("the audio document admits the band site's new address and, during the move, its previous one", async () => {
+  const html = await readFile(new URL("../src/album-audio.html", import.meta.url), "utf8");
+  const media = /media-src ([^;"]*)/.exec(html)[1].split(" ");
+  assert.deepEqual(media.filter(source => source.startsWith("https:")), [
+    "https://latent-heinzels.heinzel.team/media/sha256/", "https://latentheinzels.heinzel.team/media/sha256/",
+  ]);
+});
+
+test("the audio document may load a track from the band site's new address or, during the move, its previous one", async () => {
+  const fixture = transportFixture();
+  await fixture.transport.handle("play");
+  const media = album.tracks[0].media;
+  for (const origin of ["https://latent-heinzels.heinzel.team", "https://latentheinzels.heinzel.team"])
+    fixture.filterRequests({ webContentsId: 7, frame: fixture.frame, resourceType: "media", url: origin + media.key },
+      decision => assert.equal(decision.cancel, false));
+  fixture.filterRequests({ webContentsId: 7, frame: fixture.frame, resourceType: "media", url: "https://evil.example" + media.key },
+    decision => assert.equal(decision.cancel, true));
+  await fixture.transport.handle("pause");
 });

@@ -1776,7 +1776,7 @@ struct ConnectionView: View {
         }
         #endif
         .onOpenURL { url in
-            if url == SoundscapeLink.artist {
+            if url == SoundscapeLink.artist || url == SoundscapeLink.legacyArtist {
                 openURL(SoundscapeLink.artist)
                 return
             }

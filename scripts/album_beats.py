@@ -6,7 +6,7 @@
 
 The sidebar Heinzels hop on this grid while a track plays, phased by the real playback position; nothing is analysed
 at run time. Run `uv run --script scripts/album_beats.py --write` after the album changes: it downloads every track
-from where the app downloads it (the content-addressed `https://latentheinzels.heinzel.team/media/sha256/...` objects
+from where the app downloads it (the content-addressed `https://latent-heinzels.heinzel.team/media/sha256/...` objects
 of `desktop/src/album-catalog.json`, verified by size and SHA-256, cached in `--cache`), measures it, writes a `beat`
 entry into the catalog and the sidebar's copy `web/src/sound/album-beats.json`. Without `--write` it only reports.
 
@@ -42,7 +42,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "desktop" / "src" / "album-catalog.json"
 WEB_COPY = ROOT / "web" / "src" / "sound" / "album-beats.json"
-ORIGIN = "https://latentheinzels.heinzel.team"
+ORIGIN = "https://latent-heinzels.heinzel.team"
 SHA256 = re.compile(r"[0-9a-f]{64}")
 RATE = 4000  # samples a second after decoding; the bands' energy needs no more
 FPS = 100  # onset frames a second

@@ -6,7 +6,8 @@ export function publicMediaUrl(target) {
   try {
     const url = new URL(target);
     if (url.href !== target || url.protocol !== "https:" || url.username || url.password || url.port || url.hash) return null;
-    if (target === "https://latentheinzels.heinzel.team/") return target;
+    // The band site moved; a page of an older version still links the previous address.
+    if (target === "https://latent-heinzels.heinzel.team/" || target === "https://latentheinzels.heinzel.team/") return target;
     const video = /^\?v=([A-Za-z0-9_-]{11})$/.exec(url.search);
     if (url.hostname === "www.youtube.com" && url.pathname === "/watch" && video) {
       const watch = new URL("https://www.youtube.com/watch");

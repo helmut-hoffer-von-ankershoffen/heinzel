@@ -115,7 +115,7 @@ final class AlbumLibrary {
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.urlCache = nil
-        return AlbumLibrary(root: root, catalogURL: URL(string: "https://latentheinzels.heinzel.team/media/catalog.json")!,
+        return AlbumLibrary(root: root, catalogURL: URL(string: "https://latent-heinzels.heinzel.team/media/catalog.json")!,
                             session: URLSession(configuration: config))
     }()
 
@@ -559,10 +559,16 @@ final class AlbumLibrary {
         return track.media.sha256 == Self.approvedFilmHash
     }
 
+    /// The band site's address and its previous one, which still serves the same objects during the move.
+    /// Objects resolve against the catalog's host, so today only the first can occur.
+    private static let bandHosts: Set<String> = ["latent-heinzels.heinzel.team", "latentheinzels.heinzel.team"]
+
     static var approvedFilmWebURL: URL {
         URL(string: "heinzel-album://film/\(approvedFilmHash).mp4")!
     }
 
+    // The web page's CSP comes from the workspace's own `hz` version: until every `hz` admits the band site's new
+    // address, the page streams the film from the previous one, which keeps serving it.
     static var approvedFilmStreamURL: URL {
         URL(string: "https://latentheinzels.heinzel.team/media/sha256/\(approvedFilmHash).mp4")!
     }
@@ -583,7 +589,7 @@ final class AlbumLibrary {
         func publicURL(_ object: AlbumObject?) -> Any {
             guard let object else { return NSNull() }
             let url = remote(object)
-            guard url.scheme == "https", url.host == "latentheinzels.heinzel.team" else { return NSNull() }
+            guard url.scheme == "https", Self.bandHosts.contains(url.host ?? "") else { return NSNull() }
             return url.absoluteString
         }
         let still = selected.flatMap { Self.approvedPosters[$0.id] == $0.poster.sha256 ? $0.poster : nil }
