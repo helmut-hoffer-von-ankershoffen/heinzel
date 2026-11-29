@@ -297,13 +297,50 @@ export function PlayerCard({
     }
   }, [chromeIntent, onClose]);
 
-  const geometry = floatingPlayerGeometry(viewport.width, pref.width ?? WIDTH);
+  // Floating, the card is narrowed until its media fits the window's height too (measured: the chrome around the
+  // media varies with the title, the controls and the help line).
+  const [heightCap, setHeightCap] = useState<number | null>(null);
+  const [cardHeight, setCardHeight] = useState<number | null>(null);
+  const requested = pref.width ?? WIDTH;
+  const geometry = floatingPlayerGeometry(viewport.width, Math.min(requested, heightCap ?? requested));
+  useLayoutEffect(() => {
+    if (docked) {
+      setHeightCap(null);
+      return;
+    }
+    const measure = () => {
+      const element = card.current;
+      const stage = element?.querySelector<HTMLElement>("[data-player-stage]");
+      if (!element || !stage) return setHeightCap(null);
+      const width = stage.getBoundingClientRect().width;
+      const mediaHeight = stage.getBoundingClientRect().height;
+      // The card's full content height, even where its max-height clips and scrolls it.
+      const cardHeight = element.scrollHeight;
+      if (!(width > 0) || !(mediaHeight > 0)) return;
+      setCardHeight(cardHeight);
+      const fit = fitFloatingWidth({
+        width: element.getBoundingClientRect().width,
+        cardHeight,
+        mediaHeight,
+        viewportHeight: viewport.height,
+        aspect: width / mediaHeight,
+      });
+      setHeightCap((was) =>
+        fit < element.getBoundingClientRect().width - 0.5 || was !== null ? Math.max(fit, 1) : was,
+      );
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    if (card.current) observer?.observe(card.current);
+    return () => observer?.disconnect();
+  }, [docked, viewport.height]);
   const initialPosition = pref.x === null || pref.y === null;
-  const bottom = Math.min(68, viewport.height / 6);
+  // The first place is above the bottom bar; a card too tall for that (a landscape phone) moves down to the margin.
+  const bottom = Math.max(8, Math.min(68, viewport.height / 6, viewport.height - 8 - (cardHeight ?? 0)));
   const floatingStyle = initialPosition
     ? { left: Math.min(12, viewport.width - geometry.width), bottom }
     : { left: pref.x ?? 0, top: pref.y ?? 0 };
-  const maxHeight = initialPosition ? Math.max(1, viewport.height - bottom - HEADER) : viewport.height;
+  const maxHeight = initialPosition ? Math.max(1, viewport.height - bottom - 8) : viewport.height;
   const dockedAt = at ?? { left: 0, top: 0, width: WIDTH };
   const narrow = geometry.width < 218;
   const subminimum = !docked && geometry.width < 200;
@@ -481,6 +518,35 @@ export function PlayerCard({
     </section>
   );
   return createPortal(body, document.body);
+}
+
+/** The provider's smallest video height (YouTube's 200 px minimum). */
+const MIN_MEDIA_HEIGHT = 200;
+/**
+ * The widest the floating card may be so that the whole card, with its aspect-locked media, fits the window's height
+ * (a landscape phone): the media shrinks with the width, the chrome around it stays. Never below the provider's
+ * minimum media height; a card without media keeps its width.
+ */
+export function fitFloatingWidth({
+  width,
+  cardHeight,
+  mediaHeight,
+  viewportHeight,
+  margin = 8,
+  aspect = 16 / 9,
+}: {
+  width: number;
+  cardHeight: number;
+  mediaHeight: number;
+  viewportHeight: number;
+  margin?: number;
+  aspect?: number;
+}): number {
+  if (!(mediaHeight > 0) || !(width > 0)) return width;
+  const chrome = Math.max(0, cardHeight - mediaHeight);
+  const room = viewportHeight - 2 * margin - chrome;
+  const fitting = room >= MIN_MEDIA_HEIGHT ? Math.floor(room * aspect) : Math.ceil(MIN_MEDIA_HEIGHT * aspect);
+  return Math.min(width, fitting);
 }
 
 /** Spend margins and borders only when the full provider minimum still fits. */
