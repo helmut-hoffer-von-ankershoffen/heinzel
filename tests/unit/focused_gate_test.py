@@ -903,6 +903,33 @@ def test_selector_output_is_read_strictly(focused_gate):
             focused_gate.selector_output(invalid)
 
 
+INTEGRATION_SELECTED = {**SELECTED, "notifier": True, "full_matrix": True}
+
+
+def test_an_integration_pr_is_verified_against_the_complete_inventory_without_a_source_record(focused_gate):
+    assert focused_gate.selector_output(selector_log(INTEGRATION_SELECTED).encode()) == INTEGRATION_SELECTED
+    inventory = focused_gate.selected_pr_inventory(INTEGRATION_SELECTED)
+    complete = focused_gate.expected_jobs("pull_request") | {"Release candidate source": "skipped"}
+    assert inventory == complete
+    assert inventory["End-to-end web-1 (macos-latest)"] == "success"
+    assert inventory["Electron (macos-latest)"] == "success"
+    ordinary = focused_gate.selected_pr_inventory({**INTEGRATION_SELECTED, "full_matrix": False})
+    assert "End-to-end web-1 (macos-latest)" not in ordinary
+
+
+@pytest.mark.parametrize(
+    "change", [{"notifier": False}, {"site_only": True}, {"upgrade": False}, {"macos_full": False}, {"core": False}]
+)
+def test_a_full_matrix_selection_that_narrows_anything_is_refused(focused_gate, change):
+    with pytest.raises(focused_gate.CandidateError, match="full matrix"):
+        focused_gate.selected_pr_inventory({**INTEGRATION_SELECTED, **change})
+
+
+def test_full_matrix_is_printed_only_when_true(focused_gate):
+    with pytest.raises(focused_gate.CandidateError, match="selector output"):
+        focused_gate.selector_output(selector_log({**SELECTED, "full_matrix": False}).encode())
+
+
 HOMEPAGE_SELECTED = {
     **SELECTED,
     "homepage_only": True,

@@ -25,6 +25,7 @@ if __name__ == "__main__":
 from scripts.ci_paths import not_ci
 from scripts.focused_plan import LANES
 from scripts.release_candidate import (
+    NONBLOCKING_JOBS,
     QUARANTINE_IDLE,
     QUARANTINE_PLAN,
     QUARANTINE_REGISTRY,
@@ -117,6 +118,8 @@ def policy(root: Path = ROOT, listing: list[str] | None = None) -> dict[str, obj
         "aggregate": name,
         "expected_jobs": split,
         "focused_job": focused_job(workflow),
+        # Candidate jobs that run but never refuse a candidate, whatever they conclude: readers judge them apart.
+        "nonblocking_jobs": sorted(NONBLOCKING_JOBS),
         "not_ci": rule,
         "lanes": {
             lane: {"kind": kind, "python": python, "runner": runner} for lane, (runner, python, kind) in LANES.items()

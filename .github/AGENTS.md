@@ -15,7 +15,9 @@ Intel large runners, or Intel self-hosted runners. Keep the shared bootstrap arc
 native, browser, Electron and release-acceptance coverage and its limits. Linux coverage is unchanged.
 
 macOS e2e, Electron and setup lanes run on push to main, schedule and dispatch, and on a release PR
-(`full_release`). An ordinary PR runs the Linux in-place upgrade and both macOS unit and integration cells only when the
+(`full_release`). An integration PR (`integrate/*` into main) runs the release PR's complete matrix too, including the
+non-blocking Browser journey, but records no candidate source (`full_matrix`), so a green integration PR predicts a
+green candidate. An ordinary PR runs the Linux in-place upgrade and both macOS unit and integration cells only when the
 upgrade selector picks update, lifecycle, kernel/spec or upgrade paths. Main and release commits retain them.
 The existing path rules select macOS-specific and notifier jobs.
 Narrow by matrix, never by a job-level `if` on a required job. The nightly requires the full matrix (`CI OK`
