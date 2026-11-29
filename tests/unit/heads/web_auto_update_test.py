@@ -389,7 +389,7 @@ def test_the_updater_logs_at_info_to_a_private_rotating_file(make_kernel, tmp_pa
     path = tmp_path / "state" / "web" / routes.AUTO_UPDATE_LOG
     assert path.stat().st_mode & 0o777 == 0o600
     lines = [json.loads(line) for line in path.read_text().splitlines()]
-    assert any("automatic update found" in line.get("event", line.get("message", "")) for line in lines)
+    assert any(line.get("event") == "update.auto.found" for line in lines)
     assert any(line.get("event") == "update.auto.failed" and line.get("reason") == "uv failed" for line in lines)
     handlers = [
         h for h in logging.getLogger(routes.__name__).handlers if isinstance(h, logging.handlers.RotatingFileHandler)
@@ -870,14 +870,26 @@ def test_the_log_says_what_holds_the_countdown_off_and_when_it_opens(make_kernel
         advance(made, clock, 5 * 60)
         made._activity.leave("POST /api/system/config/set")
         advance(made, clock, 1)
-    lines = [record.getMessage() for record in caplog.records]
-    assert "automatic update found: hz 9.9.9, heinzel-example 2.0.0" in lines
-    assert "automatic update waits for: POST /api/system/config/set" in lines
-    assert lines.index("automatic update waits for nothing") < lines.index("automatic update countdown opened")
+    lines = [_event(record) for record in caplog.records]
+    assert ("update.auto.found", {"update": "hz 9.9.9, heinzel-example 2.0.0"}) in lines
+    assert ("update.auto.waiting", {"waits_for": "POST /api/system/config/set"}) in lines
+    assert lines.index(("update.auto.waiting", {"waits_for": "nothing"})) < lines.index(
+        ("update.auto.countdown", {"state": "opened"})
+    )
+
+
+_FIELDS = ("update", "waits_for", "state", "decision", "reason")
+
+
+def _event(record):
+    """A log record as its event name and the fields these tests read."""
+    return getattr(record, "event", None), {key: getattr(record, key) for key in _FIELDS if hasattr(record, key)}
 
 
 def _skips(caplog):
-    return [r.getMessage() for r in caplog.records if r.levelname == "WARNING" and "automatic update" in r.getMessage()]
+    """What the skipped and resumed events said, in order."""
+    events = {"update.auto.skipped", "update.auto.resumed"}
+    return [r.reason for r in caplog.records if r.levelname == "WARNING" and getattr(r, "event", None) in events]
 
 
 @pytest.mark.parametrize(
