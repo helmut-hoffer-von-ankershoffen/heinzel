@@ -130,6 +130,37 @@ describe("Tailscale 0.9.10 projected adoption", () => {
     }
     expect(applySettings).not.toHaveBeenCalled();
   });
+
+  it("names a command the explanation already gives only once, however the failure words it", async () => {
+    const user = userEvent.setup();
+    const value = control({
+      label: "Share over Tailscale",
+      requested: true,
+      problem: "Last change did not finish. Check Tailscale Serve.",
+      explanation:
+        "To see what is left, run:\ntailscale serve status\nTo delete what is left of the mapping, run:\ntailscale serve --https=443 off",
+      enable: { call: { ...call("enable"), path: "/tailscale/enable" } },
+    });
+    vi.mocked(fetch).mockImplementation(async () =>
+      Response.json(
+        {
+          error:
+            "Tailscale Serve changed while Heinzel was turning sharing on. To see the current state, run: tailscale serve status. Then try again.",
+        },
+        { status: 400 },
+      ),
+    );
+    const { refresh } = show(value);
+    await user.click(screen.getByText("Details"));
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(refresh).toHaveBeenCalledTimes(attempt));
+      const text = screen.getByText(/To delete what is left/).textContent ?? "";
+      expect(text.match(/tailscale serve status/g)).toHaveLength(1);
+      expect(text).toContain("tailscale serve --https=443 off");
+      expect(text).toContain("Then try again.");
+    }
+  });
 });
 
 describe("generic provider toggle", () => {

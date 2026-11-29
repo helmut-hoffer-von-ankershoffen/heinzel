@@ -218,12 +218,16 @@ export function ContributionToggle({ control, refresh, applySettings, actions, p
   const attention = !pending && (!!failure || !!control.problem || restartNeeded || stalled);
   // Details only add: a text that repeats the label, the status line or the error line shows no disclosure.
   const visible = new Set([control.label, note, errorLine].map(plain).filter(Boolean));
+  const commands = new Set<string>();
   const explanation = [control.explanation, ...(providerLines ?? []), failure?.message, errorRest]
     .flatMap((text) => (text ?? "").split(/\n+|(?<=[.!?])\s+(?=[A-Z])/))
-    .filter((text) => {
+    .filter((text, index, parts) => {
       const key = plain(text);
-      if (!key || visible.has(key)) return false;
+      // Advice worded differently around a command already given ("To see the current state, run: X") adds nothing.
+      const command = plain(text.split(/run:\s*/i)[1] ?? (/run:\s*$/i.test(parts[index - 1] ?? "") ? text : ""));
+      if (!key || visible.has(key) || commands.has(command)) return false;
       visible.add(key);
+      if (command) commands.add(command);
       return true;
     })
     .join("\n");
