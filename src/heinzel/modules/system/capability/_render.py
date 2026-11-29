@@ -1,9 +1,5 @@
 """How the CLI head presents the capability report."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.capability._models",
-]
-
 from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text

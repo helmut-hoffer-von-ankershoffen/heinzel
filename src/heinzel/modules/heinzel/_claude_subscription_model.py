@@ -4,11 +4,6 @@ No production verifier, subscription grant or product wiring is provided here.
 The verifier is a trusted host boundary, not an assertion from the CLI, model, user prompt or adapter.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._subscription_slots",
-    "heinzel.modules.heinzel._turn_authority_fence",
-]
-
 import asyncio
 import contextlib
 import json

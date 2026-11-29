@@ -1,21 +1,16 @@
 """When a server may update itself at all: source checkouts, development runs, pins and switched-off checks."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.updater._schedule_plan",
-]
-
 import importlib.metadata
 import json
 import os
 import re
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal, cast
 
-from heinzel.kernel import CorePin, PluginRelease, Settings
+from heinzel.kernel import CorePin, Settings
 from heinzel.modules.system.updater._schedule_plan import Plan, PluginHold
 
 SOURCE_CHECKOUT = "Updates are managed by your source checkout."
@@ -147,36 +142,3 @@ def old_enough(published: datetime | None, hours: int, now: datetime) -> bool:
     if hours <= 0:
         return True
     return published is not None and now - published >= timedelta(hours=hours)
-
-
-@dataclass(frozen=True, slots=True)
-class AgeGate:
-    """The minimum age automatic updates wait for before they install a plugin release (`old_enough` of one check).
-
-    It is the `old_enough` callable `PluginReleases.announceable` takes. An implementation that also asks `waiting`
-    lists each release that is still too new, with when automatic updates accept it.
-    """
-
-    hours: int
-    now: datetime
-
-    def __call__(self, release: PluginRelease) -> bool:
-        """Whether `release` is old enough to install now."""
-        return old_enough(release.uploaded_at, self.hours, self.now)
-
-    def accepted_at(self, release: PluginRelease) -> datetime | None:
-        """When `release` becomes old enough; None without a gate or when its upload time is unknown."""
-        if self.hours <= 0 or release.uploaded_at is None:
-            return None
-        return release.uploaded_at + timedelta(hours=self.hours)
-
-    def waiting(self, name: str, release: PluginRelease) -> str | None:
-        """One line for a release of plugin `name` the gate still holds back, naming when; None if it doesn't."""
-        accepted = self.accepted_at(release)
-        if accepted is None or self(release):
-            return None
-        when = accepted.astimezone(UTC)
-        return (
-            f"{name} {release.version} is not accepted yet: automatic updates install it from "
-            f"{when:%Y-%m-%d %H:%M} UTC."
-        )

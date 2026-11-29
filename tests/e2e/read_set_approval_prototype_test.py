@@ -15,19 +15,11 @@ from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
-from heinzel.testing import scaled
-from tests.e2e._person import known_person
 from tests.e2e.durable_five_minute_journey_test import BROWSER_CACHE, REPO, web_build
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude
 
 pytestmark = pytest.mark.e2e
 pytest_plugins = ("tests.integration.source_discovery_prototype_test",)
-
-
-@pytest.fixture(autouse=True)
-def _known_person(monkeypatch):
-    """The required first setup step answered: the journey's page is the app, not a wizard that can't be closed."""
-    known_person(monkeypatch)
 
 
 @pytest.mark.timeout(600)
@@ -75,7 +67,7 @@ def test_mobile_read_set_suggestion_review_approval_and_revocation(bound_source,
     thread = threading.Thread(target=lambda: web.serve(kernel, port=0, browser=False, announce=announce), daemon=True)
     thread.start()
     try:
-        assert ready.wait(scaled(15))
+        assert ready.wait(15)
         token = parse_qs(urlsplit(urls[0]).fragment).get("token", [""])[0]
         assert token
         run = subprocess.run(
@@ -92,7 +84,7 @@ def test_mobile_read_set_suggestion_review_approval_and_revocation(bound_source,
             cwd=REPO,
             capture_output=True,
             text=True,
-            timeout=scaled(240),
+            timeout=240,
             check=False,
         )
         if run.returncode:
@@ -102,5 +94,5 @@ def test_mobile_read_set_suggestion_review_approval_and_revocation(bound_source,
     finally:
         if RecordedServer.instances:
             RecordedServer.instances[0].should_exit = True
-        thread.join(scaled(15))
+        thread.join(15)
         assert not thread.is_alive()

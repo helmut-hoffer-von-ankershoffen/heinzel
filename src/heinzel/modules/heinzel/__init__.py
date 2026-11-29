@@ -15,14 +15,6 @@ kernel calls `CompiledJobs`' factory each time the daemon lists its jobs, so an 
 `write` capability.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._autonomous_schedule",
-    "heinzel.modules.heinzel._measure",
-    "heinzel.modules.heinzel._playbooks",
-    "heinzel.modules.heinzel._results",
-    "heinzel.modules.heinzel._session_crud",
-]
-
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any
@@ -34,22 +26,23 @@ from heinzel import ByArguments, Check, Config, ConfigEditor, HeinzelError, Modu
 from heinzel.kernel import CompiledJobs, PlaybookLet, PlaybookSetup, TeamPromises
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._measure import Measurements, Sent
-from heinzel.modules.heinzel._models import Frontmatter, HeinzelSettings
-from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
-from heinzel.modules.heinzel._promises import ContractPromises
-from heinzel.modules.heinzel._results import (
+from heinzel.modules.heinzel._models import (
     CheckReport,
     CompiledContract,
     ContractGraph,
     ContractSummary,
     DraftList,
+    Frontmatter,
     HeinzelList,
+    HeinzelSettings,
     HeinzelState,
     HeinzelSummary,
     NewContract,
     PruneReport,
     RunResult,
 )
+from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
+from heinzel.modules.heinzel._promises import ContractPromises
 from heinzel.modules.heinzel._service import HeinzelService
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_operations import register_session_operations
@@ -139,12 +132,6 @@ module = Module(
 )
 module.settings(HeinzelSettings)
 module.service(HeinzelService, HeinzelService.for_user)
-
-
-@module.options("heinzel.schedule_team")
-def _team_contracts(service: HeinzelService) -> list[str]:
-    """Your team's contracts by name, for Settings to offer to run on their schedule."""
-    return [contract.name for contract in service.contracts() if contract.namespace == "team"]
 
 
 def _compiled(service: HeinzelService, sessions: SessionCrud, schedules: AutonomousSchedules) -> CompiledJobs:

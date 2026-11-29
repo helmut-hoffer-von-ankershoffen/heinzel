@@ -629,15 +629,6 @@ def test_a_tagged_plugin_installs_exactly_the_commit_its_tag_named_and_stays_pin
     assert not lifecycle.pending
 
 
-@pytest.mark.parametrize("commit", ["main", "b" * 39, "B" * 40, f"{'b' * 40}#subdirectory=x", f"{'b' * 40}\n"])
-def test_a_tagged_plugin_commit_that_is_no_full_commit_installs_nothing(tmp_path, monkeypatch, commit):
-    update, _, lifecycle, runs = tagged(tmp_path, monkeypatch, ("0.4.0", NEW_COMMIT))
-    with pytest.raises(HeinzelError, match="aren't full 40-hex commits"):
-        update.apply_announced(tagged_news(commit), current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
-    assert runs == []
-    assert not lifecycle.pending
-
-
 @pytest.mark.parametrize(
     ("lands", "why"),
     [

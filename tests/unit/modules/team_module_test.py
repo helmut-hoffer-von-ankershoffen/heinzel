@@ -1,6 +1,5 @@
 """The team module as the kernel sees it: its `OrgContext`, health check, settings, models and how results show."""
 
-import json
 from datetime import date
 from pathlib import Path
 
@@ -11,17 +10,7 @@ from heinzel import Config, HeinzelError, Status
 from heinzel.kernel import OrgContext
 from heinzel.modules import team
 from heinzel.modules.team import TeamContext, TeamService, TeamSettings
-from heinzel.modules.team._models import (
-    Action,
-    Adopted,
-    Manifest,
-    Member,
-    MemberView,
-    Roster,
-    TeamPlan,
-    TeamShow,
-    suggest_team_short_name,
-)
+from heinzel.modules.team._models import Action, Adopted, Manifest, Member, MemberView, Roster, TeamPlan, TeamShow
 from heinzel.modules.team._render import render_adopted, render_plan, render_show
 from heinzel.modules.team._template import with_owner
 
@@ -74,7 +63,7 @@ def test_the_base_context_has_no_checkout_of_its_own():
 
 
 def test_a_project_file_cannot_point_at_another_team():
-    assert TeamSettings.ignored_in_project == {"name", "short_name", "repository", "checkout", "layer"}
+    assert TeamSettings.ignored_in_project == {"name", "repository", "checkout", "layer"}
 
 
 def test_a_repository_url_in_the_settings_is_checked():
@@ -316,31 +305,3 @@ def test_a_team_name_is_a_short_printable_label_kept_trimmed():
     for bad in ("", "   ", "x" * 61, "two\nlines"):
         with pytest.raises(ValueError, match="A team name is 1 to 60 printable characters"):
             TeamSettings(name=bad)
-
-
-def test_a_team_short_name_is_an_optional_printable_override():
-    assert TeamSettings(name="Design Systems").short_name is None
-    assert TeamSettings(short_name="  ÉP  ").short_name == "ÉP"
-    for bad in ("  ", "a\nb", "x" * 17):
-        with pytest.raises(ValueError, match="A team short name is 1 to 16 printable characters"):
-            TeamSettings(short_name=bad)
-
-
-VECTORS = Path(__file__).resolve().parents[3] / "web/src/features/team/shortName.vectors.json"
-
-
-@pytest.mark.parametrize(("name", "expected"), json.loads(VECTORS.read_text(encoding="utf-8"))["suggestions"])
-def test_the_short_name_suggestion_follows_the_shared_vectors(name, expected):
-    assert suggest_team_short_name(name) == expected
-
-
-def test_team_show_gives_the_effective_short_name(tmp_path):
-    def shown(**settings):
-        return (
-            TeamService(TeamSettings(**settings), tmp_path, NoEditor(), run=lambda *_: "").show().short_name_effective
-        )
-
-    assert shown() is None
-    assert shown(name="Design Systems") == "DS"
-    assert shown(name="Design Systems", short_name="Studio") == "Studio"
-    assert shown(short_name="Studio") == "Studio"

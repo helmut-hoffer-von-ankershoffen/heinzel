@@ -11,10 +11,6 @@ Every string is cleaned of control and invisible characters, flattened to one li
 a notifier could read as an option, escaped where notify-send reads markup, and bounded.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.notify._macos",
-]
-
 import html
 import re
 import subprocess

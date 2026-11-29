@@ -11,7 +11,6 @@ from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
 from heinzel.modules.system.daemon import DaemonService
 from heinzel.modules.system.daemon._models import Installed, Uninstalled
-from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -51,7 +50,7 @@ def test_confirmed_daemon_persistence_action_is_authenticated_and_runs_on_web_he
             dry_run=False,
         )
         expected = {"platform": "darwin", "interval_minutes": 5, "dry_run": False, "commands": []}
-        expected_call = call.install(timedelta(minutes=5), dry_run=False, notifier=False, mode=None)
+        expected_call = call.install(timedelta(minutes=5), dry_run=False, notifier=False)
     else:
         service.uninstall.return_value = Uninstalled(removed=[Path("~/Library/LaunchAgents/hz.plist")], commands=[])
         expected = {"removed": ["~/Library/LaunchAgents/hz.plist"], "commands": []}
@@ -68,8 +67,8 @@ def test_confirmed_daemon_persistence_action_is_authenticated_and_runs_on_web_he
         assert response.json()[key] == value
     assert service.method_calls == [expected_call]
 
-    with pytest.raises(OperationNotExposedError):
-        operate("api", kernel, f"system.daemon.{action}")
+    rest = TestClient(api.build(kernel, port=8000), base_url=BASE)
+    assert rest.post(f"/system/daemon/{action}").status_code == 404
 
 
 def test_web_openapi_describes_confirmed_daemon_install_and_uninstall(kernel):

@@ -5,10 +5,6 @@ Playbooks are data plugins contribute (`Module.playbook`). Their discovery hints
 on the adapters configuration binds and nothing else. One hint's failure is that hint's problem, never the listing's.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._models",
-]
-
 import re
 from collections.abc import Callable
 from datetime import datetime
@@ -27,8 +23,7 @@ from heinzel.kernel import (
     jsonable,
     toml_value,
 )
-from heinzel.modules.heinzel._models import Input
-from heinzel.modules.heinzel._results import Step
+from heinzel.modules.heinzel._models import Input, Step
 
 MAX_CANDIDATES = 20
 """Candidates kept per hint: a proposal lists what a person can choose from, not a search result."""

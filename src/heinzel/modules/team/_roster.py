@@ -6,11 +6,6 @@ seams: a Google login (through `gws`), an org chart or a tracker's team are furt
 Vendor CLIs are the transport and own authentication; hz never sees a token.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.team._models",
-    "heinzel.modules.team._repo",
-]
-
 import re
 from collections.abc import Callable
 from dataclasses import dataclass

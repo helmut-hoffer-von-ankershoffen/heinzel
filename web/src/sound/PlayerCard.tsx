@@ -4,17 +4,7 @@
 // nothing overlaps); floating it is a card over the content that can be dragged, moved with the arrow keys, and
 // snapped back by letting go near the dock spot. In the collapsed rail the docked card is hidden, with playback
 // controlled by the rail button; the same iframe remains mounted when the full sidebar returns.
-import {
-  ExternalLink,
-  GripHorizontal,
-  Maximize2,
-  Minimize2,
-  MoveDiagonal2,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Share,
-  X,
-} from "lucide-react";
+import { ExternalLink, GripHorizontal, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -27,13 +17,11 @@ import {
 import { createPortal } from "react-dom";
 import { PaneAction } from "@/components/PaneActions";
 import { PublicMediaLink } from "@/components/public-media-link";
-import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { clampToWindow } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { viewportBounds, watchViewport } from "@/lib/viewport";
 import { nearSlot, setDocked, setFloating, setFloatingWidth, setYoutubeCard, useDockPref, useDockSlot } from "./dock";
-import { shareLink } from "./share";
 import { stop } from "./store";
 
 // 480px of video plus the floating card's borders: 16:9 clears YouTube's 200px minimum height.
@@ -42,23 +30,6 @@ const HEADER = 44;
 /** Movement under this many pixels is a click, not a drag. */
 const DRAG_PX = 6;
 const STEP = 16;
-/** The narrowest a floating card is resized to: the provider's 200px minimum plus its borders. */
-export const MIN_WIDTH = 202;
-/** The widest: beyond this the card covers the content it accompanies. */
-export const MAX_WIDTH = 960;
-/** Media keep their aspect, so height follows width; a resize stops where the card would leave the window. */
-export function resizedWidth(
-  wanted: number,
-  card: { width: number; height: number },
-  viewport: { width: number; height: number },
-): number {
-  const widest = Math.max(1, Math.min(MAX_WIDTH, viewport.width));
-  const narrowest = Math.min(MIN_WIDTH, widest);
-  // Height grows with width (artwork and video are aspect-locked); keep the whole card inside the window.
-  const tallest = card.width > 0 && card.height > 0 ? (card.width * viewport.height) / card.height : widest;
-  const grow = wanted > card.width ? Math.max(card.width, Math.min(widest, tallest)) : widest;
-  return Math.round(Math.max(narrowest, Math.min(wanted, grow)));
-}
 
 type Props = {
   title: string;
@@ -73,8 +44,6 @@ type Props = {
   headerAction?: ReactNode;
   onClose?: () => void;
   chromeIntent?: { action: string; value?: number; x?: number; y?: number };
-  /** What the Share button sends: the current track's public page. No button without it. */
-  share?: { title: string; url: string };
 };
 
 export function PlayerCard({
@@ -88,7 +57,6 @@ export function PlayerCard({
   headerAction,
   onClose = stop,
   chromeIntent,
-  share,
 }: Props) {
   useLayoutEffect(() => {
     if (!youtube) return;
@@ -98,8 +66,7 @@ export function PlayerCard({
   const [viewport, setViewport] = useState(viewportBounds);
   useLayoutEffect(() => watchViewport(() => setViewport(viewportBounds())), []);
   const pref = useDockPref();
-  const registeredSlot = useDockSlot();
-  const slot = registeredSlot?.hidden ? null : registeredSlot;
+  const slot = useDockSlot();
   const docked = pref.docked && slot !== null;
   const compact = docked && slot?.dataset.soundCompact === "true";
   const card = useRef<HTMLElement>(null);
@@ -165,8 +132,7 @@ export function PlayerCard({
     const keepVisible = () => {
       const rect = card.current?.getBoundingClientRect();
       if (!rect) return;
-      const next = clampToWindow(rect.left, rect.top, rect, playerBand());
-      setBandTop(playerBand().top);
+      const next = clampToWindow(rect.left, rect.top, rect);
       if (next.x !== rect.left || next.y !== rect.top) setFloating(next.x, next.y);
     };
     keepVisible();
@@ -184,7 +150,7 @@ export function PlayerCard({
     return { width: rect?.width || WIDTH, height: rect?.height || HEADER };
   };
   const floatAt = (x: number, y: number) => {
-    const at = clampToWindow(x, y, size(), playerBand());
+    const at = clampToWindow(x, y, size());
     setFloating(at.x, at.y);
   };
 
@@ -239,51 +205,6 @@ export function PlayerCard({
     floatAt((pref.x ?? rect?.left ?? 0) + by[0], (pref.y ?? rect?.top ?? 0) + by[1]);
   };
 
-  const resizing = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
-  const cardSize = () => {
-    const rect = card.current?.getBoundingClientRect();
-    return { width: rect?.width || geometry.width, height: rect?.height || HEADER };
-  };
-  const resizeTo = (wanted: number) => setFloatingWidth(resizedWidth(wanted, cardSize(), viewport));
-  const resizeDown = (edge: "x" | "y" | "xy") => (event: PointerEvent<HTMLElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const now = cardSize();
-    resizing.current = {
-      x: edge === "y" ? Number.NaN : event.clientX,
-      y: edge === "x" ? Number.NaN : event.clientY,
-      ...now,
-    };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-  };
-  const resizeMove = (event: PointerEvent<HTMLElement>) => {
-    const r = resizing.current;
-    if (!r) return;
-    const byX = Number.isNaN(r.x) ? 0 : event.clientX - r.x;
-    // Dragging down grows the card by the same proportion as its aspect.
-    const byY = Number.isNaN(r.y) ? 0 : ((event.clientY - r.y) * r.width) / Math.max(1, r.height);
-    const by = Math.abs(byX) >= Math.abs(byY) ? byX : byY;
-    setFloatingWidth(resizedWidth(r.width + by, { width: r.width, height: r.height }, viewport));
-  };
-  const resizeUp = () => {
-    resizing.current = null;
-  };
-  const resizeKey = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const step = event.shiftKey ? STEP * 4 : STEP;
-    const by: Record<string, number> = { ArrowLeft: -step, ArrowUp: -step, ArrowRight: step, ArrowDown: step };
-    const delta = by[event.key];
-    if (event.key === "Home") resizeTo(MIN_WIDTH);
-    else if (event.key === "End") resizeTo(MAX_WIDTH);
-    else if (delta !== undefined) resizeTo(cardSize().width + delta);
-    else return;
-    event.preventDefault();
-  };
-  const edges = {
-    onPointerMove: resizeMove,
-    onPointerUp: resizeUp,
-    onPointerCancel: resizeUp,
-  };
-
   useEffect(() => {
     if (!chromeIntent) return;
     if (chromeIntent.action === "close") onClose();
@@ -292,72 +213,15 @@ export function PlayerCard({
     if (chromeIntent.action === "move") {
       const rect = card.current?.getBoundingClientRect();
       if (rect) {
-        const next = clampToWindow(
-          rect.left + (chromeIntent.x ?? 0),
-          rect.top + (chromeIntent.y ?? 0),
-          rect,
-          playerBand(),
-        );
+        const next = clampToWindow(rect.left + (chromeIntent.x ?? 0), rect.top + (chromeIntent.y ?? 0), rect);
         setFloating(next.x, next.y);
       }
     }
   }, [chromeIntent, onClose]);
 
-  // Floating, the card is narrowed until its media fits the window's height too (measured: the chrome around the
-  // media varies with the title, the controls and the help line).
-  const [heightCap, setHeightCap] = useState<number | null>(null);
-  const [cardHeight, setCardHeight] = useState<number | null>(null);
-  // The top bar's lower edge: the floating card stays below it.
-  const [bandTop, setBandTop] = useState(0);
-  const requested = pref.width ?? WIDTH;
-  const geometry = floatingPlayerGeometry(viewport.width, Math.min(requested, heightCap ?? requested));
-  useLayoutEffect(() => {
-    if (docked) {
-      setHeightCap(null);
-      return;
-    }
-    const measure = () => {
-      const element = card.current;
-      const stage = element?.querySelector<HTMLElement>("[data-player-stage]");
-      if (!element || !stage) return setHeightCap(null);
-      const width = stage.getBoundingClientRect().width;
-      const mediaHeight = stage.getBoundingClientRect().height;
-      // The card's full content height, even where its max-height clips and scrolls it.
-      const cardHeight = element.scrollHeight;
-      if (!(width > 0) || !(mediaHeight > 0)) return;
-      setCardHeight(cardHeight);
-      const band = playerBand();
-      setBandTop(band.top);
-      const fit = fitFloatingWidth({
-        width: element.getBoundingClientRect().width,
-        cardHeight,
-        mediaHeight,
-        viewportHeight: band.height,
-        aspect: width / mediaHeight,
-        minMediaHeight: stage.querySelector("iframe") ? MIN_MEDIA_HEIGHT : MIN_ART_HEIGHT,
-      });
-      setHeightCap((was) =>
-        fit < element.getBoundingClientRect().width - 0.5 || was !== null ? Math.max(fit, 1) : was,
-      );
-    };
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    if (card.current) observer?.observe(card.current);
-    const unwatch = watchViewport(measure);
-    return () => {
-      observer?.disconnect();
-      unwatch();
-    };
-  }, [docked]);
-  const initialPosition = pref.x === null || pref.y === null;
-  // The first place is above the bottom bar; a card too tall for that (a landscape phone) moves down toward the margin,
-  // never up over the top bar.
-  const bottom = Math.max(8, Math.min(68, viewport.height / 6, viewport.height - bandTop - 8 - (cardHeight ?? 0)));
-  const floatingStyle = initialPosition
-    ? { left: Math.min(12, viewport.width - geometry.width), bottom }
-    : { left: pref.x ?? 0, top: pref.y ?? 0 };
-  const maxHeight = Math.max(1, viewport.height - (initialPosition ? bottom : 0) - bandTop - 8);
+  const floatingStyle = pref.x === null || pref.y === null ? { left: 12, bottom: 68 } : { left: pref.x, top: pref.y };
   const dockedAt = at ?? { left: 0, top: 0, width: WIDTH };
+  const geometry = floatingPlayerGeometry(viewport.width, pref.width ?? WIDTH);
   const narrow = geometry.width < 218;
   const subminimum = !docked && geometry.width < 200;
   useLayoutEffect(() => {
@@ -396,9 +260,9 @@ export function PlayerCard({
               width: geometry.width,
               maxWidth: geometry.width,
               borderWidth: geometry.border,
-              maxHeight,
+              maxHeight: viewport.height,
               ...(narrow ? { overflowX: "auto" as const } : {}),
-              ...(subminimum ? { maxHeight, overflow: "auto" } : {}),
+              ...(subminimum ? { maxHeight: viewport.height, overflow: "auto" } : {}),
             }
       }
       hidden={compact}
@@ -412,13 +276,7 @@ export function PlayerCard({
       {/* Keep this wrapper mounted through every mode: moving an iframe would restart playback. Native guests
           outside the viewport are hidden by useNativeSurface; their existing header help remains reachable here. */}
       <div style={subminimum ? { minWidth: 200 } : undefined}>
-        {artwork && (
-          // Inset from the panel and rounded concentric with it: 8px art corners in the square-edged dock, and in the
-          // floating card's 12px corner minus its 4px inset.
-          <div className={docked ? "px-2 pt-2" : "px-1 pt-1"}>
-            <ArtworkStage className="overflow-hidden rounded-lg">{artwork}</ArtworkStage>
-          </div>
-        )}
+        {artwork}
         <header
           onPointerDown={down}
           onPointerMove={move}
@@ -427,60 +285,10 @@ export function PlayerCard({
             drag.current = null;
             setOffset(null);
           }}
-          className="flex cursor-grab touch-none flex-col gap-0.5 px-3 py-1.5 active:cursor-grabbing"
+          className="flex flex-wrap cursor-grab touch-none items-center gap-1 px-3 py-1.5 active:cursor-grabbing"
         >
-          {/* Share and the window controls sit in one row at the top right, on the album title's line; the title wraps
-              to their left, and the byline (and the track name below) keep the card's full width (q0h28). */}
-          <div data-player-title-row="" className="flex items-start gap-1">
-            <p
-              title={title}
-              className={cn("min-w-0 flex-1 pt-1.5 text-ui-sm font-medium", artwork ? "line-clamp-2" : "truncate")}
-            >
-              {title}
-            </p>
-            <div data-pane-chrome="" className="flex shrink-0 flex-nowrap items-center gap-0.5">
-              {share && (
-                <PaneAction ghost icon={Share} onClick={() => void shareLink(share)}>
-                  {t("sound.share")}
-                </PaneAction>
-              )}
-              {headerAction}
-              {!docked && (
-                <PaneAction ghost icon={GripHorizontal} data-player-drag-handle onKeyDown={key}>
-                  {t("sound.move")}
-                </PaneAction>
-              )}
-              {docked ? (
-                <PaneAction
-                  ghost
-                  icon={PanelLeftOpen}
-                  onClick={() => {
-                    const rect = card.current?.getBoundingClientRect();
-                    if (!rect) return setDocked(false);
-                    const at = clampToWindow(rect.right + 16, rect.top, size(), playerBand());
-                    setFloating(at.x, at.y);
-                  }}
-                >
-                  {t("sound.popOut")}
-                </PaneAction>
-              ) : (
-                slot && (
-                  <PaneAction ghost icon={PanelLeftClose} onClick={() => setDocked(true)}>
-                    {t("sound.dock")}
-                  </PaneAction>
-                )
-              )}
-              {watchUrl && (
-                <PaneAction ghost icon={ExternalLink} href={watchUrl} onClick={stop}>
-                  {t("sound.openOn", { host: "YouTube" })}
-                </PaneAction>
-              )}
-              <PaneAction ghost icon={X} onClick={onClose}>
-                {t("sound.close")}
-              </PaneAction>
-            </div>
-          </div>
-          <div data-player-byline-row="" className="min-w-0">
+          <div className="min-w-0 flex-1">
+            <p className={cn("text-ui-sm font-medium", artwork ? "line-clamp-2" : "truncate")}>{title}</p>
             <div className="truncate text-xs text-muted-foreground">
               {sourceUrl ? (
                 <>
@@ -495,40 +303,56 @@ export function PlayerCard({
               )}
             </div>
           </div>
+          <div data-pane-chrome="" className="flex flex-wrap items-center gap-1.5">
+            {headerAction}
+            {!docked && (
+              <PaneAction ghost icon={GripHorizontal} data-player-drag-handle onKeyDown={key}>
+                {t("sound.move")}
+              </PaneAction>
+            )}
+            {docked ? (
+              <PaneAction
+                ghost
+                icon={PanelLeftOpen}
+                onClick={() => {
+                  const rect = card.current?.getBoundingClientRect();
+                  if (!rect) return setDocked(false);
+                  const at = clampToWindow(rect.right + 16, rect.top, size());
+                  setFloating(at.x, at.y);
+                }}
+              >
+                {t("sound.popOut")}
+              </PaneAction>
+            ) : (
+              slot && (
+                <PaneAction ghost icon={PanelLeftClose} onClick={() => setDocked(true)}>
+                  {t("sound.dock")}
+                </PaneAction>
+              )
+            )}
+            {watchUrl && (
+              <PaneAction ghost icon={ExternalLink} href={watchUrl} onClick={stop}>
+                {t("sound.openOn", { host: "YouTube" })}
+              </PaneAction>
+            )}
+            <PaneAction ghost icon={X} onClick={onClose}>
+              {t("sound.close")}
+            </PaneAction>
+          </div>
         </header>
         {children}
         {!docked && viewport.width >= 218 && (
-          <>
-            {/* Window-like resizing: the right and bottom borders drag; the corner is also the keyboard control. */}
-            <div
-              aria-hidden
-              data-player-resize="x"
-              className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize touch-none"
-              onPointerDown={resizeDown("x")}
-              {...edges}
+          <label className="flex items-center gap-2 px-3 py-1 text-ui-sm">
+            {t("sound.playerWidth")}
+            <input
+              type="range"
+              min={Math.min(202, Math.floor(geometry.width))}
+              max={Math.floor(viewport.width)}
+              value={Math.round(geometry.width)}
+              onChange={(event) => setFloatingWidth(event.currentTarget.valueAsNumber)}
+              className="min-w-0 flex-1"
             />
-            <div
-              aria-hidden
-              data-player-resize="y"
-              className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize touch-none"
-              onPointerDown={resizeDown("y")}
-              {...edges}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              data-player-resize="xy"
-              aria-label={t("sound.resize")}
-              title={t("sound.resize")}
-              className="absolute right-0 bottom-0 grid size-6 cursor-nwse-resize touch-none place-items-center rounded-none rounded-br-xl text-muted-foreground hover:bg-transparent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-3.5"
-              onPointerDown={resizeDown("xy")}
-              onKeyDown={resizeKey}
-              {...edges}
-            >
-              <MoveDiagonal2 aria-hidden className="size-3.5 rotate-90" />
-            </Button>
-          </>
+          </label>
         )}
       </div>
     </section>
@@ -536,141 +360,9 @@ export function PlayerCard({
   return createPortal(body, document.body);
 }
 
-/**
- * Where a floating card may be: the visible window below the app's top bar, so it never covers "Open navigation" or the
- * other header controls.
- */
-export function playerBand(viewport: { left: number; top: number; width: number; height: number } = viewportBounds()): {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-} {
-  const bar = typeof document === "undefined" ? null : document.querySelector(".workspace-topbar");
-  const box = bar?.getBoundingClientRect();
-  const top =
-    box && box.height > 0
-      ? Math.max(viewport.top, Math.min(box.bottom, viewport.top + viewport.height / 2))
-      : viewport.top;
-  return { left: viewport.left, top, width: viewport.width, height: Math.max(1, viewport.top + viewport.height - top) };
-}
-
-/** The provider's smallest video height (YouTube's 200 px minimum). */
-const MIN_MEDIA_HEIGHT = 200;
-/**
- * Artwork has no provider minimum, but the album controls below it need about 280 px of width: narrower, they break.
- * A card still too tall for the window then scrolls inside its frame, which stays within the window.
- */
-const MIN_ART_HEIGHT = 158;
-/**
- * The widest the floating card may be so that the whole card, with its aspect-locked media, fits the window's height
- * (a landscape phone): the media shrinks with the width, the chrome around it stays. Never below the provider's
- * minimum media height; a card without media keeps its width.
- */
-export function fitFloatingWidth({
-  width,
-  cardHeight,
-  mediaHeight,
-  viewportHeight,
-  margin = 8,
-  aspect = 16 / 9,
-  minMediaHeight = MIN_MEDIA_HEIGHT,
-}: {
-  width: number;
-  cardHeight: number;
-  mediaHeight: number;
-  viewportHeight: number;
-  margin?: number;
-  aspect?: number;
-  minMediaHeight?: number;
-}): number {
-  if (!(mediaHeight > 0) || !(width > 0)) return width;
-  const chrome = Math.max(0, cardHeight - mediaHeight);
-  const room = viewportHeight - 2 * margin - chrome;
-  const fitting = room >= minMediaHeight ? Math.floor(room * aspect) : Math.ceil(minMediaHeight * aspect);
-  return Math.min(width, fitting);
-}
-
 /** Spend margins and borders only when the full provider minimum still fits. */
 export function floatingPlayerGeometry(available: number, requestedWidth = WIDTH): { width: number; border: number } {
   const width = Number.isFinite(available) ? Math.max(0, available) : 200;
   const fit = Math.min(width, requestedWidth);
   return { width: fit, border: fit < 202 || width < 218 ? 0 : 1 };
-}
-
-/**
- * The artwork or video with a Full screen button at its top left. The same element goes full screen (the browser's
- * element full screen where it exists, else it fills the window), so nothing remounts and playback goes on at the same
- * position; Escape or the button leaves it.
- */
-export function ArtworkStage({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  /** Classes while not full screen: the frame's rounding, a hover group. */
-  className?: string;
-}) {
-  const stage = useRef<HTMLDivElement>(null);
-  const [native, setNative] = useState(false);
-  const [filled, setFilled] = useState(false);
-  const full = native || filled;
-  useEffect(() => {
-    const change = () => setNative(Boolean(stage.current) && document.fullscreenElement === stage.current);
-    document.addEventListener("fullscreenchange", change);
-    return () => document.removeEventListener("fullscreenchange", change);
-  }, []);
-  useEffect(() => {
-    if (!filled) return;
-    const key = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setFilled(false);
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [filled]);
-  const toggle = () => {
-    const element = stage.current;
-    if (!element) return;
-    if (native) {
-      void document.exitFullscreen?.();
-      return;
-    }
-    if (filled) {
-      setFilled(false);
-      return;
-    }
-    if (typeof element.requestFullscreen === "function")
-      element.requestFullscreen().catch(() => setFilled(true)); // refused (an iPhone, a policy): fill the window
-    else setFilled(true);
-  };
-  const label = t(full ? "sound.exitFullScreen" : "sound.fullScreen");
-  return (
-    <div
-      ref={stage}
-      data-player-stage=""
-      data-fullscreen={full ? "true" : undefined}
-      className={cn(
-        "group/stage relative",
-        !full && className,
-        full &&
-          "flex items-center justify-center bg-black [&>div:first-child]:size-full [&_iframe]:size-full [&_img]:aspect-auto [&_img]:size-full [&_img]:object-contain [&_video]:size-full [&_video]:object-contain",
-        filled && "fixed inset-0 z-(--layer-popover)",
-      )}
-    >
-      {children}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={label}
-        title={label}
-        onClick={toggle}
-        className="absolute top-2 left-2 grid size-8 place-items-center rounded-md bg-black/45 text-white opacity-80 transition-opacity hover:bg-black/45 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-      >
-        {full ? <Minimize2 aria-hidden className="size-4" /> : <Maximize2 aria-hidden className="size-4" />}
-      </Button>
-    </div>
-  );
 }

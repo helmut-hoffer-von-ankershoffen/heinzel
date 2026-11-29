@@ -1,11 +1,5 @@
 """Durable personal identity, appearance and inbox acceptance shared by every protected head."""
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._activity",
-    "heinzel.modules.heinzel._session_bodies",
-    "heinzel.modules.heinzel._session_protocol",
-]
-
 import base64
 import hashlib
 import json
@@ -24,6 +18,7 @@ from pydantic import (
     JsonValue,
     TypeAdapter,
     ValidationError,
+    field_validator,
     model_validator,
 )
 
@@ -41,11 +36,11 @@ from heinzel.modules.heinzel._activity import (
     OVERLOAD_QUEUE,
     ActivityFacts,
     activity,
+    open_write_drafts,
     recently,
     run_counts,
 )
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
-from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_models import (
     ContractVersion,
@@ -255,6 +250,32 @@ def _reconcile_stale_check_in(
         checkpoint = checkpoint.model_copy(update={"cleanup_key": None})
         writer.replace_checkpoint("checkin-outbox", checkpoint.model_dump(mode="json"))
     return checkpoint
+
+
+class PersonalProfile(BaseModel):
+    """Private profile body, never sensitive display text in spine metadata or the creation catalog."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    name: str = Field(min_length=1, max_length=100)
+    appearance: HeinzelAppearance = Field(default_factory=HeinzelAppearance)
+    intelligence: HeinzelIntelligence = Field(
+        default_factory=HeinzelIntelligence,
+        # Left out at its default, so a profile saved before levels existed reads and hashes unchanged (ADR 0158).
+        exclude_if=lambda value: value == HeinzelIntelligence(),
+    )
+
+    @field_validator("name")
+    @classmethod
+    def meaningful_name(cls, value: str) -> str:
+        """Keep personal names readable.
+
+        Raises:
+            ValueError: If the name contains no visible text.
+        """
+        if not value.strip():
+            msg = "Give this Heinzel a name"
+            raise ValueError(msg)
+        return value.strip()
 
 
 class _Cursor(BaseModel):
@@ -2016,9 +2037,8 @@ class SessionCrud(ApprovalIssuer):
             approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
             state = _session_state(schedule, retired=is_retired(events))
             runs = run_counts(events, now)
-            # Reuses the schedule view already read: no extra bodies. Drafts of the deleted captured-write preview
-            # stay in the journal, unread.
-            waiting = int(schedule is not None and schedule.status == "proposed")
+            # Reuses the captured-write host's projection and the schedule view already read: no extra bodies.
+            waiting = len(open_write_drafts(events)) + int(schedule is not None and schedule.status == "proposed")
             facts = ActivityFacts(
                 paused=state == "paused",
                 stuck=runs.last_run_failed,

@@ -295,24 +295,3 @@ def test_a_commit_card_may_wait_for_the_person_and_a_silent_desktop_times_out(cl
     thread.join(scaled(5))
     assert outcome == {"result": {"approved": True}}
     socket.close()
-
-
-def test_the_cookie_consent_dialog_may_wait_for_the_person(client, bridge, monkeypatch):
-    """The desktop's native dialog of a Chrome import (ADR 0173) waits for a click, as a commit card does."""
-    monkeypatch.setattr(_browser_bridge, "ANSWER_SECONDS", 0.05)
-    monkeypatch.setattr(_browser_bridge, "CONFIRM_SLACK_SECONDS", 0.0)
-    socket = desktop(client)
-    consent = BrowserCommand(
-        actor="cookie-import",
-        kind="person",
-        action="cookies_consent",
-        arguments={"purpose": "import", "sites": [{"site": "example.org", "cookies": 1, "kind": None}], "seconds": 2},
-    )
-    thread, outcome = ask(bridge, consent)
-    frame = json.loads(socket.receive_text())
-    thread.join(scaled(0.3))
-    assert thread.is_alive()
-    socket.send_text(json.dumps({"id": frame["id"], "ok": True, "result": {"allowed": False}}))
-    thread.join(scaled(5))
-    assert outcome == {"result": {"allowed": False}}
-    socket.close()

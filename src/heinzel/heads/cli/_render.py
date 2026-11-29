@@ -89,18 +89,8 @@ def _cell(value: object) -> str:
         return value
     if isinstance(value, list):
         items = cast("list[object]", value)
-        return ("\n\n" if any(isinstance(item, dict) for item in items) else "\n").join(_cell(item) for item in items)
-    if isinstance(value, dict):  # a nested model reads as its fields, one per line, not as a JSON blob
-        fields = cast("dict[str, object]", value)
-        return "\n".join(_field(key, item) for key, item in fields.items())
+        return "\n".join(_cell(item) for item in items)
     return JSON.from_data(value).text.plain
-
-
-def _field(key: str, value: object) -> str:
-    text = _cell(value)
-    if "\n" not in text and not isinstance(value, dict | list):
-        return f"{key}: {text}"
-    return f"{key}:" + "".join(f"\n  {line}" if line else "\n" for line in text.splitlines())
 
 
 def _fields_table(data: dict[str, Any]) -> Table:

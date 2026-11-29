@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { TITLEBAR_HEIGHT, trafficLightPosition, WINDOW_BUTTON } from "../../desktop/src/window-options.js";
 
 const [url, shots] = process.argv.slice(2);
 if (!url || !shots) throw new Error("Usage: node e2e/titlebar.mjs URL SCREENSHOT_DIR");
@@ -81,47 +80,15 @@ const measure = (page) =>
     [ROW, ROW_HEADER],
   );
 
-/** Where Electron puts the traffic lights' centre, from the window's top: the line every toolbar icon must share. */
-const LIGHTS = trafficLightPosition().y + WINDOW_BUTTON / 2;
-const TOOLBAR = ["Collapse navigation", "Expand navigation", "Today", "Notifications", "Search"];
-
-/** The vertical centre of each sidebar toolbar icon shown, by its button's name. */
-const iconCentres = (page) =>
-  page.evaluate((names) => {
-    const centres = {};
-    for (const name of names)
-      for (const button of document.querySelectorAll(`button[aria-label="${name}"], a[aria-label="${name}"]`)) {
-        const icon = button.querySelector("svg");
-        const rect = icon?.getBoundingClientRect();
-        if (rect && rect.height > 0 && rect.top < 44) centres[name] = rect.top + rect.height / 2;
-      }
-    return centres;
-  }, TOOLBAR);
-
-function assertLevel(centres, state, least = 4) {
-  assert.equal(LIGHTS, TITLEBAR_HEIGHT / 2, "The lights sit on the row's centre line");
-  assert.ok(
-    Object.keys(centres).length >= least,
-    `${state}: the toolbar icons are measured, got ${JSON.stringify(centres)}`,
-  );
-  for (const [name, centre] of Object.entries(centres))
-    assert.ok(Math.abs(centre - LIGHTS) <= 0.5, `${state}: ${name} centre ${centre}, lights ${LIGHTS}`);
-}
-
 async function tabOrder(page, count) {
   await page.locator("body").focus();
   await page.evaluate(() => document.activeElement?.blur());
   const labels = [];
-  const stops = [];
   for (let index = 0; index < count; index += 1) {
     await page.keyboard.press("Tab");
     labels.push(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""));
-    stops.push(
-      await page.evaluate(() => document.activeElement?.outerHTML.replace(/ class="[^"]*"/g, "").slice(0, 120)),
-    );
   }
-  // What each stop was, for a failure message: an unlabelled stop otherwise reads as "".
-  return Object.assign(labels, { stops });
+  return labels;
 }
 
 /** Opens Notifications from the bell and checks the pane keeps clear of the row and every control in it is clickable. */
@@ -215,14 +182,8 @@ try {
     assert.ok(control.bottom <= 44, `${control.label} fits the row`);
   }
   if (bar.badge) assert.ok(bar.badge.y >= 0 && bar.badge.bottom <= 44, "The bell's badge is fully visible");
-  const level = await iconCentres(page);
-  assertLevel(level, "open");
   const order = await tabOrder(page, 5);
-  assert.deepEqual(
-    order.slice(1, 5),
-    ["Collapse navigation", "Today", "Notifications", "Search"],
-    `tab stops: ${order.stops.join(" | ")}`,
-  );
+  assert.deepEqual(order.slice(1, 5), ["Collapse navigation", "Today", "Notifications", "Search"]);
   await page.screenshot({ path: join(shots, "titlebar-desktop.png") });
   await page.screenshot({
     path: join(shots, "titlebar-desktop-top.png"),
@@ -250,7 +211,6 @@ try {
   assert.equal(full.inset, "0px");
   assert.ok(full.controls[0].x < 80, "The toggle moves to the start in full screen");
   assert.ok(full.segments.every((segment) => segment.height === 44));
-  assertLevel(await iconCentres(page), "full screen");
   await page.evaluate(() => window.__titlebarFullscreen?.(false));
   await page.waitForFunction(
     () => getComputedStyle(document.documentElement).getPropertyValue("--titlebar-inset-left").trim() === "80px",
@@ -279,18 +239,9 @@ try {
     if (control.label !== "Expand navigation")
       assert.ok(control.x >= expand.x + expand.width, `${control.label} starts after the expand button`);
   }
-  const collapsedLevel = await iconCentres(page);
-  // Collapsed, the row holds the expand button; the rail keeps the other icons below it.
-  assertLevel(collapsedLevel, "collapsed", 1);
-  assert.ok("Expand navigation" in collapsedLevel, "The expand button is measured when collapsed");
   await page.screenshot({ path: join(shots, "titlebar-desktop-collapsed.png") });
-  await page.screenshot({
-    path: join(shots, "titlebar-desktop-collapsed-top.png"),
-    clip: { x: 0, y: 0, width: 1440, height: 96 },
-  });
   result.collapsedPaneTop = await checkPane(page, 0, "titlebar-desktop-notifications-collapsed.png");
   result.collapsed = { expandX: expand.x };
-  result.level = { lights: LIGHTS, open: Object.keys(level).length, collapsed: Object.keys(collapsedLevel).length };
 } finally {
   await browser.close();
 }

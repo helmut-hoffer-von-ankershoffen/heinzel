@@ -10,7 +10,6 @@ import { type Effect, useEffectRunner } from "@/components/Contributions";
 import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { SettingsShortcut } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
-import { openLink } from "@/lib/openLink";
 import { confirmOperation, LONG_FORM_VALUE } from "@/lib/operationRun";
 import { NotFound } from "@/pages/Profile";
 
@@ -78,9 +77,7 @@ export const viewSDK = {
   abi: 1,
   // What this app's SDK can do beyond the first ABI 1 release, so a view offers only what works here.
   // `form-long-values`: the confirmation shortens a long typed value, so a form may send a file as text.
-  // `settings-diagnostics`: a connector's Diagnostics mounts the plugin's `settings` views only while it is open.
-  // `open-link`: `openLink(url)` opens an http(s) link in the app's built-in browser, else a new browser tab.
-  features: ["form-long-values", "settings-diagnostics", "open-link"] as readonly string[],
+  features: ["form-long-values"] as readonly string[],
   React,
   ReactDOM,
   router,
@@ -89,7 +86,6 @@ export const viewSDK = {
   PaneActions,
   PaneAction,
   PaneTitle,
-  openLink,
 };
 Reflect.set(globalThis, Symbol.for("heinzel.plugin-sdk.1"), viewSDK);
 export type ViewSDK = typeof viewSDK;

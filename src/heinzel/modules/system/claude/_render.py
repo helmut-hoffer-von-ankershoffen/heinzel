@@ -1,9 +1,5 @@
 """How the CLI head presents what was found in Claude's configuration."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.claude._models",
-]
-
 from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text

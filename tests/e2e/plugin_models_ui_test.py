@@ -5,18 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e._person import known_person
 from tests.e2e.web_ui_test import drive_ui_script, environment  # noqa: F401 - pytest fixture
 
 pytestmark = pytest.mark.e2e
-
-
-@pytest.fixture(autouse=True)
-def _known_person(monkeypatch):
-    """The required first setup step answered: the journey's page is the app, not a wizard that can't be closed."""
-    known_person(monkeypatch)
-
-
 REPO = Path(__file__).resolve().parents[2]
 
 

@@ -82,7 +82,7 @@ export function PluginsPending({
   const actions = (
     <>
       {ready && !activation.changing && !confirming && (
-        <PaneAction icon={RotateCw} onClick={() => setConfirming(true)}>
+        <PaneAction icon={RotateCw} primary onClick={() => setConfirming(true)}>
           {t("lifecycle.action")}
         </PaneAction>
       )}

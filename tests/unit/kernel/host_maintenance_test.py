@@ -116,34 +116,3 @@ def test_late_absence_is_not_accepted_as_timely_stop_evidence(native_stop):
     with pytest.raises(HeinzelError):
         removal.stop()
     assert unit.exists()
-
-
-def test_removal_policy_observes_rebound_kernel_trust_check(monkeypatch, tmp_path) -> None:
-    from types import SimpleNamespace
-
-    from heinzel.kernel.install import _host_maintenance as legacy
-
-    captured = object()
-    plan = object.__new__(HostIntegrationRemoval)
-    plan.integration = SimpleNamespace(locks=(), files=(SimpleNamespace(path=tmp_path / "unit"),))
-    monkeypatch.setattr(legacy, "owned_file", lambda path: captured)
-    with pytest.raises(HeinzelError, match="changed during inventory"):
-        plan._verify_files()
-
-
-@pytest.mark.parametrize(
-    ("platform", "loaded", "expected"),
-    [
-        ("darwin", True, False),
-        ("darwin", False, True),
-        ("linux", True, True),
-        ("linux", False, True),
-        ("foreign", False, False),
-    ],
-)
-def test_quiescence_policy_requires_supported_manager(platform, loaded, expected):
-    from heinzel.services.install._host_maintenance import manager_quiescent
-
-    assert manager_quiescent(platform, loaded, None, active=False) is expected
-    assert not manager_quiescent(platform, loaded, 123, active=False)
-    assert not manager_quiescent(platform, loaded, None, active=True)

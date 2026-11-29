@@ -20,14 +20,11 @@ export function registerQuitHandler() {
     ctx.workspaceAudio?.revoke();
     const hidden = hideWindows(BrowserWindow.getAllWindows());
     let unclean = false;
-    const mcpQuit = ctx.mcpOwner ? ctx.mcpOwner.quit().catch(() => null) : Promise.resolve(null);
     void stopWithReport(ctx.ownedCli, () => {
       // A service stop that this quit asked for is never reported as a crash; the log keeps what happened.
       unclean = true;
     }).then(async (result) => {
       if (unclean) console.warn(quitLogLine(result));
-      if ((await mcpQuit)?.state === "blocked")
-        console.warn("The app's MCP server did not confirm that it stopped; processes it started are not checked.");
       const eligible = shouldRefresh({
         packaged: app.isPackaged, platform: process.platform, fixture: Boolean(process.env.HZ_NATIVE_TEST_ROOT),
         serviceStarted: ctx.serviceStarted, unexpectedExit: ctx.unexpectedExitReported, signal: ctx.signalQuit.received(), outcome: result.outcome,

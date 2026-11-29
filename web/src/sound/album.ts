@@ -10,10 +10,6 @@ export type AlbumMedia = {
   extendedVideo: { url: string; sha256: string; trackID: string; admission: "local" | "remote" } | null;
 };
 export type AlbumSnapshot = {
-  /** An intentional host session, including paused playback; never download readiness. */
-  active?: boolean;
-  advancing?: boolean;
-  albumArtwork?: boolean;
   media?: AlbumMedia | null;
   volume?: number;
   gain?: number;
@@ -41,7 +37,6 @@ export type AlbumAction =
   | "seek"
   | "status"
   | "play"
-  | "releasePlayback"
   | "pausePlayback"
   | "pauseDownload"
   | "resumeDownload"
@@ -58,7 +53,6 @@ export type AlbumOptions = AlbumWatchGeometry | { trackID: string; seconds?: num
 type AlbumBridge = {
   album?: (action: AlbumAction, geometry?: AlbumOptions) => Promise<AlbumSnapshot>;
   clientFlavor?: string;
-  albumRelease?: boolean;
 };
 const bridge = () => (window as Window & { heinzelDesktop?: AlbumBridge }).heinzelDesktop;
 export const nativeAlbum = (): boolean => typeof bridge()?.album === "function";
@@ -66,9 +60,6 @@ export const ALBUM_TITLE = "Dreaming of Electric Snow";
 
 let snapshot: AlbumSnapshot | null = null;
 export const albumState = (): AlbumSnapshot | null => snapshot;
-/** When the current snapshot's position was taken (a `performance.now()` time): its answer's arrival, not a render. */
-let snapshotAt = 0;
-export const albumStateAt = (): number => snapshotAt;
 let generation = 0;
 let dismissed = false;
 let pendingActions = 0;
@@ -77,7 +68,7 @@ let pendingActions = 0;
 export function dismissAlbum(): void {
   dismissed = true;
   ++generation;
-  if (snapshot) snapshot = { ...snapshot, playing: false, active: false };
+  if (snapshot) snapshot = { ...snapshot, playing: false };
   emit();
 }
 const listeners = new Set<() => void>();
@@ -100,15 +91,13 @@ export async function albumAction(action: AlbumAction, geometry?: AlbumOptions):
       durationSeconds: null,
       media: { ...snapshot.media, selectedTrackID: geometry.trackID, extendedVideo: null },
     };
-    snapshotAt = performance.now();
     emit();
   }
   const request = ++generation;
   try {
     const answer = await (geometry ? desktop.album(action, geometry) : desktop.album(action));
     if (request === generation && desktop === bridge()) {
-      snapshot = dismissed ? { ...answer, playing: false, active: false } : answer;
-      snapshotAt = performance.now();
+      snapshot = dismissed ? { ...answer, playing: false } : answer;
       emit();
     }
     return request === generation ? (snapshot ?? undefined) : undefined;
@@ -135,11 +124,6 @@ export async function albumAction(action: AlbumAction, geometry?: AlbumOptions):
   }
 }
 
-/** Off and source changes relinquish the native iOS session, including system controls. */
-export function releaseAlbumPlayback() {
-  return albumAction(bridge()?.albumRelease ? "releasePlayback" : "pausePlayback");
-}
-
 export function leaveAlbum(): void {
   dismissed = false;
   ++generation;
@@ -149,9 +133,6 @@ export function leaveAlbum(): void {
 
 const change = () => {
   void albumAction("status");
-};
-const foreground = () => {
-  if (document.visibilityState === "visible") change();
 };
 export function restoreAlbumFromHost() {
   dismissed = false;
@@ -163,8 +144,6 @@ const subscribe = (listener: () => void) => {
   if (listeners.size === 1) {
     window.addEventListener("heinzel-album-change", change);
     window.addEventListener("heinzel-album-widget-playback", restoreAlbumFromHost);
-    window.addEventListener("pageshow", change);
-    document.addEventListener("visibilitychange", foreground);
   }
   // Each subscriber has a stable listener; remove the event with the last subscription.
   return () => {
@@ -173,8 +152,6 @@ const subscribe = (listener: () => void) => {
       ++generation;
       window.removeEventListener("heinzel-album-change", change);
       window.removeEventListener("heinzel-album-widget-playback", restoreAlbumFromHost);
-      window.removeEventListener("pageshow", change);
-      document.removeEventListener("visibilitychange", foreground);
     }
   };
 };

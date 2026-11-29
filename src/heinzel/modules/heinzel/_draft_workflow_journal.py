@@ -1,13 +1,5 @@
 """Private workflow observations and owner-wide append fences; no provider operation or approval issuer."""
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._draft_workflow_models",
-    "heinzel.modules.heinzel._session_bodies",
-    "heinzel.modules.heinzel._session_crud",
-    "heinzel.modules.heinzel._session_models",
-    "heinzel.modules.heinzel._session_repository",
-]
-
 import hashlib
 from collections.abc import Mapping
 from itertools import islice

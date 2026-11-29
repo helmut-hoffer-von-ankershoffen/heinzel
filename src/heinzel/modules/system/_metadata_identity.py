@@ -4,11 +4,6 @@ This internal policy assumes the running host and Python process are trusted aga
 mutation. It establishes continuity of selected loaded core code and source, not signed or publisher-verified code.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system",
-    "heinzel.modules.system._service",
-]
-
 import hashlib
 import inspect
 from collections import defaultdict

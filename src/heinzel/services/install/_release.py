@@ -66,7 +66,7 @@ class PluginNews:
     releases: dict[str, PluginRelease]
     """Each plugin that may move, mapped to its release; a plugin's dependencies among them come before it."""
     held: list[str] = field(default_factory=list[str])
-    """One plain line per plugin release held back: still too new for the age gate, or another plugin can't move."""
+    """One plain line per plugin release held back because another plugin can't move with it."""
     followed: list[str] = field(default_factory=list[str])
     """Plugins pinned to a GitHub commit whose repository tags their releases: no longer updated by hand."""
 
@@ -164,15 +164,8 @@ class PluginReleases:
         return {name: PluginRelease(version, None) for name, version in self.newer(timeout).items()}
 
     def announceable(self, timeout: float, old_enough: Callable[[PluginRelease], bool]) -> PluginNews:
-        """The newer releases that are `old_enough`; this base class knows nothing of what plugins need of others.
-
-        When `old_enough` also has `waiting(name, release)` (automatic updates' age gate), each release still too new
-        gets its held line, naming when it is accepted.
-        """
-        found = self.newer_releases(timeout)
-        too_new: Callable[[str, PluginRelease], str | None] | None = getattr(old_enough, "waiting", None)
-        held = [] if too_new is None else [line for n, r in found.items() if (line := too_new(n, r)) is not None]
-        return PluginNews({name: r for name, r in found.items() if old_enough(r)}, held)
+        """The newer releases that are `old_enough`; this base class knows nothing of what plugins need of others."""
+        return PluginNews({name: r for name, r in self.newer_releases(timeout).items() if old_enough(r)})
 
     def tag_commit(self, name: str, version: str, timeout: float) -> str | None:
         """The commit the release tag of `version` of plugin `name` names now; None when there is no such tag."""

@@ -1,9 +1,5 @@
 """Immutable publication, release and human-share terms for the bounded draft workflow (ADR 0127)."""
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._session_models",
-]
-
 import re
 from typing import Literal
 from urllib.parse import urlsplit

@@ -8,7 +8,7 @@ import pytest
 
 from heinzel.modules.heinzel._contracts import Contract, read_contract
 from heinzel.modules.heinzel._graph import build, mermaid, problems
-from heinzel.modules.heinzel._results import Namespace
+from heinzel.modules.heinzel._models import Namespace
 
 pytestmark = pytest.mark.unit
 

@@ -183,21 +183,11 @@ def test_ordinary_lines_are_not_imports(line):
 def test_the_line_patterns_stay_fast_on_hostile_input():
     import time
 
-    hostile = [
-        '"' + "\\" * 20000,
-        '"a": "' + "x" * 50000,
-        "export" + " " * 50000,
-        " " * 50000 + "x",
-        "\\" * 50000,
-        "import " + "a " * 25000 + "from",
-        "import {" + " ," * 25000,
-    ]
+    hostile = ['"' + "\\" * 20000, '"a": "' + "x" * 50000, "export" + " " * 50000, " " * 50000 + "x", "\\" * 50000]
     start = time.monotonic()
     for text in hostile:
         ship.I18N_ENTRY.fullmatch(text.strip())
         ship.IMPORT.search(text)
-        ship.STATIC_IMPORT.match(text)
-        ship.DYNAMIC_IMPORT.search(text)
     assert time.monotonic() - start < 1.0
 
 
@@ -392,7 +382,6 @@ def merger(monkeypatch, tmp_path, data, changes, orchestrator=False):
     monkeypatch.setattr(ship, "ORCHESTRATOR", orchestrator)
     monkeypatch.setattr(ship, "state_file", lambda: tmp_path / "ship.json")
     monkeypatch.setattr(ship, "branch", lambda: "docs/x")
-    ship.save({"tested": ship.signature(changes)})  # classify judged exactly this content
     return sent
 
 
@@ -496,180 +485,3 @@ def test_another_failing_check_still_blocks_without_the_gate(monkeypatch):
     pull = _pull()
     pull["statusCheckRollup"].append({"name": "CodeQL", "status": "COMPLETED", "conclusion": "FAILURE"})
     assert ship.merge_blocker(ship.without_advisory_gates(pull, "o/r")) == "checks failed: CodeQL"
-
-
-# Argument values passed through to `sm gate run`, not waits of this test.
-GATE_TIMEOUT, GATE_MAX_WAIT = 600, 300
-
-
-def test_heavy_commands_queue_through_sm_gate_run(monkeypatch):
-    monkeypatch.setattr(ship.shutil, "which", lambda name: "/bin/sm" if name == "sm" else None)
-    argv = ship.gate(["make", "pr"], timeout=GATE_TIMEOUT, max_wait=GATE_MAX_WAIT)
-    assert argv == ["/bin/sm", "gate", "run", "--timeout", "600", "--max-wait", "300", "--", "make", "pr"]
-
-
-def test_without_sm_heavy_commands_run_directly(monkeypatch):
-    monkeypatch.setattr(ship.shutil, "which", lambda _: None)
-    monkeypatch.delenv("HZ_REQUIRE_GATE", raising=False)
-    assert ship.gate(["make", "pr"], timeout=GATE_TIMEOUT, max_wait=GATE_MAX_WAIT) == ["make", "pr"]
-
-
-def test_a_host_that_requires_the_gate_refuses_to_run_unqueued(monkeypatch, capsys):
-    monkeypatch.setattr(ship.shutil, "which", lambda _: None)
-    monkeypatch.setenv("HZ_REQUIRE_GATE", "1")
-    with pytest.raises(SystemExit) as stopped:
-        ship.gate(["make", "pr"], timeout=GATE_TIMEOUT, max_wait=GATE_MAX_WAIT)
-    assert stopped.value.code == 3
-    assert "sm" in json.loads(capsys.readouterr().out.splitlines()[0])["msg"]
-
-
-@pytest.mark.parametrize("case", [(0, 4, True), (2, 3, False), (1, 1, False)])
-def test_the_orchestrator_queues_a_pull_request_that_is_not_ready_with_sm_head_ship(
-    monkeypatch, tmp_path, capsys, case
-):
-    answer, code, ok = case
-    sent = merger(monkeypatch, tmp_path, pull(mergeStateStatus="BEHIND"), SMALL, orchestrator=True)
-    calls = []
-
-    def fake_run(argv, **_):
-        if argv[0] == "git":
-            return 0, ""
-        calls.append(argv)
-        return answer, "queued #7"
-
-    monkeypatch.setattr(ship, "run", fake_run)
-    monkeypatch.setattr(ship.shutil, "which", lambda name: "/bin/sm" if name == "sm" else None)
-    with pytest.raises(SystemExit) as stopped:
-        merge()
-    assert stopped.value.code == code
-    assert calls == [["/bin/sm", "head", "ship", "7"]]
-    assert sent == []
-    out = json.loads(capsys.readouterr().out.splitlines()[0])
-    assert out["ok"] is ok
-    assert "merged" not in out["msg"]
-
-
-def test_the_orchestrator_without_sm_stops_instead_of_merging(monkeypatch, tmp_path, capsys):
-    sent = merger(monkeypatch, tmp_path, pull(mergeStateStatus="BEHIND"), SMALL, orchestrator=True)
-    monkeypatch.setattr(ship.shutil, "which", lambda _: None)
-    with pytest.raises(SystemExit) as stopped:
-        merge()
-    assert stopped.value.code == 3
-    assert sent == []
-
-
-def test_a_waiting_job_names_the_queue_from_sm_gate_status(monkeypatch):
-    monkeypatch.setattr(ship.shutil, "which", lambda name: "/bin/sm" if name == "sm" else None)
-    calls = []
-
-    def fake_run(argv, **_):
-        calls.append(argv)
-        return 0, "heavy slots in use 3/3, workers per gate 9\n  start bar: open"
-
-    monkeypatch.setattr(ship, "run", fake_run)
-    assert ship.gate_queue() == "heavy slots in use 3/3, workers per gate 9"
-    assert calls == [["/bin/sm", "gate", "status"]]
-    monkeypatch.setattr(ship.shutil, "which", lambda _: None)
-    assert ship.gate_queue() == ""
-
-
-# --- 9k4: colocated tests, static imports, the tested head ------------------------------------------------------------
-
-COMPONENT = "web/src/components/Badge.tsx"
-
-
-def web(path, added, removed="<p>Old</p>"):
-    return ship.Change(path, "M", added=[(3, added)], removed=[(3, removed)], new_text=added, base="b" * 40)
-
-
-@pytest.fixture
-def at_base(monkeypatch):
-    files = {"web/src/components/Label.tsx", "web/src/lib/format.ts", "web/src/components/icons/index.ts"}
-    seen = []
-
-    def exists(base, path):
-        seen.append((base, path))
-        return path in files
-
-    monkeypatch.setattr(ship, "file_at_base", exists)
-    return seen
-
-
-def test_a_colocated_test_with_its_component_in_the_same_diff_is_low():
-    test = web("web/src/components/Badge.test.tsx", 'expect(screen.getByText("New")).toBeVisible();')
-    assert lane(web(COMPONENT, "<p>New</p>"), test) == []
-
-
-def test_a_colocated_test_without_its_component_escalates():
-    reasons = lane(web("web/src/pages/Plugins.test.ts", "expect(rows).toHaveLength(2);"))
-    assert any("without its component" in reason for reason in reasons)
-
-
-def test_python_tests_stay_escalated():
-    assert lane(web("tests/unit/badge_test.py", "assert True"))
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        'import { Label } from "./Label";',
-        "import type { Format } from '@/lib/format';",
-        'export { Label } from "./Label";',
-        'import { Icon } from "./icons";',
-    ],
-)
-def test_a_static_import_of_a_file_existing_at_the_base_is_low(at_base, line):
-    assert lane(web(COMPONENT, line)) == []
-    assert all(base == "b" * 40 for base, _ in at_base)
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        'import { useState } from "react";',
-        'import { Missing } from "./Missing";',
-        'import "./side-effect.css";',
-        'import { x } from "../../../scripts/x";',
-        "const lazy = await import('./Label');",
-        "const label = require('./Label');",
-        "import {",
-    ],
-)
-def test_a_package_missing_side_effect_dynamic_or_unresolved_import_escalates(at_base, line):
-    assert lane(web(COMPONENT, line))
-
-
-def test_classify_records_the_tested_head_and_merge_accepts_the_same_content(monkeypatch, tmp_path, capsys):
-    sent = merger(monkeypatch, tmp_path, pull(), SMALL)
-    ship.save({"tested": ship.signature(SMALL)})
-    merge()
-    assert len(sent) == 1
-
-
-def test_an_extra_commit_after_classification_escalates_at_merge(monkeypatch, tmp_path, capsys):
-    sent = merger(monkeypatch, tmp_path, pull(), SMALL)
-    ship.save({"tested": "0" * 16})
-    with pytest.raises(SystemExit) as stopped:
-        merge()
-    assert stopped.value.code == 3
-    assert sent == []
-    assert "head changed after it was classified" in json.loads(capsys.readouterr().out.splitlines()[0])["msg"]
-
-
-def test_a_state_without_a_tested_head_needs_classify_again(monkeypatch, tmp_path, capsys):
-    sent = merger(monkeypatch, tmp_path, pull(), SMALL)
-    ship.save({"lane": "low"})  # an in-flight state from before the tested key
-    with pytest.raises(SystemExit) as stopped:
-        merge()
-    assert stopped.value.code == 2
-    assert sent == []
-    assert "classify" in json.loads(capsys.readouterr().out.splitlines()[0])["next"]
-
-
-def test_classify_stores_the_signature_it_judged(monkeypatch, tmp_path):
-    monkeypatch.setattr(ship, "state_file", lambda: tmp_path / "ship.json")
-    monkeypatch.setattr(ship, "branch", lambda: "docs/x")
-    monkeypatch.setattr(ship, "root", lambda: tmp_path)
-    monkeypatch.setattr(ship, "collect", lambda head=None: SMALL)
-    ship.cmd_classify(ship.argparse.Namespace(files=None))
-    assert ship.load()["tested"] == ship.signature(SMALL)

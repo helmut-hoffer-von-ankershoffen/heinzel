@@ -9,21 +9,23 @@ import tomllib
 
 import pytest
 import tomlkit
+from fastapi.testclient import TestClient
+from typer.testing import CliRunner
 
 from heinzel import Config, Kernel
-from heinzel.heads import mcp
+from heinzel.heads import api, mcp
 from heinzel.heads._exposure import exposed
+from heinzel.heads.cli import build
 from heinzel.kernel import user_config_dir
 from heinzel.kernel._claude_code import CONTRACT_OPTIONS
-from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
 
-def hz(kernel: Kernel, operation: str, **arguments: object) -> tuple[int, dict]:
-    result = operate("cli", kernel, operation, **arguments)
-    assert isinstance(result.payload, dict), result.detail
-    return result.status, result.payload
+def hz(kernel: Kernel, *args: str) -> tuple[int, dict]:
+    result = CliRunner().invoke(build(kernel), [*args, "--json"])
+    assert result.output.startswith("{"), result.output
+    return result.exit_code, json.loads(result.output)
 
 
 @pytest.fixture
@@ -86,7 +88,7 @@ def user_file() -> dict:
 
 
 def test_the_listing_shows_every_option_with_the_one_in_use(make_kernel, fakes):
-    code, listing = hz(make_kernel(builtins=True, config=gateway_config()), "ai.access.list")
+    code, listing = hz(make_kernel(builtins=True, config=gateway_config()), "ai", "access", "list")
     assert code == 0
     assert listing["selected"] == "claude-code"
     # codex reads this machine's own `codex`, if any: its status is the machine's, so only its presence is checked
@@ -105,25 +107,25 @@ def test_the_listing_shows_every_option_with_the_one_in_use(make_kernel, fakes):
 
 def test_use_binds_the_access_and_the_runner_it_names(make_kernel, fakes):
     kernel = make_kernel(builtins=True, config=gateway_config())
-    code, listing = hz(kernel, "ai.access.use", name="gateway")
+    code, listing = hz(kernel, "ai", "access", "use", "gateway")
     assert code == 0, listing
     assert user_file()["capabilities"] == {"ai_access": "gateway", "agent_runner": "command"}
     assert listing["selected"] == "gateway"
-    code, listing = hz(kernel, "ai.access.use", name="claude-code")
+    code, listing = hz(kernel, "ai", "access", "use", "claude-code")
     assert user_file()["capabilities"] == {"ai_access": "claude-code", "agent_runner": "claude-code"}
 
 
 def test_use_refuses_an_option_nobody_installed(make_kernel, fakes):
-    result = operate("cli", make_kernel(builtins=True), "ai.access.use", name="nope")
-    assert result.status != 0
-    assert "installed: chatgpt, claude-code, codex, dummy, gateway, pydantic-ai" in result.detail
+    result = CliRunner().invoke(build(make_kernel(builtins=True)), ["ai", "access", "use", "nope"])
+    assert result.exit_code != 0
+    assert "installed: chatgpt, claude-code, codex, dummy, gateway, pydantic-ai" in result.output
 
 
 def test_a_test_is_explicit_kept_and_shown_in_the_listing(make_kernel, fakes):
     kernel = make_kernel(builtins=True, config=gateway_config())
-    code, report = hz(kernel, "ai.access.test", name="gateway")
+    code, report = hz(kernel, "ai", "access", "test", "--name", "gateway")
     assert (code, report["ok"], report["detail"]) == (0, True, "pong")
-    code, report = hz(kernel, "ai.access.test")  # the one in use: the chat's own admission, then one answer
+    code, report = hz(kernel, "ai", "access", "test")  # the one in use: the chat's own admission, then one answer
     assert (report["name"], report["ok"], report["detail"]) == ("claude-code", True, "OK (Claude Code 2.1.321)")
     assert report["cost_usd"] is None  # a subscription answer has no USD cost
     claude_calls = [line for line in fakes.read_text(encoding="utf-8").splitlines() if line.startswith("claude ")]
@@ -133,7 +135,7 @@ def test_a_test_is_explicit_kept_and_shown_in_the_listing(make_kernel, fakes):
     for option in ("--safe-mode", "--restricted", "--strict-mcp-config", "--no-session-persistence", "--json-schema"):
         assert option in claude_run
     assert "--tools  --allowed-tools " in claude_run  # both empty: no native tool
-    listing = hz(kernel, "ai.access.list")[1]
+    listing = hz(kernel, "ai", "access", "list")[1]
     assert {o["name"]: o["last_test"]["ok"] for o in listing["options"] if o["last_test"]} == {
         "gateway": True,
         "claude-code": True,
@@ -142,12 +144,12 @@ def test_a_test_is_explicit_kept_and_shown_in_the_listing(make_kernel, fakes):
 
 def test_saved_gateway_changes_refuse_a_stale_cli_probe(make_kernel, fakes):
     kernel = make_kernel(builtins=True, config=gateway_config())
-    assert hz(kernel, "ai.access.test", name="gateway")[1]["ok"]
+    assert hz(kernel, "ai", "access", "test", "--name", "gateway")[1]["ok"]
     saved = user_file()
     saved["ai"]["access"]["gateway_test_command"] = ["acme", "ai", "new-ping"]
     (user_config_dir() / "config.toml").write_text(tomlkit.dumps(saved), encoding="utf-8")
     fakes.write_text("", encoding="utf-8")
-    _, result = hz(kernel, "ai.access.test", name="gateway")
+    _, result = hz(kernel, "ai", "access", "test", "--name", "gateway")
     assert result["ok"] is False
     assert result["detail"] == "Gateway commands or environment changed"
     assert result["fix"] == "Restart Heinzel before testing."
@@ -156,29 +158,29 @@ def test_saved_gateway_changes_refuse_a_stale_cli_probe(make_kernel, fakes):
 
 def test_doctor_reports_a_runner_that_does_not_follow_the_access(make_kernel, fakes):
     kernel = make_kernel(builtins=True, config=gateway_config())
-    hz(kernel, "ai.access.use", name="gateway")
+    hz(kernel, "ai", "access", "use", "gateway")
     config = user_file()
     del config["capabilities"]["agent_runner"]
     (user_config_dir() / "config.toml").write_text(tomlkit.dumps(config), encoding="utf-8")
-    _, report = hz(kernel, "system.doctor")
+    _, report = hz(kernel, "system", "doctor")
     [check] = report["checks"]["ai.access"]
     assert check["status"] == "degraded"
     assert check["fix"] == "hz ai access use gateway"
 
 
 def test_the_rest_head_has_no_ai_access(make_kernel):
-    kernel = make_kernel(builtins=True)
-    for operation, arguments in (("ai.access.list", {}), ("ai.access.use", {"name": "gateway"}), ("ai.usage", {})):
-        with pytest.raises(OperationNotExposedError):
-            operate("api", kernel, operation, **arguments)
+    client = TestClient(api.build(make_kernel(builtins=True)), base_url="http://localhost")
+    assert client.get("/ai/access/list").status_code == 404
+    assert client.post("/ai/access/use", json={"name": "gateway"}).status_code in {404, 405}
+    assert client.get("/ai/usage").status_code == 404
 
 
 def test_every_run_is_recorded_and_hz_ai_usage_reports_it(make_kernel, fakes):
     kernel = make_kernel(builtins=True, config=gateway_config())
-    hz(kernel, "ai.access.test")  # Claude Code: one short answer through the chat's admission, no cost read
-    code, answer = hz(kernel, "system.runner.ask", prompt="What is hz?")
+    hz(kernel, "ai", "access", "test")  # Claude Code: one short answer through the chat's admission, no cost read
+    code, answer = hz(kernel, "system", "runner", "ask", "What is hz?")
     assert (code, answer["status"]) == (0, "completed")
-    code, usage = hz(kernel, "ai.usage", by="cause")
+    code, usage = hz(kernel, "ai", "usage", "--by", "cause")
     assert code == 0
     assert usage["today"]["runs"] == 2
     assert usage["today"]["cost_usd"] == pytest.approx(0.001)  # the ask's; the access test reads no cost
@@ -188,7 +190,7 @@ def test_every_run_is_recorded_and_hz_ai_usage_reports_it(make_kernel, fakes):
 
 
 def test_hz_ai_models_lists_the_models_and_efforts_of_the_access_in_use(make_kernel, fakes):
-    code, listed = hz(make_kernel(builtins=True), "ai.models")
+    code, listed = hz(make_kernel(builtins=True), "ai", "models")
     assert code == 0
     assert (listed["access"], listed["title"], listed["billing"]) == ("claude-code", "Claude Code", "plan")
     assert [model["name"] for model in listed["models"]][:2] == ["fable", "opus"]
@@ -201,8 +203,8 @@ def test_hz_ai_models_lists_the_models_and_efforts_of_the_access_in_use(make_ker
 
 
 def test_the_rest_head_has_no_models(make_kernel):
-    with pytest.raises(OperationNotExposedError):
-        operate("api", make_kernel(builtins=True), "ai.models")
+    client = TestClient(api.build(make_kernel(builtins=True)), base_url="http://localhost")
+    assert client.get("/ai/models").status_code == 404
 
 
 def test_signing_in_to_chatgpt_is_a_terminal_act_only(make_kernel):
@@ -210,8 +212,8 @@ def test_signing_in_to_chatgpt_is_a_terminal_act_only(make_kernel):
     names = {item.name for item in exposed(kernel, mcp.HEAD)}
     assert "ai_access_list" in names
     assert "ai_access_login" not in names
-    with pytest.raises(OperationNotExposedError):
-        operate("api", kernel, "ai.access.login")
+    client = TestClient(api.build(kernel), base_url="http://localhost")
+    assert client.post("/ai/access/login").status_code in {404, 405}
 
 
 @pytest.mark.parametrize("selected", ["claude-code", "chatgpt", "pydantic-ai"])
@@ -221,7 +223,7 @@ def test_doctor_only_requires_authentication_for_the_selected_access(make_kernel
         f'[capabilities]\nai_access = "{selected}"\nagent_runner = "claude-code"\n', encoding="utf-8"
     )
     kernel = make_kernel(builtins=True, config=Config.load())
-    _, report = hz(kernel, "system.doctor")
+    _, report = hz(kernel, "system", "doctor")
     credentials = report["checks"]["system.credential"]
     assert all(check["status"] == "up" for check in credentials)
     assert all("not stored" in check["detail"] for check in credentials if check["name"].startswith("credential "))
@@ -244,11 +246,11 @@ def test_selected_configured_vendor_still_degrades_when_its_api_key_is_missing(m
     monkeypatch.setattr(
         importlib.util, "find_spec", lambda package: object() if package == "anthropic" else find_spec(package)
     )
-    _, listing = hz(kernel, "ai.access.list")
+    _, listing = hz(kernel, "ai", "access", "list")
     chosen = next(option for option in listing["options"] if option["in_use"])
     assert chosen["status"] == "not signed in"
     assert chosen["detail"] == "no API key for anthropic"
-    _, report = hz(kernel, "system.doctor")
+    _, report = hz(kernel, "system", "doctor")
     assert all(check["status"] == "up" for check in report["checks"]["system.credential"])
     [access] = report["checks"]["ai.access"]
     assert access["status"] == "degraded"
@@ -259,18 +261,18 @@ def test_explicitly_deferred_ai_is_honest_and_ask_chat_fail_before_cli_or_networ
     user_config_dir().mkdir(parents=True, exist_ok=True)
     (user_config_dir() / "config.toml").write_text('[capabilities]\nai_access="none"\nagent_runner="none"\n')
     kernel = make_kernel(builtins=True, config=Config.load())
-    _, report = hz(kernel, "system.doctor")
+    _, report = hz(kernel, "system", "doctor")
     assert report["checks"]["ai.access"][0]["status"] == "up"
     assert "intentionally not configured" in report["checks"]["ai.access"][0]["detail"]
     relevant = [c for c in report["checks"]["system.capability"] if "agent-runner" in c["name"]]
     assert len(relevant) == 2
     assert all(c["status"] == "up" and "on-demand" in c["detail"] for c in relevant)
     assert not fakes.exists(), "explicit deferral must not even probe provider authentication"
-    for operation, arguments in [
-        ("system.runner.ask", {"prompt": "Hello"}),
-        ("system.runner.chat.send", {"session": "0123456789abcdef", "message": "Hello"}),
+    for arguments in [
+        ["system", "runner", "ask", "Hello"],
+        ["chat", "send", "0123456789abcdef", "Hello"],
     ]:
-        result = operate("cli", kernel, operation, **arguments)
-        assert result.status != 0
-        assert "no adapter bound" in result.detail
+        result = CliRunner().invoke(build(kernel), arguments)
+        assert result.exit_code != 0
+        assert "no adapter bound" in result.output
     assert not fakes.exists()

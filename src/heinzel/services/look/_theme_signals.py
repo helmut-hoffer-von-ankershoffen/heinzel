@@ -78,49 +78,6 @@ def daypart(now: datetime, sunrise: datetime | None = None, sunset: datetime | N
     return "dawn"
 
 
-# Preserve the published qualified names for pickle and introspection.
-ThemeSignals.__module__ = "heinzel.kernel.look._theme_signals"
-_at.__module__ = "heinzel.kernel.look._theme_signals"
-daypart.__module__ = "heinzel.kernel.look._theme_signals"
-
-
-# Explicit internal exports support the historical kernel facades.
-__all__ = [
-    "DAWN",
-    "DAYPARTS",
-    "DEFAULT_SUNRISE",
-    "DEFAULT_SUNSET",
-    "DUSK_AFTER",
-    "DUSK_BEFORE",
-    "EVENING",
-    "MORNING_UNTIL",
-    "NIGHT_FROM",
-    "SIGNALS",
-    "WEATHERS",
-    "_DAWN",
-    "_DUSK_AFTER",
-    "_DUSK_BEFORE",
-    "_EVENING",
-    "_MORNING_UNTIL",
-    "_NIGHT_FROM",
-    "AwareDatetime",
-    "BaseModel",
-    "ConfigDict",
-    "Daypart",
-    "Field",
-    "Literal",
-    "ThemeSignals",
-    "Weather",
-    "_at",
-    "at_local_time",
-    "datetime",
-    "daypart",
-    "get_args",
-    "time",
-    "timedelta",
-]
-
-
 DAWN = _DAWN
 DUSK_AFTER = _DUSK_AFTER
 DUSK_BEFORE = _DUSK_BEFORE
@@ -128,3 +85,9 @@ EVENING = _EVENING
 MORNING_UNTIL = _MORNING_UNTIL
 NIGHT_FROM = _NIGHT_FROM
 at_local_time = _at
+
+
+# Preserve the published qualified names for pickle and introspection.
+ThemeSignals.__module__ = "heinzel.kernel.look._theme_signals"
+_at.__module__ = "heinzel.kernel.look._theme_signals"
+daypart.__module__ = "heinzel.kernel.look._theme_signals"

@@ -1,10 +1,8 @@
 // `hz org show`: your profile, with links to its settings.
-import { House as Home } from "lucide-react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useProfile, useSetting } from "@/api/queries";
 import { Loaded, Page } from "@/components/common";
 import { ErrorScreen } from "@/components/ErrorScreen";
-import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { type MessageKey, t } from "@/i18n";
@@ -71,11 +69,9 @@ export function NotFound() {
   return (
     <Page title={t("notFound.title")}>
       <ErrorScreen compact state="waiting" message={t("notFound.message")}>
-        <PaneActions>
-          <PaneAction to="/" icon={Home}>
-            {t("notFound.back")}
-          </PaneAction>
-        </PaneActions>
+        <Button asChild variant="outline" size="sm">
+          <Link to="/">{t("notFound.back")}</Link>
+        </Button>
       </ErrorScreen>
     </Page>
   );

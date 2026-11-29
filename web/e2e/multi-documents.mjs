@@ -29,16 +29,10 @@ try {
   await toggle("drive").check();
   await toggle("wiki").check();
   await page.getByText("drive, the first, is the default").waitFor();
-  // A change that needs a restart waits in Settings' one bar until Restart and apply writes it and restarts once.
-  const bar = page.getByRole("region", { name: /needs? a restart$/ });
-  await bar.getByRole("button", { name: "Restart and apply", exact: true }).click();
-  await bar.getByRole("alertdialog").getByRole("button", { name: "Restart and apply hz ui" }).click();
-  // This isolated hz ui runs under no service manager, so it cannot restart itself: the change is saved for its next
-  // start, which the reopened page below proves.
-  await bar
-    .getByRole("status")
-    .filter({ hasText: "Saved. They take effect the next time this server starts." })
-    .waitFor({ timeout: 15000 });
+  const row = page.locator("li").filter({ has: documents() });
+  await row.getByRole("button", { name: "Restart and apply", exact: true }).click();
+  await page.getByRole("button", { name: "Restart and apply hz ui" }).click();
+  await row.getByRole("status").filter({ hasText: "Saved Documents." }).waitFor({ timeout: 15000 });
 
   await openConnectors();
   assert.equal(await toggle("drive").isChecked(), true);

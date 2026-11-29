@@ -29,5 +29,3 @@ site/
 
 # The privacy plugin's download cache for external images (mkdocs.yml).
 /.cache/
-# Catalog screenshots vendored from pinned checkouts before a docs build (scripts/site_vendor.py).
-/docs/assets/external/

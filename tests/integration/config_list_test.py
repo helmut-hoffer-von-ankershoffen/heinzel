@@ -10,7 +10,6 @@ import pytest
 
 from heinzel import Config, ConfigEditor, CurrentUser, HeinzelError
 from heinzel.modules.system.config import _service
-from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 ORIGIN = "https://workstation.tail-example.ts.net"
@@ -69,15 +68,15 @@ def test_concurrent_list_changes_preserve_both_origins(make_kernel, tmp_path):
     start = threading.Barrier(3)
 
     def add(origin):
-        start.wait(timeout=scaled(5))
+        start.wait(timeout=5)
         editor.change_list("hz.ui_allowed_origins", add=(origin,))
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         one = pool.submit(add, ORIGIN)
         two = pool.submit(add, OTHER)
-        start.wait(timeout=scaled(5))
-        one.result(timeout=scaled(5))
-        two.result(timeout=scaled(5))
+        start.wait(timeout=5)
+        one.result(timeout=5)
+        two.result(timeout=5)
     path = Path(os.environ["HZ_CONFIG_HOME"]) / "config.toml"
     assert set(tomllib.loads(path.read_text())["hz"]["ui_allowed_origins"]) == {ORIGIN, OTHER}
 
@@ -92,7 +91,7 @@ def test_ordinary_write_does_not_replace_a_list_change_from_an_older_file_snapsh
     def pause_first(path, document):
         if threading.current_thread().name == "first-writer":
             first_saving.set()
-            assert release_first.wait(timeout=scaled(5))
+            assert release_first.wait(timeout=5)
         save(path, document)
         if threading.current_thread().name == "second-writer":
             second_saved.set()
@@ -110,15 +109,13 @@ def test_ordinary_write_does_not_replace_a_list_change_from_an_older_file_snapsh
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         one = pool.submit(first)
-        assert first_saving.wait(timeout=scaled(5))
+        assert first_saving.wait(timeout=5)
         two = pool.submit(second)
-        assert second_attempted.wait(timeout=scaled(5))
-        second_saved.wait(
-            timeout=scaled(0.1)
-        )  # Let an unlocked writer reach its stale save; the real lock holds it back.
+        assert second_attempted.wait(timeout=5)
+        second_saved.wait(timeout=0.1)  # Let an unlocked writer reach its stale save; the real lock holds it back.
         release_first.set()
-        one.result(timeout=scaled(5))
-        two.result(timeout=scaled(5))
+        one.result(timeout=5)
+        two.result(timeout=5)
     path = Path(os.environ["HZ_CONFIG_HOME"]) / "config.toml"
     assert tomllib.loads(path.read_text())["hz"] == {"ui_allowed_origins": [ORIGIN], "log_level": "ERROR"}
 

@@ -7,10 +7,6 @@ kept on this machine only (the state directory, bounded, pruned); nothing is sen
 as an extra place: then notices, and a Heinzel's questions, also go to your own direct messages (ADR 0160).
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.notify._native",
-]
-
 import os
 import sys
 from typing import Annotated
@@ -32,7 +28,6 @@ from heinzel.modules.system.notify._models import (
     Tested,
 )
 from heinzel.modules.system.notify._native import SESSION
-from heinzel.modules.system.notify._push import DEVICE, TOKEN, TOPIC, Environment, Platform, PushStatus
 from heinzel.modules.system.notify._service import NotifyService
 
 
@@ -206,57 +201,6 @@ def chat(service: NotifyService) -> SelfChatStatus:
     return service.chat_status()
 
 
-@module.operation(name="push", heads=HEADS)
-def push(service: NotifyService) -> PushStatus:
-    """Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.
-
-    Pushes are end-to-end encrypted for each device and go through the Heinzel push relay (ADR 0176). Switch them on
-    with `hz system config set system.notify.push true`; each kind with `push_<kind>`. Preview: needs the feature
-    `push_notices`.
-    """
-    return service.push_status()
-
-
-# The app on a device registers itself over its paired connection: the web head only, never an agent.
-# Private: the token and key arrive in a strict JSON body, never a query string a proxy or log could keep.
-@module.operation(name="push-register", private=True, read_only=False, heads={"web"}, agents="never")
-def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the app sends it
-    service: NotifyService,
-    device: Annotated[str, Field(description="The device's own id, a UUID the app made.", pattern=DEVICE.pattern)],
-    name: Annotated[str, Field(description="What the device is called, such as `iPhone`.", max_length=100)],
-    platform: Annotated[Platform, Field(description="`ios` (iPhone and iPad) or `macos`.")],
-    environment: Annotated[Environment, Field(description="The APNs environment of the app's build.")],
-    topic: Annotated[str, Field(description="The app's bundle id.", pattern=TOPIC.pattern)],
-    token: Annotated[str, Field(description="The device's APNs token, hexadecimal.", pattern=TOKEN.pattern)],
-    public_key: Annotated[
-        str, Field(description="The device's X25519 public key, base64url.", pattern=r"^[A-Za-z0-9_-]{43}$")
-    ],
-) -> PushStatus:
-    """Register this device for pushes, or give it a new APNs token; the same device keeps its route.
-
-    Raises:
-        HeinzelError: If the feature is off, or the relay refused the device.
-    """
-    return service.push_register(
-        device=device,
-        name=name,
-        platform=platform,
-        environment=environment,
-        topic=topic,
-        token=token,
-        public_key=public_key,
-    )
-
-
-@module.operation(name="push-unregister", read_only=False, heads={"cli", "web"}, agents="never")
-def push_unregister(
-    service: NotifyService,
-    device: Annotated[str, Field(description="The device's id, from `push`.", pattern=DEVICE.pattern)],
-) -> PushStatus:
-    """Stop pushing to a device: forget it here and at the relay."""
-    return service.push_unregister(device)
-
-
 @module.health
 def health(service: NotifyService) -> list[Check]:
     """How notices reach you: the web app, the daemon's native notifier, or neither."""
@@ -272,7 +216,6 @@ __all__ = [
     "NotifyService",
     "NotifySettings",
     "Opened",
-    "PushStatus",
     "Recovered",
     "SelfChatStatus",
     "Tested",

@@ -254,14 +254,6 @@
             "title": "Status",
             "type": "string"
           },
-          "suggested": {
-            "description": "Models its set-up offers, newest first: the key's last listing, else current defaults.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Suggested",
-            "type": "array"
-          },
           "summary": {
             "description": "One sentence on how it reaches AI.",
             "title": "Summary",
@@ -1064,18 +1056,6 @@
             ],
             "description": "Your IANA time zone when known.",
             "title": "Timezone"
-          },
-          "writable": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Whether the bound calendar adapter declares write: true when it does, false when it is read-only; none when no usable calendar is bound. Says nothing about the granted sign-in scope.",
-            "title": "Writable"
           }
         },
         "required": [
@@ -1461,18 +1441,6 @@
             "title": "Check Every Minutes",
             "type": "integer"
           },
-          "check_hold": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why no next check time is known: none scheduled, or the web server didn't answer.",
-            "title": "Check Hold"
-          },
           "core_min_age_hours": {
             "description": "How old a stable release of hz must be before it is installed.",
             "title": "Core Min Age Hours",
@@ -1482,27 +1450,6 @@
             "description": "The setting `auto_update`: whether hz updates itself and its plugins.",
             "title": "Enabled",
             "type": "boolean"
-          },
-          "next_check_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When the running web server checks next, as it says; none when it can't say.",
-            "title": "Next Check At"
-          },
-          "not_accepted": {
-            "description": "One line per newer release automatic updates hold back, such as a plugin release too new for `auto_update_plugin_min_age_hours`, with when it is accepted. This command installs them now.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Not Accepted",
-            "type": "array"
           },
           "plugin_min_age_hours": {
             "description": "How old a plugin's release must be before it is installed.",
@@ -1913,34 +1860,10 @@
             "title": "Enabled",
             "type": "boolean"
           },
-          "owner": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Who runs them: daemon (the background service) or worker (the separate service).",
-            "title": "Owner"
-          },
           "service": {
-            "description": "running, paused (the background service is paused), not installed, loaded, unknown, changed (the separate reminder service was changed outside Heinzel) or unverified (it runs another hz).",
+            "description": "The local supervisor state for the selected calendar reminder profile.",
             "title": "Service",
             "type": "string"
-          },
-          "unit": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The changed or unverified separate reminder service file, home as ~.",
-            "title": "Unit"
           }
         },
         "required": [
@@ -2699,6 +2622,288 @@
         "title": "CapabilityUse",
         "type": "object"
       },
+      "CapturedWriteActivityItem": {
+        "description": "One saved write draft or verified provider acknowledgement, without replacement text.",
+        "properties": {
+          "account": {
+            "description": "Account recorded in the reviewed draft.",
+            "title": "Account",
+            "type": "string"
+          },
+          "at": {
+            "description": "Time of the latest recorded activity.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "provider": {
+            "description": "Host-selected provider recorded with the draft.",
+            "title": "Provider",
+            "type": "string"
+          },
+          "reference": {
+            "description": "Exact artifact reference recorded in the reviewed draft.",
+            "title": "Reference",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Owner-scoped draft identity.",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Provider-reported acknowledgement revision, if any.",
+            "title": "Revision"
+          },
+          "seq": {
+            "description": "Latest recorded activity position.",
+            "exclusiveMinimum": 0.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "source": {
+            "description": "Source identity recorded in the reviewed draft.",
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "description": "Verified local attempt disposition.",
+            "enum": [
+              "draft",
+              "discarded",
+              "uncertain",
+              "acknowledged"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "seq",
+          "at",
+          "provider",
+          "account",
+          "source",
+          "reference",
+          "status",
+          "revision"
+        ],
+        "title": "CapturedWriteActivityItem",
+        "type": "object"
+      },
+      "CapturedWriteActivityPage": {
+        "description": "A bounded owner-private page of verified captured-write activity.",
+        "properties": {
+          "items": {
+            "description": "Latest verified activity, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/CapturedWriteActivityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exclusive activity sequence for the next page, if available.",
+            "title": "Next Before"
+          },
+          "session_id": {
+            "description": "The owner-scoped conversation.",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "items",
+          "next_before"
+        ],
+        "title": "CapturedWriteActivityPage",
+        "type": "object"
+      },
+      "CapturedWriteProposal": {
+        "additionalProperties": false,
+        "description": "Untrusted inert target terms; owner and provider binding are selected by the host.",
+        "properties": {
+          "account": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Account",
+            "type": "string"
+          },
+          "base_revision": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Base Revision",
+            "type": "string"
+          },
+          "content": {
+            "format": "password",
+            "title": "Content",
+            "type": "string",
+            "writeOnly": true
+          },
+          "operation": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Operation",
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          },
+          "request_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "section": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Section",
+            "type": "string"
+          },
+          "session_id": {
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "write_scope": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Write Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "request_id",
+          "account",
+          "source",
+          "reference",
+          "operation",
+          "section",
+          "base_revision",
+          "write_scope",
+          "content"
+        ],
+        "title": "CapturedWriteProposal",
+        "type": "object"
+      },
+      "CapturedWriteReceipt": {
+        "description": "Host-recorded provider acknowledgement of one exact attempt; not a later read observation.",
+        "properties": {
+          "account": {
+            "description": "Account recorded in the reviewed draft.",
+            "title": "Account",
+            "type": "string"
+          },
+          "base_revision": {
+            "description": "Revision reviewed before the attempt.",
+            "title": "Base Revision",
+            "type": "string"
+          },
+          "provider": {
+            "description": "Host-selected provider recorded with the draft.",
+            "title": "Provider",
+            "type": "string"
+          },
+          "reference": {
+            "description": "Exact artifact reference recorded in the reviewed draft.",
+            "title": "Reference",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Owner-scoped identity of the confirmed write draft.",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Revision returned by the provider acknowledgement, if any.",
+            "title": "Revision"
+          },
+          "source": {
+            "description": "Source identity recorded in the reviewed draft.",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "provider",
+          "account",
+          "source",
+          "reference",
+          "base_revision"
+        ],
+        "title": "CapturedWriteReceipt",
+        "type": "object"
+      },
+      "CapturedWriteStatus": {
+        "description": "Owner-private state without draft content or an invented success.",
+        "properties": {
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturedWriteReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recorded provider acknowledgement, not a later artifact verification, if present."
+          },
+          "status": {
+            "description": "Local state; a draft does not grant a write.",
+            "enum": [
+              "draft",
+              "discarded",
+              "uncertain",
+              "acknowledged"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "CapturedWriteStatus",
+        "type": "object"
+      },
       "CardWidget": {
         "additionalProperties": false,
         "description": "A card: a title, a short body and up to three buttons.",
@@ -2910,6 +3115,244 @@
           "detail"
         ],
         "title": "Channel",
+        "type": "object"
+      },
+      "ChannelApprovalRequest": {
+        "additionalProperties": false,
+        "description": "One decision for the owner, bound to exact arguments by digest and limited in time.",
+        "properties": {
+          "action": {
+            "description": "What would happen, in a few plain words.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Action",
+            "type": "string"
+          },
+          "arguments_sha256": {
+            "description": "Digest of the exact arguments.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Arguments Sha256",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "After this, a reply is ignored and the request must be re-issued.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "helper": {
+            "description": "The helper asking.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Helper",
+            "type": "string"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where to read the full draft, when it lives elsewhere.",
+            "title": "Link"
+          },
+          "preview": {
+            "description": "The exact draft or terms to be approved, as plain text.",
+            "maxLength": 4000,
+            "title": "Preview",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Stable identity of this pending approval.",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "helper",
+          "action",
+          "preview",
+          "arguments_sha256",
+          "expires_at"
+        ],
+        "title": "ChannelApprovalRequest",
+        "type": "object"
+      },
+      "ChannelDeliveryTerms": {
+        "additionalProperties": false,
+        "description": "An inert exact per-item transport proposal, including the full preview and linked owner.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The exact linked owner actor, when approval replies are supported.",
+            "title": "Actor"
+          },
+          "approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChannelApprovalRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The exact bounded human approval request, when applicable."
+          },
+          "binding_id": {
+            "description": "Digest identifying the captured transport source.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Binding Id",
+            "type": "string"
+          },
+          "channel": {
+            "description": "The selected registered channel name.",
+            "pattern": "^[a-z][a-z0-9-]{0,63}$",
+            "title": "Channel",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Whether this proposal posts a notice or requests approval.",
+            "enum": [
+              "notice",
+              "approval"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChannelNotice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The complete proposed notice, when applicable."
+          },
+          "owner": {
+            "description": "The authenticated installation owner's private identity.",
+            "title": "Owner",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Stable identity for this exact request; reuse only for an unchanged retry.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The owning durable personal chat identity.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ChannelTarget",
+            "description": "The exact observed provider account, resource, revision and scope."
+          },
+          "write_request": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The linked captured-write request, when applicable.",
+            "title": "Write Request"
+          },
+          "write_review": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The complete exact captured-write review, when applicable.",
+            "title": "Write Review"
+          }
+        },
+        "required": [
+          "session_id",
+          "request_id",
+          "owner",
+          "channel",
+          "kind",
+          "binding_id",
+          "target"
+        ],
+        "title": "ChannelDeliveryTerms",
+        "type": "object"
+      },
+      "ChannelNotice": {
+        "additionalProperties": false,
+        "description": "One notice for the owner; `key` is stable across retries, so a channel can send it at most once.",
+        "properties": {
+          "body": {
+            "description": "Plain text; helper-written, may repeat untrusted source text.",
+            "maxLength": 500,
+            "title": "Body",
+            "type": "string"
+          },
+          "helper": {
+            "description": "The helper's name, shown as the sender.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Helper",
+            "type": "string"
+          },
+          "key": {
+            "description": "Stable idempotency key for this notice.",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "route": {
+            "description": "Path in the web app that opens this helper's chat, such as /heinzel?chat=hz-…",
+            "maxLength": 2048,
+            "title": "Route",
+            "type": "string"
+          },
+          "title": {
+            "description": "Short headline.",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "helper",
+          "title",
+          "body",
+          "route"
+        ],
+        "title": "ChannelNotice",
         "type": "object"
       },
       "ChannelReport": {
@@ -4056,63 +4499,6 @@
           "owner_only"
         ],
         "title": "ChecklistRow",
-        "type": "object"
-      },
-      "ChromeProfileInfo": {
-        "description": "A Chrome profile to import from.",
-        "properties": {
-          "id": {
-            "description": "Chrome's folder name, such as `Default` or `Profile 1`.",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "description": "The name the person gave the profile in Chrome.",
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ],
-        "title": "ChromeProfileInfo",
-        "type": "object"
-      },
-      "ChromeProfiles": {
-        "description": "Whether this computer can import from Chrome, and from which profiles.",
-        "properties": {
-          "profiles": {
-            "default": [],
-            "description": "Chrome's profiles on this computer.",
-            "items": {
-              "$ref": "#/components/schemas/ChromeProfileInfo"
-            },
-            "title": "Profiles",
-            "type": "array"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why not, when `supported` is false.",
-            "title": "Reason"
-          },
-          "supported": {
-            "description": "False where hz has no supported way to read Chrome's cookies.",
-            "title": "Supported",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "supported"
-        ],
-        "title": "ChromeProfiles",
         "type": "object"
       },
       "ClaudeScan": {
@@ -5479,14 +5865,6 @@
             "title": "Module",
             "type": "string"
           },
-          "replaces": {
-            "description": "Ids of earlier widgets this one took over, e.g. `weather:forecast-today`; their choices are its.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Replaces",
-            "type": "array"
-          },
           "slots": {
             "additionalProperties": {
               "type": "boolean"
@@ -5518,138 +5896,6 @@
           "defaults"
         ],
         "title": "ContributionInfo",
-        "type": "object"
-      },
-      "CookieImportResult": {
-        "description": "An import into the built-in browser; undo a site with `remove`.",
-        "properties": {
-          "imported": {
-            "default": 0,
-            "description": "Cookies imported in all.",
-            "title": "Imported",
-            "type": "integer"
-          },
-          "profile": {
-            "description": "The Chrome profile imported from.",
-            "title": "Profile",
-            "type": "string"
-          },
-          "sites": {
-            "default": [],
-            "description": "Each chosen site.",
-            "items": {
-              "$ref": "#/components/schemas/SiteImport"
-            },
-            "title": "Sites",
-            "type": "array"
-          },
-          "skipped": {
-            "default": 0,
-            "description": "Cookies left out in all.",
-            "title": "Skipped",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "profile"
-        ],
-        "title": "CookieImportResult",
-        "type": "object"
-      },
-      "CookieRemoval": {
-        "description": "Imported cookies taken out of the built-in browser again.",
-        "properties": {
-          "cookies": {
-            "default": 0,
-            "description": "Cookies removed.",
-            "title": "Cookies",
-            "type": "integer"
-          },
-          "sites": {
-            "default": [],
-            "description": "The sites removed.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Sites",
-            "type": "array"
-          }
-        },
-        "title": "CookieRemoval",
-        "type": "object"
-      },
-      "CookieSite": {
-        "description": "One site with cookies in the Chrome profile.",
-        "properties": {
-          "category": {
-            "anyOf": [
-              {
-                "enum": [
-                  "email",
-                  "money",
-                  "sign-in"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "`email`, `money` or `sign-in` for a site whose session reaches more than itself; such sites start unchosen.",
-            "title": "Category"
-          },
-          "cookies": {
-            "description": "How many of its cookies would be imported.",
-            "title": "Cookies",
-            "type": "integer"
-          },
-          "imported": {
-            "default": false,
-            "description": "Whether cookies of this site were imported before.",
-            "title": "Imported",
-            "type": "boolean"
-          },
-          "site": {
-            "description": "The registrable domain, such as `example.org`.",
-            "title": "Site",
-            "type": "string"
-          }
-        },
-        "required": [
-          "site",
-          "cookies"
-        ],
-        "title": "CookieSite",
-        "type": "object"
-      },
-      "CookieSites": {
-        "description": "A dry run: the sites an import from this profile could bring in. Nothing was read from the Keychain.",
-        "properties": {
-          "profile": {
-            "description": "The Chrome profile.",
-            "title": "Profile",
-            "type": "string"
-          },
-          "sites": {
-            "default": [],
-            "description": "Its sites, by name.",
-            "items": {
-              "$ref": "#/components/schemas/CookieSite"
-            },
-            "title": "Sites",
-            "type": "array"
-          },
-          "skipped": {
-            "default": 0,
-            "description": "Cookies that are never imported: expired, or kept per embedding site (partitioned).",
-            "title": "Skipped",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "profile"
-        ],
-        "title": "CookieSites",
         "type": "object"
       },
       "CredentialDoc": {
@@ -5853,14 +6099,6 @@
       "DaemonStatus": {
         "description": "Whether the daemon is installed, loaded and healthy.",
         "properties": {
-          "alarming": {
-            "description": "The failing jobs the doctor and the tray report: two failed runs in a row, a failed first run, or one failure older than two of the job's periods; one failure right after a good run is not yet a problem.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Alarming",
-            "type": "array"
-          },
           "executable": {
             "anyOf": [
               {
@@ -5929,14 +6167,6 @@
             "title": "Jobs",
             "type": "integer"
           },
-          "keeping": {
-            "description": "Why the service keeps running, per reason.",
-            "items": {
-              "$ref": "#/components/schemas/Keeping"
-            },
-            "title": "Keeping",
-            "type": "array"
-          },
           "last_tick": {
             "anyOf": [
               {
@@ -5967,26 +6197,6 @@
             "title": "Loaded",
             "type": "boolean"
           },
-          "mode": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "How the service runs: resident (one supervisor) or tick (a timer); None if absent.",
-            "title": "Mode"
-          },
-          "overdue": {
-            "description": "Tasks due for over two minutes without running.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Overdue",
-            "type": "array"
-          },
           "owned": {
             "default": false,
             "description": "Whether exact selected-profile files, tool and loaded manager identity were verified.",
@@ -6002,25 +6212,6 @@
             "description": "The platform's service manager: darwin (launchd) or linux (systemd).",
             "title": "Platform",
             "type": "string"
-          },
-          "supervisor": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Supervisor"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The resident supervisor, while its heartbeat is fresh."
-          },
-          "tasks": {
-            "description": "The resident supervisor's tasks.",
-            "items": {
-              "$ref": "#/components/schemas/TaskInfo"
-            },
-            "title": "Tasks",
-            "type": "array"
           },
           "version": {
             "anyOf": [
@@ -8097,155 +8288,9 @@
         "title": "GraphNode",
         "type": "object"
       },
-      "GraphicRow": {
-        "additionalProperties": false,
-        "description": "One compact entry under a graphic, e.g. a day of a forecast: `Sun`, an icon, `-4 to 0°C`, `0% rain`.",
-        "properties": {
-          "detail": {
-            "anyOf": [
-              {
-                "maxLength": 16,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A short second figure, e.g. `0% rain`.",
-            "title": "Detail"
-          },
-          "hint": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "More on the entry, shown as its tooltip.",
-            "title": "Hint"
-          },
-          "icon": {
-            "anyOf": [
-              {
-                "enum": [
-                  "activity",
-                  "alarm-clock",
-                  "bell",
-                  "bot",
-                  "briefcase-business",
-                  "calendar",
-                  "calendar-clock",
-                  "chart-line",
-                  "circle-alert",
-                  "circle-check",
-                  "clock",
-                  "cloud",
-                  "cloud-drizzle",
-                  "cloud-fog",
-                  "cloud-lightning",
-                  "cloud-rain",
-                  "cloud-snow",
-                  "cloud-sun",
-                  "code",
-                  "file-text",
-                  "git-pull-request",
-                  "globe",
-                  "heart",
-                  "inbox",
-                  "info",
-                  "link",
-                  "list-checks",
-                  "mail",
-                  "message-square",
-                  "moon",
-                  "party-popper",
-                  "play",
-                  "rocket",
-                  "star",
-                  "sun",
-                  "terminal",
-                  "timer",
-                  "users",
-                  "video",
-                  "wind",
-                  "zap"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "An icon beside the label; needs `icon_label`.",
-            "title": "Icon"
-          },
-          "icon_label": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The icon in words for people who can't see it, e.g. `Snow`; required with `icon`.",
-            "title": "Icon Label"
-          },
-          "label": {
-            "description": "What the entry is, up to 16 characters, e.g. `Sun`.",
-            "maxLength": 16,
-            "minLength": 1,
-            "title": "Label",
-            "type": "string"
-          },
-          "timeline": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Timeline"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A thin 24-hour strip under the entry, e.g. working hours in its time zone and now."
-          },
-          "tone": {
-            "default": "neutral",
-            "description": "How the value reads: neutral, ok, warn or bad.",
-            "enum": [
-              "neutral",
-              "ok",
-              "warn",
-              "bad"
-            ],
-            "title": "Tone",
-            "type": "string"
-          },
-          "value": {
-            "description": "Its figure as shown, up to 16 characters, e.g. `-4 to 0°C`.",
-            "maxLength": 16,
-            "minLength": 1,
-            "title": "Value",
-            "type": "string"
-          }
-        },
-        "required": [
-          "label",
-          "value"
-        ],
-        "title": "GraphicRow",
-        "type": "object"
-      },
       "GraphicWidget": {
         "additionalProperties": false,
-        "description": "A big value with a picture: an icon or a Heinzelmännchen, a line under it, and an optional compact row.",
+        "description": "A big value with a picture: an icon or a Heinzelmännchen, and a line under it.",
         "properties": {
           "avatar": {
             "anyOf": [
@@ -8271,20 +8316,6 @@
             ],
             "description": "A line under the value, e.g. `Light traffic`.",
             "title": "Caption"
-          },
-          "detail": {
-            "anyOf": [
-              {
-                "maxLength": 160,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A longer second line under the caption, up to 160 characters, e.g. `Partly cloudy · feels like -7°C, wear a scarf`.",
-            "title": "Detail"
           },
           "icon": {
             "anyOf": [
@@ -8354,15 +8385,6 @@
             "minLength": 1,
             "title": "Label",
             "type": "string"
-          },
-          "rows": {
-            "description": "Up to five compact entries under the value, e.g. the next days of a forecast; each label once.",
-            "items": {
-              "$ref": "#/components/schemas/GraphicRow"
-            },
-            "maxItems": 5,
-            "title": "Rows",
-            "type": "array"
           },
           "size": {
             "anyOf": [
@@ -9068,56 +9090,6 @@
         "title": "Homebrew",
         "type": "object"
       },
-      "ImportedSite": {
-        "description": "A site whose Chrome cookies are in the built-in browser.",
-        "properties": {
-          "at": {
-            "description": "When they were imported.",
-            "format": "date-time",
-            "title": "At",
-            "type": "string"
-          },
-          "cookies": {
-            "description": "How many cookies were imported for it.",
-            "title": "Cookies",
-            "type": "integer"
-          },
-          "profile": {
-            "description": "The Chrome profile they came from.",
-            "title": "Profile",
-            "type": "string"
-          },
-          "site": {
-            "description": "The registrable domain.",
-            "title": "Site",
-            "type": "string"
-          }
-        },
-        "required": [
-          "site",
-          "cookies",
-          "profile",
-          "at"
-        ],
-        "title": "ImportedSite",
-        "type": "object"
-      },
-      "ImportedSites": {
-        "description": "The sites imported from Chrome, each removable on its own.",
-        "properties": {
-          "sites": {
-            "default": [],
-            "description": "By name.",
-            "items": {
-              "$ref": "#/components/schemas/ImportedSite"
-            },
-            "title": "Sites",
-            "type": "array"
-          }
-        },
-        "title": "ImportedSites",
-        "type": "object"
-      },
       "IndexedHistoryPage": {
         "description": "Private matching messages; coverage is a checked cache, not a completeness proof.",
         "properties": {
@@ -9292,12 +9264,6 @@
             "description": "Minutes between ticks.",
             "title": "Interval Minutes",
             "type": "integer"
-          },
-          "mode": {
-            "default": "tick",
-            "description": "resident (one supervisor) or tick (a timer).",
-            "title": "Mode",
-            "type": "string"
           },
           "platform": {
             "description": "darwin (launchd) or linux (systemd).",
@@ -9485,18 +9451,6 @@
             "$ref": "#/components/schemas/CatchUp",
             "description": "What happens to missed slots: latest, all or skip."
           },
-          "every_seconds": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Seconds between its slots, for an interval job.",
-            "title": "Every Seconds"
-          },
           "job": {
             "description": "The job, as `<module>:<job>`; pass it to `tick --job`.",
             "title": "Job",
@@ -9525,12 +9479,6 @@
               }
             ],
             "description": "How its last run ended; None if it never ran."
-          },
-          "max_parallel": {
-            "default": 1,
-            "description": "How many of its runs the resident service runs at once.",
-            "title": "Max Parallel",
-            "type": "integer"
           },
           "next_run": {
             "anyOf": [
@@ -9581,12 +9529,6 @@
             "description": "How long one run may take.",
             "title": "Timeout Seconds",
             "type": "number"
-          },
-          "trigger": {
-            "default": "cron",
-            "description": "What starts it: cron, every (an interval) or resident.",
-            "title": "Trigger",
-            "type": "string"
           }
         },
         "required": [
@@ -9605,46 +9547,6 @@
         "type": "object"
       },
       "JsonValue": {},
-      "Keeping": {
-        "description": "Why the background service keeps running: a resident task (e9g0).",
-        "properties": {
-          "label": {
-            "description": "What it keeps running for, in plain words.",
-            "title": "Label",
-            "type": "string"
-          },
-          "memory_mb": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Memory it uses now, in MB.",
-            "title": "Memory Mb"
-          },
-          "since": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Since when its current run goes.",
-            "title": "Since"
-          }
-        },
-        "required": [
-          "label"
-        ],
-        "title": "Keeping",
-        "type": "object"
-      },
       "KeyState": {
         "description": "Whether the Model API's key is stored in the credentials store; never the key itself.",
         "properties": {
@@ -10866,18 +10768,6 @@
             "description": "Bounded standard API pricing policy.",
             "title": "Billing",
             "type": "string"
-          },
-          "price_note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "\"Prices as of DATE\" once the price snapshot is older than its review window.",
-            "title": "Price Note"
           },
           "proposal": {
             "additionalProperties": {
@@ -12875,17 +12765,6 @@
             "title": "Previewed",
             "type": "boolean"
           },
-          "restart": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HeadRefresh"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The CLI only (`--restart`, or yes at the terminal's question): how restarting hz ui went; none when it was not restarted."
-          },
           "restart_required": {
             "description": "Whether a running `hz ui serve` or MCP server must restart to load the change; the web app restarts its server with `POST /api/restart`. Every new `hz` command sees it at once.",
             "title": "Restart Required",
@@ -13781,50 +13660,6 @@
           "message"
         ],
         "title": "PluginRepair",
-        "type": "object"
-      },
-      "PluginRestore": {
-        "description": "The recorded plugins missing from the environment and, once confirmed, that they were added back.",
-        "properties": {
-          "done": {
-            "description": "Whether they were added back; false for a preview, which only shows them.",
-            "title": "Done",
-            "type": "boolean"
-          },
-          "message": {
-            "description": "One line: what is missing, what was added back, or that nothing is missing.",
-            "title": "Message",
-            "type": "string"
-          },
-          "missing": {
-            "description": "Each recorded plugin that is not installed, in history order.",
-            "items": {
-              "$ref": "#/components/schemas/RecordedPlugin"
-            },
-            "title": "Missing",
-            "type": "array"
-          },
-          "next": {
-            "description": "The command that confirms, for a preview.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Next",
-            "type": "array"
-          },
-          "restart_required": {
-            "description": "Whether a running server must restart to load what was added.",
-            "title": "Restart Required",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "missing",
-          "done",
-          "restart_required",
-          "message"
-        ],
-        "title": "PluginRestore",
         "type": "object"
       },
       "PluginScreenshot": {
@@ -14755,89 +14590,6 @@
         "title": "PublishStatus",
         "type": "object"
       },
-      "PushDeviceView": {
-        "description": "A registered device as listed: no token, no key.",
-        "properties": {
-          "device": {
-            "description": "The device's own id, random, made by the app.",
-            "title": "Device",
-            "type": "string"
-          },
-          "name": {
-            "description": "What the app calls the device, such as `iPhone`.",
-            "title": "Name",
-            "type": "string"
-          },
-          "platform": {
-            "description": "`ios` (iPhone and iPad) or `macos`.",
-            "enum": [
-              "ios",
-              "macos"
-            ],
-            "title": "Platform",
-            "type": "string"
-          },
-          "registered": {
-            "description": "When it last registered.",
-            "format": "date-time",
-            "title": "Registered",
-            "type": "string"
-          }
-        },
-        "required": [
-          "device",
-          "name",
-          "platform",
-          "registered"
-        ],
-        "title": "PushDeviceView",
-        "type": "object"
-      },
-      "PushStatus": {
-        "description": "Whether notices also reach your devices as pushes, which kinds, and which devices.",
-        "properties": {
-          "detail": {
-            "description": "How it stands, in words.",
-            "title": "Detail",
-            "type": "string"
-          },
-          "devices": {
-            "description": "The devices registered for pushes.",
-            "items": {
-              "$ref": "#/components/schemas/PushDeviceView"
-            },
-            "title": "Devices",
-            "type": "array"
-          },
-          "feature": {
-            "description": "Whether the preview feature `push_notices` is on; off, nothing is pushed.",
-            "title": "Feature",
-            "type": "boolean"
-          },
-          "kinds": {
-            "additionalProperties": {
-              "type": "boolean"
-            },
-            "description": "Each kind of notice and whether it is pushed.",
-            "title": "Kinds",
-            "type": "object"
-          },
-          "on": {
-            "description": "Whether `[system.notify] push` is on.",
-            "title": "On",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "feature",
-          "on",
-          "kinds",
-          "devices",
-          "detail"
-        ],
-        "title": "PushStatus",
-        "type": "object"
-      },
       "Pushed": {
         "description": "What a push carried to your personal state repository.",
         "properties": {
@@ -15224,27 +14976,6 @@
           "command"
         ],
         "title": "RecommendationView",
-        "type": "object"
-      },
-      "RecordedPlugin": {
-        "description": "A plugin the history records as added and not removed since, with the requirement a restore adds it with.",
-        "properties": {
-          "distribution": {
-            "description": "Distribution name, e.g. heinzel-clock.",
-            "title": "Distribution",
-            "type": "string"
-          },
-          "requirement": {
-            "description": "What a restore installs: the recorded requirement, an exact index pin as a floor (`>=`) so it follows releases again, a git spec at its recorded commit.",
-            "title": "Requirement",
-            "type": "string"
-          }
-        },
-        "required": [
-          "distribution",
-          "requirement"
-        ],
-        "title": "RecordedPlugin",
         "type": "object"
       },
       "Recording": {
@@ -15836,18 +15567,6 @@
             ],
             "description": "Minutes between ticks, as installed; none if not installed.",
             "title": "Interval Minutes"
-          },
-          "mode": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "resident or tick, as installed; none if not installed.",
-            "title": "Mode"
           },
           "restarted": {
             "description": "Whether the daemon was reloaded; false if it isn't installed.",
@@ -17890,33 +17609,6 @@
         "title": "SignInStatus",
         "type": "object"
       },
-      "SiteImport": {
-        "description": "What came in for one site.",
-        "properties": {
-          "imported": {
-            "description": "Cookies now in the built-in browser.",
-            "title": "Imported",
-            "type": "integer"
-          },
-          "site": {
-            "description": "The registrable domain.",
-            "title": "Site",
-            "type": "string"
-          },
-          "skipped": {
-            "default": 0,
-            "description": "Cookies left out: expired, partitioned, unreadable or refused by the browser.",
-            "title": "Skipped",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "site",
-          "imported"
-        ],
-        "title": "SiteImport",
-        "type": "object"
-      },
       "Skill": {
         "description": "An Agent Skill (agentskills.io) that ships with Heinzelmännchen.",
         "properties": {
@@ -19652,46 +19344,6 @@
         "title": "SuggestedTrigger",
         "type": "object"
       },
-      "Supervisor": {
-        "description": "The resident background service's process, from its heartbeat.",
-        "properties": {
-          "pid": {
-            "description": "Its process id.",
-            "title": "Pid",
-            "type": "integer"
-          },
-          "rss_mb": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Its own resident memory, in MB.",
-            "title": "Rss Mb"
-          },
-          "since": {
-            "description": "When it started.",
-            "format": "date-time",
-            "title": "Since",
-            "type": "string"
-          },
-          "version": {
-            "description": "The hz version it runs.",
-            "title": "Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "pid",
-          "since",
-          "version"
-        ],
-        "title": "Supervisor",
-        "type": "object"
-      },
       "SystemInfo": {
         "description": "The state of this Heinzelmännchen installation.",
         "properties": {
@@ -19827,114 +19479,6 @@
         "title": "SystemInfo",
         "type": "object"
       },
-      "TaskInfo": {
-        "description": "One task of the resident background service, from its heartbeat.",
-        "properties": {
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What went wrong in its last failed run.",
-            "title": "Error"
-          },
-          "failing": {
-            "default": false,
-            "description": "Whether its last run failed or it is quarantined.",
-            "title": "Failing",
-            "type": "boolean"
-          },
-          "id": {
-            "description": "The job, as `<module>:<job>`.",
-            "title": "Id",
-            "type": "string"
-          },
-          "last": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When its last run ended.",
-            "title": "Last"
-          },
-          "next": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When it is due next; None while it runs or is stopped.",
-            "title": "Next"
-          },
-          "overdue": {
-            "default": false,
-            "description": "Due for longer than two minutes without running.",
-            "title": "Overdue",
-            "type": "boolean"
-          },
-          "quarantined": {
-            "default": false,
-            "description": "Stopped after repeated failures; `resume-job` lifts it.",
-            "title": "Quarantined",
-            "type": "boolean"
-          },
-          "rss_mb": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Memory of its running children, in MB.",
-            "title": "Rss Mb"
-          },
-          "running": {
-            "default": 0,
-            "description": "How many of its runs are going.",
-            "title": "Running",
-            "type": "integer"
-          },
-          "since": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When its oldest running run started.",
-            "title": "Since"
-          },
-          "trigger": {
-            "description": "cron, every or resident.",
-            "title": "Trigger",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "trigger"
-        ],
-        "title": "TaskInfo",
-        "type": "object"
-      },
       "TeamGraphDocument": {
         "additionalProperties": false,
         "description": "A JSON Graph Format v2 document holding one graph: `{\"graph\": {...}}`.",
@@ -20030,18 +19574,6 @@
             ],
             "description": "The team repository's URL.",
             "title": "Repository"
-          },
-          "short_name_effective": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The compact team label to show: `team.short_name` when set, else the suggestion from `team.name` (initials, or the first 8 characters of one word); none without either.",
-            "title": "Short Name Effective"
           }
         },
         "required": [
@@ -21599,86 +21131,6 @@
           }
         },
         "title": "ThemeWhen",
-        "type": "object"
-      },
-      "Timeline": {
-        "additionalProperties": false,
-        "description": "A 24-hour strip of one local day, e.g. working hours in a time zone, with where now is; `summary` says it all.",
-        "properties": {
-          "now_minute": {
-            "anyOf": [
-              {
-                "exclusiveMaximum": 1440.0,
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Where now is in that day, 0 to 1439; none hides it.",
-            "title": "Now Minute"
-          },
-          "segments": {
-            "description": "Stretches of the day in order, not overlapping; gaps are drawn as unmarked.",
-            "items": {
-              "$ref": "#/components/schemas/TimelineSegment"
-            },
-            "maxItems": 12,
-            "minItems": 1,
-            "title": "Segments",
-            "type": "array"
-          },
-          "summary": {
-            "description": "The strip in words for people who can't see it, e.g. `Works 09:00 to 17:00; now 14:20, at work`.",
-            "maxLength": 80,
-            "minLength": 1,
-            "title": "Summary",
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary",
-          "segments"
-        ],
-        "title": "Timeline",
-        "type": "object"
-      },
-      "TimelineSegment": {
-        "additionalProperties": false,
-        "description": "One stretch of a local day, in minutes after midnight: `540` to `1020` is 09:00 to 17:00.",
-        "properties": {
-          "end_minute": {
-            "description": "Where it ends, after `start_minute`, up to 1440.",
-            "exclusiveMinimum": 0.0,
-            "maximum": 1440.0,
-            "title": "End Minute",
-            "type": "integer"
-          },
-          "kind": {
-            "description": "What the stretch is: `work`, `off` or `night`.",
-            "enum": [
-              "work",
-              "off",
-              "night"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "start_minute": {
-            "description": "Where it starts, 0 to 1439.",
-            "exclusiveMaximum": 1440.0,
-            "minimum": 0.0,
-            "title": "Start Minute",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "start_minute",
-          "end_minute",
-          "kind"
-        ],
-        "title": "TimelineSegment",
         "type": "object"
       },
       "ToggleControl": {
@@ -23380,43 +22832,6 @@
       "WorkspaceInstalledVersion": {
         "description": "The separately inspected installation, not a guess from the web server's imported package.",
         "properties": {
-          "channel": {
-            "anyOf": [
-              {
-                "enum": [
-                  "stable",
-                  "edge",
-                  "main"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The update channel this installation follows; null if unknown.",
-            "title": "Channel"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "enum": [
-                  "pypi",
-                  "release",
-                  "edge",
-                  "url",
-                  "git",
-                  "local"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Where the uv tool receipt installs Core from, without its ref; null if unknown.",
-            "title": "Source"
-          },
           "updated_at": {
             "anyOf": [
               {
@@ -23927,6 +23342,97 @@
         "title": "heinzel_chat_Input",
         "type": "object"
       },
+      "heinzel_deliver_channel_item_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_proof": {
+            "minLength": 1,
+            "title": "Approval Proof",
+            "type": "string"
+          },
+          "request_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "review": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Review",
+            "type": "object"
+          },
+          "session_id": {
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "request_id",
+          "review",
+          "approval_proof"
+        ],
+        "title": "heinzel_deliver_channel_item_Input",
+        "type": "object"
+      },
+      "heinzel_discard_captured_write_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "request_id"
+        ],
+        "title": "heinzel_discard_captured_write_Input",
+        "type": "object"
+      },
+      "heinzel_execute_captured_write_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_proof": {
+            "minLength": 1,
+            "title": "Approval Proof",
+            "type": "string"
+          },
+          "request_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "review": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Review",
+            "type": "object"
+          },
+          "session_id": {
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "request_id",
+          "review",
+          "approval_proof"
+        ],
+        "title": "heinzel_execute_captured_write_Input",
+        "type": "object"
+      },
       "heinzel_indexed_conversation_search_Input": {
         "additionalProperties": false,
         "properties": {
@@ -24231,6 +23737,68 @@
           "timeout_seconds"
         ],
         "title": "heinzel_propose_agent_schedule_Input",
+        "type": "object"
+      },
+      "heinzel_propose_captured_write_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "proposal": {
+            "$ref": "#/components/schemas/CapturedWriteProposal"
+          }
+        },
+        "required": [
+          "proposal"
+        ],
+        "title": "heinzel_propose_captured_write_Input",
+        "type": "object"
+      },
+      "heinzel_propose_channel_item_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "pattern": "^[a-z][a-z0-9-]{0,63}$",
+            "title": "Channel",
+            "type": "string"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChannelNotice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "write_request": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Write Request"
+          }
+        },
+        "required": [
+          "session_id",
+          "request_id",
+          "channel"
+        ],
+        "title": "heinzel_propose_channel_item_Input",
         "type": "object"
       },
       "heinzel_propose_check_in_Input": {
@@ -25169,70 +24737,6 @@
         "title": "system_connector_open_Input",
         "type": "object"
       },
-      "system_notify_push_register_Input": {
-        "additionalProperties": false,
-        "properties": {
-          "device": {
-            "description": "The device's own id, a UUID the app made.",
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-            "title": "Device",
-            "type": "string"
-          },
-          "environment": {
-            "description": "The APNs environment of the app's build.",
-            "enum": [
-              "production",
-              "sandbox"
-            ],
-            "title": "Environment",
-            "type": "string"
-          },
-          "name": {
-            "description": "What the device is called, such as `iPhone`.",
-            "maxLength": 100,
-            "title": "Name",
-            "type": "string"
-          },
-          "platform": {
-            "description": "`ios` (iPhone and iPad) or `macos`.",
-            "enum": [
-              "ios",
-              "macos"
-            ],
-            "title": "Platform",
-            "type": "string"
-          },
-          "public_key": {
-            "description": "The device's X25519 public key, base64url.",
-            "pattern": "^[A-Za-z0-9_-]{43}$",
-            "title": "Public Key",
-            "type": "string"
-          },
-          "token": {
-            "description": "The device's APNs token, hexadecimal.",
-            "pattern": "^[0-9a-f]{64,200}$",
-            "title": "Token",
-            "type": "string"
-          },
-          "topic": {
-            "description": "The app's bundle id.",
-            "pattern": "^[A-Za-z0-9.-]{3,155}$",
-            "title": "Topic",
-            "type": "string"
-          }
-        },
-        "required": [
-          "device",
-          "name",
-          "platform",
-          "environment",
-          "topic",
-          "token",
-          "public_key"
-        ],
-        "title": "system_notify_push_register_Input",
-        "type": "object"
-      },
       "system_runner_chat_propose_release_draft_share_Input": {
         "additionalProperties": false,
         "properties": {
@@ -25266,62 +24770,6 @@
         "additionalProperties": false,
         "properties": {},
         "title": "system_state_reset_Input",
-        "type": "object"
-      },
-      "ui_browser_cookie_import_Input": {
-        "additionalProperties": false,
-        "properties": {
-          "profile": {
-            "default": "Default",
-            "description": "Chrome's profile folder, such as Default or Profile 1.",
-            "pattern": "^(Default|Profile [1-9][0-9]{0,2})$",
-            "title": "Profile",
-            "type": "string"
-          },
-          "site": {
-            "description": "A site as the dry run lists it, such as example.org; repeat for each.",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 200,
-            "minItems": 1,
-            "title": "Site",
-            "type": "array"
-          }
-        },
-        "required": [
-          "site"
-        ],
-        "title": "ui_browser_cookie_import_Input",
-        "type": "object"
-      },
-      "ui_browser_cookie_remove_Input": {
-        "additionalProperties": false,
-        "properties": {
-          "every": {
-            "default": false,
-            "description": "Remove the imported cookies of every site.",
-            "title": "Every",
-            "type": "boolean"
-          },
-          "site": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "maxItems": 200,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "An imported site to take out again; repeat for each.",
-            "title": "Site"
-          }
-        },
-        "title": "ui_browser_cookie_remove_Input",
         "type": "object"
       }
     }
@@ -26450,6 +25898,172 @@
         ]
       }
     },
+    "/heinzel/captured-write-activity-page": {
+      "get": {
+        "description": "Inspect recorded write activity without contacting a provider or authorizing effects.\n\nRaises:\n    HeinzelError: If captured writes are disabled or the activity cannot be verified.",
+        "operationId": "heinzel_captured_write_activity_page",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exclusive activity sequence before this page.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exclusive activity sequence before this page.",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapturedWriteActivityPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspect recorded write activity without contacting a provider or authorizing effects.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/captured-write-status": {
+      "get": {
+        "description": "Read the owner's recorded disposition without repeating a provider operation.",
+        "operationId": "heinzel_captured_write_status",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapturedWriteStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read the owner's recorded disposition without repeating a provider operation.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/channel-item-status": {
+      "get": {
+        "description": "Read the recorded posting outcome without retrying it.",
+        "operationId": "heinzel_channel_item_status",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Heinzel Channel Item Status",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read the recorded posting outcome without retrying it.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/chat": {
       "post": {
         "description": "Durably queue a message for this Heinzel; acceptance is distinct from a completed model answer.",
@@ -26950,6 +26564,92 @@
         ]
       }
     },
+    "/heinzel/deliver-channel-item": {
+      "post": {
+        "description": "Post one exact human-confirmed message; posting consent does not approve the draft.",
+        "operationId": "heinzel_deliver_channel_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_deliver_channel_item_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Heinzel Deliver Channel Item",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post one exact human-confirmed message; posting consent does not approve the draft.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/discard-captured-write": {
+      "post": {
+        "description": "Set a draft aside without writing it.",
+        "operationId": "heinzel_discard_captured_write",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_discard_captured_write_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Heinzel Discard Captured Write",
+                  "type": "boolean"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set a draft aside without writing it.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/discover": {
       "get": {
         "description": "Find candidates for each playbook's artifact types through your bound capabilities; reads only.",
@@ -26997,6 +26697,49 @@
           }
         },
         "summary": "Find candidates for each playbook's artifact types through your bound capabilities; reads only.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/execute-captured-write": {
+      "post": {
+        "description": "Execute one exact confirmed conditional write or leave its outcome uncertain.",
+        "operationId": "heinzel_execute_captured_write",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_execute_captured_write_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Heinzel Execute Captured Write",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute one exact confirmed conditional write or leave its outcome uncertain.",
         "tags": [
           "heinzel"
         ]
@@ -27845,6 +27588,56 @@
         ]
       }
     },
+    "/heinzel/pending-captured-writes": {
+      "get": {
+        "description": "Drafts waiting for your decision, with their exact terms; reading them writes nothing.",
+        "operationId": "heinzel_pending_captured_writes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": {
+                      "$ref": "#/components/schemas/JsonValue"
+                    },
+                    "type": "object"
+                  },
+                  "title": "Response Heinzel Pending Captured Writes",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Drafts waiting for your decision, with their exact terms; reading them writes nothing.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/personal-artifacts": {
       "get": {
         "description": "List local principal-submitted file associations without accessing the provider.",
@@ -28116,6 +27909,91 @@
           }
         },
         "summary": "Propose scheduled turns; separate human confirmation is required to approve them.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/propose-captured-write": {
+      "post": {
+        "description": "Persist a local draft without writing to a provider or granting authority.",
+        "operationId": "heinzel_propose_captured_write",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_propose_captured_write_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Heinzel Propose Captured Write",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Persist a local draft without writing to a provider or granting authority.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/propose-channel-item": {
+      "post": {
+        "description": "Stage exact posting terms for separate human consent; no message is sent.",
+        "operationId": "heinzel_propose_channel_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_propose_channel_item_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelDeliveryTerms"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stage exact posting terms for separate human consent; no message is sent.",
         "tags": [
           "heinzel"
         ]
@@ -29885,9 +29763,56 @@
         ]
       }
     },
+    "/org/calendar-reminders-install": {
+      "post": {
+        "description": "Install a supervised worker; separately enable calendar reminders to consent to background reads.\n\nRaises:\n    HeinzelError: If persistent setup has not been explicitly confirmed.",
+        "operationId": "org_calendar_reminders_install",
+        "parameters": [
+          {
+            "description": "Confirm installing a persistent login worker for this profile.",
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Confirm installing a persistent login worker for this profile.",
+              "title": "Confirm",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Org Calendar Reminders Install",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Install a supervised worker; separately enable calendar reminders to consent to background reads.",
+        "tags": [
+          "org"
+        ]
+      }
+    },
     "/org/calendar-reminders-status": {
       "get": {
-        "description": "Show calendar reminder consent and who delivers them: the background service or the separate worker.",
+        "description": "Show calendar reminder consent and the supervised worker's state.",
         "operationId": "org_calendar_reminders_status",
         "responses": {
           "200": {
@@ -29901,7 +29826,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Show calendar reminder consent and who delivers them: the background service or the separate worker.",
+        "summary": "Show calendar reminder consent and the supervised worker's state.",
         "tags": [
           "org"
         ]
@@ -30349,28 +30274,6 @@
           }
         },
         "summary": "Keep the small icon a bookmarked site showed, per origin.",
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/system/bookmark/fetch-favicons": {
-      "post": {
-        "description": "Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time.",
-        "operationId": "system_bookmark_fetch_favicons",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BookmarkList"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time.",
         "tags": [
           "system"
         ]
@@ -31278,100 +31181,6 @@
         ]
       }
     },
-    "/system/config/set-many": {
-      "post": {
-        "description": "Change several settings at once: validated together, then written in one save or not at all.",
-        "operationId": "system_config_set_many",
-        "parameters": [
-          {
-            "description": "A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each.",
-            "in": "query",
-            "name": "assign",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each.",
-              "title": "Assign"
-            }
-          },
-          {
-            "description": "A setting to remove so its default applies again; repeat for each.",
-            "in": "query",
-            "name": "unset",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "A setting to remove so its default applies again; repeat for each.",
-              "title": "Unset"
-            }
-          },
-          {
-            "description": "Which file to change: user, or the project's hz.toml.",
-            "in": "query",
-            "name": "scope",
-            "required": false,
-            "schema": {
-              "default": "user",
-              "description": "Which file to change: user, or the project's hz.toml.",
-              "enum": [
-                "user",
-                "project"
-              ],
-              "title": "Scope",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "format": "path",
-                  "title": "Response System Config Set Many",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Change several settings at once: validated together, then written in one save or not at all.",
-        "tags": [
-          "system"
-        ]
-      }
-    },
     "/system/config/show": {
       "get": {
         "description": "Show the configuration files Heinzelmännchen reads and every setting in effect.",
@@ -31822,7 +31631,7 @@
     },
     "/system/daemon/install": {
       "post": {
-        "description": "Install and load the background service for scheduled Heinzels; the notifier is a separate choice.",
+        "description": "Install and load scheduled Heinzels; native notifier installation is a separate choice.",
         "operationId": "system_daemon_install",
         "parameters": [
           {
@@ -31860,28 +31669,6 @@
               "title": "Notifier",
               "type": "boolean"
             }
-          },
-          {
-            "description": "resident: one background process runs every task when due; tick: a timer every --interval. By default the `mode` setting, resident unless changed.",
-            "in": "query",
-            "name": "mode",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "resident",
-                    "tick"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "resident: one background process runs every task when due; tick: a timer every --interval. By default the `mode` setting, resident unless changed.",
-              "title": "Mode"
-            }
           }
         ],
         "responses": {
@@ -31906,7 +31693,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Install and load the background service for scheduled Heinzels; the notifier is a separate choice.",
+        "summary": "Install and load scheduled Heinzels; native notifier installation is a separate choice.",
         "tags": [
           "system"
         ]
@@ -32049,55 +31836,6 @@
           }
         },
         "summary": "Resume a paused daemon.",
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/system/daemon/resume-job": {
-      "post": {
-        "description": "Let a job the background service stopped after repeated failures run again.",
-        "operationId": "system_daemon_resume_job",
-        "parameters": [
-          {
-            "description": "The job, as `<module>:<job>` from `hz system daemon jobs`.",
-            "in": "query",
-            "name": "job",
-            "required": true,
-            "schema": {
-              "description": "The job, as `<module>:<job>` from `hz system daemon jobs`.",
-              "title": "Job",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "title": "Response System Daemon Resume Job",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Let a job the background service stopped after repeated failures run again.",
         "tags": [
           "system"
         ]
@@ -32510,115 +32248,6 @@
         ]
       }
     },
-    "/system/notify/push": {
-      "get": {
-        "description": "Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.\n\nPushes are end-to-end encrypted for each device and go through the Heinzel push relay (ADR 0176). Switch them on\nwith `hz system config set system.notify.push true`; each kind with `push_<kind>`. Preview: needs the feature\n`push_notices`.",
-        "operationId": "system_notify_push",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PushStatus"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.",
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/system/notify/push-register": {
-      "post": {
-        "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nRaises:\n    HeinzelError: If the feature is off, or the relay refused the device.",
-        "operationId": "system_notify_push_register",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/system_notify_push_register_Input"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PushStatus"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.",
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/system/notify/push-unregister": {
-      "post": {
-        "description": "Stop pushing to a device: forget it here and at the relay.",
-        "operationId": "system_notify_push_unregister",
-        "parameters": [
-          {
-            "description": "The device's id, from `push`.",
-            "in": "query",
-            "name": "device",
-            "required": true,
-            "schema": {
-              "description": "The device's id, from `push`.",
-              "title": "Device",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PushStatus"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Stop pushing to a device: forget it here and at the relay.",
-        "tags": [
-          "system"
-        ]
-      }
-    },
     "/system/notify/settings": {
       "post": {
         "description": "Open the system's notification settings to allow hz's pop-ups (macOS: System Settings).",
@@ -32699,7 +32328,7 @@
     },
     "/system/plugin/add": {
       "post": {
-        "description": "Show what a plugin would install, then add it with `--confirm`; adding it again replaces it.\n\nWithout `confirm` it only reads PyPI or GitHub and answers what `requirement` would be installed, pinned to the\nrelease or commit it read; the answer includes a receipt that can confirm exactly that candidate once. Existing\ncallers may still confirm by spec. Running servers (`hz ui serve`, MCP) see the plugin after a restart\n(`restart_required`); from the CLI, `restart` (or yes at the terminal) restarts hz ui right after.\n\nRaises:\n    HeinzelError: If `restart` comes from anything but the CLI; nothing is installed then.",
+        "description": "Show what a plugin would install, then add it with `--confirm`; adding it again replaces it.\n\nWithout `confirm` it only reads PyPI or GitHub and answers what `requirement` would be installed, pinned to the\nrelease or commit it read; the answer includes a receipt that can confirm exactly that candidate once. Existing\ncallers may still confirm by spec. Running servers (`hz ui serve`, MCP) see the plugin after a restart\n(`restart_required`).",
         "operationId": "system_plugin_add",
         "parameters": [
           {
@@ -32765,24 +32394,6 @@
               "description": "After installing, set the connector bindings its playbooks recommend; a binding you set is always kept, and `hz system plugin unbind <module>` undoes them.",
               "title": "Bind",
               "type": "boolean"
-            }
-          },
-          {
-            "description": "The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply.",
-            "in": "query",
-            "name": "restart",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply.",
-              "title": "Restart"
             }
           }
         ],
@@ -33450,52 +33061,6 @@
           }
         },
         "summary": "Install every plugin an installed plugin requires that is missing or too old, from the same catalog.",
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/system/plugin/restore": {
-      "post": {
-        "description": "Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.\n\n`uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to\nit. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one\nrun, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. It never signs\nin. Running servers load them after a restart.",
-        "operationId": "system_plugin_restore",
-        "parameters": [
-          {
-            "description": "Add them back. Without it, only show which recorded plugins are missing.",
-            "in": "query",
-            "name": "confirm",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Add them back. Without it, only show which recorded plugins are missing.",
-              "title": "Confirm",
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PluginRestore"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.",
         "tags": [
           "system"
         ]
@@ -34475,6 +34040,118 @@
           }
         },
         "summary": "Stage the exact current agent schedule for human review; no schedule is approved yet.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/runner/chat/propose-captured-write": {
+      "post": {
+        "description": "Stage exact owner-private captured write terms for separate human confirmation.",
+        "operationId": "system_runner_chat_propose_captured_write",
+        "parameters": [
+          {
+            "description": "Owner-scoped personal conversation.",
+            "in": "query",
+            "name": "durable_session",
+            "required": true,
+            "schema": {
+              "description": "Owner-scoped personal conversation.",
+              "title": "Durable Session",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity of the captured write draft.",
+            "in": "query",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "description": "Identity of the captured write draft.",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stage exact owner-private captured write terms for separate human confirmation.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/runner/chat/propose-channel-item": {
+      "post": {
+        "description": "Stage exact owner-private channel posting terms for separate human confirmation.",
+        "operationId": "system_runner_chat_propose_channel_item",
+        "parameters": [
+          {
+            "description": "Owner-scoped personal conversation.",
+            "in": "query",
+            "name": "durable_session",
+            "required": true,
+            "schema": {
+              "description": "Owner-scoped personal conversation.",
+              "title": "Durable Session",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity of the channel posting draft.",
+            "in": "query",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "description": "Identity of the channel posting draft.",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stage exact owner-private channel posting terms for separate human confirmation.",
         "tags": [
           "system"
         ]
@@ -35677,62 +35354,6 @@
         ]
       }
     },
-    "/system/ui/restore": {
-      "post": {
-        "description": "Bring back every contribution you hid from a slot, such as the widgets hidden from Today.\n\nHiding only takes a card off the screen: the module behind it keeps running, and its widget comes back here.\n\nRaises:\n    HeinzelError: If the user file's table isn't valid; nothing is overwritten.",
-        "operationId": "system_ui_restore",
-        "parameters": [
-          {
-            "description": "Where to bring hidden items back: `today` (default), `footer`, `sidebar` or `header`.",
-            "in": "query",
-            "name": "slot",
-            "required": false,
-            "schema": {
-              "default": "today",
-              "description": "Where to bring hidden items back: `today` (default), `footer`, `sidebar` or `header`.",
-              "enum": [
-                "footer",
-                "sidebar",
-                "header",
-                "today"
-              ],
-              "title": "Slot",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ContributionInfo"
-                  },
-                  "title": "Response System Ui Restore",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Bring back every contribution you hid from a slot, such as the widgets hidden from Today.",
-        "tags": [
-          "system"
-        ]
-      }
-    },
     "/system/ui/show": {
       "post": {
         "description": "Show a contribution in a slot of the web app, such as the clock in the sidebar.\n\nRaises:\n    HeinzelError: If no contribution has that id, or it can't show in that slot.",
@@ -35940,7 +35561,7 @@
     },
     "/system/update": {
       "post": {
-        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nInstalled from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases\nonly if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`\nmakes. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz never blocks it: it is kept at its version if that\nstill works, else taken out with the command that brings it back. The result reports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nWhy it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)\nrun in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or\nprerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:\n`auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. The output\nnames the web server's next automatic check and each release it holds back, as the running server says them.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
+        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nInstalled from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases\nonly if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`\nmakes. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz never blocks it: it is kept at its version if that\nstill works, else taken out with the command that brings it back. The result reports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nWhy it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)\nrun in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or\nprerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:\n`auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
         "operationId": "system_update",
         "parameters": [
           {
@@ -36296,180 +35917,6 @@
         "summary": "Show your team: its repository, checkout and members, and what is wrong with them.",
         "tags": [
           "team"
-        ]
-      }
-    },
-    "/ui/browser/cookie/import": {
-      "post": {
-        "description": "Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.",
-        "operationId": "ui_browser_cookie_import",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ui_browser_cookie_import_Input"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CookieImportResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.",
-        "tags": [
-          "ui"
-        ]
-      }
-    },
-    "/ui/browser/cookie/imported": {
-      "get": {
-        "description": "List the sites whose Chrome cookies are in the built-in browser.",
-        "operationId": "ui_browser_cookie_imported",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ImportedSites"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List the sites whose Chrome cookies are in the built-in browser.",
-        "tags": [
-          "ui"
-        ]
-      }
-    },
-    "/ui/browser/cookie/preview": {
-      "get": {
-        "description": "Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.",
-        "operationId": "ui_browser_cookie_preview",
-        "parameters": [
-          {
-            "description": "Chrome's profile folder, such as Default or Profile 1.",
-            "in": "query",
-            "name": "profile",
-            "required": false,
-            "schema": {
-              "default": "Default",
-              "description": "Chrome's profile folder, such as Default or Profile 1.",
-              "title": "Profile",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CookieSites"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.",
-        "tags": [
-          "ui"
-        ]
-      }
-    },
-    "/ui/browser/cookie/profiles": {
-      "get": {
-        "description": "List the Chrome profiles on this Mac you can import sign-ins from.",
-        "operationId": "ui_browser_cookie_profiles",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChromeProfiles"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List the Chrome profiles on this Mac you can import sign-ins from.",
-        "tags": [
-          "ui"
-        ]
-      }
-    },
-    "/ui/browser/cookie/remove": {
-      "post": {
-        "description": "Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.",
-        "operationId": "ui_browser_cookie_remove",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ui_browser_cookie_remove_Input"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CookieRemoval"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.",
-        "tags": [
-          "ui"
         ]
       }
     },

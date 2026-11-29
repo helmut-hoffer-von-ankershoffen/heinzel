@@ -1,8 +1,5 @@
 import AVFoundation
 import Foundation
-#if os(iOS) && HEINZEL_APP_INTENTS
-import MediaPlayer
-#endif
 
 /// Run with an isolated, verified fixture library; never uses the product singleton.
 @MainActor
@@ -11,13 +8,13 @@ struct SoundscapeVolumeTests {
         let queue = AVQueuePlayer()
         let playback = SoundscapePlayback(library: library, defaults: defaults,
                                           player: queue, publish: { _ in })
+        defer { playback.pause() }
         func require(_ condition: Bool) throws {
             if !condition { throw SoundscapeAlbumTests.Failure(description: "Volume and transport diverged") }
         }
         try playback.setVolume(0.65)
         try playback.playSavedAlbum()
         try require(abs(queue.volume - 0.65) < 0.0001 && playback.isPlaying == (queue.rate != 0))
-        try require(playback.hasActiveSession)
         let rate = queue.rate
         try playback.setVolume(0)
         try require(queue.volume == 0 && queue.isMuted && queue.rate == rate && playback.effectiveGain == 0)
@@ -26,11 +23,6 @@ struct SoundscapeVolumeTests {
         playback.pause()
         try playback.setVolume(0.65)
         try require(queue.rate == 0 && !playback.isPlaying && playback.effectiveGain == 0)
-        #if os(iOS) && HEINZEL_APP_INTENTS
-        let pausedInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo
-        try require(pausedInfo?[MPMediaItemPropertyTitle] as? String == playback.currentTitle)
-        try require(pausedInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double == 0)
-        #endif
         try playback.playSavedAlbum()
         try require(playback.isPlaying == (queue.rate != 0) && abs(queue.volume - 0.65) < 0.0001)
         playback.pause()
@@ -40,7 +32,6 @@ struct SoundscapeVolumeTests {
         guard let selected = playback.selectedID else {
             throw SoundscapeAlbumTests.Failure(description: "No selected track to seek")
         }
-        try require(playback.hasActiveSession && !playback.isAdvancing)
         let stale = await playback.seekSelectedTrack("stale-track", to: 0.75)
         let sought = await playback.seekSelectedTrack(selected, to: 0.75)
         if stale || !sought || abs(queue.currentTime().seconds - 0.75) > 0.05 || queue.rate != 0 {
@@ -76,12 +67,5 @@ struct SoundscapeVolumeTests {
         let restored = SoundscapePlayback(library: library, defaults: defaults,
                                          player: AVQueuePlayer(), publish: { _ in })
         try require(abs(restored.volume - 0.65) < 0.0001 && !restored.isPlaying)
-        playback.releasePlayback()
-        try require(!playback.hasActiveSession && !playback.isPlaying && queue.currentItem == nil)
-        try require(!restored.hasActiveSession)
-        playback.teardown()
-        #if os(iOS) && HEINZEL_APP_INTENTS
-        try require(MPNowPlayingInfoCenter.default().nowPlayingInfo == nil)
-        #endif
     }
 }

@@ -64,33 +64,6 @@ describe("Markdown in the app (GitHub-flavoured)", () => {
     expect(container.querySelector("b")).toBeNull();
   });
 
-  it("loads only a change-log screenshot of this origin, with alt text, and enlarges it in a dialog", async () => {
-    const user = userEvent.setup();
-    const { container } = show(
-      "![The Updates pane](/changelog-media/0.9.59/2xnr.png)\n\n" +
-        "![](/changelog-media/0.9.59/untitled.png)\n\n" +
-        "![sneaky](/changelog-media/../secret.png)\n\n" +
-        "![remote](https://example.com/changelog-media/0.9.59/x.png)",
-    );
-    const images = container.querySelectorAll("img");
-    expect(images).toHaveLength(1);
-    expect(images[0]).toHaveAttribute("src", "/changelog-media/0.9.59/2xnr.png");
-    expect(images[0]).toHaveAttribute("alt", "The Updates pane");
-    expect(images[0]).toHaveAttribute("loading", "lazy");
-    expect(screen.getByText("Image: untitled")).toBeInTheDocument();
-    expect(screen.getByText("Image: sneaky")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Image: remote" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Enlarge: The Updates pane" }));
-    const dialog = await screen.findByRole("dialog", { name: "The Updates pane" });
-    expect(within(dialog).getByRole("img", { name: "The Updates pane" })).toHaveAttribute(
-      "src",
-      "/changelog-media/0.9.59/2xnr.png",
-    );
-    await user.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await expectAccessible(container);
-  });
-
   it("shows fenced code with Copy, and Run in the terminal for a one-line shell command", async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText");

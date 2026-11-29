@@ -1,13 +1,11 @@
 """Bind exposed operations to ordinary and streaming REST routes."""
 
 import inspect
-from collections.abc import Callable, Coroutine, Iterable
-from threading import RLock
-from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
+from collections.abc import Callable, Coroutine
+from typing import Annotated, Any, get_args, get_origin
 
 from anyio.lowlevel import checkpoint_if_cancelled
-from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi import Body, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
 from pydantic import ConfigDict, create_model
 from pydantic.fields import FieldInfo
@@ -16,18 +14,10 @@ from starlette.types import Message
 from heinzel.heads._exposure import Exposed
 from heinzel.heads._presence import mark_authenticated_presence
 from heinzel.heads._stream import request_person, streamed
-
-if TYPE_CHECKING:
-    from heinzel.kernel import _head_view
-
+from heinzel.kernel import Kernel
 from heinzel.kernel.ai._agent_writes import calling
 
 UNAVAILABLE = 503
-
-# FastAPI builds TypeAdapters inside temporary process-wide warning contexts.
-# Overlapping contexts can restore another thread's filters mid-construction.
-# Protect only operation schema construction, not host setup or request handling.
-_SCHEMA_LOCK = RLock()
 
 
 def normal_body(item: Exposed) -> bool:
@@ -36,12 +26,12 @@ def normal_body(item: Exposed) -> bool:
 
 
 def endpoint(
-    kernel: "_head_view.HeadKernel", item: Exposed, *, body_parameters: list[inspect.Parameter] | None = None
-) -> Callable[..., object]:
+    kernel: Kernel, item: Exposed, *, body_parameters: list[inspect.Parameter] | None = None
+) -> Callable[..., Any]:
     """Bind public parameters, keeping opted-in private input in a strict JSON body."""
     body = normal_body(item)
 
-    def run(response: Response, **kwargs: Any) -> object:  # noqa: ANN401 - forwarded operation kwargs
+    def run(response: Response, **kwargs: Any) -> Any:  # noqa: ANN401 - whatever the operation returns
         mark_authenticated_presence(kernel, item.record.qualname)
         with calling(request_person(kernel)):
             result = kernel.invoke(item.operation, **arguments(item, kwargs, body=body))
@@ -62,7 +52,7 @@ def bounded_body_route(limit: int) -> type[APIRoute]:
     """Limit bytes as the router reads them, including chunked requests and JSON padding."""
 
     class BoundedBodyRoute(APIRoute):
-        def get_route_handler(self) -> Callable[[Request], Coroutine[None, None, Response]]:
+        def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
             handler = super().get_route_handler()
 
             async def bounded(request: Request) -> Response:
@@ -85,11 +75,11 @@ def bounded_body_route(limit: int) -> type[APIRoute]:
 
 
 def stream_endpoint(
-    kernel: "_head_view.HeadKernel", item: Exposed, *, body_parameters: list[inspect.Parameter] | None = None
-) -> Callable[..., Coroutine[None, None, StreamingResponse]]:
+    kernel: Kernel, item: Exposed, *, body_parameters: list[inspect.Parameter] | None = None
+) -> Callable[..., Any]:
     """Like `endpoint`, but the answer is the operation's events as a server-sent event stream."""
 
-    async def run(**kwargs: object) -> StreamingResponse:
+    async def run(**kwargs: Any) -> Any:  # noqa: ANN401 - a streaming response
         # Once launched, the operation can outlive the HTTP stream. Respect cancellation before launching it.
         await checkpoint_if_cancelled()
         return streamed(
@@ -142,52 +132,3 @@ def query_parameter(parameter: inspect.Parameter) -> inspect.Parameter:
     return parameter.replace(
         annotation=Annotated[annotation, Query(description=description)], kind=inspect.Parameter.KEYWORD_ONLY
     )
-
-
-def bind_routes(
-    app: FastAPI, kernel: "_head_view.HeadKernel", items: Iterable[Exposed], *, authenticated: bool
-) -> None:
-    """Register the selected operations and their authenticated streams."""
-    from heinzel.heads import api  # noqa: PLC0415 - live historical route bindings
-
-    for item in items:
-        with _SCHEMA_LOCK:
-            # The private body model and byte limit apply equally to the normal and streaming routes.
-            limit = item.operation.request_body_limit
-            route_class = api.bounded_body_route(limit) if limit is not None else None
-            body_parameters = api.parameters(item, body=True) if api.normal_body(item) else None
-            returns = item.returns if item.returns is not inspect.Signature.empty else None
-            app.router.add_api_route(
-                "/" + "/".join(item.path),
-                api.endpoint(kernel, item, body_parameters=body_parameters),
-                methods=[item.operation.http_method],
-                summary=item.operation.summary,
-                description=inspect.getdoc(item.operation.func) or "",
-                response_model=returns,
-                # The same result when its exit code is non-zero (doctor says DOWN), so clients can read it there too.
-                responses={
-                    UNAVAILABLE: {"model": returns, "description": "The result, when its exit code is non-zero."}
-                }
-                if item.operation.exit_code is not None and returns is not None
-                else None,
-                tags=[item.record.path[0]],
-                operation_id=item.name,
-                route_class_override=route_class,
-            )
-            if authenticated:  # Streams retain the authenticated call context.
-                app.router.add_api_route(
-                    "/stream/" + "/".join(item.path),
-                    api.stream_endpoint(kernel, item, body_parameters=body_parameters),
-                    methods=["POST"],
-                    include_in_schema=False,
-                    route_class_override=route_class,
-                )
-
-
-# Historical private entry points retain the implementation object identity.
-_arguments = arguments
-_bounded_body_route = bounded_body_route
-_normal_body = normal_body
-_parameters = parameters
-query = query_parameter
-_query = query_parameter

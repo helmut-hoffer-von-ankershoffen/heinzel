@@ -23,7 +23,6 @@ class RunnerSettings(ModuleSettings):
         title="Claude Code / command model",
         description="Leave empty for Claude subscription chat.",
         examples=["sonnet"],
-        json_schema_extra={"x-options": {"source": "provider", "free": True}},  # the AI access's models
     )
     claude_executable: str = Field(
         default="claude",
@@ -59,10 +58,7 @@ class RunnerSettings(ModuleSettings):
         title="Read-only tools",
         description="Claude Code tools a run may use; a profile asking for any other is refused. "
         "Add only tools that can't change anything.",
-        json_schema_extra={
-            "x-expert": True,
-            "x-options": {"source": "values", "values": ["Read", "Grep", "Glob"], "free": True},
-        },
+        json_schema_extra={"x-expert": True},
     )
     command: list[str] = Field(
         default_factory=list,

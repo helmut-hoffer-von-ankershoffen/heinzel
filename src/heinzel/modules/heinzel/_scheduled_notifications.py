@@ -1,16 +1,5 @@
 """Bounded local notification capability for separately approved scheduled agent turns."""
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._connected_grants",
-    "heinzel.modules.heinzel._input_receipts",
-    "heinzel.modules.heinzel._item_evidence",
-    "heinzel.modules.heinzel._notice_identity",
-    "heinzel.modules.heinzel._notification_proposals",
-    "heinzel.modules.heinzel._session_bodies",
-    "heinzel.modules.heinzel._session_crud",
-    "heinzel.modules.heinzel._session_models",
-]
-
 import contextlib
 import hashlib
 import re

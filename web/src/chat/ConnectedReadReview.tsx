@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
+import { chatKey } from "@/api/chat";
 import {
   api,
   problem,
@@ -8,10 +9,8 @@ import {
   type SchemaConnectedGrantProposal,
   type SchemaRollingConnectedGrantProposal,
 } from "@/api/client";
-import { keys } from "@/api/keys";
 import { ActionCard } from "@/chat/ActionCard";
 import { Button } from "@/components/ui/button";
-import { TimeZonePicker } from "@/layout/TimeZonePicker";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call;
@@ -39,9 +38,6 @@ export function ConnectedReadReview({
 }) {
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
-  // The form's fields are uncontrolled: each keeps what the person typed, and the state below only mirrors it. A
-  // controlled field lets any commit (a chat turn ending flips conversationBusy) write its older state back over a
-  // keystroke the browser already applied but React has not read yet; React then sees no change and drops it.
   const [selection, setSelection] = useState("");
   const [argumentsText, setArgumentsText] = useState("{}");
   const [rolling, setRolling] = useState(false);
@@ -82,7 +78,7 @@ export function ConnectedReadReview({
     }
   });
   const state = useQuery({
-    queryKey: keys.heinzel.connectedReadState(sessionId),
+    queryKey: ["heinzel", "connected-read-state", sessionId],
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/connected-read-state", { params: { query: { session_id: sessionId } } }),
@@ -94,12 +90,12 @@ export function ConnectedReadReview({
     retry: false,
   });
   const options = useQuery({
-    queryKey: keys.heinzel.connectedReadOptions(sessionId),
+    queryKey: ["heinzel", "connected-read-options", sessionId],
     queryFn: () => result(api.GET("/heinzel/connected-read-options", { params: { query: { session_id: sessionId } } })),
     retry: false,
   });
   const suggestion = useQuery({
-    queryKey: keys.heinzel.latestSourceSuggestion(sessionId),
+    queryKey: ["heinzel", "latest-source-suggestion", sessionId],
     queryFn: () =>
       result(api.GET("/heinzel/latest-source-suggestion-view", { params: { query: { session_id: sessionId } } })),
     retry: false,
@@ -109,8 +105,9 @@ export function ConnectedReadReview({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [revoked, setRevoked] = useState(false);
+  const key = ["heinzel", "connected-read-review", sessionId, requestId] as const;
   const review = useQuery({
-    queryKey: keys.heinzel.connectedReadReview(sessionId, requestId),
+    queryKey: key,
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/connected-read-review", {
@@ -124,7 +121,7 @@ export function ConnectedReadReview({
     retry: false,
   });
   const chat = useQuery({
-    queryKey: keys.system.runner.chat.show(chatId ?? ""),
+    queryKey: chatKey(chatId ?? ""),
     queryFn: async () => {
       const value = await result(api.GET("/system/runner/chat/show", { params: { query: { session: chatId ?? "" } } }));
       if (value.id !== chatId || value.personal_session_id !== sessionId) throw new Error("Unexpected conversation");
@@ -148,7 +145,7 @@ export function ConnectedReadReview({
   const remember = (value: SchemaChatSession, expected?: string) => {
     if (value.personal_session_id !== sessionId || (expected && value.id !== expected))
       throw new Error("Unexpected conversation");
-    client.setQueryData(keys.system.runner.chat.show(value.id), value);
+    client.setQueryData(chatKey(value.id), value);
   };
   const submit = async (suggested = false) => {
     if (busy || conversationBusy) return;
@@ -239,7 +236,7 @@ export function ConnectedReadReview({
       } else {
         await result(api.POST("/heinzel/propose-connected-read", { body: { ...request, session_id: sessionId } }));
       }
-      await client.invalidateQueries({ queryKey: keys.heinzel.connectedReadState(sessionId) });
+      await client.invalidateQueries({ queryKey: ["heinzel", "connected-read-state", sessionId] });
       sessionStorage.removeItem(`hz.connected-proposal:${sessionId}`);
       setPendingProposal(null);
       setParams(
@@ -252,7 +249,7 @@ export function ConnectedReadReview({
       );
     } catch {
       setError(true);
-      await client.invalidateQueries({ queryKey: keys.heinzel.connectedReadState(sessionId) });
+      await client.invalidateQueries({ queryKey: ["heinzel", "connected-read-state", sessionId] });
     } finally {
       setBusy(false);
     }
@@ -304,7 +301,7 @@ export function ConnectedReadReview({
             }),
       );
       remember(value, ownedChat.id);
-      await client.invalidateQueries({ queryKey: keys.heinzel.connectedReadState(sessionId) });
+      await client.invalidateQueries({ queryKey: ["heinzel", "connected-read-state", sessionId] });
     } catch {
       setError(true);
       try {
@@ -328,7 +325,7 @@ export function ConnectedReadReview({
         api.POST("/system/runner/chat/recover", { params: { query: { session: ownedChat.id, action: action.id } } }),
       );
       remember(value, ownedChat.id);
-      await client.invalidateQueries({ queryKey: keys.heinzel.connectedReadState(sessionId) });
+      await client.invalidateQueries({ queryKey: ["heinzel", "connected-read-state", sessionId] });
     } catch {
       setError(true);
     } finally {
@@ -346,7 +343,7 @@ export function ConnectedReadReview({
         }),
       );
       setRevoked(true);
-      await client.invalidateQueries({ queryKey: keys.heinzel.connectedReadState(sessionId) });
+      await client.invalidateQueries({ queryKey: ["heinzel", "connected-read-state", sessionId] });
     } catch {
       setError(true);
     } finally {
@@ -397,7 +394,7 @@ export function ConnectedReadReview({
             Read operation{" "}
             <select
               className="w-full rounded border p-1"
-              defaultValue={selection}
+              value={selection}
               disabled={busy || !!pendingProposal}
               onChange={(event) => setSelection(event.target.value)}
             >
@@ -426,7 +423,7 @@ export function ConnectedReadReview({
               <label>
                 <input
                   type="checkbox"
-                  defaultChecked={rolling}
+                  checked={rolling}
                   disabled={busy || !!pendingProposal}
                   onChange={(event) => setRolling(event.target.checked)}
                 />{" "}
@@ -444,7 +441,7 @@ export function ConnectedReadReview({
                       className="rounded border p-1"
                       type="number"
                       min="0"
-                      defaultValue={lookback}
+                      value={lookback}
                       disabled={busy || !!pendingProposal}
                       onChange={(event) => setLookback(event.target.value)}
                     />
@@ -455,20 +452,20 @@ export function ConnectedReadReview({
                       className="rounded border p-1"
                       type="number"
                       min="0"
-                      defaultValue={lookahead}
+                      value={lookahead}
                       disabled={busy || !!pendingProposal}
                       onChange={(event) => setLookahead(event.target.value)}
                     />
                   </label>
-                  <span className="flex min-w-56 items-center gap-1">
-                    <span aria-hidden>Display time zone</span>
-                    <TimeZonePicker
-                      label="Display time zone"
+                  <label className="block">
+                    Display timezone (IANA){" "}
+                    <input
+                      className="rounded border p-1"
                       value={timezone}
                       disabled={busy || !!pendingProposal}
-                      onChange={setTimezone}
+                      onChange={(event) => setTimezone(event.target.value)}
                     />
-                  </span>
+                  </label>
                 </div>
               )}
             </div>
@@ -477,7 +474,7 @@ export function ConnectedReadReview({
             Fixed arguments (JSON)
             <textarea
               className="w-full rounded border p-1"
-              defaultValue={argumentsText}
+              value={argumentsText}
               disabled={busy || !!pendingProposal}
               onChange={(event) => setArgumentsText(event.target.value)}
             />

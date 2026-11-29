@@ -1358,21 +1358,3 @@ def test_the_selector_prints_every_key_the_merge_gate_derives_its_inventory_from
     assert 'if [ "$homepage_only" = true ]; then echo "selector-output: homepage_only=true"; fi' in step["run"]
     for key in printed["keys"].split("|"):  # each is a real output of the same step
         assert f'echo "{key}=' in step["run"]
-
-
-def test_an_apple_only_pull_request_skips_the_plugin_template_in_the_exact_inventory(focused_gate):
-    """fy713: ci.yml skips the template for a non-release PR inside apple/; the gate must expect that skip."""
-    apple = {**SELECTED, "core": False, "surface_only": True, "contracts": False, "electron": False, "apple_only": True}
-    assert focused_gate.selector_output(selector_log(apple).encode()) == apple
-    assert focused_gate.selected_pr_inventory(apple)["Plugin template"] == "skipped"
-    assert focused_gate.selected_pr_inventory({**apple, "apple_only": False})["Plugin template"] == "success"
-    assert focused_gate.selected_pr_inventory({**apple, "release": True})["Plugin template"] == "success"
-    with pytest.raises(focused_gate.CandidateError, match="selector output"):
-        focused_gate.selector_output(selector_log({**SELECTED, "apple_only": False}).encode())  # printed only when true
-    with pytest.raises(focused_gate.CandidateError, match="contradictory apple"):
-        focused_gate.selected_pr_inventory({**SELECTED, "apple_only": True})  # apple-only is surface-only
-
-
-def test_the_workflow_prints_apple_only_for_the_gate():
-    workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text()
-    assert 'if [ "$apple_only" = true ]; then echo "selector-output: apple_only=true"; fi' in workflow

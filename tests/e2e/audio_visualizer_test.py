@@ -9,8 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
-
 pytestmark = pytest.mark.e2e
 REPO = Path(__file__).resolve().parents[2]
 
@@ -51,7 +49,7 @@ def test_generated_audio_drives_visible_spectrum_and_capture_controls(tmp_path):
             env=environment,
             capture_output=True,
             text=True,
-            timeout=scaled(110),
+            timeout=110,
             check=False,
         )
     assert driven.returncode == 0, driven.stderr

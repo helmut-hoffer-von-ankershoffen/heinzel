@@ -7,8 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
-
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("pypi_release", ROOT / "scripts/pypi_release.py")
@@ -25,7 +23,7 @@ def candidate(tmp_path):
 
     def run(*arguments):
         return subprocess.run(
-            [git, *arguments], cwd=tmp_path, check=True, capture_output=True, text=True, timeout=scaled(15)
+            [git, *arguments], cwd=tmp_path, check=True, capture_output=True, text=True, timeout=15
         ).stdout.strip()
 
     run("init", "--initial-branch=main")

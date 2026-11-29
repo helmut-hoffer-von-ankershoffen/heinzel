@@ -1,9 +1,5 @@
 """Bounded launchctl and systemctl children and the parsers of what they print."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.daemon._units",
-]
-
 import os
 import re
 import selectors

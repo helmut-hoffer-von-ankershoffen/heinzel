@@ -208,7 +208,7 @@ def test_installed_supervisor_recovers_its_server_after_the_update_owner_is_kill
         sleep(seconds)
 
     monkeypatch.setattr(service, "_sleep", start_replacement)
-    url = running.attach(port)
+    url = service.attach(port)
     assert service.recovery_interpreter() == service.recovery
     process = running.processes[-1]
     first = running.ready()
@@ -369,7 +369,7 @@ def test_installed_server_keeps_session_on_update_exec_and_pairing_after_cold_re
     first = running.ready()
     url = service.open_local()
     origin = f"http://127.0.0.1:{service.status().port}"
-    with httpx.Client(timeout=scaled(2)) as client:
+    with httpx.Client(timeout=2) as client:
         configured = client.get(
             origin + "/api/system/config/get",
             params={"key": "hz.state_dir"},
@@ -406,7 +406,7 @@ def test_installed_server_keeps_session_on_update_exec_and_pairing_after_cold_re
         assert service.open_local() == url
         assert client.get(origin + "/api/lifecycle", headers=session_headers(url)).json()["instance"] == second.instance
         process.kill()
-        process.communicate(timeout=scaled(3))
+        process.communicate(timeout=3)
         process = running.launch()
         third = running.ready(second.instance)
         assert third.pid == process.pid
@@ -425,7 +425,7 @@ def test_fresh_installed_server_repeatedly_publishes_authenticated_control(super
     current = running.ready()
     assert current.pid == process.pid
     origin = f"http://127.0.0.1:{current.port}"
-    with httpx.Client(timeout=scaled(2)) as client:
+    with httpx.Client(timeout=2) as client:
         unauthenticated = client.get(origin + "/api/lifecycle")
         assert unauthenticated.status_code == 401
         headers = session_headers(service.open_local())
@@ -449,7 +449,7 @@ def test_installed_ui_group_is_inert_and_default_install_retains_profile_refusal
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(30),
+        timeout=30,
     )
     assert refused.returncode == 1
     assert "process-only settings" in refused.stderr
@@ -476,7 +476,7 @@ def test_installed_account_free_complete_profile_has_green_doctor(sandbox, wheel
             capture_output=True,
             text=True,
             check=False,
-            timeout=scaled(30),
+            timeout=30,
         )
         assert result.returncode == 0, result.stderr
     observed = subprocess.run(
@@ -485,7 +485,7 @@ def test_installed_account_free_complete_profile_has_green_doctor(sandbox, wheel
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(30),
+        timeout=30,
     )
     assert observed.returncode == 0, observed.stderr
     report = json.loads(observed.stdout)

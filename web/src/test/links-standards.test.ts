@@ -38,6 +38,23 @@ const LINKS: Record<string, { count: number; reason: string }> = {
     count: 1,
     reason: "KEEP: the name cell marked data-nav-row; the whole cell is the target, with a chevron",
   },
+  "../chat/DurableSession.tsx": {
+    count: 2,
+    reason:
+      "CONVERT: Daemon settings Button asChild Link in a status line; PaneAction in the schedule card row (brief E)",
+  },
+  "../layout/PluginsSection.tsx": {
+    count: 2,
+    reason: "CONVERT: First party chip is a link and the source address is a link; Badge and muted text (brief D)",
+  },
+  "../layout/StatusBar.tsx": {
+    count: 1,
+    reason: "CONVERT: hand-made GitHub icon link in the version pane; PaneAction ghost href (brief D)",
+  },
+  "../pages/Profile.tsx": {
+    count: 1,
+    reason: "CONVERT: NotFound Back link; a button once its three screen tests move with it (brief E)",
+  },
 };
 
 it("has links only in the listed files, and the counts only fall", () => {
@@ -74,7 +91,9 @@ const NAV_ROWS: Record<string, string> = {
   "../pages/Heinzelmaennchen.tsx": "KEEP: Heinzel name cell with a chevron",
 };
 // Files that still mark a row or fact `data-prose-link`; each leaves with its conversion. Only shrinks.
-const PROSE_MARKERS: Record<string, string> = {};
+const PROSE_MARKERS: Record<string, string> = {
+  "../layout/PluginsSection.tsx": "CONVERT: source address (brief D)",
+};
 
 it("marks prose links only in prose, and navigation rows only where listed", () => {
   const prose = sources.filter(([, source]) => source.includes("data-prose-link")).map(([file]) => file);

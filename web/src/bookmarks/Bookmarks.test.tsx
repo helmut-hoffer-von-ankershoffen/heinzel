@@ -11,7 +11,6 @@ import { renderAt } from "@/test/renderApp";
 import { BookmarkNavigation } from "./BookmarkNavigation";
 import { BookmarkBar } from "./BookmarkStar";
 import { Favicon } from "./Favicon";
-import { forgetAskedFavicons } from "./queries";
 
 const ICON = "data:image/png;base64,iVBORw0KGgo=";
 const tree = (): SchemaBookmarkList => ({
@@ -69,8 +68,6 @@ function bookmarkApi(start: SchemaBookmarkList = tree(), extra: Record<string, u
   const api = mockApi({
     ...shell,
     "/api/system/bookmark/list": () => current,
-    // hz asks the sites; here none has an icon unless a test says otherwise. A cache fill, not a change of the tree.
-    "/api/system/bookmark/fetch-favicons": () => current,
     ...Object.fromEntries([
       write("add", (list, { url = "", title }) => ({
         ...list,
@@ -117,7 +114,6 @@ function bookmarkApi(start: SchemaBookmarkList = tree(), extra: Record<string, u
 
 afterEach(() => {
   Reflect.deleteProperty(window, "heinzelDesktop");
-  forgetAskedFavicons();
 });
 
 describe("the navigation's bookmarks", () => {
@@ -273,77 +269,12 @@ describe("the navigation's bookmarks", () => {
       </Providers>,
     );
     const list = await screen.findByRole("list", { name: "Bookmarks" });
-    expect(list.className).toContain("gap-1");
-    for (const button of within(list).getAllByRole("button")) expect(button.className).not.toContain("h-auto");
     expect(
       within(list)
         .getAllByRole("button")
         .map((item) => item.getAttribute("aria-label")),
     ).toEqual(["Docs", "News"]);
     expect(screen.queryByRole("tree")).toBeNull();
-  });
-
-  it("has hz fetch the missing favicons once, shows each as it arrives, and keeps the globe for the rest", async () => {
-    const NEWS = "data:image/png;base64,TkVXUw==";
-    const { writes } = bookmarkApi(tree(), {
-      "/api/system/bookmark/fetch-favicons": () => ({
-        ...tree(),
-        favicons: { ...tree().favicons, "https://news.example": NEWS },
-      }),
-    });
-    const { items } = await openTree();
-    await waitFor(() => expect(items()[2]?.querySelector('img[data-favicon="image"]')).toHaveAttribute("src", NEWS));
-    expect(items()[0]?.querySelector('img[data-favicon="image"]')).toHaveAttribute("src", ICON);
-    fireEvent.click(screen.getByRole("treeitem", { name: "Work" }));
-    expect(screen.getByRole("treeitem", { name: "Tracker" }).querySelector('[data-favicon="fallback"]')).not.toBeNull();
-    // One call for the page: the site that had none stays a globe and is not asked again from here.
-    const fetches = () =>
-      vi
-        .mocked(fetch)
-        .mock.calls.filter(([request]) => new URL((request as Request).url).pathname.endsWith("/fetch-favicons"));
-    expect(fetches()).toHaveLength(1);
-    expect(writes).toEqual([]);
-    // Never a request from the browser to a site or a favicon service: only hz's own API.
-    for (const [request] of vi.mocked(fetch).mock.calls)
-      expect(new URL((request as Request).url).pathname).toMatch(/^\/api\//);
-  });
-
-  it("asks hz again for sites beyond the few it fetches per call", async () => {
-    const many: SchemaBookmarkList = {
-      bookmarks: Array.from({ length: 8 }, (_, index) => ({
-        id: `b-${index}`,
-        kind: "bookmark",
-        title: `Site ${index}`,
-        url: `https://s${index}.example/`,
-        origin: `https://s${index}.example`,
-        parent: null,
-        depth: 0,
-      })),
-      favicons: {},
-      restorable: [],
-    };
-    bookmarkApi(many);
-    await openTree();
-    const fetches = () =>
-      vi
-        .mocked(fetch)
-        .mock.calls.filter(([request]) => new URL((request as Request).url).pathname.endsWith("/fetch-favicons"));
-    await waitFor(() => expect(fetches()).toHaveLength(2));
-  });
-
-  it("draws each bookmark row as a navigation row: the same height, gap and touch target", async () => {
-    bookmarkApi();
-    const { tree, items } = await openTree();
-    const main = screen.getByRole("navigation", { name: "Main" });
-    const navRow = within(main).getAllByRole("link")[0];
-    expect(navRow?.className).toContain("h-(--row)");
-    for (const item of items()) {
-      expect(item.className).toContain("nav-row");
-      expect(item.className).toContain("h-(--row)");
-      expect(item.className).not.toMatch(/\bh-(auto|9)\b/);
-    }
-    expect(tree.className).toContain("gap-0.5");
-    expect(navRow?.parentElement?.parentElement?.className).toContain("gap-0.5");
   });
 
   it("shows no tree when hz has no bookmarks", async () => {

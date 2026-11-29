@@ -25,8 +25,6 @@ export type UpdateStatus = {
   /** When the release source last answered. */
   last_ok_at?: string | null;
   check_failed?: boolean;
-  /** Why the release source did not answer, in one line; older servers omit it. */
-  check_error?: string | null;
   reason: string | null;
   /** The core the installation holds when it differs from the one this server loaded; older servers omit it. */
   installed?: string | null;
@@ -98,17 +96,6 @@ export async function updateDesktopApp(signal: AbortSignal, automatic = false): 
     throw new Error(
       typeof body?.detail === "string" ? body.detail : `The desktop app update was refused (${response.status}).`,
     );
-  }
-}
-
-/** The server installed nothing because the plan changed; `plan` is the new one, to show before another click. */
-export class PlanChanged extends Error {
-  constructor(
-    message: string,
-    readonly plan: SchemaUpdatePlan | null,
-  ) {
-    super(message);
-    this.name = "PlanChanged";
   }
 }
 
@@ -312,7 +299,7 @@ export async function startUpdate(
   if (result.previewed) {
     // A release appeared after the plan was shown: nothing was installed, and the person must see the new plan.
     sessionStorage.removeItem(KEY);
-    throw new PlanChanged(result.message, result.plan?.token ? result.plan : null);
+    throw new Error(result.message);
   }
   if (!result.updated) {
     sessionStorage.removeItem(KEY);
@@ -354,7 +341,7 @@ export async function loadInstalledCore(
   if (!installed.trim()) throw new Error("The installed version is unknown; inspect the installation.");
   const before = await bounded((signal) => transport.lifecycle.read(signal), signal, 4_000);
   if (!before.restartable) throw new Error("This server cannot restart itself; quit Heinzel and open it again.");
-  if (before.version === installed) return `Heinzelmännchen ${installed} is running.`;
+  if (before.version === installed) return `Heinzel ${installed} is running.`;
   preserveUpdateWork();
   const result: SchemaUpdateResult = {
     updated: true,
@@ -365,7 +352,7 @@ export async function loadInstalledCore(
     previewed: false,
     next: [],
     plugins: [],
-    message: `Heinzelmännchen ${installed} is running.`,
+    message: `Heinzel ${installed} is running.`,
   };
   const steps = new UpdateSteps(onSteps);
   try {
@@ -405,7 +392,7 @@ async function reloadVerifiedUpdate(
 ): Promise<string> {
   steps?.mark("frontend", "running");
   const frontend = await bounded((signal) => transport.frontend(signal), signal, 4_000);
-  if (frontend.version !== running.version) throw new Error("The frontend belongs to a different workspace version.");
+  if (frontend.version !== running.version) throw new Error("The frontend belongs to a different backend version.");
   onPhase("Checking frontend assets…");
   await bounded((signal) => transport.assets(frontend, signal, false), signal, 30_000);
   await bounded(() => transport.clean(), signal, 15_000);

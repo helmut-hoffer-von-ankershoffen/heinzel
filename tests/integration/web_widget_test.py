@@ -17,7 +17,6 @@ from heinzel.heads import web
 from heinzel.heads.web import _browser_bridge
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.system.client._devices import Devices
-from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 TOKEN = "widget-test-session"
@@ -319,7 +318,7 @@ def test_two_devices_rotation_inactivity_and_cross_process_revocation(tmp_path):
         check=True,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=10,
     )
     cross_process_token = json.loads(result.stdout)[0]
     assert devices.widget_check(cross_process_token, "owner", workspace) == first.id
@@ -331,7 +330,7 @@ def test_two_devices_rotation_inactivity_and_cross_process_revocation(tmp_path):
         [sys.executable, "-c", revoke_script, str(devices.directory), first.id],
         check=True,
         capture_output=True,
-        timeout=scaled(10),
+        timeout=10,
     )
     assert devices.widget_check(new, "owner", workspace) is None
     assert devices.widget_check(cross_process_token, "owner", workspace) is None
@@ -371,17 +370,17 @@ def _concurrent_widget_calls(devices, device_id, actions):
                 )
                 children.append(child)
             for child in children:
-                assert select.select([child.stdout], [], [], scaled(10))[0]
+                assert select.select([child.stdout], [], [], 10)[0]
                 assert child.stdout.readline().strip() == "ready"
             for child in children:
                 child.stdin.write("go\n")
                 child.stdin.flush()
             for child in children:
-                assert select.select([child.stdout], [], [], scaled(10))[0]
+                assert select.select([child.stdout], [], [], 10)[0]
                 assert child.stdout.readline().strip() == "attempt"
         results = []
         for child in children:
-            output, error = child.communicate(timeout=scaled(10))
+            output, error = child.communicate(timeout=10)
             assert child.returncode == 0, error
             results.append(json.loads(output))
         return results
@@ -389,7 +388,7 @@ def _concurrent_widget_calls(devices, device_id, actions):
         for child in children:
             if child.poll() is None:
                 child.kill()
-                child.wait(timeout=scaled(10))
+                child.wait(timeout=10)
 
 
 def test_concurrent_widget_rotation_and_parent_revocation(tmp_path):

@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, problem, type SchemaChatAction, type SchemaChatSession, type SchemaReadSetSelection } from "@/api/client";
-import { keys } from "@/api/keys";
 import { ActionCard } from "@/chat/ActionCard";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -92,7 +91,7 @@ function forget(key: string): void {
 /** A human reviews a whole bounded set; neither a suggestion nor a review grants access. */
 export function ConnectedReadSetReview({ sessionId, onAsk }: { sessionId: string; onAsk?: () => void }) {
   const context = useQuery({
-    queryKey: keys.heinzel.connectedReadSetContext(sessionId),
+    queryKey: ["heinzel", "connected-read-set-context", sessionId],
     retry: false,
     refetchOnMount: "always",
     queryFn: async () => {
@@ -136,8 +135,9 @@ function OwnedReadSetReview({ sessionId, owner, onAsk }: { sessionId: string; ow
       return null;
     }
   });
+  const key = ["heinzel", "connected-read-set", sessionId, owner] as const;
   const proposal = useQuery({
-    queryKey: keys.heinzel.connectedReadSet.proposal(sessionId, owner),
+    queryKey: [...key, "proposal"],
     retry: false,
     queryFn: async () => {
       const value = await result(
@@ -149,18 +149,18 @@ function OwnedReadSetReview({ sessionId, owner, onAsk }: { sessionId: string; ow
     },
   });
   const suggestion = useQuery({
-    queryKey: keys.heinzel.connectedReadSet.suggestion(sessionId, owner),
+    queryKey: [...key, "suggestion"],
     retry: false,
     queryFn: () =>
       result(api.GET("/heinzel/latest-source-set-suggestion-view", { params: { query: { session_id: sessionId } } })),
   });
   const options = useQuery({
-    queryKey: keys.heinzel.connectedReadSet.options(sessionId, owner),
+    queryKey: [...key, "options"],
     retry: false,
     queryFn: () => result(api.GET("/heinzel/connected-read-options", { params: { query: { session_id: sessionId } } })),
   });
   const approval = useQuery({
-    queryKey: keys.heinzel.connectedReadSet.approval(sessionId, owner),
+    queryKey: [...key, "approval"],
     retry: false,
     enabled: !!proposal.data,
     queryFn: async () => {
@@ -173,7 +173,7 @@ function OwnedReadSetReview({ sessionId, owner, onAsk }: { sessionId: string; ow
     },
   });
   const review = useQuery({
-    queryKey: keys.heinzel.connectedReadSet.review(sessionId, owner, reviewId),
+    queryKey: [...key, "review", reviewId],
     retry: false,
     enabled: !!reviewId && !!proposal.data && reviewReady,
     queryFn: async () => {
@@ -192,7 +192,7 @@ function OwnedReadSetReview({ sessionId, owner, onAsk }: { sessionId: string; ow
     },
   });
   const chat = useQuery({
-    queryKey: keys.heinzel.connectedReadSet.chat(sessionId, owner, chatId),
+    queryKey: [...key, "chat", chatId],
     retry: false,
     enabled: !!chatId,
     queryFn: async () => {
@@ -211,7 +211,7 @@ function OwnedReadSetReview({ sessionId, owner, onAsk }: { sessionId: string; ow
       !Object.hasOwn(item.arguments ?? {}, "approval_proof") &&
       canonical(item.arguments?.review) === canonical(review.data),
   );
-  const refresh = () => client.invalidateQueries({ queryKey: keys.heinzel.connectedReadSet.owner(sessionId, owner) });
+  const refresh = () => client.invalidateQueries({ queryKey: key });
   const run = async (operation: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -278,7 +278,7 @@ function OwnedReadSetReview({ sessionId, owner, onAsk }: { sessionId: string; ow
         }),
       );
       setReviewReady(true);
-      await client.invalidateQueries({ queryKey: keys.heinzel.connectedReadSet.review(sessionId, owner, request) });
+      await client.invalidateQueries({ queryKey: [...key, "review", request] });
     });
   const stage = () =>
     void run(async () => {
@@ -291,7 +291,7 @@ function OwnedReadSetReview({ sessionId, owner, onAsk }: { sessionId: string; ow
       );
       if (value.personal_session_id !== sessionId || value.personal_owner_id !== owner)
         throw new Error("Unexpected conversation");
-      client.setQueryData(keys.heinzel.connectedReadSet.chat(sessionId, owner, value.id), value);
+      client.setQueryData([...key, "chat", value.id], value);
       persist(`${storageKey}:chat`, value.id);
       setChatId(value.id);
     });
@@ -325,7 +325,7 @@ function OwnedReadSetReview({ sessionId, owner, onAsk }: { sessionId: string; ow
       );
       if (!recorded || recorded.status !== (confirm ? "done" : "declined"))
         throw new Error("Decision outcome is not terminal");
-      client.setQueryData(keys.heinzel.connectedReadSet.chat(sessionId, owner, value.id), value);
+      client.setQueryData([...key, "chat", value.id], value);
       forget(`${storageKey}:decision`);
       setUncertain(false);
       await refresh();
@@ -352,7 +352,7 @@ function OwnedReadSetReview({ sessionId, owner, onAsk }: { sessionId: string; ow
         found = value.actions?.find(exact);
         if (!found) throw new Error("Unexpected action");
       }
-      client.setQueryData(keys.heinzel.connectedReadSet.chat(sessionId, owner, value.id), value);
+      client.setQueryData([...key, "chat", value.id], value);
       if (
         found.status === "done" ||
         found.status === "declined" ||

@@ -10,13 +10,6 @@ proof. Email addresses never reach the agent: the context,
 the transcript and every tool result are redacted.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.runner.chat._models",
-    "heinzel.modules.system.runner.chat._policy",
-    "heinzel.modules.system.runner.chat._retry",
-    "heinzel.modules.system.runner.chat._store",
-]
-
 import contextlib
 import logging
 import sys
@@ -58,7 +51,6 @@ from heinzel.kernel._logging import log_event
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.system.runner.chat._models import ChatAction, ChatContext, ChatMessage, ChatSession, ChatSettings
 from heinzel.modules.system.runner.chat._policy import guarded_settings, refusal
-from heinzel.modules.system.runner.chat._retry import completed_retry, guard_check_in_retry
 from heinzel.modules.system.runner.chat._store import MAX_MESSAGES, ChatStore, dumps, now
 
 log = logging.getLogger(__name__)
@@ -166,6 +158,63 @@ def transcript(messages: list[ChatMessage], limit: int = TRANSCRIPT_LIMIT) -> st
         lines.insert(0, line)
         size += len(line) + 2
     return redact_emails("\n\n".join(lines))
+
+
+def _guard_check_in_retry(chat: ChatSession) -> None:
+    """Refuse a new check-in turn while the latest runner message has no recorded answer.
+
+    Raises:
+        HeinzelError: If the preceding turn has no saved answer.
+    """
+    if chat.context is None or chat.context.kind != "check-in":
+        return
+    user_index = next(
+        (index for index in range(len(chat.messages) - 1, -1, -1) if chat.messages[index].role == "user"), None
+    )
+    if user_index is None:
+        return
+    last_user = chat.messages[user_index]
+    if any(
+        found.role == "assistant" and found.request_id == last_user.request_id
+        for found in chat.messages[user_index + 1 :]
+    ):
+        return
+    msg = "The previous runner turn has no saved answer, so its outcome may be uncertain. Inspect this chat first."
+    raise HeinzelError(msg)
+
+
+def _completed_retry(chat: ChatSession, text: str, request_id: str | None) -> ChatSession | None:
+    """Return the saved answer for an exact completed retry; never repeat an uncertain runner turn.
+
+    Raises:
+        HeinzelError: If the request id is reused with changed text or an incomplete prior answer.
+    """
+    check_in = chat.context is not None and chat.context.kind == "check-in"
+    prior_index = next(
+        (
+            index
+            for index in range(len(chat.messages) - 1, -1, -1)
+            if chat.messages[index].role == "user"
+            and (chat.messages[index].request_id == request_id if request_id is not None else check_in)
+        ),
+        None,
+    )
+    if prior_index is None:
+        return None
+    prior = chat.messages[prior_index]
+    if prior.text != text:
+        if request_id is None:
+            return None
+        msg = "This chat request id already identifies different message text"
+        raise HeinzelError(msg)
+    if any(
+        found.role == "assistant" and found.request_id == prior.request_id for found in chat.messages[prior_index + 1 :]
+    ):
+        return chat
+    if request_id is None:
+        return None
+    msg = "This message may have started, so it was not sent again. Inspect the chat before sending a new message."
+    raise HeinzelError(msg)
 
 
 def server_command(session: str, project: Path, tools: str = "everyday") -> list[str]:
@@ -404,6 +453,57 @@ class ChatService:
             )
             return self._store.load(personal_chat.id)
 
+    def propose_captured_write(self, durable_session: str, request_id: str) -> ChatSession:
+        """Stage the exact owner-private captured write for a human decision, without granting it.
+
+        Raises:
+            HeinzelError: If the owner, current proposal or existing action cannot be verified.
+        """
+        if not self._kernel.provides(ApprovalIssuer):
+            msg = "Captured write review is unavailable"
+            raise HeinzelError(msg)
+        issuer = self._kernel.resolve(ApprovalIssuer)
+        base: dict[str, JsonValue] = {"session_id": durable_session, "request_id": request_id}
+        with self._store.proposal_request_lock():
+            prior = self._store.find_proposal("heinzel", "execute-captured-write", durable_session, request_id)
+            if prior is not None:
+                chat, found = prior
+                # Returning the original owner-bound action does not reissue or consume a proof. The issuer
+                # still rechecks current intent when a pending action is confirmed.
+                if (
+                    chat.personal_session_id != durable_session
+                    or set(found.arguments) != {"session_id", "request_id", "review"}
+                    or not isinstance(found.arguments.get("review"), dict)
+                ):
+                    msg = "This review no longer matches its original action"
+                    raise HeinzelError(msg)
+                return chat
+            preview = issuer.review("heinzel", "execute-captured-write", base)
+            arguments: dict[str, JsonValue] = {**base, "review": preview}
+            personal_chat = self._store.find_personal_chat(durable_session)
+            if personal_chat is None:
+                personal_chat = self._store.create(
+                    ChatContext(
+                        kind="text",
+                        ref=durable_session,
+                        owner_id=self._store.personal_owner(),
+                        detail="Review captured write for this personal agent.",
+                    ),
+                    personal_session_id=durable_session,
+                )
+            self._store.propose(
+                ProposedCall(
+                    session=personal_chat.id,
+                    module="heinzel",
+                    operation="execute-captured-write",
+                    tool="heinzel_execute_captured_write",
+                    arguments=arguments,
+                    command="Review inserting or appending this text, or creating a new slide with it. "
+                    "Check the exact target, section/tab and base revision. Current content is not shown.",
+                )
+            )
+            return self._store.load(personal_chat.id)
+
     def propose_release_draft_share(self, durable_session: str, request_id: str) -> ChatSession:
         """Stage an owner-private edited release draft for the normal human confirmation.
 
@@ -452,6 +552,56 @@ class ChatService:
                 )
             )
             return self._store.load(chat.id)
+
+    def propose_channel_item(self, durable_session: str, request_id: str) -> ChatSession:
+        """Stage the exact owner-private channel posting for a human decision, without granting it.
+
+        Raises:
+            HeinzelError: If the owner, current proposal or existing action cannot be verified.
+        """
+        if not self._kernel.provides(ApprovalIssuer):
+            msg = "Channel posting review is unavailable"
+            raise HeinzelError(msg)
+        issuer = self._kernel.resolve(ApprovalIssuer)
+        base: dict[str, JsonValue] = {"session_id": durable_session, "request_id": request_id}
+        with self._store.proposal_request_lock():
+            prior = self._store.find_proposal("heinzel", "deliver-channel-item", durable_session, request_id)
+            if prior is not None:
+                chat, found = prior
+                # Returning the original owner-bound action does not reissue or consume a proof. The issuer
+                # still rechecks current intent when a pending action is confirmed.
+                if (
+                    chat.personal_session_id != durable_session
+                    or set(found.arguments) != {"session_id", "request_id", "review"}
+                    or not isinstance(found.arguments.get("review"), dict)
+                ):
+                    msg = "This review no longer matches its original action"
+                    raise HeinzelError(msg)
+                return chat
+            preview = issuer.review("heinzel", "deliver-channel-item", base)
+            arguments: dict[str, JsonValue] = {**base, "review": preview}
+            personal_chat = self._store.find_personal_chat(durable_session)
+            if personal_chat is None:
+                personal_chat = self._store.create(
+                    ChatContext(
+                        kind="text",
+                        ref=durable_session,
+                        owner_id=self._store.personal_owner(),
+                        detail="Review channel posting for this personal agent.",
+                    ),
+                    personal_session_id=durable_session,
+                )
+            self._store.propose(
+                ProposedCall(
+                    session=personal_chat.id,
+                    module="heinzel",
+                    operation="deliver-channel-item",
+                    tool="heinzel_deliver_channel_item",
+                    arguments=arguments,
+                    command="Review exact channel posting account, destination, scope and full message",
+                )
+            )
+            return self._store.load(personal_chat.id)
 
     def propose_agent_notification(self, durable_session: str, request_id: str) -> ChatSession:
         """Stage the exact owner-private notification for a human decision, without granting it.
@@ -649,8 +799,8 @@ class ChatService:
             msg = "Write something: the message is empty."
             raise HeinzelError(msg)
         with self._store.locked(session) as chat:
-            guard_check_in_retry(chat)
-            if retried := completed_retry(chat, text, request_id):
+            _guard_check_in_retry(chat)
+            if retried := _completed_retry(chat, text, request_id):
                 return retried
             if chat.personal_session_id is not None:
                 # A tool profile is only an adapter request, not proof that ambient tools, writes, budget and
@@ -943,7 +1093,9 @@ class ChatService:
         try:
             value = self._invoke_confirmed(session, found, operation, arguments, confirmation)
             text = (
-                "The notification was queued; it may be held by local policy and is not confirmed shown."
+                f"The channel reported {value}. This does not approve the captured write."
+                if found.module == "heinzel" and found.operation == "deliver-channel-item"
+                else "The notification was queued; it may be held by local policy and is not confirmed shown."
                 if found.module == "heinzel" and found.operation == "queue-agent-notification" and value == "recorded"
                 else "The notification outcome is uncertain; it was not repeated."
                 if found.module == "heinzel" and found.operation == "queue-agent-notification"
@@ -954,12 +1106,19 @@ class ChatService:
                 and found.operation in {"approve-connected-read", "approve-connected-read-set"}
                 else "The agent schedule approval was recorded. No external access was granted."
                 if found.module == "heinzel" and found.operation == "approve-agent-schedule"
+                else "The captured write was acknowledged by the selected provider."
+                if found.module == "heinzel" and found.operation == "execute-captured-write"
                 else "The contract acceptance was recorded. No schedule or access was activated."
                 if found.module == "heinzel" and found.operation == "accept-agent-contract"
                 else redact_emails(dumps(to_jsonable_python(value, fallback=str)))
             )  # The resulting action message may later be sent to a model.
             found.status, found.result = (
-                ("uncertain" if found.operation == "queue-agent-notification" and value == "uncertain" else "done"),
+                (
+                    "uncertain"
+                    if (found.operation == "queue-agent-notification" and value == "uncertain")
+                    or (found.operation == "deliver-channel-item" and value == "unknown")
+                    else "done"
+                ),
                 text[:RESULT_LIMIT],
             )
         except HeinzelError as exc:
@@ -1058,6 +1217,8 @@ class ChatService:
                 if found.operation in {"approve-connected-read", "approve-connected-read-set"}
                 else "The exact agent schedule approval is recorded. It was not run again."
                 if found.operation == "approve-agent-schedule"
+                else "The captured write acknowledgement is recorded. It was not run again."
+                if found.operation == "execute-captured-write"
                 else "The exact contract acceptance is recorded. It was not run again."
                 if found.operation == "accept-agent-contract"
                 else "The reviewed document link acknowledgement is recorded."
@@ -1107,6 +1268,8 @@ class ChatService:
                         if found.operation in {"approve-connected-read", "approve-connected-read-set"}
                         else "The exact agent schedule approval is recorded. It was not run again."
                         if found.operation == "approve-agent-schedule"
+                        else "The captured write acknowledgement is recorded. It was not run again."
+                        if found.operation == "execute-captured-write"
                         else "The exact contract acceptance is recorded. It was not run again."
                         if found.operation == "accept-agent-contract"
                         else "The reviewed document link acknowledgement is recorded."

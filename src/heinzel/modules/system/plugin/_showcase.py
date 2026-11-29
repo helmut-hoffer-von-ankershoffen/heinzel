@@ -1,10 +1,5 @@
 """Read inert public showcase metadata at immutable GitHub revisions without running plugin code."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.plugin._models",
-    "heinzel.modules.system.plugin._sources",
-]
-
 import base64
 import re
 import tomllib

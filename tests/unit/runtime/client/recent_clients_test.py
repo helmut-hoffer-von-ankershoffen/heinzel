@@ -55,8 +55,7 @@ def test_observation_identity_collisions_bounds_and_expiry():
     rows = evidence.observations(now + timedelta(seconds=3))
     assert len(rows) == 3
     assert {row.device_id for row in rows} == {None, "device-one", "device-two"}
-    # The native flavor without a platform claim is the Swift Mac app.
-    assert all(row.age_seconds == 3 and row.platform == "mac" for row in rows)
+    assert all(row.age_seconds == 3 and row.platform == "unknown" for row in rows)
     assert rows[-1].identity_provenance == "session-observation"
     assert rows[-1].labels.app_version == "2"
     evidence.observe_labels(now, labels.model_copy(update={"machine": "Renamed"}), "device-one")
@@ -75,9 +74,7 @@ def test_labelled_route_uses_authenticated_identity_and_excludes_polling(make_ke
     device, credential = devices.pair("Example workstation")
     token = "t" * 43
     client = TestClient(
-        # No built-in modules: the authenticated probe below asks for the OpenAPI document, and a document of every
-        # built-in operation cost seconds to build on a loaded machine, past this test's budget.
-        web.build(make_kernel(), port=8000, token=token, static=None, devices=devices),
+        web.build(make_kernel(builtins=True), port=8000, token=token, static=None, devices=devices),
         base_url="http://127.0.0.1:8000",
     )
     session = {"Authorization": f"Bearer {token}"}
@@ -129,13 +126,12 @@ def test_missing_fresh_stale_future_and_expired():
     ]
 
 
+@pytest.mark.timeout(12)  # Builds an OpenAPI schema for each of two independent app instances.
 def test_route_requires_use_not_pairing_and_is_scoped_to_server(make_kernel, tmp_path):
     devices = Devices(tmp_path / "web")
     _, device_token = devices.pair("Fictional workstation")
     token = "t" * 43
-    # No built-in modules: the route is the web head's own, and an OpenAPI document of every built-in operation (two
-    # app instances here) cost seconds to build on a loaded machine.
-    kernel = make_kernel()
+    kernel = make_kernel(builtins=True)
     app = web.build(kernel, port=8000, token=token, static=None, devices=devices)
     client = TestClient(app, base_url="http://127.0.0.1:8000")
     headers = {"Authorization": f"Bearer {token}"}
@@ -195,40 +191,3 @@ def test_encoded_unicode_labels_fit_the_bounded_wire(machine):
 
 def test_invalid_duplicate_fields_cannot_be_replaced():
     assert parse_client_labels({"x-heinzel-client": "flavor=native;machine=%0A;machine=Demo"}) is None
-
-
-@pytest.mark.parametrize(
-    ("header", "flavor", "platform"),
-    [
-        ("flavor=ios;app=0.9.59;backend=unknown;machine=iPhone;platform=iphone", "ios", "iphone"),
-        ("flavor=ios;app=0.9.59;backend=unknown;machine=iPad;platform=ipad", "ios", "ipad"),
-        ("flavor=native;app=0.9.59;backend=0.9.59;machine=Example%20Mac;platform=mac", "native", "mac"),
-        # The Mac app before it named its platform: the native flavor was only ever the Mac app.
-        ("flavor=native;app=0.9.58;backend=0.9.58;machine=Example%20Mac", "native", "mac"),
-        ("flavor=electron;app=0.9.59;backend=0.9.59;machine=Example%20Mac", "electron", "electron"),
-        # A claimed platform that contradicts the kind, or an unknown one, is not believed.
-        ("flavor=electron;app=1;machine=X;platform=iphone", "electron", "electron"),
-        ("flavor=ios;app=1;machine=X;platform=mac", "ios", "unknown"),
-        ("flavor=ios;app=1;machine=X;platform=watch", "ios", "unknown"),
-    ],
-)
-def test_every_native_client_is_listed_with_its_platform(header, flavor, platform):
-    labels = parse_client_labels({"x-heinzel-client": header})
-    assert labels is not None
-    assert labels.flavor == flavor
-    now = datetime(2026, 11, 28, tzinfo=UTC)
-    evidence = RecentUse()
-    evidence.observe_labels(now, labels)
-    [row] = evidence.observations(now)
-    assert row.platform == platform
-    assert row.labels.app_version != "unknown"
-
-
-def test_ios_and_mac_clients_with_the_same_label_stay_apart():
-    now = datetime(2026, 11, 28, tzinfo=UTC)
-    evidence = RecentUse()
-    for header in ("flavor=ios;app=1;machine=Demo;platform=iphone", "flavor=native;app=1;machine=Demo;platform=mac"):
-        labels = parse_client_labels({"x-heinzel-client": header})
-        assert labels is not None
-        evidence.observe_labels(now, labels)
-    assert sorted(row.platform for row in evidence.observations(now)) == ["iphone", "mac"]

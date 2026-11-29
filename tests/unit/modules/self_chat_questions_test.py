@@ -27,9 +27,9 @@ from heinzel.modules.heinzel._self_chat_questions import (
     _Ask,
     short_lived_process,
 )
+from heinzel.modules.heinzel._service import HeinzelService
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._session_jobs import autonomous_job
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, MessageRequest, SessionCosts, SessionMessage
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 from heinzel.modules.heinzel._user_chat import MAX_TURN_SECONDS
@@ -448,8 +448,8 @@ def test_the_self_chat_identity_never_approves():
     from pathlib import Path
 
     allowed = {
-        "services/core/_identity.py",
-        "services/session/_self_chat.py",
+        "kernel/_identity.py",
+        "kernel/session/_self_chat.py",
         "modules/heinzel/_session_models.py",
         "modules/heinzel/_user_chat.py",
         "modules/heinzel/_self_chat_questions.py",
@@ -581,7 +581,7 @@ def test_the_daemon_job_marks_its_turns_short_lived(monkeypatch):
             return "done"
 
     binding = SimpleNamespace(session_id="S1", request_id="r1", cadence_seconds=60, timeout_seconds=60)
-    job = autonomous_job(Schedules(), binding)  # type: ignore[arg-type]
+    job = HeinzelService._autonomous_job(SimpleNamespace(), Schedules(), binding)  # type: ignore[arg-type]
     assert job.run_for_slot is not None
     assert job.run_for_slot(datetime.now(UTC)) == {"status": "completed"}
     assert seen == [True]

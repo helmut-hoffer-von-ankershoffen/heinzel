@@ -1,6 +1,6 @@
 """Register UI commands and preserve the serving exports used by older launchers."""
 
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
 
 import typer
 from rich.console import Console
@@ -19,10 +19,7 @@ from heinzel.heads._compose import (
     serve_group,
     ui_command,
 )
-
-if TYPE_CHECKING:
-    from heinzel.kernel import _head_view
-
+from heinzel.kernel import Kernel
 
 __all__ = [
     "UI_HELP",
@@ -40,7 +37,7 @@ __all__ = [
 ]
 
 
-def register_ui_commands(ui: typer.Typer, kernel: "_head_view.HeadKernel", error: Console) -> None:
+def register_ui_commands(ui: typer.Typer, kernel: Kernel, error: Console) -> None:
     """Bind current commands and keep the published legacy flag vectors working."""
 
     @ui.callback(invoke_without_command=True, no_args_is_help=False, help=UI_HELP)

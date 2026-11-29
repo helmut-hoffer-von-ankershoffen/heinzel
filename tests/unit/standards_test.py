@@ -109,10 +109,8 @@ def repository_files() -> list[str]:
 SHARED = [".claude", ".github/workflows", "scripts"]
 CORE_ONLY = {  # path: why plugins don't get it
     "scripts/contexts.py": "reads Core's contexts.toml and generates its import contracts; plugins have no context map",
-    "scripts/album_beats.py": "measures the beat grid of Core's soundscape album; plugins have no album",
     "scripts/acme_setup_e2e.py": "proves the core plugin catalog installs a company plugin with its required plugins",
     "scripts/check_apple_ci.py": "checks Core Apple fixture results; plugins have no Apple CI job",
-    "scripts/apple_push_profiles.py": "provisions push for Core's Apple app (ADR 0176); plugins ship no Apple app",
     "scripts/ci_changed_paths.py": "compares Git endpoints for Core CI; plugin workflows omit the changed-path job",
     "scripts/ci_node.py": "selects Node for core's Python unit lanes; independent plugins own their CI runtime setup",
     "scripts/ubuntu_browser_mirror.conf": "limits APT sources on Core browser CI hosts; plugins omit that setup",
@@ -123,10 +121,6 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/ci_paths.py": "Core's fail-closed list of paths that are not CI, read through its release policy",
     "scripts/release_policy.json": "Core's generated release policy, read by release tooling at the checked commit",
     "scripts/release_policy.py": "derives Core's release policy manifest from its workflow, recorder and lanes",
-    "scripts/main_schedule_policy.py": "publishes Core's scheduled main workload contract from its own ci.yml",
-    "scripts/main_schedule_policy.json": "Core's generated scheduled main workload contract, read by sm",
-    "scripts/main_schedule_policy.md": "documents Core's scheduled main workload contract",
-    "scripts/site_vendor.py": "vendors the Core site's catalog screenshots from pinned plugin checkouts",
     "scripts/main_batch.py": "validates only the core repository merge queue; plugin CI has no batch admissions",
     "scripts/quarantine.py": "reads core's tests/quarantine.toml for its non-blocking lane; plugin CI has no registry",
     "scripts/merge_gate.py": "judges a public repo's SonarCloud project; a new plugin has none until it is set up",
@@ -144,20 +138,9 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/site_privacy.py": "lists the hosts the core product website may contact for its check (ADR 0098)",
     ".github/workflows/pypi.yml": "publishes only the registered core project with its trusted publisher (ADR 0079)",
     ".github/workflows/release-chain.yml": "runs the Core release end to end; plugins release through release.yml",
-    ".github/workflows/release-control.yml": "operator acts on one Core release (ADR 0172); plugins have none",
-    ".github/workflows/release-ios.yml": "signs and uploads the Core iOS apps (ADR 0172); plugins ship no apps",
-    ".github/workflows/release-rerun.yml": "reruns a Core release-candidate run (ADR 0172); plugins have no candidate",
-    "scripts/apple_devid_profiles.py": "provisions the Core apps' Developer ID profiles; plugins ship no apps",
-    "scripts/release_control.py": "the steps of release-control.yml for one Core release (ADR 0172)",
-    "scripts/release_rerun.py": "the steps of release-rerun.yml for Core's release candidate (ADR 0172)",
-    "scripts/release_retag.py": "moves a Core release tag under release control (ADR 0172)",
-    "scripts/release_signing_policy.py": "Core's app signing and entitlement policy (ADR 0172); plugins ship no apps",
-    "scripts/release_status.py": "reports one Core release's state for release control (ADR 0172)",
-    "scripts/release_testflight.py": "uploads the Core iOS apps to TestFlight (ADR 0172); plugins ship no apps",
     ".github/workflows/release-tail.yml": "the tail run of one Core release (release-chain.yml); plugins have none",
     ".github/workflows/release-freeze.yml": "freezes Core's main for its release candidate; plugins have no candidate",
     "scripts/release_chain.py": "the steps of Core's release chain (release-chain.yml), which plugins don't get",
-    "scripts/integration_changelog.py": "writes a Core integration pull request's body; plugins have none",
     "scripts/release_latest.py": "binds deferred Latest to Core's release chain; plugins publish independently",
     ".github/workflows/edge.yml": "releases the core's edge channel from its green main (ADR 0114)",
     "scripts/release_channel.py.lock": "locks that script for the edge workflow (ADR 0114)",
@@ -197,7 +180,6 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/acceptance/README.md": "documents the core's public installer acceptance harness",
     "scripts/acceptance/run_acceptance.py": "public installer acceptance of the published core; plugins have none",
     "scripts/prepare_release_ui.py": "checks the Core app CLI for its acceptance harness; plugins have neither",
-    "scripts/price_freshness.py": "gates a Core release on Core's AI price table; plugins ship no price table",
     ".github/workflows/focused-job.yml": "dispatched diagnostic of one core test selection on one hosted runner",
     "scripts/focused_job.py": "validates and runs the core focused-job workflow's selection; plugins have none",
     "scripts/affected.py": "maps affected Core production, test and browser paths for scope review",
@@ -303,11 +285,6 @@ ENV_READ = re.compile(
 CODE_SUFFIXES = (".py", ".sh", ".jinja", ".swift")
 NOT_SETTINGS = {  # names or prefixes that aren't settings of Heinzelmännchen's modules: why they are fine
     "HZ_URL": "a constant in tests/e2e/docs_test.py, not a variable",
-    "HZ_TIMEOUT": "a constant of the installer (services.install._tool_commands), not a variable",
-    "HZ_DISPOSABLE_NATIVE_CI": "set by ci.yml on disposable runners; the Makefile's native-CI guard reads it",
-    "HZ_JOURNEY_VISIBLE": "read by the desktop browser journey scripts (desktop/e2e), which this scan doesn't parse",
-    "HZ_PROFILE_": "Xcode build settings the TestFlight script writes per bundle id, not environment variables",
-    "HZ_TOKEN": "a foreign MCP entry's environment in a harness-check fixture, which hz must refuse to own",
     "HZ_CREDENTIAL_": "credentials in the environment fallback, named per declared credential (ADR 0030)",
     "HZ_EXAMPLE__": "settings of the `example` module tests define",
     "HZ_WORKFLOW__": "the heinzel module's old prefix, read for one minor release (ADR 0051)",
@@ -316,6 +293,10 @@ NOT_SETTINGS = {  # names or prefixes that aren't settings of Heinzelmännchen's
     "HZ_DEV": "a development fact that keeps automatic updates off, checked by presence in a list (ADR 0116)",
     "HZ_TEST": "a development fact that keeps automatic updates off, checked by presence in a list (ADR 0116)",
 }
+
+
+# The optional host queue reads these exact variables outside this repository.
+HOST_GATE_ENV_READS = {"HZ_GATE_HELD", "HZ_GATE_LIGHT"}
 
 
 def env_names(text: str) -> set[str]:
@@ -347,6 +328,7 @@ def test_tests_and_template_use_only_variables_something_reads(make_kernel):
         for section, settings in kernel.settings_of()
         for key in type(settings).model_fields
     }
+    known |= HOST_GATE_ENV_READS
     used: set[tuple[str, str]] = set()
     for path in repository_files():
         code = path.endswith(CODE_SUFFIXES)
@@ -390,13 +372,6 @@ def test_claude_md_names_every_bash_guard_rule(root):
     blocked = blocked_in((root / "CLAUDE.md").read_text(encoding="utf-8"))
     assert len(blocked) == len(GUARD_RULES), f"name every rule of .claude/hooks/guard_bash.py: {blocked}"
     assert blocked == blocked_in((REPO / "CLAUDE.md").read_text(encoding="utf-8"))
-
-
-def test_bash_guard_points_pull_requests_at_sm_ship():
-    """Where sm runs, its run lock refuses make pr; a guard hint naming make pr also names sm ship (cdx9)."""
-    hints = [reason for _, reason in GUARD_RULES if "make pr" in reason]
-    assert hints
-    assert all("sm ship WORKTREE" in reason for reason in hints), hints
 
 
 # Dependencies: every declaration says which version it needs at least.

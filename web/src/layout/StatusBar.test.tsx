@@ -1,15 +1,12 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "@/app/providers";
 import { releaseTime } from "@/lib/releaseTime";
-import { zoneDateTime } from "@/lib/zoneTime";
 import { shell } from "@/test/fixtures";
 import { expectPane } from "@/test/pane";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
-import { CALENDAR_WRITE_ACTIONS, calendarActions } from "./CalendarSummary";
 
 const answers = {
   ...shell,
@@ -145,14 +142,14 @@ describe("Mounted footer measurements", () => {
           refresh: 60,
           problem: null,
           slots: { footer: true },
-          item: { text: "Background service running", tone: "ok", icon: "bot" },
+          item: { text: "Daemon running", tone: "ok", icon: "bot" },
         },
       ],
       "/api/heinzel/sessions": { sessions: [] },
     });
     renderAt("/doctor");
     const footer = await screen.findByRole("contentinfo");
-    expect(await within(footer).findByRole("button", { name: "Background service running, OK" })).toBeInTheDocument();
+    expect(await within(footer).findByRole("button", { name: "Daemon running, OK" })).toBeInTheDocument();
     expect(within(footer).getByRole("button", { name: /System health/ })).toBeInTheDocument();
     expect(within(footer).getByRole("button", { name: "0 Heinzelmännchen, off" })).toBeInTheDocument();
     expect(footer.textContent).not.toContain("🐻");
@@ -245,7 +242,7 @@ describe("Footer items are icons with a state and a pane", () => {
           problem: null,
           slots: { footer: true },
           item: {
-            text: "Background service not installed",
+            text: "Daemon not installed",
             tone: "neutral",
             icon: "bot",
             actions: [
@@ -259,7 +256,7 @@ describe("Footer items are icons with a state and a pane", () => {
     const user = userEvent.setup();
     const notInstalledView = renderAt("/doctor");
     const footer = await screen.findByRole("contentinfo");
-    const daemon = await within(footer).findByRole("button", { name: "Background service not installed, off" });
+    const daemon = await within(footer).findByRole("button", { name: "Daemon not installed, off" });
     await user.click(daemon);
     expect(await screen.findByRole("button", { name: "Install" })).toBeInTheDocument();
     notInstalledView.unmount();
@@ -269,14 +266,14 @@ describe("Footer items are icons with a state and a pane", () => {
       "/api/system/ui/status": [
         {
           ...notInstalled["/api/system/ui/status"][0],
-          item: { text: "Background service running", tone: "ok", icon: "bot", actions: [] },
+          item: { text: "Daemon running", tone: "ok", icon: "bot", actions: [] },
         },
       ],
     };
     mockApi(installed);
     renderAt("/doctor");
     const installedDaemon = await within(await screen.findByRole("contentinfo")).findByRole("button", {
-      name: "Background service running, OK",
+      name: "Daemon running, OK",
     });
     await user.click(installedDaemon);
     expect(screen.queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
@@ -338,17 +335,9 @@ describe("Footer items are icons with a state and a pane", () => {
     const panel = await screen.findByRole("region", { name: "Calendar" });
     expect(screen.queryByRole("region", { name: "Calendar summary" })).not.toBeInTheDocument();
     expect(await within(panel).findByText("No calendar connected.")).toBeInTheDocument();
-    expect(
-      await within(panel).findByText("Meeting reminders need the background service on this computer."),
-    ).toBeInTheDocument();
+    expect(await within(panel).findByText(/Meeting reminders are not on for this computer yet/)).toBeInTheDocument();
     await user.click(within(panel).getByRole("button", { name: "Connect a calendar…" }));
     expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Calendar write permissions" })).not.toBeInTheDocument();
-    await user.click(
-      within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Close settings" }),
-    );
-    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Calendar" })).not.toBeInTheDocument();
   });
 
   it("shows current and next meeting together and opens the week", async () => {
@@ -375,7 +364,7 @@ describe("Footer items are icons with a state and a pane", () => {
       },
     });
     const user = userEvent.setup();
-    const { router } = renderAt("/doctor");
+    renderAt("/doctor");
     const footer = await screen.findByRole("contentinfo");
     const calendar = await within(footer).findByRole("button", { name: /^Calendar: In Standup, \d+ min left.*, off$/ });
     expect(calendar).not.toHaveTextContent(/Standup|Review/);
@@ -385,45 +374,18 @@ describe("Footer items are icons with a state and a pane", () => {
     expect(within(summary).getByText("In Standup")).toBeInTheDocument();
     expect(within(summary).getAllByText(/\d+ min left/)[0]).toBeInTheDocument();
     expect(within(summary).getByText(/Next: Review/)).toBeInTheDocument();
-    // Read-only, and no calendar write action exists: no write buttons and no permission link (rx0d).
+    // Read-only: the write actions are not drawn at all, only the way to allow them.
     for (const name of [/^Decline/, /^Extend/, /^Tell the next meeting/])
       expect(within(summary).queryByRole("button", { name })).not.toBeInTheDocument();
-    expect(within(summary).queryByRole("link", { name: "Calendar permissions" })).not.toBeInTheDocument();
+    expect(within(summary).getByRole("link", { name: "Allow your Heinzels to change your calendar" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("settings=connectors"),
+    );
     await user.click(within(summary).getByRole("button", { name: "Open calendar" }));
     const panel = await screen.findByRole("region", { name: "Calendar" });
     expect(await within(panel).findByText("Review")).toBeInTheDocument();
-    await act(async () => {
-      await router.navigate("/doctor?settings=connectors");
-    });
-    await screen.findByRole("dialog", { name: "Settings" });
-    await act(async () => {
-      await router.navigate(-1);
-    });
-    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
-    expect(await screen.findByRole("region", { name: "Calendar" })).toBeVisible();
     // The pane that opened the panel closes, so its bottom row never covers the panel's own.
     expect(screen.queryByRole("region", { name: "Calendar summary" })).not.toBeInTheDocument();
-  });
-
-  it("draws no permission link for a read-only calendar while no write action exists", async () => {
-    const now = noon();
-    const current = {
-      title: "Standup",
-      start: new Date(now - 60_000).toISOString(),
-      end: new Date(now + 300_000).toISOString(),
-    };
-    mockApi({ ...states, "/api/org/agenda": { current, next: null, problem: null, writable: false } });
-    const user = userEvent.setup();
-    renderAt("/doctor");
-    const footer = await screen.findByRole("contentinfo");
-    await user.hover(await within(footer).findByRole("button", { name: /^Calendar: In Standup/ }));
-    const summary = await screen.findByRole("region", { name: "Calendar summary" });
-    expect(within(summary).queryByRole("link", { name: "Calendar permissions" })).not.toBeInTheDocument();
-    expect(
-      within(summary)
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toContain("Open calendar");
   });
 
   it("draws no dead Decline, Extend or running-late button once the calendar is writable", async () => {
@@ -445,7 +407,7 @@ describe("Footer items are icons with a state and a pane", () => {
     // No calendar write operation exists, so no button may promise one.
     for (const name of [/^Decline/, /^Extend/, /^Tell the next meeting/])
       expect(within(summary).queryByRole("button", { name })).not.toBeInTheDocument();
-    expect(within(summary).queryByRole("link", { name: "Calendar permissions" })).not.toBeInTheDocument();
+    expect(within(summary).queryByRole("link", { name: /Allow your Heinzels/ })).not.toBeInTheDocument();
     expect(within(summary).getByRole("button", { name: "Open calendar" })).toBeEnabled();
   });
 
@@ -517,26 +479,6 @@ describe("Footer items are icons with a state and a pane", () => {
     );
   });
 
-  it("shows a release entry's change-log screenshot as a thumbnail in the Versions pane", async () => {
-    mockApi({
-      ...states,
-      "/api/system/changelog":
-        "## [0.4.0] - 2026-10-24 06:10 UTC\n\n### Features\n\n- Something new\n\n" +
-        "  ![The new pane](/changelog-media/0.4.0/new-pane.png)\n",
-    });
-    window.innerWidth = 1280;
-    const user = userEvent.setup();
-    renderAt("/doctor");
-    const bar = (await screen.findByRole("contentinfo")) as HTMLElement;
-    await user.click(await within(bar).findByRole("button", { name: "v0.4.0" }));
-    const pane = await screen.findByRole("region", { name: "v0.4.0" });
-    const thumbnail = await within(pane).findByRole("button", { name: "Enlarge: The new pane" });
-    expect(within(thumbnail).getByRole("img", { name: "The new pane" })).toHaveAttribute(
-      "src",
-      "/changelog-media/0.4.0/new-pane.png",
-    );
-  });
-
   it("shows the backend version, and the desktop app's only inside the desktop app", async () => {
     mockApi(states);
     window.innerWidth = 1280;
@@ -546,7 +488,7 @@ describe("Footer items are icons with a state and a pane", () => {
       await within((await screen.findByRole("contentinfo")) as HTMLElement).findByRole("button", { name: "v0.4.0" }),
     );
     const pane = await screen.findByRole("region", { name: "v0.4.0" });
-    expect(within(pane).getByText("Workspace v0.4.0")).toBeInTheDocument();
+    expect(within(pane).getByText("Backend v0.4.0")).toBeInTheDocument();
     expect(within(pane).queryByText(/Desktop app/)).not.toBeInTheDocument();
     const release = states["/api/system/changelog/released"];
     const released = releaseTime(release.published_at, release.day);
@@ -562,48 +504,6 @@ describe("Footer items are icons with a state and a pane", () => {
         await within((await screen.findByRole("contentinfo")) as HTMLElement).findByRole("button", { name: "v0.4.0" }),
       );
       expect(await screen.findByText("Desktop app v0.9.38")).toBeInTheDocument();
-    } finally {
-      Reflect.deleteProperty(window, "heinzelDesktop");
-    }
-  });
-
-  it("shows the native app's version, build and first-seen time apart from the backend's install time", async () => {
-    mockApi(states);
-    window.innerWidth = 1280;
-    const user = userEvent.setup();
-    const open = async () => {
-      await user.click(
-        await within((await screen.findByRole("contentinfo")) as HTMLElement).findByRole("button", { name: "v0.4.0" }),
-      );
-      return screen.findByRole("region", { name: "v0.4.0" });
-    };
-    const first = renderAt("/doctor");
-    let pane = await open();
-    expect(within(pane).getByText("Workspace installed unknown")).toBeInTheDocument();
-    expect(within(pane).queryByText(/^App v/)).not.toBeInTheDocument();
-    first.unmount();
-    const seen = "2026-11-27T08:15:00Z";
-    mockApi({ ...states, "/api/system/info": { ...states["/api/system/info"], installed: "2026-11-20T10:00:00Z" } });
-    Object.defineProperty(window, "heinzelDesktop", {
-      value: { clientFlavor: "native", appBuild: { version: "0.1.0", build: "7", observedSince: seen } },
-      configurable: true,
-    });
-    try {
-      const second = renderAt("/doctor");
-      pane = await open();
-      expect(within(pane).getByText("App v0.1.0 (build 7)")).toBeInTheDocument();
-      expect(within(pane).getByText(`App build first seen ${zoneDateTime(new Date(seen))}`)).toBeInTheDocument();
-      expect(
-        await within(pane).findByText(`Workspace installed ${zoneDateTime(new Date("2026-11-20T10:00:00Z"))}`),
-      ).toBeInTheDocument();
-      second.unmount();
-      Object.defineProperty(window, "heinzelDesktop", {
-        value: { clientFlavor: "native", appBuild: { version: "0.1.0", build: "7", observedSince: null } },
-        configurable: true,
-      });
-      renderAt("/doctor");
-      pane = await open();
-      expect(within(pane).getByText("App build first seen unknown")).toBeInTheDocument();
     } finally {
       Reflect.deleteProperty(window, "heinzelDesktop");
     }
@@ -644,32 +544,5 @@ describe("Footer items are icons with a state and a pane", () => {
       await client.refetchQueries({ queryKey: ["system", "changelog", "released", current.version], exact: true });
     });
     await waitFor(() => expect(within(pane).queryByText(/^Released /)).not.toBeInTheDocument());
-  });
-});
-
-describe("calendarActions", () => {
-  const draw = (writable: boolean | null | undefined, writeActions: readonly string[]) =>
-    render(
-      <MemoryRouter>
-        {calendarActions({ active: null, upcoming: null, onOpen: () => {}, full: true, writable, writeActions })}
-      </MemoryRouter>,
-    );
-
-  it("asks for calendar permissions only when a write action exists and the calendar is read-only", () => {
-    draw(false, ["decline"]);
-    expect(screen.getByRole("link", { name: "Calendar permissions" })).toBeInTheDocument();
-  });
-
-  it("asks nothing while the build has no calendar write action", () => {
-    expect(CALENDAR_WRITE_ACTIONS).toEqual([]);
-    draw(false, CALENDAR_WRITE_ACTIONS);
-    expect(screen.queryByRole("link", { name: "Calendar permissions" })).not.toBeInTheDocument();
-  });
-
-  it("asks nothing when writing is allowed or unknown", () => {
-    draw(true, ["decline"]);
-    draw(null, ["decline"]);
-    draw(undefined, ["decline"]);
-    expect(screen.queryByRole("link", { name: "Calendar permissions" })).not.toBeInTheDocument();
   });
 });

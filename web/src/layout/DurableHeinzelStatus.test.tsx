@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { shell } from "@/test/fixtures";
-import { expectPane, expectReadmeRow } from "@/test/pane";
+import { expectPane } from "@/test/pane";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -32,24 +32,6 @@ const sessions = [
 ];
 
 describe("The durable Heinzel footer control", () => {
-  it("matches its README row: empty status; divider; [+ Create a personal Heinzel] [chat] (43q.1)", async () => {
-    mockApi({ ...shell, "/api/heinzel/sessions": { sessions: [] } });
-    renderAt("/doctor");
-    fireEvent.click(await screen.findByRole("button", { name: "0 Heinzelmännchen, off" }));
-    const panel = await screen.findByRole("region", { name: "Heinzelmännchen" });
-    await within(panel).findByText("No persisted Heinzels yet.");
-    expectReadmeRow(panel, "Create a personal Heinzel", ["Open chat"]);
-  });
-
-  it("leads with Open chat once Heinzels exist (43q.1)", async () => {
-    mockApi({ ...shell, "/api/heinzel/sessions": { sessions } });
-    renderAt("/doctor");
-    fireEvent.click(await screen.findByRole("button", { name: "4 Heinzelmännchen, off" }));
-    const panel = await screen.findByRole("region", { name: "Heinzelmännchen" });
-    await within(panel).findByText("4 persisted personal Heinzels");
-    expectReadmeRow(panel, "Open chat", []);
-  });
-
   it("counts persisted sessions and reports only lifecycle states returned by the service", async () => {
     mockApi({ ...shell, "/api/heinzel/sessions": { sessions } });
     renderAt("/doctor");

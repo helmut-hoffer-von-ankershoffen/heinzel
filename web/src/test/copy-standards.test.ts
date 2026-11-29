@@ -12,8 +12,7 @@ const MAX = 60;
 const PLACEHOLDER = 12;
 const PANE =
   /^(contrib\.toggle|daemon|lifecycle|durable|pluginsPending|updates|autoUpdate|notify|plugins\.operation|op)\./;
-// "backend": the hz side is the Workspace in every user-facing string (owner, 2026-11-28).
-const BANNED = /\b(requested|applied|verified|owning|apply|intent|mapping|origin|handler|readiness|backend)\b/i;
+const BANNED = /\b(requested|applied|verified|owning|apply|intent|mapping|origin|handler|readiness)\b/i;
 
 const ALLOW: Record<string, string> = {
   "durable.failed": "sweep backlog: durable and operation copy, rewrite when the pane is next touched",

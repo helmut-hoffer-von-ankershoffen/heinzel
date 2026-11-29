@@ -1,9 +1,5 @@
 """How the CLI head presents configuration."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.config._models",
-]
-
 import json
 
 from rich.console import Group, RenderableType

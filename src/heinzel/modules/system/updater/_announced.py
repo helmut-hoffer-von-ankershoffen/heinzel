@@ -404,22 +404,6 @@ def trial_environment(scratch: Path, environ: Mapping[str, str], config: Path) -
     return env
 
 
-INTERRUPTIBLE = (
-    "import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])"
-)
-"""Starts a trial's command with SIGINT at its default, in the same process (it replaces itself with the command).
-
-A process started by a background shell job or under `nohup` ignores SIGINT, and every child inherits that. The trial
-is stopped with SIGINT, so a server that started with SIGINT ignored would stop the trial only after the wait and the
-kill. A function run between fork and exec would do the same, but is not safe in a process with threads.
-"""
-
-
-def interruptible(command: Sequence[str]) -> list[str]:
-    """`command`, started so that SIGINT stops it whatever this process inherited for that signal."""
-    return [sys.executable, "-I", "-S", "-c", INTERRUPTIBLE, *command]
-
-
 def trial_start(
     version: str,
     timeout: float = TRIAL_SECONDS,
@@ -436,7 +420,7 @@ def trial_start(
     with tempfile.TemporaryDirectory(prefix="hz-trial-") as scratch:
         try:
             env = trial_environment(Path(scratch), os.environ, user_config_dir())
-            child = runner.spawn(interruptible(command), env=env, capture=True)
+            child = runner.spawn(command, env=env, capture=True)
         except OSError:
             return False
         lines: list[str] = []

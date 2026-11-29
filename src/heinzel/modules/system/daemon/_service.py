@@ -7,20 +7,6 @@ The service reads only user-scope configuration (site and user files and the env
 `hz.toml`), so the unit, the receipts and the logs are the same wherever `hz` runs, and a repository can't move them.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.daemon",
-    "heinzel.modules.system.daemon._abandoned_mutation",
-    "heinzel.modules.system.daemon._alarming",
-    "heinzel.modules.system.daemon._handover_files",
-    "heinzel.modules.system.daemon._jobs",
-    "heinzel.modules.system.daemon._ledger",
-    "heinzel.modules.system.daemon._manager_commands",
-    "heinzel.modules.system.daemon._models",
-    "heinzel.modules.system.daemon._mutation_scope",
-    "heinzel.modules.system.daemon._ownership",
-    "heinzel.modules.system.daemon._units",
-]
-
 import json
 import logging
 import os
@@ -33,6 +19,7 @@ import time
 import tomllib
 from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager, suppress
+from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -75,11 +62,18 @@ from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _process_birth
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._abandoned_mutation import host_boot, mutation_record
-from heinzel.modules.system.daemon._alarming import alarming_jobs
-from heinzel.modules.system.daemon._handover_files import handover_absolute_path as _handover_absolute_path
-from heinzel.modules.system.daemon._handover_files import invalid_handover as _invalid_handover
-from heinzel.modules.system.daemon._handover_files import safely_absent as _safely_absent
-from heinzel.modules.system.daemon._handover_files import verified_handover_file as _open_verified_handover_file
+from heinzel.modules.system.daemon._handover_files import (
+    handover_absolute_path as _handover_absolute_path,
+)
+from heinzel.modules.system.daemon._handover_files import (
+    invalid_handover as _invalid_handover,
+)
+from heinzel.modules.system.daemon._handover_files import (
+    safely_absent as _safely_absent,
+)
+from heinzel.modules.system.daemon._handover_files import (
+    verified_handover_file as _open_verified_handover_file,
+)
 from heinzel.modules.system.daemon._handover_request import (
     MAX_BOOT_IDENTITY,
     MAX_HANDOVER_CONTRIBUTIONS,
@@ -87,12 +81,19 @@ from heinzel.modules.system.daemon._handover_request import (
     MAX_OBSERVATION_BYTES,
     STALE_TICKS,
 )
-from heinzel.modules.system.daemon._handover_request import HandoverRequests as _HandoverRequest
-from heinzel.modules.system.daemon._handover_request import heartbeat_covers as _heartbeat_covers
-from heinzel.modules.system.daemon._jobs import Due, Job
+from heinzel.modules.system.daemon._handover_request import (
+    HandoverRequests as _HandoverRequest,
+)
+from heinzel.modules.system.daemon._handover_request import (
+    heartbeat_covers as _heartbeat_covers,
+)
 from heinzel.modules.system.daemon._ledger import Ledger
-from heinzel.modules.system.daemon._manager_commands import linux_user_manager_identity as _linux_user_manager_identity
-from heinzel.modules.system.daemon._manager_commands import quiescence_command as _quiescence_command
+from heinzel.modules.system.daemon._manager_commands import (
+    linux_user_manager_identity as _linux_user_manager_identity,
+)
+from heinzel.modules.system.daemon._manager_commands import (
+    quiescence_command as _quiescence_command,
+)
 from heinzel.modules.system.daemon._models import (
     DaemonSettings,
     DaemonStatus,
@@ -107,13 +108,19 @@ from heinzel.modules.system.daemon._models import (
     Uninstalled,
     Wake,
 )
-from heinzel.modules.system.daemon._mutation_scope import MutationAuthority as _MutationAuthority
-from heinzel.modules.system.daemon._mutation_scope import MutationScope as _MutationScope
-from heinzel.modules.system.daemon._ownership import ManagerState, profile_digest, profile_environment
+from heinzel.modules.system.daemon._mutation_scope import (
+    MutationAuthority as _MutationAuthority,
+)
+from heinzel.modules.system.daemon._mutation_scope import (
+    MutationScope as _MutationScope,
+)
+from heinzel.modules.system.daemon._ownership import (
+    ManagerState,
+    profile_digest,
+    profile_environment,
+)
 from heinzel.modules.system.daemon._quiescence import QuiescenceChecks as _Quiescence
 from heinzel.modules.system.daemon._removal import OfflineRemoval as _Removal
-from heinzel.modules.system.daemon._resident import RESIDENT_INTERVAL_MINUTES, ResidentView, resident_view
-from heinzel.modules.system.daemon._resident import ResidentService as _Resident
 from heinzel.modules.system.daemon._runtime import (
     Outcome,
     Runner,
@@ -129,15 +136,18 @@ from heinzel.modules.system.daemon._runtime import (
     within,
     write_private,
 )
-from heinzel.modules.system.daemon._unit_plan import UnitPlan as _UnitPlan
 from heinzel.modules.system.daemon._units import (
     LABEL,
     LOGIN_ITEM_HINT,
-    MODES,
     NOTIFIER_APP,
     PLATFORMS,
     SYSTEMD_NAME,
     check_interval,
+    launchd_plist,
+    plist_path,
+    systemd_paths,
+    systemd_service,
+    systemd_timer,
 )
 
 if TYPE_CHECKING:
@@ -154,6 +164,23 @@ LIFECYCLE_POLL_SECONDS = 2.0
 UUID_TEXT_LENGTH = 36
 LINUX_BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 MACOS_BOOT_ID_COMMAND = "/usr/sbin/sysctl"
+
+
+@dataclass(frozen=True, slots=True)
+class Job:
+    """A registered job under its id, `<module>:<job>`."""
+
+    id: str
+    let: JobLet
+
+
+@dataclass(frozen=True, slots=True)
+class Due:
+    """A slot to handle in this tick: run it, or record why it is skipped."""
+
+    slot: datetime
+    wake: Wake
+    skip: str | None = None
 
 
 def notifier_in_applications() -> bool:
@@ -186,6 +213,15 @@ def _platform_boot_identity(platform: str, runner: Runner, linux_path: Path = LI
         return None
 
 
+def _failed_once_after_success(ledger: Ledger, job: str) -> bool:
+    """Whether the job's newest run failed and the run before it worked; skipped slots don't count as runs."""
+    try:
+        ran = [receipt for receipt in ledger.chain(job) if receipt.disposition is not Disposition.SKIPPED]
+    except HeinzelError:
+        return False
+    return len(ran) > 1 and ran[-1].disposition is Disposition.FAILED and ran[-2].disposition is Disposition.RENDERED
+
+
 _HOLDERS = {"tick": "the background service's current run of its jobs", "other": "an update or another Heinzel change"}
 """Plain words for who holds the lifecycle lock, by the stable token the log records."""
 
@@ -198,7 +234,7 @@ def _budget(seconds: float) -> str:
     return f"{seconds:g} s" if seconds < _SECONDS_SHOWN_BELOW else f"{round(seconds / 60)} min"
 
 
-class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPlan):
+class DaemonService(_Quiescence, _HandoverRequest, _Removal):
     """Installs, inspects and pauses the daemon, and runs ticks."""
 
     def __init__(  # noqa: PLR0913, PLR0917 - the seams tests replace, all defaulted
@@ -284,7 +320,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         self.compile_error: str | None = None
         """Why compiling jobs failed the last time they were listed; None when it worked."""
         self._profile = profile_environment(settings, daemon, profile_config or Config.empty())
-        self._daemon = daemon
         self.unit_dir = daemon.unit_dir
         self.receipts_dir = settings.data_dir / "receipts"
         self.state_dir = settings.state_dir / "daemon"
@@ -374,25 +409,16 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             "Nothing was changed; `hz system daemon status` and `hz system doctor` show the service."
         )
 
-    def install(
-        self, interval: timedelta, *, dry_run: bool = False, notifier: bool = True, mode: str | None = None
-    ) -> Installed:
+    def install(self, interval: timedelta, *, dry_run: bool = False, notifier: bool = True) -> Installed:
         """Install under the lifecycle writer lock, or report a concurrent change.
-
-        `mode` is `resident` (one supervisor, ADR 0169) or `tick` (a timer every `interval`, ADR 0020); by default
-        the `mode` setting.
 
         Raises:
             HeinzelError: If another lifecycle writer is active or installation fails.
         """
-        mode = mode or self._daemon.mode
-        if mode not in MODES:
-            msg = f"The mode must be resident or tick, not {mode!r}."
-            raise HeinzelError(msg)
         self._minutes(interval)
         self._unit_paths()
         if dry_run:
-            return self._install_locked(interval, dry_run=True, notifier=notifier, mode=mode)
+            return self._install_locked(interval, dry_run=True, notifier=notifier)
         if not self.await_lifecycle():
             raise HeinzelError(self._lifecycle_refusal(busy=True))
         self._recover_abandoned_mutation()
@@ -406,7 +432,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             if self._handover_pending():
                 msg = "The daemon lifecycle is changing or requires recovery; inspect it before installing."
                 raise HeinzelError(msg)
-            return self._install_locked(interval, notifier=notifier, mode=mode)
+            return self._install_locked(interval, notifier=notifier)
 
     def _capture_install_files(self) -> dict[Path, bytes | None]:
         result: dict[Path, bytes | None] = {}
@@ -428,13 +454,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         return result
 
     def _install_locked(
-        self,
-        interval: timedelta,
-        *,
-        dry_run: bool = False,
-        notifier: bool = True,
-        operation: str = "system.daemon",
-        mode: str = "tick",
+        self, interval: timedelta, *, dry_run: bool = False, notifier: bool = True, operation: str = "system.daemon"
     ) -> Installed:
         """Replace only an exact owned profile, retaining existing activation and truthful recovery.
 
@@ -442,9 +462,9 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             HeinzelError: If identity is foreign, changes, or loading/recovery cannot be verified.
             OSError: If the private files cannot be observed or written.
         """
-        minutes = RESIDENT_INTERVAL_MINUTES if mode == "resident" else self._minutes(interval)
+        minutes = self._minutes(interval)
         executable = self._shim(dry_run=dry_run)
-        files = self._unit_files(executable, minutes, mode)
+        files = self._unit_files(executable, minutes)
         if dry_run:
             return Installed(
                 platform=self._platform,
@@ -453,7 +473,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 files=files,
                 commands=[],
                 dry_run=True,
-                mode=mode,
             )
         original = self._capture_install_files()
         log_directory = _handover_absolute_path(self.log_path.parent)
@@ -461,12 +480,12 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             private_directory(log_directory, create=False)
         original_request = self._validated_install_history()
         previous = self.owned_manager_state(executable.parent)
-        if previous.pid is not None and self._mode() != "resident":  # a resident supervisor drains when stopped
+        if previous.pid is not None:
             msg = "An owned daemon tick is still running; nothing was replaced. Inspect status after it finishes."
             raise HeinzelError(msg)
         existing = any(content is not None for content in original.values())
         wanted = previous if existing else ManagerState(registered=True, active=True, enabled=True)
-        commands = self._install_commands(previous, wanted, mode)
+        commands = self._install_commands(previous, wanted)
         darwin = self._platform == "darwin"
         phases = Phases(
             self._kernel.resolve(Progress),
@@ -491,7 +510,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             self.state_dir / "install.json": json.dumps(
                 {
                     "interval_minutes": minutes,
-                    "mode": mode,
                     "executable": str(executable),
                     "platform": self._platform,
                     "installed_at": self._clock().isoformat(),
@@ -535,7 +553,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             commands=commands,
             dry_run=False,
             hint=hint,
-            mode=mode,
         )
 
     def _validated_install_history(self) -> str | None:
@@ -571,6 +588,23 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 write_private(path, content, shared_dir=True)
             expected[path] = content.encode()
 
+    def _install_commands(self, previous: ManagerState, wanted: ManagerState) -> list[list[str]]:
+        if self._platform == "darwin":
+            return [
+                *([["/bin/launchctl", "bootout", f"gui/{self._uid()}/{LABEL}"]] if previous.registered else []),
+                *(
+                    [["/bin/launchctl", "bootstrap", f"gui/{self._uid()}", str(plist_path(self.unit_dir))]]
+                    if wanted.registered
+                    else []
+                ),
+            ]
+        timer = f"{SYSTEMD_NAME}.timer"
+        return [
+            ["/usr/bin/systemctl", "--user", "daemon-reload"],
+            ["/usr/bin/systemctl", "--user", "enable" if wanted.enabled else "disable", timer],
+            ["/usr/bin/systemctl", "--user", "restart" if wanted.active else "stop", timer],
+        ]
+
     def _load_and_verify(
         self, phases: Phases, commands: list[list[str]], executable: Path, wanted: ManagerState
     ) -> None:
@@ -605,7 +639,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
     ) -> bool:
         try:
             current = self.owned_manager_state(executable.parent)
-            if current.pid is not None and self._mode() != "resident":
+            if current.pid is not None:
                 return False
             if self._platform == "darwin" and current.registered:
                 stopped = self.owned_manager_command(["/bin/launchctl", "bootout", f"gui/{self._uid()}/{LABEL}"])
@@ -614,7 +648,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             restoring = self._capture_install_files()
             self._restore_units(original, expected=restoring)
             for command in self._install_commands(
-                ManagerState(registered=False, active=False, enabled=False), previous, self._mode()
+                ManagerState(registered=False, active=False, enabled=False), previous
             ):
                 result = self.owned_manager_command(command)
                 if result.returncode != 0:
@@ -711,9 +745,8 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             if not installed or "interval_minutes" not in recorded:
                 return Restarted(restarted=False, version=__version__, interval_minutes=None)
             minutes = int(recorded["interval_minutes"])
-            mode = self._wanted_mode()
-            self._install_locked(timedelta(minutes=minutes), operation="system.daemon.restart", mode=mode)
-            return Restarted(restarted=True, version=__version__, interval_minutes=minutes, mode=mode)
+            self._install_locked(timedelta(minutes=minutes), operation="system.daemon.restart")
+            return Restarted(restarted=True, version=__version__, interval_minutes=minutes)
 
     def capture_handover(self) -> DaemonHandoverPlan:
         """Observe pre-change eligibility without installing, loading or starting a daemon.
@@ -830,8 +863,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         executable = self._shim(dry_run=False)
         before = self._capture_install_files()
         previous = self.owned_manager_state(executable.parent)
-        resident = self._mode() == "resident"
-        if previous.pid is not None and not resident:
+        if previous.pid is not None:
             msg = "A daemon tick is still running; no service or files were removed."
             raise HeinzelError(msg)
         history = self._capture_uninstall_history(before)
@@ -855,10 +887,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     raise HeinzelError(msg)
                 commands.append(command)
                 self.owned_manager_command(command)
-                if resident and self._platform == "linux":  # the supervisor drains on SIGTERM
-                    command = ["/usr/bin/systemctl", "--user", "stop", f"{SYSTEMD_NAME}.service"]
-                    commands.append(command)
-                    self.owned_manager_command(command)
             stopped = self.owned_manager_state(executable.parent)
             if stopped.active or stopped.pid is not None or (self._platform == "darwin" and stopped.registered):
                 msg = "The daemon is not confirmed stopped; its definitions and recovery gate were retained."
@@ -917,13 +945,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 loaded = self.owned_manager_state(executable.parent).active
         except (OSError, ValueError, HeinzelError):
             owned = False
-        resident = resident_view(heartbeat, self._clock()) if installed else ResidentView()
         return DaemonStatus(
-            mode=self._mode() if installed else None,
-            supervisor=resident.supervisor,
-            tasks=resident.tasks,
-            keeping=resident.keeping,
-            overdue=resident.overdue,
             owned=owned,
             platform=self._platform,
             installed=installed,
@@ -935,7 +957,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             last_tick_interval_minutes=tick_interval,
             jobs=len(jobs),
             failing=[job.job for job in jobs if job.problem or job.last_disposition is Disposition.FAILED],
-            alarming=alarming_jobs(jobs, Ledger(self.receipts_dir), self._clock(), self._zone),
             version=version,
             installed_version=installed_version,
             installed_at=self._state_timestamp(recorded, "installed_at") if installed else None,
@@ -1071,7 +1092,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     fix="See `hz system daemon logs`; `hz heinzel check` lists problems in contracts",
                 )
             )
-        failing = alarming_jobs(self.jobs(), Ledger(self.receipts_dir), self._clock(), self._zone)
+        failing = self._failing_for_doctor()
         if failing:
             checks.append(
                 Check(
@@ -1083,13 +1104,29 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             )
         return checks
 
+    def _failing_for_doctor(self) -> list[str]:
+        """Jobs the doctor reports: one failed run right after a good one is a hiccup, not yet a problem.
+
+        `status().failing` still names every job whose last run failed. The doctor, and the notice it raises, wait
+        for the second failed run in a row, so one unreachable feed doesn't degrade the whole installation.
+        """
+        ledger = Ledger(self.receipts_dir)
+        failing: list[str] = []
+        for job in self.jobs():
+            if job.problem is None and job.last_disposition is not Disposition.FAILED:
+                continue
+            if job.problem is None and _failed_once_after_success(ledger, job.job):
+                continue
+            failing.append(job.job)
+        return failing
+
     def jobs(self) -> list[JobInfo]:
         """Every job the kernel knows, with its schedule, next slot and last run; a damaged ledger is a problem."""
         ledger = Ledger(self.receipts_dir)
         now = self._clock()
         infos: list[JobInfo] = []
         for job in self._jobs():
-            problem = _problem(job)
+            problem = schedule.problem(job.let.schedule)
             try:
                 last = ledger.last(job.id)
             except HeinzelError as exc:
@@ -1104,11 +1141,8 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     retries=job.let.retries,
                     catch_up=job.let.catch_up,
                     next_run=None
-                    if _problem(job) or job.let.resident
-                    else schedule.next_due(job.let.schedule, job.let.every, now, self._zone),
-                    trigger=job.let.trigger,
-                    every_seconds=job.let.every.total_seconds() if job.let.every else None,
-                    max_parallel=job.let.max_parallel,
+                    if schedule.problem(job.let.schedule)
+                    else schedule.next_slot(job.let.schedule, now, self._zone),
                     last_disposition=last.disposition if last else None,
                     last_as_of=last.as_of if last else None,
                     problem=problem,
@@ -1202,7 +1236,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                         heartbeat["version"] = __version__
                         self._settle_handover_locked(handover, now)
                     self._write_state("heartbeat.json", heartbeat)
-                    self._request_migration(log, scheduled=manager_bound and job is None)
                     self._post_notices(log)
                     log.write(logging.INFO, f"tick done: {len(runs)} run(s)")
                 finally:
@@ -1476,7 +1509,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             log.write(logging.WARNING, f"receipt file {name} is unreadable and was ignored")
         runs: list[JobRun] = []
         for job in jobs:
-            problem = _problem(job)
+            problem = schedule.problem(job.let.schedule)
             if problem and manual is None:
                 log.write(logging.ERROR, problem, job=job.id)
                 runs.append(_failed(job, now, problem))
@@ -1544,10 +1577,8 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         """
         if manual is not None:
             skip = "this job only runs on its scheduled slots" if job.let.scheduled_only else None
-            if job.let.resident:
-                skip = "a resident job runs only in the resident background service"
             return [Due(now, Wake.MANUAL, skip)]
-        if _problem(job) or job.let.resident:
+        if schedule.problem(job.let.schedule):
             return []
         interval = timedelta(minutes=self._interval())
         cadence = tick_interval() or interval
@@ -1568,10 +1599,10 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             after = now - interval
         else:
             after = last.as_of if last is not None else start
-        rule, every = job.let.schedule, job.let.every
+        rule = job.let.schedule
         if job.let.catch_up is CatchUp.ALL:
-            return [Due(slot, Wake.SCHEDULE) for slot in schedule.due_slots(rule, every, after, now, self._zone)]
-        slot = schedule.latest_due(rule, every, after, now, self._zone)
+            return [Due(slot, Wake.SCHEDULE) for slot in schedule.slots(rule, after, now, self._zone)]
+        slot = schedule.latest(rule, after, now, self._zone)
         if slot is None:
             return []
         if job.let.catch_up is CatchUp.SKIP and now - slot > interval:
@@ -1697,6 +1728,20 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             raise HeinzelError(msg)
         return Path(result.stdout.strip()) / "hz"
 
+    def _unit_paths(self) -> list[Path]:
+        if self._platform == "darwin":
+            return [plist_path(self.unit_dir)]
+        if self._platform == "linux":
+            return list(systemd_paths(self.unit_dir))
+        msg = f"The daemon supports macOS (launchd) and Linux (systemd), not {self._platform}."
+        raise HeinzelError(msg)
+
+    def _unit_files(self, executable: Path, minutes: int) -> dict[Path, str]:
+        paths = self._unit_paths()
+        if self._platform == "darwin":
+            return {paths[0]: launchd_plist(executable, minutes, self.log_path.parent, self._profile)}
+        return {paths[0]: systemd_service(executable, self._profile), paths[1]: systemd_timer(minutes)}
+
     def _command(self, executable: str, *args: str) -> list[str]:
         """A command with its executable resolved on PATH.
 
@@ -1719,11 +1764,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
 
     def _write_state(self, name: str, data: dict[str, str | int]) -> None:
         write_private(self.state_dir / name, json.dumps(data, indent=2) + "\n")
-
-
-def _problem(job: Job) -> str | None:
-    """Why a cron job's schedule can't be used; interval and resident jobs have none to check."""
-    return schedule.problem(job.let.schedule) if job.let.trigger == "cron" else None
 
 
 def _failed(job: Job, now: datetime, error: str) -> JobRun:

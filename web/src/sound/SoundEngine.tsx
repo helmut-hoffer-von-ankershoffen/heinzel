@@ -13,7 +13,6 @@ import { isIOS } from "@/lib/browser";
 import { AlbumControls } from "./AlbumControls";
 import { AlbumVisual } from "./AlbumVisual";
 import { ALBUM_TITLE, nativeAlbum, restoreAlbumFromHost, useAlbum } from "./album";
-import { albumShareTarget } from "./album-links";
 import { setDocked } from "./dock";
 import { type Inputs, rampSeconds, type Signals, targetGain, type Why, why } from "./machine";
 import { type EarconView, type LayerView, Mixer } from "./mixer";
@@ -33,18 +32,7 @@ import {
   useSoundscapes,
 } from "./queries";
 import { StreamPlayer } from "./StreamPlayer";
-import {
-  closeAlbum,
-  fail,
-  finishAlbumSession,
-  pause,
-  resume,
-  selectAlbum,
-  showAlbumCover,
-  soundState,
-  stop,
-  useSound,
-} from "./store";
+import { closeAlbum, fail, pause, resume, selectAlbum, soundState, stop, useSound } from "./store";
 
 const SUSPENDED_MS = 1500;
 
@@ -65,19 +53,9 @@ export function SoundEngine() {
   const sound = useSound();
   const album = useAlbum();
   const [showTrackPicker, setShowTrackPicker] = useState(false);
-  const hostWasActive = useRef(false);
-  const hostTrack = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     // Download state and a remembered title do not express playback intent.
-    if ((album?.playing || album?.active) && !soundState().albumSelected) selectAlbum(album.albumArtwork ?? false);
-    // The art follows the host's real state: its own word where it reports one (iOS), else a track change made
-    // anywhere (Next, the widget, the system player) shows that track rather than the cover picked earlier.
-    const track = album?.media?.selectedTrackID;
-    if (typeof album?.albumArtwork === "boolean") showAlbumCover(album.albumArtwork);
-    else if (track && hostTrack.current !== undefined && track !== hostTrack.current) showAlbumCover(false);
-    hostTrack.current = track;
-    if (hostWasActive.current && album?.active === false && !album.playing) finishAlbumSession();
-    hostWasActive.current = album?.active === true;
+    if (album?.playing && !soundState().albumSelected) selectAlbum();
   }, [album]);
   useEffect(() => {
     const openDock = (event: Event) => {
@@ -165,7 +143,6 @@ export function SoundEngine() {
         host="Latent Heinzels"
         sourceUrl="https://latentheinzels.heinzel.team/"
         artwork={<AlbumVisual album={sound.albumCover ? null : album} />}
-        share={albumShareTarget(album?.media?.selectedTrackID, album?.title ?? ALBUM_TITLE)}
         onClose={() => {
           setShowTrackPicker(false);
           void closeAlbum();

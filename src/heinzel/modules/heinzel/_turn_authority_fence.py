@@ -4,10 +4,6 @@ Grant mutations must take the same writer before changing policy. This lease is 
 policy grant, or a guarantee for mutation paths that bypass the repository lock.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._session_protocol",
-]
-
 from collections.abc import Callable
 
 from heinzel import HeinzelError, SessionWriter

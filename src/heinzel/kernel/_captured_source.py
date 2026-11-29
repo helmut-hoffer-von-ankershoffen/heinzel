@@ -1,15 +1,36 @@
-"""Host execution marker for source-captured plugin initialization.
+"""Host execution marker for source-captured plugin initialization."""
 
-Historical import path of `heinzel.services.core._captured_source`, sharing its globals, classes and patch points.
-"""
+import inspect
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
-import sys
+_active: ContextVar[tuple[dict[str, object], Callable[[], bool]] | None] = ContextVar("captured_source", default=None)
 
-from heinzel.services.core import _captured_source
 
-executing_captured_source = _captured_source.executing_captured_source
-captured_source_active = _captured_source.captured_source_active
+@contextmanager
+def executing_captured_source(module_globals: dict[str, object], verify: Callable[[], bool]) -> Generator[None]:
+    """Set the host-owned marker only for one captured module execution."""
+    token = _active.set((module_globals, verify))
+    try:
+        yield
+    finally:
+        _active.reset(token)
 
-# Explicit re-exports advertise the historical API to static consumers. Runtime imports share the moved module's
-# globals, so a patch set at either path reaches every caller.
-sys.modules[__name__] = _captured_source
+
+def captured_source_active() -> bool:
+    """Whether the calling module is currently executing under the host's captured source loader.
+
+    This reports source-loading context only. It does not grant access, establish publisher trust, or approve a read.
+    """
+    marker = _active.get()
+    frame = inspect.currentframe()
+    try:
+        if marker is None or frame is None or frame.f_back is None or frame.f_back.f_globals is not marker[0]:
+            return False
+        try:
+            return marker[1]()
+        except Exception:  # noqa: BLE001 - an unavailable source must not claim capture
+            return False
+    finally:
+        del frame

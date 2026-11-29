@@ -16,8 +16,6 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
-
 pytestmark = [pytest.mark.e2e, pytest.mark.real_system]
 
 REPO = Path(__file__).resolve().parents[2]
@@ -39,11 +37,7 @@ def test_countdown_postpone_and_apply_with_a_fake_newer_release(tmp_path):
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
     subprocess.run(
-        [*run, "exec", "playwright-core", "install", "chromium"],
-        cwd=REPO,
-        check=True,
-        timeout=scaled(900),
-        capture_output=True,
+        [*run, "exec", "playwright-core", "install", "chromium"], cwd=REPO, check=True, timeout=900, capture_output=True
     )
     fake = tmp_path / "fake-release"
     fake.mkdir()
@@ -55,8 +49,6 @@ def test_countdown_postpone_and_apply_with_a_fake_newer_release(tmp_path):
         "HZ_STATE_DIR": str(tmp_path / "state"),
         "HZ_LOG_DIR": str(tmp_path / "log"),
         "HZ_SYSTEM_DAEMON__UNIT_DIR": str(tmp_path / "units"),
-        # HOME stays the real one here, so the MCP server switches must not be read from or written to it (ADR 0146).
-        "HZ_CLAUDE_SWITCH_DIR": str(tmp_path / "switch"),
         "HZ_SYSTEM_CREDENTIAL__BACKEND": "environment",
         # This is an existing installation's update journey, with a profile already supplied through normal config.
         # First-run setup is exercised separately by the onboarding and CLI setup journeys.
@@ -95,15 +87,15 @@ def test_countdown_postpone_and_apply_with_a_fake_newer_release(tmp_path):
             capture_output=True,
             text=True,
             check=False,
-            timeout=scaled(400),
+            timeout=400,
         )
     finally:
         ui.send_signal(signal.SIGINT)
         try:
-            ui.wait(scaled(30))
+            ui.wait(30)
         except subprocess.TimeoutExpired:
             ui.kill()
-            ui.wait(scaled(30))
+            ui.wait(30)
         for stream in (ui.stdout, log_file):
             if stream is not None:
                 stream.close()
@@ -113,7 +105,7 @@ def test_countdown_postpone_and_apply_with_a_fake_newer_release(tmp_path):
     assert result["footerEnabled"] is True
     assert result["settingsShowsFooterOff"] is True
     assert result["footerShowsSettingsOn"] is True
-    assert "Heinzelmännchen updates itself in" in result["text"]
+    assert "hz updates itself in" in result["text"]
     assert "hz 99.0.0, heinzel-example 9.0.0" in result["text"]
     assert result["buttons"] == ["Postpone 1 hour"]
     assert 26 <= result["first"] <= 30  # every window sees the countdown within seconds

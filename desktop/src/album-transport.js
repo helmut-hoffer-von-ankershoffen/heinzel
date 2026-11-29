@@ -227,6 +227,7 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
       observe(state);
     } else if (!["status", "catalog"].includes(action)) {
       revision++;
+      const wasPlaying = playing;
       const oldIndex = index;
       if (action === "select") index = album.tracks.findIndex(t => t.id === options.trackID);
       if (action === "next") index = (index + 1) % album.tracks.length;
@@ -235,8 +236,8 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
       if (!sourced || oldIndex !== index || action === "next" || action === "previous") {
         await source(); sourced = true;
       }
-      // Choosing a track is a transport intent: it moves to that track and starts it.
-      observe(await audio("play"));
+      if (action !== "select" || wasPlaying) observe(await audio("play"));
+      else observe(await audio("status"));
 
     }
     emit(); return snapshot();

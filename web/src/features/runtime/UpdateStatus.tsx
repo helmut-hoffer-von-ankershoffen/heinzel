@@ -14,7 +14,6 @@ import {
   canVerifyUpdate,
   finishUpdate,
   loadInstalledCore,
-  PlanChanged,
   pendingUpdate,
   readUpdatePlan,
   readUpdateStatus,
@@ -24,7 +23,6 @@ import {
 } from "@/features/runtime/updates/controller";
 import { desktopRestartTarget, localMacClient, useDesktopCountdown } from "@/features/runtime/updates/desktopCountdown";
 import { PluginUnpin } from "@/features/runtime/updates/PluginUnpin";
-import { UpdateLogs } from "@/features/runtime/updates/UpdateLogs";
 import { UpdatePlanDetails } from "@/features/runtime/updates/UpdatePlanDetails";
 import { describe, partSegments } from "@/features/runtime/updates/updateState";
 import { reloadHeld, saveOpenWork, workOnScreen } from "@/features/runtime/updates/work";
@@ -203,7 +201,6 @@ export function UpdateStatus() {
           setRecovery("inspect");
         }
       }
-      if (manual && error instanceof PlanChanged && error.plan && mounted.current) manual.showChangedPlan(error.plan);
       if (manual) throw error; // the same dialog shows why, with the steps so far
     } finally {
       active.current = null;
@@ -348,18 +345,19 @@ export function UpdateStatus() {
         // The lead is what the pane is for: finish a pending update, else install one; checking again is an icon.
         <>
           {recovery === "verify" && (
-            <PaneAction icon={RotateCcw} disabled={busy} onClick={() => void run(true)}>
+            <PaneAction icon={RotateCcw} primary disabled={busy} onClick={() => void run(true)}>
               {t("updates.verify")}
             </PaneAction>
           )}
           {canLoad && (
-            <PaneAction icon={RotateCcw} onClick={() => void run(false, installedCore)}>
+            <PaneAction icon={RotateCcw} primary onClick={() => void run(false, installedCore)}>
               {t("updates.loadInstalled", { version: installedCore })}
             </PaneAction>
           )}
           {canUpdateDesktop && (
             <PaneAction
               icon={manualRestart ? RotateCcw : Download}
+              primary={view.count === 0}
               onClick={() => {
                 countdown.cancel();
                 runDesktopUpdate(false);
@@ -369,7 +367,7 @@ export function UpdateStatus() {
             </PaneAction>
           )}
           {canUpdate && (
-            <PaneAction icon={Download} disabled={preview.isPending} onClick={install}>
+            <PaneAction icon={Download} primary={view.count > 0} disabled={preview.isPending} onClick={install}>
               {view.count > 1
                 ? t("updates.allAction")
                 : view.count === 1
@@ -392,51 +390,47 @@ export function UpdateStatus() {
       }
     >
       <div className="space-y-2 px-1.5 pb-1.5">
-        {/* One live region for the pane: a check result is announced once, not once per line. */}
-        <div role="status" className="space-y-2">
-          {installedCore && status && (
-            <div>
-              <p>
-                {busy
-                  ? t("updates.loadingInstalled", { version: installedCore })
-                  : t("updates.installedNotLoaded", { version: installedCore, running: status.current })}
+        {installedCore && status && (
+          <div>
+            <p role="status">
+              {busy
+                ? t("updates.loadingInstalled", { version: installedCore })
+                : t("updates.installedNotLoaded", { version: installedCore, running: status.current })}
+            </p>
+            {loadWaits && !busy && <p className="text-xs text-muted-foreground">{t("updates.loadInstalledLater")}</p>}
+          </div>
+        )}
+        {view.rows.map((row) => (
+          <div key={row.id} className="flex items-start gap-2">
+            {row.busy && <LoaderCircle aria-hidden className="mt-0.5 size-3.5 shrink-0 animate-spin" />}
+            <div className="min-w-0">
+              <p role={row.alert ? "alert" : "status"} className={row.tone === "bad" ? "text-bad" : undefined}>
+                {row.text}
               </p>
-              {loadWaits && !busy && <p className="text-xs text-muted-foreground">{t("updates.loadInstalledLater")}</p>}
+              {row.detail && <p className="text-xs text-muted-foreground">{row.detail}</p>}
+              {row.unpin && <PluginUnpin name={row.unpin} />}
             </div>
-          )}
-          {view.rows.map((row) => (
-            <div key={row.id} className="flex items-start gap-2">
-              {row.busy && <LoaderCircle aria-hidden className="mt-0.5 size-3.5 shrink-0 animate-spin" />}
-              <div className="min-w-0">
-                <p role={row.alert ? "alert" : undefined} className={row.tone === "bad" ? "text-bad" : undefined}>
-                  {row.text}
-                </p>
-                {row.detail && <p className="text-xs text-muted-foreground">{row.detail}</p>}
-                {row.unpin && <PluginUnpin name={row.unpin} />}
-                {row.logs && <UpdateLogs />}
-              </div>
-            </div>
-          ))}
-          {desktop && status && (
-            <div>
-              <p className="text-bad">
-                {desktopUpdate.isSuccess
-                  ? t("updates.desktopStarted")
-                  : t("updates.desktopBehind", { app: desktop.version ?? "", version: status.current })}
+          </div>
+        ))}
+        {desktop && status && (
+          <div>
+            <p role="status" className="text-bad">
+              {desktopUpdate.isSuccess
+                ? t("updates.desktopStarted")
+                : t("updates.desktopBehind", { app: desktop.version ?? "", version: status.current })}
+            </p>
+            {!desktopUpdate.isSuccess && (
+              <p className="text-xs text-muted-foreground">
+                {t(manualRestart ? "updates.desktopRestartManual" : "updates.desktopHow")}
               </p>
-              {!desktopUpdate.isSuccess && (
-                <p className="text-xs text-muted-foreground">
-                  {t(manualRestart ? "updates.desktopRestartManual" : "updates.desktopHow")}
-                </p>
-              )}
-              {desktopUpdate.error && (
-                <p role="alert" className="text-bad">
-                  {desktopUpdate.error.message}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
+            )}
+            {desktopUpdate.error && (
+              <p role="alert" className="text-bad">
+                {desktopUpdate.error.message}
+              </p>
+            )}
+          </div>
+        )}
         {canUpdate && (
           <details
             open={previewOpen}
@@ -464,7 +458,7 @@ export function UpdateStatus() {
         <AutoUpdateToggle />
         {check.isError && (
           <p role="alert" className="text-bad">
-            {t("updates.checkFailed")} {check.error.message}
+            {t("updates.checkFailed")}
           </p>
         )}
       </div>

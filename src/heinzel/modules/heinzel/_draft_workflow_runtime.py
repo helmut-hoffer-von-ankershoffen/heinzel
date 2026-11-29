@@ -1,14 +1,5 @@
 """Owner-daemon polling and immutable per-release admission; model text never selects targets or release keys."""
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._draft_workflow_effects",
-    "heinzel.modules.heinzel._draft_workflow_journal",
-    "heinzel.modules.heinzel._draft_workflow_models",
-    "heinzel.modules.heinzel._draft_workflow_publication",
-    "heinzel.modules.heinzel._session_crud",
-    "heinzel.modules.heinzel._session_models",
-]
-
 import json
 from datetime import datetime, timedelta
 

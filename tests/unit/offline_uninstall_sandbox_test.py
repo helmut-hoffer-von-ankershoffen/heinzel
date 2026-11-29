@@ -187,11 +187,3 @@ print('bind, Unix roundtrip and inherited IP denial verified')
     assert result.returncode == 0, result.stderr
     assert "Offline network denial active: Landlock ABI" in result.stderr
     assert result.stdout.strip() == "bind, Unix roundtrip and inherited IP denial verified"
-
-
-def test_the_retired_upgrade_from_the_published_015_build_leaves_no_helpers_behind():
-    """The owner retired migration from the older Python build; its download and branches are dead code (erwm)."""
-    source = SOURCE.read_text()
-    assert "old015" not in source
-    assert "published_015" not in source
-    assert "files.pythonhosted.org" not in source

@@ -2,8 +2,6 @@ import Foundation
 import Synchronization
 #if os(macOS)
 import CFNetwork
-#elseif canImport(UIKit)
-import UIKit
 #endif
 
 enum ClientIdentity {
@@ -21,36 +19,13 @@ enum ClientIdentity {
         set { backend.set(newValue) }
     }
 
-    /// Which native app sends the header: the Mac app keeps its original `flavor=native` text; the iOS app says
-    /// `flavor=ios` and names iPhone or iPad, so the workspace lists it with its platform.
-    enum Kind: Equatable { case mac, iPhone, iPad }
-
-    static func header(appVersion: String?, backendVersion: String?, machine: String?, kind: Kind = .mac) -> String {
+    static func header(appVersion: String?, backendVersion: String?, machine: String?) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: ".-_+"))
         func field(_ value: String?) -> String {
             guard let value, !value.isEmpty else { return "unknown" }
             return String(String.UnicodeScalarView(value.unicodeScalars.prefix(64))).addingPercentEncoding(withAllowedCharacters: allowed) ?? "unknown"
         }
-        let fields = "app=\(field(appVersion));backend=\(field(backendVersion));machine=\(field(machine))"
-        switch kind {
-        case .mac: return "flavor=native;" + fields
-        case .iPhone: return "flavor=ios;" + fields + ";platform=iphone"
-        case .iPad: return "flavor=ios;" + fields + ";platform=ipad"
-        }
-    }
-
-    /// This app's header for its workspace requests, on every platform: one place, shared by all request paths.
-    @MainActor static func current() -> String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        #if os(macOS)
-        return header(appVersion: version, backendVersion: backendVersion, machine: ProcessInfo.processInfo.hostName)
-        #elseif canImport(UIKit)
-        let device = UIDevice.current
-        return header(appVersion: version, backendVersion: backendVersion, machine: device.name,
-                      kind: device.userInterfaceIdiom == .pad ? .iPad : .iPhone)
-        #else
-        return ""
-        #endif
+        return "flavor=native;app=\(field(appVersion));backend=\(field(backendVersion));machine=\(field(machine))"
     }
 }
 
@@ -175,27 +150,6 @@ struct Endpoint: Equatable {
         configuration.urlCache = nil
         configuration.timeoutIntervalForResource = 5
         return URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
-    }
-
-    /// The route that answers the running version without a sign-in (0.9.59 and later; older hosts answer 401 or 404).
-    static let publicVersionRoute = "api/workspace-version/public"
-
-    /// The version the workspace runs now, read without a credential, so a listed row that is not signed in shows it.
-    static func readPublicVersion(at origin: URL, using session: URLSession) async -> String? {
-        var request = URLRequest(url: origin.appending(path: publicVersionRoute),
-                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let reply = try? await session.data(for: request, delegate: RefuseRedirects()),
-              (reply.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return publicVersion(from: reply.0)
-    }
-
-    static func publicVersion(from data: Data) -> String? {
-        struct Answer: Decodable { let version: String }
-        guard let version = (try? JSONDecoder().decode(Answer.self, from: data))?.version
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-            !version.isEmpty, version.count <= 64 else { return nil }
-        return version
     }
 
     static func connectionIssue(at origin: URL, using existingSession: URLSession? = nil) async -> WorkspaceProblem? {

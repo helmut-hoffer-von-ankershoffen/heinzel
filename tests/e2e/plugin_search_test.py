@@ -6,8 +6,6 @@ import sys
 
 import pytest
 
-from heinzel.testing import scaled
-
 pytestmark = pytest.mark.e2e
 
 
@@ -17,7 +15,7 @@ def test_plugin_search_queries_github():
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(60),
+        timeout=60,
     )
     assert result.returncode == 0, result.stderr
     found = json.loads(result.stdout)

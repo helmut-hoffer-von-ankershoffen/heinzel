@@ -7,10 +7,6 @@ bytes. hz replaces or removes a directory only when it carries hz's marker *and*
 lists it; anything else under that name is a conflict, left alone.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.skill._models",
-]
-
 import json
 import os
 import shutil

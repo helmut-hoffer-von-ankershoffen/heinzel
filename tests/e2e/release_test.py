@@ -6,8 +6,6 @@ import sys
 
 import pytest
 
-from heinzel.testing import scaled
-
 pytestmark = pytest.mark.e2e
 
 
@@ -17,7 +15,7 @@ def test_system_release_asks_github_for_the_latest_release():
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(60),
+        timeout=60,
     )
     assert result.returncode == 0, result.stderr
     check = json.loads(result.stdout)

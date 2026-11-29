@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from heinzel import CalendarSource, Config, Event, FreeBusy, HeinzelError, Module, Window
 from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
-from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -55,8 +54,7 @@ def test_the_web_head_exposes_the_agenda_and_the_rest_head_does_not(make_kernel)
     kernel = make_kernel(builtins=True)
     assert "org_agenda" in {item.name for item in exposed(kernel, web.HEAD)}
     assert "org_agenda" not in {item.name for item in exposed(kernel, api.HEAD)}
-    with pytest.raises(OperationNotExposedError):
-        operate("api", kernel, "org.agenda")
+    assert TestClient(api.build(kernel, port=8000), base_url=BASE).get("/org/agenda").status_code == 404
 
 
 def test_the_agenda_needs_the_session_token(make_kernel):
@@ -73,7 +71,6 @@ def test_without_a_calendar_the_agenda_says_what_to_run(make_kernel):
         "current": None,
         "next": None,
         "calendar": None,
-        "writable": None,  # unknown without a usable calendar (rx0d)
         "problem": "No calendar connected (calendar:read: no adapter bound).",
         "fix": "hz system config set capabilities.calendar diary",
     }

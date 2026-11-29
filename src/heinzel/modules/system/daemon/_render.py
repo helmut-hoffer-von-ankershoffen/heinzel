@@ -26,10 +26,7 @@ def render_installed(result: Installed) -> RenderableType:
             Syntax(content, "xml" if path.suffix == ".plist" else "ini", background_color="default", word_wrap=True)
         )
     verb = "Would run" if result.dry_run else "Installed"
-    if result.mode == "resident":
-        parts.append(Text(f"{verb} {result.executable} system daemon serve, kept running in the background."))
-    else:
-        parts.append(Text(f"{verb} {result.executable} system daemon tick every {result.interval_minutes} minutes."))
+    parts.append(Text(f"{verb} {result.executable} system daemon tick every {result.interval_minutes} minutes."))
     if result.hint:
         parts.append(Text(result.hint, style="yellow"))
     return Group(*parts)

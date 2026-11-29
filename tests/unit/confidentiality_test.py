@@ -129,22 +129,6 @@ def test_preserved_deletions_and_empty_pushes_have_no_commit_tips(monkeypatch, t
         assert confidentiality._push_range() == ["--all", "--not", "--all"]
 
 
-def test_a_real_delete_push_scans_no_commits_and_names_no_ref(monkeypatch, tmp_path):
-    """Bead bzkc: Git names the deleted ref's old remote commit, not zeros; that is no tip and no ref to scan."""
-    saved = tmp_path / "push-refs"
-    saved.write_text(f"(delete) {'0' * 40} refs/heads/one {'1' * 40}\n")
-    monkeypatch.setenv("HZ_DEV_PUSH_REFS_FILE", str(saved))
-    monkeypatch.setenv("PRE_COMMIT", "1")
-    monkeypatch.setenv("PREK_HOOK_STAGE", "pre-push")
-    monkeypatch.setenv("PRE_COMMIT_REMOTE_URL", "https://example.invalid/never-asked")
-    monkeypatch.setattr(confidentiality.sys, "stdin", io.StringIO(""))
-    calls = []
-    monkeypatch.setattr(confidentiality, "_git", lambda *args: calls.append(args) or "")
-    assert confidentiality._push_range() == ["--all", "--not", "--all"]
-    assert list(confidentiality._push_sources()) == []
-    assert all(args[0] != "ls-remote" for args in calls)  # nothing to exclude, so the destination is never asked
-
-
 def test_inherited_empty_marker_cannot_hide_real_stdin(monkeypatch, tmp_path):
     saved = tmp_path / "empty"
     saved.write_bytes(b"")

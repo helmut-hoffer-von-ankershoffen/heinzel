@@ -1,14 +1,5 @@
 """The daemon's handover request: ask the running unit to hand over, then observe and assess it."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.daemon",
-    "heinzel.modules.system.daemon._handover_files",
-    "heinzel.modules.system.daemon._mutation_scope",
-    "heinzel.modules.system.daemon._ownership",
-    "heinzel.modules.system.daemon._runtime",
-    "heinzel.modules.system.daemon._units",
-]
-
 import hashlib
 import os
 import re
@@ -141,15 +132,9 @@ class HandoverRequests:
             data["mutation_binding"] = mutation.binding(data)
         self._write_state("handover-request.json", data)
         try:
-            if self._read_state("install.json").get("mode") == "resident":
-                # The supervisor drains on SIGTERM; the manager starts the new version (ADR 0169).
-                self._service_manager().kickstart(
-                    ManagerJob(LABEL if self._platform == "darwin" else f"{SYSTEMD_NAME}.service"), force=True
-                )
-            else:
-                self._service_manager().kickstart(
-                    ManagerJob(LABEL if self._platform == "darwin" else f"{SYSTEMD_NAME}.timer")
-                )
+            self._service_manager().kickstart(
+                ManagerJob(LABEL if self._platform == "darwin" else f"{SYSTEMD_NAME}.timer")
+            )
         except ManagerRefused as exc:
             msg = f"The daemon handover request failed: {exc.detail}"
             raise HeinzelError(msg) from exc

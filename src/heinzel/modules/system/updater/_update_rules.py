@@ -1,12 +1,5 @@
 """The update's pure rules: core and plugin plans, pins, the agreed moves and the messages."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system._models",
-    "heinzel.modules.system.updater._announced",
-    "heinzel.modules.system.updater._plugin_releases",
-    "heinzel.modules.system.updater._plugin_standing",
-]
-
 import hashlib
 import json
 import re
@@ -155,41 +148,16 @@ class Agreed:
     """Each pinned plugin that moves, by canonical name, mapped to the requirement it goes in with."""
     asked: frozenset[str] = frozenset()
     """The pinned plugins whose releases the plan asked and found nothing newer or moved: none is "not checked"."""
-    targets: Mapping[str, str] = field(default_factory=dict[str, str])
-    """The version each plugin the plan asked ends at, by canonical name: its newer release, or the one it has."""
-    core: str | None = None
-    """hz's newest release as the plan asked it; None if it couldn't be asked, or without a plan."""
-    planned: bool = False
-    """Whether a person agreed to a plan at all: only then is anything held to exact versions."""
 
     @classmethod
     def of(cls, plan: UpdatePlan | None) -> "Agreed":
         """The moves of `plan`; nothing without one."""
         if plan is None:
             return cls()
-        targets = {p.distribution: p.target for p in plan.plugins if p.action == "update" and p.target}
-        targets.update({p.distribution: p.installed for p in plan.plugins if p.action == "current" and p.installed})
         return cls(
             moves={p.distribution: p.moves_to for p in plan.plugins if p.moves_to},
             asked=frozenset(p.distribution for p in plan.plugins if p.action in {"update", "current"}),
-            targets=targets,
-            core=plan.latest,
-            planned=True,
         )
-
-    def exact(self, core: str | None) -> dict[str, str]:
-        """What this agreement holds to exact versions, by canonical name: each asked plugin, and hz at `core`.
-
-        uv gets them as transient `==` constraints (never in the receipt), so a release published after the plan was
-        agreed to can't come in instead (`exact_guards`). Nothing without a plan.
-        """
-        if not self.planned:
-            return {}
-        return {**({"heinzel": core} if core is not None else {}), **self.targets}
-
-
-DISAGREED = "A newer release appeared; look at the plan again."
-"""Why an agreed update that didn't install the plan's versions was put back."""
 
 
 AGREED: ContextVar[Agreed] = ContextVar("heinzel_update_agreed", default=Agreed())  # noqa: B039 - frozen, never changed
@@ -272,19 +240,6 @@ def _pinned_plan(pin: CorePin, name: str, version: str | None, found: PinnedPlug
     pinned = pinned_ref(pin)
     short = pinned[:12] if pinned and pin.kind == "commit" else pinned
     index = pin.kind == "index"
-    if (released := found.to_index.get(name)) is not None:
-        newer = version is not None and parse_version(released.version) > parse_version(version)
-        return PluginPlan(
-            distribution=name,
-            installed=version,
-            target=released.version if newer else None,
-            action="update" if newer else "current",
-            detail=(
-                f"Installed from git; moves to release {released.version} on PyPI, the files of its GitHub release, "
-                "then it follows the package index. Its settings stay."
-            ),
-            moves_to=f"{pin.name}>={released.version}",
-        )
     if (release := found.newer.get(name)) is not None:
         moves_to = f"{pin.name}>={release.version}" if index else _at_commit(pin, release.commit)
         how = "then it follows the package index" if index else "to the commit of its release tag"

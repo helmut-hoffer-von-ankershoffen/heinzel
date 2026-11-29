@@ -1,10 +1,5 @@
 """Pre-kernel command ownership; only a verified active deployment supplies executable code."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.lifecycle._store",
-    "heinzel.modules.system.lifecycle._writers",
-]
-
 from dataclasses import dataclass
 from pathlib import Path
 

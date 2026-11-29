@@ -6,10 +6,6 @@ stack, with what each layer brings (adapters, roles, a playbook) and the setting
 first; it applies none of them.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.layer._models",
-]
-
 from typing import Annotated
 
 from pydantic import Field

@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-upgrade e2e-prepare test-browser-deps audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
+.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-parallel commits test-all-pythons test-unit test-integration test-perf test-macos-specific test-apple-ci apple-integration-prepare build-apple-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-upgrade e2e-prepare test-browser-deps audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-site-check docs-publish-check design-check release clean
 
 # Quiet by default: one line per passing step, the tail of a failing one. VERBOSE=1 streams everything.
 # A step starting with & runs concurrently with the one before it; the first failure cancels the rest.
@@ -20,7 +20,6 @@ LINT := \
 		"&docs=env -u HZ_SYSTEM_AGENT__SKILL_DIRS uv run python scripts/generate_docs.py --check" \
 		"&design=uv run python scripts/design_tokens.py --check" \
 		"&release-policy=uv run --script scripts/release_policy.py --check" \
-		"&main-schedule-policy=uv run --no-sync python scripts/main_schedule_policy.py --check" \
 		"&demo=uv run --script scripts/demo_tape.py --check" \
 		"&attributions=uv run --quiet --script scripts/attributions.py --check" \
 		"&zizmor=uv run zizmor --offline --quiet .github/workflows" \
@@ -67,9 +66,7 @@ install: ## Install what the build needs: Python with every dependency group (.v
 	@$(MAKE) --no-print-directory managed-backend-setup
 
 setup: install ## Install what the build needs, and the git hooks (prek: lint on commit, conventional commits)
-	@# The hooks are shared by every worktree: install them with a uv tool prek (the locked version), never a venv's
-	@uv tool install --quiet "$$(uv export --frozen --no-hashes --only-group test --no-emit-project | grep '^prek==')"
-	@"$$(NO_COLOR=1 uv tool dir --bin --color never)/prek" install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push >/dev/null
+	@uv run --quiet prek install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push >/dev/null
 	@uv run --quiet --script scripts/install_push_hook.py
 	@echo "✓ git hooks: pre-commit, commit-msg, pre-push"
 
@@ -106,7 +103,6 @@ check-fast: ## Seconds-fast feedback for the edit loop: format, lint, contracts,
 		"&docs=env -u HZ_SYSTEM_AGENT__SKILL_DIRS uv run python scripts/generate_docs.py --check" \
 		"&design=uv run python scripts/design_tokens.py --check" \
 		"&release-policy=uv run --script scripts/release_policy.py --check" \
-		"&main-schedule-policy=uv run --no-sync python scripts/main_schedule_policy.py --check" \
 		"&demo=uv run --script scripts/demo_tape.py --check" \
 		"&attributions=uv run --quiet --script scripts/attributions.py --check" \
 		$(FAST_TYPES) $(WEB_LINT) $(WEB_TYPES) \
@@ -126,7 +122,7 @@ preflight: ## What CI checks, before you push: check with coverage, template, bu
 	$(STEPS) $(GATE) $(LINT) $(WEB_LINT) $(TYPES) $(WEB_TYPES) $(WEB_TESTS) \
 		"&tests=$(COVERED) -x && uv run coverage combine --quiet && uv run coverage report --format=total --fail-under=90" \
 		"&template=TEMPLATE_AUDIT=$(if $(filter full,$(PREFLIGHT)),1) bash scripts/template-test.sh" \
-		"&build=uv run --quiet --script scripts/build.py --out-dir .preflight-dist && rm -rf .preflight-dist" \
+		"&build=uv run --quiet --script scripts/build.py --quiet --out-dir .preflight-dist && rm -rf .preflight-dist" \
 		"&commits=$(MAKE) --no-print-directory commits" $(MANAGED_CHECK)
 	@if [ "$(PREFLIGHT)" = full ]; then $(MAKE) --no-print-directory audit test-e2e; fi
 
@@ -183,17 +179,6 @@ desktop-swift-admit-release: ## Admit the reviewed candidate run (at most 3 atte
 desktop-swift-sign-release: ## Sign and notarize the Swift desktop app on the authorized Mac runner
 	@bash apple/scripts/package-macos-release
 
-desktop-electron-sign-release: ## Sign, notarize and staple the verified Electron archive on the authorized Mac runner
-	@bash apple/scripts/package-macos-release desktop-electron-notarize
-
-desktop-electron-notarize: ## Inside the signing keychain: Developer ID, notarization (resumable) and Electron manifest
-	@python3 apple/scripts/sign-electron.py electron-source desktop-release --version "$${TAG#v}" \
-		--commit "$${GITHUB_SHA:?Set GITHUB_SHA}" --team "$${HEINZEL_MAC_SIGNING_TEAM:?Set HEINZEL_MAC_SIGNING_TEAM}" \
-		--keychain-profile "$${HEINZEL_MAC_NOTARY_PROFILE:?Set HEINZEL_MAC_NOTARY_PROFILE}" \
-		--keychain "$${HEINZEL_MAC_NOTARY_KEYCHAIN:-}" --budget "$${HEINZEL_MAC_NOTARY_BUDGET:-1500}" \
-		$${HEINZEL_MAC_NOTARY_PENDING:+--pending "$$HEINZEL_MAC_NOTARY_PENDING"} \
-		$${HEINZEL_MAC_NOTARY_RESUME:+--resume "$$HEINZEL_MAC_NOTARY_RESUME"}
-
 desktop-bind-signed-release-assets: ## Bind the signed Swift archive and verified Electron release assets
 	@set -eu; archive="heinzel-desktop-swift-$${TAG#v}-darwin-arm64.tar.gz"; \
 	mv -- "signed-desktop/$$archive" signed-desktop/desktop-swift-artifact-manifest.json desktop-release/
@@ -240,16 +225,6 @@ desktop-electron-sandbox: ## Set Electron's Linux sandbox helper ownership and m
 		exit 1; \
 	fi
 
-desktop-browser-journey: ## Linux CI: the browser journeys with a shown window under Xvfb (ADR 0162 in-frame press)
-	@if [ "$$(uname -s)" != Linux ] || [ "$$CI" != true ] || [ "$$HZ_DISPOSABLE_NATIVE_CI" != 1 ]; then \
-		echo "The shown-window browser journey runs on disposable Linux CI only; locally use desktop/e2e/browser-journey.Dockerfile."; \
-		exit 1; \
-	fi
-	pnpm --dir desktop install --frozen-lockfile
-	pnpm --dir desktop exec node node_modules/electron/install.js
-	sudo python3 desktop/ci/restore_linux_sandbox.py --configure "$$(realpath desktop/node_modules/electron)"
-	HZ_JOURNEY_VISIBLE=1 HZ_JOURNEY_PYTHON="$$PWD/.venv/bin/python" xvfb-run -a pnpm --dir desktop test:browser-journey
-
 desktop-electron-native: ## Launch the Electron window against a temporary authenticated local service
 	pnpm --dir web install --frozen-lockfile
 	@case "$$(uname -s)" in \
@@ -270,9 +245,8 @@ desktop-electron-native: ## Launch the Electron window against a temporary authe
 
 test: ## Run unit and integration tests with coverage on 4 workers (offline; what the CI Coverage job runs)
 	$(STEPS) \
-		"tests=$(COVERED) --junitxml=reports/junit.xml" \
-		"coverage-sources=uv run --no-build --frozen --script scripts/coverage_strays.py" \
-		"coverage=uv run coverage combine --quiet && uv run coverage report --skip-covered --skip-empty" \
+		"tests=$(COVERED) --junitxml=reports/junit.xml && uv run coverage combine --quiet" \
+		"coverage=uv run coverage report --skip-covered --skip-empty" \
 		"coverage-xml=uv run coverage xml -q"
 	@uv run --quiet coverage report --format=total | xargs printf '  coverage %s%%\n'
 
@@ -364,7 +338,7 @@ test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries 
 # builds. Every lane keeps the same per-OS workers and deadlines; the default still runs every case.
 # Browser files use shared helpers.
 E2E_SUPERVISED := tests/e2e/ui_service_test.py tests/e2e/ui_service_browser_test.py tests/e2e/offline_uninstall_test.py
-E2E_WEB_CANDIDATES := $(sort $(shell grep -lE 'playwright|_browser_ready|_browser_result|_mounted|connector_bindings_test import|web_build' tests/e2e/*_test.py 2>/dev/null))
+E2E_WEB_CANDIDATES := $(sort $(shell grep -lE 'playwright|_browser_ready|_browser_result|_mounted|web_build' tests/e2e/*_test.py 2>/dev/null))
 E2E_WEB := $(filter-out $(E2E_SUPERVISED),$(E2E_WEB_CANDIDATES))
 E2E_WORKERS := $(if $(filter Darwin,$(shell uname -s)),2,3)
 E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=600 -x
@@ -395,7 +369,7 @@ test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 o
 
 e2e-prepare: ## Prepare the locked controller and current build assets before end-to-end procedure deadlines
 	@uv run --quiet --script scripts/build.py sync
-	@set -eu; dir="$$(mktemp -d "$${TMPDIR:-/tmp}/heinzel-e2e.XXXXXXXX")"; trap 'rm -rf "$$dir"' EXIT; uv run --quiet --script scripts/build.py --wheel --out-dir "$$dir"
+	@set -eu; dir="$$(mktemp -d "$${TMPDIR:-/tmp}/heinzel-e2e.XXXXXXXX")"; trap 'rm -rf "$$dir"' EXIT; uv run --quiet --script scripts/build.py --quiet --wheel --out-dir "$$dir"
 
 audit: ## Audit runtime dependencies: known vulnerabilities (pip-audit) and licenses (.license-allowlist)
 	$(STEPS) "licenses=$(MAKE) --no-print-directory licenses" "&vulnerabilities=uv export --quiet --no-dev --no-emit-project --no-emit-package heinzel --format requirements-txt --output-file .audit-requirements.txt && uv run pip-audit --strict --disable-pip -r .audit-requirements.txt; status=\$$?; rm -f .audit-requirements.txt; exit \$$status" "&web-vulnerabilities=$(WEB) pnpm audit --prod"
@@ -437,9 +411,6 @@ docs-stage-apple-association: ## Stage the Universal Links association in the bu
 
 docs-catalog: ## Refresh the public metadata-only website catalog; offline site builds use its checked-in snapshot
 	uv run --quiet --script scripts/site_catalog.py --output "$${HZ_SITE_CATALOG:-docs/_data/catalog.json}"
-
-docs-vendor: ## Copy the catalog's plugin screenshots from pinned checkouts (SOURCES="owner/repo=path ...") so docs-site downloads nothing
-	uv run --quiet --script scripts/site_vendor.py $(foreach source,$(SOURCES),--source $(source))
 
 docs-site-check: docs-site ## Check the built site's catalog, keyboard flow, mobile layout and accessibility
 	$(WEB) install

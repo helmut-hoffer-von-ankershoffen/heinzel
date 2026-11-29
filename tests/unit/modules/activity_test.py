@@ -13,6 +13,7 @@ from heinzel.modules.heinzel._activity import (
     Activity,
     ActivityFacts,
     activity,
+    open_write_drafts,
     recently,
     run_counts,
 )
@@ -84,6 +85,7 @@ def test_no_events_count_nothing():
     counts = run_counts([], NOW)
     assert (counts.runs_last_hour, counts.queued_runs, counts.running, counts.last_run_failed) == (0, 0, False, False)
     assert counts.last_approved_at is None
+    assert open_write_drafts([]) == []
 
 
 def test_a_started_unfinished_turn_is_running_and_counted_in_the_last_hour():
@@ -147,6 +149,17 @@ def test_malformed_message_identities_are_ignored_not_errors():
         ("message.accepted", "message-z", {"message_id": ""}, None),
     )
     assert run_counts(events, NOW).queued_runs == 0
+
+
+def test_open_write_drafts_exclude_discarded_and_attempted():
+    events = _events(
+        ("write.drafted", "a", {}, None),
+        ("write.drafted", "b", {}, None),
+        ("write.drafted", "c", {}, None),
+        ("write.discarded", "a", {}, None),
+        ("write.attempted", "write-attempt-b", {}, None),
+    )
+    assert [event.key for event in open_write_drafts(events)] == ["c"]
 
 
 @pytest.mark.parametrize(

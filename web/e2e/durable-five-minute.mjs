@@ -74,14 +74,9 @@ try {
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
   await page.getByRole("tab", { name: "Page", exact: true }).click();
   await picker.getByRole("radio", { name: /^Mobile helper/ }).click();
-  // The reloaded profile already holds this save: it settles by itself, with no retry and no second save.
-  await own.getByRole("button", { name: "Save name and look" }).waitFor();
-  if (
-    (await own.getByLabel("Name", { exact: true }).inputValue()) !== "Mobile helper" ||
-    saves !== 1 ||
-    (await own.getByRole("button", { name: "Retry save" }).count()) !== 0 ||
-    (await own.getByRole("button", { name: "Check saved profile" }).count()) !== 0
-  )
+  await own.getByRole("button", { name: "Check saved profile" }).click();
+  await own.getByLabel("Name", { exact: true }).waitFor();
+  if ((await own.getByLabel("Name", { exact: true }).inputValue()) !== "Mobile helper" || saves !== 1)
     throw new Error("Reload did not recover the committed profile without another save");
   await page.unroute("**/api/heinzel/profile");
   // The conversation is already linked; the button still brings its tab forward on a phone.

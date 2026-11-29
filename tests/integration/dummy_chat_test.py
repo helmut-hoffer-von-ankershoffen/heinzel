@@ -18,7 +18,6 @@ from heinzel.modules.system.claude._connections import FoundConnections
 from heinzel.modules.system.claude._scan import Scanner
 from heinzel.modules.system.claude._switch import SwitchStore
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
-from heinzel.testing import scaled
 from tests.integration.chat_test import AUTH, web_client
 from tests.unit.modules.claude_connections_test import configure, server
 
@@ -121,7 +120,7 @@ def test_selected_dummy_answers_cold_and_warm_chat(make_kernel, tmp_path, monkey
             def slow_connect(found, *args, **kwargs):
                 if found.id not in delayed:
                     delayed.add(found.id)
-                    time.sleep(scaled(1.1))  # Only the fixture's first connection is deliberately slow.
+                    time.sleep(1.1)  # Only the fixture's first connection is deliberately slow.
                 return connect(found, *args, **kwargs)
 
             monkeypatch.setattr(connections, "_connect", slow_connect)

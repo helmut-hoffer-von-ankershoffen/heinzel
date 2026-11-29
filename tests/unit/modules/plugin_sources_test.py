@@ -307,49 +307,6 @@ def test_without_gh_public_repositories_are_read_over_https(monkeypatch):
     limited.value.close()
 
 
-def _not_found(url, *_):
-    raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO())  # type: ignore[arg-type]
-
-
-def _missing_repository(get):
-    with pytest.raises(HeinzelError) as raised:
-        _sources.from_github(_sources.parse("git+https://github.com/o/missing"), get)
-    return str(raised.value)
-
-
-def test_a_missing_repository_without_gh_says_gh_is_not_installed(monkeypatch):
-    monkeypatch.setattr(_sources.shutil, "which", lambda name: None)
-    monkeypatch.setattr(_sources, "get_json", _not_found)
-    message = _missing_repository(_sources.github_getter(None))
-    assert "gh isn't installed" in message
-    assert "signed in" not in message
-
-
-def test_a_missing_repository_with_gh_signed_out_says_gh_is_not_signed_in(monkeypatch):
-    monkeypatch.setattr(_sources.shutil, "which", lambda name: "/opt/bin/gh")
-    monkeypatch.setattr(
-        _sources.subprocess,
-        "run",
-        lambda command, **_: subprocess.CompletedProcess(command, 4, "", "To get started, run: gh auth login"),
-    )
-    monkeypatch.setattr(_sources, "get_json", _not_found)
-    message = _missing_repository(_sources.github_getter(None))
-    assert "gh isn't signed in" in message
-    assert "installed" not in message
-
-
-def test_a_missing_repository_with_gh_signed_in_says_the_account_has_no_access(monkeypatch):
-    monkeypatch.setattr(_sources.shutil, "which", lambda name: "/opt/bin/gh")
-    monkeypatch.setattr(
-        _sources.subprocess,
-        "run",
-        lambda command, **_: subprocess.CompletedProcess(command, 1, "", "gh: Not Found (HTTP 404)"),
-    )
-    message = _missing_repository(_sources.github_getter(None))
-    assert "gh is signed in, but that account has no access" in message
-    assert "gh auth login" not in message
-
-
 def test_pypi_is_read_from_its_json_api_only(monkeypatch):
     class Response(io.BytesIO):
         def __enter__(self):

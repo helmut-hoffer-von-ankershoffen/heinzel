@@ -1,6 +1,5 @@
 """heinzel.testing's test-suite policy: one level per test, fastest level first, each with its level's timeout."""
 
-import ast
 import os
 import re
 import stat
@@ -14,11 +13,8 @@ from heinzel.testing import (
     CATEGORIES,
     OWN_DIRECTORIES,
     TIMEOUTS,
-    account_home,
     hz_isolation,
-    isolate_home,
     pytest_collection_modifyitems,
-    reaching_home,
     scaled,
     timeout_scale,
 )
@@ -173,42 +169,6 @@ def test_assert_adapter_names_missing_methods_and_other_parameters():
         assert_adapter(Partial, "chat", modes={"write"})
 
 
-class OlderBoard:
-    """A tracker adapter written before `create` took `fields` (ADR 0178)."""
-
-    def create(self, project: str, title: str, body: str, reporter: str, labels: list[str]) -> object:
-        return None
-
-    def claim(self, key: str, actor: str) -> object:
-        return None
-
-    def transition(self, key: str, state: str, actor: str, note: str | None = None) -> object:
-        return None
-
-    def note(self, key: str, text: str, actor: str) -> object:
-        return None
-
-    def attach(self, key: str, name: str, data: bytes, media_type: str, actor: str) -> object:
-        return None
-
-    def close(self, key: str, actor: str, reason: str) -> object:
-        return None
-
-
-def test_assert_adapter_accepts_an_adapter_written_before_a_keyword_the_contract_grew_by():
-    from heinzel.testing import assert_adapter
-
-    class Odd(OlderBoard):
-        def create(  # noqa: PLR0913 - the protocol's shape
-            self, project: str, title: str, body: str, reporter: str, labels: list[str], *, fields: object = ()
-        ) -> object:
-            return None
-
-    assert_adapter(OlderBoard, "tracker", modes={"write"})
-    with pytest.raises(AssertionError, match=r"create takes \(.*fields=\(\)\), the protocol \(.*fields=None\)"):
-        assert_adapter(Odd, "tracker", modes={"write"})
-
-
 def test_assert_adapter_compares_parameter_defaults_too():
     from heinzel.testing import assert_adapter
 
@@ -322,89 +282,3 @@ def test_assert_adapter_skips_what_an_adapter_declares_unsupported_and_checks_se
 
     with pytest.raises(AssertionError, match=r"ask_self takes \(question, options=\(\), timeout\), the protocol"):
         assert_adapter(SelfOnly, "chat", modes={"read", "write"})
-
-
-def test_no_test_runs_in_the_accounts_real_home():
-    real = account_home()
-    assert Path.home().resolve() != real
-    assert Path(os.environ["HOME"]).resolve() != real
-    assert not any(Path.home().iterdir())  # and the one it has is empty
-
-
-def test_undoing_the_tests_monkeypatch_keeps_its_own_home(monkeypatch):
-    own = Path.home()
-    monkeypatch.setenv("HOME", "/somewhere")
-    monkeypatch.undo()
-    assert Path.home() == own
-    assert own.resolve() != account_home()
-
-
-@pytest.mark.parametrize(
-    ("value", "reaches"),
-    [
-        ("{home}", True),
-        ("{home}/.local/share/heinzel", True),
-        ("{home}/Library/Application Support/heinzel", True),
-        ("{home}/Applications", True),
-        ("{home}/Code/heinzel/.pytest-tmp/hz", False),  # a checkout's own temporary folder
-        ("{other}", False),
-    ],
-)
-def test_a_directory_reaches_the_home_when_it_is_the_home_or_where_its_settings_live(tmp_path, value, reaches):
-    home, other = tmp_path / "home", tmp_path / "other"
-    environ = {"HZ_DATA_DIR": value.format(home=home, other=other)}
-    assert reaching_home(environ, home.resolve(), ["HZ_DATA_DIR"]) == (["HZ_DATA_DIR"] if reaches else [])
-
-
-def test_a_missing_home_reaches_the_real_one_and_an_unset_hz_directory_does_not(tmp_path):
-    assert reaching_home({}, tmp_path, ["HOME", "HZ_DATA_DIR"]) == ["HOME"]
-
-
-def test_isolating_the_home_keeps_the_download_caches_only_where_nothing_moved_them(monkeypatch, tmp_path):
-    home = tmp_path / "real"
-    (home / ".cache/uv").mkdir(parents=True)
-    (home / ".npm").mkdir()
-    for name in ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "PLAYWRIGHT_BROWSERS_PATH", "NPM_CONFIG_CACHE"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
-    monkeypatch.setenv("NPM_CONFIG_CACHE", "/elsewhere")
-    with pytest.MonkeyPatch.context() as patch:
-        isolate_home(patch, tmp_path / "own", home)
-        assert os.environ["HOME"] == str(tmp_path / "own")
-        assert os.environ["UV_CACHE_DIR"] == str(home / ".cache/uv")
-        assert os.environ["NPM_CONFIG_CACHE"] == "/elsewhere"  # set already: kept
-        assert "UV_PYTHON_INSTALL_DIR" not in os.environ  # no such cache in that home
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
-    with pytest.MonkeyPatch.context() as patch:
-        isolate_home(patch, tmp_path / "own", home)
-        assert "UV_CACHE_DIR" not in os.environ  # uv already caches under XDG_CACHE_HOME
-
-
-def _autouse_fixtures(tree: ast.Module) -> list[ast.FunctionDef]:
-    def autouse(decorator: ast.expr) -> bool:
-        return isinstance(decorator, ast.Call) and any(
-            k.arg == "autouse" and isinstance(k.value, ast.Constant) and k.value.value for k in decorator.keywords
-        )
-
-    return [f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and any(map(autouse, f.decorator_list))]
-
-
-@pytest.mark.parametrize("conftest", sorted((REPO / "tests").rglob("conftest.py")), ids=lambda p: str(p.parent.name))
-def test_no_autouse_fixture_imports_a_module_inside_the_first_tests_clock(conftest):
-    """`monkeypatch.setattr("a.b.c", ...)` imports `a.b` when the first test sets up, inside its 5 s (bead 6dfk6).
-
-    The unit model guard imported pydantic_ai.models that way: 0.8 s idle on the Mac mini, past 5 s at load 30, on
-    whichever test a worker ran first. Patch an object the conftest imported at collection instead.
-    """
-    by_name = [
-        f"{fixture.name}: {ast.unparse(call.args[0])}"
-        for fixture in _autouse_fixtures(ast.parse(conftest.read_text(encoding="utf-8")))
-        for call in ast.walk(fixture)
-        if isinstance(call, ast.Call)
-        and isinstance(call.func, ast.Attribute)
-        and call.func.attr == "setattr"
-        and call.args
-        and isinstance(call.args[0], ast.Constant)
-        and isinstance(call.args[0].value, str)
-    ]
-    assert not by_name, f"Patch an imported object, not a dotted name: {by_name}"

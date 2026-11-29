@@ -12,13 +12,11 @@ import {
   heinzelShapes,
   heinzelSvg,
   heinzelSwarmSvg,
-  heinzelTrioSvg,
   isAccessory,
   parseAccessories,
   SHIRTS,
   type Shape,
   STATES,
-  TRIO,
   viewBox,
 } from "./heinzel";
 
@@ -75,13 +73,6 @@ describe("Heinzelmännchen's drawing", () => {
   it("is what heinzel.svg and heinzel-swarm.svg hold, so the icons show the avatars' Heinzelmännchen (make icons)", () => {
     expect(readFileSync(resolve(MACOS, "heinzel.svg"), "utf-8")).toBe(heinzelSvg({}, "bust", true));
     expect(readFileSync(resolve(MACOS, "heinzel-swarm.svg"), "utf-8")).toBe(heinzelSwarmSvg());
-  });
-
-  it("draws the desktop app's icon as three Heinzelmännchen (heinzel-trio.svg, make icons)", () => {
-    expect(TRIO).toHaveLength(3);
-    const trio = heinzelTrioSvg();
-    expect(trio.match(/^ {2}<g transform=/gm)).toHaveLength(3);
-    expect(readFileSync(resolve("../desktop/assets/heinzel-trio.svg"), "utf-8")).toBe(trio);
   });
 
   it("offers eight hat and eight shirt colours, each standing out on a light and on a dark background", () => {

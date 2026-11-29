@@ -10,17 +10,11 @@ import json
 import os
 import secrets
 import stat
-from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal
 
-from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse
-
-from heinzel.heads._exposure import API_PRIVATE
-from heinzel.kernel import CurrentUser, HeinzelError
+from heinzel.kernel import HeinzelError
 from heinzel.kernel._identity import LOCAL_PERMISSIONS, CallIdentity, Principal
 
 DIRECTORY_MODE = 0o700
@@ -101,97 +95,3 @@ class ApiBearer:
         finally:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(temporary, dir_fd=folder)
-
-
-def bind_auth(  # noqa: PLR0913 - the build options governing request authorization
-    app: FastAPI,
-    user: CurrentUser,
-    *,
-    port: int | None,
-    allowed_hosts: Iterable[str],
-    allowed_origins: frozenset[str] | Callable[[], frozenset[str]],
-    head: str,
-    token: str | None,
-    accept: Callable[[str], str | None] | None,
-    credentials: ApiBearer | None,
-    audience: str | None,
-    clock: Callable[[], datetime],
-) -> None:
-    """Register origin checks and per-request identity before dispatching operations."""
-    from heinzel.heads import api  # noqa: PLC0415 - historical patchpoints
-
-    hosts = api.loopback_hosts() | {host.strip().lower() for host in allowed_hosts}
-    bearer = f"Bearer {token}".encode() if token is not None else b""
-
-    @app.middleware("http")
-    async def local_only(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-        headers = request.headers
-        active_origins = allowed_origins() if callable(allowed_origins) else allowed_origins
-        if problem := api.request_refusal(
-            headers,
-            hosts,
-            port,
-            allowed_origins=active_origins,
-            host_help=api.WEB_HOST_HELP if head == "web" else api.API_HOST_HELP,
-        ):
-            return JSONResponse(status_code=api.FORBIDDEN, content={"error": problem})
-        identity: CallIdentity | None = None
-        if credentials is not None:
-            identity = credentials.authenticate(headers.get("authorization", ""), audience or "", now=clock())
-        elif token is not None and api.authorization_allowed(request, headers.get("authorization", ""), bearer, accept):
-            method: Literal["web-device", "web-session"] = (
-                "web-device" if request.state.auth == "device" else "web-session"
-            )
-            identity = CallIdentity(
-                user.owner(), method, getattr(request.state, "device", "session"), "hz-web", LOCAL_PERMISSIONS
-            )
-        if (token is not None or credentials is not None) and identity is None:
-            problem = "Refused: supply Authorization: Bearer with a valid, unexpired credential for this server"
-            return JSONResponse(
-                status_code=api.UNAUTHORIZED, content={"error": problem}, headers={"WWW-Authenticate": "Bearer"}
-            )
-        # Explicitly clear inherited identity for public REST, even if its server was started from a local call.
-        with user.using(identity):
-            response = await call_next(request)
-        if token is not None or credentials is not None:
-            response.headers["Cache-Control"] = "no-store"
-        return response
-
-
-def validate_auth(head: str, token: str | None, credentials: ApiBearer | None, audience: str | None) -> None:
-    """Validate head and credential configuration before assembling routes.
-
-    Raises:
-        HeinzelError: If the head or its credential configuration is invalid.
-    """
-    if head not in {"api", "web", API_PRIVATE}:
-        msg = "The API can expose only public, authenticated private or paired web operations"
-        raise HeinzelError(msg)
-    if head == API_PRIVATE and credentials is None:
-        msg = "The private API head requires an expiring server-scoped credential"
-        raise HeinzelError(msg)
-    if head == "web" and token is None and credentials is None:
-        msg = "Private API and web heads require authentication before routes are built"
-        raise HeinzelError(msg)
-    if token == "" or (
-        credentials is not None and (token is not None or not audience or audience != credentials.audience)
-    ):
-        msg = "Private API authentication requires a nonempty credential and matching server audience"
-        raise HeinzelError(msg)
-
-
-def authorized(request: Request, header: str, bearer: bytes, accept: Callable[[str], str | None] | None) -> bool:
-    """Whether `header` carries the session token or, through `accept`, another one; notes which in the request."""
-    if hmac.compare_digest(header.encode(), bearer):
-        request.state.auth = "session"
-        return True
-    scheme, _, presented = header.partition(" ")
-    if accept is not None and scheme == "Bearer" and presented and (device := accept(presented)) is not None:
-        request.state.auth = "device"
-        request.state.device = device
-        return True
-    return False
-
-
-# Historical private entry points retain the implementation object identity.
-_authorized = authorized

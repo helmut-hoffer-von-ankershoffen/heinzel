@@ -7,7 +7,6 @@ import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { Combobox } from "./Combobox";
 import { asRow, type Control, controlFor, initial, type JsonSchema, ownZone, TIMEZONE, unwrap } from "./settingSchema";
 import { cityOf, TimeZonePicker } from "./TimeZonePicker";
 
@@ -72,25 +71,20 @@ export function SchemaValue({ id, label, schema, control = controlFor(schema), v
           }}
         />
       );
-    case "choice": {
-      const current = value === undefined || value === null ? "" : String(value);
-      // A stored value the list doesn't have (an older version's, a hand-edited file) is shown as it is, never as the
-      // first choice: the select would otherwise display another value than the one in effect.
-      const unlisted = current !== "" && !control.options.some((option) => String(option) === current);
+    case "choice":
       return (
         <select
           id={id}
           aria-label={id ? undefined : label}
-          value={current}
+          value={value === undefined || value === null ? "" : String(value)}
           disabled={disabled}
           onChange={(event) => {
             const picked = control.options.find((option) => String(option) === event.target.value);
-            if (picked !== undefined) onChange(picked);
+            onChange(picked);
           }}
           className={selectField}
         >
-          {current === "" && <option value="">{t("settings.notSet")}</option>}
-          {unlisted && <option value={current}>{t("settings.unlisted", { value: current })}</option>}
+          {(value === undefined || value === null) && <option value="">{t("settings.notSet")}</option>}
           {control.options.map((option) => (
             <option key={String(option)} value={String(option)}>
               {metadata["x-labels"]?.[String(option)] ?? shown(option, hours)}
@@ -98,11 +92,6 @@ export function SchemaValue({ id, label, schema, control = controlFor(schema), v
           ))}
         </select>
       );
-    }
-    case "values":
-      return <ValuesChoice {...{ id, label, control, value, disabled, onChange }} />;
-    case "object":
-      return <ObjectValue {...{ label, control, value, disabled, onChange }} />;
     case "number":
       return (
         <Draft
@@ -165,9 +154,6 @@ export function SchemaValue({ id, label, schema, control = controlFor(schema), v
         <Chips
           label={label}
           value={Array.isArray(value) ? value.map(String) : []}
-          suggestions={control.suggestions}
-          labels={control.labels}
-          free={control.free ?? true}
           disabled={disabled}
           onChange={onChange}
         />
@@ -187,62 +173,32 @@ export function SchemaValue({ id, label, schema, control = controlFor(schema), v
   }
 }
 
-/** At most this many known words are switches; more are chips with a searchable field. */
-const FEW_WORDS = 12;
-
-/** A list of words: one chip each with ×, and a field that adds one on Enter, offering the known words not yet in
- *  it. A short closed list of known words is a switch each instead. A stored word that is not known stays shown. */
+/** A list of words: one chip each with ×, and a field that adds one on Enter. */
 function Chips({
   label,
   value,
-  suggestions = [],
-  labels = {},
-  free,
   disabled,
   onChange,
 }: {
   label: string;
   value: string[];
-  suggestions?: string[];
-  labels?: Record<string, string>;
-  free: boolean;
   disabled: boolean;
   onChange: (value: string[]) => void;
 }) {
-  const add = (word: string) => {
+  const [text, setText] = useState("");
+  const add = () => {
+    const word = text.trim();
     if (word && !value.includes(word)) onChange([...value, word]);
+    setText("");
   };
-  if (!free && suggestions.length > 0 && suggestions.length <= FEW_WORDS) {
-    const choices = [...suggestions, ...value.filter((word) => !suggestions.includes(word))];
-    return (
-      <fieldset aria-label={label} className="m-0 flex min-w-0 flex-wrap gap-3 border-0 p-0">
-        {choices.map((word) => (
-          <label key={word} className="flex items-center gap-1.5 text-sm">
-            <input
-              type="checkbox"
-              checked={value.includes(word)}
-              disabled={disabled}
-              onChange={(event) =>
-                onChange(event.target.checked ? [...value, word] : value.filter((other) => other !== word))
-              }
-            />
-            {suggestions.includes(word) ? (labels[word] ?? word) : t("settings.unlisted", { value: word })}
-          </label>
-        ))}
-      </fieldset>
-    );
-  }
-  const offered = suggestions
-    .filter((word) => !value.includes(word))
-    .map((word) => ({ value: word, label: labels[word] }));
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5">
       {value.map((word) => (
         <span
           key={word}
-          className="flex min-w-0 items-center gap-1 rounded-full border border-border bg-muted py-0.5 pr-1 pl-2.5 text-sm"
+          className="flex items-center gap-1 rounded-full border border-border bg-muted py-0.5 pr-1 pl-2.5 text-sm"
         >
-          <span className="truncate">{labels[word] ?? word}</span>
+          {word}
           <Button
             type="button"
             variant="ghost"
@@ -257,48 +213,22 @@ function Chips({
           </Button>
         </span>
       ))}
-      {suggestions.length > 0 ? (
-        <Combobox
-          label={t("settings.addTo", { what: label })}
-          value=""
-          options={offered}
-          free={free}
-          clearOnTake
-          disabled={disabled}
-          placeholder={t("settings.addItem")}
-          onTake={add}
-          className="w-36 max-sm:w-full"
-        />
-      ) : (
-        <WordField label={label} disabled={disabled} onAdd={add} />
-      )}
+      <input
+        value={text}
+        disabled={disabled}
+        aria-label={t("settings.addTo", { what: label })}
+        placeholder={t("settings.addItem")}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            add();
+          }
+        }}
+        onBlur={add}
+        className={cn(field, "w-36")}
+      />
     </div>
-  );
-}
-
-/** The field that adds a word to a list nobody knows the words of, on Enter or when it is left. */
-function WordField({ label, disabled, onAdd }: { label: string; disabled: boolean; onAdd: (word: string) => void }) {
-  const [text, setText] = useState("");
-  const add = () => {
-    onAdd(text.trim());
-    setText("");
-  };
-  return (
-    <input
-      value={text}
-      disabled={disabled}
-      aria-label={t("settings.addTo", { what: label })}
-      placeholder={t("settings.addItem")}
-      onChange={(event) => setText(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          add();
-        }
-      }}
-      onBlur={add}
-      className={cn(field, "w-36")}
-    />
   );
 }
 
@@ -323,131 +253,6 @@ type DraftProps = {
   min?: number;
   max?: number;
 };
-
-/** The select's value for "Other…": no listed name can be it. */
-const OTHER = "\u0000other";
-
-/** Listed names by their labels; with `free`, "Other…" opens a field for a name not listed (z348). */
-function ValuesChoice({
-  id,
-  label,
-  control,
-  value,
-  disabled,
-  onChange,
-}: Omit<Props, "schema" | "control"> & { control: Extract<Control, { kind: "values" }> }) {
-  const current = value === undefined || value === null ? "" : String(value);
-  const listed = current === "" || control.values.includes(current);
-  const [other, setOther] = useState(!listed);
-  useEffect(() => {
-    if (!listed) setOther(true);
-  }, [listed]);
-  if (control.free && control.values.length > FEW_WORDS)
-    return (
-      <Combobox
-        id={id}
-        label={label}
-        value={current}
-        options={control.values.map((name) => ({ value: name, label: control.labels[name] }))}
-        free
-        disabled={disabled}
-        placeholder={t("settings.notSet")}
-        onTake={onChange}
-        className="w-60 max-md:w-48 max-sm:w-full"
-      />
-    );
-  return (
-    <span className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
-      <select
-        id={id}
-        aria-label={id ? undefined : label}
-        value={other && control.free ? OTHER : current}
-        disabled={disabled}
-        onChange={(event) => {
-          if (event.target.value === OTHER) {
-            setOther(true);
-            return;
-          }
-          setOther(false);
-          onChange(event.target.value);
-        }}
-        className={cn(selectField, "max-sm:w-full")}
-      >
-        {current === "" && <option value="">{t("settings.notSet")}</option>}
-        {!listed && !control.free && <option value={current}>{t("settings.unlisted", { value: current })}</option>}
-        {control.values.map((name) => (
-          <option key={name} value={name}>
-            {control.labels[name] ?? name}
-          </option>
-        ))}
-        {control.free && <option value={OTHER}>{t("settings.other")}</option>}
-      </select>
-      {other && control.free && (
-        <Draft
-          label={t("settings.otherName", { what: label })}
-          value={listed ? "" : current}
-          disabled={disabled}
-          onCommit={(text) => text.trim() && onChange(text.trim())}
-          className={cn(field, "w-48 max-sm:w-full")}
-        />
-      )}
-    </span>
-  );
-}
-
-/** A nested model: one control per property, indented on a wide screen and stacked on a phone; the whole object is
- *  handed back, so the row saves it as one inline table (z348). */
-function ObjectValue({
-  label,
-  control,
-  value,
-  disabled,
-  onChange,
-}: Omit<Props, "schema" | "control" | "id"> & { control: Extract<Control, { kind: "object" }> }) {
-  const object = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-  const set = (key: string, next: unknown) => onChange({ ...object, [key]: next });
-  return (
-    <fieldset aria-label={label} className="space-y-2 border-l border-border pl-4 max-sm:pl-0 max-sm:border-l-0">
-      {control.properties.map(([key, schema]) => {
-        const name = unwrap(schema)?.title ?? key;
-        const inner = controlFor(schema);
-        const current = object[key];
-        return (
-          <div key={key} className="flex flex-wrap items-center gap-x-4 gap-y-1 max-sm:flex-col max-sm:items-stretch">
-            <span className="min-w-32 text-sm">{name}</span>
-            {inner.kind === "switch" ? (
-              <input
-                type="checkbox"
-                aria-label={name}
-                checked={current === true}
-                disabled={disabled}
-                onChange={(event) => set(key, event.target.checked)}
-                className="size-4"
-              />
-            ) : inner.kind === "text" || inner.kind === "secret" ? (
-              <Draft
-                label={name}
-                value={current === undefined || current === null ? "" : String(current)}
-                disabled={disabled || inner.kind === "secret"}
-                onCommit={(text) => set(key, text)}
-                className={cn(field, "w-60 max-md:w-40 max-sm:w-full")}
-              />
-            ) : (
-              <SchemaValue
-                label={name}
-                schema={schema}
-                control={inner}
-                value={current}
-                disabled={disabled}
-                onChange={(next) => set(key, next)}
-              />
-            )}
-          </div>
-        );
-      })}
-    </fieldset>
-  );
-}
 
 /** A field edited in place and saved when left or on Enter; it shows the value again whenever that changes. */
 function Draft({ id, label, value, disabled, onCommit, className, type = "text", step, min, max }: DraftProps) {

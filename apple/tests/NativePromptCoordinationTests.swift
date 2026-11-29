@@ -19,7 +19,7 @@ enum NativeRoute {
     static func isSessionID(_ id: String) -> Bool { id == "example" }
 }
 @MainActor final class Navigation {
-    func sendPrompt(_ request: NativePromptRequest, onDelivered: (@MainActor () -> Void)?) async -> NativePromptOutcome {
+    func sendPrompt(_ request: NativePromptRequest) async -> NativePromptOutcome {
         preconditionFailure("The probe must use its injected transport")
     }
 }

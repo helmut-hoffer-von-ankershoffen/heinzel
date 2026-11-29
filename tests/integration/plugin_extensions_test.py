@@ -6,6 +6,7 @@ import anyio
 import pytest
 from fastapi.testclient import TestClient
 from mcp import Client
+from typer.testing import CliRunner
 
 from heinzel import (
     DetailLine,
@@ -19,9 +20,9 @@ from heinzel import (
     StatusItem,
     StatusMeter,
 )
-from heinzel.heads import mcp, web
+from heinzel.heads import api, mcp, web
+from heinzel.heads.cli import build
 from heinzel.modules.system.ui import UiService
-from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 TOKEN = "synthetic-plugin-contract-test-session"
@@ -76,10 +77,11 @@ def provider(request, tmp_path):
 
 def test_unknown_provider_operations_have_cli_mcp_and_api_parity(make_kernel, provider):
     kernel = make_kernel(builtins=True, **{provider.name: provider})
-    output = operate("cli", kernel, f"{provider.name}.read")
-    assert output.status == 0, output.detail
-    assert output.payload == 7
-    assert operate("api", kernel, f"{provider.name}.read").payload == 7
+    output = CliRunner().invoke(build(kernel), [provider.name, "read", "--json"])
+    assert output.exit_code == 0, output.output
+    assert json.loads(output.stdout) == 7
+    http = TestClient(api.build(kernel), base_url="http://localhost")
+    assert http.get(f"/{provider.name}/read").json() == 7
 
     async def invoke():
         async with Client(mcp.build(kernel)) as client:
@@ -103,9 +105,9 @@ def test_unknown_provider_contributes_widgets_notices_status_navigation_and_view
     view = ui.views()[0]
     assert (view.id, view.order, view.problem) == (f"{provider.name}:inspector", 127, None)
     assert view.source.path == f"/{provider.name}/read"
-    output = operate("cli", kernel, f"{provider.name}.publish")
-    assert output.status == 0, output.detail
-    assert output.payload == "A provider notice"
+    output = CliRunner().invoke(build(kernel), [provider.name, "publish", "--json"])
+    assert output.exit_code == 0, output.output
+    assert json.loads(output.stdout) == "A provider notice"
     assert kernel.resolve(Notifications).recent()[0].kind is NoticeKind.PLUGIN
 
 
@@ -145,7 +147,8 @@ def test_incompatible_view_does_not_break_the_python_plugin(make_kernel, provide
     assert entry.problem
     assert entry.bundle is None
     assert entry.source is None
-    assert operate("cli", kernel, f"{provider.name}.read").payload == 7
+    output = CliRunner().invoke(build(kernel), [provider.name, "read", "--json"])
+    assert json.loads(output.stdout) == 7
 
 
 class ReadingContract(ServiceContract):
@@ -173,9 +176,9 @@ def test_plugins_consume_an_interface_without_importing_its_provider(make_kernel
         return source.value()
 
     kernel = make_kernel(builtins=True, consumer=consumer, **{provider_name: provider})
-    result = operate("cli", kernel, "consumer.read")
-    assert result.status == 0, result.detail
-    assert result.payload == 42
+    result = CliRunner().invoke(build(kernel), ["consumer", "read", "--json"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == 42
     # The same core works with neither implementation nor its consumer installed.
     assert make_kernel(builtins=True).modules
 
@@ -268,14 +271,13 @@ def test_missing_or_disabled_contract_only_removes_dependent_operations(make_ker
     kernel = make_kernel(builtins=True, settings_=settings, **modules)
     present = state == "replacement"
     assert kernel.available(dependent) is present
-    assert operate("api", kernel, "consumer.healthy").payload == "ready"
-    assert operate("cli", kernel, "consumer.healthy").payload == "ready"
-    for head in ("api", "cli"):
-        if present:
-            assert operate(head, kernel, "consumer.dependent").status == (200 if head == "api" else 0)
-        else:
-            with pytest.raises(OperationNotExposedError):
-                operate(head, kernel, "consumer.dependent")
+    http = TestClient(api.build(kernel), base_url="http://localhost")
+    assert http.get("/consumer/healthy").json() == "ready"
+    assert http.get("/consumer/dependent").status_code == (200 if present else 404)
+    output = CliRunner().invoke(build(kernel), ["consumer", "healthy", "--json"])
+    assert json.loads(output.stdout) == "ready"
+    dependent_call = CliRunner().invoke(build(kernel), ["consumer", "dependent", "--json"])
+    assert dependent_call.exit_code == (0 if present else 2)
 
     async def tools():
         async with Client(mcp.build(kernel)) as client:

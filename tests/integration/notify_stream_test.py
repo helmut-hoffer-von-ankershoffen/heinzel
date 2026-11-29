@@ -12,7 +12,6 @@ from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
 from heinzel.heads.web import _stream
 from heinzel.heads.web._shutdown import Stopping
-from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -172,7 +171,7 @@ def test_stream_detects_removal_beyond_the_first_fifty(monkeypatch):
         assert await anext(stream) == "retry: 3000\n\n"
         assert events(await anext(stream)) == [("changed", {"latest": "0"})]
         notices.pop(150)
-        assert events(await asyncio.wait_for(anext(stream), timeout=scaled(2))) == [("changed", {"latest": "0"})]
+        assert events(await asyncio.wait_for(anext(stream), timeout=2)) == [("changed", {"latest": "0"})]
         await stream.aclose()
 
     asyncio.run(observe())

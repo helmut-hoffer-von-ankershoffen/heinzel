@@ -27,7 +27,6 @@ type Props = {
   searchOpen: boolean;
   onSearch: () => void;
   diagnosticsOpen?: boolean;
-  diagnosticsTrigger?: RefObject<HTMLButtonElement | null>;
   onDiagnostics?: () => void;
   onClose: () => void;
   /** Switching is held while a profile save is in flight, as the old "Back to chat" was. */
@@ -103,7 +102,6 @@ export function HeinzelHeader({
   onClose,
   locked = false,
   diagnosticsOpen = false,
-  diagnosticsTrigger,
   onDiagnostics,
 }: Readonly<Props>) {
   const [switchOpen, setSwitchOpen] = useState(false);
@@ -231,7 +229,6 @@ export function HeinzelHeader({
       <span className="flex-1" />
       {onDiagnostics && (
         <Button
-          ref={diagnosticsTrigger}
           type="button"
           variant="ghost"
           size="icon"

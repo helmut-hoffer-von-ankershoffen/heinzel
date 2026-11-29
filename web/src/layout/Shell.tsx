@@ -21,9 +21,7 @@ import { useWidth } from "@/lib/useWidth";
 import { cn } from "@/lib/utils";
 import { useVisualViewport } from "@/lib/viewport";
 import { anchorWorkspace } from "@/lib/workspaceAnchor";
-import { useNativeContract } from "@/native/useNativeContract";
 import { useNoticeStream } from "@/notifications/useNoticeStream";
-import { usePushRegistration } from "@/notifications/usePushRegistration";
 import { Onboarding } from "@/onboarding/OnboardingWizard";
 import { InstalledView, useViews, ViewSlot } from "@/plugins/Views";
 import { registerSlot, useYoutubeDock } from "@/sound/dock";
@@ -96,7 +94,6 @@ const GO: Record<string, string> = {
 };
 
 export function Shell() {
-  useNativeContract();
   useVisualViewport();
   return (
     <AvatarThemeProvider>
@@ -158,7 +155,6 @@ function Layout() {
   }, [mobile, setNavOpen]);
   const [searchOpen, setSearchOpen] = useState(false);
   useNoticeStream();
-  usePushRegistration();
   // Home is where the chat is (ADR 0045): going there opens it, beside Today or below it.
   const location = useLocation();
   const home = location.pathname === "/";
@@ -530,7 +526,6 @@ function Layout() {
       const next = new URLSearchParams(current);
       if (section === null) {
         next.delete("settings");
-        next.delete("calendarIntent");
         next.delete("q");
       } else next.set("settings", section);
       return next;
@@ -578,12 +573,8 @@ function Layout() {
     }
   };
   // View menu toggles can close panels in either layout. The narrow top bar navigates to them.
-  const openCalendar = () => {
-    setCalendarOpen(true);
-    selectPanel("calendar");
-  };
-  const menu = useRef({ toggleChat, toggleBrowser, toggleTerminal, browserEnabled, openCalendar });
-  menu.current = { toggleChat, toggleBrowser, toggleTerminal, browserEnabled, openCalendar };
+  const menu = useRef({ toggleChat, toggleBrowser, toggleTerminal, browserEnabled });
+  menu.current = { toggleChat, toggleBrowser, toggleTerminal, browserEnabled };
   useEffect(
     () =>
       onMenuAction(
@@ -596,15 +587,12 @@ function Layout() {
           "chat",
           "notifications",
           "help",
-          "calendar",
           ...Object.keys(GO),
         ] as MenuAction[],
         (action) => {
           if (action === "search") setSearchOpen(true);
           else if (action === "sidebar") setNavOpen((open) => !open);
           else if (action === "terminal") menu.current.toggleTerminal(true);
-          // The Mac menu bar panel's Open calendar.
-          else if (action === "calendar") menu.current.openCalendar();
           else if (action === "browser-show") {
             // A link opened a tab: show the panel without toggling it shut.
             if (menu.current.browserEnabled) menu.current.toggleBrowser(false);
@@ -872,7 +860,10 @@ function Layout() {
             onOpenNavigation={compact ? openNavigation : undefined}
             audioSlot={compact && showAudioVisualizer ? audioSlot : undefined}
             calendarOpen={calendarOpen && selectedPanel === "calendar"}
-            onOpenCalendar={openCalendar}
+            onOpenCalendar={() => {
+              setCalendarOpen(true);
+              selectPanel("calendar");
+            }}
             chatOpen={chatOpen && selectedPanel === "chat"}
             onToggleChat={() => toggleChat(beside)}
             browserOpen={browserOpen && selectedPanel === "browser"}
@@ -884,7 +875,15 @@ function Layout() {
           headerHost,
         )}
         {/* Moving the mounted controls preserves their state when the side panel moves below. */}
-        {createPortal(<StatusBar onOpenCalendar={openCalendar} />, footerHost)}
+        {createPortal(
+          <StatusBar
+            onOpenCalendar={() => {
+              setCalendarOpen(true);
+              selectPanel("calendar");
+            }}
+          />,
+          footerHost,
+        )}
       </div>
       {showAudioVisualizer && !compact && (
         <section

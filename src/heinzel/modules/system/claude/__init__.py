@@ -13,10 +13,6 @@ the first time a Heinzel's turn needs it and stopped when idle (`FoundConnection
 and `acknowledge` are for the CLI and the web app only, so an agent cannot switch a server on.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.claude._models",
-]
-
 from typing import Annotated
 
 from pydantic import Field

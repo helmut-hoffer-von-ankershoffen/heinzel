@@ -12,7 +12,6 @@ import pytest
 import heinzel
 from heinzel import HeinzelError, Progress
 from heinzel.kernel import Installation
-from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -25,7 +24,7 @@ def target_environment(tmp_path):
         [sys.executable, "-m", "venv", "--without-pip", str(environment)],
         check=True,
         capture_output=True,
-        timeout=scaled(60),
+        timeout=60,
     )
     site = environment / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
     assert not (site / "pip").exists()

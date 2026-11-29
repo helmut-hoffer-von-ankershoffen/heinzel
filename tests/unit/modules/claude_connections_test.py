@@ -342,21 +342,11 @@ class _Http(BaseHTTPRequestHandler):
                     self.wfile.flush()
                     time.sleep(0.3)  # unscaled: the keep-alive interval must stay under the read timeout
             return
-        if method == "tools/call" and body["params"]["name"] == "slow-headers":
-            with contextlib.suppress(BrokenPipeError, ConnectionResetError):  # hz closes it at the deadline
-                self.wfile.write(b"HTTP/1.1 200 OK\r\n")
-                for index in range(20):  # a header line every 0.3 s, never the blank line that ends them
-                    self.wfile.write(f"X-Still-Here-{index}: yes\r\n".encode())
-                    self.wfile.flush()
-                    time.sleep(0.3)  # unscaled: each line must arrive within the per-read timeout
-            self.close_connection = True
-            return
         if method == "tools/list":
             result = {
                 "tools": [
                     {"name": "ping", "annotations": {"readOnlyHint": True}},
                     {"name": "trickle", "annotations": {"readOnlyHint": True}},
-                    {"name": "slow-headers", "annotations": {"readOnlyHint": True}},
                 ]
             }
         elif method == "tools/call":
@@ -396,11 +386,7 @@ def test_an_http_server_with_fixed_headers_or_a_sign_in_held_elsewhere(tmp_path,
     try:
         tools = found.tools()
         if usable:
-            assert [t.title for t in tools] == [
-                "mcp__remote__ping",
-                "mcp__remote__trickle",
-                "mcp__remote__slow-headers",
-            ]
+            assert [t.title for t in tools] == ["mcp__remote__ping", "mcp__remote__trickle"]
             assert found.call("code-user:remote", "ping", {}) == "pong"
         else:
             assert tools == []
@@ -563,22 +549,6 @@ def test_a_trickling_http_stream_is_cut_at_one_deadline(tmp_path, store, http_ur
         began = time.monotonic()
         with pytest.raises(HeinzelError, match="did not answer"):
             found.call("code-user:remote", "trickle", {})
-        assert time.monotonic() - began < 3
-    finally:
-        found.stop_all()
-
-
-def test_trickling_http_headers_are_cut_at_the_same_deadline(tmp_path, store, http_url, monkeypatch):
-    home = tmp_path / "home"
-    entry = {"type": "http", "url": http_url, "headers": {"Authorization": "Bearer ${TOKEN}"}}
-    configure(home, {"remote": entry})
-    found = FoundConnections(home, store, environ={"TOKEN": SECRET})
-    try:
-        assert found.tools()
-        monkeypatch.setattr(_client, "REQUEST_TIMEOUT", 1.0)
-        began = time.monotonic()
-        with pytest.raises(HeinzelError, match="did not answer"):
-            found.call("code-user:remote", "slow-headers", {})
         assert time.monotonic() - began < 3
     finally:
         found.stop_all()

@@ -7,7 +7,10 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
+import anyio
 import pytest
+from fastapi.testclient import TestClient
+from mcp import Client
 from pydantic import Field
 from typer.testing import CliRunner
 
@@ -40,9 +43,9 @@ from heinzel import (
     Window,
     clean_text,
 )
+from heinzel.heads import api, mcp
 from heinzel.heads._exposure import exposed
 from heinzel.heads.cli import build
-from heinzel.testing.heads import operate
 
 pytestmark = pytest.mark.integration
 
@@ -110,20 +113,31 @@ def test_capability_parameters_are_injected_not_exposed(kernel):
 
 def test_a_read_declaration_reads_through_the_bound_adapter_in_every_head(kernel):
     assert hz(kernel, "digest", "title") == (0, "Weekly")
-    assert operate("api", kernel, "digest.title").payload == "Weekly"
-    assert operate("mcp", kernel, "digest.title").payload == {"result": "Weekly"}
+    assert TestClient(api.build(kernel), base_url="http://localhost").get("/digest/title").json() == "Weekly"
+
+    async def scenario() -> object:
+        async with Client(mcp.build(kernel)) as client:
+            return (await client.call_tool("digest_title", {})).structured_content
+
+    assert anyio.run(scenario) == {"result": "Weekly"}
 
 
 def test_a_write_with_a_read_declaration_fails_in_every_head(kernel):
     code, output = hz(kernel, "digest", "overwrite")
     assert code != 0
     assert "digest overwrite can't call documents.replace_section, which needs write" in str(output)
-    response = operate("api", kernel, "digest.overwrite")
-    assert response.status >= 400
-    assert "needs write" in response.detail
-    result = operate("mcp", kernel, "digest.overwrite")
-    assert result.error_kind == "mcp"
-    assert "needs write" in result.detail
+    response = TestClient(api.build(kernel), base_url="http://localhost").get("/digest/overwrite")
+    assert response.status_code >= 400
+    assert "needs write" in response.text
+
+    async def scenario() -> tuple[bool, str]:
+        async with Client(mcp.build(kernel)) as client:
+            result = await client.call_tool("digest_overwrite", {})
+            return result.is_error, repr(result.content)
+
+    is_error, content = anyio.run(scenario)
+    assert is_error
+    assert "needs write" in content
 
 
 def test_a_publish_operation_that_declared_write_writes(kernel):
@@ -433,8 +447,8 @@ def test_chat_meetings_and_calendar_read_through_bound_adapters_and_correlate(pr
         "said": "Mira: How was the launch?\nJonas: Quiet, which is good.",
         "thread": [["C1", "shipped [31mthe[0m release"], ["C1", "and the notes"]],
     }
-    response = operate("api", prepared, "prep.meeting")
-    assert response.payload["said"].startswith("Mira:")
+    response = TestClient(api.build(prepared), base_url="http://localhost").get("/prep/meeting")
+    assert response.json()["said"].startswith("Mira:")
 
 
 def test_posting_with_a_read_declaration_fails_and_a_publish_operation_posts(prepared):
@@ -442,9 +456,15 @@ def test_posting_with_a_read_declaration_fails_and_a_publish_operation_posts(pre
     assert code != 0
     assert "prep nudge can't call chat.post, which needs write" in str(output)
     assert hz(prepared, "prep", "remind") == (0, "2.0")
-    result = operate("mcp", prepared, "prep.nudge")
-    assert result.error_kind == "mcp"
-    assert "needs write" in result.detail
+
+    async def scenario() -> tuple[bool, str]:
+        async with Client(mcp.build(prepared)) as client:
+            result = await client.call_tool("prep_nudge", {})
+            return result.is_error, repr(result.content)
+
+    is_error, content = anyio.run(scenario)
+    assert is_error
+    assert "needs write" in content
 
 
 def test_capability_list_shows_the_new_capabilities_with_their_adapters(prepared):

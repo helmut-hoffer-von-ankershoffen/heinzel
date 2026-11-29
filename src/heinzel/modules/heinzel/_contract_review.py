@@ -1,11 +1,5 @@
 """Exact owner-private contract acceptance; acceptance grants no execution or access."""
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._session_bodies",
-    "heinzel.modules.heinzel._session_crud",
-    "heinzel.modules.heinzel._session_models",
-]
-
 import json
 import secrets
 from datetime import timedelta

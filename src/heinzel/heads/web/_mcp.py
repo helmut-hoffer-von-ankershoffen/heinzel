@@ -21,21 +21,17 @@ import logging
 import time
 from collections.abc import Callable
 from datetime import timedelta
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from heinzel.heads.web._shutdown import Stopping
-from heinzel.kernel import KERNEL_SECTION, ConfigEditor, HeinzelError, Settings
-
-if TYPE_CHECKING:
-    from heinzel.kernel import _head_view
-
+from heinzel.kernel import KERNEL_SECTION, ConfigEditor, HeinzelError, Kernel, Settings
 from heinzel.modules.system.client import McpToken, McpTokens
 
 PATH = "/mcp"
@@ -48,7 +44,7 @@ log = logging.getLogger(__name__)
 Reread = Callable[[], bool]
 
 
-def enabled_in(kernel: "_head_view.HeadKernel") -> bool:
+def enabled_in(kernel: Kernel) -> bool:
     """Whether `[hz] mcp_http` is on in the configuration as it is now; an unreadable file keeps this server's own."""
     try:
         return kernel.config.reread().settings(Settings, KERNEL_SECTION).mcp_http
@@ -61,7 +57,7 @@ class McpEndpoint:
 
     def __init__(
         self,
-        kernel: "_head_view.HeadKernel",
+        kernel: Kernel,
         tokens: McpTokens,
         stopping: Stopping,
         *,
@@ -168,85 +164,11 @@ class SwitchRequest(BaseModel):
     enabled: bool = Field(description="Whether `/mcp` serves.")
 
 
-class HarnessRequest(BaseModel):
-    """A coding harness to show, install hz into, or take hz out of, at user level (ADR 0171)."""
-
-    client: Literal["claude", "codex", "cursor"] = Field(description="Claude Code, Codex or Cursor.")
-    confirm: str | None = Field(default=None, max_length=80, description="The digest the change was shown with.")
-
-
-CONFLICT = 409
-
-
-def add_harness_routes(app: FastAPI) -> None:
-    """Add `/_web/mcp/harness`: hz in each harness's user configuration, the change an install makes, and both writes.
-
-    The same library as `hz system serve mcp-install`, `mcp-check-project` and `mcp-uninstall-project` (head parity):
-    an install writes only with the digest of the change the page showed.
-    """
-    from heinzel.heads import _harness_check as harness  # noqa: PLC0415 - only when the routes are added
-    from heinzel.heads import _harness_install as installer  # noqa: PLC0415 - as above
-    from heinzel.heads._harness_project import StandardClient  # noqa: PLC0415 - as above
-
-    def answer(work: Callable[[], object]) -> JSONResponse:
-        try:
-            result = work()
-        except HeinzelError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=CONFLICT)
-        return JSONResponse(getattr(result, "as_json")())  # noqa: B009 - a check or a change, both say themselves
-
-    def shown(client: StandardClient) -> dict[str, str]:
-        try:
-            return harness.check(client).as_json()
-        except HeinzelError as exc:
-            return {"client": client.value, "scope": "user", "path": str(harness.user_path(client)), "error": str(exc)}
-
-    @app.get("/_web/mcp/harness", include_in_schema=False)
-    def harnesses() -> JSONResponse:
-        return JSONResponse({"clients": [shown(client) for client in StandardClient]})
-
-    @app.post("/_web/mcp/harness/plan", include_in_schema=False)
-    def plan(body: HarnessRequest) -> JSONResponse:
-        return answer(lambda: installer.plan(StandardClient(body.client)))
-
-    @app.post("/_web/mcp/harness/install", include_in_schema=False)
-    def install(body: HarnessRequest) -> JSONResponse:
-        return answer(lambda: installer.install(StandardClient(body.client), confirm=body.confirm))
-
-    @app.post("/_web/mcp/harness/uninstall", include_in_schema=False)
-    def uninstall(body: HarnessRequest) -> JSONResponse:
-        return answer(lambda: harness.uninstall(StandardClient(body.client)))
-
-
-class OwnedRequest(BaseModel):
-    """One operation for the app's MCP owner (ADR 0175); nothing else can be named."""
-
-    model_config = ConfigDict(extra="forbid")
-    op: Literal["start", "check", "stop"] = Field(description="Start, check or stop the owned server.")
-
-
-def add_owned_routes(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
-    """Add `/_web/mcp/owned`: ask the native controller that owns the managed MCP server, as the CLI does (ADR 0175).
-
-    The page names only the operation; the answer is the owner's typed receipt, never a token. Not an operation, so
-    no MCP head can start or stop the server it is served by.
-    """
-    from heinzel.heads import _mcp_owner as owner  # noqa: PLC0415 - only when the routes are added
-
-    @app.post("/_web/mcp/owned", include_in_schema=False)
-    def owned(body: OwnedRequest) -> JSONResponse:
-        try:
-            answer = owner.ask(body.op, kernel.settings)
-        except HeinzelError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=CONFLICT)
-        return JSONResponse(answer.as_json())
-
-
 def _public(record: McpToken) -> dict[str, object]:
     return record.model_dump(mode="json", exclude={"sha256"})
 
 
-def add_routes(app: FastAPI, kernel: "_head_view.HeadKernel", tokens: McpTokens, endpoint: McpEndpoint) -> None:
+def add_routes(app: FastAPI, kernel: Kernel, tokens: McpTokens, endpoint: McpEndpoint) -> None:
     """Add `/_web/mcp` to the web head's API app: the switch, and the tokens made, listed and revoked.
 
     Only the person's own web session or paired device reaches these (the API's token check, which an MCP token never
@@ -282,6 +204,3 @@ def add_routes(app: FastAPI, kernel: "_head_view.HeadKernel", tokens: McpTokens,
         gone = tokens.revoke(which)
         status_code = 200 if gone else NOT_FOUND
         return JSONResponse({"revoked": [_public(record) for record in gone]}, status_code=status_code)
-
-    add_harness_routes(app)
-    add_owned_routes(app, kernel)

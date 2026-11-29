@@ -56,19 +56,10 @@ class FakeCalendar:
 class FakeBindings:
     """Bindings for tests: a calendar adapter is bound, or not."""
 
-    def __init__(
-        self,
-        adapter: str | None = "google",
-        problem: str | None = None,
-        bound: str | None = None,
-        *,
-        write: bool = False,
-    ) -> None:
+    def __init__(self, adapter: str | None = "google", problem: str | None = None, bound: str | None = None) -> None:
         self.adapter = adapter
         self.problem = problem
         self.bound_to = bound if bound is not None else adapter
-        self.write = write
-        self.asked: list[str] = []
 
     def bound(self, capability: str) -> str | None:
         assert capability == "calendar"
@@ -78,12 +69,6 @@ class FakeBindings:
         return f"Bind an installed adapter (google): {self.command(capability)}"
 
     def serves(self, requirement: Requirement) -> tuple[str | None, str | None]:
-        self.asked.append(str(requirement))
-        if str(requirement) == "calendar:write":
-            # Like the kernel: a bound adapter lacking a mode is returned with the reason.
-            if self.adapter is None or self.problem is not None:
-                return self.adapter, self.problem
-            return self.adapter, None if self.write else f"{self.adapter} serves only read, not write"
         assert str(requirement) == "calendar:read"
         return self.adapter, self.problem
 
@@ -120,30 +105,6 @@ def test_a_broken_binding_says_so_without_a_connect_command():
         "Bind an installed adapter (google): hz system config set capabilities.calendar google"
     )
     assert calendar.windows == []
-
-
-def test_writable_is_true_when_the_bound_adapter_declares_write():
-    agenda = read_agenda(FakeCalendar(), FakeBindings(write=True), NOW)
-    assert agenda.writable is True
-
-
-def test_writable_is_false_for_a_read_only_adapter():
-    bindings = FakeBindings()
-    agenda = read_agenda(FakeCalendar(), bindings, NOW)
-    assert agenda.writable is False
-    assert "calendar:write" in bindings.asked
-
-
-def test_writable_is_unknown_without_a_usable_calendar():
-    assert read_agenda(FakeCalendar(), FakeBindings(None, "no adapter bound"), NOW).writable is None
-    broken = FakeBindings(None, "no installed module provides calendar as 'gogle'", bound="gogle")
-    assert read_agenda(FakeCalendar(), broken, NOW).writable is None
-    assert Agenda.model_validate({"now": NOW}).writable is None
-
-
-def test_writable_is_kept_when_reading_fails():
-    calendar = FakeCalendar(error=HeinzelError("sign in again"))
-    assert read_agenda(calendar, FakeBindings(write=True), NOW).writable is True
 
 
 def test_the_meeting_in_progress_is_current_and_the_one_started_last_wins():

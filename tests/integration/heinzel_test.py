@@ -11,11 +11,12 @@ from pathlib import Path
 from typing import ClassVar
 
 import pytest
+from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
 from heinzel import AgentResult, Config, Issue, Kernel, Module, PullRequest, Settings, Window
+from heinzel.heads import api
 from heinzel.heads.cli import build
-from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -232,9 +233,8 @@ def test_drafts_lists_what_runs_saved_and_shows_the_latest(kernel, tmp_path):
     assert hz(kernel, "heinzel", "drafts", "--name", "other")[1]["drafts"] == []
     code, text = hz(kernel, "heinzel", "wake", "weekly-digest", json_output=False)
     assert "hzheinzeldrafts--nameme:weekly-digest" in unwrapped(text)
-    # Drafts hold fetched data; the CLI and MCP list them, not a local web server.
-    with pytest.raises(OperationNotExposedError):
-        operate("api", kernel, "heinzel.drafts")
+    response = TestClient(api.build(kernel), base_url="http://localhost").get("/heinzel/drafts")
+    assert response.status_code == 404  # drafts hold fetched data; the CLI and MCP list them, not a local web server
 
 
 def old_draft(kernel: Kernel) -> tuple[Path, Path]:
@@ -269,9 +269,8 @@ def test_prune_lists_then_deletes_expired_drafts_and_doctor_reports_them_first(k
     assert not record.exists()
     assert [d["contract"] for d in hz(kernel, "heinzel", "drafts")[1]["drafts"]] == ["me:weekly-digest"]
     assert hz(kernel, "heinzel", "prune")[1]["files"] == []
-    # Deleting your files is not for a page that can reach a local server.
-    with pytest.raises(OperationNotExposedError):
-        operate("api", kernel, "heinzel.prune")
+    response = TestClient(api.build(kernel), base_url="http://localhost").post("/heinzel/prune")
+    assert response.status_code == 404  # deleting your files is not for a page that can reach a local server
 
 
 def test_retention_zero_keeps_drafts_forever_and_says_so(make_kernel, contracts):
@@ -445,9 +444,9 @@ def test_a_name_in_both_places_needs_its_prefix_in_every_head(make_kernel, contr
     code, output = hz(kernel, "heinzel", "show", "weekly-digest")
     assert code != 0
     assert "say team:weekly-digest or me:weekly-digest" in str(output)
-    for path in ("workflow.show", "heinzel.show"):  # the module's HTTP API is the web app's only (ADR 0051)
-        with pytest.raises(OperationNotExposedError):
-            operate("api", kernel, path, name="x")
+    for path in ("/workflow/show", "/heinzel/show"):  # the module's HTTP API is the web app's only (ADR 0051)
+        response = TestClient(api.build(kernel), base_url="http://localhost").get(path, params={"name": "x"})
+        assert response.status_code == 404
     assert hz(kernel, "heinzel", "show", "team:weekly-digest")[0] == 0
 
 
@@ -483,14 +482,8 @@ def test_an_unknown_contract_is_an_error(kernel):
 def test_the_daemon_runs_a_contract_and_writes_a_receipt_naming_the_draft(kernel):
     code, jobs = hz(kernel, "system", "daemon", "jobs")
     assert code == 0
-    assert [j["job"] for j in jobs] == [
-        "heinzel:prune",
-        "org:calendar-reminders",
-        "system.state:push",
-        "heinzel:me-weekly-digest",
-    ]
-    digest = next(j for j in jobs if j["job"] == "heinzel:me-weekly-digest")
-    assert digest["timeout_seconds"] == timedelta(minutes=12).total_seconds()
+    assert [j["job"] for j in jobs] == ["heinzel:prune", "system.state:push", "heinzel:me-weekly-digest"]
+    assert jobs[2]["timeout_seconds"] == timedelta(minutes=12).total_seconds()
     code, report = hz(kernel, "system", "daemon", "tick", "--job", "heinzel:me-weekly-digest")
     assert code == 0, report
     run = report["runs"][0]
@@ -528,7 +521,7 @@ def test_disabling_the_module_removes_its_jobs(make_kernel, contracts):
     disabled = make_kernel(builtins=True, fakes=fakes(), config=config, settings_=config.settings(Settings, "hz"))
     code, jobs = hz(disabled, "system", "daemon", "jobs")
     assert code == 0
-    assert [job["job"] for job in jobs] == ["org:calendar-reminders", "system.state:push"]
+    assert [job["job"] for job in jobs] == ["system.state:push"]
 
 
 def test_a_project_file_cant_point_discovery_at_its_own_contracts(make_kernel, tmp_path, monkeypatch):
@@ -547,11 +540,7 @@ def test_a_project_file_cant_point_discovery_at_its_own_contracts(make_kernel, t
     code, listed = hz(kernel, "heinzel", "list")
     assert (code, listed["heinzelmaennchen"]) == (0, [])
     assert listed["directories"][0]["path"] == str(user / "workflows")
-    assert [job["job"] for job in hz(kernel, "system", "daemon", "jobs")[1]] == [
-        "heinzel:prune",
-        "org:calendar-reminders",
-        "system.state:push",
-    ]
+    assert [job["job"] for job in hz(kernel, "system", "daemon", "jobs")[1]] == ["heinzel:prune", "system.state:push"]
     _, report = hz(kernel, "system", "doctor")
     ignored = sorted(c["name"] for c in report["checks"]["system.doctor"] if c["name"].startswith("project setting"))
     assert ignored == [
@@ -572,7 +561,6 @@ def test_one_bad_schedule_leaves_the_other_jobs_and_matrix_rows_and_fails_check(
     assert [(d["code"], d["field"]) for d in report["diagnostics"]] == [("HZC011", "hz.schedule")]
     assert [job["job"] for job in hz(kernel, "system", "daemon", "jobs")[1]] == [
         "heinzel:prune",
-        "org:calendar-reminders",
         "system.state:push",
         "heinzel:me-weekly-digest",
     ]

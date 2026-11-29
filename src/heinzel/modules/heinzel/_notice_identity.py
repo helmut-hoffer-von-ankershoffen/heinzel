@@ -1,9 +1,5 @@
 """Optional personal presentation must not prevent an already authorized local notice."""
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._session_crud",
-]
-
 from heinzel import NoticeHelper
 from heinzel.modules.heinzel._session_crud import SessionCrud
 

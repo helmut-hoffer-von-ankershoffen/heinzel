@@ -15,18 +15,8 @@ asked again, so `@main` moves to the newest commit. A plugin that blocks the ins
 version it has if that still resolves, and otherwise taken out of the installation with the command that brings it back.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system._models",
-    "heinzel.modules.system._service",
-    "heinzel.modules.system.updater._announced",
-    "heinzel.modules.system.updater._plugin_releases",
-    "heinzel.modules.system.updater._recovery_staging",
-    "heinzel.modules.system.updater._update_heads",
-    "heinzel.modules.system.updater._update_rules",
-    "heinzel.modules.system.updater._update_steps",
-]
-
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import Literal
 
@@ -55,7 +45,7 @@ from heinzel.modules.system.updater._announced import (
     plugin_commit,
     sync_tree,
 )
-from heinzel.modules.system.updater._plugin_releases import COMMIT, PinnedPlugins
+from heinzel.modules.system.updater._plugin_releases import PinnedPlugins
 from heinzel.modules.system.updater._recovery_staging import supervised_recovery
 from heinzel.modules.system.updater._update_channels import UpdateChannels
 from heinzel.modules.system.updater._update_heads import recorded_flavor
@@ -271,9 +261,6 @@ class UpdateService(UpdateChannels):
                 f"{', '.join(missing)}."
             )
             raise HeinzelError(msg)
-        if unsafe := sorted(name for name, commit in announced.plugin_commits.items() if not COMMIT.fullmatch(commit)):
-            msg = f"Announced plugin commits aren't full 40-hex commits, so nothing was installed: {', '.join(unsafe)}."
-            raise HeinzelError(msg)
         specs: list[str] = []
         held_at_commit: list[str] = []
         for name, plugin in zip(names, plugin_pins, strict=True):
@@ -346,7 +333,27 @@ class UpdateService(UpdateChannels):
             HeinzelError: If it can't be put back, or isn't as it was afterwards; explicit recovery is required.
         """
         scope, plan = lifecycle
-        generation = self._restore_copy(snapshot, before, current)
+        try:
+            snapshot.restore(discard=False)
+        except OSError as exc:
+            msg = (
+                f"The update didn't work and hz {current} couldn't be put back ({exc}). It keeps running until you "
+                "restart it; reinstall it before that: uv tool install --reinstall heinzel"
+            )
+            raise HeinzelError(msg) from exc
+        generation = self._installation.startup_fingerprint()
+        if generation != before.generation and (
+            before.content is None or self._installation.content_fingerprint() != before.content
+        ):
+            msg = "The installation isn't as it was after putting it back; explicit recovery is required."
+            raise HeinzelError(msg)
+        # A change that failed half way left the marker; the folder matches its record again. If it can't go, it stays
+        # and says so: the next update or `hz ui restart` tries again.
+        with suppress(OSError, HeinzelError):
+            self._installation.clear_stale_startup_pending()
+        if before.matched and not self._installation.startup_state_matches():
+            self._installation.record_startup_state(expected=generation)
+        snapshot.discard()
         if scope is not None and plan is not None:
             # The folder is as it was, byte for byte, but not inode for inode: the mutation completes with the
             # original generation, its record stays valid, and the daemon is handed over to the same code.

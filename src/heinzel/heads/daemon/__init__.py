@@ -7,20 +7,16 @@ finds the tick through the kernel, like every head finds operations, and never i
 import time
 from collections.abc import Callable
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import Any
 
-from heinzel.kernel import HeinzelError, OperationLet, using_tick_interval
-
-if TYPE_CHECKING:
-    from heinzel.kernel import _head_view
-
+from heinzel.kernel import HeinzelError, Kernel, OperationLet, using_tick_interval
 from heinzel.kernel.ai._agent_writes import Caller, calling
 
 TICK_MODULE = "system.daemon"
 TICK_OPERATION = "tick"
 
 
-def tick_operation(kernel: "_head_view.OperationKernel") -> OperationLet:
+def tick_operation(kernel: Kernel) -> OperationLet:
     """The `hz system daemon tick` operation.
 
     Raises:
@@ -34,9 +30,9 @@ def tick_operation(kernel: "_head_view.OperationKernel") -> OperationLet:
 
 
 def serve(
-    kernel: "_head_view.OperationKernel",
+    kernel: Kernel,
     interval: timedelta,
-    report: Callable[[object], None],
+    report: Callable[[Any], None],
     *,
     ticks: int | None = None,
     sleep: Callable[[float], None] = time.sleep,

@@ -1,10 +1,5 @@
 """Authenticated per-entry receipts for internal read-set calls; no provider access or content storage."""
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._input_receipts",
-    "heinzel.modules.heinzel._session_crud",
-]
-
 import hashlib
 import hmac
 import re

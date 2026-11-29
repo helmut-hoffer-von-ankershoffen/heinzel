@@ -16,7 +16,7 @@ import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { viewportBounds, watchViewport } from "@/lib/viewport";
 import { ALBUM_TITLE, albumAction, nativeAlbum, useAlbum } from "./album";
-import { setDocked, useDockPref } from "./dock";
+import { setDocked, useDockPref, useDockSlot } from "./dock";
 import { effective, isProgramme, pendingResume, useSetSound, useSoundSetting, useSoundscapes } from "./queries";
 import { inDesktop } from "./StreamPlayer";
 import { play, selectAlbum, toggle, useSound } from "./store";
@@ -248,15 +248,7 @@ function Popover({
     };
     place();
     const unwatchViewport = watchViewport(place);
-    // Content arrives after the first frame (the list, the album's status) and the sidebar can change width under
-    // the anchor: measure again whenever either box changes, so the popover never keeps a stale, clipped place.
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
-    if (dialog.current) observer?.observe(dialog.current);
-    if (anchor.current) observer?.observe(anchor.current);
-    return () => {
-      unwatchViewport();
-      observer?.disconnect();
-    };
+    return () => unwatchViewport();
   }, [anchor, dialog, side]);
   return createPortal(
     <div
@@ -273,9 +265,11 @@ function Popover({
 }
 
 /** The speaker button and its popover, beside the light/dark toggle; `compact` in the collapsed rail. */
-export function SoundButton({ compact = false, closeNavigation }: { compact?: boolean; closeNavigation?: () => void }) {
+export function SoundButton({ compact = false, onPopOut }: { compact?: boolean; onPopOut?: () => void }) {
   const { docked } = useDockPref();
-  const desktop = !isIOS() && (inDesktop() || nativeAlbum());
+  const slot = useDockSlot();
+  const desktop = inDesktop() || nativeAlbum();
+  const [options, setOptions] = useState(false);
   const list = useSoundscapes();
   const sound = useSound();
   const album = useAlbum();
@@ -307,28 +301,55 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
       window.removeEventListener("keydown", onKey);
     };
   }, [open]);
-  const advancing = !sound.albumSelected || (album?.advancing ?? playing);
   const audible =
-    advancing &&
     playing &&
     (!sound.albumSelected || (!album?.muted && (album?.effectiveGain ?? album?.volume ?? album?.gain ?? 1) > 0));
   const label = sound.albumSelected
-    ? `${t("sound.choose")} · ${playing ? "Playing" : "Paused"}${playing && (album?.muted || (album?.volume ?? album?.gain) === 0) ? " · Muted" : ""}`
+    ? `${t("sound.choose")} · ${playing ? "Playing" : "Paused"}${playing && !audible ? " · Muted" : ""}`
     : t("sound.choose");
   const size = compact ? "size-7" : "size-9";
-  const finishSelection = () => {
-    setOpen(false);
-    if (closeNavigation) closeNavigation();
-    else opener.current?.focus();
-  };
+  const choices = list.data ? (
+    <section
+      ref={dialog}
+      aria-label={t("sound.title")}
+      className="min-w-0 rounded-xl border border-border bg-popover p-1.5"
+    >
+      <PaneTitle>{t("sound.title")}</PaneTitle>
+      <SoundChoices
+        list={list.data}
+        onActivate={() => {
+          setOpen(false);
+          opener.current?.focus();
+        }}
+      />
+      <Notes list={list.data} />
+      <VolumeSlider list={list.data} />
+      <Toggle list={list.data} field="duck_while_typing" label={t("sound.duckWhileTyping")} />
+      <Toggle list={list.data} field="follow_theme" label={t("sound.followTheme")} />
+      <Toggle list={list.data} field="mute_in_meetings" label={t("sound.muteInMeetings")} />
+      <PaneAction icon={Settings2} to={settingsTarget} onClick={() => setOpen(false)}>
+        {t("sound.more")}
+      </PaneAction>
+      {!sound.albumSelected && (
+        <PaneAction icon={sound.playing ? Pause : Play} disabled={!current} onClick={() => toggle(current?.name)}>
+          {current ? t(sound.playing ? "sound.pause" : "sound.play", { title: current.title }) : t("sound.choose")}
+        </PaneAction>
+      )}
+    </section>
+  ) : null;
   return (
     <div ref={ref} className={cn("relative flex items-center", compact && "flex-col")}>
-      {/* Always anchored to the speaker and placed inside the window: in the dock slot it sat under a docked player
-          card, and in the collapsed rail's narrow slot it was cut off (xccg5, ylm0k). */}
-      {open && list.data && (
+      {desktop && !options && open && slot && createPortal(choices, slot)}
+      {(!desktop || options) && open && list.data && (
         <Popover anchor={ref} side={compact ? "right" : "above"} dialog={dialog}>
           <PaneTitle>{t("sound.title")}</PaneTitle>
-          <SoundChoices list={list.data} onActivate={finishSelection} />
+          <SoundChoices
+            list={list.data}
+            onActivate={() => {
+              setOpen(false);
+              opener.current?.focus();
+            }}
+          />
           <Notes list={list.data} />
           <hr className="mx-2 my-1 border-border" />
           <VolumeSlider list={list.data} />
@@ -351,13 +372,13 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
                   : t("sound.choose")}
               </PaneAction>
             )}
-            {closeNavigation && docked && isProgramme(current) && sound.started && (
+            {onPopOut && docked && isProgramme(current) && sound.started && (
               <PaneAction
                 key="pop-out"
                 icon={PanelLeftOpen}
                 onClick={() => {
                   setDocked(false);
-                  closeNavigation();
+                  onPopOut();
                 }}
               >
                 {t("sound.popOut")}
@@ -392,16 +413,19 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
             pressed.current = false; // the long press opened the options: this click doesn't also play
             return;
           }
+          setOptions(false);
           if (desktop) setDocked(true);
           setOpen((value) => !value);
         }}
         onContextMenu={(event) => {
           event.preventDefault();
+          setOptions(true);
           setOpen(true);
         }}
         onKeyDown={(event) => {
           if (event.key !== "ArrowDown") return;
           event.preventDefault();
+          setOptions(true);
           setOpen(true);
         }}
         onPointerDown={() => {
@@ -409,6 +433,7 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
           pressed.current = false;
           press.current = setTimeout(() => {
             pressed.current = true;
+            setOptions(true);
             setOpen(true);
           }, LONG_PRESS_MS);
         }}

@@ -54,7 +54,7 @@ export function registerIpc() {
         windows,
         fromWebContents: (contents) => BrowserWindow.fromWebContents(contents),
         connection: () => (ctx.stopping || ctx.quitting ? null : ctx.instance.currentConnection()),
-      })) activations.get(event.sender)?.grant("frame");
+      })) activations.get(event.sender)?.grant();
     } catch {
       // A destroyed sender grants nothing.
     }

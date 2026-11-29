@@ -87,10 +87,6 @@ data.
   it says otherwise; an action in `header`; a widget in `today`. The person turns each slot on or off: `hz system ui
   show|hide <id> [--slot <slot>]` writes `[system.ui.contributions."<id>"] <slot> = true|false` to the user file
   (`HZ_SYSTEM_UI__CONTRIBUTIONS`), user scope like the theme (`ignored_in_project`); a slot not named keeps its default.
-  `hz system ui restore [--slot <slot>]` (default `today`) brings back every contribution hidden from a slot in one
-  step. It runs on the CLI and MCP heads only (`heads={"cli", "mcp"}`), not on the web head: the app lists each
-  hidden widget and restores it one by one through `show`, so the person sees what comes back; a bulk restore there
-  would bring back cards without naming them.
   Every entry carries `slots`, the effective choice, and `hz system ui list` lists them without running anything, so
   the app's Settings shows "Show in footer", "Show in sidebar", … on the page of every module that contributes, with
   no code per plugin.
@@ -164,13 +160,6 @@ data.
   `Avatar` (a Heinzelmännchen dressed by a closed list of accessories: umbrella, sunglasses, scarf). Still data only.
   Any plugin may use it, for instance a commute time beside an icon.
 
-- Amendment, 2026-11-28: `GraphicWidget` may add a `detail` line (up to 160 characters; `caption` stays 80) and up to
-  five compact `GraphicRow` entries (label, value, optional icon with required words, detail, hint), each with an
-  optional generic `Timeline`: a 24-hour strip of `work`, `off` and `night` segments with a now marker and a required
-  summary. A `WidgetLet` may declare `replaces`, earlier names of its module's widgets: `system.ui` reads a choice
-  stored under a replaced id as the new widget's, resolves the old id in `show`, `hide` and `--item`, and moves it on
-  the next write. Still data only; no new let kind.
-
 - Extension, not decided: a `page` slot (a navigation entry with a screen composed of the same widget shapes),
   translations of contributed text, and the status bar drawing the clock and the agenda generically once the shapes
   carry what their panels show.
@@ -197,7 +186,3 @@ data.
   read-only block, so nothing is sent that cannot be read first. A view can so send a file as text (a screenshot
   with a report, base64) without filling the dialog. The view SDK names what it can do beyond the first ABI 1 release in
   `sdk.features`; `form-long-values` is this, and a view offers a file only where it finds it.
-
-- Amendment, 2026-11-28: `hz system ui restore` runs on the web head too, as `POST /system/ui/restore`. The app
-  still lists every hidden widget by name; its Restore all now brings them back in one write instead of one `show`
-  per widget, so it can't stop half done. Restoring one widget still goes through `show`.

@@ -16,7 +16,6 @@ from heinzel import HeinzelError
 from heinzel.heads.cli import build
 from heinzel.kernel import Settings, boot
 from heinzel.modules.system.state import _service
-from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -24,18 +23,13 @@ pytestmark = pytest.mark.integration
 def hz(*args: str) -> tuple[int, dict]:
     result = CliRunner().invoke(build(boot()), [*args, "--json"])
     try:
-        parsed = json.loads(result.output)
+        return result.exit_code, json.loads(result.output)
     except json.JSONDecodeError:
         return result.exit_code, {"output": result.output}
-    if result.exit_code and isinstance(parsed, dict) and "error" in parsed:  # a failure: `{error, code}` (aj7c)
-        return result.exit_code, {"output": parsed["error"]}
-    return result.exit_code, parsed
 
 
 def git(*args: str | Path) -> str:
-    return subprocess.run(
-        ["git", *map(str, args)], check=True, capture_output=True, text=True, timeout=scaled(30)
-    ).stdout
+    return subprocess.run(["git", *map(str, args)], check=True, capture_output=True, text=True, timeout=30).stdout
 
 
 @pytest.fixture
@@ -413,17 +407,17 @@ print("reset", flush=True)
             [sys.executable, "-c", reset_code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
         )
         assert reset.stdout.readline().strip() == "locked"
-        output, error = push.communicate("continue\n", timeout=scaled(10))
+        output, error = push.communicate("continue\n", timeout=10)
         assert push.returncode == 0, error
         assert "pushed" in output
-        output, error = reset.communicate(timeout=scaled(10))
+        output, error = reset.communicate(timeout=10)
         assert reset.returncode == 0, error
         assert "reset" in output
     finally:
         for process in [push, reset]:
             if process is not None and process.poll() is None:
                 process.kill()
-                process.communicate(timeout=scaled(5))
+                process.communicate(timeout=5)
     state = _service.StateService.for_user()
     archives = list(state._sink().clone.parent.glob("*.moved-*"))
     assert len(archives) == 1
@@ -511,8 +505,12 @@ def test_ambient_config_and_doctor_cannot_disclose_or_redirect_the_private_state
     report = client.get("/system/config/show")
     assert str(remote) not in report.text
     assert client.get("/system/config/get", params={"key": "system.state.personal"}).status_code == 400
-    redirect = {"key": "system.state.personal", "value": "https://example.test/foreign"}
-    assert client.post("/system/config/set", params=redirect).status_code == 400
+    assert (
+        client.post(
+            "/system/config/set", params={"key": "system.state.personal", "value": "https://example.test/foreign"}
+        ).status_code
+        == 400
+    )
     assert client.post("/system/config/unset", params={"key": "system.state.personal"}).status_code == 400
     doctor = client.get("/system/doctor")
     assert str(remote) not in doctor.text
@@ -535,14 +533,14 @@ def test_two_processes_pushing_share_the_same_owned_history(remote):
     try:
         results = []
         for process in processes:
-            output, error = process.communicate(timeout=scaled(10))
+            output, error = process.communicate(timeout=10)
             assert process.returncode == 0, error
             results.append(json.loads(output))
     finally:
         for process in processes:
             if process.poll() is None:
                 process.kill()
-                process.communicate(timeout=scaled(5))
+                process.communicate(timeout=5)
     assert sorted(result["pushed"] for result in results) == [False, True]
     assert git("-C", remote, "rev-list", "--count", state.branch).strip() == "1"
     assert all(stream.pending == 0 for stream in state.status().streams)

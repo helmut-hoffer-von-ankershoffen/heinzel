@@ -7,11 +7,6 @@ Desktop extension). A value kept in Claude Desktop's keychain (`${user_config.<k
 sign-in is not something hz can use yet, and says so.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.claude._models",
-    "heinzel.modules.system.claude._scan",
-]
-
 import hashlib
 import json
 import os

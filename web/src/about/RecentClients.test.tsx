@@ -27,7 +27,7 @@ it("preserves backend identities across query refresh and reordering without dup
       <RecentClients />
     </QueryClientProvider>,
   );
-  const region = within(screen.getByRole("region", { name: "Recently observed apps" }));
+  const region = within(screen.getByRole("region", { name: "Recently observed desktop apps" }));
   await region.findByText(/Device · App version 1/);
   const node = (name: string) => region.getByText(new RegExp(`${name} · App version`)).closest("li");
   const original = ["Device", "Session", "Partial", "Collision A", "Collision B"].map(node);
@@ -101,7 +101,7 @@ it.each(["fresh", "stale", "missing", "unavailable"])("explains %s evidence hone
           ? /^Fresh observation$/
           : /^Stale observation$/;
   expect(await screen.findByText(expected)).toBeVisible();
-  expect(await screen.findByText(/This server does not support app observations/)).toBeVisible();
+  expect(await screen.findByText(/This server does not support desktop observations/)).toBeVisible();
   expect(screen.getByText(/since its last start/)).toHaveTextContent(
     "OS flavor, version and app capabilities are unknown",
   );
@@ -158,16 +158,16 @@ it.each([
   );
   const expected =
     state === "old"
-      ? /does not support app observations/
+      ? /does not support desktop/
       : ["error", "invalid", "invalid-row", "oversize"].includes(state)
-        ? /App observations unavailable/
+        ? /Desktop observations unavailable/
         : state === "boundary"
-          ? /Recently observed apps/
+          ? /Recently observed desktop apps/
           : state === "empty"
-            ? /No retained app observations/
+            ? /No retained desktop observations/
             : ["older-client", "unknown-identity"].includes(state)
               ? /Unknown age observation/
-              : /Electron · Example Mac · App version 0.9.57/;
+              : /electron · Example Mac · App version 0.9.57/;
   expect(await screen.findByText(expected)).toBeVisible();
   expect(await screen.findByText(/^Fresh observation$/)).toBeVisible();
   if (["older-client", "unknown-identity"].includes(state)) {
@@ -176,51 +176,11 @@ it.each([
   }
   if (state === "boundary") expect(await screen.findAllByText("Identity: unknown")).toHaveLength(50);
   if (["invalid", "invalid-row", "oversize"].includes(state)) {
-    expect(screen.queryByText(/No retained app observations/)).toBeNull();
+    expect(screen.queryByText(/No retained desktop observations/)).toBeNull();
     expect(screen.queryByText(/Identity:/)).toBeNull();
   }
   expect(screen.getByText(/App kind, device label/)).toHaveTextContent("not an open or live connection");
   expect(fetcher).toHaveBeenCalledWith("/api/client-observations", expect.objectContaining({ cache: "no-store" }));
-  view.unmount();
-  client.clear();
-});
-
-it("lists the iPhone app next to the Mac app, each with its platform, and keeps the notes to one line", async () => {
-  const rows = [
-    {
-      labels: { flavor: "ios", machine: "iPhone", app_version: "0.9.59", platform: "iphone" },
-      platform: "iphone",
-      presence: "fresh",
-    },
-    { labels: { flavor: "ios", machine: "Demo iPad", app_version: "0.9.59" }, platform: "ipad", presence: "fresh" },
-    { labels: { flavor: "native", machine: "Example Mac", app_version: "0.9.59" }, platform: "mac", presence: "fresh" },
-    // An older server names no platform: the Swift Mac app was the only native kind.
-    { labels: { flavor: "native", machine: "Old Mac", app_version: "0.9.58" }, presence: "stale" },
-    { labels: { flavor: "ios", machine: "Odd", app_version: "1" }, platform: "watch", presence: "fresh" },
-  ];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string) => new Response(JSON.stringify(url === "/api/client-observations" ? rows : []))),
-  );
-  const client = new QueryClient();
-  const view = render(
-    <QueryClientProvider client={client}>
-      <RecentClients />
-    </QueryClientProvider>,
-  );
-  const region = within(screen.getByRole("region", { name: "Recently observed apps" }));
-  expect(await region.findByText("iPhone · iPhone · App version 0.9.59")).toBeVisible();
-  expect(region.getByText("iPad · Demo iPad · App version 0.9.59")).toBeVisible();
-  expect(region.getByText("Mac · Example Mac · App version 0.9.59")).toBeVisible();
-  expect(region.getByText("Mac · Old Mac · App version 0.9.58")).toBeVisible();
-  expect(region.getByText("unknown · Odd · App version 1")).toBeVisible();
-  expect(screen.queryByText(/desktop apps/)).toBeNull();
-  // One visible line each; the long explanation sits in a closed disclosure.
-  expect(region.getByText("Mac, iPhone, iPad and Electron apps, as each reports itself.")).toBeVisible();
-  const disclosures = screen.getAllByText("Details").map((summary) => summary.closest("details"));
-  expect(disclosures).toHaveLength(2);
-  for (const details of disclosures) expect(details).not.toHaveAttribute("open");
-  expect(screen.getByText(/App kind, device label/).closest("details")).not.toBeNull();
   view.unmount();
   client.clear();
 });

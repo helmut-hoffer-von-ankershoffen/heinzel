@@ -12,10 +12,11 @@ from typing import ClassVar
 
 import pytest
 import tomlkit
+from typer.testing import CliRunner
 
 from heinzel import Config, Kernel
+from heinzel.heads.cli import build
 from heinzel.kernel import user_config_dir
-from heinzel.testing.heads import operate
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 
 pytestmark = pytest.mark.integration
@@ -75,10 +76,10 @@ def endpoint() -> Iterator[str]:
     server.server_close()
 
 
-def hz(kernel: Kernel, operation: str, **arguments: object) -> tuple[int, dict]:
-    result = operate("cli", kernel, operation, **arguments)
-    assert isinstance(result.payload, dict), result.detail
-    return result.status, result.payload
+def hz(kernel: Kernel, *args: str) -> tuple[int, dict]:
+    result = CliRunner().invoke(build(kernel), [*args, "--json"])
+    assert result.output.startswith("{"), result.output
+    return result.exit_code, json.loads(result.output)
 
 
 def saved_model_config(base_url: str) -> Config:
@@ -93,7 +94,7 @@ def saved_model_config(base_url: str) -> Config:
 def test_a_local_openai_compatible_endpoint_answers_a_test_and_lists_its_models(make_kernel, endpoint):
     config = saved_model_config(endpoint)
     kernel = make_kernel(builtins=True, config=config)
-    code, report = hz(kernel, "ai.access.test", name="pydantic-ai")
+    code, report = hz(kernel, "ai", "access", "test", "--name", "pydantic-ai")
     assert code == 0
     assert (report["ok"], report["detail"]) == (True, "OK; 1 models listed")
     assert [(method, path) for method, path, _ in Server.seen] == [
@@ -102,7 +103,7 @@ def test_a_local_openai_compatible_endpoint_answers_a_test_and_lists_its_models(
     ]
     keys = [{k.lower(): v for k, v in headers.items()}.get("authorization") for *_, headers in Server.seen]
     assert keys == [None, "Bearer none"]  # no key configured: the listing sends none, OpenAI's client a placeholder
-    _, listing = hz(kernel, "ai.access.list")
+    _, listing = hz(kernel, "ai", "access", "list")
     [option] = [o for o in listing["options"] if o["name"] == "pydantic-ai"]
     assert (option["status"], option["models"], option["hosts"]) == ("tested", ["tiny"], ["127.0.0.1"])
 
@@ -111,7 +112,7 @@ def test_a_listing_follows_no_redirect(make_kernel, endpoint, monkeypatch):
     monkeypatch.setenv("HZ_CREDENTIAL_AI_ACCESS_API_KEY", "sk-local")
     moved = endpoint.replace("/v1", "/moved/v1")
     config = saved_model_config(moved)
-    _, report = hz(make_kernel(builtins=True, config=config), "ai.access.test", name="pydantic-ai")
+    _, report = hz(make_kernel(builtins=True, config=config), "ai", "access", "test", "--name", "pydantic-ai")
     assert "models not listed" in report["detail"]
     assert "sk-local" not in report["detail"]
     assert [path for method, path, _ in Server.seen if method == "GET"] == ["/moved/v1/models"]  # nothing followed

@@ -8,8 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
-
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [pytest.mark.integration, pytest.mark.macos_specific]
 
@@ -22,7 +20,7 @@ def test_system_audio_permission_description_exists():
 def test_background_capture_is_ios_app_only():
     with (ROOT / "apple/App/iOS-Info.plist").open("rb") as source:
         info = plistlib.load(source)
-    assert info["UIBackgroundModes"] == ["screen-capture", "audio", "remote-notification"]
+    assert info["UIBackgroundModes"] == ["screen-capture", "audio"]
     assert info["NSScreenCaptureUsageDescription"].strip()
     for target in ("App/Info.plist", "Widgets/Info.plist", "Widgets/iOS-Info.plist"):
         with (ROOT / "apple" / target).open("rb") as source:
@@ -47,6 +45,6 @@ def test_tap_samples_deliver_and_bound_pcm(tmp_path):
             str(probe),
         ],
         check=True,
-        timeout=scaled(60),
+        timeout=60,
     )
-    subprocess.run([str(probe)], check=True, timeout=scaled(10))
+    subprocess.run([str(probe)], check=True, timeout=10)

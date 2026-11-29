@@ -14,17 +14,7 @@ import {
 import { Loaded } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { format, t } from "@/i18n";
-import { Combobox } from "./Combobox";
-import { McpHarness } from "./McpHarness";
-import { McpOwned } from "./McpOwned";
 import { Switch } from "./SettingControls";
-
-/** The coding agents hz knows how to connect (the harness check's clients); any other name can be typed. */
-const AGENTS = [
-  { value: "claude-code", label: "Claude Code" },
-  { value: "codex", label: "Codex" },
-  { value: "cursor", label: "Cursor" },
-];
 
 /** A copy button that says so for a moment. */
 function CopyButton({ text, label }: { text: string; label: string }) {
@@ -83,8 +73,6 @@ export function McpSettings() {
     <section aria-label={t("mcp.title")} className="space-y-4 text-sm">
       <h3 className="text-ui font-medium">{t("mcp.title")}</h3>
       <p className="text-muted-foreground">{t("mcp.description")}</p>
-      <McpHarness />
-      <McpOwned />
       <Loaded query={state}>
         {(mcp) => (
           <>
@@ -144,22 +132,16 @@ export function McpSettings() {
                     submit();
                   }}
                 >
-                  <div className="space-y-1">
-                    <span aria-hidden className="block text-muted-foreground">
-                      {t("mcp.actor")}
-                    </span>
-                    <Combobox
-                      label={t("mcp.actor")}
+                  <label className="space-y-1">
+                    <span className="block text-muted-foreground">{t("mcp.actor")}</span>
+                    <input
                       value={actor}
-                      options={AGENTS}
-                      free
+                      onChange={(event) => setActor(event.target.value)}
                       placeholder={t("mcp.actorHint")}
                       maxLength={40}
-                      onInput={setActor}
-                      onTake={setActor}
-                      className="w-48"
+                      className="h-9 rounded-md border border-border bg-transparent px-2"
                     />
-                  </div>
+                  </label>
                   <label className="space-y-1">
                     <span className="block text-muted-foreground">{t("mcp.scope")}</span>
                     <select

@@ -2,16 +2,11 @@
 
 import hashlib
 import re
-from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Response
 from fastapi.responses import JSONResponse
 
-from heinzel.kernel import FONT_ROUTE, LOGO_ROUTE, SOUND_ROUTE, HeinzelError, SoundAssets, ThemeFonts
-
-if TYPE_CHECKING:
-    from heinzel.kernel import _head_view
-
+from heinzel.kernel import FONT_ROUTE, LOGO_ROUTE, SOUND_ROUTE, HeinzelError, Kernel, SoundAssets, ThemeFonts
 
 NOT_FOUND = 404
 FONT_THEME = re.compile(r"[a-z](?:-?[a-z0-9]){0,63}")
@@ -21,7 +16,7 @@ SOUND_FILE = re.compile(r"(layer-[0-9]|earcon-[a-z]{1,16})\.(ogg|opus|mp3)")
 IMMUTABLE = "public, max-age=31536000, immutable"
 
 
-def add_fonts(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
+def add_fonts(app: FastAPI, kernel: Kernel) -> None:
     """Serve the themes' font files at `FONT_ROUTE`, outside `/api`, behind the app's middleware (ADR 0044)."""
 
     @app.get(FONT_ROUTE + "/{theme}/{file}", include_in_schema=False)
@@ -30,7 +25,7 @@ def add_fonts(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
         return font_response(kernel, theme, file)
 
 
-def font_response(kernel: "_head_view.HeadKernel", theme: str, file: str) -> Response:
+def font_response(kernel: Kernel, theme: str, file: str) -> Response:
     """Font `<index>.woff2` of the available theme `theme`, or 404; served without the token (ADR 0044)."""
     # Checked against fixed patterns, then looked up by theme name and index: a request never builds a path.
     index = FONT_FILE.fullmatch(file)
@@ -46,7 +41,7 @@ def font_response(kernel: "_head_view.HeadKernel", theme: str, file: str) -> Res
     return Response(content, media_type="font/woff2", headers={"Cache-Control": IMMUTABLE})
 
 
-def add_logos(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
+def add_logos(app: FastAPI, kernel: Kernel) -> None:
     """Serve the themes' logos at `LOGO_ROUTE`, outside `/api`, behind the app's middleware (ADR 0044)."""
 
     @app.get(LOGO_ROUTE + "/{theme}/{file}", include_in_schema=False)
@@ -55,7 +50,7 @@ def add_logos(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
         return logo_response(kernel, theme, file, version=v)
 
 
-def logo_response(kernel: "_head_view.HeadKernel", theme: str, file: str, *, version: str | None = None) -> Response:
+def logo_response(kernel: Kernel, theme: str, file: str, *, version: str | None = None) -> Response:
     """An available theme's logo or content-versioned avatar layer, or 404; tokenless original artwork."""
     # Checked against fixed patterns, then looked up by theme name and logo name: a request never builds a path.
     name = LOGO_FILE.fullmatch(file)
@@ -78,7 +73,7 @@ def logo_response(kernel: "_head_view.HeadKernel", theme: str, file: str, *, ver
     return Response(content, media_type="image/svg+xml", headers={"Cache-Control": IMMUTABLE})
 
 
-def add_sounds(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
+def add_sounds(app: FastAPI, kernel: Kernel) -> None:
     """Serve the soundscapes' audio files at `SOUND_ROUTE`, outside `/api`, behind the app's middleware (ADR 0058)."""
 
     @app.get(SOUND_ROUTE + "/{soundscape}/{file}", include_in_schema=False)
@@ -87,7 +82,7 @@ def add_sounds(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
         return sound_response(kernel, soundscape, file)
 
 
-def sound_response(kernel: "_head_view.HeadKernel", soundscape: str, file: str) -> Response:
+def sound_response(kernel: Kernel, soundscape: str, file: str) -> Response:
     """Audio file `<layer-n|earcon-kind>.<ext>` of the available `soundscape`, or 404; served without the token.
 
     Its type is the one its checked signature says, and the extension asked for must be the declared file's.

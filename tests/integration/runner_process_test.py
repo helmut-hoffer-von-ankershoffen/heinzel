@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 
 from heinzel.modules.system.runner._process import run_bounded
-from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -36,7 +35,7 @@ def test_passes_input_and_returns_output_and_exit_code(tmp_path):
         input="hello",
         cwd=tmp_path,
         env=ENV,
-        timeout=scaled(10),
+        timeout=10,
     )
     assert (outcome.returncode, outcome.stdout.strip(), outcome.stderr_tail(), outcome.truncated) == (
         3,
@@ -49,7 +48,7 @@ def test_passes_input_and_returns_output_and_exit_code(tmp_path):
 
 def test_runs_in_its_own_session(tmp_path):
     outcome = run_bounded(
-        python("import os; print(os.getsid(0) == os.getpid())"), input=None, cwd=tmp_path, env=ENV, timeout=scaled(10)
+        python("import os; print(os.getsid(0) == os.getpid())"), input=None, cwd=tmp_path, env=ENV, timeout=10
     )
     assert outcome.stdout.strip() == "True"
 
@@ -65,25 +64,20 @@ def test_a_timeout_kills_the_whole_process_group_even_a_child_ignoring_sigterm(t
         "time.sleep(60)\n"
     )
     started = time.monotonic()
-    outcome = run_bounded(python(code), input=None, cwd=tmp_path, env=ENV, timeout=scaled(1))
+    outcome = run_bounded(python(code), input=None, cwd=tmp_path, env=ENV, timeout=1)
     assert outcome.timed_out
     assert time.monotonic() - started < 10
     child = int(Path(pid_file).read_text())
     for _ in range(50):
         if not alive(child):
             break
-        time.sleep(scaled(0.05))
+        time.sleep(0.05)
     assert not alive(child), "a tool process outlived the run"
 
 
 def test_output_beyond_the_limit_is_drained_and_dropped(tmp_path):
     outcome = run_bounded(
-        python("import sys; sys.stdout.write('x' * 100000)"),
-        input=None,
-        cwd=tmp_path,
-        env=ENV,
-        timeout=scaled(10),
-        limit=1000,
+        python("import sys; sys.stdout.write('x' * 100000)"), input=None, cwd=tmp_path, env=ENV, timeout=10, limit=1000
     )
     assert outcome.returncode == 0
     assert len(outcome.stdout) == 1000
@@ -91,14 +85,14 @@ def test_output_beyond_the_limit_is_drained_and_dropped(tmp_path):
 
 
 def test_an_agent_that_ignores_its_input_does_not_hang_the_run(tmp_path):
-    outcome = run_bounded(python("pass"), input="x" * 1_000_000, cwd=tmp_path, env=ENV, timeout=scaled(10))
+    outcome = run_bounded(python("pass"), input="x" * 1_000_000, cwd=tmp_path, env=ENV, timeout=10)
     assert outcome.returncode == 0
 
 
 def test_each_line_reaches_the_listener_as_it_is_written():
     lines: list[str] = []
     code = "import sys, time\nfor n in range(3):\n    print(n, flush=True); time.sleep(0.01)"
-    outcome = run_bounded(python(code), input=None, cwd=None, env=ENV, timeout=scaled(10), on_line=lines.append)
+    outcome = run_bounded(python(code), input=None, cwd=None, env=ENV, timeout=10, on_line=lines.append)
     assert lines == ["0\n", "1\n", "2\n"]
     assert outcome.stdout == "0\n1\n2\n"
 
@@ -108,16 +102,14 @@ def test_a_listener_that_fails_is_dropped_and_the_output_is_still_kept():
         raise ValueError(line)
 
     code = "for n in range(3): print(n)"
-    outcome = run_bounded(python(code), input=None, cwd=None, env=ENV, timeout=scaled(10), on_line=broken)
+    outcome = run_bounded(python(code), input=None, cwd=None, env=ENV, timeout=10, on_line=broken)
     assert outcome.stdout == "0\n1\n2\n"
 
 
 def test_lines_past_the_limit_never_reach_the_listener():
     lines: list[str] = []
     code = "for n in range(100): print('x' * 9)"
-    outcome = run_bounded(
-        python(code), input=None, cwd=None, env=ENV, timeout=scaled(10), limit=25, on_line=lines.append
-    )
+    outcome = run_bounded(python(code), input=None, cwd=None, env=ENV, timeout=10, limit=25, on_line=lines.append)
     assert "".join(lines) == outcome.stdout
     assert len(outcome.stdout) == 25
     assert outcome.truncated

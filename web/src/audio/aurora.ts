@@ -9,8 +9,6 @@ const MAX_MOTES = 72;
 export const FRAME_MS = 1000 / 30;
 const RIBBON_POINTS = 73;
 const MAX_PIXELS = 2_400_000;
-/** Pixels a canvas drawn in memory (`willReadFrequently`) may hold: the CPU paints every one of them per frame. */
-export const SOFTWARE_MAX_PIXELS = 600_000;
 const MAX_RATIO = 1.5;
 
 export type { Rgb } from "./viz/color";
@@ -146,10 +144,10 @@ export function ribbonOffset(x: number, phase: number, ribbon: number, local: nu
 }
 
 /** Canvas pixel size for a viewport: the ratio is capped and the total pixel count bounded. */
-export function canvasSize(width: number, height: number, devicePixelRatio: number, maxPixels = MAX_PIXELS) {
+export function canvasSize(width: number, height: number, devicePixelRatio: number) {
   let ratio = Math.max(1, Math.min(MAX_RATIO, devicePixelRatio || 1));
   const area = Math.max(1, width * height);
-  if (area * ratio * ratio > maxPixels) ratio = Math.max(0.25, Math.sqrt(maxPixels / area));
+  if (area * ratio * ratio > MAX_PIXELS) ratio = Math.max(0.25, Math.sqrt(MAX_PIXELS / area));
   return { ratio, width: Math.max(1, Math.round(width * ratio)), height: Math.max(1, Math.round(height * ratio)) };
 }
 

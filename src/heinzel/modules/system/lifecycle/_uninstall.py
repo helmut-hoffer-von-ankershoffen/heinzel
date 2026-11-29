@@ -1,9 +1,5 @@
 """Remove a selected managed runtime through the existing unleased authority, retaining profile work."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.lifecycle._store",
-]
-
 from typing import Literal
 from uuid import UUID
 

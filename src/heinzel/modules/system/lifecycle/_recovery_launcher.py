@@ -1,9 +1,5 @@
 """The owned shell's exact, versioned pre-import recovery command."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system",
-]
-
 import base64
 import json
 import os

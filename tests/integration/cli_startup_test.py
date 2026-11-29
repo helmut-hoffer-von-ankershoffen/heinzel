@@ -1,8 +1,6 @@
 """Direct UI startup avoids schemas belonging to other CLI commands."""
 
-import inspect
 import json
-from typing import get_type_hints
 
 import pytest
 import typer
@@ -111,10 +109,3 @@ def test_disabled_ui_keeps_plugin_aliases_on_complete_tree(monkeypatch, make_ker
     monkeypatch.setattr(cli, "build", build)
     cli.main()
     assert seen == [{}]
-
-
-def test_cli_facade_runtime_annotations_and_names():
-    assert cli.build.__module__ == "heinzel.heads.cli"
-    assert inspect.signature(cli.build).parameters["kernel"].annotation is cli.HeadKernel
-    assert get_type_hints(cli._root)["return"] == tuple[cli.typer.Typer, cli._Mount]
-    assert cli._mount_ui.__name__ == "_mount_ui"

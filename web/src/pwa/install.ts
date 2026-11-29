@@ -27,8 +27,6 @@ export function captureInstallPrompt(target: Window = window) {
 export type InstallState = "installed" | "prompt" | "safari" | "ios" | "unsupported";
 
 export function installState(): InstallState {
-  // The native apps (Swift, Electron) load this page with their bridge: they are the installed app already.
-  if ((window as Window & { heinzelDesktop?: unknown }).heinzelDesktop) return "installed";
   if (
     window.matchMedia?.("(display-mode: standalone)").matches ||
     (navigator as Navigator & { standalone?: boolean }).standalone

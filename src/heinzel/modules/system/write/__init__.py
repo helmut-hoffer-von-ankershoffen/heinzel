@@ -6,10 +6,6 @@ watched), `plugins` shows the plugin operations that ask to run directly, and `a
 plugin. Until then a plugin's direct write is proposed, also after an update turned an operation direct.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.write._models",
-]
-
 from typing import Annotated
 
 from pydantic import Field

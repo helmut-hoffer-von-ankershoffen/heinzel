@@ -1,10 +1,5 @@
 """Private, locked lifecycle metadata; the generic Python authority owns every activation transition."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.lifecycle._models",
-    "heinzel.modules.system.lifecycle._writers",
-]
-
 import contextlib
 import fcntl
 import hashlib

@@ -66,7 +66,6 @@ final class NaturalEnds {
                 "position": position.isFinite ? position : -1,
                 "duration": duration.isFinite ? duration : -1,
                 "playing": playback.isPlaying, "rate": playback.player.rate,
-                "queued": playback.player.items().count, "actionAtItemEnd": playback.player.actionAtItemEnd.rawValue,
                 "timeControl": playback.player.timeControlStatus.rawValue,
                 "library": library.snapshot()
             ])
@@ -129,27 +128,12 @@ final class NaturalEnds {
                     seconds > duration * 0.6 && seconds < duration
             }
             try record("before-boundary")
-            let stopped = mode == "Off" && index == 1
-            // The player must cross the boundary by itself: an iPhone app playing in the background is suspended
-            // as soon as its audio stops, so a next item built only after the end never starts (e42gs).
-            let queued = playback.player.items()
-            if stopped {
-                try SoundscapeAlbumTests.require(queued.count == 1 && playback.player.actionAtItemEnd == .pause,
-                                                "album end must not queue another item")
-            } else {
-                try SoundscapeAlbumTests.require(queued.count == 2 && queued[0] === initial &&
-                                                playback.player.actionAtItemEnd == .advance,
-                                                "following track not queued before the boundary")
-                let url = (queued[1].asset as? AVURLAsset)?.url
-                try SoundscapeAlbumTests.require(url == tracks[mode == "Track" ? index : (index + 1) % 2].url,
-                                                "wrong track queued")
-            }
-            let prequeued = stopped ? nil : queued[1]
             try await SoundscapeAlbumTests.wait("no natural end for original item") {
                 try healthy()
                 return ends.items.contains { $0 === initial }
             }
             try record("natural-end-observed")
+            let stopped = mode == "Off" && index == 1
             let expectedIndex = mode == "Track" || stopped ? index : (index + 1) % 2
             var resetPosition: Double?
             var stoppedAt: Double?
@@ -172,8 +156,6 @@ final class NaturalEnds {
                 }
                 guard playback.isPlaying, playback.player.rate > 0,
                       playback.player.timeControlStatus == .playing else { return false }
-                try SoundscapeAlbumTests.require(playback.player.currentItem === prequeued,
-                                                "boundary replaced the queued item")
                 if resetPosition == nil && seconds < 0.5 {
                     resetPosition = seconds
                     try record("reset-observed")

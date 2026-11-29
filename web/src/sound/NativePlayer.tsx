@@ -86,9 +86,7 @@ export function NativePlayer({ soundscape, tracks, level, pickYouTube }: Readonl
       {/* biome-ignore lint/a11y/useMediaCaption: background music, with no speech to caption */}
       <audio ref={audio} hidden />
       <div className="px-3 pb-1">
-        <p title={track.title} className="truncate text-ui-sm">
-          {track.title}
-        </p>
+        <p className="truncate text-ui-sm">{track.title}</p>
         <p className="text-xs text-muted-foreground tabular-nums">
           {t("sound.trackPosition", {
             number: status.index + 1,

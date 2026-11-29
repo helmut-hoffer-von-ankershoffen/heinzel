@@ -16,8 +16,6 @@ from heinzel.heads import web
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
-from heinzel.testing import scaled
-from tests.e2e._person import known_person
 from tests.e2e.template_scheduled_test import MountedNotices
 from tests.integration.chat_profile_color_test import _model
 from tests.integration.chat_test import AUTH, web_client
@@ -29,7 +27,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.mark.timeout(600)
 def test_mounted_chat_profile_color_save_and_reload(make_kernel, tmp_path, monkeypatch):
-    known_person(monkeypatch)
     kernel = make_kernel(builtins=True)
     current = kernel.resolve(CurrentUser)
     crud = kernel.resolve(SessionCrud)
@@ -64,7 +61,7 @@ def test_mounted_chat_profile_color_save_and_reload(make_kernel, tmp_path, monke
     server = threading.Thread(target=lambda: web.serve(kernel, port=0, browser=False, announce=announce), daemon=True)
     server.start()
     try:
-        assert ready.wait(scaled(15))
+        assert ready.wait(15)
         token = parse_qs(urlsplit(urls[0]).fragment).get("token", [""])[0]
         assert token
         result = subprocess.run(
@@ -80,7 +77,7 @@ def test_mounted_chat_profile_color_save_and_reload(make_kernel, tmp_path, monke
             cwd=ROOT,
             capture_output=True,
             text=True,
-            timeout=scaled(180),
+            timeout=180,
             check=False,
         )
         assert result.returncode == 0, (result.stderr + "\n" + result.stdout).replace(token, "<redacted-session>")
@@ -92,5 +89,5 @@ def test_mounted_chat_profile_color_save_and_reload(make_kernel, tmp_path, monke
     finally:
         if RecordedServer.instances:
             RecordedServer.instances[0].should_exit = True
-        server.join(scaled(15))
+        server.join(15)
         assert not server.is_alive()

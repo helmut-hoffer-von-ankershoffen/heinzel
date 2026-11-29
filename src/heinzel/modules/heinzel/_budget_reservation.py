@@ -4,10 +4,6 @@ A reservation is charged in full permanently, including on crash or uncertain pr
 ledger is not model admission: prices and request bounds must come from a separately verified trusted provider policy.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._session_protocol",
-]
-
 import hashlib
 import json
 from decimal import ROUND_CEILING, Decimal, localcontext

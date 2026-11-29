@@ -4,12 +4,6 @@ Not on MCP: a model can't change its own level. Setting goes through the profile
 request id, like the name and the look.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._levels",
-    "heinzel.modules.heinzel._session_crud",
-    "heinzel.modules.heinzel._user_chat",
-]
-
 from typing import Annotated
 
 from pydantic import BaseModel, Field

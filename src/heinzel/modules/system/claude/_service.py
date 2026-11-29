@@ -4,12 +4,6 @@ Scanning is read-only (ADR 0062). Switching a server off or on writes only hz's 
 starts, stops and connects to nothing.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.claude._models",
-    "heinzel.modules.system.claude._scan",
-    "heinzel.modules.system.claude._switch",
-]
-
 import logging
 from collections import Counter
 from pathlib import Path

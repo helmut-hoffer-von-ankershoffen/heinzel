@@ -74,23 +74,17 @@ class FakeUv:
         self.plugins = {"heinzel-acme": "1.0.0"}  # what a fresh hz lists, by distribution
         self.available = {"heinzel-acme": "1.0.0"}  # what an install of the plugin's spec brings
         self.environments: list[dict[str, str] | None] = []
-        self.obeys_exact = True  # it installs what an exact constraint names, and records it in the receipt
-        self.prefix = Path()
 
     def __call__(
         self, command: list[str], environment: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
         recorded = list(command)
-        exact: dict[str, str] = {}
         if "--constraints" in recorded:
             from pathlib import Path
 
             index = recorded.index("--constraints")
-            contents = Path(recorded[index + 1]).read_text()
-            self.constraint_contents.append(contents)
+            self.constraint_contents.append(Path(recorded[index + 1]).read_text())
             del recorded[index : index + 2]
-            if self.obeys_exact:
-                exact = dict(line.split("==", 1) for line in contents.splitlines() if "==" in line)
         self.commands.append(recorded)
         self.environments.append(environment)
         if self.failures:
@@ -101,27 +95,11 @@ class FakeUv:
             self.hz_starts = True
             plugin_specs = [command[i + 1] for i, part in enumerate(command) if part == "--with"]
             self.plugins = {
-                name: exact.get(name) or (version if f"{name}=={version}" in plugin_specs else self.available[name])
+                name: version if f"{name}=={version}" in plugin_specs else self.available[name]
                 for name, version in self.plugins.items()
                 if any(w.startswith(name) for w in plugin_specs)
             }
-            if exact:
-                self.version = exact.get("heinzel", self.version)
-                self._record(exact)
         return subprocess.CompletedProcess(command, 0, "", "")
-
-    def _record(self, exact: dict[str, str]) -> None:
-        """Write the exact constraints into the receipt after its own, as uv records `--constraints`."""
-        import tomlkit
-
-        receipt = self.prefix / "uv-receipt.toml"
-        document = tomlkit.parse(receipt.read_text(encoding="utf-8"))
-        table = document["tool"]
-        entries = table.get("constraints", tomlkit.array())
-        for name, version in exact.items():
-            entries.append({"name": name, "specifier": f"=={version}"})
-        table["constraints"] = entries
-        receipt.write_text(tomlkit.dumps(document), encoding="utf-8")
 
     def hz(self, *args: str) -> str:
         if not self.hz_starts:
@@ -158,7 +136,6 @@ def installation(tmp_path, core: str, uv: FakeUv) -> Installation:
     (prefix / "uv-receipt.toml").write_text(
         "[tool]\nrequirements = [\n" + ",\n".join(lines) + "\n]\n", encoding="utf-8"
     )
-    uv.prefix = prefix
     result = Installation(Progress(), prefix=prefix, uv="uv", runner=uv)
     _bind_target(result)
     result.hz = uv.hz  # type: ignore[method-assign]
@@ -1431,14 +1408,6 @@ def test_exact_index_pin_keeps_its_requirement_without_added_floor(tmp_path):
     assert not uv.constraint_contents
 
 
-def test_an_update_without_a_plan_keeps_its_floor_and_holds_nothing_exactly(tmp_path):
-    uv = FakeUv("0.9.48")
-    target = installation(tmp_path, "", uv)
-    UpdateService(target, FakeReleases("0.9.48")).update(current="0.9.48")
-    assert uv.constraint_contents == ["heinzel>=0.9.48\n"]
-    assert "constraints" not in (target.prefix / "uv-receipt.toml").read_text(encoding="utf-8")
-
-
 class PreferredReleaseUv(FakeUv):
     """A resolver that keeps the current version unless given a minimum it can satisfy."""
 
@@ -1468,9 +1437,7 @@ def test_unpinned_index_update_prefers_verified_latest_without_replacing_the_req
         None,
     )
     assert uv.commands == [[*install_command("heinzel", PLUGIN), "--upgrade-package", "heinzel>=0.9.49"]]
-    # The agreed plan holds hz exactly at the release it named, instead of a floor (yvl7); the receipt keeps neither.
-    assert uv.constraint_contents == ["heinzel==0.9.49\n"]
-    assert "constraints" not in (target.prefix / "uv-receipt.toml").read_text(encoding="utf-8")
+    assert uv.constraint_contents == ["heinzel>=0.9.48\n"]
 
 
 def test_preferred_release_conflict_does_not_force_plugin_changes(tmp_path):
@@ -1884,7 +1851,7 @@ def test_update_forwards_explicit_and_checkpoint_wheel_hashes_without_changing_r
         [core_source, "heinzel-acme", "heinzel-acme==1.0.0", "ordinary<3"],
         enabled=False,
         scope=None,
-    ) as (path, captured, _held):
+    ) as (path, captured):
         expected = (core_source.replace("heinzel @", "heinzel[openai] @"), plugin_source, "ordinary<3")
         assert captured == expected
         assert path.read_text() == "\n".join(expected) + "\n"
@@ -1911,7 +1878,6 @@ def test_update_never_obtains_preserved_hash_authority_without_a_valid_checkpoin
     with service._install_constraints("heinzel", "0.9.6", ["heinzel", "heinzel-acme"], enabled=True, scope=None) as (
         path,
         captured,
-        _held,
     ):
         assert captured == (f"heinzel-acme @ {wheel.as_uri()}", "heinzel>=0.9.6")
         assert path.read_text() == "\n".join(captured) + "\n"

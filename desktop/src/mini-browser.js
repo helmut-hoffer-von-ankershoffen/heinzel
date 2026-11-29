@@ -1,6 +1,4 @@
 import { siblingStack } from "./sibling-stack.js";
-import { fileURLToPath } from "node:url";
-import { applyChromeIdentity, BRANDS_PRELOAD, chromeBrandsArgument } from "./chrome-identity.js";
 import { randomBytes } from "node:crypto";
 import { createGuestNetwork } from "./mini-browser-network.js";
 import { builtInBrowserLink, classifyUiLink, createUserActivation, grantOnNativeInput } from "./ui-navigation.js";
@@ -70,20 +68,6 @@ export function smallPng(buffer) {
   return `data:image/png;base64,${buffer.toString("base64")}`;
 }
 
-// The system's default browser, named on the panel's "Open in …"; asked again at most once a minute.
-const DEFAULT_BROWSER_MS = 60_000;
-const MAX_BROWSER_NAME = 80;
-
-/** `{ name, icon }` of the default browser as the panel shows it, or null for what names none. */
-export function defaultBrowserInfo(info) {
-  const raw = typeof info?.name === "string" ? info.name : "";
-  const name = raw.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\.app$/i, "").trim().slice(0, MAX_BROWSER_NAME);
-  if (!name) return null;
-  const icon = typeof info.icon === "string" && info.icon.length <= MAX_FAVICON_DATA_URL
-    && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(info.icon) ? info.icon : null;
-  return { name, icon };
-}
-
 /** A vendor or product id as Electron sends it: a number, or a decimal or 0x-hex string. */
 function numeric(value) {
   if (typeof value === "number" && Number.isInteger(value)) return value;
@@ -144,8 +128,7 @@ export function deviceDialog({ host, devices }) {
  */
 export function createMiniBrowser({ windows, fromWebContents, connection, createSession, createView,
   createNetwork = createGuestNetwork, chooseDevice = async () => null, openExternal = async () => false,
-  faviconImage = smallPng, faviconTimeout = FAVICON_TIMEOUT_MS, now = () => Date.now(), platform = process.platform,
-  externalBrowser = async () => null }) {
+  faviconImage = smallPng, faviconTimeout = FAVICON_TIMEOUT_MS, now = () => Date.now(), platform = process.platform }) {
   // A website session fetches nothing on its own (ADR 0140). Chromium's own spell checker downloads its dictionaries
   // from a server; the macOS one is the system's and downloads nothing. So websites get spell check on macOS only.
   const spellcheck = platform === "darwin";
@@ -292,8 +275,6 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
   const partitionFor = () => {
     if (partition) return partition;
     partition = createSession(BROWSER_PARTITION);
-    // Websites see the matching desktop Chrome, never Electron or the app (some admit only Chrome).
-    applyChromeIdentity(partition, { platform, preload: fileURLToPath(BRANDS_PRELOAD) });
     // For every guest of the partition, the media player's included: no dictionary is asked for or fetched.
     if (!spellcheck) { partition.setSpellCheckerEnabled?.(false); partition.setSpellCheckerLanguages?.([]); }
     partition.setPermissionCheckHandler((_contents, permission) => DEVICE_PERMISSIONS.has(permission));
@@ -424,8 +405,6 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     icons.clear();
     const pages = everyGuest().map(([window, guest]) => ({ window, guest, url: guest.view.webContents.getURL() }));
     const others = [...leasedPages];
-    // A guest built during the wipe leaves its first load to `restore()`, so nothing loads into a partition being emptied.
-    for (const page of others) page.clearing = true;
     for (const { guest } of pages) guest.navigationGeneration = (guest.navigationGeneration ?? 0) + 1;
     const blanked = await Promise.allSettled([...pages.map(async ({ guest }) => guest.view.webContents.loadURL("about:blank")),
       ...others.map(async (page) => page.blank())]);
@@ -440,10 +419,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       guest.notice = null;
       if (url && !guest.view.webContents.isDestroyed()) loadGuest(window, guest, url);
     }
-    for (const page of others) {
-      page.clearing = false;
-      if (leasedPages.has(page)) page.restore();
-    }
+    for (const page of others) if (leasedPages.has(page)) page.restore();
     if (failed) throw new Error("Browsing data could not be cleared.");
   };
   const open = async (window, agent = null) => {
@@ -455,7 +431,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       view = createView({ webPreferences: {
         session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
         nodeIntegrationInSubFrames: false, webviewTag: false, navigateOnDragDrop: false,
-        safeDialogs: true, disableDialogs: true, spellcheck, additionalArguments: [chromeBrandsArgument()],
+        safeDialogs: true, disableDialogs: true, spellcheck,
       } });
       const guest = { id: newTabId(window), owner: agent ? agentOwner(agent.id) : "person", agent, paused: false, shown: false, expected: [],
         blank: true, view, session: partition, network, status: "empty", notice: null, navigationURL: null };
@@ -607,25 +583,14 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       commit: guest.commit ? { summary: guest.commit.summary, id: guest.commit.id } : null,
       title: String(guest.view.webContents.getTitle?.() ?? "").slice(0, 200), favicon: icons.get(originOf(url)) ?? null };
   };
-  // What the system opens https links with; a failed or empty answer leaves the panel's generic words.
-  let defaultBrowser = null;
-  let browserAsked = -Infinity;
-  const askBrowser = () => {
-    if (now() - browserAsked < DEFAULT_BROWSER_MS) return;
-    browserAsked = now();
-    Promise.resolve().then(externalBrowser).then((info) => { defaultBrowser = defaultBrowserInfo(info); }, () => { defaultBrowser = null; });
-  };
   // The selected tab's state, plus the whole strip.
   const state = (window, target) => {
-    askBrowser();
-    const named = defaultBrowser ? { externalBrowser: defaultBrowser } : {};
     const surface = surfaces.get(window);
     const tabs = [...(surface?.tabs.values() ?? [])].map((guest) => tabInfo(guest, guest.id === surface.selected));
     const guest = target ?? surface?.tabs.get(surface.selected);
     const link = surface?.link ?? null;
-    if (!guest) return { status: "empty", url: "", canGoBack: false, canGoForward: false, notice: null, tabs, selected: null, link, revision: surface?.revision ?? 0, ...named };
+    if (!guest) return { status: "empty", url: "", canGoBack: false, canGoForward: false, notice: null, tabs, selected: null, link, revision: surface?.revision ?? 0 };
     return {
-      ...named,
       revision: surface?.revision ?? 0,
       status: guest.status,
       url: guest.view.webContents.getURL(),

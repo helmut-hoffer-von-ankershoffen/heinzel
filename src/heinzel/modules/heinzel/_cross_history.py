@@ -1,11 +1,5 @@
 """Bounded owner-catalog traversal of separately anchored conversation searches."""
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._history_fts",
-    "heinzel.modules.heinzel._history_search",
-    "heinzel.modules.heinzel._session_crud",
-]
-
 import base64
 import hashlib
 from typing import Literal

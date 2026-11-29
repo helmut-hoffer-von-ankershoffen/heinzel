@@ -49,10 +49,7 @@ WebAuthn is not refused. Electron serves no platform passkey (iCloud Keychain, T
 needs a signed app whose identifier each relying party lists in its `apple-app-site-association`. The page then only
 sees `NotAllowedError`, so a passkey step or WebAuthn failure shows a visible note that passkeys may not work, with
 the choice of another sign-in option or "Open in browser", which hands the guest's current public HTTPS address to the
-default browser after the person's click, under the window's external-link rate limit. The button names that browser
-with its icon, "Open in Safari", as the system reports the app for https links (macOS `NSWorkspace`, Electron's
-`getApplicationInfoForProtocol` on macOS and Windows); where nothing names it, as on iOS and Linux, it says "Open in
-default browser".
+default browser after the person's click, under the window's external-link rate limit.
 
 In the desktop the media player's YouTube embed is a guest on the same partition, so a sign-in in the browser counts
 in the player and the other way round; the web app keeps its iframe and the browser's own cookies. The embed is a
@@ -134,17 +131,11 @@ buttons, like the rest of the navigation.
 A favicon is the icon the page itself named (`page-favicon-updated`): the desktop reads it inside the guest partition,
 under the same public-HTTPS rule and proxy as the page, reduces it to a 32-pixel PNG and keeps it per origin for its
 tabs. For the origin of a bookmark the page hands that small image to hz, which checks it and caches it per origin in
-the cache directory. For a bookmarked origin with no icon yet, the navigation asks hz to fetch it from the site itself
-(`fetch-favicons`, web head only, a few origins per call): hz resolves the host, connects only to public addresses,
-reads the page's named icon or `/favicon.ico` over HTTPS with no cookies or referrer, bounded in time and size, and
-keeps a small PNG, JPEG, GIF or a single image of an ICO; documentation and local names are never asked, and a site
-with no usable icon is asked again after a week. No third-party favicon service is asked and the browser requests
-nothing from the site; an origin without an icon shows a globe.
+the cache directory. No third-party favicon service is asked; an origin without an icon shows a globe.
 
 Agents can read the tree and add to it: `list`, `add` and `folder` are MCP tools over stdio, and a chat proposes an
-`add` like any other write. Rename, move, remove, restore and the favicon cache (handing over and fetching) are the
-person's (CLI and web app only), so no agent can propose them. The unauthenticated REST and HTTP MCP heads get none of
-the bookmark operations.
+`add` like any other write. Rename, move, remove, restore and the favicon cache are the person's (CLI and web app only),
+so no agent can propose them. The unauthenticated REST and HTTP MCP heads get none of the bookmark operations.
 
 ### Consequences
 

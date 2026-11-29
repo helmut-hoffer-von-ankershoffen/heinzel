@@ -1,9 +1,5 @@
 """Physical file evidence and atomic no-replace moves for explicit daemon recovery."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system._recovery_boot",
-]
-
 import ctypes
 import hashlib
 import os

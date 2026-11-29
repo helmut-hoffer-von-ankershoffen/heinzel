@@ -22,7 +22,7 @@ it("restart confirmation: Cancel, then the committing action, both with words, i
   for (const button of within(dialog).getAllByRole("button"))
     expect(button).toHaveAttribute("data-pane-action", "text");
   expect(within(dialog).getByRole("button", { name: "Restart and apply Clock" }).className).toMatch(
-    /bg-foreground|bg-bad/,
+    /bg-primary|bg-bad/,
   );
   expect(() => assertActionStructure(dialog)).not.toThrow();
 });

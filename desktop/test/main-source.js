@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 // dependency order, with the module syntax (imports, exports) removed.
 const FILES = [
   "main-state.js", "main-picker.js", "main-services.js", "main-window.js", "main-controller.js", "main-ipc.js",
-  "main-service-watch.js", "main-quit.js", "main-menu.js", "main-menu-bar.js", "main-startup.js", "main.js",
+  "main-service-watch.js", "main-quit.js", "main-menu.js", "main-startup.js", "main.js",
 ];
 
 /** The text of the whole main process, as it was one file before the split. */

@@ -5,10 +5,6 @@ repository commits (`docs/plugins/<distribution>/index.md`) and checks them in C
 one-line listing of modules and their lets; this is the full account.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.plugin.docs._models",
-]
-
 from pathlib import Path
 from typing import Annotated
 

@@ -128,13 +128,6 @@ import Foundation
         precondition(ClientIdentity.header(appVersion: nil, backendVersion: nil, machine: bounded + "extra")
                      == "flavor=native;app=unknown;backend=unknown;machine="
                         + bounded.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)
-        precondition(ClientIdentity.header(appVersion: "0.9.59", backendVersion: nil, machine: "iPhone", kind: .iPhone)
-                     == "flavor=ios;app=0.9.59;backend=unknown;machine=iPhone;platform=iphone")
-        precondition(ClientIdentity.header(appVersion: "0.9.59", backendVersion: "0.9.59", machine: "Demo iPad", kind: .iPad)
-                     == "flavor=ios;app=0.9.59;backend=0.9.59;machine=Demo%20iPad;platform=ipad")
-        // This probe runs on the Mac: the shared request identity is the Mac app's, with its version field.
-        precondition(ClientIdentity.current().hasPrefix("flavor=native;app="))
-        print("PASS: every native app sends its kind and platform")
         ClientIdentity.backendVersion = "0.9.54"
         precondition(ClientIdentity.backendVersion == "0.9.54")
         ClientIdentity.backendVersion = nil
@@ -158,32 +151,6 @@ import Foundation
             preconditionFailure("An authenticated version report must survive client clock skew")
         }
         precondition(version.uptimeAtObservation == 301 && version.observedAt == now)
-        // No source or channel reported: unknown, and the daemon's stale report is not "running".
-        precondition(version.installSourceLabel == nil && version.channelLabel == nil)
-        precondition(version.backgroundServiceStatus == "Unknown")
-        var sourced = payload
-        sourced["installedSource"] = "edge"
-        sourced["installedChannel"] = "edge"
-        sourced["daemonLastVersion"] = "0.9.58"
-        sourced["daemonLoaded"] = true
-        sourced["daemonObservationStale"] = false
-        let edge = WorkspaceVersionObservation.fromPayload(sourced, now: now)
-        precondition(edge?.installSourceLabel == "Edge build" && edge?.channelLabel == "Edge")
-        precondition(edge?.backgroundServiceStatus == "Active")
-        sourced["daemonObservationStale"] = true
-        precondition(WorkspaceVersionObservation.fromPayload(sourced, now: now)?.backgroundServiceStatus == "Last tick overdue")
-        sourced["installedSource"] = "/Users/someone/Code/heinzel"
-        sourced["installedChannel"] = "nightly"
-        let odd = WorkspaceVersionObservation.fromPayload(sourced, now: now)
-        precondition(odd?.installSourceLabel == nil && odd?.channelLabel == nil)
-        for (kind, label) in [("pypi", "PyPI"), ("release", "GitHub release"), ("url", "Wheel URL"), ("git", "Git"),
-                              ("local", "Local checkout")] {
-            var item = payload
-            item["installedSource"] = kind
-            precondition(WorkspaceVersionObservation.fromPayload(item, now: now)?.installSourceLabel == label)
-        }
-        precondition(WorkspaceVersionObservation(version: "0.9.58", observedAt: now).backgroundServiceStatus == "Unknown")
-        print("PASS: backend install source, channel and background service read only the report")
         precondition(version.backendIP == "2001:db8::58")
         var ipv4 = payload
         ipv4["backendIP"] = "127.0.0.1"
@@ -292,25 +259,6 @@ import Foundation
         precondition(CloudSignInPlan.decide(existingToken: "hzd_abc", publishedAt: stale, hostRefusedIt: false, now: now) == .mint)
         print("PASS: iCloud sign-in uses a renewable device token")
         print("PASS: iCloud sign-in sync defaults on and keeps an explicit off")
-        verifyCloudSignInCapability()
-    }
-
-    private static func verifyCloudSignInCapability() {
-        precondition(CloudSignInCapability.enabled(["HeinzelCloudSignIn": "YES"]))
-        for info: [String: Any]? in [nil, [:], ["HeinzelCloudSignIn": "NO"], ["HeinzelCloudSignIn": ""], ["HeinzelCloudSignIn": true]] {
-            precondition(!CloudSignInCapability.enabled(info))
-        }
-        // An unentitled Mac build reads an empty Keychain; that must name the build, not "nothing was shared".
-        for access in [WorkspaceCloudDirectory.Access.checking, .unavailable, .empty, .available] {
-            precondition(CloudSignInCapability.summary(buildEnabled: false, access: access) == .notInBuild)
-        }
-        precondition(CloudSignInCapability.summary(buildEnabled: true, access: .empty) == .empty)
-        precondition(CloudSignInCapability.summary(buildEnabled: true, access: .available) == .available)
-        precondition(CloudSignInCapability.summary(buildEnabled: true, access: .unavailable) == .unavailable)
-        precondition(CloudSignInCapability.summary(buildEnabled: true, access: .checking) == .checking)
-        let reason = CloudSignInCapability.detail(.notInBuild)
-        precondition(reason.contains("not signed for iCloud") && reason.count <= 60)
-        print("PASS: an iCloud-less build names its reason instead of an empty Keychain")
     }
 
     @MainActor private static func verifyVersionRefresh(now: Date) async {
@@ -397,11 +345,5 @@ import Foundation
         let saved = try JSONEncoder().encode(first)
         let restored = try JSONDecoder().decode(AppBuildObservation.self, from: saved)
         precondition(restored == first)
-        precondition(AppBuildObservation.bridgeMember(nil, observation: first) == "")
-        let member = AppBuildObservation.bridgeMember(original, observation: first)
-        let stamp = ISO8601DateFormatter().string(from: now)
-        precondition(member == #"appBuild: Object.freeze({"build":"28","observedSince":"\#(stamp)","version":"0.9.50"}),"#, member)
-        precondition(AppBuildObservation.bridgeMember(next, observation: first).contains(#""observedSince":null"#))
-        print("PASS: the web version pane receives the app build and when it was first seen")
     }
 }

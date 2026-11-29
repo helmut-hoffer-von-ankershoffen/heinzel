@@ -13,7 +13,6 @@ import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { TodayNotifications } from "@/notifications/TodayNotifications";
-import { useOnboardingOpen } from "@/onboarding/progress";
 
 const TONES: Record<TodayCard["tone"], string> = {
   bad: "border-bad",
@@ -72,7 +71,7 @@ function Card({
 }
 
 export function Home() {
-  const today = useToday({ deferSetup: useOnboardingOpen() });
+  const today = useToday();
   const [params] = useSearchParams();
   const focused = params.get("card");
   const ask = useAskHeinzel();

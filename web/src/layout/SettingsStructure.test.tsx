@@ -164,7 +164,6 @@ const answers = {
     uses: [],
   },
   "/api/system/config/set": "/home/mira/.config/hz/hz.toml",
-  "/api/system/config/set-many": "/home/mira/.config/hz/hz.toml",
   "/api/system/config/reveal": {
     scope: "user",
     path: "/home/mira/.config/hz/hz.toml",
@@ -202,15 +201,11 @@ async function confirmSettingsApply(user: ReturnType<typeof userEvent.setup>) {
   await user.click(within(dialog).getByRole("button", { name: "Restart and apply hz ui" }));
 }
 
-/** The value of the last `config set`, or of the last change in a `config set-many` (KEY=VALUE). */
-const lastSet = (calls: Request[]) => {
-  const last = calls.filter((call) => call.url.includes("/system/config/set")).at(-1);
-  if (!last) return null;
-  const url = new URL(last.url);
-  if (!url.pathname.endsWith("/set-many")) return url.searchParams.get("value");
-  const change = url.searchParams.getAll("assign").at(-1);
-  return change === undefined ? null : change.slice(change.indexOf("=") + 1);
-};
+/** The `value` of the last `config set`. */
+const lastSet = (calls: Request[]) =>
+  new URL(calls.filter((call) => call.url.includes("/system/config/set")).at(-1)?.url ?? "http://x").searchParams.get(
+    "value",
+  );
 
 describe("Settings: Preferences, Customize, This computer", () => {
   it("lists every module with settings under Preferences, and connectors and plugins under Customize", async () => {
@@ -228,7 +223,7 @@ describe("Settings: Preferences, Customize, This computer", () => {
       "Skills",
       "You",
       "Team",
-      "Background service",
+      "Daemon",
       "Configuration files",
       "From Claude",
       "Updates",
@@ -279,9 +274,9 @@ describe("Settings: Preferences, Customize, This computer", () => {
     expect(header).toHaveTextContent("v0.3.0");
     expect(
       within(header).getByRole("link", {
-        name: "Open github.com/helmut-hoffer-von-ankershoffen/heinzel",
+        name: "github.com/helmut-hoffer-von-ankershoffen/heinzel",
       }),
-    ).toHaveAttribute("href", sourced.source_url);
+    ).toBeInTheDocument();
     expect(screen.getByText("What time it is for everyone on the team.")).toBeInTheDocument();
     await expectAccessible(container);
     await user.click(plugin);
@@ -440,14 +435,11 @@ describe("Settings: Preferences, Customize, This computer", () => {
       "/api/system/info": { version: "0.4.0", modules: [] },
     });
     renderAt("/doctor?settings=org");
-    expect(
-      await screen.findByRole("link", { name: "Open github.com/helmut-hoffer-von-ankershoffen/heinzel" }),
-    ).toHaveAttribute("href", "https://github.com/helmut-hoffer-von-ankershoffen/heinzel");
-    const dialog = screen.getByRole("dialog", { name: "Settings" });
-    expect(within(dialog).getByText("First-party")).toHaveAttribute(
-      "title",
+    expect(await screen.findByRole("link", { name: "First-party" })).toHaveAttribute(
+      "href",
       "https://github.com/helmut-hoffer-von-ankershoffen/heinzel",
     );
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
     expect(within(dialog).getByText("v0.4.0")).toBeInTheDocument();
   });
 
@@ -552,83 +544,6 @@ describe("Settings: Preferences, Customize, This computer", () => {
         await within(card.closest("button") as HTMLElement).findByText("In use for documents"),
       ).toBeInTheDocument();
     }
-  });
-
-  it.each([
-    { bound: "reader", modes: ["read"], writer: true, expected: /supports reading only/ },
-    { bound: "reader", modes: ["read"], writer: false, expected: /supports reading only/ },
-    { bound: "reader", modes: undefined, writer: false, expected: /is unknown/ },
-    { bound: "reader", modes: [], writer: false, expected: /is unknown/ },
-    { bound: "stale", modes: ["read"], writer: true, expected: /Calendar provider unavailable/ },
-    { bound: null, modes: ["read"], writer: false, expected: /Calendar provider unavailable/ },
-    { bound: "reader", modes: ["read", "write"], writer: false, expected: /Calendar provider: reader/ },
-  ])(
-    "uses reported calendar modes for $bound ($modes), alternative writer $writer",
-    async ({ bound, modes, writer, expected }) => {
-      const { calls } = mockApi({
-        ...answers,
-        "/api/system/plugin/list": [
-          plugin({ name: "reader", kinds: ["connector"], capabilities: ["reader:calendar"] }),
-        ],
-        "/api/system/capability/list": {
-          capabilities: [{ name: "calendar", summary: "Calendar", modes: ["read", "write"], bound }],
-          adapters: [
-            {
-              adapter: "reader",
-              capability: "calendar",
-              modes,
-              hosts: [],
-              module: "reader",
-              distribution: "heinzel-reader",
-            },
-            ...(writer
-              ? [
-                  {
-                    adapter: "writer",
-                    capability: "calendar",
-                    modes: ["read", "write"],
-                    hosts: [],
-                    module: "writer",
-                    distribution: "heinzel-writer",
-                  },
-                ]
-              : []),
-          ],
-          uses: [],
-        },
-      });
-      renderAt("/doctor?settings=connectors&calendarIntent=write");
-      const region = await screen.findByRole("region", { name: "Calendar write permissions" });
-      expect(await within(region).findByText(expected)).toBeVisible();
-      if (modes?.includes("write") && bound === "reader") {
-        expect(within(region).getByRole("button", { name: "Open Reader" })).toBeVisible();
-        expect(within(region).getByText(/Signing in alone does not confirm write access/)).toBeVisible();
-      } else {
-        expect(within(region).queryByRole("button")).not.toBeInTheDocument();
-        expect(within(region).queryByText(/Check your connector’s permissions/)).not.toBeInTheDocument();
-        expect(
-          within(region).getByText(
-            writer
-              ? /Installed providers with write support: writer/
-              : /No installed calendar provider reports write support/,
-          ),
-        ).toBeVisible();
-      }
-      expect(calls.filter((request) => request.method === "POST")).toHaveLength(0);
-    },
-  );
-
-  it("focuses calendar permission guidance without starting consent and returns to the underlying page", async () => {
-    const { calls } = mockApi(answers);
-    const user = userEvent.setup();
-    renderAt("/doctor?settings=connectors&calendarIntent=write");
-    const heading = await screen.findByRole("heading", { name: "Calendar write permissions" });
-    await waitFor(() => expect(heading).toHaveFocus());
-    expect(screen.getByText(/Calendar provider unavailable/)).toBeVisible();
-    expect(screen.getByText(/Calendar changes are unavailable here/)).toBeVisible();
-    expect(calls.filter((request) => request.method === "POST")).toHaveLength(0);
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
   });
 
   it("lists connectors as cards with what they connect, and opens one's settings inside Connectors", async () => {
@@ -839,7 +754,7 @@ describe("The time zones editor (a list of tables by its schema)", () => {
   it("shows the server's error when a change is refused", async () => {
     const { calls } = mockApi({
       ...answersWithRestart(),
-      "/api/system/config/set-many": {
+      "/api/system/config/set": {
         status: 400,
         body: {
           error: "Invalid value for clock.zones: end before start",
@@ -869,10 +784,11 @@ describe("The time zones editor (a list of tables by its schema)", () => {
     await confirmSettingsApply(user);
 
     await waitFor(() => expect(calls.some((call) => call.url.includes("/system/config/set"))).toBe(true));
-    expect(await screen.findByText("Saved. They take effect the next time this server starts.")).toHaveAttribute(
-      "role",
-      "status",
-    );
+    expect(
+      await screen.findByText(
+        "Saved Zones. This server cannot restart hz ui. Run `hz ui serve` in a terminal to apply this setting.",
+      ),
+    ).toHaveAttribute("role", "status");
     expect(lastSet(calls)).toBe('[{ name = "Europe/Berlin", hours = [9, 17] }, { name = "America/New_York" }]');
     expect(calls.some((call) => call.url.endsWith("/api/restart"))).toBe(false);
   });

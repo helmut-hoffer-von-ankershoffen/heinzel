@@ -1,9 +1,5 @@
 """How the CLI head presents notices."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.notify._models",
-]
-
 from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text

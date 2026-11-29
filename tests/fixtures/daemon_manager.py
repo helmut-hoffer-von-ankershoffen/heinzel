@@ -99,8 +99,7 @@ class RecordedManager:
             env = tick_environment(executable, self.service._profile)
             output = (
                 f"Id={path.name}\nLoadState=loaded\nFragmentPath={path}\nDropInPaths=\n"
-                f"ExecStart={{ path={executable} ; argv[]={executable} {' '.join(self.service._arguments())} ; "
-                "ignore_errors=no ; }\n"
+                f"ExecStart={{ path={executable} ; argv[]={executable} system daemon tick ; ignore_errors=no ; }}\n"
                 "Triggers=hz-daemon.service\nEnvironment="
                 + shlex.join([f"{k}={v}" for k, v in env.items()])
                 + f"\nWorkingDirectory={env['HOME']}\nActiveState={'active' if self.active else 'inactive'}\n"

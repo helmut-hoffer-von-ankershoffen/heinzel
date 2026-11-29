@@ -1,7 +1,6 @@
-// Fresh first-run setup: enter a full team name and a short label, reload, and see both again.
+// Fresh first-run setup: type a team name in the Team step, reload, and the name is still there (and on the profile).
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright-core";
-import { until } from "./until.mjs";
 
 const url = new URL(process.argv[2]);
 url.pathname = "/doctor";
@@ -24,57 +23,21 @@ async function toTeamStep() {
 
 try {
   await page.goto(url.href);
-  const setup = page.getByRole("dialog", { name: "Set up hz" });
-  await setup.getByLabel("Handle", { exact: true }).fill("mira");
-  await setup.getByLabel("Handle", { exact: true }).press("Enter");
-  await setup.getByLabel("Role", { exact: true }).selectOption("engineer");
-  await setup.getByRole("button", { name: /Use this browser's/ }).click();
-  await setup.getByRole("button", { name: "Next", exact: true }).waitFor();
-  // Read the genuine backend after the UI's writes; never report the session credential.
-  const token = new URLSearchParams(url.hash.slice(1)).get("token");
-  await until(
-    () =>
-      page.evaluate(async (token) => {
-        const response = await fetch("/api/org/show", { headers: { Authorization: `Bearer ${token}` } });
-        if (!response.ok) return false;
-        const profile = await response.json();
-        return profile.handle === "mira" && profile.role === "engineer" && !!profile.timezone && profile.complete;
-      }, token),
-    { message: "the backend never recorded the profile the wizard saved" },
-  );
   let wizard = await toTeamStep();
   const field = wizard.getByLabel("Team name");
   assert.equal(await field.inputValue(), "");
-  await field.fill("Design Systems");
-  const short = wizard.getByLabel("Team short name");
-  assert.equal(await short.getAttribute("placeholder"), "DS");
+  await field.fill("Payments");
   await field.press("Enter");
   await wizard.getByText("Saved").first().waitFor();
-  await short.fill("Studio");
-  await short.press("Enter");
-  await wizard.getByText("Saved").nth(1).waitFor();
-  if (viewport === "phone") {
-    const fontSize = await short.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
-    assert.ok(fontSize >= 16);
-  }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
 
   await page.reload();
   wizard = await toTeamStep();
-  assert.equal(await wizard.getByLabel("Team name").inputValue(), "Design Systems");
-  assert.equal(await wizard.getByLabel("Team short name").inputValue(), "Studio");
-  await wizard.getByRole("button", { name: "Back", exact: true }).click();
-  assert.equal(await wizard.getByLabel("Handle", { exact: true }).inputValue(), "mira");
-  assert.equal(await wizard.getByLabel("Role", { exact: true }).inputValue(), "engineer");
-  assert.equal(await wizard.getByRole("button", { name: "Next", exact: true }).isEnabled(), true);
+  assert.equal(await wizard.getByLabel("Team name").inputValue(), "Payments");
 
-  await wizard.getByRole("button", { name: "Close setup" }).click();
-  await page.goto(new URL("/profile?settings=team", url).href);
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  assert.equal(await settings.getByLabel("Team short name").inputValue(), "Studio");
-  await settings.getByRole("button", { name: "Close settings" }).click();
-  await page.getByRole("button", { name: "Edit Team, currently Design Systems", exact: true }).waitFor();
-  console.log(JSON.stringify({ team: "Design Systems", short: "Studio" }));
+  await page.goto(new URL("/profile", url).href);
+  await page.getByRole("button", { name: "Edit Team, currently Payments", exact: true }).waitFor();
+  console.log(JSON.stringify({ team: "Payments" }));
 } finally {
   await browser.close();
 }

@@ -64,7 +64,7 @@ def test_refuses_stale_or_unauthorized_distribution_metadata(metadata, area, fie
 
 def test_notary_acceptance_and_extracted_verification_precede_archive_promotion():
     script = (APPLE / "scripts/package-macos").read_text()
-    submit = script.index("scripts/notary.py submit")
+    submit = script.index("notarytool submit")
     accepted = script.index("== Accepted", submit)
     staple = script.index("stapler staple", accepted)
     extract = script.index('tar -xzf "$candidate"', staple)
@@ -72,56 +72,3 @@ def test_notary_acceptance_and_extracted_verification_precede_archive_promotion(
     stapled = script.index('stapler validate "$archived_app"', verify)
     gatekeeper = script.index('spctl --assess --type execute "$archived_app"', stapled)
     assert gatekeeper < script.index('mv -f -- "$candidate" "$archive"')
-
-
-def test_icloud_release_requires_the_apps_own_keychain_group():
-    info = {
-        "CFBundleIdentifier": guard.APP,
-        "CFBundleShortVersionString": VERSION,
-        "CFBundleVersion": "1",
-        "HeinzelSourceRevision": REVISION,
-        "HeinzelWidgetGroup": GROUP,
-        "HeinzelManagedInstall": "YES",
-        "HeinzelCloudSignIn": "YES",
-        "HeinzelWidgetEnrollmentEnabled": "NO",
-    }
-    own = f"1234567890.{guard.APP}"
-    push = "1234567890.team.heinzel.push"
-    signed = {
-        guard.GROUPS: [GROUP],
-        "com.apple.application-identifier": own,
-        guard.KEYCHAIN: [own, push],
-        guard.APS: "production",
-    }
-    assert (
-        guard.verify_metadata(guard.APP, TEAM, VERSION, REVISION, info=info, signed=signed, cloud_sign_in=True) == "1"
-    )
-    with pytest.raises(ValueError, match="iCloud sign-in is not NO"):
-        guard.verify_metadata(guard.APP, TEAM, VERSION, REVISION, info=info, signed=signed)
-    for groups in ([], [own], [own, "1234567890.team.heinzel.widget"], ["1234567890.*"]):
-        with pytest.raises(ValueError, match="Keychain group"):
-            guard.verify_metadata(
-                guard.APP,
-                TEAM,
-                VERSION,
-                REVISION,
-                info=info,
-                signed={**signed, guard.KEYCHAIN: groups},
-                cloud_sign_in=True,
-            )
-    for environment in (None, "development"):
-        changed = (
-            {**signed, guard.APS: environment} if environment else {k: v for k, v in signed.items() if k != guard.APS}
-        )
-        with pytest.raises(ValueError, match="push environment"):
-            guard.verify_metadata(guard.APP, TEAM, VERSION, REVISION, info=info, signed=changed, cloud_sign_in=True)
-    info["HeinzelCloudSignIn"] = "NO"
-    with pytest.raises(ValueError, match="iCloud sign-in is not YES"):
-        guard.verify_metadata(guard.APP, TEAM, VERSION, REVISION, info=info, signed=signed, cloud_sign_in=True)
-    with pytest.raises(ValueError, match="Keychain group"):
-        guard.verify_metadata(guard.APP, TEAM, VERSION, REVISION, info=info, signed=signed)
-
-
-def test_package_passes_the_icloud_choice_to_both_developer_id_checks():
-    script = (APPLE / "scripts/package-macos").read_text()
-    assert script.count('--cloud-sign-in "$cloud_sign_in"') == 2

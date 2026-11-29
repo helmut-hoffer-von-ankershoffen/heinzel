@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from heinzel import Config, CurrentUser, Kernel, ModuleSettings, OptionsLet, Settings, SettingsLet
+from heinzel import Config, CurrentUser, Kernel, ModuleSettings, Settings, SettingsLet
 from heinzel.kernel import discover
 from heinzel.kernel._bindings import CapabilitySettings
 from heinzel.modules.system.config import ConfigService, SettingInfo
@@ -95,86 +95,6 @@ def test_known_values_are_in_the_schema_not_only_in_the_prose(setting):
     schema = setting.json_schema or {}
     if re.search(r"\bone of\b", setting.description, re.IGNORECASE):
         assert _has(schema, "enum") or _has(schema, "x-options"), "known values belong in the schema"
-
-
-FREE_TEXT = {
-    "ai.access.gateway_env": "names of environment variables on this machine",
-    "ai.access.gateway_hosts": "the company gateway's hosts",
-    "ai.access.gateway_models": "what the company gateway offers when it can't say",
-    "ai.access.gateway_sign_in": "a command line",
-    "ai.access.gateway_status_command": "a command line",
-    "ai.access.gateway_summary": "copy the person writes",
-    "ai.access.gateway_test_command": "a command line",
-    "ai.access.gateway_title": "copy the person writes",
-    "hz.api_allowed_hosts": "host names nobody can list",
-    "hz.ui_allowed_origins": "addresses nobody can list",
-    "org.github": "a person's account",
-    "org.handle": "a person's handle",
-    "org.name": "a person's name",
-    "system.plugin.catalog_feed": "an address",
-    "system.plugin.catalog_sources": "addresses",
-    "system.runner.claude_executable": "a name on PATH or a path",
-    "system.runner.codex_executable": "a name on PATH or a path",
-    "system.runner.codex_model": "no maintained list of Codex models in the code yet",
-    "system.runner.command": "a command line",
-    "system.runner.command_draft_key": "a key of the person's own runner",
-    "system.runner.command_env": "names of environment variables on this machine",
-    "system.runner.command_read_only_tools": "the tools of the person's own runner",
-    "system.state.personal": "an address or a path",
-    "team.name": "the team's own name",
-    "team.repository": "an address",
-    "team.short_name": "the team's own name; a suggestion is shown",
-}
-"""Text settings that stay free text, each with why: no list exists that their values could come from (hlhg)."""
-
-LOOKUPS = {let.name for r in RECORDS for let in r.module.lets if isinstance(let, OptionsLet)}
-
-
-def _words(schema: dict[str, Any]) -> bool:
-    """Whether the setting is a word or a list of words: what a person would otherwise type."""
-    for branch in _branches(schema):
-        if branch.get("type") == "string":
-            return True
-        if branch.get("type") == "array" and branch.get("items", {}).get("type") == "string":
-            return True
-    return False
-
-
-def _chosen(schema: dict[str, Any]) -> bool:
-    """Whether the schema says enough for a control other than text: values, a format or a secret."""
-    items = [b.get("items", {}) for b in _branches(schema)]
-    return any(
-        key in branch
-        for branch in [*_branches(schema), *items]
-        for key in ("enum", "x-options", "x-feature-catalog", "format", "writeOnly")
-    )
-
-
-def test_every_word_setting_offers_its_values_or_says_why_it_cannot(setting):
-    """Never make people type what can be chosen (docs/SETTINGS_UX.md): a new text setting fails until decided."""
-    schema = setting.json_schema or {}
-    key = f"{setting.section}.{setting.key}"
-    if schema.get("deprecated") or schema.get("x-hidden") or not _words(schema):
-        return
-    if key in FREE_TEXT:
-        assert not _chosen(schema), f"{key} offers choices now: take it off FREE_TEXT"
-        return
-    assert _chosen(schema), f"{key}: declare x-options, enum or a format, or add it to FREE_TEXT with a reason"
-
-
-def test_free_text_names_only_settings_that_exist():
-    assert set(FREE_TEXT) <= set(KEYS)
-
-
-def test_a_looked_up_setting_has_a_lookup_and_a_lookup_has_its_setting(setting):
-    schema = setting.json_schema or {}
-    key = f"{setting.section}.{setting.key}"
-    if _has(schema, "x-options") and any(b.get("x-options", {}).get("source") == "provider" for b in _branches(schema)):
-        assert key in LOOKUPS, f"{key} says its values are looked up: register module.options({key!r})"
-
-
-def test_every_lookup_names_a_setting():
-    assert set(KEYS) >= LOOKUPS, "module.options names a setting that does not exist"
 
 
 def test_the_name_and_the_schema_agree_on_what_kind_of_value_it_is(setting):

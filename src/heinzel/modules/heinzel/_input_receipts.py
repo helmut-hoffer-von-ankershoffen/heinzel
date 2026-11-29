@@ -4,13 +4,6 @@ This compares exact whole results, not provider events, message identity or sour
 notify, invoke tools, or provide a model-accessible receipt API. Content is never persisted by this component.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._connected_grants",
-    "heinzel.modules.heinzel._item_evidence",
-    "heinzel.modules.heinzel._session_crud",
-    "heinzel.modules.heinzel._session_models",
-]
-
 import contextlib
 import fcntl
 import hashlib

@@ -186,17 +186,6 @@ class AutomaticUpdates(BaseModel):
     check_every_minutes: int = Field(description="How often the web server checks for the newest stable release.")
     core_min_age_hours: int = Field(description="How old a stable release of hz must be before it is installed.")
     plugin_min_age_hours: int = Field(description="How old a plugin's release must be before it is installed.")
-    next_check_at: dt.datetime | None = Field(
-        default=None, description="When the running web server checks next, as it says; none when it can't say."
-    )
-    check_hold: str | None = Field(
-        default=None, description="Why no next check time is known: none scheduled, or the web server didn't answer."
-    )
-    not_accepted: list[str] = Field(
-        default_factory=list[str],
-        description="One line per newer release automatic updates hold back, such as a plugin release too new for "
-        "`auto_update_plugin_min_age_hours`, with when it is accepted. This command installs them now.",
-    )
 
 
 class UpdateResult(BaseModel):

@@ -3,7 +3,6 @@
 import { within } from "@testing-library/react";
 import { expect } from "vitest";
 import { footerPaneProblems, paneStructureProblems } from "@/components/FooterItem";
-import { assertActionStructure } from "@/components/PaneActions";
 import { expectAccessible } from "./render";
 
 /** The pane's actions row, by role and name; null when the pane has no action. */
@@ -27,30 +26,4 @@ export function expectPaneStructure(pane: HTMLElement) {
 export async function expectPane(pane: HTMLElement) {
   expectPaneStructure(pane);
   await expectAccessible(pane);
-}
-
-/**
- * A pane's row matches its README "Examples" row (design/README.md, "Actions"; 43q): the lead with its words,
- * outlined (rust is a state, never an action's fill), then the named icons in order, every action a 44px target on
- * touch, and the structure check clean.
- */
-export function expectReadmeRow(pane: HTMLElement, lead: string, icons: string[]) {
-  const row = paneActions(pane);
-  expect(row).not.toBeNull();
-  const actions = [...(row as HTMLElement).querySelectorAll<HTMLElement>("[data-pane-action]")];
-  const names = actions.map((action) => action.getAttribute("aria-label") ?? action.textContent?.trim());
-  expect(names).toEqual([lead, ...icons]);
-  const [first, ...rest] = actions;
-  expect(first).toHaveAttribute("data-pane-action", "text");
-  expect(first).toHaveTextContent(lead);
-  for (const action of actions) {
-    expect(action.className).not.toMatch(/\bbg-primary\b/);
-    expect(action.className).toMatch(/pointer-coarse:h-11/);
-  }
-  for (const icon of rest) {
-    expect(icon).toHaveAttribute("data-pane-action", "icon");
-    expect(icon).toHaveAttribute("title");
-    expect(icon.className).toMatch(/pointer-coarse:w-11/);
-  }
-  expect(() => assertActionStructure(pane)).not.toThrow();
 }

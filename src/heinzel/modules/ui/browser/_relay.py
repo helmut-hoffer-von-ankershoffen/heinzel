@@ -6,8 +6,6 @@ same one policy as in-process, so a commit is proposed here and the sender only 
 agent is always `local`, an outside agent; the sender cannot name another. Every other tool and name is refused.
 """
 
-__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._service"]
-
 import logging
 from threading import Lock
 
@@ -22,7 +20,6 @@ from heinzel.kernel._logging import log_event
 from heinzel.kernel._text import redact_emails
 from heinzel.kernel.session._chat_services import McpChatSessions
 from heinzel.kernel.session._chat_tools import AUTHENTICATION, HEAD, ChatTool, ChatToolError, chat_tools
-from heinzel.modules.ui.browser.cookie._service import forward
 
 log = logging.getLogger(__name__)
 REFUSED = "This is not a browser tool of this chat."
@@ -36,9 +33,6 @@ def handle(kernel: Kernel, kind: str, session: str, tool: str, arguments: dict[s
             return _for_heinzel(kernel, session, tool, arguments)
         if kind == "external":
             return _for_local_agent(kernel, tool, arguments)
-        if kind == "cookies":
-            # The person's terminal hands over a cookie import (ADR 0173): checked, then only passed to the desktop.
-            return {"result": forward(kernel, tool, arguments)}
     except ChatToolError as exc:
         return {"error": str(exc)}
     except HeinzelError as exc:

@@ -99,53 +99,6 @@ def test_a_wrong_signature_names_the_method_and_both_parameter_lists():
     ]
 
 
-class OlderBoard:
-    """A tracker adapter written before `create` took `fields` (ADR 0178)."""
-
-    def issues_updated(self, project: str, window: Window) -> list[object]:
-        return []
-
-    def create(self, project: str, title: str, body: str, reporter: str, labels: list[str]) -> object:
-        return None
-
-    def claim(self, key: str, actor: str) -> object:
-        return None
-
-    def transition(self, key: str, state: str, actor: str, note: str | None = None) -> object:
-        return None
-
-    def note(self, key: str, text: str, actor: str) -> object:
-        return None
-
-    def attach(self, key: str, name: str, data: bytes, media_type: str, actor: str) -> object:
-        return None
-
-    def close(self, key: str, actor: str, reason: str) -> object:
-        return None
-
-
-def test_an_adapter_may_leave_out_a_keyword_the_contract_grew_by_but_not_change_it():
-    class Board(OlderBoard):
-        def create(  # noqa: PLR0913 - the protocol's shape
-            self, project: str, title: str, body: str, reporter: str, labels: list[str], *, fields: object = None
-        ) -> object:
-            return None
-
-    class Odd(OlderBoard):
-        def create(  # noqa: PLR0913 - the protocol's shape
-            self, project: str, title: str, body: str, reporter: str, labels: list[str], *, fields: object = ()
-        ) -> object:
-            return None
-
-    assert check_adapter(OlderBoard(), "tracker", modes={"read", "write"}).findings == []
-    assert check_adapter(Board(), "tracker", modes={"read", "write"}).findings == []
-    shape = (
-        "odd (tracker) shape: create takes (project, title, body, reporter, labels, fields=()), the protocol "
-        "Tracker takes (project, title, body, reporter, labels, fields=None)"
-    )
-    assert failures(check_adapter(Odd(), "tracker", modes={"read", "write"}, name="odd")) == [shape]
-
-
 def test_a_missing_method_fails_unless_it_is_declared_unsupported():
     class NoPost:
         def messages(self, channel: str, window: Window) -> list[Message]:

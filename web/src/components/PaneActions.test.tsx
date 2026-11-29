@@ -75,17 +75,17 @@ describe("PaneActions", () => {
     }
   });
 
-  it("shrinks a lead the row has no room for to an icon with a tooltip, never a line of its own (43q)", () => {
+  it("puts a lead the row has no room for on its own line above the icons, never as an icon", () => {
     const layout = paneLayout({ width: 250, line: 400, lead: 150 });
     try {
       render(<CalendarLikeRow />);
       const row = screen.getByRole("group", { name: "Actions" });
-      expect(row).toHaveAttribute("data-words", "none");
-      expect(row).toHaveClass("flex-nowrap");
+      expect(row).toHaveAttribute("data-words", "wrap");
+      expect(row).toHaveClass("flex-wrap");
       const lead = screen.getByRole("button", { name: "Turn on reminders" });
-      expect(lead).toHaveAttribute("data-pane-action", "icon");
-      expect(lead).toHaveAttribute("title", "Turn on reminders");
-      expect(lead).not.toHaveTextContent("Turn on reminders");
+      expect(lead).toHaveAttribute("data-pane-action", "text");
+      expect(lead).toHaveTextContent("Turn on reminders");
+      expect(lead).toHaveClass("basis-full", "whitespace-nowrap");
       for (const name of ["Today", "Previous week", "Next week"])
         expect(screen.getByRole("button", { name })).toHaveAttribute("data-pane-action", "icon");
       expect(actionStructureProblems(row.parentElement as HTMLElement)).toEqual([]);
@@ -94,35 +94,35 @@ describe("PaneActions", () => {
     }
   });
 
-  it("re-measures on resize: a row that grows gets its lead's words back beside the icons", () => {
-    const layout = paneLayout({ width: 250, line: 400, lead: 150 });
+  it("re-measures on resize: a row that grows gets its lead back beside the icons", () => {
+    const layout = paneLayout({ width: 100, line: 400, lead: 150 });
     try {
       render(<CalendarLikeRow />);
       const row = screen.getByRole("group", { name: "Actions" });
+      // Narrower than the lead alone: its icon, the only fit left.
       expect(row).toHaveAttribute("data-words", "none");
-      layout.resize(300);
-      expect(row).toHaveAttribute("data-words", "none");
+      layout.resize(250);
+      expect(row).toHaveAttribute("data-words", "wrap");
       layout.resize(500);
       expect(row).toHaveAttribute("data-words", "lead");
-      expect(screen.getByRole("button", { name: "Turn on reminders" })).toHaveTextContent("Turn on reminders");
+      expect(row).toHaveClass("flex-nowrap");
       layout.resize(250);
-      expect(row).toHaveAttribute("data-words", "none");
+      expect(row).toHaveAttribute("data-words", "wrap");
     } finally {
       layout.restore();
     }
   });
 
-  it("measures afresh from one line when the lead changes while drawn as an icon", () => {
+  it("measures afresh from one line when the lead changes while wrapped", () => {
     const layout = paneLayout({ width: 250, line: 400, lead: 150 });
     try {
       const { rerender } = render(<CalendarLikeRow />);
       const row = screen.getByRole("group", { name: "Actions" });
-      expect(row).toHaveAttribute("data-words", "none");
+      expect(row).toHaveAttribute("data-words", "wrap");
       // Reminders on: Today leads, and Today with two icons fits the same row.
       layout.change({ line: 200, lead: 60 });
       rerender(<CalendarLikeRow reminders={false} />);
       expect(row).toHaveAttribute("data-words", "lead");
-      expect(screen.getByRole("button", { name: "Today" })).toHaveTextContent("Today");
       layout.resize(600);
       expect(row).toHaveAttribute("data-words", "lead");
     } finally {
@@ -130,15 +130,21 @@ describe("PaneActions", () => {
     }
   });
 
-  it("takes a lead's words only as a string, so the row's shape is keyed by them (dp7y)", () => {
-    // The shape key reads the lead's children as text; an element would read as "[object Object]". The type refuses it.
-    const element = (
-      // @ts-expect-error an element lead is not a PaneAction's words
-      <PaneAction icon={BellRing} onClick={() => {}}>
-        <span>Turn on reminders</span>
-      </PaneAction>
-    );
-    expect(element.props.children).not.toBeTypeOf("string");
+  it("gives a new lead its words when the lead changes while drawn as an icon", () => {
+    const layout = paneLayout({ width: 100, line: 400, lead: 150 });
+    try {
+      const { rerender } = render(<CalendarLikeRow />);
+      const row = screen.getByRole("group", { name: "Actions" });
+      expect(row).toHaveAttribute("data-words", "none");
+      layout.change({ line: 200, lead: 60 });
+      rerender(<CalendarLikeRow reminders={false} />);
+      expect(row).toHaveAttribute("data-words", "wrap");
+      expect(screen.getByRole("button", { name: "Today" })).toHaveTextContent("Today");
+      layout.resize(300);
+      expect(row).toHaveAttribute("data-words", "lead");
+    } finally {
+      layout.restore();
+    }
   });
 
   it("forgets what it learnt when an icon leaves under the same lead", () => {
@@ -146,7 +152,7 @@ describe("PaneActions", () => {
     try {
       const { rerender } = render(<CalendarLikeRow connect />);
       const row = screen.getByRole("group", { name: "Actions" });
-      expect(row).toHaveAttribute("data-words", "none");
+      expect(row).toHaveAttribute("data-words", "wrap");
       // Connect leaves: the lead and three icons now fit the row's 250 px.
       layout.change({ line: 240 });
       rerender(<CalendarLikeRow />);
@@ -156,6 +162,24 @@ describe("PaneActions", () => {
     } finally {
       layout.restore();
     }
+  });
+
+  it("flags a wrapped row whose lead shares the icons' line", () => {
+    const { container } = render(
+      <fieldset data-pane-actions="" data-words="wrap">
+        <button type="button" data-pane-action="text">
+          <svg aria-hidden />
+          Turn on reminders
+        </button>
+        <button type="button" data-pane-action="icon" aria-label="Today" title="Today">
+          <svg aria-hidden />
+        </button>
+      </fieldset>,
+    );
+    // jsdom draws everything at the top: the lead is not on a line of its own above the icon.
+    expect(actionStructureProblems(container)).toContain(
+      "the wrapped lead is not on a line of its own above the other actions",
+    );
   });
 
   it("answers like a dialog with words on every action, right-aligned, committing last", () => {
@@ -174,40 +198,6 @@ describe("PaneActions", () => {
     expect(row).toHaveAttribute("data-words", "all");
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveTextContent("Cancel");
     expect(screen.getByRole("button", { name: "Uninstall" })).toHaveClass("bg-bad");
-  });
-
-  it("commits a dialog row in solid ink, never the rust accent; red when it destroys", () => {
-    render(
-      <PaneActions align="end" words="all">
-        <PaneAction icon={X} onClick={() => {}}>
-          Cancel
-        </PaneAction>
-        <PaneAction icon={Plug} primary onClick={() => {}}>
-          Install
-        </PaneAction>
-      </PaneActions>,
-    );
-    const commit = screen.getByRole("button", { name: "Install" });
-    expect(commit).toHaveClass("bg-foreground", "text-background");
-    expect(commit).not.toHaveClass("bg-primary");
-    expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass("border");
-  });
-
-  it("draws a primary lead outside a dialog row outlined, and warns in development", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    render(
-      <PaneActions>
-        <PaneAction icon={Plug} primary onClick={() => {}}>
-          Connect
-        </PaneAction>
-      </PaneActions>,
-    );
-    const lead = screen.getByRole("button", { name: "Connect" });
-    expect(lead).toHaveClass("border");
-    expect(lead).not.toHaveClass("bg-primary");
-    expect(lead).not.toHaveClass("bg-foreground");
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/committing action of a dialog row/));
-    warn.mockRestore();
   });
 
   it("puts chrome as ghost icons at the right of the title row", () => {

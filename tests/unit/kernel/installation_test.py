@@ -340,35 +340,6 @@ def test_a_tool_install_that_recreates_the_folder_keeps_its_continuity_files(tmp
         assert (prefix / name).stat().st_mode & 0o777 == 0o600
 
 
-@pytest.mark.parametrize("outcome", ["finished", "raised"])
-def test_a_record_that_cannot_be_put_back_never_replaces_what_uv_did(tmp_path, monkeypatch, outcome):
-    prefix, _bin = _target_fixture(tmp_path)
-    (prefix / ".heinzel-startup-state").write_bytes(b"record")
-    (prefix / ".heinzel-startup-state").chmod(0o600)
-
-    def lost(_prefix, _kept):
-        raise OSError(28, "No space left on device")
-
-    def uv(command, environment=None):
-        if outcome == "raised":
-            msg = "uv went away"
-            raise HeinzelError(msg)
-        return subprocess.CompletedProcess(command, 0, "installed", "")
-
-    monkeypatch.setattr(_installation._installation_continuity, "put_back_records", lost)
-    installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=uv)
-    command = installation.tool_install_command("heinzel", [])
-    if outcome == "raised":
-        with pytest.raises(HeinzelError, match="uv went away") as raised:
-            installation.attempt(command, "installing")
-        assert any("startup record" in note for note in raised.value.__notes__)
-        return
-    result = installation.attempt(command, "installing")
-    assert (result.returncode, result.stdout) == (0, "installed")
-    assert "couldn't put back its startup record" in result.stderr
-    assert "No space left on device" in result.stderr
-
-
 def test_without_a_newer_interpreter_nothing_is_installed(tmp_path):
     prefix, _bin = _target_fixture(tmp_path)
     calls = []
@@ -408,23 +379,6 @@ def test_tool_install_refuses_unverified_target_without_running_uv(tmp_path, dam
     installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=lambda *_args: pytest.fail("uv ran"))
     with pytest.raises(HeinzelError, match="Cannot verify the running uv tool"):
         installation.attempt(installation.tool_install_command("heinzel", []), "fixture")
-
-
-def test_tool_install_names_each_unresolved_uv_symlink_and_the_fix(tmp_path):
-    """An update refuses a dangling link in uv's executable directory and says which one and what to do (bead fmoe)."""
-    prefix, bin_dir = _target_fixture(tmp_path)
-    (bin_dir / "stale").symlink_to(tmp_path / "removed-tool" / "stale")
-    (bin_dir / "older").symlink_to(tmp_path / "removed-tool" / "older")
-    installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=lambda *_args: pytest.fail("uv ran"))
-    with pytest.raises(HeinzelError) as refused:
-        installation.attempt(installation.tool_install_command("heinzel", []), "fixture")
-    text = str(refused.value)
-    assert text.startswith("Repair unresolved uv executable symlinks before updating: ")
-    older = f"{bin_dir / 'older'} -> {tmp_path / 'removed-tool' / 'older'}"
-    stale = f"{bin_dir / 'stale'} -> {tmp_path / 'removed-tool' / 'stale'}"
-    assert f"{older}; {stale}. " in text
-    assert "uv tool install --force NAME" in text
-    assert "rm PATH" in text
 
 
 def test_tool_target_reaches_guarded_subprocess_and_drops_credentials(tmp_path, monkeypatch):

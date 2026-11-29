@@ -11,18 +11,13 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import TYPE_CHECKING
 
 from rich.console import Console
 from rich.text import Text
 
 from heinzel import __version__
 from heinzel.heads.cli._render import TerminalSafe
-from heinzel.kernel import HeinzelError, ReleaseCache, ReleaseSource
-
-if TYPE_CHECKING:
-    from heinzel.kernel import _head_view
-
+from heinzel.kernel import HeinzelError, Kernel, ReleaseCache, ReleaseSource
 
 MAX_AGE = timedelta(hours=1)
 """How long an answer, or a failure, is good for."""
@@ -36,7 +31,7 @@ CI_VARIABLES = ("CI", "CONTINUOUS_INTEGRATION", "BUILD_NUMBER", "GITHUB_ACTIONS"
 """Environment variables CI systems set; no check and no notice when one of them is."""
 
 
-def enabled(kernel: "_head_view.HeadKernel") -> bool:
+def enabled(kernel: Kernel) -> bool:
     """Whether the check and the notice are on: the `update_check` setting is, and no CI variable is set."""
     return kernel.settings.update_check and not any(os.environ.get(name) for name in CI_VARIABLES)
 
@@ -46,7 +41,7 @@ def is_terminal(console: Console) -> bool:
     return console.is_terminal
 
 
-def notice(kernel: "_head_view.HeadKernel") -> str | None:
+def notice(kernel: Kernel) -> str | None:
     """The notice that a newer release is available, from the cache only; None if there is none or it is off."""
     if not enabled(kernel):
         return None
@@ -54,13 +49,13 @@ def notice(kernel: "_head_view.HeadKernel") -> str | None:
     return f"hz {latest} is available (installed {__version__}): hz system update\n{WHATS_NEW}" if latest else None
 
 
-def print_notice(kernel: "_head_view.HeadKernel", console: Console) -> None:
+def print_notice(kernel: Kernel, console: Console) -> None:
     """Print the notice on `console` (the CLI's stderr), if it writes to a terminal and there is one to show."""
     if is_terminal(console) and (text := notice(kernel)):
         console.print(f"[yellow]{text}[/yellow]", highlight=False)
 
 
-def changelog_header(kernel: "_head_view.HeadKernel") -> str | None:
+def changelog_header(kernel: Kernel) -> str | None:
     """The header of `hz system changelog` when a newer release is cached: installed, available, how to see more."""
     if not enabled(kernel) or not (
         latest := ReleaseCache(kernel.settings.cache_dir).newer_than(__version__, kernel.settings.update_channel)
@@ -69,7 +64,7 @@ def changelog_header(kernel: "_head_view.HeadKernel") -> str | None:
     return f"You're on hz {__version__}; hz {latest} is available: hz system update. {WHATS_NEW}"
 
 
-def print_changelog_header(kernel: "_head_view.HeadKernel", console: Console, result: object) -> None:
+def print_changelog_header(kernel: Kernel, console: Console, result: object) -> None:
     """Print the changelog header on `console` (the CLI's stdout), if it writes to a terminal and there is one.
 
     Only above the installed changelog: `--newer` shows the newer releases themselves.
@@ -90,7 +85,7 @@ class Check:
         self.thread.join(max(0.0, self.started + BUDGET - time.monotonic()))
 
 
-def start_check(kernel: "_head_view.HeadKernel") -> Check | None:
+def start_check(kernel: Kernel) -> Check | None:
     """Ask the package source in the background if the check is on and the cache is older than `MAX_AGE`.
 
     None if no check was started: off, fresh, or no module provides a `ReleaseSource`.

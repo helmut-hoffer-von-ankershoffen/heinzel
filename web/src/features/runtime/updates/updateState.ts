@@ -21,8 +21,6 @@ export type Row = {
   alert?: boolean;
   /** The plugin whose version pin a person may lift from this row. */
   unpin?: string;
-  /** The row offers the update log (a failed automatic update). */
-  logs?: boolean;
 };
 
 export type Inputs = {
@@ -96,17 +94,6 @@ export function describe(input: Inputs): View {
     // The failure is told once, in the problem row below, not again as the plan's message.
     rows.push({ id: "message", tone: "off", text: (input.message ?? plan?.message) as string });
   if (input.problem) rows.push({ id: "problem", tone: "bad", text: input.problem, alert: true });
-  // A failure stays told after its message was read or a restart, until an update works (zeqvc).
-  const failure = plan?.last_failure;
-  const failedAt = parse(failure?.at);
-  if (failure && failedAt && !applying && !rows.some((row) => row.id === "message" || row.id === "problem"))
-    rows.push({
-      id: "last-failure",
-      tone: "off",
-      text: t("updates.lastFailed", { when: whenText(failedAt, now) }),
-      detail: failure.reason,
-      logs: true,
-    });
 
   // Heinzel itself.
   const loading = status === undefined && !input.statusFailed;
@@ -121,8 +108,7 @@ export function describe(input: Inputs): View {
     rows.push({ id: "core", tone: "off", text: t("updates.checking"), busy: true });
   } else if (coreUnknown) {
     const known = lastOk ? t("updates.lastGood", { when: whenText(lastOk, now) }) : t("updates.neverChecked");
-    const why = plan?.error ?? status?.check_error;
-    const detail = why ? `${why} ${known}` : known;
+    const detail = plan?.error ? `${plan.error} ${known}` : known;
     rows.push({ id: "core", tone: "off", text: t("updates.coreUnknown"), detail });
   } else if (status) {
     rows.push({
@@ -139,23 +125,7 @@ export function describe(input: Inputs): View {
   // Plugins: only the ones that differ from "current" get a line.
   for (const [name, version] of plugins)
     rows.push({ id: `plugin:${name}`, tone: "warn", text: t("updates.pluginAvailable", { name, version }) });
-  // Several plugins from the same kind of source share one line; their names and the command go to its detail.
-  const bySource = new Map<string, PluginHold[]>();
   for (const hold of holds)
-    if (hold.why === "source") bySource.set(hold.how ?? "link", [...(bySource.get(hold.how ?? "link") ?? []), hold]);
-  for (const hold of holds) {
-    const group = hold.why === "source" ? (bySource.get(hold.how ?? "link") ?? [hold]) : [hold];
-    if (group.length > 1) {
-      if (group[0] !== hold) continue;
-      rows.push({
-        id: `hold:${hold.how ?? "link"}`,
-        tone: "off",
-        text: t("updates.bySourceMany", { count: String(group.length), where: wherePhrase(hold) }),
-        detail: t("updates.bySourceManyDetail", { names: group.map((entry) => entry.name).join(", ") }),
-        unpin: undefined,
-      });
-      continue;
-    }
     rows.push({
       id: `hold:${hold.name}`,
       tone: "off",
@@ -165,7 +135,6 @@ export function describe(input: Inputs): View {
           : t("updates.bySource", { name: hold.name, where: wherePhrase(hold) }),
       unpin: hold.why === "pinned" ? hold.name : undefined,
     });
-  }
   let pluginsUnknown = false;
   if (plan === undefined) {
     pluginsUnknown = status !== undefined;
@@ -186,12 +155,6 @@ export function describe(input: Inputs): View {
     pluginsUnknown = true;
     if (!loading) rows.push({ id: "plugins", tone: "off", text: t("updates.pluginsChecking"), busy: true });
   }
-
-  // When plugins were last looked at, said once under the core line; the core line names its own check.
-  const pluginsAt = plan?.plugins_checked === true ? parse(plan.checked_at) : null;
-  const coreRow = rows.find((row) => row.id === "core");
-  if (pluginsAt && coreRow && !coreRow.detail)
-    coreRow.detail = t("updates.pluginsCheckedAt", { when: whenText(pluginsAt, now) });
 
   const allCurrent =
     !applying &&

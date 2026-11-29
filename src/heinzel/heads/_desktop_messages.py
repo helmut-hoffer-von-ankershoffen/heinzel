@@ -15,23 +15,6 @@ from pathlib import Path
 from heinzel.heads._desktop_archive import BUNDLE_NAME
 from heinzel.heads._desktop_report import Row
 
-# Every message the ownership checks and their recovery print, in one place (the CLI copy is being redesigned).
-REPLACE_HINT = (
-    "Run hz app install --replace: it moves that app to the Trash (nothing is deleted) and installs a verified copy."
-)
-MSG_NOT_PRIVATE = "{path} is not a private file owned by this user."
-MSG_TOO_LARGE = "{path} is larger than an install record can be."
-MSG_ORPHANED = "Found {found} but no app at {bundle}. Run hz app uninstall to clear the stale record."
-MSG_NO_RECORD = "{bundle} has no install record ({missing} is missing): it was not installed by hz app install. "
-MSG_MISMATCH = "{bundle} is not the copy recorded in {receipt}: it was replaced, restored or copied by hand. "
-MSG_FOREIGN = (
-    "{target} is already there and was not installed by hz app install. Run hz app install --replace to move it to "
-    "the Trash (nothing is deleted) and install a verified copy."
-)
-MSG_BACKUP_EXISTS = "{backup} is already there; move it away, then run the command again."
-MSG_TRASH_FAILED = "Move {bundle} to the Trash in Finder, then run hz app install again ({reason})."
-MSG_JOURNAL_KEPT = "{error} An interrupted install left {journal}; it was kept as it is."
-
 APP = "Heinzelmännchen"
 BANNED_WORDS = ("bundle", "metadata", "receipt", "binding", "ownership", "journal", "seal", "lock")
 """Words a person never sees in the two lines; they belong under --details."""
@@ -194,14 +177,6 @@ def bad_archive() -> Problem:
     return Problem(
         "The downloaded app is not the Apple silicon app hz expected, so nothing was installed.",
         "Run hz app install again, or run hz app install --details and report what it prints.",
-    )
-
-
-def isolated_session() -> Problem:
-    """The person explicitly opted out of the desktop app for this session."""
-    return Problem(
-        "The desktop app is disabled for this session.",
-        "Run hz ui open to use Heinzel in your browser.",
     )
 
 

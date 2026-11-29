@@ -215,17 +215,6 @@ def test_a_promised_update_installs_at_quit_even_with_automatic_updates_off(monk
     assert not update_promise.update_on_quit_promised(tmp_path)  # kept, so forgotten
 
 
-def test_disposable_profile_leaves_desktop_update_promise_untouched(monkeypatch, tmp_path):
-    monkeypatch.setattr(_app.platform, "system", lambda: "Darwin")
-    monkeypatch.setenv("HZ_DESKTOP_ISOLATED", "1")
-    monkeypatch.setattr(installer, "install_desktop", lambda *_a, **_k: pytest.fail("desktop is isolated"))
-    update_promise.promise_update_on_quit(tmp_path, __version__)
-
-    _app._refresh_after_exit(_kernel(tmp_path, auto_update=True), home=tmp_path)  # type: ignore[arg-type]
-
-    assert update_promise.update_on_quit_promised(tmp_path)
-
-
 def test_without_a_promise_automatic_updates_off_still_leave_the_app_alone(monkeypatch, tmp_path):
     monkeypatch.setattr(_app.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(installer, "install_desktop", lambda *_a, **_k: pytest.fail("no refresh without consent"))

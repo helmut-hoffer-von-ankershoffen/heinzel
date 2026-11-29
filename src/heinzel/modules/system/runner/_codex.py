@@ -12,11 +12,6 @@ reads, so a run says so in its warnings. `codex login status` exits 0 when signe
 Flags and events verified against OpenAI's Codex documentation only (2026-10-25), not against a live run.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.runner._command",
-    "heinzel.modules.system.runner._models",
-]
-
 import json
 import shutil
 import tempfile

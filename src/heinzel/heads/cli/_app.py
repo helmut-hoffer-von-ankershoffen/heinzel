@@ -19,14 +19,9 @@ from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_release import DesktopFlavor, platform_flavor
 from heinzel.heads.cli._progress import StepReporter
 from heinzel.heads.cli._render import message
-from heinzel.kernel import KERNEL_SECTION, Installation
+from heinzel.kernel import KERNEL_SECTION, Installation, Kernel
 from heinzel.kernel._desktop_app import read_bundle
-from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._desktop_update_promise import update_on_quit_done, update_on_quit_promised
-
-if TYPE_CHECKING:
-    from heinzel.kernel import _head_view
-
 
 if TYPE_CHECKING:
     from heinzel.heads._desktop_seal import SealReport
@@ -50,7 +45,7 @@ def parse_flavor(value: str) -> DesktopFlavor:
         raise typer.BadParameter(msg) from exc
 
 
-def desktop_executable(kernel: "_head_view.HeadKernel") -> Path:
+def desktop_executable(kernel: Kernel) -> Path:
     """Find the receipt-owned CLI entry point for the installed desktop app.
 
     Raises:
@@ -63,7 +58,7 @@ def desktop_executable(kernel: "_head_view.HeadKernel") -> Path:
     raise HeinzelError(msg)
 
 
-def _eligible_for_refresh(kernel: "_head_view.HeadKernel") -> bool:
+def _eligible_for_refresh(kernel: Kernel) -> bool:
     settings = kernel.config.reread().settings(Settings, KERNEL_SECTION)
     if not settings.update_check or not settings.auto_update or settings.update_channel != "stable":
         return False
@@ -78,13 +73,13 @@ REFRESH_SECONDS = 30.0
 """How long the refresh after a quit waits for the quitting app's processes to end before it gives up."""
 
 
-def _refresh_after_exit(kernel: "_head_view.HeadKernel", home: Path | None = None) -> None:
+def _refresh_after_exit(kernel: Kernel, home: Path | None = None) -> None:
     """Refresh an owned bundle when the outgoing app process is no longer using it.
 
     It runs under automatic updates, or when an update promised the person that the app installs when quit
     (`UPDATE_ON_QUIT`); that promise is forgotten once the app is at this hz's release.
     """
-    if desktop_isolated() or platform.system() != "Darwin":
+    if platform.system() != "Darwin":
         return
     from heinzel.heads._desktop_installation import install_desktop  # noqa: PLC0415 - packaged app exit only
 
@@ -218,7 +213,7 @@ def _plan(error: Console, *, keep_quarantine: bool) -> tuple[StepReporter, Path]
 
 
 def _install_app(  # noqa: PLR0913 - the options of hz app install, shared with hz app open
-    kernel: "_head_view.HeadKernel",
+    kernel: Kernel,
     output: Console,
     error: Console,
     *,
@@ -238,8 +233,6 @@ def _install_app(  # noqa: PLR0913 - the options of hz app install, shared with 
     Raises:
         typer.Exit: If the app cannot be installed now.
     """
-    if desktop_isolated():
-        _say(error, say.isolated_session())
     from heinzel.heads._desktop_installation import (  # noqa: PLC0415 - native install only
         LeftoverInstallError,
         install_desktop,
@@ -399,7 +392,7 @@ def _where_installed() -> Path:
     return SYSTEM_APPLICATIONS if system_applications_usable() else Path.home() / "Applications"
 
 
-def _open_app(kernel: "_head_view.HeadKernel", output: Console, error: Console, *, details: bool = False) -> Path:
+def _open_app(kernel: Kernel, output: Console, error: Console, *, details: bool = False) -> Path:
     """Open the app hz manages, installing it first when it is not there yet; never launch a broken copy.
 
     Returns:
@@ -409,8 +402,6 @@ def _open_app(kernel: "_head_view.HeadKernel", output: Console, error: Console, 
         _RefusedError: Never past this function; it is told to the person and ends as an exit.
         typer.Exit: If it cannot be installed, would not open, or `open` fails.
     """
-    if desktop_isolated():
-        _say(error, say.isolated_session())
     from heinzel.heads._desktop_installation import desktop_location  # noqa: PLC0415 - native only
     from heinzel.heads._desktop_seal import inspect_bundle  # noqa: PLC0415 - native only
 
@@ -523,10 +514,11 @@ def _flavor_here(flavor: DesktopFlavor | None, error: Console) -> DesktopFlavor 
         raise typer.Exit(1) from exc
 
 
-def desktop_group(kernel: "_head_view.HeadKernel", output: Console, error: Console) -> typer.Typer:
+def desktop_group(kernel: Kernel, output: Console, error: Console) -> typer.Typer:
     """Build the app command group without loading installer code during CLI discovery."""
     app = typer.Typer(help="Manage the native Heinzel desktop app.", no_args_is_help=True)
 
+    @app.command("update")
     @app.command("install")
     def install(  # noqa: PLR0913, PLR0917 - one option per flag of the command
         keep_quarantine: Annotated[
@@ -566,9 +558,6 @@ def desktop_group(kernel: "_head_view.HeadKernel", output: Console, error: Conso
     ) -> None:
         """Install the desktop app for this version of Heinzel.
 
-        Install or refresh the desktop app to match this hz version. Use `hz system update` to update Heinzel core
-        and plugins. An installed app keeps its flavor unless you choose another.
-
         The app is unsigned and not notarized by Apple. Heinzel checks the download's sha256 and build
         provenance, makes sure its ad-hoc code seal is valid, and by default does not quarantine it.
 
@@ -588,8 +577,6 @@ def desktop_group(kernel: "_head_view.HeadKernel", output: Console, error: Conso
             flavor=_flavor_here(flavor, error),
             restart=restart,
         )
-
-    _register_update(app, kernel, output, error)
 
     @app.command("open")
     def open_app(
@@ -644,65 +631,3 @@ def desktop_group(kernel: "_head_view.HeadKernel", output: Console, error: Conso
             error.print(message(say.UPDATE_FAILED, str(exc)))
 
     return app
-
-
-def _register_update(app: typer.Typer, kernel: "_head_view.HeadKernel", output: Console, error: Console) -> None:
-    @app.command("update")
-    def update(  # noqa: PLR0913 - one option per CLI flag
-        *,
-        keep_quarantine: Annotated[
-            bool, typer.Option("--keep-quarantine", help="Keep the macOS quarantine mark.")
-        ] = False,
-        replace: Annotated[
-            bool, typer.Option("--replace", help="Replacement requires hz app install --replace.")
-        ] = False,
-        yes: Annotated[
-            bool, typer.Option("--yes", "-y", help="Compatibility flag; update never adopts an unmanaged app.")
-        ] = False,
-        details: Annotated[bool, typer.Option("--details", help=_DETAILS_HELP)] = False,
-        flavor: Annotated[
-            DesktopFlavor | None,
-            typer.Option("--flavor", parser=parse_flavor, metavar="<native|electron>", help=FLAVOR_HELP),
-        ] = None,
-        restart: Annotated[
-            bool, typer.Option("--restart", help="Quit and reopen an owned app that needs updating.")
-        ] = False,
-    ) -> None:
-        """Update the managed desktop to this hz version; keep a newer desktop.
-
-        Run hz app install first for an absent or unmanaged app. Use hz system update for core and plugins.
-        Switching flavor quits and reopens the owned app. An app that cannot quit is left unchanged.
-
-        \f
-
-        Raises:
-            typer.Exit: If update is refused or deferred.
-        """  # noqa: D301 - Typer ends the help at a real form feed
-        from heinzel.heads._desktop_update import UpdateRestartDeferredError, update_desktop  # noqa: PLC0415 - explicit update only
-
-        if replace:
-            error.print("To replace or adopt an app, run hz app install --replace" + (" --yes" if yes else "") + ".")
-            raise typer.Exit(2)
-        steps = StepReporter(error)
-        try:
-            state = update_desktop(
-                __version__,
-                desktop_executable(kernel),
-                flavor=_flavor_here(flavor, error),
-                restart=restart,
-                keep_quarantine=keep_quarantine,
-                reporter=steps,
-                reopen=lambda path: _reopen(error, path),
-            )
-        except UpdateRestartDeferredError as exc:
-            steps.close(complete=False)
-            for line in say.restart_deferred(20).lines():
-                error.print(line, markup=False)
-            raise typer.Exit(RESTART_DEFERRED) from exc
-        except (HeinzelError, OSError, SubprocessError, RuntimeError, ValueError) as exc:
-            steps.close(complete=False)
-            _fail(error, exc, say.UPDATE_FAILED, details=details)
-        steps.close(complete=state == "updated")
-        output.print(f"Desktop update target: {__version__}; result: {state}.", markup=False)
-        if state == "deferred":
-            raise typer.Exit(RESTART_DEFERRED)

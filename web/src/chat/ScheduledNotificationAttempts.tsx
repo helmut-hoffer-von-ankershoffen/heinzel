@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api, problem } from "@/api/client";
-import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { RefreshGlyph } from "@/components/RefreshGlyph";
 import { Button } from "@/components/ui/button";
@@ -43,7 +42,7 @@ export function ScheduledNotificationAttempts({ sessionId }: { sessionId: string
   const inFlight = useRef(false);
   const [error, setError] = useState(false);
   const page = useQuery({
-    queryKey: keys.heinzel.scheduledNotificationAttempts.page(sessionId, cursor),
+    queryKey: ["heinzel", "scheduled-notification-attempts", sessionId, cursor],
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/scheduled-notification-attempts", {
@@ -57,7 +56,7 @@ export function ScheduledNotificationAttempts({ sessionId }: { sessionId: string
   });
   // A stalled agent's cause can sit on any page of its oldest-first history, so look through all of them.
   const review = useQuery({
-    queryKey: keys.heinzel.scheduledNotificationAttempts.needsReview(sessionId),
+    queryKey: ["heinzel", "scheduled-notification-attempts", sessionId, "needs-review"],
     queryFn: async () => {
       const items: ScheduledAttempt[] = [];
       let after = 0;
@@ -102,7 +101,7 @@ export function ScheduledNotificationAttempts({ sessionId }: { sessionId: string
     } finally {
       setCursor(0);
       try {
-        await client.invalidateQueries({ queryKey: keys.heinzel.scheduledNotificationAttempts.all(sessionId) });
+        await client.invalidateQueries({ queryKey: ["heinzel", "scheduled-notification-attempts", sessionId] });
       } finally {
         inFlight.current = false;
         setBusy(false);

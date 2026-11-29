@@ -28,12 +28,7 @@ const documents = () => page.locator('fieldset[aria-label="Documents"]');
 async function openConnectors() {
   const connectors = new URL(url); // keeps the session token in the fragment
   connectors.search = "?settings=connectors";
-  // The app drops `#token=` from its address, so from its own page this address differs only in the fragment: goto
-  // would be a same-document navigation that returns at once, and the app's hashchange reload would then replace the
-  // page under the next step. Leave the app first, so every open is a fresh document load.
-  await page.goto("about:blank");
-  const response = await page.goto(connectors.href);
-  assert.ok(response, "Opening Connectors must load a fresh document, not navigate within the old page.");
+  await page.goto(connectors.href);
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
   await choice("mail").waitFor({ timeout: 15000 });
   await page.getByText("Loading choices…").first().waitFor({ state: "detached", timeout: 15000 });
@@ -69,18 +64,12 @@ async function bind(capability, adapter) {
     assert.equal(await choice(capability).inputValue(), adapter);
     row = page.locator("li").filter({ has: choice(capability) });
   }
-  assert.equal(await row.count(), 1, title);
-  // Settings collects changes that wait for a restart in one bar; it saves them all and restarts once.
-  const bar = page.getByRole("region", { name: /needs? a restart$/ });
-  await bar.getByRole("button", { name: "Restart and apply", exact: true }).click();
-  // This server can't restart itself: the bar saves every waiting change in one write and says when they apply.
-  const saved = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === "/api/system/config/set-many" && response.ok(),
-    { timeout: 15000 },
-  );
-  await bar.getByRole("alertdialog").getByRole("button", { name: "Restart and apply hz ui" }).click();
-  await saved;
-  await page.getByText("Saved. They take effect the next time this server starts.").first().waitFor({ timeout: 15000 });
+  await row.getByRole("button", { name: "Restart and apply", exact: true }).click();
+  await page.getByRole("button", { name: "Restart and apply hz ui" }).click();
+  await row
+    .getByRole("status")
+    .filter({ hasText: `Saved ${title}.` })
+    .waitFor({ timeout: 15000 });
 }
 
 async function expectBound(expected) {

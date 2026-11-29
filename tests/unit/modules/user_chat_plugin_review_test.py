@@ -6,7 +6,6 @@ import itertools
 import json
 import threading
 import time
-from collections.abc import Awaitable, Callable
 
 import httpx2
 import pytest
@@ -27,75 +26,34 @@ pytestmark = pytest.mark.unit
 
 
 # --- R2: plugin.model() runs synchronously on the event loop with no timeout -------------------------------------
-HANG = 1.5
-"""How long the build hangs while the loop keeps ticking: longer than the 1 s gap that would prove it blocked."""
-
-
 class SlowBuild(Plugin):
-    """A build that hangs (a hung SSO prompt or a network call) until the event loop releases it, `limit` at most.
-
-    Only a free loop can release it, so a build run on the loop itself still blocks it for the whole `limit`.
-    A fixed three-second sleep spent most of the unit budget and timed out under coverage on a loaded runner.
-    """
-
-    def __init__(self, limit: float | None = None) -> None:
-        super().__init__()
-        self.limit = scaled(3) if limit is None else limit
-        self.started = threading.Event()
-        self.release = threading.Event()
-
     def model(self, model_id: str) -> Model:
-        self.started.set()
-        self.release.wait(self.limit)
+        time.sleep(scaled(3))  # a hung SSO prompt or a network call while building
         return super().model(model_id)
-
-
-def loop_gap(plugin: SlowBuild, work: Callable[[], Awaitable[object]]) -> float:
-    """The longest the event loop went without a tick while `work` ran; a free loop releases the hang after HANG."""
-
-    async def main() -> float:
-        ticks: list[float] = []
-
-        async def ticker() -> None:
-            hanging = None
-            while True:
-                now = time.monotonic()
-                ticks.append(now)
-                if plugin.started.is_set():
-                    hanging = now if hanging is None else hanging
-                    if now - hanging >= HANG:
-                        plugin.release.set()
-                await asyncio.sleep(0.05)
-
-        task = asyncio.create_task(ticker())
-        await asyncio.sleep(0.1)
-        await work()
-        await asyncio.sleep(0.1)  # one more tick, so a block at the very end of `work` counts too
-        task.cancel()
-        return max(b - a for a, b in itertools.pairwise(ticks))
-
-    return asyncio.run(main())
 
 
 def test_probe_r2_a_hanging_model_build_is_bounded(tmp_path):
     current = CurrentUser(tmp_path / "identity")
-    plugin = SlowBuild()
     with current.local("cli"):
         current, crud, session = setup_chat(current)
-        chat = service(crud, current, plugin, Settings(), [])
-        gap = loop_gap(plugin, lambda: chat.answer(session, "hello"))
-    assert plugin.release.is_set(), "the build was not released by a free event loop"
+        chat = service(crud, current, SlowBuild(), Settings(), [])
+
+        async def main() -> float:
+            ticks: list[float] = []
+
+            async def ticker() -> None:
+                while True:
+                    ticks.append(time.monotonic())
+                    await asyncio.sleep(0.05)
+
+            task = asyncio.create_task(ticker())
+            await asyncio.sleep(0.1)
+            await chat.answer(session, "hello")
+            task.cancel()
+            return max(b - a for a, b in itertools.pairwise(ticks))
+
+        gap = asyncio.run(main())
     assert gap < 1.0, f"the event loop was blocked {gap:.1f}s by the plugin's model() build"
-
-
-def test_probe_r2_still_sees_a_build_that_blocks_the_loop():
-    plugin = SlowBuild(limit=HANG)
-
-    async def on_the_loop() -> None:
-        plugin.model("fast")  # what the probe guards against: the build called on the loop itself
-
-    gap = loop_gap(plugin, on_the_loop)
-    assert gap >= 1.0, f"a build on the loop blocked it only {gap:.1f}s; the probe would miss it"
 
 
 # --- R3: the per-request continuity check calls models() synchronously on the event loop ------------------------

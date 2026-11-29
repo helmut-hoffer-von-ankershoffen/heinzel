@@ -119,7 +119,5 @@ def test_core_caller_passes_only_named_signing_inputs():
             "HEINZEL_MAC_CERTIFICATE_B64",
             "HEINZEL_MAC_CERTIFICATE_PASSWORD",
             "HEINZEL_MAC_NOTARY_KEY_B64",
-            "HEINZEL_MAC_APP_PROFILE_B64",
-            "HEINZEL_MAC_WIDGET_PROFILE_B64",
         )
     }

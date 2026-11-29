@@ -3,12 +3,10 @@
 import errno
 import json
 import random
-import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from heinzel import Settings
@@ -27,10 +25,8 @@ from heinzel.kernel import (
     discover,
 )
 from heinzel.modules.system.updater import _schedule as auto
-from heinzel.modules.system.updater import _schedule_plan as auto_plan
 from heinzel.modules.system.updater import _schedule_policy
 from heinzel.modules.system.updater._schedule import Plan
-from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 START = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
@@ -343,60 +339,6 @@ def test_a_failed_update_keeps_the_version_says_so_once_and_retries_after_six_ho
     assert made.status().phase == "countdown"
 
 
-def test_a_failure_is_kept_across_restarts_without_paths_and_cleared_by_the_next_success(make_kernel, tmp_path):
-    made, clock, _, kernel = updater(
-        make_kernel, tmp_path, outcome=RuntimeError("uv failed: /Users/someone/.local/bin/uv exited 2")
-    )
-    advance(made, clock, 5 * 60)
-    advance(made, clock, 30)
-    failure = made.status().last_failure
-    assert failure is not None
-    assert (failure.at, failure.reason) == (clock.now, "uv failed: a file exited 2")
-    stored = json.loads((tmp_path / "state" / "web" / "auto-update.json").read_text())
-    assert stored["failed_reason"] == "uv failed: a file exited 2"
-    settings = made._read_settings
-    again = AutoUpdater(kernel, restart=lambda: None, development=None, clock=clock, version="1.0.0", settings=settings)
-    assert again.status().last_failure == failure
-    again.plan.restarting_to = "9.9.9"
-    again._save()
-    updated = AutoUpdater(
-        kernel, restart=lambda: None, development=None, clock=clock, version="9.9.9", settings=settings
-    )
-    assert updated.status().last_failure is None
-
-
-def test_a_failure_without_an_exception_keeps_its_message_as_the_reason(make_kernel, tmp_path):
-    made, clock, _, _ = updater(make_kernel, tmp_path, outcome=Result(updated=False, after="1.0.0"))
-    advance(made, clock, 5 * 60)
-    advance(made, clock, 30)
-    failure = made.status().last_failure
-    assert failure is not None
-    assert failure.reason.startswith("The automatic update didn't work")
-    assert len(failure.reason) <= auto_plan.REASON_LENGTH
-
-
-def test_failure_reasons_are_one_short_line_without_paths():
-    assert auto_plan.failure_reason("cannot open ~/x/y.json\nor ./a/b") == "cannot open a file or a file"
-    assert len(auto_plan.failure_reason("x" * 500)) == auto_plan.REASON_LENGTH
-
-
-def test_the_updater_logs_at_info_to_a_private_rotating_file(make_kernel, tmp_path):
-    import logging.handlers
-
-    made, clock, _, _ = updater(make_kernel, tmp_path, outcome=RuntimeError("uv failed"))
-    advance(made, clock, 5 * 60)
-    advance(made, clock, 30)
-    path = tmp_path / "state" / "web" / routes.AUTO_UPDATE_LOG
-    assert path.stat().st_mode & 0o777 == 0o600
-    lines = [json.loads(line) for line in path.read_text().splitlines()]
-    assert any(line.get("event") == "update.auto.found" for line in lines)
-    assert any(line.get("event") == "update.auto.failed" and line.get("reason") == "uv failed" for line in lines)
-    handlers = [
-        h for h in logging.getLogger(routes.__name__).handlers if isinstance(h, logging.handlers.RotatingFileHandler)
-    ]
-    assert [(h.maxBytes, h.backupCount) for h in handlers] == [(1024 * 1024, 2)]
-
-
 def test_an_update_that_changes_nothing_is_reported_and_not_repeated_at_once(make_kernel, tmp_path):
     made, clock, calls, _ = updater(make_kernel, tmp_path, outcome=Result(updated=False, after="1.0.0"))
     advance(made, clock, 5 * 60)
@@ -422,42 +364,6 @@ def test_after_the_restart_the_new_version_reports_success_or_the_old_one_report
     assert still_old.plan.retry_at == clock.now + timedelta(hours=6)
 
 
-def test_the_schedule_tells_its_real_jittered_deadline_and_never_a_held_time(make_kernel, tmp_path):
-    """What `hz system update` reads over the private control socket: the actual deadline, or why there is none."""
-    made, clock, _, _ = updater(make_kernel, tmp_path)
-    deadline = made._next_check
-    assert clock.now < deadline <= clock.now + auto_plan.FIRST_CHECK[1]
-    assert made.check_schedule() == {
-        "next_update_check": deadline.isoformat(),
-        "update_check_hold": None,
-        "update_holds": [],
-    }
-    original = made._read_settings
-    made._read_settings = lambda: original().model_copy(update={"auto_update": False})
-    made.tick()
-    off = made.check_schedule()
-    assert off["next_update_check"] is None
-    assert isinstance(off["update_check_hold"], str)
-    made._read_settings = original
-    assert made.check_schedule()["next_update_check"] is None  # switched back on: the next tick looks first
-    made.tick()
-    assert made.check_schedule()["next_update_check"] == made._next_check.isoformat()
-    made.stop()
-    assert made.check_schedule()["next_update_check"] is None
-
-
-def test_a_plugin_release_too_new_is_kept_in_the_plan_with_when_it_is_accepted(make_kernel, tmp_path):
-    """The age gate's wait is in the plan, so the web pane and `hz system update` can name it (0ttc.1)."""
-    made, clock, _, kernel = updater(make_kernel, tmp_path)
-    kernel.bind(PluginReleases, Plugins(uploaded=START - timedelta(hours=1)))
-    made.check(clock.now)
-    line = "heinzel-example 2.0.0 is not accepted yet: automatic updates install it from 2026-11-03 08:00 UTC."
-    assert made.plan.plugins == {}
-    assert made.plan.held_plugins == [line]
-    assert made.status().plugins_held == [line]
-    assert made.check_schedule()["update_holds"] == [line]
-
-
 def test_the_endpoints_are_behind_the_token_and_share_one_plan(make_kernel, tmp_path):
     settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache")
     kernel = make_kernel(builtins=True, settings_=settings)
@@ -475,45 +381,6 @@ def test_the_endpoints_are_behind_the_token_and_share_one_plan(make_kernel, tmp_
     postponed = client.post("/api/auto-update/postpone", headers=AUTH).json()
     assert postponed["postponements"] == 1
     assert client.get("/api/auto-update", headers=AUTH).json()["postponements"] == 1
-
-
-def test_the_logs_route_shows_the_updater_log_tail_behind_the_token(make_kernel, tmp_path):
-    settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache")
-    kernel = make_kernel(builtins=True, settings_=settings)
-    app = web.build(kernel, port=8000, token=TOKEN, static=None, restart=lambda: None)
-    client = TestClient(app, base_url="http://127.0.0.1:8000")
-    path = tmp_path / "state" / "web" / routes.AUTO_UPDATE_LOG
-    old = {"at": "2026-11-28T10:00:00+00:00", "level": "INFO", "logger": "x", "event": "old"}
-    rows = [json.dumps(old)] * 5000
-    rows.append(json.dumps({**old, "level": "WARNING", "event": "update.auto.failed", "reason": "uv failed"}))
-    rows.append("not json")
-    path.write_text("\n".join(rows) + "\n")
-    assert client.get("/api/auto-update/log").status_code == 401
-    answer = client.get("/api/auto-update/log", headers=AUTH)
-    assert answer.status_code == 200
-    assert answer.headers["Cache-Control"] == "no-store"
-    assert answer.headers["content-type"].startswith("text/plain")
-    lines = answer.text.splitlines()
-    assert lines[-2:] == ["2026-11-28T10:00:00+00:00 WARNING update.auto.failed reason=uv failed", "not json"]
-    assert len(lines) == routes.LOG_TAIL_LINES
-    assert len(answer.content) <= routes.LOG_TAIL_BYTES
-
-
-def test_the_logs_route_says_so_when_there_is_no_log_and_never_follows_a_link(make_kernel, tmp_path):
-    settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache")
-    kernel = make_kernel(builtins=True, settings_=settings)
-    app = web.build(kernel, port=8000, token=TOKEN, static=None, restart=lambda: None)
-    client = TestClient(app, base_url="http://127.0.0.1:8000")
-    path = tmp_path / "state" / "web" / routes.AUTO_UPDATE_LOG
-    path.unlink(missing_ok=True)
-    empty = client.get("/api/auto-update/log", headers=AUTH)
-    assert (empty.status_code, empty.text) == (200, "")
-    secret = tmp_path / "secret.txt"
-    secret.write_text("do not show\n")
-    path.symlink_to(secret)
-    refused = client.get("/api/auto-update/log", headers=AUTH)
-    assert refused.status_code == 409
-    assert "do not show" not in refused.text
 
 
 def test_automatic_updates_are_on_by_default_for_new_and_existing_installations():
@@ -870,82 +737,10 @@ def test_the_log_says_what_holds_the_countdown_off_and_when_it_opens(make_kernel
         advance(made, clock, 5 * 60)
         made._activity.leave("POST /api/system/config/set")
         advance(made, clock, 1)
-    lines = [_event(record) for record in caplog.records]
-    assert ("update.auto.found", {"update": "hz 9.9.9, heinzel-example 2.0.0"}) in lines
-    assert ("update.auto.waiting", {"waits_for": "POST /api/system/config/set"}) in lines
-    assert lines.index(("update.auto.waiting", {"waits_for": "nothing"})) < lines.index(
-        ("update.auto.countdown", {"state": "opened"})
-    )
-
-
-_FIELDS = ("update", "waits_for", "state", "decision", "reason")
-
-
-def _event(record):
-    """A log record as its event name and the fields these tests read."""
-    return getattr(record, "event", None), {key: getattr(record, key) for key in _FIELDS if hasattr(record, key)}
-
-
-def _skips(caplog):
-    """What the skipped and resumed events said, in order."""
-    events = {"update.auto.skipped", "update.auto.resumed"}
-    return [r.reason for r in caplog.records if r.levelname == "WARNING" and getattr(r, "event", None) in events]
-
-
-@pytest.mark.parametrize(
-    ("options", "words"),
-    [
-        ({"on": False}, "Automatic updates are off."),
-        ({"checks": False}, "check"),
-        ({"channel": "edge"}, "stable channel only"),
-        ({"restart": False}, "can't restart"),
-        ({"pin": "commit"}, "pinned"),
-    ],
-)
-def test_every_reason_to_skip_is_kept_in_the_log_once(make_kernel, tmp_path, caplog, options, words):
-    made, clock, _, _ = updater(make_kernel, tmp_path, **options)
-    with caplog.at_level("WARNING", logger=routes.__name__):
-        for _ in range(3):
-            advance(made, clock, 10 * 60)
-    lines = _skips(caplog)
-    assert len(lines) == 1, lines
-    assert lines[0].startswith("automatic update skipped: ")
-    assert words in lines[0]
-
-
-def test_a_skip_that_ends_says_so_once(make_kernel, tmp_path, caplog):
-    made, clock, _, _ = updater(make_kernel, tmp_path)
-    on = [False]
-    made._read_settings = lambda: Settings(
-        state_dir=tmp_path / "state", cache_dir=tmp_path / "cache", auto_update=on[0], update_check=True
-    )
-    with caplog.at_level("WARNING", logger=routes.__name__):
-        advance(made, clock, 60)
-        on[0] = True
-        advance(made, clock, 60)
-        advance(made, clock, 60)
-    lines = _skips(caplog)
-    assert lines[0].startswith("automatic update skipped: Automatic updates are off.")
-    assert lines[1:] == ["automatic updates run again"]
-
-
-def test_a_failed_check_and_a_held_release_are_kept_in_the_log_once(make_kernel, tmp_path, caplog):
-    made, clock, _, kernel = updater(make_kernel, tmp_path)
-    kernel.bind(ReleaseSource, GitHubDown())
-    with caplog.at_level("WARNING", logger=routes.__name__):
-        advance(made, clock, 5 * 60)
-        advance(made, clock, 31 * 60)
-    failed = [line for line in _skips(caplog) if line.startswith("automatic update check failed: hz: ")]
-    assert len(failed) == 1, _skips(caplog)
-
-    made, clock, _, kernel = updater(make_kernel, tmp_path / "held")
-    kernel.bind(ReleaseSource, Releases(accepted=False))
-    caplog.clear()
-    with caplog.at_level("WARNING", logger=routes.__name__):
-        advance(made, clock, 5 * 60)
-        advance(made, clock, 31 * 60)
-    held = [line for line in _skips(caplog) if "holds hz" in line]
-    assert held == ["automatic update holds hz 9.9.9 back: its release is not accepted yet"]
+    lines = [record.getMessage() for record in caplog.records]
+    assert "automatic update found: hz 9.9.9, heinzel-example 2.0.0" in lines
+    assert "automatic update waits for: POST /api/system/config/set" in lines
+    assert lines.index("automatic update waits for nothing") < lines.index("automatic update countdown opened")
 
 
 def test_turning_automatic_updates_on_checks_at_once_not_at_the_next_half_hour(make_kernel, tmp_path):
@@ -1027,22 +822,6 @@ def test_plugin_news_the_installation_already_has_is_forgotten_at_start(make_ker
     assert (after.plan.plugins, after.plan.window_at, after.status().phase) == ({}, None, "idle")
 
 
-def test_forgotten_plugin_news_is_saved_while_core_news_still_waits(make_kernel, tmp_path):
-    """b7d3: dropping one plugin in place must still change what `_editing` saves to the state file."""
-    made, clock, _, kernel = updater(make_kernel, tmp_path)
-    auto.found(made.plan, "9.9.9", {"heinzel-example": "2.0.0"}, clock.now)
-    made._save()
-    kernel.resolve(Installation).installed_versions = lambda names: {"heinzel-example": "2.0.0"}
-    AutoUpdater(
-        kernel, restart=lambda: None, development=None, clock=clock, version="1.0.0", settings=made._read_settings
-    )
-    kernel.resolve(Installation).installed_versions = lambda names: {"heinzel-example": "1.0.0"}
-    again = AutoUpdater(
-        kernel, restart=lambda: None, development=None, clock=clock, version="1.0.0", settings=made._read_settings
-    )
-    assert (again.plan.core, again.plan.plugins) == ("9.9.9", {})
-
-
 def test_an_older_files_plugin_failure_is_history_once_a_manual_update_installed_the_plugin(make_kernel, tmp_path):
     """The Mini, 0.9.26 to 0.9.27: a backoff written without a version survived a successful update by hand."""
     made, clock, _, kernel = updater(make_kernel, tmp_path)
@@ -1077,12 +856,9 @@ PLUGIN_REPO = "https://github.com/acme-example/heinzel-plugins"
 class TaggedPlugins(PluginReleases):
     """Tagged releases as `PyPIPluginReleases.announceable` answers: dependencies first, one line per held one."""
 
-    def __init__(self, *, tags=None, held=(), offline=False, needs=None):
+    def __init__(self, *, tags=None, held=(), offline=False):
         self.tags = {"heinzel-maps": MAPS, "heinzel-weather": WEATHER} if tags is None else tags
-        self.held, self.offline, self.needs = list(held), offline, needs or {}
-
-    def release_requires(self, name, release, timeout):
-        return self.needs.get(name, [])
+        self.held, self.offline = list(held), offline
 
     def announceable(self, timeout, old_enough):
         releases = {
@@ -1107,16 +883,14 @@ def tagged_pin(name):
     return CorePin("commit", f"{name} @ git+{PLUGIN_REPO}@{'a' * 40}", ref="a" * 40, name=name, git=PLUGIN_REPO)
 
 
-def tagged_updater(make_kernel, tmp_path, plugins, core="9.9.9"):
+def tagged_updater(make_kernel, tmp_path, plugins):
     made, clock, calls, kernel = updater(make_kernel, tmp_path)
-    kernel.bind(ReleaseSource, Releases(latest=core))
     receipt = Receipt(CorePin("release", "heinzel", ref="v0.1.0", git="https://github.com/org/heinzel"), tmp_path)
     receipt.plugin_pins = lambda: [
         tagged_pin("heinzel-maps"),
         tagged_pin("heinzel-weather"),
         CorePin("ref", "heinzel-crm @ git+https://example.test/crm@main", ref="main", name="heinzel-crm"),
     ]
-    receipt.installed_versions = lambda names: {"heinzel-maps": "0.2.0", "heinzel-weather": "0.4.0"}
     kernel.bind(Installation, receipt)
     kernel.bind(PluginReleases, plugins)
     return made, clock, calls
@@ -1146,58 +920,17 @@ def test_tagged_plugins_are_announced_with_their_commits_dependencies_first_and_
     assert news["core"] == "9.9.9"  # a held plugin never holds hz
 
 
-def test_a_plugin_tag_that_moved_holds_only_that_plugin_while_hz_and_the_others_apply(make_kernel, tmp_path):
-    made, clock, calls = tagged_updater(make_kernel, tmp_path, TaggedPlugins(tags={"heinzel-maps": MAPS}))
-    advance(made, clock, 5 * 60)
-    advance(made, clock, 30)
-    assert calls["update"] == 1
-    news = made.applied[0]
-    assert (news["core"], news["plugins"], news["plugin_commits"]) == (
-        "9.9.9",
-        {"heinzel-maps": "0.3.0"},
-        {"heinzel-maps": MAPS},
-    )
-    assert made.status().plugins_held == [
-        "heinzel-weather 0.4.1 waits: its tag names another commit than when it was announced."
-    ]
-
-
-def test_a_plugin_tag_that_cant_be_asked_holds_those_plugins_and_hz_still_applies(make_kernel, tmp_path):
-    made, clock, calls = tagged_updater(make_kernel, tmp_path, TaggedPlugins(offline=True))
-    advance(made, clock, 5 * 60)
-    advance(made, clock, 30)
-    assert calls["update"] == 1
-    assert (made.applied[0]["core"], made.applied[0]["plugins"]) == ("9.9.9", {})
-    assert "plugin_commits" not in made.applied[0]
-    assert made.status().plugins_held == [
-        "heinzel-maps 0.3.0 waits: its tag couldn't be asked (offline).",
-        "heinzel-weather 0.4.1 waits: its tag couldn't be asked (offline).",
-    ]
-
-
-def test_a_plugin_that_needs_one_whose_tag_moved_waits_with_it(make_kernel, tmp_path):
-    plugins = TaggedPlugins(tags={"heinzel-weather": WEATHER}, needs={"heinzel-weather": ["heinzel-maps>=0.3"]})
-    made, clock, _calls = tagged_updater(make_kernel, tmp_path, plugins)
-    advance(made, clock, 5 * 60)
-    advance(made, clock, 30)
-    assert (made.applied[0]["core"], made.applied[0]["plugins"]) == ("9.9.9", {})
-    assert made.status().plugins_held == [
-        "heinzel-maps 0.3.0 waits: its tag names another commit than when it was announced.",
-        (
-            "heinzel-weather 0.4.1 waits for heinzel-maps: it needs heinzel-maps>=0.3, whose update to 0.3.0 can't "
-            "be installed yet."
-        ),
-    ]
-
-
-def test_a_moved_plugin_tag_with_nothing_else_to_apply_installs_nothing_and_says_so(make_kernel, tmp_path):
-    made, clock, calls = tagged_updater(make_kernel, tmp_path, TaggedPlugins(tags={}), core="1.0.0")  # hz is newest
+@pytest.mark.parametrize("plugins", [TaggedPlugins(tags={"heinzel-maps": MAPS}), TaggedPlugins(offline=True)])
+def test_a_plugin_tag_that_moved_or_cant_be_asked_installs_nothing(make_kernel, tmp_path, plugins):
+    made, clock, calls = tagged_updater(make_kernel, tmp_path, plugins)
     advance(made, clock, 5 * 60)
     advance(made, clock, 30)
     assert calls["update"] == 0
-    assert (made.status().message or "").startswith(
-        "The tag of heinzel-maps 0.3.0 names another commit than when it was announced"
-    )
+    message = made.status().message or ""
+    if plugins.offline:
+        assert message == auto.failure_message("1.0.0")
+    else:
+        assert message.startswith("The tag of heinzel-weather 0.4.1 names another commit than when it was announced")
 
 
 def test_the_plan_keeps_plugin_commits_what_it_follows_and_what_waits_across_a_restart():
@@ -1312,15 +1045,6 @@ def test_desktop_refresh_only_updates_an_existing_installation(make_kernel, tmp_
     monkeypatch.setattr(receipt, "tool_entrypoints", lambda: [SimpleNamespace(name="other")], raising=False)
     made._refresh_desktop()
     assert len(calls) == 1
-
-
-def test_disposable_web_refresh_skips_the_desktop_receipt(make_kernel, tmp_path, monkeypatch):
-    made, _, _, _ = updater(make_kernel, tmp_path)
-    monkeypatch.setattr(routes.platform, "system", lambda: "Darwin")
-    monkeypatch.setenv("HZ_DESKTOP_ISOLATED", "1")
-    monkeypatch.setattr(routes.os.path, "lexists", lambda _: pytest.fail("desktop receipt must not be checked"))
-
-    made._refresh_desktop()
 
 
 def test_plugin_repair_restarts_only_after_success_and_contains_restart_errors(caplog):
@@ -1480,50 +1204,9 @@ def test_manual_recheck_when_auto_updates_are_off_still_checks_core_but_is_throt
     assert len(calls) == 1
     made.recheck()
     assert len(calls) == 1
-    clock.now += timedelta(seconds=59)
-    made.recheck()
-    assert len(calls) == 1
-    clock.now += timedelta(seconds=1)
+    clock.now += timedelta(seconds=11)
     made.recheck()
     assert len(calls) == 2
-
-
-def test_check_now_endpoint_looks_at_most_once_a_minute_even_when_asked_at_once(make_kernel, tmp_path):
-    made, clock, _, _ = updater(make_kernel, tmp_path)
-    assert timedelta(seconds=60) <= auto.RECHECK_GAP
-    looks: list[datetime] = []
-    inside, release = threading.Event(), threading.Event()
-
-    def check(now):
-        looks.append(now)
-        inside.set()
-        assert release.wait(scaled(5))
-        made._looked = (now, True, True)
-        return True
-
-    made.check = check
-    app = FastAPI()
-    routes.add_auto_update(app, made)
-    client = TestClient(app)
-    answers: list[int] = []
-    first = threading.Thread(target=lambda: answers.append(client.post("/auto-update/check").status_code))
-    first.start()
-    assert inside.wait(scaled(5))
-    # A second press while the first look runs waits for it and shares it; it never starts its own.
-    second = threading.Thread(target=lambda: answers.append(client.post("/auto-update/check").status_code))
-    second.start()
-    second.join(scaled(0.2))
-    release.set()
-    first.join(scaled(5))
-    second.join(scaled(5))
-    assert answers == [200, 200]
-    assert len(looks) == 1
-    clock.now += timedelta(seconds=30)
-    assert client.post("/auto-update/check").status_code == 200
-    assert len(looks) == 1
-    clock.now += timedelta(seconds=30)
-    assert client.post("/auto-update/check").status_code == 200
-    assert len(looks) == 2
 
 
 # A release installed under a running server (bead: the 0.9.52 auto-update that never applied) ------------------------

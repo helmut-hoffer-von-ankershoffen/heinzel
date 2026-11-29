@@ -15,7 +15,6 @@ from fastapi.testclient import TestClient
 
 from heinzel.heads import web
 from heinzel.modules.system.client._devices import Devices, digest
-from heinzel.testing import scaled
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 
 pytestmark = pytest.mark.integration
@@ -38,7 +37,7 @@ def test_cancelled_issue_race_replans_and_replays_revoke(make_kernel, tmp_path):
 
     def native(operation, *arguments):
         return subprocess.run(
-            [harness, str(root), operation, *arguments], check=True, capture_output=True, text=True, timeout=scaled(30)
+            [harness, str(root), operation, *arguments], check=True, capture_output=True, text=True, timeout=30
         ).stdout.strip()
 
     assert native("prepare-paired", fingerprint) == "prepared"
@@ -97,7 +96,7 @@ def test_native_fenced_retry_after_lost_core_reply(make_kernel, tmp_path):
 
     def native(operation, *arguments):
         result = subprocess.run(
-            [harness, str(root), operation, *arguments], check=True, capture_output=True, text=True, timeout=scaled(30)
+            [harness, str(root), operation, *arguments], check=True, capture_output=True, text=True, timeout=30
         )
         return result.stdout.strip()
 
@@ -207,7 +206,7 @@ new AsyncFunction('origin','operation','payload','expectedFingerprint',script)('
 
     def native(operation, *arguments):
         return subprocess.run(
-            [harness, str(root), operation, *arguments], check=True, capture_output=True, text=True, timeout=scaled(30)
+            [harness, str(root), operation, *arguments], check=True, capture_output=True, text=True, timeout=30
         ).stdout.strip()
 
     def webkit(operation, payload=""):
@@ -226,7 +225,7 @@ new AsyncFunction('origin','operation','payload','expectedFingerprint',script)('
             check=True,
             capture_output=True,
             text=True,
-            timeout=scaled(30),
+            timeout=30,
         )
         value = json.loads(result.stdout)
         assert value["state"] == "ok"
@@ -249,5 +248,5 @@ new AsyncFunction('origin','operation','payload','expectedFingerprint',script)('
         assert_script_revoke(webkit, receipt, root, client)
     finally:
         bridge.shutdown()
-        thread.join(timeout=scaled(5))
+        thread.join(timeout=5)
         bridge.server_close()

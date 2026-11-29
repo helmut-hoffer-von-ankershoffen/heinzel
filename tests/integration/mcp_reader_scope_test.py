@@ -14,7 +14,6 @@ from mcp.client.streamable_http import streamable_http_client
 from heinzel import Module
 from heinzel.heads import mcp
 from heinzel.modules.system.client._mcp_tokens import McpTokens
-from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -51,13 +50,13 @@ def test_loopback_reader_cannot_invoke_write(make_kernel, tmp_path):
         try:
             deadline = time.monotonic() + 5
             while not runner.started and thread.is_alive() and time.monotonic() < deadline:
-                time.sleep(scaled(0.01))
+                time.sleep(0.01)
             assert runner.started
 
             anyio.run(exercise, url, reader, writer, changes)
         finally:
             runner.should_exit = True
-            thread.join(scaled(5))
+            thread.join(5)
             assert not thread.is_alive()
     finally:
         listener.close()

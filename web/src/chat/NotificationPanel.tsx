@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
+import { chatKey } from "@/api/chat";
 import { api, problem, type SchemaChatSession, type SchemaNotificationProposal } from "@/api/client";
-import { keys } from "@/api/keys";
 import { ActionCard } from "@/chat/ActionCard";
 import { RefreshGlyph } from "@/components/RefreshGlyph";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,7 @@ function canonical(value: unknown): string {
 export function NotificationPanel({ sessionId }: { sessionId: string }) {
   const [cursor, setCursor] = useState(0);
   const page = useQuery({
-    queryKey: keys.heinzel.notificationProposals.page(sessionId, cursor),
+    queryKey: ["heinzel", "notification-proposals", sessionId, cursor],
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/notification-proposals", { params: { query: { session_id: sessionId, cursor, limit: 20 } } }),
@@ -85,7 +85,7 @@ function NotificationDraft({ sessionId, requestId }: { sessionId: string; reques
   const [error, setError] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);
   const draft = useQuery({
-    queryKey: keys.heinzel.notificationProposal(sessionId, requestId),
+    queryKey: ["heinzel", "notification-proposal", sessionId, requestId],
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/notification-proposal", {
@@ -99,7 +99,7 @@ function NotificationDraft({ sessionId, requestId }: { sessionId: string; reques
     retry: false,
   });
   const chat = useQuery({
-    queryKey: keys.system.runner.chat.show(chatId ?? ""),
+    queryKey: chatKey(chatId ?? ""),
     queryFn: async () => {
       const value = await result(api.GET("/system/runner/chat/show", { params: { query: { session: chatId ?? "" } } }));
       if (value.id !== chatId || value.personal_session_id !== sessionId) throw new Error("Unexpected conversation");
@@ -121,7 +121,7 @@ function NotificationDraft({ sessionId, requestId }: { sessionId: string; reques
   const remember = (value: SchemaChatSession, expected?: string) => {
     if (value.personal_session_id !== sessionId || (expected && value.id !== expected))
       throw new Error("Unexpected conversation");
-    client.setQueryData(keys.system.runner.chat.show(value.id), value);
+    client.setQueryData(chatKey(value.id), value);
   };
   const stage = async () => {
     if (!draft.data || busy) return;

@@ -8,16 +8,14 @@ import {
   type SchemaUninstalled,
   unwrap,
 } from "./client";
-import { keys } from "./keys";
 
-/** @deprecated use keys */
-export const daemonStatusKey = keys.system.daemon.status;
+export const daemonStatusKey = ["system", "daemon", "status"] as const;
 export type DaemonAction = "install" | "uninstall" | "pause" | "resume" | "restart";
 
 /** The daemon's current facts; refreshed after every confirmed change. */
 export const useDaemonStatus = (enabled = true) =>
   useQuery({
-    queryKey: keys.system.daemon.status,
+    queryKey: daemonStatusKey,
     queryFn: ({ signal }) =>
       unwrap(api.GET("/system/daemon/status", { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) })),
     refetchInterval: 3000,
@@ -47,16 +45,16 @@ export function useChangeDaemon() {
     },
     retry: false,
     onSuccess: async (answer) => {
-      await client.cancelQueries({ queryKey: keys.system.daemon.status });
+      await client.cancelQueries({ queryKey: daemonStatusKey });
       if (answer !== null && typeof answer === "object" && "paused" in answer)
-        client.setQueryData<SchemaDaemonStatus>(keys.system.daemon.status, (status) =>
+        client.setQueryData<SchemaDaemonStatus>(daemonStatusKey, (status) =>
           status ? { ...status, paused: answer.paused } : status,
         );
     },
     onSettled: async () => {
       await Promise.all([
-        client.invalidateQueries({ queryKey: keys.system.daemon.status, refetchType: "all" }),
-        client.invalidateQueries({ queryKey: keys.ui.status, refetchType: "all" }),
+        client.invalidateQueries({ queryKey: daemonStatusKey, refetchType: "all" }),
+        client.invalidateQueries({ queryKey: ["ui", "status"], refetchType: "all" }),
       ]);
     },
   });

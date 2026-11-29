@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { api, type SchemaHeinzelProposeSkillDraftInput, type SchemaSkillDraft } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import { Combobox } from "@/layout/Combobox";
 import { sortedKeys } from "@/lib/sort";
 import { SkillSharingPanel } from "./SkillSharingPanel";
 
@@ -78,8 +77,7 @@ function exact(saved: SchemaSkillDraft, request: DraftRequest): boolean {
   );
 }
 
-/** `team`: the configured team's name, offered as the reference of the team scope. */
-export function SkillDraftPanel({ sessionId, team = "" }: { sessionId: string; team?: string }) {
+export function SkillDraftPanel({ sessionId }: { sessionId: string }) {
   const key = `hz.skill-draft.pending.${sessionId}`;
   const lastKey = `hz.skill-draft.last.${sessionId}`;
   const [recovery] = useState(() => {
@@ -381,20 +379,16 @@ export function SkillDraftPanel({ sessionId, team = "" }: { sessionId: string; t
               </select>
             </label>
             {scope !== "personal" && (
-              <div className="block text-sm">
-                <span aria-hidden>Scope reference</span>
-                <Combobox
-                  label="Scope reference"
+              <label className="block text-sm">
+                Scope reference
+                <input
+                  className="block w-full rounded border bg-background p-2"
                   value={scopeRef}
-                  // For the team scope, your configured team; other scopes are references only they know.
-                  options={scope === "team" && team ? [{ value: team, label: `${team} (your team)` }] : []}
-                  free
                   maxLength={128}
                   required
-                  onInput={setScopeRef}
-                  onTake={setScopeRef}
+                  onChange={(event) => setScopeRef(event.target.value)}
                 />
-              </div>
+              </label>
             )}
             {files.map((file, index) => (
               <fieldset key={file.id} className="space-y-1 rounded border p-2">

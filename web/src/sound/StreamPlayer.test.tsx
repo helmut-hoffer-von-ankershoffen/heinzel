@@ -272,17 +272,13 @@ describe("video link placement", () => {
     const video = player().parentElement as HTMLElement;
     expect(card.lastElementChild).toContainElement(video);
     expect(header?.nextElementSibling).toBe(video);
-    expect(screen.queryByRole("slider", { name: /width/i })).toBeNull();
-    // After the video only the window-like resize borders and the corner control follow.
-    const resize = screen.getByRole("button", { name: "Resize the player (drag, or arrow keys)" });
-    const after = [] as Element[];
-    for (let next = video.nextElementSibling; next; next = next.nextElementSibling) after.push(next);
-    expect(after.map((element) => element.getAttribute("data-player-resize"))).toEqual(["x", "y", "xy"]);
-    expect(after.at(-1)).toBe(resize);
+    const width = screen.getByRole("slider", { name: "Player width" });
+    expect(video.nextElementSibling).toContainElement(width);
+    expect(video.nextElementSibling?.nextElementSibling).toBeNull();
     expect(card.querySelector("[data-pane-actions]")).toBeNull();
     expect(
       [...card.querySelectorAll("button, a[href]")].every(
-        (action) => header?.contains(action) || video.contains(action) || action === resize,
+        (action) => header?.contains(action) || video.contains(action),
       ),
     ).toBe(true);
   });
@@ -405,46 +401,5 @@ describe("playback help pane", () => {
     expect(info()).toHaveAttribute("aria-expanded", "true");
     fireEvent.pointerDown(document.body);
     expect(info()).toHaveAttribute("aria-expanded", "false");
-  });
-});
-
-describe("full screen (myc3g)", () => {
-  it("takes the video's own container full screen without reloading or seeking the stream", async () => {
-    const request = vi.fn(async function (this: HTMLElement) {
-      Object.defineProperty(document, "fullscreenElement", { value: this, configurable: true });
-      document.dispatchEvent(new Event("fullscreenchange"));
-    });
-    const exit = vi.fn(async () => {
-      Object.defineProperty(document, "fullscreenElement", { value: null, configurable: true });
-      document.dispatchEvent(new Event("fullscreenchange"));
-    });
-    Object.defineProperty(HTMLElement.prototype, "requestFullscreen", { value: request, configurable: true });
-    Object.defineProperty(document, "exitFullscreen", { value: exit, configurable: true });
-    try {
-      mount();
-      const frame = player();
-      const src = frame.src;
-      const post = vi.spyOn(frame.contentWindow as Window, "postMessage");
-      const video = frame.parentElement as HTMLElement;
-      const full = screen.getByRole("button", { name: "Full screen" });
-      expect(video).toContainElement(full);
-      fireEvent.click(full);
-      expect(request).toHaveBeenCalledTimes(1);
-      expect(request.mock.contexts[0]).toBe(video);
-      expect(await screen.findByRole("button", { name: "Exit full screen" })).toBeInTheDocument();
-      expect(video).toHaveAttribute("data-fullscreen", "true");
-      fireEvent.click(screen.getByRole("button", { name: "Exit full screen" }));
-      expect(exit).toHaveBeenCalledTimes(1);
-      expect(await screen.findByRole("button", { name: "Full screen" })).toBeInTheDocument();
-      // The same frame plays on: never replaced, reloaded, sought or paused.
-      expect(player()).toBe(frame);
-      expect(player().src).toBe(src);
-      const commands = post.mock.calls.map(([data]) => String(data));
-      expect(commands.filter((data) => /seekTo|pauseVideo|stopVideo|loadVideo/.test(data))).toEqual([]);
-    } finally {
-      Reflect.deleteProperty(HTMLElement.prototype, "requestFullscreen");
-      Reflect.deleteProperty(document, "exitFullscreen");
-      Reflect.deleteProperty(document, "fullscreenElement");
-    }
   });
 });

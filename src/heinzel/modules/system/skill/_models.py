@@ -23,7 +23,7 @@ class SkillSettings(ModuleSettings):
         default=None,
         title="Skills the chat may use",
         description="The skills the chat may load, by name; when not set, the core's own skills.",
-        json_schema_extra={"x-expert": True, "x-options": {"source": "provider", "free": True}},
+        json_schema_extra={"x-expert": True},
     )
     personal_dir: Path | None = Field(
         default=None,

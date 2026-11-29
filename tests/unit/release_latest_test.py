@@ -237,12 +237,7 @@ def workflow_step(workflow, job, name):
 def test_actual_publish_shell_uses_the_verified_mode_only(tmp_path, mode, repository, deferred):
     script = workflow_step("publish.yml", "publish", "Create the GitHub release")
     gh = tmp_path / "gh"
-    gh.write_text(
-        '#!/bin/sh\nprintf "%s\\n" "$@" >> "$TRACE"\necho -- >> "$TRACE"\n'
-        'if [ "$2" = view ]; then for f in dist/*; do\n'
-        'printf "%s %s\\n" "${f##*/}" "$(wc -c < "$f" | tr -d " ")"; done; fi\n',
-        encoding="utf-8",
-    )
+    gh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$TRACE"\n', encoding="utf-8")
     gh.chmod(0o755)
     trace, bundle = tmp_path / "trace", tmp_path / "bundle"
     bundle.write_text('{"dsseEnvelope": {}}', encoding="utf-8")
@@ -255,7 +250,6 @@ def test_actual_publish_shell_uses_the_verified_mode_only(tmp_path, mode, reposi
         "TAG": TAG,
         "TRACE": str(trace),
         "BUNDLE": str(bundle),
-        "RUNNER_TEMP": str(tmp_path),
     }
     result = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", script], cwd=tmp_path, env=env, check=False, timeout=scaled(15)
@@ -265,41 +259,10 @@ def test_actual_publish_shell_uses_the_verified_mode_only(tmp_path, mode, reposi
         assert not trace.exists()
     else:
         assert result.returncode == 0
-        create, view, edit = (
-            call.strip("\n").splitlines() for call in trace.read_text(encoding="utf-8").split("--\n")[:3]
-        )
-        assert create[:3] == ["release", "create", TAG]
-        assert "--verify-tag" in create
-        assert "--draft" in create  # the draft is the staging area; the edit below is the commit point
-        assert view[:3] == ["release", "view", TAG]
-        assert edit[:4] == ["release", "edit", TAG, "--draft=false"]
-        for args in (create, edit):
-            assert ("--latest=false" in args) is deferred
-
-
-def test_a_draft_missing_an_asset_is_never_published(tmp_path):
-    script = workflow_step("publish.yml", "publish", "Create the GitHub release")
-    gh = tmp_path / "gh"
-    gh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$TRACE"\nif [ "$2" = view ]; then echo partial 1; fi\n')
-    gh.chmod(0o755)
-    trace, bundle = tmp_path / "trace", tmp_path / "bundle"
-    bundle.write_text('{"dsseEnvelope": {}}', encoding="utf-8")
-    (tmp_path / "dist").mkdir()
-    env = {
-        **os.environ,
-        "PATH": f"{tmp_path}:{os.environ['PATH']}",
-        "GITHUB_REPOSITORY": "other/plugin",
-        "DEFER_LATEST": "",
-        "TAG": TAG,
-        "TRACE": str(trace),
-        "BUNDLE": str(bundle),
-        "RUNNER_TEMP": str(tmp_path),
-    }
-    result = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", script], cwd=tmp_path, env=env, check=False, timeout=scaled(15)
-    )
-    assert result.returncode
-    assert "edit" not in trace.read_text(encoding="utf-8").splitlines()
+        args = trace.read_text(encoding="utf-8").splitlines()
+        assert args[:3] == ["release", "create", TAG]
+        assert "--verify-tag" in args
+        assert ("--latest=false" in args) is deferred
 
 
 @pytest.mark.parametrize(("ref", "requested"), [("refs/heads/other", MERGE), ("refs/heads/main", HEAD)])
@@ -320,34 +283,28 @@ def test_release_tag_dispatch_refuses_a_different_ref_or_commit(tmp_path, ref, r
 
 
 @pytest.mark.parametrize(
-    ("decision", "expect_tag", "pushes"),
+    ("policy", "remote", "published", "expect_tag"),
     [
-        ("noop", False, []),
-        ("republish", True, []),
-        ("republish-draft", True, []),
-        ("create", True, ["refs/tags/v0.9.56"]),
-        ("replace", True, [":refs/tags/v0.9.56", "refs/tags/v0.9.56"]),
-        ("refuse", None, []),
+        ("false", MERGE, False, False),
+        ("true", MERGE, False, True),
+        ("true", MERGE, True, False),
+        ("true", HEAD, False, None),
     ],
 )
-def test_release_tag_applies_only_the_retag_decision(tmp_path, decision, expect_tag, pushes):
-    """ADR 0172: release_retag.py decides; the step creates, keeps, publishes again or replaces, nothing else."""
+def test_release_tag_retry_never_retags_or_repairs_completed_lineage(tmp_path, policy, remote, published, expect_tag):
     script = workflow_step("release-tag.yml", "tag", "Create and push the tag")
     commands = {
-        "git": 'echo "$*" >> "$TRACE"\ncase "$*" in "rev-parse HEAD") echo "$GITHUB_SHA" ;; '
-        'config*|tag*|push*) : ;; *) echo "unexpected git $*" >&2; exit 1 ;; esac\n',
-        "uv": 'case "$*" in "version --short") echo 0.9.56 ;; *release_latest.py*) echo defer_latest=false ;; '
-        '*release_retag.py*) case "$DECISION" in refuse) exit 1 ;; '
-        'republish-draft) printf "action=republish\\ndelete_draft=true\\n" ;; *) echo "action=$DECISION" ;; esac ;; '
-        "*) exit 1 ;; esac\n",
-        "gh": 'echo "gh $*" >> "$TRACE"\n',
+        "git": 'case "$*" in "rev-parse HEAD") echo "$GITHUB_SHA" ;; '
+        '"rev-parse --verify FETCH_HEAD^{commit}") echo "$REMOTE" ;; '
+        'ls-remote*|fetch*) : ;; *) echo "unexpected git $*" >&2; exit 1 ;; esac\n',
+        "uv": 'if [ "$1" = version ]; then echo 0.9.56; else echo "defer_latest=$POLICY"; fi\n',
+        "gh": 'if [ "$PUBLISHED" = true ]; then echo artifact-manifest.json; else exit 1; fi\n',
     }
     for name, command in commands.items():
         path = tmp_path / name
         path.write_text("#!/bin/sh\n" + command, encoding="utf-8")
         path.chmod(0o755)
-    output, trace = tmp_path / "output", tmp_path / "trace"
-    (tmp_path / "release-retag.json").write_text("{}", encoding="utf-8")
+    output = tmp_path / "output"
     env = {
         **os.environ,
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
@@ -357,22 +314,17 @@ def test_release_tag_applies_only_the_retag_decision(tmp_path, decision, expect_
         "REQUESTED_SHA": MERGE,
         "MESSAGE": MESSAGE,
         "GITHUB_OUTPUT": str(output),
-        "RUNNER_TEMP": str(tmp_path),
-        "GH_TOKEN": "fixture",
-        "DECISION": decision,
-        "TRACE": str(trace),
+        "POLICY": policy,
+        "REMOTE": remote,
+        "PUBLISHED": str(published).lower(),
     }
     result = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", script], cwd=tmp_path, env=env, check=False, timeout=scaled(15)
     )
     assert (result.returncode == 0) is (expect_tag is not None)
-    lines = output.read_text(encoding="utf-8").splitlines() if output.exists() else []
-    assert (f"tag={TAG}" in lines) is (expect_tag is True)
-    calls = trace.read_text(encoding="utf-8").splitlines() if trace.exists() else []
-    assert [call.split()[-1] for call in calls if call.startswith("push")] == pushes
-    assert any(call.startswith("tag -a") for call in calls) is bool(pushes)
-    deleted = [call for call in calls if call.startswith("gh release delete")]
-    assert deleted == ([f"gh release delete {TAG} -R {REPO} --yes"] if decision == "republish-draft" else [])
+    assert output.exists() is (expect_tag is True)
+    if expect_tag:
+        assert output.read_text(encoding="utf-8") == f"tag={TAG}\n"
 
 
 @pytest.mark.parametrize(
@@ -424,55 +376,6 @@ def test_signing_rechecks_the_pinned_original_candidate_before_merge(latest, mon
             )["run_id"]
             == 77
         )
-
-
-def _ci_run(run_id, **changes):
-    row = {
-        "id": run_id,
-        "head_sha": HEAD,
-        "head_branch": f"release/{TAG}",
-        "path": ".github/workflows/ci.yml",
-        "event": "workflow_dispatch",
-        "status": "completed",
-    }
-    row.update(changes)
-    return row
-
-
-@pytest.mark.parametrize(
-    ("runs", "expected"),
-    [
-        ([_ci_run(77)], "77"),
-        ([_ci_run(77), _ci_run(78)], ""),  # two candidates of one head: ambiguous, derive nothing
-        ([_ci_run(77, head_branch="main")], ""),
-        ([_ci_run(77, status="in_progress")], ""),
-        ([_ci_run(77, event="schedule")], ""),
-        ([_ci_run(77, head_sha=MERGE)], ""),
-        ([], ""),
-    ],
-)
-def test_the_candidate_run_is_derived_from_the_merged_head(latest, runs, expected):
-    """ADR 0172: no operator-set HEINZEL_MAC_CANDIDATE_RUN; the one CI run of the release head is the candidate."""
-    answers = {f"actions/workflows/ci.yml/runs?head_sha={HEAD}&per_page=100": {"workflow_runs": runs}}
-    assert latest.derived_candidate_run(TAG, HEAD, answers.get) == expected
-
-
-def test_signing_uses_the_derived_run_without_a_configured_one(latest, monkeypatch):
-    rows = lineage(marked=False)
-    rows["pulls/9"]["merged_at"] = "2026-11-26T02:15:00Z"
-    rows[f"actions/workflows/ci.yml/runs?head_sha={HEAD}&per_page=100"] = {"workflow_runs": [_ci_run(77)]}
-    candidate = latest.chain.load_candidate_module()
-    monkeypatch.setattr(latest.chain, "load_candidate_module", lambda: candidate)
-    monkeypatch.setattr(candidate, "source_bytes", lambda _get, path, ref: path.encode())
-    seen = []
-
-    def validate(_read, _download, expected, pins):
-        seen.append(expected.run_id)
-        return {"run_id": expected.run_id, "updated_at": "2026-11-26T02:00:00Z"}
-
-    monkeypatch.setattr(candidate, "verify", validate)
-    assert latest.signing_candidate(TAG, MERGE, TITLE, read=rows.get, configured_run="")["run_id"] == 77
-    assert seen == [77]
 
 
 RERUN_EVIDENCE = {

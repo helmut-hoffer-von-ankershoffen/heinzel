@@ -1,11 +1,5 @@
 """Explicit forward recovery of an interrupted, verified 0.9.22 automatic update."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.daemon._abandoned_mutation",
-    "heinzel.modules.system.daemon._handover_files",
-    "heinzel.modules.system.daemon._recovery_files",
-]
-
 import fcntl
 import hashlib
 import json

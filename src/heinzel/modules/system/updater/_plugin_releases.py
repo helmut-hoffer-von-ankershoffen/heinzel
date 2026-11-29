@@ -10,11 +10,6 @@ the tagged commit): a plugin moves only together with the plugins its new releas
 one line, when one of them can't move. That never holds hz or an unrelated plugin.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.plugin._sources",
-    "heinzel.modules.system.updater._announced",
-]
-
 import re
 import urllib.parse
 from collections.abc import Callable, Iterable
@@ -36,17 +31,7 @@ from heinzel.modules.system.updater._announced import plugin_requires
 
 MAX_TAGS = 1000
 """At most this many release tags of one plugin are read; a repository with more is read only that far."""
-COMMIT = re.compile(r"[0-9a-f]{40}")
-"""A full commit; always matched whole (`fullmatch`), so a trailing newline is no commit."""
-SHA256 = re.compile(r"[0-9a-f]{64}")
-"""A file's SHA-256 as PyPI and GitHub write it; always matched whole."""
-FIRST_PARTY = frozenset(
-    {("helmut-hoffer-von-ankershoffen", "heinzel"), ("helmut-hoffer-von-ankershoffen", "heinzel-plugins")}
-)
-"""The maintainer's repositories, as GitHub owner and name; the same as `plugin._provenance.is_first_party`, which a
-system submodule may not import."""
-UNRELEASED = "its release tag has no published GitHub Release"
-"""Why a tagged plugin release waits: only a published GitHub Release dates a tag (ADR 0137)."""
+COMMIT = re.compile(r"^[0-9a-f]{40}$")
 
 type Fetch = Callable[[str, float], Any]
 type Requires = Callable[[str], list[str]]
@@ -69,9 +54,6 @@ class PinnedPlugins:
     version), mapped to that release: an update never lowers a version, so their pin stays."""
     unasked: dict[str, str] = field(default_factory=dict[str, str])
     """Pinned plugins whose releases couldn't be asked, each with why; they stay as they are."""
-    to_index: dict[str, PluginRelease] = field(default_factory=dict[str, PluginRelease])
-    """First-party plugins pinned to a GitHub commit whose newest release is on PyPI, as exactly the files of its
-    GitHub Release, and not older than the installed version: an update moves them to the package index."""
 
 
 class PyPIPluginReleases(PluginReleases):
@@ -94,8 +76,6 @@ class PyPIPluginReleases(PluginReleases):
         self._requires = requires or self._installed_requires
         self._followed: list[str] = []
         """The plugins pinned to a GitHub commit whose repository tags their releases, at the last look."""
-        self._pinned_out: list[str] = []
-        """One line for each exactly pinned index plugin with a newer stable release, at the last look."""
 
     def _installed_requires(self, name: str) -> list[str]:
         return plugin_requires(self._installation.prefix.resolve(strict=True), name)
@@ -126,7 +106,6 @@ class PyPIPluginReleases(PluginReleases):
         """The newer releases, and the plugins pinned to a GitHub commit whose repository tags their releases."""
         indexed: dict[str, Requirement] = {}
         tagged: dict[str, tuple[str, str]] = {}
-        self._pinned_out = []
         for pin in self._installation.plugin_pins():
             try:
                 requirement = Requirement(pin.requirement)
@@ -146,7 +125,7 @@ class PyPIPluginReleases(PluginReleases):
             tags = self._tags(_base(repository), plugin)
             if tags:
                 followed.append(plugin)
-                if (release := self._newest_tag(_base(repository), plugin, tags, installed.get(plugin))) is not None:
+                if (release := self._newest_tag(_base(repository), tags, installed.get(plugin))) is not None:
                     newer[plugin] = release
         return newer, sorted(followed)
 
@@ -184,88 +163,17 @@ class PyPIPluginReleases(PluginReleases):
                 continue
             self._sort(found, plugin, installed.get(plugin), latest, "PyPI names no stable release of it")
         for plugin, repository in tagged.items():
-            if not self._ask_index(found, plugin, repository, installed.get(plugin), timeout):
-                self._ask_tags(found, plugin, _base(repository), installed.get(plugin), timeout)
+            self._ask_tags(found, plugin, _base(repository), installed.get(plugin))
         return found
 
-    def _ask_index(
-        self, found: PinnedPlugins, name: str, repository: tuple[str, str], current: str | None, timeout: float
-    ) -> bool:
-        """File a first-party plugin pinned to a GitHub commit under `to_index` when PyPI has its newest release.
-
-        It was installed from git before its releases went to PyPI; the package index is where it is released now.
-        PyPI's files must be exactly files of the published GitHub Release of that version (the same SHA-256), so a
-        project of that name on PyPI that the plugin's own repository did not release is never installed, and a
-        private plugin, which PyPI doesn't have, stays. A release older than the installed version never moves it
-        back. Whatever can't be asked or doesn't match leaves the plugin to its release tags (False).
-        """
-        if current is None or (repository[0].lower(), repository[1].lower().removesuffix(".git")) not in FIRST_PARTY:
-            return False
-        try:
-            latest = self._latest(name, timeout)
-            if latest is None or Version(latest.version) < Version(current):
-                return False
-            files = self._index_digests(name, latest.version, timeout)
-            released = self._release_digests(_base(repository), name, latest.version)
-        except (OSError, ValueError, LookupError):
-            return False
-        if not files or not files <= released:
-            return False
-        found.to_index[name] = latest
-        return True
-
-    def _index_digests(self, name: str, version: str, timeout: float) -> set[str]:
-        """The SHA-256 of each file of release `version` on PyPI; empty when one is yanked or has no digest."""
-        url = f"{PYPI}/pypi/{urllib.parse.quote(name)}/{urllib.parse.quote(version)}/json"
-        data: object = self._fetch(url, timeout)
-        files = cast("dict[str, object]", data).get("urls") if isinstance(data, dict) else None
-        if not isinstance(files, list):
-            return set()
-        digests: set[str] = set()
-        for entry in cast("list[object]", files):
-            item = cast("dict[str, Any]", entry) if isinstance(entry, dict) else {}
-            digest = cast("dict[str, Any]", item.get("digests") or {}).get("sha256")
-            if item.get("yanked") or not isinstance(digest, str) or not SHA256.fullmatch(digest):
-                return set()
-            digests.add(digest)
-        return digests
-
-    def _release_digests(self, base: str, name: str, version: str) -> set[str]:
-        """The SHA-256 of each file of the published GitHub Release `<name>/v<version>`; empty for a draft.
-
-        Raises:
-            LookupError: If the repository has no such Release.
-        """
-        release: object = self._get()(f"{base}/releases/tags/{urllib.parse.quote(name)}/v{urllib.parse.quote(version)}")
-        item = cast("dict[str, Any]", release) if isinstance(release, dict) else {}
-        if item.get("draft") or item.get("prerelease") or not isinstance(item.get("assets"), list):
-            return set()
-        digests: set[str] = set()
-        for asset in cast("list[object]", item["assets"]):
-            digest = cast("dict[str, Any]", asset).get("digest") if isinstance(asset, dict) else None
-            if isinstance(digest, str) and SHA256.fullmatch(digest.removeprefix("sha256:")):
-                digests.add(digest.removeprefix("sha256:"))
-        return digests
-
-    def _ask_tags(self, found: PinnedPlugins, name: str, base: str, current: str | None, timeout: float) -> None:
-        """Sort a plugin pinned to a GitHub commit by its newest release tag; one without tags is left out.
-
-        A newer tag counts only when its commit says the tag's version, as for automatic updates.
-        """
+    def _ask_tags(self, found: PinnedPlugins, name: str, base: str, current: str | None) -> None:
+        """Sort a plugin pinned to a GitHub commit by its newest release tag; one without tags is left out."""
         try:
             tags = self._tags(base, name)
             if not tags:
                 return
             version = max(tags)
-            release = self._tagged(base, name, str(version), tags[version])
-            if (
-                release is not None
-                and current is not None
-                and _newer(release.version, current)
-                and self.release_requires(name, release, timeout) is None
-            ):
-                found.unasked[name] = f"its tag v{release.version} names a commit that doesn't say that version"
-                return
+            release = self._tagged(base, str(version), tags[version])
         except (OSError, ValueError, LookupError) as exc:
             found.unasked[name] = f"GitHub couldn't be asked ({exc})"
             return
@@ -288,34 +196,23 @@ class PyPIPluginReleases(PluginReleases):
     def _indexed(
         self, indexed: dict[str, Requirement], installed: dict[str, str], timeout: float
     ) -> dict[str, PluginRelease]:
-        """Each index plugin whose latest stable release is newer than the installed one and allowed by its pin.
-
-        An exact pin that keeps a newer release out gets one held line, naming the update that moves it.
-        """
+        """Each index plugin whose latest stable release is newer than the installed one and allowed by its pin."""
         newer: dict[str, PluginRelease] = {}
         for name, requirement in indexed.items():
             current = installed.get(name)
             latest = self._latest(name, timeout)
-            if current is None or latest is None or not _newer(latest.version, current):
+            if current is None or latest is None or not requirement.specifier.contains(latest.version):
                 continue
-            if not requirement.specifier.contains(latest.version):
-                if (pinned := exact_version(requirement)) is not None:
-                    self._pinned_out.append(
-                        f"{name} {latest.version} waits: it is pinned to {pinned}; `hz system update` moves it and "
-                        "then it follows the package index."
-                    )
-                continue
-            newer[name] = latest
+            if _newer(latest.version, current):
+                newer[name] = latest
         return newer
 
-    def _newest_tag(
-        self, base: str, name: str, tags: dict[Version, dict[str, Any]], current: str | None
-    ) -> PluginRelease | None:
+    def _newest_tag(self, base: str, tags: dict[Version, dict[str, Any]], current: str | None) -> PluginRelease | None:
         """The newest tagged release when it is newer than `current`, with its commit."""
         version = max(tags)
         if current is None or not _newer(str(version), current):
             return None
-        return self._tagged(base, name, str(version), tags[version])
+        return self._tagged(base, str(version), tags[version])
 
     def _tags(self, base: str, name: str) -> dict[Version, dict[str, Any]]:
         """The stable release tags `<name>/vX.Y.Z` of a repository, by version, with the git object each names."""
@@ -346,17 +243,12 @@ class PyPIPluginReleases(PluginReleases):
             inner = cast("dict[str, Any]", tag.get("object") or {})
             sha, kind = inner.get("sha"), inner.get("type")
             made = _when(cast("dict[str, Any]", tag.get("tagger") or {}).get("date"))
-        if kind != "commit" or not isinstance(sha, str) or not COMMIT.fullmatch(sha):
+        if kind != "commit" or not isinstance(sha, str) or not COMMIT.match(sha):
             return None
         return sha, made
 
-    def _tagged(self, base: str, name: str, version: str, target: dict[str, Any]) -> PluginRelease | None:
-        """A tagged release with its commit, as old as its published GitHub Release.
-
-        Git dates can be set by anyone (a backdated commit would age at once), so the age is the Release's
-        `published_at`, never earlier than its commit or, for an annotated tag, the tag. A tag without a published
-        Release has no age (`uploaded_at` None): it counts as too new and is never announced.
-        """
+    def _tagged(self, base: str, version: str, target: dict[str, Any]) -> PluginRelease | None:
+        """A tagged release with its commit; as old as the later of its commit and, for an annotated tag, the tag."""
         named = self._target(base, target)
         if named is None:
             return None
@@ -367,24 +259,8 @@ class PyPIPluginReleases(PluginReleases):
                 "date"
             )
         )
-        published = self._published(base, name, version)
-        when = None if published is None else max(d for d in (published, committed, made) if d is not None)
+        when = None if committed is None else max(committed, made) if made is not None else committed
         return PluginRelease(version, when, commit=sha)
-
-    def _published(self, base: str, name: str, version: str) -> datetime | None:
-        """When the GitHub Release of the tag `<name>/v<version>` was published; None without one, or for a draft."""
-        try:
-            release: object = self._get()(
-                f"{base}/releases/tags/{urllib.parse.quote(name)}/v{urllib.parse.quote(version)}"
-            )
-        except LookupError:
-            return None
-        if not isinstance(release, dict):
-            return None
-        item = cast("dict[str, Any]", release)
-        if item.get("draft") or item.get("prerelease"):
-            return None
-        return _when(item.get("published_at"))
 
     def tag_commit(self, name: str, version: str, timeout: float) -> str | None:
         """The commit the tag `<name>/v<version>` of a plugin pinned to a GitHub commit names now.
@@ -414,8 +290,6 @@ class PyPIPluginReleases(PluginReleases):
         A release whose plugin needs another plugin newer moves only with that plugin's own release, in the same
         update; when that one can't move (too new, held, not released), it waits too, and so does a release that an
         installed plugin doesn't allow. One line says so for each. A tagged release must say the version of its tag.
-        When `old_enough` also has `waiting(name, release)` (an `AgeGate`), a release still too new gets its line too,
-        with when automatic updates accept it.
 
         Raises:
             HeinzelError: If the installed versions can't be read safely (from `Installation`).
@@ -423,14 +297,7 @@ class PyPIPluginReleases(PluginReleases):
         found = self.newer_releases(timeout)
         followed = list(self._followed)
         moving = {name: release for name, release in found.items() if old_enough(release)}
-        held: list[str] = list(self._pinned_out)  # an exact pin never moves by itself: say which update moves it
-        too_new: Callable[[str, PluginRelease], str | None] | None = getattr(old_enough, "waiting", None)
-        if too_new is not None:
-            held += [line for name, release in found.items() if (line := too_new(name, release)) is not None]
-        for name, release in found.items():
-            if release.commit is not None and release.uploaded_at is None:
-                held.append(f"{name} {release.version} waits: {UNRELEASED}.")
-                moving.pop(name, None)
+        held: list[str] = []
         needs: dict[str, list[str]] = {}
         for name, release in list(moving.items()):
             lines = self.release_requires(name, release, timeout)
@@ -626,7 +493,7 @@ def _base(repository: tuple[str, str]) -> str:
 
 def _github(pin: CorePin) -> tuple[str, str] | None:
     """Owner and repository of a plugin pinned to a full commit of a GitHub repository; None for any other pin."""
-    if pin.kind != "commit" or pin.git is None or not COMMIT.fullmatch(pin.ref or ""):
+    if pin.kind != "commit" or pin.git is None or not COMMIT.match(pin.ref or ""):
         return None
     return PluginSource(kind="git", name=None, url=pin.git).github
 

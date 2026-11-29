@@ -1,12 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { routes } from "@/App";
 import { daemonStatusKey } from "@/api/daemon";
 import { Providers, queryClient } from "@/app/providers";
 import { DurableSession, grownReply } from "@/chat/DurableSession";
-import { queueDurableSend } from "@/chat/durableDraft";
 import { preserveUpdateWork } from "@/features/runtime/updates/work";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
 import { frame } from "@/test/chat";
@@ -775,32 +773,6 @@ describe("personal conversation links", () => {
     expect(screen.queryByText(/first recorded result/)).not.toBeInTheDocument();
   });
 
-  it("sends a Shortcut's or link's text at once, exactly once (ADR 0170)", async () => {
-    const accepted: Array<{ message: string }> = [];
-    mockApi({
-      ...shell,
-      "/api/heinzel/session": snapshot,
-      "/api/heinzel/chat": async (request: Request) => {
-        const body = await request.json();
-        accepted.push(body);
-        return { session_id: sessionId, request_id: body.request_id, disposition: "queued", inbox_position: 1 };
-      },
-      "/api/heinzel/answer-chat": async (request: Request) => {
-        const body = await request.json();
-        return {
-          session_id: sessionId,
-          request_id: body.request_id,
-          message: { id: "answer", seq: 3, role: "assistant" },
-        };
-      },
-    });
-    expect(queueDurableSend(sessionId, "What is on today?")).toBe("queued");
-    renderAt(`/heinzel?chat=${sessionId}`);
-    await waitFor(() => expect(accepted.map((body) => body.message)).toEqual(["What is on today?"]));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(accepted).toHaveLength(1);
-  });
-
   it("preserves an accepted message across a lost answer and retries only its exact request", async () => {
     const accepted: Array<{ request_id: string }> = [];
     const turns: unknown[] = [];
@@ -941,7 +913,7 @@ describe("personal conversation links", () => {
         if (attempts.length === 1) return { status: 503, body: { error: "lost" } };
         return {
           ...body,
-          owner: `u-${"a".repeat(32)}`,
+          owner: "u-" + "a".repeat(32),
           contract_revision: 1,
           contract_sha256: contract.preview_sha256,
           access: "claude-code-subscription",
@@ -1001,11 +973,11 @@ describe("personal conversation links", () => {
       }),
     );
     renderAt(`/heinzel?chat=${sessionId}`);
-    fireEvent.click(await screen.findByRole("button", { name: "Inspect background turn" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Inspect daemon turn" }));
     expect(await screen.findByText(/No model work has been recorded as started/)).toBeInTheDocument();
     const action = screen.getByRole("button", { name: "Set aside this unstarted turn" });
     expect(action).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: /unstarted background turn will be set aside/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /unstarted daemon turn will be set aside/ }));
     fireEvent.click(action);
     expect(await screen.findByText(/This turn was set aside/)).toBeInTheDocument();
     expect(posts).toBe(1);
@@ -1020,7 +992,7 @@ describe("personal conversation links", () => {
       },
     });
     renderAt(`/heinzel?chat=${sessionId}`);
-    const trigger = (await screen.findByText("Background service")).closest("[data-message-speaker]") as HTMLElement;
+    const trigger = (await screen.findByText("Daemon")).closest("[data-message-speaker]") as HTMLElement;
     expect(trigger).toHaveAttribute("data-message-speaker", "daemon");
     // A waiting message says so in words, never as the stored status.
     expect(trigger).toHaveTextContent("Queued");
@@ -1474,6 +1446,51 @@ describe("personal conversation links", () => {
     expect(called("/share-draft-link")).toHaveLength(0);
   });
 
+  it("keeps a submitted document decision read-only after remount even if the server still lists it as pending", async () => {
+    const chat = {
+      ...reviewChat,
+      actions: [
+        {
+          ...reviewChat.actions[0],
+          id: "write-decision",
+          operation: "execute-captured-write",
+          arguments: { session_id: sessionId, request_id: "write-draft", review: { content: "Exact draft" } },
+          command: "Review the exact write",
+          status: "pending",
+        },
+      ],
+    };
+    const key = `hz.write-decision:${sessionId}:${chat.id}:write-decision`;
+    const path = `/heinzel?chat=${sessionId}&agent-chat=${chat.id}`;
+    const { calls } = mockApi({
+      ...shell,
+      "/api/system/config/show": historySearchConfig("captured_writes"),
+      "/api/heinzel/session": snapshot,
+      "/api/system/runner/chat/show": chat,
+      "/api/system/runner/chat/confirm": () => {
+        throw new TypeError("Reply lost");
+      },
+    });
+    try {
+      const first = renderAt(path);
+      const heading = await screen.findByRole("heading", { name: "Review document write" });
+      const card = heading.closest("section");
+      if (!card) throw new Error("No write review");
+      fireEvent.click(within(card).getByRole("button", { name: "Confirm" }));
+      expect(await screen.findByText(/Write decision submitted/)).toBeVisible();
+      expect(sessionStorage.getItem(key)).toBe("submitted");
+      first.unmount();
+
+      renderAt(path);
+      const check = await screen.findByRole("button", { name: "Check outcome" });
+      fireEvent.click(check);
+      expect(screen.queryByRole("heading", { name: "Review document write" })).not.toBeInTheDocument();
+      expect(calls.filter((request) => new URL(request.url).pathname.endsWith("/confirm"))).toHaveLength(1);
+    } finally {
+      sessionStorage.removeItem(key);
+    }
+  });
+
   it("starts a fresh exact-intent review after a person declines the previous proposal", async () => {
     const declinedChat = {
       ...reviewChat,
@@ -1570,7 +1587,7 @@ describe("personal conversation links", () => {
         status: 400,
         body: {
           error:
-            "Check-ins are blocked because the background service version is 0.7.27 and the last daemon service tick version is 0.7.27; run `hz system daemon restart`, wait for a service-managed tick from the current Heinzel, then review this action again",
+            "Check-ins are blocked because the daemon unit version is 0.7.27 and the last daemon service tick version is 0.7.27; run `hz system daemon restart`, wait for a service-managed tick from the current Heinzel, then review this action again",
         },
       },
     });
@@ -1671,18 +1688,13 @@ describe("personal conversation links", () => {
     });
     renderAt(`/heinzel?chat=${sessionId}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
-    expect(
-      await panel.findByText(/the background service is not installed, so check-ins are dormant/i),
-    ).toBeInTheDocument();
-    expect(panel.getByRole("link", { name: "Open background service settings" })).toHaveAttribute(
-      "href",
-      "/?settings=daemon",
-    );
+    expect(await panel.findByText(/no background daemon is installed, so check-ins are dormant/i)).toBeInTheDocument();
+    expect(panel.getByRole("link", { name: "Open daemon settings" })).toHaveAttribute("href", "/?settings=daemon");
     expect(panel.queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
   });
 
   it.each([
-    ["paused", { paused: true }, /background service is paused, so check-ins are dormant/i],
+    ["paused", { paused: true }, /background daemon is paused, so check-ins are dormant/i],
     ["version mismatch", { version_mismatch: true }, /not verified running the installed Heinzel version/i],
     [
       "version mismatch with unknown cadence",
@@ -1722,10 +1734,7 @@ describe("personal conversation links", () => {
     renderAt(`/heinzel?chat=${sessionId}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
     expect(await panel.findByText(copy)).toBeInTheDocument();
-    expect(panel.getByRole("link", { name: "Open background service settings" })).toHaveAttribute(
-      "href",
-      "/?settings=daemon",
-    );
+    expect(panel.getByRole("link", { name: "Open daemon settings" })).toHaveAttribute("href", "/?settings=daemon");
   });
 
   it("tolerates a small future heartbeat skew without claiming a daemon failure", async () => {
@@ -1750,7 +1759,7 @@ describe("personal conversation links", () => {
     renderAt(`/heinzel?chat=${sessionId}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
     expect(await panel.findByText("active")).toBeInTheDocument();
-    expect(panel.queryByRole("link", { name: "Open background service settings" })).not.toBeInTheDocument();
+    expect(panel.queryByRole("link", { name: "Open daemon settings" })).not.toBeInTheDocument();
   });
 
   it("rechecks readiness as an unchanged daemon heartbeat ages across status polls", async () => {
@@ -1792,7 +1801,7 @@ describe("personal conversation links", () => {
       await act(async () => {
         await client.refetchQueries({ queryKey: daemonStatusKey });
       });
-      expect(schedule.queryByRole("link", { name: "Open background service settings" })).not.toBeInTheDocument();
+      expect(schedule.queryByRole("link", { name: "Open daemon settings" })).not.toBeInTheDocument();
       now += 11 * 60_000;
       await act(async () => {
         await client.refetchQueries({ queryKey: daemonStatusKey });
@@ -1989,16 +1998,13 @@ it("shows the reply as the Heinzel writes it, then only the final message from t
   fireEvent.keyDown(composer, { key: "Enter" });
   // The partial reply grows in a Heinzel bubble in place of "thinking"; it is busy, not a live region.
   const partial = (await screen.findByText("Hello from")).closest("[data-streaming]") as HTMLElement;
-  const diagnosticsTrigger = screen.getByRole("button", { name: "Chat diagnostics" });
-  fireEvent.click(diagnosticsTrigger);
+  fireEvent.click(screen.getByRole("button", { name: "Chat diagnostics" }));
   expect(await screen.findByText("Preparation: 12 ms")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Internal/ }));
   expect(screen.getByText("doctor")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Back to chat diagnostics" }));
-  screen.getByRole("button", { name: "Close chat diagnostics" }).focus();
-  await userEvent.keyboard("{Enter}");
+  fireEvent.click(screen.getByRole("button", { name: "Close chat diagnostics" }));
   expect(screen.queryByRole("complementary", { name: "Chat diagnostics" })).not.toBeInTheDocument();
-  expect(diagnosticsTrigger).toHaveFocus();
   expect(partial).toHaveAttribute("data-message-speaker", "heinzel");
   expect(partial).toHaveAttribute("aria-busy", "true");
   expect(partial.closest("[aria-live]")).toBeNull();
@@ -2062,28 +2068,6 @@ it("grows a streamed reply by its deltas and starts over when the stream says so
     text = grownReply(text, event);
   expect(text).toBe("Good day");
   expect(grownReply(text, { event: "text", data: { text: "Which day?", replace: true } })).toBe("Which day?");
-});
-
-it("tells message days and times in the calendar's zone, not the browser's", async () => {
-  // 12:00 UTC is 02:00 the next day at UTC+14: whatever zone the test runs in, only the calendar's says "31 October".
-  const at = "2026-10-30T12:00:00Z";
-  mockApi({
-    ...shell,
-    "/api/org/agenda": { timezone: "Pacific/Kiritimati", current: null, next: null },
-    "/api/heinzel/session": {
-      ...snapshot,
-      profile_revision: 1,
-      messages: [{ id: "a1", seq: 2, role: "assistant", text: "Good day", status: "completed", at }],
-    },
-  });
-  renderAt(`/?chat=${sessionId}`);
-  await screen.findByText("Good day", { exact: false });
-  await waitFor(() =>
-    expect(document.querySelector(`time.sr-only[datetime="${at}"]`)).toHaveTextContent(
-      "Saturday 31 October 2026, 02:00",
-    ),
-  );
-  expect(document.querySelector("[data-day-heading]")).toHaveTextContent("Saturday 31 October");
 });
 
 it("keeps the conversation first: no Details block in the chat, and the button says Send", async () => {

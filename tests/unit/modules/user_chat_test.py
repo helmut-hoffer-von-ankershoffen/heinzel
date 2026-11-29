@@ -24,7 +24,7 @@ pytestmark = pytest.mark.integration
 def fake_claude(
     directory: Path,
     *,
-    pause: bool | float = False,
+    pause: bool = False,
     tool: str = "text.word_count",
     arguments: dict | None = None,
     final: dict | None = None,
@@ -39,7 +39,7 @@ import json,sys,time
 assert '--safe-mode' in sys.argv and '--restricted' in sys.argv and '--strict-mcp-config' in sys.argv
 assert sys.argv[sys.argv.index('--tools')+1] == '' and sys.argv[sys.argv.index('--allowed-tools')+1] == ''
 open({str(marker)!r},'a').write('x')
-time.sleep({10.0 if pause is True else float(pause)!r})
+if {pause!r}: time.sleep(10)
 payload=json.load(sys.stdin)
 open({str(directory / "prompt-input")!r},'w').write(json.dumps(payload))
 if len(payload['messages']) == 1:

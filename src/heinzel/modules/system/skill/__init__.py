@@ -28,14 +28,6 @@ module = Module("skill", "List the skills plugins ship for AI, and hand chosen o
 module.settings(SkillSettings)
 module.service(SkillService)
 module.service(Skills, SkillService)  # turns and the MCP head read skills through it (ADR 0061)
-
-
-@module.options("system.skill.chat")
-def _skill_names(service: SkillService) -> list[str]:
-    """The skills in effect, for Settings to offer to the chat."""
-    return sorted(service.catalog().skills)
-
-
 module.skill(Path(__file__).parent / "skills")
 
 LOCAL = {"cli", "web"}

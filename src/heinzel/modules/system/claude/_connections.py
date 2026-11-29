@@ -12,14 +12,6 @@ logs carry the server's scope and counts, never its id, arguments or output; a f
 (names can reveal employers and customers, and the log stays on this computer).
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.claude._client",
-    "heinzel.modules.system.claude._launch",
-    "heinzel.modules.system.claude._models",
-    "heinzel.modules.system.claude._scan",
-    "heinzel.modules.system.claude._switch",
-]
-
 import atexit
 import json
 import logging

@@ -65,14 +65,11 @@ def _without_desktop_recipes(text: str) -> str:
         "desktop-bind-release-assets",
         "desktop-swift-admit-release",
         "desktop-swift-sign-release",
-        "desktop-electron-sign-release",
-        "desktop-electron-notarize",
         "desktop-bind-signed-release-assets",
         "desktop-swift-package",
         "desktop-electron-test",
         "desktop-electron-sandbox",
         "desktop-electron-native",
-        "desktop-browser-journey",
         "desktop-electron-package",
         "test-apple-ci",
         "build-apple-ci",
@@ -105,14 +102,7 @@ def makefile() -> str:
         .replace("uv run --quiet --script scripts/build.py", "uv build")
     )
     # Hook runner is repository tooling, not a plugin test dependency or part of its runtime closure.
-    text = text.replace(
-        "\t@# The hooks are shared by every worktree: install them with a uv tool prek (the locked version), never a"
-        " venv's\n"
-        '\t@uv tool install --quiet "$$(uv export --frozen --no-hashes --only-group test --no-emit-project'
-        " | grep '^prek==')\"\n"
-        '\t@"$$(NO_COLOR=1 uv tool dir --bin --color never)/prek" install',
-        "\t@uv tool run --from prek==0.5.7 prek install",
-    )
+    text = text.replace("uv run --quiet prek install", "uv tool run --from prek==0.5.7 prek install")
     text = text.replace(" template-test template-sync docs attributions fuzz demo", "")
     text = text.replace(" release clean\n", " release clean update-template preview\n", 1)
     text = text.replace(" (KEEP=dir keeps it)", "")
@@ -150,11 +140,7 @@ def makefile() -> str:
     text = text.replace("scripts/docs_record.py --intro $(if", "scripts/docs_record.py $(if")
     # Steps only Heinzelmännchen has: import contracts, the template, demo tape, ATTRIBUTIONS.md, the release policy
     # manifest (never a last step).
-    text = re.sub(
-        r'\n\t\t"&?(contracts|template|demo|attributions|docs-check|design|release-policy|main-schedule-policy)=[^\n]*',
-        "",
-        text,
-    )
+    text = re.sub(r'\n\t\t"&?(contracts|template|demo|attributions|docs-check|design|release-policy)=[^\n]*', "", text)
     text = text.replace("uv build --all-packages", "uv build")
     text = text.replace("lint, import contracts, types, tests", "lint, types, tests")
     text = text.replace(
@@ -163,13 +149,9 @@ def makefile() -> str:
     text = text.replace("check with coverage, template, build", "check with coverage, build")
     text = text.replace("lint, architecture contracts and workflows", "lint and workflows")
     # Public product catalog and its browser suite are core website tooling, not plugin template dependencies.
-    text = text.replace(" docs-stage-apple-association docs-catalog docs-vendor docs-site-check", "").replace(
-        " design-check", ""
-    )
+    text = text.replace(" docs-stage-apple-association docs-catalog docs-site-check", "").replace(" design-check", "")
     text = re.sub(
-        r"\n(docs-stage-apple-association|docs-catalog|docs-vendor|docs-site-check|design-check):.*?\n(?:\t.*\n)+",
-        "\n",
-        text,
+        r"\n(docs-stage-apple-association|docs-catalog|docs-site-check|design-check):.*?\n(?:\t.*\n)+", "\n", text
     )
     # The web head's app (web/, ADR 0039): plugins bring operations, not UI.
     text = text.replace(" web-build web-dev test-web test-site", "").replace(" test-browser-deps", "")
@@ -430,10 +412,7 @@ def ci_workflow() -> str:
     )
     text = re.sub(r"\n      - name: Check the wheel ships the attributions\n[^\n]*", "", text)
     text = re.sub(r"\n      - name: Check the wheel ships the web app\n[^\n]*", "", text)
-    # Plugins run one e2e suite per OS, so their screenshot artifact is named by the OS alone.
-    text = text.replace("      - run: uv build --all-packages\n", "      - run: uv build\n").replace(
-        "e2e-screenshots-${{ matrix.suite }}-${{ matrix.os }}", "e2e-screenshots-${{ matrix.os }}"
-    )
+    text = text.replace("      - run: uv build --all-packages\n", "      - run: uv build\n")
     # Heinzel Notifier (ADR 0043): only the core builds and ships it.
     text = re.sub(r"\n  notifier:\n.*?(?=\n  build:)", "\n", text, flags=re.DOTALL)
     # The Electron window and its native runtime are core-only; plugins carry no desktop app.
@@ -584,13 +563,6 @@ def pyproject() -> str:
     tools = re.sub(r'\n\[\[tool\.mypy\.overrides\]\]\nmodule = \["atheris"\][^\n]*\n[^\n]*\n', "", tools)
     tools = re.sub(r"\n\[tool\.importlinter\].*?(?=\n\[tool\.(?!importlinter)|\Z)", "\n", tools, flags=re.DOTALL)
     tools = re.sub(r'source = \["heinzel"(, "heinzel_\w+")*\]', 'source = ["[[ package_name ]]"]', tools)
-    # Core's coverage reads its package by name and leaves out its tests' fixtures; a plugin keeps its plain source.
-    tools = re.sub(
-        r'(?<=\[tool\.coverage\.run\]\n)(?:#[^\n]*\n)*source_pkgs = \["heinzel"\]\n'
-        r'(?:#[^\n]*\n)*omit = \["tests/\*"\]\n',
-        'source = ["[[ package_name ]]"]\n',
-        tools,
-    )
     # The workspace (plugins/) exists only here.
     tools = re.sub(r"\nmypy_path = [^\n]*", "", tools)
     tools = tools.replace('files = ["src", "plugins/*/src"]', 'files = ["src"]')

@@ -25,35 +25,6 @@ def render(result: object) -> str:
     return console.export_text()
 
 
-class Binding(BaseModel):
-    capability: str
-    bound: bool
-
-
-class About(BaseModel):
-    layer: dict[str, object]
-    bindings: list[Binding]
-
-
-def test_nested_models_print_as_text_not_json():
-    """A plugin's info with a nested layer and a list of bindings reads as fields, not JSON blobs (c2s.5)."""
-    about = About(layer={"name": "acme", "stack": ["acme"]}, bindings=[Binding(capability="git", bound=True)] * 2)
-    text = render(about)
-    assert "{" not in text
-    assert '"' not in text
-    assert [line.strip() for line in text.splitlines()] == [
-        "layer     name: acme",
-        "stack:",
-        "acme",
-        "bindings  capability: git",
-        "bound: true",
-        "",
-        "capability: git",
-        "bound: true",
-    ]
-    assert text.splitlines()[2].startswith(" " * 13 + "acme")  # a nested list is indented under its field
-
-
 def test_none_prints_nothing():
     assert render(None) == ""
 

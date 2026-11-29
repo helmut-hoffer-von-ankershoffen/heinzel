@@ -2,7 +2,6 @@
 status: proposed
 date: 2026-11-04
 implementation: partial
-amended-by: 0169
 ---
 
 # 0126: Calendar reminder scheduling

@@ -10,13 +10,6 @@ from heinzel.kernel import Effort
 from heinzel.kernel.ai._ai_models import MODEL_ID_PATTERN
 
 ADAPTER_PATTERN = r"^[a-z][a-z0-9-]*$"
-DEFAULT_MODELS = (
-    "anthropic:claude-opus-5-5",
-    "anthropic:claude-sonnet-5-5",
-    "anthropic:claude-haiku-5-5",
-    "openai:gpt-5",
-)
-"""Offered in the Model API's set-up dialog until a key's own listing replaces them; the one place they are named."""
 
 AccessState = Literal["signed in", "not signed in", "not tested", "tested", "test failed", "needs setup", "error"]
 Setup = Literal["model", "gateway", "sign-in", "client", "plugin-model"]
@@ -88,7 +81,7 @@ class AccessSettings(ModuleSettings):
         description="The agent runner that serves the gateway's chat and coding, such as your own "
         "command runner set to the gateway's agent CLI. Choosing the gateway as your "
         "AI access binds it.",
-        json_schema_extra={"x-expert": True, "x-options": {"source": "adapters", "capability": "agent-runner"}},
+        json_schema_extra={"x-expert": True},
     )
     gateway_hosts: list[str] = Field(
         default_factory=list[str],
@@ -116,14 +109,14 @@ class AccessSettings(ModuleSettings):
         pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
         title="ChatGPT model",
         description="The model used with your ChatGPT plan, one it offers through Sign in with ChatGPT; sign in first.",
-        json_schema_extra={"x-expert": True, "x-options": {"source": "provider", "free": True}},
+        json_schema_extra={"x-expert": True},
     )
     api: Literal["openai", "anthropic"] | None = Field(
         default=None,
         title="Endpoint API",
         description="Which API the Pydantic AI endpoint at the base address speaks: OpenAI's (the default) or "
         "Anthropic's Messages API, as a company proxy may. Headers from ANTHROPIC_CUSTOM_HEADERS in hz's environment "
-        "are never sent there; the Claude Code runner and the engine runner's MCP servers still get the variable.",
+        "are never sent there.",
         json_schema_extra={"x-expert": True},
     )
     plugin_model: str | None = Field(
@@ -132,12 +125,7 @@ class AccessSettings(ModuleSettings):
         title="Plugin model",
         description="The model hz runs chat, drafts and schedules on when your AI access is a plugin's models, one it "
         "lists; its first available one when not set.",
-        # The plugin's models; one it no longer lists stays shown, as Settings shows every stored value.
-        json_schema_extra={
-            "x-expert": True,
-            "x-live": True,
-            "x-options": {"source": "provider", "free": False},
-        },  # read again before every turn
+        json_schema_extra={"x-expert": True, "x-live": True},  # read again before every turn
     )
     plugin_effort: Effort | None = Field(
         default=None,
@@ -154,7 +142,7 @@ class AccessSettings(ModuleSettings):
         description="The model Pydantic AI uses: vendor:model for a vendor's API, or the name your endpoint knows when "
         "a base address is set. Its key is the credential ai.access/api-key or the vendor's own variable.",
         examples=["anthropic:claude-sonnet-4-5"],
-        json_schema_extra={"x-expert": True, "x-options": {"source": "provider", "free": True}},
+        json_schema_extra={"x-expert": True},
     )
     base_url: str | None = Field(
         default=None,
@@ -164,16 +152,7 @@ class AccessSettings(ModuleSettings):
         description="The address of an OpenAI-compatible endpoint, such as Ollama, LM Studio, vLLM or OpenRouter. "
         "A key is optional and goes only over https, or over http to this computer.",
         examples=["http://localhost:11434/v1"],
-        json_schema_extra={
-            "x-expert": True,
-            # Presets for the endpoints people run on this computer; any other address can be typed.
-            "x-options": {
-                "source": "values",
-                "values": ["http://localhost:11434/v1"],
-                "labels": {"http://localhost:11434/v1": "Ollama on this computer"},
-                "free": True,
-            },
-        },
+        json_schema_extra={"x-expert": True},
     )
 
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
@@ -262,10 +241,6 @@ class AccessOption(BaseModel):
     )
     unavailable_models: list[str] = Field(
         default_factory=list[str], description="Models it lists that didn't answer when last probed; still pickable."
-    )
-    suggested: list[str] = Field(
-        default_factory=list[str],
-        description="Models its set-up offers, newest first: the key's last listing, else current defaults.",
     )
     hosts: list[str] = Field(default_factory=list[str], description="Hosts it passes prompts to, when known.")
     last_test: LastTest | None = Field(default=None, description="The last `hz ai access test` of it, if any.")

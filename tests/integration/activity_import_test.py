@@ -6,8 +6,6 @@ import textwrap
 
 import pytest
 
-from heinzel.testing import scaled
-
 pytestmark = pytest.mark.integration
 
 
@@ -50,6 +48,6 @@ def test_cold_activity_projects_real_private_events_without_importing_ai(tmp_pat
         assert not any(module == name or module.startswith(name + ".") for module in sys.modules for name in blocked)
     """)
     result = subprocess.run(
-        [sys.executable, "-c", code, str(tmp_path)], capture_output=True, text=True, timeout=scaled(10), check=False
+        [sys.executable, "-c", code, str(tmp_path)], capture_output=True, text=True, timeout=10, check=False
     )
     assert result.returncode == 0, result.stderr

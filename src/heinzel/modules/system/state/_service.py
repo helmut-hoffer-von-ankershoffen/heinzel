@@ -7,12 +7,6 @@ push backs off, doubling up to a day; a branch that holds what this machine didn
 `hz system state reset`. The service reads user-scope configuration only, so a project's `hz.toml` can't redirect it.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.state._models",
-    "heinzel.modules.system.state._sink",
-    "heinzel.modules.system.state._streams",
-]
-
 import fcntl
 import hashlib
 import os

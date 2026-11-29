@@ -1,4 +1,4 @@
-"""The Stop hook keeps its check, but adds no load on a host that queues heavy checks with `sm gate run`."""
+"""The Stop hook keeps its check, but adds no load on a host that queues heavy checks with hz-gate."""
 
 import importlib.util
 import io
@@ -21,7 +21,7 @@ SPEC.loader.exec_module(hook)
 
 
 def _run(monkeypatch, tmp_path, *, gate, check):
-    tools = {"make": "make", "uv": "uv", "sm": "/bin/sm" if gate else None}
+    tools = {"make": "make", "uv": "uv", "hz-gate": "/bin/hz-gate" if gate else None}
     monkeypatch.setattr(hook.shutil, "which", tools.get)
     monkeypatch.setattr(hook.sys, "stdin", io.StringIO(json.dumps({"cwd": str(tmp_path)})))
     calls = []
@@ -45,19 +45,14 @@ def _fails():
 
 
 def _no_turn():
-    command = "sm"
+    command = "hz-gate"
     raise subprocess.TimeoutExpired(command, 300)
 
 
 def test_the_check_goes_through_the_gate_when_it_exists(monkeypatch, tmp_path):
     code, calls = _run(monkeypatch, tmp_path, gate=True, check=_passes)
     assert code == 0
-    command, timeout = calls[0]
-    assert command[:3] == ["/bin/sm", "gate", "run"]
-    assert command[command.index("--") + 1 :] == ["make", "check-fast"]
-    wait = int(command[command.index("--max-wait") + 1])
-    runtime = int(command[command.index("--timeout") + 1])
-    assert wait + runtime < timeout  # the gate gives up before the hook's own limit
+    assert calls[0][0][:2] == ["/bin/hz-gate", "make"]
 
 
 def test_a_failure_through_the_gate_still_stops_the_agent(monkeypatch, tmp_path):
@@ -70,24 +65,6 @@ def test_no_turn_in_the_gate_defers_to_pre_push(monkeypatch, tmp_path, capsys):
 
 
 def test_without_a_gate_the_check_runs_directly(monkeypatch, tmp_path):
-    monkeypatch.delenv("HZ_REQUIRE_GATE", raising=False)
     code, calls = _run(monkeypatch, tmp_path, gate=False, check=_passes)
     assert code == 0
     assert calls[0][0] == ["make", "check-fast"]
-
-
-def _gave_up():
-    return SimpleNamespace(returncode=75, stdout="", stderr="gave up after --max-wait")
-
-
-def test_the_gate_giving_up_defers_to_pre_push(monkeypatch, tmp_path, capsys):
-    assert _run(monkeypatch, tmp_path, gate=True, check=_gave_up)[0] == 0
-    assert "pre-push hook" in capsys.readouterr().err
-
-
-def test_a_host_that_requires_the_gate_says_so_instead_of_running_unqueued(monkeypatch, tmp_path, capsys):
-    monkeypatch.setenv("HZ_REQUIRE_GATE", "1")
-    code, calls = _run(monkeypatch, tmp_path, gate=False, check=_passes)
-    assert code == 2
-    assert calls == []
-    assert len(capsys.readouterr().err.strip().splitlines()) == 1

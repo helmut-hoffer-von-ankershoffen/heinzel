@@ -18,11 +18,6 @@ The marker is not deleted: it is moved, with its exact bytes, to an archive besi
 evidence. No profile, ownership, authentication, notification or session data is read or changed.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.daemon._mutation_scope",
-    "heinzel.modules.system.daemon._recovery_files",
-]
-
 import ctypes
 import hashlib
 import json

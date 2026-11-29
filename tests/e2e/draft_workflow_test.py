@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 
 import pytest
 
-from heinzel.testing import scaled
 from tests.e2e.draft_workflow_support import provider_wheel, terminal
 from tests.e2e.tool_install_test import Sandbox, wheel
 from tests.unit.modules.user_chat_test import fake_claude
@@ -119,7 +118,7 @@ def test_installed_cli_daemon_release_draft_edit_approval_and_restart(sandbox, w
     session, state_path = start_workflow(sandbox, wheel)
     add_installed_release(state_path)
     # This is the supported CLI tick used by launchd/systemd, in the isolated installation profile.
-    first_draft_tick(sandbox, session, timeout=scaled(240))
+    first_draft_tick(sandbox, session, timeout=240)
     state = json.loads(state_path.read_text())
     assert state["appends"] == 1
     assert state["shares"] == []
@@ -187,7 +186,7 @@ def test_installed_lost_acknowledgement_survives_new_daemon_and_cli_processes(sa
         env=sandbox.env,
         text=True,
         capture_output=True,
-        timeout=scaled(60),
+        timeout=60,
         check=False,
     )
     if effect == "share":

@@ -6,10 +6,6 @@ AI, capped at one request. The plugin owns its endpoint, its authentication and 
 them, and keeps only what the plugin says in a failure message, cleaned and cut short.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.ai.access._models",
-]
-
 import asyncio
 import threading
 import time

@@ -3,10 +3,6 @@
 Names, handles and commands come from a team repository someone else writes, so they are shown as text, never markup.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.team._models",
-]
-
 from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text

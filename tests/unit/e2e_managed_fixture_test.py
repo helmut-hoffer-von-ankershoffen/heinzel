@@ -52,7 +52,7 @@ def test_managed_runner_is_reused_with_exact_uv_selection(tmp_path, monkeypatch)
         assert "UV_PYTHON" not in env
         assert env["UV_NO_CONFIG"] == "1"
         assert options["check"]
-        assert options["timeout"] == scaled(10)
+        assert options["timeout"] == 10
         return CompletedProcess(args, 0, f"{directory if args[4] == 'dir' else interpreter}\n")
 
     monkeypatch.setattr("tests.e2e.conftest.subprocess.run", uv)
@@ -95,14 +95,14 @@ def system_runner(tmp_path, monkeypatch):
         if action == "install":
             probe.installs.append(args)
             assert args[-4:] == ["--no-bin", "--install-dir", str(directory), "3.15.2"]
-            assert options["timeout"] == scaled(60)
+            assert options["timeout"] == 60
             if probe.failure is not None:
                 raise probe.failure
             interpreter.parent.mkdir(parents=True)
             interpreter.touch()
             return CompletedProcess(args, 0)
         assert args[4:] == ["find", "--no-project", "--managed-python", "--no-python-downloads", "3.15.2"]
-        assert options["timeout"] == scaled(10)
+        assert options["timeout"] == 10
         return CompletedProcess(args, 0, f"{interpreter}\n")
 
     monkeypatch.setattr("tests.e2e.conftest.subprocess.run", uv)

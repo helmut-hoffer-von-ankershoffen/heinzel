@@ -5,12 +5,6 @@ it, under the session's lock. `proposals.jsonl` holds what the agent proposed; t
 process, appends to it under its own lock while a message is being answered (ADR 0045).
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.runner._models",
-    "heinzel.modules.system.runner.chat._models",
-    "heinzel.modules.system.runner.chat._policy",
-]
-
 import contextlib
 import fcntl
 import json
@@ -69,11 +63,7 @@ PERSONAL_OPERATIONS = frozenset(
         "queue-agent-notification",
     }
 )
-"""The `heinzel` reviews a personal chat may hold; a Heinzel's actions chat may hold none of them.
-
-`deliver-channel-item` and `execute-captured-write` have no operation any more (the connected_channels and
-captured_writes previews were deleted): the names stay so a personal chat that still holds such an action loads, and
-the action stays behind the approval path, where it fails."""
+"""The `heinzel` reviews a personal chat may hold; a Heinzel's actions chat may hold none of them."""
 PROPOSALS = "proposals.jsonl"
 LOCK = "session.lock"
 LOCK_TRIES = 5

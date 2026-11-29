@@ -209,11 +209,11 @@ export const PAGES: Page[] = [
   },
   {
     id: "daemon",
-    title: "Background service",
+    title: "Daemon",
     icon: Server,
     heading: "computer",
     owns: ["system.daemon"],
-    keywords: "daemon schedules launchd systemd",
+    keywords: "background service",
   },
   {
     id: FILES,

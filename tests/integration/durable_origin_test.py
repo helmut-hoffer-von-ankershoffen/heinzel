@@ -2,13 +2,15 @@
 
 import json
 
+import anyio
 import pytest
+from mcp import Client
 
 from heinzel import CallIdentity, CurrentUser, HeinzelError, Principal
+from heinzel.heads import mcp
 from heinzel.modules.heinzel._session_crud import SessionCrud, _digest
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
-from heinzel.testing.heads import operate
 from tests.integration.chat_test import AUTH, web_client
 
 pytestmark = pytest.mark.integration
@@ -27,12 +29,20 @@ def test_actual_web_mcp_daemon_origin_and_exact_cross_head_replay(make_kernel, t
     accepted = client.post("/api/heinzel/chat", headers=AUTH, json=request)
     assert accepted.status_code == 200, accepted.text
 
-    replay = operate(
-        "mcp", kernel, "heinzel.chat", session_id=session, request_id="web-message", message="private text"
-    )
-    assert replay.error_kind is None, replay.detail
-    result = operate("mcp", kernel, "heinzel.chat", session_id=session, request_id="mcp-message", message="mcp private")
-    assert result.error_kind is None, result.detail
+    async def accept_from_mcp():
+        async with Client(mcp.build(kernel)) as caller:
+            names = {tool.name for tool in (await caller.list_tools()).tools}
+            assert "heinzel_chat" in names
+            replay = await caller.call_tool(
+                "heinzel_chat", {"session_id": session, "request_id": "web-message", "message": "private text"}
+            )
+            assert not replay.is_error
+            result = await caller.call_tool(
+                "heinzel_chat", {"session_id": session, "request_id": "mcp-message", "message": "mcp private"}
+            )
+            assert not result.is_error
+
+    anyio.run(accept_from_mcp)
     current = kernel.resolve(CurrentUser)
     with current.local("daemon"):
         repo = PersonalSessionRepository(current)

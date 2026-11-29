@@ -7,7 +7,6 @@ from pydantic import AliasChoices, BaseModel, Field, SecretStr, StringConstraint
 from pydantic_settings import SettingsConfigDict
 
 from heinzel import ModuleSettings
-from heinzel.kernel import HeadRefresh
 
 Source = Literal["pypi", "git", "path", "unknown"]
 """Where a plugin's code comes from: a package index (PyPI), a git repository, a directory on this machine, or
@@ -337,11 +336,6 @@ class PluginChange(BaseModel):
         description="For a confirmed add: the connector bindings its playbooks recommend, with what the add did; "
         "`hz system plugin unbind <module>` undoes those it wrote.",
     )
-    restart: HeadRefresh | None = Field(
-        default=None,
-        description="The CLI only (`--restart`, or yes at the terminal's question): how restarting hz ui went; "
-        "none when it was not restarted.",
-    )
 
 
 class PluginRepair(BaseModel):
@@ -354,26 +348,6 @@ class PluginRepair(BaseModel):
         description="The connector bindings installed playbooks recommend that the repair wrote, once per version.",
     )
     message: str = Field(description="One line: what was repaired, or that nothing needed it.")
-
-
-class RecordedPlugin(BaseModel):
-    """A plugin the history records as added and not removed since, with the requirement a restore adds it with."""
-
-    distribution: str = Field(description="Distribution name, e.g. heinzel-clock.")
-    requirement: str = Field(
-        description="What a restore installs: the recorded requirement, an exact index pin as a floor (`>=`) so it "
-        "follows releases again, a git spec at its recorded commit."
-    )
-
-
-class PluginRestore(BaseModel):
-    """The recorded plugins missing from the environment and, once confirmed, that they were added back."""
-
-    missing: list[RecordedPlugin] = Field(description="Each recorded plugin that is not installed, in history order.")
-    done: bool = Field(description="Whether they were added back; false for a preview, which only shows them.")
-    restart_required: bool = Field(description="Whether a running server must restart to load what was added.")
-    next: list[str] = Field(default_factory=list[str], description="The command that confirms, for a preview.")
-    message: str = Field(description="One line: what is missing, what was added back, or that nothing is missing.")
 
 
 CoreExtra = Literal["openai", "anthropic"]

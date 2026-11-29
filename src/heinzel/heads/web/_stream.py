@@ -18,18 +18,13 @@ import contextlib
 import json
 import time
 from collections.abc import AsyncGenerator, Callable
-from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from heinzel.heads.web._shutdown import Stopping
-from heinzel.kernel import Notifications
-
-if TYPE_CHECKING:
-    from heinzel.kernel import _head_view
-
+from heinzel.kernel import Kernel, Notifications
 
 PATH = "/system/notify/stream"
 """Under the notify module's own path, so no operation's endpoint can take it."""
@@ -39,10 +34,7 @@ LIFETIME_SECONDS = 300.0
 
 
 def add_stream(
-    app: FastAPI,
-    kernel: "_head_view.HeadKernel",
-    stopping: Stopping | None = None,
-    clock: Callable[[], float] = time.monotonic,
+    app: FastAPI, kernel: Kernel, stopping: Stopping | None = None, clock: Callable[[], float] = time.monotonic
 ) -> None:
     """Add the stream to the web head's API app if a module provides `Notifications`; the app's middleware guards it.
 

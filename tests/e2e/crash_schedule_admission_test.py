@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from heinzel import ConnectedItemIdentity, Notifications
-from heinzel.testing import scaled
 from tests.integration._scheduled_journey import (
     chat_proposal,
     confirm_contract,
@@ -90,7 +89,7 @@ def test_approved_schedule_survives_process_exit_and_revocation(make_kernel, tmp
 
         deadline = time.monotonic() + 20
         while not path.exists() and time.monotonic() < deadline:
-            time.sleep(scaled(0.02))
+            time.sleep(0.02)
         assert path.exists(), f"missing {path.name}"
 
     original = worker(now)
@@ -111,12 +110,12 @@ def test_approved_schedule_survives_process_exit_and_revocation(make_kernel, tmp
                 if e.kind == "message.accepted" and e.data.get("origin") == "daemon"
             )
         original.kill()
-        original.wait(timeout=scaled(5))
+        original.wait(timeout=5)
         (tmp_path / "block-notice").unlink()
         # Without an owner resolution the new slot must not issue an effect.
         later = worker(now + timedelta(minutes=5))
         owned.append(later)
-        assert later.wait(timeout=scaled(30)) == 0
+        assert later.wait(timeout=30) == 0
         assert not (tmp_path / "notices.jsonl").exists()
         assert not (tmp_path / "effect-written").exists()
         with current.local("cli"):
@@ -132,7 +131,7 @@ def test_approved_schedule_survives_process_exit_and_revocation(make_kernel, tmp
             kernel.resolve(UserChatService).abandon(session, occurrence)
         after_abandon = worker(now + timedelta(minutes=10))
         owned.append(after_abandon)
-        assert after_abandon.wait(timeout=scaled(30)) == 0
+        assert after_abandon.wait(timeout=30) == 0
         with current.local("cli"):
             after_turn_abandon = crud.repository.control_read(session).events
             assert (
@@ -151,7 +150,7 @@ def test_approved_schedule_survives_process_exit_and_revocation(make_kernel, tmp
             assert recovery.resolve(session, attempted[0].key, acknowledge_uncertain=True).status == "abandoned"
         after_ack = worker(now + timedelta(minutes=15))
         owned.append(after_ack)
-        assert after_ack.wait(timeout=scaled(30)) == 0
+        assert after_ack.wait(timeout=30) == 0
         assert not (tmp_path / "effect-written").exists()
         (tmp_path / "release-effect").touch()
         wait_for(tmp_path / "effect-written")
@@ -165,4 +164,4 @@ def test_approved_schedule_survives_process_exit_and_revocation(make_kernel, tmp
         for child in owned:
             if child.poll() is None:
                 child.kill()
-            child.wait(timeout=scaled(5))
+            child.wait(timeout=5)

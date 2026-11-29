@@ -1,9 +1,5 @@
 """Public host-manager port backed by the daemon's existing fixed session authority."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.daemon._service",
-]
-
 import subprocess
 
 from heinzel import Kernel

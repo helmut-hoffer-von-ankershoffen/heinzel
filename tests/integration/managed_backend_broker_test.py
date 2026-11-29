@@ -132,10 +132,10 @@ def close(process):
     try:
         if process.stdin and not process.stdin.closed:
             process.stdin.close()
-        process.wait(timeout=scaled(10))
+        process.wait(timeout=10)
     except subprocess.TimeoutExpired:
         process.kill()
-        process.wait(timeout=scaled(3))
+        process.wait(timeout=3)
         pytest.fail("The owned broker did not stop after its controller lease closed")
     finally:
         if process.stdout:
@@ -153,7 +153,7 @@ def identity(ready):
         f"{url.scheme}://{url.netloc}/api/lifecycle", headers={"Authorization": f"Bearer {token}"}
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(request, timeout=scaled(2)) as response:
+    with opener.open(request, timeout=2) as response:
         return json.load(response)
 
 
@@ -227,7 +227,7 @@ def test_broker_rejects_activation_changed_after_the_controller_captured_it(tmp_
         refused = event(stale)
         assert refused["event"] == "failed"
         assert "url" not in refused
-        assert stale.wait(timeout=scaled(2)) == 1
+        assert stale.wait(timeout=2) == 1
     finally:
         close(stale)
 
@@ -287,7 +287,7 @@ def test_foreign_listeners_are_never_overlapped_or_adopted(tmp_path, address, re
         refused = launch(tmp_path, port=occupied.getsockname()[1])
         try:
             assert event(refused)["event"] == "failed"
-            assert refused.wait(timeout=scaled(2)) == 1
+            assert refused.wait(timeout=2) == 1
         finally:
             close(refused)
 
@@ -300,7 +300,7 @@ def test_killed_controller_broker_does_not_leave_its_worker_listening(tmp_path):
         before = identity(ready)
         with process_exited(before["pid"]) as exited:
             process.kill()
-            process.wait(timeout=scaled(3))
+            process.wait(timeout=3)
             # Drain through EOF even when the worker writes diagnostics as its lease closes.
             _, diagnostics = process.communicate(timeout=scaled(5))
             assert b"Broker lease closed\n" in diagnostics
@@ -332,7 +332,7 @@ def test_process_exit_proof_does_not_confuse_closed_stderr_with_a_terminated_wor
             process.stdin.close()
             assert exited(5), "Closing the explicit input gate must terminate this fixture"
             # The kernel event is observable before wait() reaps this exact process.
-            assert process.wait(timeout=scaled(3)) == 0
+            assert process.wait(timeout=3) == 0
     finally:
         close(process)
 

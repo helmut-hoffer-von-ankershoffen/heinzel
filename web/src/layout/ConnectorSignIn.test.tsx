@@ -14,16 +14,16 @@ const waiting = {
   progress: { url: "https://example.invalid/device", code },
 };
 
-function setup(first = "Example") {
+function setup() {
   vi.spyOn(browser, "isLocalServer").mockReturnValue(true);
   sessionStorage.setItem("hz.token", "fictional-authority");
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = (name: string) => (
     <QueryClientProvider client={client}>
-      <ConnectorSignIn name={name} title={name === "google" ? "Google" : name} />
+      <ConnectorSignIn name={name} title={name} />
     </QueryClientProvider>
   );
-  const rendered = render(view(first));
+  const rendered = render(view("Example"));
   return { client, ...rendered, provider: () => rendered.rerender(view("Other")) };
 }
 
@@ -97,79 +97,5 @@ it.each([undefined, "", "   "])("does not show entry instructions for an empty c
   await userEvent.setup().click(screen.getByRole("button", { name: "Sign in to Example" }));
   expect(await screen.findByRole("button", { name: "Open Example’s sign-in page" })).toBeVisible();
   expect(screen.queryByText(/Enter this code/)).not.toBeInTheDocument();
-  client.clear();
-});
-
-const googleGrant = (id: string, title: string, defaultGrant: boolean) => ({
-  grant: {
-    id,
-    title,
-    explanation: `Allows ${title}`,
-    default: defaultGrant,
-    capability: null,
-    modes: [id.endsWith("write") ? "write" : "read"],
-    scopes: [],
-  },
-  state: "unknown",
-  needed: false,
-});
-const googleGrants = [
-  googleGrant("docs-read", "Read Docs", true),
-  googleGrant("calendar-read", "Read Calendar", true),
-  googleGrant("mail-read", "Read Gmail", false),
-  googleGrant("calendar-write", "Change Calendar", false),
-  googleGrant("docs-write", "Change Docs", false),
-  googleGrant("mail-write", "Change Gmail", false),
-];
-const googleAccess = (grants: unknown[] = googleGrants, tool = "ready") => ({
-  name: "google",
-  title: "Google",
-  status: { signed_in: false, account: "", grants, tool, install: "", problem: "", live: false },
-  flow: null,
-  message: "",
-});
-
-it.each([false, true])(
-  "requests only the chosen Google access and asks nothing before it (custom: %s)",
-  async (custom) => {
-    const { calls } = mockApi({
-      "/api/system/connector/access": googleAccess(),
-      "/api/system/connector/connect": { ...waiting, progress: { ...waiting.progress, code: "" } },
-      "/api/system/connector/flow": waiting,
-    });
-    const { client } = setup("google");
-    const user = userEvent.setup();
-    expect(await screen.findByText(/Google Docs, Sheets, Slides, Drive, Calendar and Gmail/)).toBeVisible();
-    const primary = screen.getByRole("button", { name: "Sign in to Google with read and write access" });
-    expect(primary).toBeEnabled();
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    if (custom) {
-      await user.click(screen.getByRole("button", { name: "Customize permissions" }));
-      expect(screen.getByText(/Select any optional permissions you want to keep/)).toBeVisible();
-      const docsRead = screen.getByRole("checkbox", { name: /Read Docs/ });
-      expect(docsRead).toBeChecked();
-      expect(docsRead).toBeDisabled();
-      expect(screen.getByRole("checkbox", { name: /Read Gmail/ })).not.toBeChecked();
-      expect(screen.getByRole("checkbox", { name: /Change Docs/ })).not.toBeChecked();
-      await user.click(screen.getByRole("checkbox", { name: /Change Calendar/ }));
-      await user.click(screen.getByRole("button", { name: "Sign in to Google with selected permissions" }));
-    } else await user.click(primary);
-    await screen.findByRole("button", { name: "Open Google’s sign-in page" });
-    const writes = calls.filter((call) => call.method === "POST");
-    expect(writes).toHaveLength(1);
-    expect(await writes[0]?.json()).toEqual({
-      name: "google",
-      allow: custom ? ["calendar-write"] : googleGrants.map(({ grant }) => grant.id),
-      wait: false,
-    });
-    client.clear();
-  },
-);
-
-it("does not offer one-click Google access when a read or write permission is missing", async () => {
-  mockApi({ "/api/system/connector/access": googleAccess(googleGrants.slice(0, 5)) });
-  const { client } = setup("google");
-  await screen.findByText(/Google Docs, Sheets/);
-  expect(screen.getByRole("button", { name: "Sign in to Google with read and write access" })).toBeDisabled();
   client.clear();
 });

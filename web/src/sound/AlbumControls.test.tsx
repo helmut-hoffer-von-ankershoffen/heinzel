@@ -1,11 +1,11 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { shell } from "@/test/fixtures";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
-import { ALBUM_TITLE, type AlbumAction, type AlbumSnapshot } from "./album";
-import { registerSlot, resetDock, setDocked } from "./dock";
+import { ALBUM_TITLE, type AlbumAction, type AlbumSnapshot, nativeAlbum } from "./album";
+import { resetDock, setDocked } from "./dock";
 import { resetSound, resume, soundState } from "./store";
 
 const downloading: AlbumSnapshot = {
@@ -71,54 +71,8 @@ async function open() {
   const user = userEvent.setup();
   const view = renderAt("/");
   await user.click(await screen.findByRole("button", { name: /^Choose a soundscape/ }));
-  return { user, view, dialog: screen.getByRole("dialog", { name: "Sound" }) };
+  return { user, view, dialog: screen.getByRole(nativeAlbum() ? "region" : "dialog", { name: "Sound" }) };
 }
-it("shows an intentional iPhone album pick above the hidden phone dock and refreshes host mute", async () => {
-  vi.stubGlobal("navigator", { userAgent: "iPhone", platform: "iPhone", maxTouchPoints: 1 });
-  let status: AlbumSnapshot = { ...downloading, playing: false, active: false };
-  const album = vi.fn(async (action: AlbumAction) => {
-    if (action === "play") status = { ...status, playing: true, active: true };
-    if (action === "releasePlayback") status = { ...status, active: false, playing: false };
-    return status;
-  });
-  vi.stubGlobal("heinzelDesktop", { album, albumRelease: true });
-  const { user, dialog } = await open();
-  expect(album).not.toHaveBeenCalledWith("play");
-  const slot = document.createElement("div");
-  slot.hidden = true;
-  slot.dataset.soundCompact = "true";
-  act(() => registerSlot(slot));
-  await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
-  const card = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-  expect(card).toBeVisible();
-  expect(card).toHaveAttribute("data-dock", "floating");
-  await screen.findByRole("button", { name: /Choose a soundscape · Playing/ });
-  status = { ...status, playing: false };
-  act(() => window.dispatchEvent(new Event("pageshow")));
-  await screen.findByRole("button", { name: /Choose a soundscape · Paused/ });
-  expect(card).toBeVisible();
-  status = { ...status, playing: true, muted: true, effectiveGain: 0 };
-  act(() => window.dispatchEvent(new Event("heinzel-album-change")));
-  await screen.findByRole("button", { name: /Choose a soundscape · Playing · Muted/ });
-  await user.click(within(card).getByRole("button", { name: "Stop and close the player" }));
-  await waitFor(() => expect(card).not.toBeInTheDocument());
-  expect(album).toHaveBeenCalledWith("releasePlayback");
-  expect(status.active).toBe(false);
-  act(() => window.dispatchEvent(new Event("pageshow")));
-  expect(screen.queryByRole("region", { name: `${ALBUM_TITLE} player` })).toBeNull();
-});
-it("restores a paused native session and closes on a system Stop without sending a command", async () => {
-  let status: AlbumSnapshot = { ...downloading, playing: false, active: true };
-  const album = vi.fn(async (_action: AlbumAction) => status);
-  vi.stubGlobal("heinzelDesktop", { album, albumRelease: true });
-  await open();
-  const card = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-  status = { ...status, active: false };
-  act(() => window.dispatchEvent(new Event("heinzel-album-change")));
-  await waitFor(() => expect(card).not.toBeInTheDocument());
-  expect(album.mock.calls.every(([action]) => action === "status")).toBe(true);
-});
-
 it("uses native album state and transport in the collapsed rail without starting ordinary audio", async () => {
   let status = downloading;
   const album = vi.fn(async (action: AlbumAction) => {
@@ -158,7 +112,7 @@ it("returns a popped-out album to the dock on explicit album selection", async (
   expect(JSON.parse(localStorage.getItem("hz.sound.player") ?? "null")).toMatchObject({ docked: false });
   await user.click(screen.getByRole("button", { name: /^Choose a soundscape/ }));
   await user.click(
-    within(screen.getByRole("dialog", { name: "Sound" })).getByRole("radio", {
+    within(screen.getByRole(nativeAlbum() ? "region" : "dialog", { name: "Sound" })).getByRole("radio", {
       name: /Dreaming of Electric Snow/,
     }),
   );
@@ -210,7 +164,7 @@ it("restores native status in the dock and keeps the reopened picker for sources
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: /^Choose a soundscape/ }));
   expect(
-    within(screen.getByRole("dialog", { name: "Sound" })).getByRole("radio", {
+    within(screen.getByRole(nativeAlbum() ? "region" : "dialog", { name: "Sound" })).getByRole("radio", {
       name: /Singularity/,
     }),
   ).toBeInTheDocument();
@@ -283,7 +237,7 @@ it("uses play for the first track and waits for the actual native pause before o
   act(() => resume("singularity"));
   expect(soundState()).toMatchObject({ playing: false, albumSelected: true });
   await user.click(screen.getByRole("button", { name: /^Choose a soundscape/ }));
-  const reopened = screen.getByRole("dialog", { name: "Sound" });
+  const reopened = screen.getByRole(nativeAlbum() ? "region" : "dialog", { name: "Sound" });
   await user.click(within(reopened).getByRole("radio", { name: /Singularity/ }));
   expect(album).toHaveBeenCalledWith("pausePlayback");
   expect(soundState()).toMatchObject({ playing: false, albumSelected: true });
@@ -320,7 +274,7 @@ it("does not start ordinary audio when native playback has not actually paused",
   const { user, dialog } = await open();
   await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
   await user.click(screen.getByRole("button", { name: /^Choose a soundscape/ }));
-  const reopened = screen.getByRole("dialog", { name: "Sound" });
+  const reopened = screen.getByRole(nativeAlbum() ? "region" : "dialog", { name: "Sound" });
   await user.click(within(reopened).getByRole("radio", { name: /Singularity/ }));
   await waitFor(() => expect(album).toHaveBeenCalledWith("pausePlayback"));
   expect(soundState()).toMatchObject({ playing: false, albumSelected: true });
@@ -339,7 +293,7 @@ it("closes the album player and clears selection while saving continues", async 
   await waitFor(() => expect(screen.queryByRole("region", { name: `${ALBUM_TITLE} player` })).toBeNull());
   expect(soundState()).toMatchObject({ albumSelected: false, playing: false });
   await user.click(screen.getByRole("button", { name: /^Choose a soundscape/ }));
-  const reopened = screen.getByRole("dialog", { name: "Sound" });
+  const reopened = screen.getByRole(nativeAlbum() ? "region" : "dialog", { name: "Sound" });
   expect(within(reopened).getByRole("radio", { name: /Singularity/ })).toHaveAttribute("aria-checked", "true");
   expect(status).toMatchObject({ phase: "downloading", verified: 2, receivedBytes: 200 });
   expect(album).not.toHaveBeenCalledWith("pauseDownload");
@@ -421,8 +375,6 @@ it("places the track picker between Next and Repeat and seeks the selected track
   );
   fireEvent.change(within(player).getByRole("slider", { name: "Seek in track" }), { target: { value: "65" } });
   expect(album).toHaveBeenCalledWith("seek", { trackID: "berlin-morning", seconds: 65 });
-  // The native hosts accept a trusted change on this marked menu as the user's input (raws4).
-  expect(picker).toHaveAttribute("data-album-track");
   fireEvent.change(picker, { target: { value: "berlin-evening" } });
   expect(album).toHaveBeenCalledWith("select", { trackID: "berlin-evening" });
 });
@@ -463,220 +415,4 @@ it("uses actual widget playback after the web player was closed", async () => {
   expect(within(reopened).getByRole("slider", { name: "Seek in track" })).toHaveValue("27");
   expect(album).not.toHaveBeenCalledWith("play");
   expect(album).not.toHaveBeenCalledWith("toggle");
-});
-
-it("shows the full truncated track name on hover and on keyboard focus (q95ko)", async () => {
-  const long = "Paris Interlude: Afternoon to Evening, Along the Seine";
-  const album = vi.fn(async () => ({ ...downloading, title: long }));
-  vi.stubGlobal("heinzelDesktop", { album });
-  await open();
-  const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-  const name = await within(player).findByText(long, { selector: "p" });
-  expect(name).toHaveClass("truncate");
-  expect(name).toHaveAttribute("title", long);
-  expect(name).toHaveAttribute("tabindex", "0");
-  expect(name.className).toMatch(/(^| )focus:whitespace-normal/);
-  expect(name.className).toMatch(/hover:whitespace-normal/);
-});
-
-it("anchors the speaker's Sound popover in the window, never in the dock slot, collapsed or expanded (xccg5, ylm0k)", async () => {
-  const album = vi.fn(async () => downloading);
-  vi.stubGlobal("heinzelDesktop", { album });
-  const { user, dialog } = await open();
-  await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
-  await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-  const speaker = () => screen.getByRole("button", { name: /^Choose a soundscape/ });
-  const outsideSlots = (element: HTMLElement) =>
-    expect([...document.querySelectorAll("[data-sound-dock]")].some((slot) => slot.contains(element))).toBe(false);
-
-  await user.click(screen.getByRole("button", { name: "Collapse navigation" }));
-  await user.click(speaker());
-  const collapsed = await screen.findByRole("dialog", { name: "Sound" });
-  outsideSlots(collapsed);
-  expect(collapsed).toHaveClass("fixed");
-  expect(within(collapsed).getByRole("slider", { name: /volume/i })).toBeInTheDocument();
-  await user.keyboard("{Escape}");
-  expect(screen.queryByRole("dialog", { name: "Sound" })).toBeNull();
-
-  await user.click(screen.getByRole("button", { name: "Expand navigation" }));
-  await user.click(speaker());
-  const expanded = await screen.findByRole("dialog", { name: "Sound" });
-  outsideSlots(expanded);
-  expect(expanded).toHaveClass("fixed");
-  expect(within(expanded).getByRole("slider", { name: /volume/i })).toBeInTheDocument();
-});
-
-it("enters and leaves full screen on the artwork without restarting playback (myc3g)", async () => {
-  const album = vi.fn(async (_action: AlbumAction) => downloading);
-  vi.stubGlobal("heinzelDesktop", { album });
-  const { user, dialog } = await open();
-  await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
-  const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-  const full = within(player).getByRole("button", { name: "Full screen" });
-  expect(full).toHaveAttribute("title", "Full screen");
-  const stage = full.closest("[data-player-stage]") as HTMLElement;
-  expect(stage).toContainElement(player.querySelector("img"));
-  const image = player.querySelector("img");
-  const calls = album.mock.calls.length;
-  // jsdom has no Fullscreen API: the stage fills the window itself and Escape or the same button leave it.
-  await user.click(full);
-  expect(stage).toHaveAttribute("data-fullscreen", "true");
-  expect(within(player).getByRole("button", { name: "Exit full screen" })).toHaveAttribute("title", "Exit full screen");
-  expect(player.querySelector("img")).toBe(image);
-  await user.keyboard("{Escape}");
-  expect(stage).not.toHaveAttribute("data-fullscreen");
-  await user.click(within(player).getByRole("button", { name: "Full screen" }));
-  await user.click(within(player).getByRole("button", { name: "Exit full screen" }));
-  expect(stage).not.toHaveAttribute("data-fullscreen");
-  expect(player.querySelector("img")).toBe(image);
-  // No transport command: playback goes on at the same position.
-  expect(album.mock.calls.slice(calls).every(([action]) => action === "status")).toBe(true);
-});
-
-it("uses the browser's element full screen where it exists (myc3g)", async () => {
-  const album = vi.fn(async (_action: AlbumAction) => downloading);
-  vi.stubGlobal("heinzelDesktop", { album });
-  const request = vi.fn(async function (this: HTMLElement) {
-    Object.defineProperty(document, "fullscreenElement", { value: this, configurable: true });
-    document.dispatchEvent(new Event("fullscreenchange"));
-  });
-  const exit = vi.fn(async () => {
-    Object.defineProperty(document, "fullscreenElement", { value: null, configurable: true });
-    document.dispatchEvent(new Event("fullscreenchange"));
-  });
-  Object.defineProperty(HTMLElement.prototype, "requestFullscreen", { value: request, configurable: true });
-  Object.defineProperty(document, "exitFullscreen", { value: exit, configurable: true });
-  try {
-    const { user, dialog } = await open();
-    await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
-    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-    await user.click(within(player).getByRole("button", { name: "Full screen" }));
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(request.mock.contexts[0]).toHaveAttribute("data-player-stage");
-    await user.click(await within(player).findByRole("button", { name: "Exit full screen" }));
-    expect(exit).toHaveBeenCalledTimes(1);
-    expect(await within(player).findByRole("button", { name: "Full screen" })).toBeInTheDocument();
-  } finally {
-    Reflect.deleteProperty(HTMLElement.prototype, "requestFullscreen");
-    Reflect.deleteProperty(document, "exitFullscreen");
-    Reflect.deleteProperty(document, "fullscreenElement");
-  }
-});
-
-it("rounds the artwork concentric with the card when docked and when floating (8n26m)", async () => {
-  const album = vi.fn(async (_action: AlbumAction) => downloading);
-  vi.stubGlobal("heinzelDesktop", { album });
-  const { user, dialog } = await open();
-  await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
-  const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-  const stage = () => player.querySelector("[data-player-stage]") as HTMLElement;
-  expect(player).toHaveAttribute("data-dock", "docked");
-  // Inset from the panel's edges and clipped with its own continuous radius: no square corners in the sidebar.
-  expect(stage()).toHaveClass("overflow-hidden", "rounded-lg");
-  expect(stage().parentElement).toHaveClass("px-2", "pt-2");
-  await user.click(within(player).getByRole("button", { name: "Pop the player out of the sidebar" }));
-  expect(player).toHaveAttribute("data-dock", "floating");
-  // The 12px card corner minus a 4px inset gives the 8px art corner.
-  expect(stage()).toHaveClass("overflow-hidden", "rounded-lg");
-  expect(stage().parentElement).toHaveClass("px-1", "pt-1");
-});
-
-describe("the current track title follows real playback (x1oma)", () => {
-  const second = {
-    ...downloading,
-    title: "Berlin Evening",
-    media: { ...downloading.media, selectedTrackID: "berlin-evening" },
-  } as AlbumSnapshot;
-  const title = (player: HTMLElement, name: string) => within(player).findByText(name, { selector: "p" });
-
-  it("shows the playing track after the album is picked from the speaker, and after Next", async () => {
-    let status: AlbumSnapshot = { ...downloading, playing: false, active: false };
-    const album = vi.fn(async (action: AlbumAction) => {
-      if (action === "play") status = { ...downloading, playing: true, active: true };
-      if (action === "next") status = { ...second, playing: true, active: true };
-      return status;
-    });
-    vi.stubGlobal("heinzelDesktop", { album });
-    const { user, dialog } = await open();
-    await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
-    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-    expect(await title(player, "Berlin Morning")).toBeInTheDocument();
-    await user.click(within(player).getByRole("button", { name: "Next track" }));
-    expect(await title(player, "Berlin Evening")).toBeInTheDocument();
-  });
-
-  it("shows the restored track on start, paused too, and a track changed by the widget or system player", async () => {
-    let status: AlbumSnapshot = { ...downloading, playing: true, active: true, albumArtwork: true };
-    const album = vi.fn(async () => status);
-    vi.stubGlobal("heinzelDesktop", { album });
-    await open();
-    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-    expect(await title(player, "Berlin Morning")).toBeInTheDocument();
-    status = { ...second, playing: false, active: true, albumArtwork: false };
-    act(() => window.dispatchEvent(new Event("heinzel-album-change")));
-    expect(await title(player, "Berlin Evening")).toBeInTheDocument();
-    expect(within(player).getByRole("button", { name: "Play Album" })).toBeInTheDocument();
-    // The host now shows this track's art too, not the album cover the session started with.
-    await waitFor(() => expect(soundState().albumCover).toBe(false));
-  });
-});
-
-describe("Share in the player header (q0h28)", () => {
-  const playing = async () => {
-    const album = vi.fn(async (_action: AlbumAction) => downloading);
-    return album;
-  };
-  const header = (player: HTMLElement) => player.querySelector("header") as HTMLElement;
-
-  it("puts Share, pop-out and close in one row on the album title's line, the byline full width below", async () => {
-    vi.stubGlobal("heinzelDesktop", { album: await playing() });
-    await open();
-    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-    const top = header(player).querySelector("[data-player-title-row]") as HTMLElement;
-    const byline = header(player).querySelector("[data-player-byline-row]") as HTMLElement;
-    expect(within(top).getByText(ALBUM_TITLE)).toBeInTheDocument();
-    const chrome = top.querySelector("[data-pane-chrome]") as HTMLElement;
-    const names = within(chrome)
-      .getAllByRole("button")
-      .map((button) => button.getAttribute("aria-label"));
-    expect(names).toEqual(["Share", "Pop the player out of the sidebar", "Stop and close the player"]);
-    // One row: the controls never wrap under each other.
-    expect(chrome).toHaveClass("flex-nowrap");
-    expect(within(chrome).getByRole("button", { name: "Share" })).toHaveAttribute("title", "Share");
-    // The byline has the card's full width: nothing else shares its row.
-    expect(within(byline).getByText(/Latent Heinzels/)).toBeInTheDocument();
-    expect(within(byline).queryAllByRole("button")).toEqual([]);
-  });
-
-  it("hands the current track's page to the native host's share sheet", async () => {
-    const share = vi.fn(async () => true);
-    vi.stubGlobal("heinzelDesktop", { album: await playing(), share });
-    const { user } = await open();
-    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-    await user.click(within(player).getByRole("button", { name: "Share" }));
-    expect(share).toHaveBeenCalledWith({
-      title: "Berlin Morning",
-      url: "https://soundcloud.com/latentheinzels/berlin-morning-riemanns",
-    });
-  });
-
-  it("uses the browser's share sheet, else copies the link and says so", async () => {
-    vi.stubGlobal("heinzelDesktop", { album: await playing() });
-    const webShare = vi.fn(async () => {});
-    Object.defineProperty(navigator, "share", { value: webShare, configurable: true });
-    const { user } = await open();
-    const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-    await user.click(within(player).getByRole("button", { name: "Share" }));
-    expect(webShare).toHaveBeenCalledWith({
-      title: "Berlin Morning",
-      url: "https://soundcloud.com/latentheinzels/berlin-morning-riemanns",
-    });
-    Reflect.deleteProperty(navigator, "share");
-    const writeText = vi.fn(async () => {});
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    await user.click(within(player).getByRole("button", { name: "Share" }));
-    expect(writeText).toHaveBeenCalledWith("https://soundcloud.com/latentheinzels/berlin-morning-riemanns");
-    expect(await screen.findByRole("status", { name: "Link copied" })).toHaveTextContent("Link copied");
-    Reflect.deleteProperty(navigator, "clipboard");
-  });
 });

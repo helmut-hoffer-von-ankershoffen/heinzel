@@ -21,7 +21,7 @@ does not inherit it.
 | `log_dir` | `HZ_LOG_DIR` | platform-specific | Where background work, such as the daemon, writes its logs. |
 | `log_level` | `HZ_LOG_LEVEL` | `'WARNING'` | How much Heinzelmännchen and its modules write to the log. Choices: DEBUG, INFO, WARNING, ERROR, CRITICAL. |
 | `output_format` | `HZ_OUTPUT_FORMAT` | `'text'` | What every command prints unless it is asked for another format: text for people, or JSON for scripts and agents. Choices: text, json. |
-| `expert` | `HZ_EXPERT` | `False` | List every command in help, shell completion and the web app, not only the everyday ones. Hidden commands still work, and MCP and REST always list everything. Turn it on or off with hz system expert; a project's settings can't. |
+| `expert` | `HZ_EXPERT` | `False` | List every command in help, shell completion and the web app, not just the everyday ones. Hidden commands still work, and MCP and REST always list everything. Turn it on or off with hz system expert; a project's settings can't. |
 | `playful` | `HZ_PLAYFUL` | `True` | A small Heinzelmännchen in the terminal: in the start screen, the setup, the spinner of long work and the done and error lines. Only on a colour terminal, never in JSON, a pipe or CI. |
 | `plugins_enabled` | `HZ_PLUGINS_ENABLED` | `True` | Load the modules that installed plugins bring. Turn it off only to find a broken plugin. |
 | `update_check` | `HZ_UPDATE_CHECK` | `True` | Look for a newer release at most once an hour and mention it after a command's output. The check uses no personal data, and never runs in CI or in JSON, MCP or REST output. Never read from a project's hz.toml. |
@@ -72,7 +72,7 @@ does not inherit it.
 | `gateway_models` | `HZ_AI_ACCESS__GATEWAY_MODELS` | platform-specific | The models the gateway offers, when its status command doesn't say. Never read from a project's hz.toml. |
 | `gateway_env` | `HZ_AI_ACCESS__GATEWAY_ENV` | platform-specific | Environment variables the gateway's commands get besides PATH, HOME, LANG, LC_* and TMPDIR. Heinzelmännchen's credential variables are never passed. Never read from a project's hz.toml. |
 | `chatgpt_model` | `HZ_AI_ACCESS__CHATGPT_MODEL` | `None` | The model used with your ChatGPT plan, one it offers through Sign in with ChatGPT; sign in first. Never read from a project's hz.toml. |
-| `api` | `HZ_AI_ACCESS__API` | `None` | Which API the Pydantic AI endpoint at the base address speaks: OpenAI's (the default) or Anthropic's Messages API, as a company proxy may. Headers from ANTHROPIC_CUSTOM_HEADERS in hz's environment are never sent there; the Claude Code runner and the engine runner's MCP servers still get the variable. Choices: openai, anthropic. Never read from a project's hz.toml. |
+| `api` | `HZ_AI_ACCESS__API` | `None` | Which API the Pydantic AI endpoint at the base address speaks: OpenAI's (the default) or Anthropic's Messages API, as a company proxy may. Headers from ANTHROPIC_CUSTOM_HEADERS in hz's environment are never sent there. Choices: openai, anthropic. Never read from a project's hz.toml. |
 | `plugin_model` | `HZ_AI_ACCESS__PLUGIN_MODEL` | `None` | The model hz runs chat, drafts and schedules on when your AI access is a plugin's models, one it lists; its first available one when not set. Never read from a project's hz.toml. |
 | `plugin_effort` | `HZ_AI_ACCESS__PLUGIN_EFFORT` | `None` | How hard a plugin's model thinks, low to max, for a model that takes an effort; the model's own default when not set. Choices: low, medium, high, xhigh, max. Never read from a project's hz.toml. |
 | `model` | `HZ_AI_ACCESS__MODEL` | `None` | The model Pydantic AI uses: vendor:model for a vendor's API, or the name your endpoint knows when a base address is set. Its key is the credential ai.access/api-key or the vendor's own variable. Example: "anthropic:claude-sonnet-4-5". Never read from a project's hz.toml. |
@@ -141,8 +141,6 @@ does not inherit it.
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `unit_dir` | `HZ_SYSTEM_DAEMON__UNIT_DIR` | platform-specific | Where installing the daemon writes its LaunchAgent on macOS, or its systemd user units on Linux. |
-| `mode` | `HZ_SYSTEM_DAEMON__MODE` | `'resident'` | resident: one background process runs every task when it is due; tick: a timer starts a short run every few minutes. Applies when the service is installed, restarted or updated. Choices: resident, tick. |
-| `max_children` | `HZ_SYSTEM_DAEMON__MAX_CHILDREN` | `4` | How many tasks the resident background service runs at once, each in its own process. |
 
 ## `[system.directory]`
 
@@ -162,7 +160,7 @@ does not inherit it.
 | `doctor` | `HZ_SYSTEM_NOTIFY__DOCTOR` | `True` | Notify when a health check finds something degraded or down. Never read from a project's hz.toml. |
 | `release` | `HZ_SYSTEM_NOTIFY__RELEASE` | `False` | Notify when a newer release of Heinzelmännchen is out. Never read from a project's hz.toml. |
 | `plugin` | `HZ_SYSTEM_NOTIFY__PLUGIN` | `True` | Notify when an installed plugin reports something that needs attention. Never read from a project's hz.toml. |
-| `calendar` | `HZ_SYSTEM_NOTIFY__CALENDAR` | `False` | Remind you before meetings start and end. The background service reads your calendar about every 30 seconds, also while the app is closed. Never read from a project's hz.toml. |
+| `calendar` | `HZ_SYSTEM_NOTIFY__CALENDAR` | `False` | Allow background calendar reads and reminders before meetings start and end; set up the worker in Calendar. Never read from a project's hz.toml. |
 | `sound` | `HZ_SYSTEM_NOTIFY__SOUND` | `False` | Play the system notification sound with Heinzel Notifier on macOS. Never read from a project's hz.toml. |
 | `quiet` | `HZ_SYSTEM_NOTIFY__QUIET` | `False` | Keep notices in the list but never pop one up, not even an urgent one. Never read from a project's hz.toml. |
 | `working_hours` | `HZ_SYSTEM_NOTIFY__WORKING_HOURS` | `True` | Hold notices that aren't urgent until your working hours start, Monday to Friday, in your time zone (both under Your profile). Never read from a project's hz.toml. |
@@ -172,14 +170,6 @@ does not inherit it.
 | `chat_notifications` | `HZ_SYSTEM_NOTIFY__CHAT_NOTIFICATIONS` | `False` | Also send every notice that pops up to your own direct messages, through your chat connector, if it can. The app keeps showing them. Never read from a project's hz.toml. |
 | `chat_questions` | `HZ_SYSTEM_NOTIFY__CHAT_QUESTIONS` | `False` | Also ask a Heinzel's questions in your own direct messages, through your chat connector, if it can: its whole message, which may quote what it read. The first answer counts, in the app or in chat. Never read from a project's hz.toml. |
 | `chat_wait_minutes` | `HZ_SYSTEM_NOTIFY__CHAT_WAIT_MINUTES` | `5` | How long a question waits for your answer in chat; then it stays open in the app. Never read from a project's hz.toml. |
-| `push` | `HZ_SYSTEM_NOTIFY__PUSH` | `False` | Also push every notice that pops up to the iPhone, iPad and Mac apps you registered, end-to-end encrypted through the Heinzel push relay. Needs the preview feature push_notices. Never read from a project's hz.toml. |
-| `push_draft` | `HZ_SYSTEM_NOTIFY__PUSH_DRAFT` | `True` | Push drafts to approve to your devices too, when push is on. Never read from a project's hz.toml. |
-| `push_heinzel` | `HZ_SYSTEM_NOTIFY__PUSH_HEINZEL` | `True` | Push Heinzel notifications to your devices too, when push is on. Never read from a project's hz.toml. |
-| `push_failed` | `HZ_SYSTEM_NOTIFY__PUSH_FAILED` | `True` | Push failed runs to your devices too, when push is on. Never read from a project's hz.toml. |
-| `push_doctor` | `HZ_SYSTEM_NOTIFY__PUSH_DOCTOR` | `True` | Push health problems to your devices too, when push is on. Never read from a project's hz.toml. |
-| `push_release` | `HZ_SYSTEM_NOTIFY__PUSH_RELEASE` | `True` | Push new releases to your devices too, when push is on. Never read from a project's hz.toml. |
-| `push_plugin` | `HZ_SYSTEM_NOTIFY__PUSH_PLUGIN` | `True` | Push plugin notices to your devices too, when push is on. Never read from a project's hz.toml. |
-| `push_calendar` | `HZ_SYSTEM_NOTIFY__PUSH_CALENDAR` | `True` | Push calendar reminders to your devices too, when push is on. Never read from a project's hz.toml. |
 
 ## `[system.plugin]`
 
@@ -260,7 +250,6 @@ does not inherit it.
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `name` | `HZ_TEAM__NAME` | `None` | What your team is called here, e.g. Payments. Shown in the team graph and on your profile. Example: "Payments". Never read from a project's hz.toml. |
-| `short_name` | `HZ_TEAM__SHORT_NAME` | `None` | A compact team label, up to 16 characters. Leave it empty to use a suggestion from the team name. Example: "DS". Never read from a project's hz.toml. |
 | `repository` | `HZ_TEAM__REPOSITORY` | `None` | Your team repository's address, the invite others join with; empty for a team repository that exists only on this computer. Example: "https://github.com/example/team.git". Never read from a project's hz.toml. |
 | `checkout` | `HZ_TEAM__CHECKOUT` | `None` | The folder your team repository is checked out in; its workflows folder holds the team's contracts. Never read from a project's hz.toml. |
 | `layer` | `HZ_TEAM__LAYER` | `None` | The layer plugin your team uses, by module name, when your team repository names none or you want another. Never read from a project's hz.toml. |

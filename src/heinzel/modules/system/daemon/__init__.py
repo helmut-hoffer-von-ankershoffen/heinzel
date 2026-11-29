@@ -1,12 +1,11 @@
 """The daemon module: run modules' jobs in the background, supervised by launchd or systemd (ADR 0020)."""
 
-from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import Check, HeinzelError, Kernel, Module
+from heinzel import Check, Kernel, Module
 from heinzel.kernel import (
     DaemonAttestation,
     DaemonInstallationLifecycle,
@@ -24,17 +23,14 @@ from heinzel.modules.system.daemon._models import (
     Disposition,
     Installed,
     JobInfo,
-    JobRun,
     LogLine,
     Receipt,
     Restarted,
-    ServeReport,
     TickReport,
     Toggled,
     Uninstalled,
 )
 from heinzel.modules.system.daemon._overview import DaemonOverviewService
-from heinzel.modules.system.daemon._resident import exit_code as _run_exit_code
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.daemon._status_item import status_item
 
@@ -77,12 +73,7 @@ module.service(HostServiceManager, SystemHostServiceManager)
 
 def _attestation(service: DaemonService) -> DaemonAttestation:
     """Expose only read-only daemon status through the existing permission boundary."""
-    return DaemonAttestation(
-        status=service.status,
-        job_running=service.job_running,
-        task_running=service.task_running,
-        paused=lambda: service.paused and service.status().installed,
-    )
+    return DaemonAttestation(status=service.status, job_running=service.job_running)
 
 
 def _installation_lifecycle(service: DaemonService) -> DaemonInstallationLifecycle:
@@ -147,16 +138,9 @@ def install(
     notifier: Annotated[
         bool, Field(description="Also install the native notifier; otherwise choose it separately.")
     ] = False,
-    mode: Annotated[
-        Literal["resident", "tick"] | None,
-        Field(
-            description="resident: one background process runs every task when due; tick: a timer every --interval. "
-            "By default the `mode` setting, resident unless changed."
-        ),
-    ] = None,
 ) -> Installed:
-    """Install and load the background service for scheduled Heinzels; the notifier is a separate choice."""
-    return service.install(parse_duration(interval), dry_run=dry_run, notifier=notifier, mode=mode)
+    """Install and load scheduled Heinzels; native notifier installation is a separate choice."""
+    return service.install(parse_duration(interval), dry_run=dry_run, notifier=notifier)
 
 
 @module.operation(read_only=False, heads={"cli", "web"})
@@ -212,64 +196,6 @@ def tick(
 ) -> TickReport:
     """Run the jobs that are due and write a receipt for each; exits with 1 if any job failed."""
     return service.tick(dry_run=dry_run, job=job)
-
-
-# Started by a manager-bound tick of a new version (ADR 0169): waits for that tick to end, then installs the resident
-# unit through the ordinary verified install. The CLI only.
-@module.operation(read_only=False, heads={"cli"})
-def migrate(
-    service: DaemonService,
-    after_pid: Annotated[int | None, Field(description="Wait until this process ended first.", ge=1)] = None,
-) -> Restarted:
-    """Move an unchanged tick install to the resident background service."""
-    return service.migrate(after_pid)
-
-
-# What launchd or systemd runs in resident mode (ADR 0169); a person runs it with --foreground. The CLI only: it
-# supervises processes until SIGTERM.
-@module.operation(read_only=False, heads={"cli"})
-def serve(
-    service: DaemonService,
-    foreground: Annotated[
-        bool, Field(description="Run the background service in this terminal instead of under launchd or systemd.")
-    ] = False,
-) -> ServeReport:
-    """Run the resident background service: start each due task as its own process until stopped."""
-    return service.serve(foreground=foreground)
-
-
-# One run of one job, as the resident service's child (ADR 0169). The CLI only, like the tick.
-@module.operation(name="run-job", read_only=False, exit_code=_run_exit_code, heads={"cli"})
-def run_job(
-    service: DaemonService,
-    job: Annotated[str, Field(description="The job, as `<module>:<job>` from `hz system daemon jobs`.")],
-    slot: Annotated[
-        str | None, Field(description="The schedule slot this run covers, as ISO 8601; none for a resident job.")
-    ] = None,
-) -> JobRun:
-    """Run one job once and write its receipt; what the background service starts for each run.
-
-    Raises:
-        HeinzelError: If the slot is not an ISO 8601 time with an offset.
-    """
-    try:
-        moment = datetime.fromisoformat(slot) if slot else None
-    except ValueError as exc:
-        msg = f"The slot {slot!r} is not an ISO 8601 time."
-        raise HeinzelError(msg) from exc
-    if moment is not None and moment.tzinfo is None:
-        msg = f"The slot {slot!r} needs a time zone offset."
-        raise HeinzelError(msg)
-    return service.run_job(job, moment)
-
-
-@module.operation(name="resume-job", read_only=False, agents="approve")
-def resume_job(
-    service: DaemonService,
-    job: Annotated[str, Field(description="The job, as `<module>:<job>` from `hz system daemon jobs`.")],
-) -> list[str]:
-    """Let a job the background service stopped after repeated failures run again."""
-    return service.resume_job(job)
 
 
 @module.operation(read_only=False, agents="approve")

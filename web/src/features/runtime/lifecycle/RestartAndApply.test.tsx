@@ -167,26 +167,3 @@ it("stops checking at once and leaves no waiting status behind", async () => {
   expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
   expect(vi.getTimerCount()).toBe(0);
 });
-
-it("offers the action again for a change staged after one this server saved for its next start", async () => {
-  const transport = server();
-  transport.read.mockReset().mockResolvedValue({ ...before, restartable: false });
-  const onUnsupported = vi.fn();
-  const props = {
-    target: "hz ui",
-    options: { transport },
-    onUnsupported,
-    deferredMessage: "Saved for the next start.",
-  };
-  const { rerender } = render(<RestartAndApply {...props} changes={["Mail"]} />);
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restart and apply hz ui" })));
-  expect(onUnsupported).toHaveBeenCalledOnce();
-  expect(screen.getByRole("status")).toHaveTextContent("Saved for the next start.");
-  expect(screen.queryByRole("button", { name: "Restart and apply" })).toBeNull();
-  rerender(<RestartAndApply {...props} changes={["Mail", "Calendar"]} />);
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restart and apply hz ui" })));
-  expect(onUnsupported).toHaveBeenCalledTimes(2);
-  expect(transport.restart).not.toHaveBeenCalled();
-});

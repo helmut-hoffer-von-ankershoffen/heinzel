@@ -57,7 +57,6 @@ def test_interactive_bare_invocation_adds_status_to_banner_and_help(monkeypatch:
     banner.assert_called_once_with(kernel)
     build.assert_called_once_with(kernel)
     build.return_value.assert_called_once_with(args=["--help"], standalone_mode=False)
-    cli.console.print.assert_not_called()  # no blank line between the status rows and the help's own (bead mhcp9)
     build.reset_mock()
 
     monkeypatch.setattr(cli.sys, "argv", ["hz", "--help"])

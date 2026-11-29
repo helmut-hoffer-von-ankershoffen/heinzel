@@ -10,7 +10,6 @@ import pytest
 
 from heinzel.kernel.session._self_chat import STATE
 from heinzel.modules.heinzel._self_chat_questions import HELPER
-from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -19,11 +18,11 @@ def _helper(home: Path, *arguments: str) -> int:
     environment = {**os.environ, "HOME": str(home)}
     child = subprocess.Popen([sys.executable, "-P", "-m", HELPER, *arguments], cwd=home, env=environment)
     try:
-        return child.wait(scaled(120))
+        return child.wait(120)
     finally:
         if child.poll() is None:  # only the process this test started
             child.kill()
-            child.wait(scaled(10))
+            child.wait(10)
 
 
 def test_the_helper_boots_with_the_ticks_profile_and_leaves_nothing_without_a_chat_adapter(tmp_path):

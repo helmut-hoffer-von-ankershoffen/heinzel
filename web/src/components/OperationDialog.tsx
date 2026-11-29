@@ -2,7 +2,7 @@
 // happen, then how it ended with the next step when it failed (ADR 0056). One dialog serves every status item,
 // sidebar entry and setup button, so a footer that lays itself out again cannot hide a running install.
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, CircleAlert, EyeOff, Loader2, Pause, Play, RotateCw, TriangleAlert, Undo2, X } from "lucide-react";
+import { Check, CircleAlert, EyeOff, Loader2, Play, RotateCw, TriangleAlert, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { daemonStatusKey } from "@/api/daemon";
@@ -31,7 +31,6 @@ import { cn } from "@/lib/utils";
 const PERSISTENT = new Set(["/system/daemon/install", "/system/daemon/uninstall"]);
 /** Safe, easily repeated writes the app runs at once, with plain words instead of the exact call. */
 const QUICK = new Set(["/system/daemon/restart"]);
-const DESTRUCTIVE = new Set(["/system/daemon/uninstall", "/org/calendar-reminders-uninstall"]);
 const copyOf = (path: string) => (path.endsWith("/uninstall") ? "uninstall" : "install");
 /** Daemon writes the footer asks about in plain words (title, what changes, the verb); the exact call is Expert's. */
 const DAEMON = "/system/daemon/";
@@ -39,9 +38,9 @@ const PLAIN: Record<string, "pause" | "resume"> = {
   "/system/daemon/pause": "pause",
   "/system/daemon/resume": "resume",
 };
-const ACTION_ICON = { pause: Pause, resume: Undo2 };
 /** Writes whose committing button names the action instead of "Run it". */
 const ACTION: Record<string, MessageKey> = {
+  "/org/calendar-reminders-install": "calendar.setUpWorker",
   "/org/calendar-reminders-uninstall": "calendar.turnOff",
   "/system/daemon/pause": "daemon.pause",
   "/system/daemon/resume": "daemon.resume",
@@ -270,7 +269,6 @@ export function OperationDialog() {
       document.body,
     );
   }
-  const plainAction = PLAIN[run.call.path];
   const persistent = PERSISTENT.has(run.call.path);
   const copy = copyOf(run.call.path);
   const plain = (kind: "running" | "failed") => t(`op.daemon.restart.${kind}` as MessageKey);
@@ -358,8 +356,8 @@ export function OperationDialog() {
           <p className="mt-1 text-muted-foreground">
             {persistent
               ? t(`op.daemon.${copy}.consent` as MessageKey)
-              : plainAction
-                ? t(`op.daemon.${plainAction}.consent` as MessageKey)
+              : PLAIN[run.call.path]
+                ? t(`op.daemon.${PLAIN[run.call.path]}.consent` as MessageKey)
                 : t("contrib.confirm")}
           </p>
           {run.call.command && (expert || !run.call.path.startsWith(DAEMON)) && (
@@ -372,13 +370,7 @@ export function OperationDialog() {
             <PaneAction key="cancel" ref={preferredFocus} icon={X} autoFocus onClick={close}>
               {t("contrib.cancel")}
             </PaneAction>
-            <PaneAction
-              key="go"
-              icon={plainAction ? ACTION_ICON[plainAction] : Play}
-              primary
-              destructive={DESTRUCTIVE.has(run.call.path)}
-              onClick={go}
-            >
+            <PaneAction key="go" icon={Play} primary onClick={go}>
               {persistent ? t(`op.daemon.${copy}.button` as MessageKey) : t(ACTION[run.call.path] ?? "contrib.run")}
             </PaneAction>
           </PaneActions>

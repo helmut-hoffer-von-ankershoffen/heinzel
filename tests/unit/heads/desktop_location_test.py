@@ -619,19 +619,6 @@ def test_an_installed_app_keeps_its_flavor_and_a_new_mac_gets_the_default(mac, m
     assert desktop._chosen_flavor(desktop.DesktopFlavor.NATIVE, home, config) == desktop.DesktopFlavor.NATIVE
 
 
-def test_a_leftover_electron_record_without_its_app_gets_the_native_app(mac, monkeypatch):
-    """l8jsj: after a reset only an old Electron receipt is left; with no app on the Mac, the default applies."""
-    home, _system, _executable = mac
-    config = home / ".config" / "heinzel"
-    config.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(desktop, "NEW_INSTALL_FLAVOR", desktop.DesktopFlavor.NATIVE)
-    legacy = {"release": "0.9.40", "device": 1, "inode": 2, "birth_time": None, "executable": "/usr/bin/hz"}
-    (config / desktop._RECEIPT).write_text(json.dumps(legacy))  # an Electron-era receipt names no flavor
-    (config / desktop._RECEIPT).chmod(0o600)
-    assert desktop._chosen_flavor(None, home, config) == desktop.DesktopFlavor.NATIVE
-    assert desktop._chosen_flavor(desktop.DesktopFlavor.ELECTRON, home, config) == desktop.DesktopFlavor.ELECTRON
-
-
 def test_the_open_genuine_copy_is_what_an_update_quits(mac, sealed):
     home, system, _executable = mac
     assert desktop.desktop_to_update(home) is None

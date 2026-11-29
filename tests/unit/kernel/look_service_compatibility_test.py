@@ -10,13 +10,9 @@ from typing import get_type_hints
 import pytest
 
 from heinzel import ThemeSignals
-from heinzel.kernel.look import _soundscapes, _theme_signals, _themes, _views
+from heinzel.kernel.look import _theme_signals, _themes
 from heinzel.services.look import _assets
-from heinzel.services.look import _soundscapes as sound_service
 from heinzel.services.look import _theme_signals as signal_service
-from heinzel.services.look import _themes as theme_service
-from heinzel.services.look import _views as view_service
-from heinzel.spec import _themes as theme_spec
 
 pytestmark = pytest.mark.unit
 
@@ -28,11 +24,6 @@ pytestmark = pytest.mark.unit
         (_theme_signals.daypart, signal_service.daypart, _theme_signals),
         (_theme_signals._at, signal_service._at, _theme_signals),
         (_themes._read_regular, _assets._read_regular, _themes),
-        (_themes.Theme, theme_spec.Theme, _themes),
-        (_soundscapes.Soundscape, sound_service.Soundscape, _soundscapes),
-        (_themes.read_logo, theme_service.read_logo, _themes),
-        (_themes.sourced_themes, theme_service.sourced_themes, _themes),
-        (_views.read_view_asset, view_service.read_view_asset, _views),
     ],
 )
 def test_moved_symbol_retains_one_identity_and_its_serialized_path(
@@ -58,7 +49,7 @@ def test_legacy_signal_vocabulary_keeps_the_published_annotations() -> None:
     assert _theme_signals.WEATHERS is signal_service.WEATHERS
 
 
-@pytest.mark.parametrize("service", [_assets, signal_service, theme_service, view_service, theme_spec])
+@pytest.mark.parametrize("service", [_assets, signal_service])
 def test_look_service_leaves_do_not_import_kernel_layers(service: ModuleType) -> None:
     assert service.__file__ is not None
     tree = ast.parse(Path(service.__file__).read_text(encoding="utf-8"))
@@ -72,24 +63,3 @@ def test_look_service_leaves_do_not_import_kernel_layers(service: ModuleType) ->
         for name in imports
         if name.startswith("heinzel") and not any(name == layer or name.startswith(layer + ".") for layer in allowed)
     ]
-
-
-def test_default_logo_keeps_kernel_package_asset_directory() -> None:
-    assert theme_service.DEFAULT_LOGO.directory == Path(_themes.__file__).parent.parent / "assets" / "theme"
-
-
-def test_theme_model_pickle_keeps_historical_owner() -> None:
-    model = _themes.DEFAULT_THEME
-    assert type(model) is theme_spec.Theme
-    assert pickle.loads(pickle.dumps(model)) == model  # noqa: S301 - serialized by this test
-
-
-@pytest.mark.parametrize(
-    ("payload", "expected"),
-    [
-        (b"cheinzel.kernel.look._themes\nTheme\n.", theme_spec.Theme),
-        (b"cheinzel.kernel.look._soundscapes\nSoundscape\n.", sound_service.Soundscape),
-    ],
-)
-def test_historical_pickle_globals_resolve_to_current_owner(payload: bytes, expected: type) -> None:
-    assert pickle.loads(payload) is expected  # noqa: S301 - fixed historical global references

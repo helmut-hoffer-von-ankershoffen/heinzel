@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
-import { BROWSER_PARTITION, MAX_FAVICON_BYTES, MAX_FAVICON_DOWNLOAD, createMiniBrowser, defaultBrowserInfo, deviceDialog, smallFavicon, smallPng } from "../src/mini-browser.js";
+import { BROWSER_PARTITION, MAX_FAVICON_BYTES, MAX_FAVICON_DOWNLOAD, createMiniBrowser, deviceDialog, smallFavicon, smallPng } from "../src/mini-browser.js";
 
 function fixture(configure = async () => {}, extra = {}) {
   const frame = { processId: 1, frameToken: "main", url: "http://127.0.0.1:8737/", detached: false, isDestroyed: () => false };
@@ -20,10 +20,7 @@ function fixture(configure = async () => {}, extra = {}) {
         setDevicePermissionHandler: (handler) => { session.device = handler; },
         setBluetoothPairingHandler: (handler) => { session.pairing = handler; },
         setDisplayMediaRequestHandler: (handler) => { session.display = handler; },
-        setUserAgent: (agent) => { session.userAgent = agent; },
-        registerPreloadScript: (script) => { session.preloads = [...(session.preloads ?? []), script]; },
-        webRequest: { onBeforeRequest: (handler) => { session.before = handler; },
-          onBeforeSendHeaders: (handler) => { session.headers = handler; } } });
+        webRequest: { onBeforeRequest: (handler) => { session.before = handler; } } });
       sessions.push(session); return session;
     }, createView: (preferences) => {
       options.push(preferences); let url = "", dead = false, historyEntries = [], historyIndex = 0;
@@ -370,29 +367,6 @@ test("Open in browser hands only the guest's own public HTTPS location to the OS
     await assert.rejects(f.invoke({ action: "external" }));
   }
   assert.deepEqual(opened, ["https://example.com/page?q=1"]);
-});
-
-test("the panel names the system's default browser once known, asks again at most once a minute, else nothing", async () => {
-  const icon = `data:image/png;base64,${Buffer.from("icon").toString("base64")}`;
-  let clock = 0, asked = 0, answer = { name: "Firefox.app", icon };
-  const f = fixture(undefined, { now: () => clock, externalBrowser: async () => { asked += 1; return answer; } });
-  await f.invoke({ action: "state" });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual((await f.invoke({ action: "state" })).externalBrowser, { name: "Firefox", icon });
-  assert.equal(asked, 1);
-  answer = null;
-  clock = 61_000;
-  await f.invoke({ action: "state" });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(asked, 2);
-  assert.equal("externalBrowser" in (await f.invoke({ action: "state" })), false);
-});
-
-test("a default browser without a usable name is none; an icon that is not a small PNG is dropped", () => {
-  assert.equal(defaultBrowserInfo(null), null);
-  assert.equal(defaultBrowserInfo({ name: " \u0007 " }), null);
-  assert.deepEqual(defaultBrowserInfo({ name: "Safari", icon: "https://example.com/i.png" }), { name: "Safari", icon: null });
-  assert.deepEqual(defaultBrowserInfo({ name: "Chrome", icon: `data:image/png;base64,${"A".repeat(9000)}` }), { name: "Chrome", icon: null });
 });
 
 test("sign-ins persist across close and reopen; Clear browsing data empties the shared partition", async () => {
@@ -953,24 +927,4 @@ test("a website's dialogs stay off: an alert shows nothing and a confirm() is ne
   await f.invoke({ action: "navigate", url: "https://one.example.com" });
   await f.invoke({ action: "new-tab", url: "https://two.example.com" });
   assert(f.options.every((option) => option.webPreferences.disableDialogs === true && option.webPreferences.safeDialogs === true));
-});
-
-test("website tabs present the matching desktop Chrome, with no Electron or app token", async () => {
-  const f = fixture();
-  await f.invoke({ action: "navigate", url: "https://music.youtube.com" });
-  const [session] = f.sessions;
-  assert.equal(session.partition, BROWSER_PARTITION);
-  assert.match(session.userAgent, /^Mozilla\/5\.0 \(.+\) AppleWebKit\/537\.36 \(KHTML, like Gecko\) Chrome\/\d+\.0\.0\.0 Safari\/537\.36$/);
-  assert.doesNotMatch(session.userAgent, /Electron|Heinzel/);
-  let sent;
-  session.headers({ requestHeaders: { "sec-ch-ua": '"Chromium";v="156", "Not.A/Brand";v="99"' } }, (value) => { sent = value; });
-  assert.match(sent.requestHeaders["sec-ch-ua"], /"Google Chrome";v="\d+"/);
-  assert.match(sent.requestHeaders["sec-ch-ua"], /"Chromium";v="\d+"/);
-  // navigator.userAgentData gets the same brands through a frame preload that exposes nothing.
-  assert.equal(session.preloads.length, 1);
-  assert.equal(session.preloads[0].type, "frame");
-  assert.match(session.preloads[0].filePath, /chrome-brands-preload\.cjs$/);
-  const [argument] = f.options[0].webPreferences.additionalArguments;
-  assert.match(argument, /^--hz-chrome-brands=[A-Za-z0-9+/=]+$/);
-  assert.equal(f.options[0].webPreferences.preload, undefined);
 });

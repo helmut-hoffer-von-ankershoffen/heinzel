@@ -3,17 +3,19 @@
 The opener is faked: nothing really opens.
 """
 
+import json
 import shutil
 
 import pytest
 from fastapi.testclient import TestClient
+from typer.testing import CliRunner
 
 from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
+from heinzel.heads.cli import build
 from heinzel.kernel import FILENAME, user_config_dir
 from heinzel.modules.system.config import ConfigService
 from heinzel.modules.system.config._reveal import Revealer
-from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -34,9 +36,9 @@ def kernel(make_kernel):
 
 
 def test_the_cli_shows_the_user_file_in_finder(kernel):
-    result = operate("cli", kernel, "system.config.reveal", scope="user")
-    assert result.status == 0, result.detail
-    revealed = result.payload
+    result = CliRunner().invoke(build(kernel), [*PATH, "user", "--json"])
+    assert result.exit_code == 0, result.output
+    revealed = json.loads(result.output)
     path = user_config_dir() / FILENAME
     assert (revealed["scope"], revealed["path"], revealed["supported"]) == ("user", str(path), True)
     assert revealed["opened"] is True
@@ -76,8 +78,8 @@ def test_neither_the_rest_head_nor_mcp_offer_it(kernel):
     assert not any(item.path == PATH for item in exposed(kernel, api.HEAD))
     assert not any(item.path == PATH for item in exposed(kernel, "mcp"))
     assert any(item.path == PATH for item in exposed(kernel, "web"))
-    with pytest.raises(OperationNotExposedError):
-        operate("api", kernel, "system.config.reveal", scope="user")
+    rest = TestClient(api.build(kernel, port=8000), base_url=BASE)
+    assert rest.post("/system/config/reveal", params={"scope": "user"}).status_code in {404, 405}
     assert kernel.commands == []
 
 

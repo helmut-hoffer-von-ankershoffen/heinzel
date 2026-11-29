@@ -51,8 +51,6 @@ type BrowserState = {
   notice?: "passkey" | "no-device" | "clear-failed" | null;
   /** A link the desktop could not open in a tab: refused (not public HTTPS) or no free tab. */
   link?: { url: string; reason: "refused" | "limit"; external?: boolean } | null;
-  /** The system's default browser, which "Open in …" hands the page to; absent where the desktop cannot tell. */
-  externalBrowser?: { name?: string | null; icon?: string | null } | null;
 };
 const NOTICES = {
   passkey: "browser.passkeyNote",
@@ -70,14 +68,6 @@ function bridge(): BrowserBridge | undefined {
 /** Whether this window is the desktop app, the only place that owns an isolated browsing surface. */
 export function desktopBrowserAvailable(): boolean {
   return bridge() !== undefined;
-}
-const BROWSER_ICON = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
-/** "Open in Safari" with that browser's own icon when the desktop names the default browser, else the generic words. */
-export function externalBrowserLabel(browser: BrowserState["externalBrowser"]): { label: string; icon: string | null } {
-  const name = typeof browser?.name === "string" ? browser.name.trim() : "";
-  if (!name) return { label: t("browser.openInBrowser"), icon: null };
-  const icon = typeof browser?.icon === "string" && BROWSER_ICON.test(browser.icon) ? browser.icon : null;
-  return { label: t("browser.openInNamed", { name }), icon };
 }
 /** A tab's label: its page title, else its host, else "New tab"; an agent's tab starts with the agent's name. */
 function tabLabel(tab: BrowserTab): string {
@@ -196,7 +186,6 @@ export function BrowserPanel({
     };
   }, [toolsOpen]);
   const native = bridge();
-  const externalBrowser = externalBrowserLabel(state.externalBrowser);
   const tabs = state.tabs ?? [];
   const reloadFailed =
     reloadRejected &&
@@ -621,12 +610,8 @@ export function BrowserPanel({
             disabled={!state.url}
             onClick={() => void request({ action: "external" })}
           >
-            {externalBrowser.icon ? (
-              <img src={externalBrowser.icon} alt="" aria-hidden data-browser-icon="" className="size-4 shrink-0" />
-            ) : (
-              <ExternalLink aria-hidden />
-            )}
-            {externalBrowser.label}
+            <ExternalLink aria-hidden />
+            {t("browser.openInBrowser")}
           </Button>
           {onSettings && (
             <Button

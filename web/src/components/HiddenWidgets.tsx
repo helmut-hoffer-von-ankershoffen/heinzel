@@ -1,6 +1,6 @@
 // Today widgets a person hid (the X on a card), and the way back: `hz system ui hide|show <id> --slot today` is the one
 // operation behind the X, Undo, Restore and the CLI, so every head shows the same list (ADR 0056); `hz system ui
-// restore` is Restore all on every head, one write. Hiding only takes the card off Today; the module behind it keeps running.
+// restore` is the terminal's Restore all. Hiding only takes the card off Today; the module behind it keeps running.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EyeOff, RotateCcw, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -30,36 +30,19 @@ export function useWidgetVisibility() {
       widget ? [[id, "title" in widget ? widget.title : widget.label] as const] : [],
     ),
   );
-  // A widget that took over a retired id (a renamed or merged card) owns that id's choices: the retired id is never
-  // listed beside it, and a call for it goes to the widget that replaced it.
-  const replacedBy = new Map(
-    (list.data ?? []).flatMap(({ id, replaces }) => (replaces ?? []).map((old) => [old, id] as const)),
-  );
-  const current = (id: string) => replacedBy.get(id) ?? id;
   const hidden: HiddenWidget[] = (list.data ?? [])
     .filter((info) => info.kind === "widget" && info.slots.today === false && info.defaults.today !== false)
-    .filter((info) => !replacedBy.has(info.id))
     .map(({ id, title, module }) => ({ id, title: shownAs.get(id) ?? title, module }));
   const set = async (ids: string[], shown: boolean) => {
     // One at a time: each call rewrites the same user file.
-    for (const item of [...new Set(ids.map(current))]) {
+    for (const item of ids) {
       await unwrap(
         api.POST(shown ? "/system/ui/show" : "/system/ui/hide", { params: { query: { item, slot: "today" } } }),
       );
     }
     await queries.invalidateQueries({ queryKey: ["ui"] });
   };
-  // Restore all is one write on the server, so it never stops half done.
-  const restoreAll = async () => {
-    await unwrap(api.POST("/system/ui/restore", { params: { query: { slot: "today" } } }));
-    await queries.invalidateQueries({ queryKey: ["ui"] });
-  };
-  return {
-    hidden,
-    hide: (id: string) => set([id], false),
-    restore: (ids: string[]) => set(ids, true),
-    restoreAll,
-  };
+  return { hidden, hide: (id: string) => set([id], false), restore: (ids: string[]) => set(ids, true) };
 }
 
 /** "Hidden. Undo" right after hiding; it goes by itself. */
@@ -87,11 +70,9 @@ export function HideToast({ onUndo, onDone }: { onUndo: () => void; onDone: () =
 export function HiddenWidgets({
   hidden,
   restore,
-  restoreAll,
 }: {
   hidden: HiddenWidget[];
   restore: (ids: string[]) => Promise<void>;
-  restoreAll: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLSpanElement>(null);
@@ -150,7 +131,7 @@ export function HiddenWidgets({
             ))}
           </ul>
           <PaneActions>
-            <PaneAction key="all" icon={RotateCcw} onClick={() => void restoreAll()}>
+            <PaneAction key="all" icon={RotateCcw} onClick={() => void restore(hidden.map((widget) => widget.id))}>
               {t("today.restoreAll")}
             </PaneAction>
           </PaneActions>
@@ -162,6 +143,6 @@ export function HiddenWidgets({
 
 /** The control for the Today page, which keeps its own list of hidden widgets in step with the cards. */
 export function TodayHiddenWidgets() {
-  const { hidden, restore, restoreAll } = useWidgetVisibility();
-  return <HiddenWidgets hidden={hidden} restore={restore} restoreAll={restoreAll} />;
+  const { hidden, restore } = useWidgetVisibility();
+  return <HiddenWidgets hidden={hidden} restore={restore} />;
 }

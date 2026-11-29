@@ -12,11 +12,6 @@ adapter left running. A helper that ends that way or crashes leaves its live ent
 says is still open.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._self_chat_questions",
-    "heinzel.modules.heinzel._user_chat",
-]
-
 import logging
 import os
 import re

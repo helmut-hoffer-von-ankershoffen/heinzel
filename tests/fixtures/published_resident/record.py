@@ -6,9 +6,7 @@ script runs inside a published interpreter, standard library only, with its own 
 
     resident MODULE NAME...        a module in memory after the CLI boot, with its runtime names
     define MODULE CLASS...         the classes a resident module defines itself (`__module__` is the module)
-    lazy IMPORTER TARGET NAME,...  an import the published code makes inside a function, or a module-level
-                                   PEP 810 lazy import (`__lazy_modules__`) still unresolved after the boot
-                                   (ADR 0174), so after a swap
+    lazy IMPORTER TARGET NAME,...  an import the published code makes inside a function, so after a swap
 
 Record a published version (never against a real profile):
 
@@ -55,22 +53,6 @@ def _lazy(module: str, package: bool, tree: ast.AST) -> Iterator[tuple[str, list
     yield from visit(tree, inside=False)
 
 
-def _pending(module: str, package: bool, tree: ast.Module, resident: object) -> Iterator[tuple[str, list[str]]]:
-    """Module-level imports whose names a resident module still holds as lazy bindings: their first use loads them."""
-    names = vars(resident)
-    for node in tree.body:
-        if isinstance(node, ast.ImportFrom):
-            target = _target(module, package, node)
-            bound = [a.name for a in node.names if type(names.get(a.asname or a.name)).__name__ == "lazy_import"]
-            if target is not None and _heinzel(target) and bound:
-                yield target, bound
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                bound_name = alias.asname or alias.name.partition(".")[0]
-                if _heinzel(alias.name) and type(names.get(bound_name)).__name__ == "lazy_import":
-                    yield alias.name, []
-
-
 def _defined_class(module: object, name: str) -> bool:
     value = vars(module)[name]
     return isinstance(value, type) and value.__module__ == getattr(module, "__name__", None)
@@ -94,11 +76,7 @@ def main() -> None:
         parts = list(path.relative_to(root).with_suffix("").parts)
         package = parts[-1] == "__init__"
         module = ".".join(parts[:-1] if package else parts)
-        tree = ast.parse(path.read_text())
-        found = list(_lazy(module, package, tree))
-        if module in sys.modules:
-            found += _pending(module, package, tree, sys.modules[module])
-        for target, names in found:
+        for target, names in _lazy(module, package, ast.parse(path.read_text())):
             lines.append(f"lazy {module} {target} {','.join(names)}".rstrip())
     sys.stdout.write("\n".join(dict.fromkeys(lines)) + "\n")
 

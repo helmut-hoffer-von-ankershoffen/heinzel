@@ -163,19 +163,6 @@ test("resume and same-track reselection preserve position; selecting another pla
 });
 
 
-test("choosing another track while paused moves to it and starts it", async () => {
-  const f = transportFixture();
-  await f.transport.handle("play");
-  f.advance(30);
-  await f.transport.handle("pause");
-  const chosen = await f.transport.handle("select", { trackID: album.tracks[1].id });
-  assert.equal(chosen.media.selectedTrackID, album.tracks[1].id);
-  assert.equal(chosen.positionSeconds, 0);
-  assert.equal(chosen.playing, true);
-  assert.equal(f.calls.at(-1), "play");
-  await f.transport.handle("pause");
-});
-
 test("seek is bound to the loaded track and moves the actual album audio element", async () => {
   const f = transportFixture();
   const trackID = album.tracks[0].id;

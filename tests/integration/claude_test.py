@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from mcp import Client
 from typer.testing import CliRunner
 
 from heinzel import Config, Settings
-from heinzel.heads import web
+from heinzel.heads import api, mcp, web
 from heinzel.heads.cli import build
 from heinzel.modules.system.claude._switch import switch_file
-from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -73,21 +73,28 @@ def test_the_web_head_lists_behind_its_token(kernel):
 
 
 def test_the_rest_head_counts_and_names_nothing(kernel):
-    with pytest.raises(OperationNotExposedError):
-        operate("api", kernel, "system.claude.list")
-    summary = operate("api", kernel, "system.claude.summary")
-    assert summary.status == 200
-    assert summary.payload["servers"] == {"code-user": 1}
-    assert "tickets" not in summary.detail
+    client = TestClient(api.build(kernel, port=8000), base_url="http://localhost:8000")
+    assert client.get("/system/claude/list").status_code == 404
+    summary = client.get("/system/claude/summary")
+    assert summary.status_code == 200
+    assert summary.json()["servers"] == {"code-user": 1}
+    assert "tickets" not in summary.text
 
 
 def test_the_mcp_head_counts_and_names_nothing(kernel):
-    with pytest.raises(OperationNotExposedError):
-        operate("mcp", kernel, "system.claude.list")
-    result = operate("mcp", kernel, "system.claude.summary")
-    assert result.payload is not None
-    assert result.payload["skills"] == {"code-user": 1}
-    assert "tickets" not in json.dumps(result.payload)
+    async def scenario() -> None:
+        async with Client(mcp.build(kernel)) as client:
+            names = {tool.name for tool in (await client.list_tools()).tools}
+            assert "system_claude_summary" in names
+            assert "system_claude_list" not in names
+            result = await client.call_tool("system_claude_summary", {})
+            assert result.structured_content is not None
+            assert result.structured_content["skills"] == {"code-user": 1}
+            assert "tickets" not in json.dumps(result.structured_content)
+
+    import anyio
+
+    anyio.run(scenario)
 
 
 def test_the_cli_switches_a_server_off_and_on_and_shows_the_notice_until_acknowledged(kernel):
@@ -138,11 +145,19 @@ def test_the_web_head_switches_behind_its_token(kernel):
 
 
 def test_an_agent_cannot_switch_a_server_over_rest_or_mcp(kernel):
-    for head in ("api", "mcp"):
-        for operation in ("enable", "disable", "acknowledge"):
-            with pytest.raises(OperationNotExposedError):
-                operate(head, kernel, f"system.claude.{operation}", server="code-user:tickets")
-    assert operate("api", kernel, "system.claude.summary").payload["enabled"] == 1
+    client = TestClient(api.build(kernel, port=8000), base_url="http://localhost:8000")
+    for operation in ("enable", "disable", "acknowledge"):
+        assert client.post(f"/system/claude/{operation}", params={"server": "code-user:tickets"}).status_code == 404
+    assert client.get("/system/claude/summary").json()["enabled"] == 1
+
+    async def scenario() -> None:
+        async with Client(mcp.build(kernel)) as mcp_client:
+            names = {tool.name for tool in (await mcp_client.list_tools()).tools}
+            assert not {"system_claude_enable", "system_claude_disable", "system_claude_acknowledge"} & names
+
+    import anyio
+
+    anyio.run(scenario)
 
 
 @pytest.mark.parametrize("route", ["project-file", "config-set"])

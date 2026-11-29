@@ -487,14 +487,6 @@ def test_intro_names_combine_members_in_order():
     assert chain.intro_from(["docs: x"]) == "Reliability and maintenance fixes."
 
 
-def test_intro_names_integrated_changes_in_order():
-    message = (
-        "feat: integrate Heinzel 0.9.59 (#1010)\n\nSummary.\n\nIntegrated changes:\n\n"
-        "- Integrates feat(web): first (#5) [bead ab12c]\n- Integrates fix: second\n  wrapped\n"
-    )
-    assert chain.commit_subjects(message) == ["feat(web): first (#5)", "fix: second wrapped"]
-
-
 def test_the_notes_must_name_every_commit_and_every_combine_member():
     notes = f"- a ([abc]({TIP})) ([#5](u))"
     commits = [
@@ -1462,16 +1454,11 @@ def test_hosted_release_writes_stay_inactive_until_queue_and_freeze_are_protecte
     assert "token probes are disabled" in mode
     assert "hosted release writes require the protected freeze and queue integration" in mode
     assert "dry=false" not in mode
-    source = yaml.load((workflows / "release-freeze.yml").read_text(), Loader=yaml.BaseLoader)
-    assert "workflow_call" not in source["on"]
-    for job_name in ("freeze", "sync"):
-        assert source["jobs"][job_name]["if"] == "github.event_name == 'workflow_call'"
-    # ADR 0172: the tail runs, dispatched on main by Release tag after Publish (or again to resume); never called.
-    tail = yaml.load((workflows / "release-tail.yml").read_text(), Loader=yaml.BaseLoader)
-    assert "workflow_call" not in tail["on"]
-    assert (
-        tail["jobs"]["publish"]["if"] == "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
-    )
+    for workflow, job_names in (("release-freeze.yml", ("freeze", "sync")), ("release-tail.yml", ("publish",))):
+        source = yaml.load((workflows / workflow).read_text(), Loader=yaml.BaseLoader)
+        assert "workflow_call" not in source["on"]
+        for job_name in job_names:
+            assert source["jobs"][job_name]["if"] == "github.event_name == 'workflow_call'"
     publish = (workflows / "publish.yml").read_text()
     assert "DEFER_LATEST: ${{ steps.latest.outputs.defer_latest }}" in publish
     assert "true) latest=(--latest=false) ;;" in publish

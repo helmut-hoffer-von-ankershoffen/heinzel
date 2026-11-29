@@ -1,9 +1,5 @@
 """The runner's host-derived, private configuration change detector."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.runner._models",
-]
-
 import hashlib
 import json
 

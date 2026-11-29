@@ -11,10 +11,6 @@ what the 1:1 is about), no address, and no counts or dates of how often someone 
 counts), so it may reach a prompt.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.directory._models",
-]
-
 import itertools
 import statistics
 from collections import Counter

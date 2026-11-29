@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
 from tests.e2e.web_ui_test import environment, web_build  # noqa: F401 - pytest fixture
 
 pytestmark = pytest.mark.e2e
@@ -41,14 +40,14 @@ def test_client_install_survives_dialog_close_and_reopen(environment, tmp_path):
             env={**env, "PLAYWRIGHT_BROWSER": fixture_env.get("PLAYWRIGHT_BROWSER", "chromium")},
             capture_output=True,
             text=True,
-            timeout=scaled(180),
+            timeout=180,
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
         assert "shared client install confirmation, progress, and recovery passed" in result.stdout
     finally:
         server.terminate()
-        server.wait(timeout=scaled(30))
+        server.wait(timeout=30)
         for stream in (server.stdout, server.stderr):
             if stream:
                 stream.close()

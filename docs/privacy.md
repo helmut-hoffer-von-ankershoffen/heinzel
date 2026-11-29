@@ -5,14 +5,13 @@ description: What data is processed when you visit heinzel.team or use the hz ap
 
 # Privacy notice
 
-*Status: 28 November 2026.*
+*Status: 22 November 2026.*
 
 ## In short
 
 - Visiting this website sets **no cookies** and uses **no analytics, tracking or advertising services**. It loads
-  **no fonts, scripts or videos from third parties**. The only images from third parties are the five status badges
-  on the homepage, which your browser loads from `img.shields.io` and `sonarcloud.io` (section 7); otherwise your
-  browser contacts only `heinzel.team`. A real browser checks this automatically with every change to the website.
+  **no fonts, scripts, images or videos from third parties**: your browser contacts only `heinzel.team`. A real browser
+  checks this automatically with every change to the website.
 - The website is hosted on **GitHub Pages**. GitHub necessarily processes your IP address when you visit
   (section 3).
 - The **hz app** runs on your computer. It sends **no telemetry** to us (section 9).
@@ -101,18 +100,9 @@ you follow a link** do you leave this website, and the operator of the target si
 privacy notice (for YouTube: Google Ireland Limited or Google LLC). Videos or thumbnails from YouTube are neither
 embedded nor preloaded on this website.
 
-Images from other repositories (screenshots) are downloaded once when the website is built and served from
-`heinzel.team`; your browser does not fetch them from third parties.
-
-**Status badges on the homepage.** The homepage shows five status badges (license, OpenSSF Best Practices, CodeQL,
-quality gate and security rating) so that they show the current state. Your browser loads them when you open the
-homepage: four from `img.shields.io` (Shields.io) and one from `sonarcloud.io` (SonarCloud). Like any web server,
-these services receive your IP address and the usual request data (the badge's address, the time, your browser's
-identification and the page that embeds it). No cookies are set by us for this. Their own privacy notices apply.
-
-- *Purpose:* show the project's current license and quality checks before you install it.
-- *Legal basis:* Art. 6(1)(f) GDPR (legitimate interest in showing current, verifiable project checks).
-- *Recipients:* the operators of Shields.io and SonarCloud.
+Images from other repositories (screenshots, status badges) are downloaded once when the website is built and served
+from `heinzel.team`; your browser does not fetch them from third parties. Status badges therefore show the state at the
+last build of the website, which is refreshed hourly.
 
 ## 8. Disclosure
 

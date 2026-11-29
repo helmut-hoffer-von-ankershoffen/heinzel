@@ -26,12 +26,11 @@ export function RecentClients() {
   return (
     <section className="mt-4 min-w-0" aria-label="Recent workspace use">
       <h3 className="font-medium">Recent workspace use</h3>
-      <Note
-        line="API use since this server started; not live connections."
-        details="Aggregate authenticated API use of this workspace server since its last start. Fresh means within two
-        hours; stale means within 30 days. This does not show live connections. Client type, OS flavor, version and
-        app capabilities are unknown."
-      />
+      <p className="text-muted-foreground">
+        Aggregate authenticated API use of this workspace server since its last start. Fresh means within two hours;
+        stale means within 30 days. This does not show live connections. Client type, OS flavor, version and app
+        capabilities are unknown.
+      </p>
       <DesktopObservations />
       {query.isError ? (
         <p>Client observations unavailable.</p>
@@ -52,33 +51,8 @@ export function RecentClients() {
   );
 }
 
-/** One line for the reader; the full explanation stays one click away. */
-function Note({ line, details }: { line: string; details: string }) {
-  return (
-    <div className="text-muted-foreground">
-      <p>{line}</p>
-      <details>
-        <summary className="cursor-pointer">Details</summary>
-        <p className="mt-1">{details.replace(/\s+/g, " ")}</p>
-      </details>
-    </div>
-  );
-}
-
-const PLATFORMS: Record<string, string> = { iphone: "iPhone", ipad: "iPad", mac: "Mac", electron: "Electron" };
-
-/** The platform the server agreed on; older servers send none, so the app kind decides what it can. */
-function platformLabel(row: DesktopObservation): string {
-  const named = typeof row.platform === "string" ? PLATFORMS[row.platform] : undefined;
-  if (named) return named;
-  if (row.labels?.flavor === "electron") return "Electron";
-  if (row.labels?.flavor === "native") return "Mac";
-  return "unknown";
-}
-
 type DesktopObservation = {
-  labels?: { flavor?: string; machine?: string; app_version?: string; platform?: string };
-  platform?: string;
+  labels?: { flavor?: string; machine?: string; app_version?: string };
   identity_provenance?: string;
   device_id?: string | null;
   last_seen?: string | null;
@@ -145,30 +119,29 @@ function DesktopObservations() {
     refetchInterval: 60_000,
   });
   return (
-    <section className="mt-3 min-w-0" aria-label="Recently observed apps">
-      <h3 className="font-medium">Recently observed apps</h3>
-      <Note
-        line="Mac, iPhone, iPad and Electron apps, as each reports itself."
-        details="App kind, device label and app version are self-reported. Device credentials identify a paired device;
-        session observations only group matching labels, which can collide or change on rename. Last use is a
-        successful API request, not an open or live connection. The platform is the one the app's kind and its own
-        claim agree on. Transport and capabilities are unknown. History clears when the server restarts; unlabelled
-        and older clients may be absent."
-      />
+    <section className="mt-3 min-w-0" aria-label="Recently observed desktop apps">
+      <h3 className="font-medium">Recently observed desktop apps</h3>
+      <p className="text-muted-foreground">
+        App kind, device label and app version are self-reported. Device credentials identify a paired device; session
+        observations only group matching labels, which can collide or change on rename. Last use is a successful API
+        request, not an open or live connection. Platform, transport and capabilities are unknown. History clears when
+        the server restarts; unlabelled and older clients may be absent.
+      </p>
       {query.isError ? (
-        <p>App observations unavailable.</p>
+        <p>Desktop observations unavailable.</p>
       ) : query.data === null ? (
-        <p>This server does not support app observations.</p>
+        <p>This server does not support desktop observations.</p>
       ) : !query.data ? (
-        <p>Loading app observations…</p>
+        <p>Loading desktop observations…</p>
       ) : query.data.length === 0 ? (
-        <p>No retained app observations.</p>
+        <p>No retained desktop observations.</p>
       ) : (
         <ul>
           {keyedObservations(query.data).map(({ row, key }) => (
             <li key={key} className="mt-2 min-w-0 break-words">
               <p>
-                {platformLabel(row)} · {label(row.labels?.machine)} · App version {label(row.labels?.app_version)}
+                {label(row.labels?.flavor)} · {label(row.labels?.machine)} · App version{" "}
+                {label(row.labels?.app_version)}
               </p>
               <p>
                 {row.presence === "fresh" ? "Fresh" : row.presence === "stale" ? "Stale" : "Unknown age"} observation ·

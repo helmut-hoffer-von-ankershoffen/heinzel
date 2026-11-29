@@ -4,10 +4,6 @@ Pure functions of the settings, the profile's working hours, the time and the no
 rule is a unit test with a fixed clock.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.notify._models",
-]
-
 import json
 import os
 import re

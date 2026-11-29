@@ -1,10 +1,5 @@
 """Service of the theme module: the themes plugins offer, ties decided by layer order, and `[system.theme] name`."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.theme._models",
-    "heinzel.modules.system.theme._paper",
-]
-
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor

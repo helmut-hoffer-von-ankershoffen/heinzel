@@ -8,8 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
-
 pytestmark = pytest.mark.integration
 
 
@@ -27,7 +25,7 @@ def _assert_nested_failure_hides_secret(test, expected):
         env=env,
         capture_output=True,
         text=True,
-        timeout=scaled(15),
+        timeout=15,
         check=False,
     )
     assert result.returncode != 0

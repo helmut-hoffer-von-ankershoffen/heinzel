@@ -5,11 +5,6 @@ in your user configuration, `[org]`; nothing about you is written to a repositor
 for `ProfileService` by type to learn who is acting.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.org._reminder_service",
-    "heinzel.modules.org._reminder_worker",
-]
-
 from collections.abc import Mapping
 from typing import Annotated, Any
 
@@ -22,7 +17,6 @@ from heinzel import (
     Check,
     ConfigEditor,
     HeinzelError,
-    JobInactive,
     Kernel,
     Module,
     NoticeKind,
@@ -30,9 +24,8 @@ from heinzel import (
     Prompter,
     Status,
 )
-from heinzel.kernel import CapabilityView, DaemonAttestation
+from heinzel.kernel import CapabilityView
 from heinzel.modules.org._agenda import (
-    CALENDAR,
     Agenda,
     CalendarSelection,
     CalendarWeek,
@@ -45,15 +38,8 @@ from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
 from heinzel.modules.org._reminder_service import Profile as ReminderProfile
-from heinzel.modules.org._reminder_service import (
-    home_relative,
-    lifecycle,
-    retire,
-    unit_path,
-    unit_state,
-    verify_binding,
-)
 from heinzel.modules.org._reminder_service import install as install_reminders
+from heinzel.modules.org._reminder_service import lifecycle, verify_binding
 from heinzel.modules.org._reminder_service import status as reminder_service_status
 from heinzel.modules.org._reminder_service import uninstall as uninstall_reminders
 from heinzel.modules.org._reminder_worker import WorkerReads
@@ -77,7 +63,7 @@ def render_profile(profile: Profile) -> RenderableType:
 
 module = Module("org", "Your profile, and the team, org and company you work with.")
 module.settings(OrgSettings)
-module.service(ProfileService, ProfileService.from_config)
+module.service(ProfileService)
 module.service(CalendarMaintenance)
 module.service(SyncService)
 
@@ -105,9 +91,7 @@ def agenda(calendar: Calendar, view: CapabilityView, settings: OrgSettings) -> A
     return read_agenda(calendar, view, local_now(settings.timezone))
 
 
-# The separate login worker of ADR 0126, kept for the tick mode: with the resident background service reminders are its
-# task, so the web app offers turning on the background service instead (ADR 0169).
-@module.operation(name="calendar-reminders-install", read_only=False, heads={"cli"})
+@module.operation(name="calendar-reminders-install", read_only=False, heads={"cli", "web"})
 def calendar_reminders_install(
     confirm: Annotated[
         bool, Field(description="Confirm installing a persistent login worker for this profile.")
@@ -143,57 +127,13 @@ class CalendarReminderStatus(BaseModel):
     """Whether calendar reads are enabled and what the supervisor reports."""
 
     enabled: bool = Field(description="Whether this profile permits background calendar reads and reminders.")
-    service: str = Field(
-        description="running, paused (the background service is paused), not installed, loaded, unknown, changed "
-        "(the separate reminder service was changed outside Heinzel) or unverified (it runs another hz)."
-    )
-    owner: str | None = Field(
-        default=None, description="Who runs them: daemon (the background service) or worker (the separate service)."
-    )
-    unit: str | None = Field(
-        default=None, description="The changed or unverified separate reminder service file, home as ~."
-    )
-
-
-REMINDER_TASK = "org:calendar-reminders"
+    service: str = Field(description="The local supervisor state for the selected calendar reminder profile.")
 
 
 @module.operation(name="calendar-reminders-status", heads={"cli", "web"})
-def calendar_reminders_status(notifications: Notifications, kernel: Kernel) -> CalendarReminderStatus:
-    """Show calendar reminder consent and who delivers them: the background service or the separate worker."""
-    enabled = notifications.enabled(NoticeKind.CALENDAR)
-    daemon = kernel.resolve(DaemonAttestation) if kernel.provides(DaemonAttestation) else None
-    if daemon is not None and daemon.task_running(REMINDER_TASK):
-        return CalendarReminderStatus(enabled=enabled, service="running", owner="daemon")
-    service = reminder_service_status()
-    if service in {"changed", "unverified"}:
-        path = unit_path()
-        return CalendarReminderStatus(
-            enabled=enabled, service=service, unit=home_relative(path) if path is not None else None
-        )
-    if service == "not installed" and daemon is not None and daemon.paused():
-        return CalendarReminderStatus(enabled=enabled, service="paused", owner="daemon")
-    return CalendarReminderStatus(
-        enabled=enabled, service=service, owner="worker" if service in {"running", "loaded"} else None
-    )
-
-
-# Reminders as a task of the resident background service (ADR 0169): it runs 0126's worker cycle under the same
-# consent and maintenance locks, and retires the separate worker unit for this profile when that is unchanged.
-@module.job(resident=True, name="calendar-reminders")
-def calendar_reminders(kernel: Kernel, notifications: Notifications, view: CapabilityView) -> JobInactive | None:
-    """Deliver meeting reminders on time, refreshing your calendar about every 30 seconds."""
-    if not notifications.enabled(NoticeKind.CALENDAR):
-        return JobInactive(reason="Calendar reminders are off.")
-    if view.serves(CALENDAR)[0] is None:
-        return JobInactive(reason="No calendar is connected.")
-    selected = ReminderProfile.selected()
-    if retire(selected) in {"changed", "unverified", "kept"}:
-        return JobInactive(
-            reason="The separate reminder service was changed outside Heinzel and still runs; doctor names it."
-        )
-    run_reminders(WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected)), notifications)
-    return None
+def calendar_reminders_status(notifications: Notifications) -> CalendarReminderStatus:
+    """Show calendar reminder consent and the supervised worker's state."""
+    return CalendarReminderStatus(enabled=notifications.enabled(NoticeKind.CALENDAR), service=reminder_service_status())
 
 
 @module.operation(name="calendar-reminder-worker", read_only=False, heads={"cli"})
@@ -271,29 +211,7 @@ def profile(service: ProfileService, recommendations: SyncService) -> list[Check
             *drift,
         ]
     detail = f"{found.handle}, {found.role}, {found.timezone} {found.working_hours}"
-    return [Check(name="profile", status=Status.UP, detail=detail), *drift, *_reminder_unit_checks()]
-
-
-def _reminder_unit_checks() -> list[Check]:
-    """A separate reminder service changed outside Heinzel: name it and how to remove it (isjn, ADR 0133)."""
-    state, path = unit_state(), unit_path()
-    if state not in {"changed", "unverified"} or path is None:
-        return []
-    shown = home_relative(path)
-    stop = (
-        f"launchctl bootout gui/$(id -u) {shown}"
-        if path.suffix == ".plist"
-        else f"systemctl --user disable --now {path.name}"
-    )
-    reason = "was changed outside Heinzel" if state == "changed" else "runs another hz than this one"
-    return [
-        Check(
-            name="calendar reminder service",
-            status=Status.DEGRADED,
-            detail=f"{shown} {reason}, so Heinzel leaves it alone",
-            fix=f"Stop it with `{stop}` and delete {shown}; the background service then delivers reminders",
-        )
-    ]
+    return [Check(name="profile", status=Status.UP, detail=detail), *drift]
 
 
 def _accepts(arguments: Mapping[str, Any]) -> bool:

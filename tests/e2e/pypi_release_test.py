@@ -10,8 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
-
 pytestmark = pytest.mark.e2e
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("pypi_release", ROOT / "scripts/pypi_release.py")
@@ -27,7 +25,7 @@ def test_current_built_wheel_provides_the_isolated_launchers(tmp_path):
         cwd=ROOT,
         check=True,
         capture_output=True,
-        timeout=scaled(300),
+        timeout=300,
     )
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     # SDK wheels built on Linux need not contain the macOS notifier. The release build supplies and validates it.

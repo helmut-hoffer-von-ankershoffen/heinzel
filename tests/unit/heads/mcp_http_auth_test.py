@@ -259,14 +259,3 @@ def test_a_refused_token_is_logged_with_its_reason_but_never_the_token(kernel, t
     assert wrong not in logged
     assert token not in logged
     assert record.sha256 not in logged
-
-
-def test_existing_verifier_observes_revocation_without_rebuilding(tokens):
-    record, token = tokens.create("codex", "read")
-    verifier = mcp.TokenVerifier(tokens)
-    access = anyio.run(verifier.verify_token, token)
-    assert access is not None
-    assert access.client_id == record.id
-    assert access.subject == record.actor
-    tokens.revoke(record.id)
-    assert anyio.run(verifier.verify_token, token) is None

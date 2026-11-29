@@ -1,11 +1,5 @@
 """Service of the system module."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system",
-    "heinzel.modules.system._models",
-    "heinzel.modules.system._pypi",
-]
-
 import contextlib
 import hashlib
 import importlib.metadata

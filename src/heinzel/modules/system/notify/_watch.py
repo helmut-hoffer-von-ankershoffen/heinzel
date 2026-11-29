@@ -4,11 +4,6 @@ It runs at the end of a tick, before notices pop up, rather than as a job of its
 hourly receipt for it would say nothing a notice doesn't.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.notify._channels",
-    "heinzel.modules.system.notify._resolve",
-]
-
 import logging
 from datetime import datetime
 

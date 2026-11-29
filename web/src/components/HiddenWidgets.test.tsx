@@ -13,13 +13,13 @@ const hidden = [
 
 describe("The list of hidden widgets", () => {
   it("is not there while nothing is hidden", () => {
-    const { container } = render(<HiddenWidgets hidden={[]} restore={async () => {}} restoreAll={async () => {}} />);
+    const { container } = render(<HiddenWidgets hidden={[]} restore={async () => {}} />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it("counts what is hidden and opens a list with a Restore per widget", async () => {
     const user = userEvent.setup();
-    render(<HiddenWidgets hidden={hidden} restore={async () => {}} restoreAll={async () => {}} />);
+    render(<HiddenWidgets hidden={hidden} restore={async () => {}} />);
     await user.click(screen.getByRole("button", { name: "Hidden widgets (2)" }));
     const dialog = screen.getByRole("dialog", { name: "Hidden widgets" });
     expect(dialog).toHaveTextContent("Weather");
@@ -33,14 +33,12 @@ describe("The list of hidden widgets", () => {
   it("restores one widget or all of them", async () => {
     const user = userEvent.setup();
     const restore = vi.fn(async () => {});
-    const restoreAll = vi.fn(async () => {});
-    render(<HiddenWidgets hidden={hidden} restore={restore} restoreAll={restoreAll} />);
+    render(<HiddenWidgets hidden={hidden} restore={restore} />);
     await user.click(screen.getByRole("button", { name: "Hidden widgets (2)" }));
     await user.click(screen.getByRole("button", { name: "Restore Mail" }));
     expect(restore).toHaveBeenLastCalledWith(["mail.card"]);
     await user.click(screen.getByRole("button", { name: "Restore all" }));
-    expect(restoreAll).toHaveBeenCalledTimes(1);
-    expect(restore).toHaveBeenCalledTimes(1);
+    expect(restore).toHaveBeenLastCalledWith(["weather.card", "mail.card"]);
   });
 
   it("closes on Escape and when the person presses outside it", async () => {
@@ -48,7 +46,7 @@ describe("The list of hidden widgets", () => {
     render(
       <div>
         <button type="button">outside</button>
-        <HiddenWidgets hidden={hidden} restore={async () => {}} restoreAll={async () => {}} />
+        <HiddenWidgets hidden={hidden} restore={async () => {}} />
       </div>,
     );
     const trigger = screen.getByRole("button", { name: "Hidden widgets (2)" });
@@ -63,11 +61,9 @@ describe("The list of hidden widgets", () => {
 
   it("closes by itself once the last widget is restored", async () => {
     const user = userEvent.setup();
-    const { rerender } = render(
-      <HiddenWidgets hidden={hidden.slice(0, 1)} restore={async () => {}} restoreAll={async () => {}} />,
-    );
+    const { rerender } = render(<HiddenWidgets hidden={hidden.slice(0, 1)} restore={async () => {}} />);
     await user.click(screen.getByRole("button", { name: "Hidden widgets (1)" }));
-    rerender(<HiddenWidgets hidden={[]} restore={async () => {}} restoreAll={async () => {}} />);
+    rerender(<HiddenWidgets hidden={[]} restore={async () => {}} />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
@@ -151,35 +147,5 @@ describe("Widget visibility", () => {
         return `${url.pathname.split("/").pop()} ${url.searchParams.get("item")} ${url.searchParams.get("slot")}`;
       });
     expect(writes).toEqual(["show a today", "show b today", "hide c today"]);
-  });
-
-  it("lists a merged card once under its new id and sends a retired id's call to it", async () => {
-    const { calls } = mockApi({
-      "/api/system/ui/list": [
-        { ...item("weather:weather-today", "widget", false, true), replaces: ["weather:forecast-today"] },
-        item("weather:forecast-today", "widget", false, true), // an older listing that still names the retired id
-      ],
-      "/api/system/ui/show": {},
-    });
-    const { result } = renderHook(() => useWidgetVisibility(), { wrapper });
-    await waitFor(() => expect(result.current.hidden.map((w) => w.id)).toEqual(["weather:weather-today"]));
-    await result.current.restore(["weather:forecast-today", "weather:weather-today"]);
-    const writes = calls
-      .filter((request) => request.method === "POST")
-      .map((request) => new URL(request.url).searchParams.get("item"));
-    expect(writes).toEqual(["weather:weather-today"]);
-  });
-
-  it("restores all of them in one call on the Today slot", async () => {
-    const { calls } = mockApi({ "/api/system/ui/list": [], "/api/system/ui/restore": [] });
-    const { result } = renderHook(() => useWidgetVisibility(), { wrapper });
-    await result.current.restoreAll();
-    const writes = calls
-      .filter((request) => request.method === "POST")
-      .map((request) => {
-        const url = new URL(request.url);
-        return `${url.pathname} ${url.searchParams.get("slot")}`;
-      });
-    expect(writes).toEqual(["/api/system/ui/restore today"]);
   });
 });

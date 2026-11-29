@@ -814,7 +814,7 @@ describe("PluginsSection", () => {
     phaseEvents = [
       phase("install", "Installing heinzel-crm", "pending"),
       phase("install", "Installing heinzel-crm", "done"),
-      phase("verify", "Checking the plugin installation", "done"),
+      phase("verify", "Verifying the plugin installation", "done"),
       phase("needs:heinzel-auth", "Plugin heinzel-auth, which heinzel-crm needs", "done", "Installed with it: 1.0.0"),
       phase("record", "Recording the add", "done"),
     ].join("");
@@ -1149,7 +1149,7 @@ describe("PluginsSection", () => {
     expect(within(preview).getByText(/private repository/)).toBeInTheDocument();
     expect(
       within(preview).getByRole("link", {
-        name: "Open github.com/acme-example/heinzel-crm",
+        name: "github.com/acme-example/heinzel-crm",
       }),
     ).toHaveAttribute("href", candidate.url);
     await expectAccessible(document.body);
@@ -1165,10 +1165,10 @@ describe("PluginsSection", () => {
     const plan = [
       "Preserving your open work",
       "Installing heinzel-crm",
-      "Restarting Heinzelmännchen",
-      "Waiting for Heinzelmännchen to come back",
+      "Restarting hz",
+      "Waiting for hz to come back",
       "Reloading the page",
-      "Checking the plugin installation",
+      "Checking that the plugin is installed",
     ];
     expect(steps).toHaveLength(plan.length);
     expect(steps.map((step, index) => step.textContent?.startsWith(plan[index] ?? "-"))).toEqual(plan.map(() => true));
@@ -1207,7 +1207,7 @@ describe("PluginsSection", () => {
     async (action) => {
       confirmedStreamDelay = 4_250;
       phaseEvents = [
-        'event: phase\ndata: {"id":"verify","label":"Checking the plugin installation","state":"done"}\n\n',
+        'event: phase\ndata: {"id":"verify","label":"Verifying the plugin installation","state":"done"}\n\n',
         'event: phase\ndata: {"id":"record","label":"Recording the add","state":"running"}\n\n',
       ].join("");
       const calls = serve((url) => {
@@ -1674,7 +1674,7 @@ describe("PluginsSection", () => {
     expect(screen.getByText("Disabled")).toBeInTheDocument();
     expect(
       screen.getByRole("link", {
-        name: "Open github.com/helmut-hoffer-von-ankershoffen/heinzel",
+        name: "github.com/helmut-hoffer-von-ankershoffen/heinzel",
       }),
     ).toHaveAttribute("href", installed.source_url);
   });
@@ -1711,8 +1711,7 @@ describe("PluginGallery", () => {
     const gallery = screen.getByRole("region", { name: "Screenshot gallery: Harbor" });
     const screenshots = await within(gallery).findByRole("list", { name: "Choose a screenshot" });
     const screenshot = within(screenshots).getByRole("button", { name: "Open full size: Harbor in the terminal" });
-    const thumbnail = screenshot.querySelector("img");
-    if (!thumbnail) throw new Error("thumbnail missing");
+    const thumbnail = within(screenshot).getByRole("img");
     expect(thumbnail).toHaveAttribute("loading", "lazy");
     expect(calls).toHaveLength(1);
     expect(new URL(calls[0]?.url ?? "").searchParams.get("spec")).toBe("harbor");
@@ -1740,45 +1739,6 @@ describe("PluginGallery", () => {
     await expectAccessible(container);
     await user.click(screen.getByRole("button", { name: "Screenshots for Harbor" }));
     expect(screen.queryByRole("region", { name: "Screenshot gallery: Harbor" })).not.toBeInTheDocument();
-  });
-
-  it("captions thumbnails, previews on hover and steps through the viewer", async () => {
-    serve((url) => (url.pathname === "/api/system/plugin/showcase" ? { body: GALLERY } : base(url)));
-    const user = userEvent.setup();
-    const { container } = render(
-      <Providers client={queryClient()}>
-        <PluginGallery spec="harbor" name="Harbor" privateSource={false} />
-      </Providers>,
-    );
-    const screenshots = await screen.findByRole("list", { name: "Choose a screenshot" });
-    const terminal = within(screenshots).getByRole("button", { name: "Open full size: Harbor in the terminal" });
-    expect(terminal).toHaveTextContent("Harbor in the terminal");
-    expect(within(screenshots).queryByText("CLI")).not.toBeInTheDocument();
-    const preview = container.querySelector<HTMLImageElement>("[data-plugin-gallery-preview] img");
-    expect(preview).toHaveAttribute("src", GALLERY.screenshots[0]?.url);
-    await user.hover(terminal);
-    expect(preview).toHaveAttribute("src", GALLERY.screenshots[1]?.url);
-
-    await user.click(terminal);
-    const viewer = screen.getByRole("dialog", { name: "Harbor in the terminal" });
-    await user.click(within(viewer).getByRole("button", { name: "Next screenshot" }));
-    expect(screen.getByRole("dialog", { name: "Harbor in the app" })).toBe(viewer);
-    expect(within(viewer).getByRole("img")).toHaveAttribute("src", GALLERY.screenshots[0]?.url);
-    fireEvent.keyDown(viewer, { key: "ArrowLeft" });
-    expect(viewer).toHaveAccessibleName("Harbor in the terminal");
-    fireEvent.keyDown(viewer, { key: "ArrowRight" });
-    expect(viewer).toHaveAccessibleName("Harbor in the app");
-    await user.click(within(viewer).getByRole("button", { name: "Previous screenshot" }));
-    expect(viewer).toHaveAccessibleName("Harbor in the terminal");
-    fireEvent.touchStart(viewer, { touches: [{ clientX: 200 }] });
-    fireEvent.touchEnd(viewer, { changedTouches: [{ clientX: 100 }] });
-    expect(viewer).toHaveAccessibleName("Harbor in the app");
-    expect(viewer).toHaveAttribute("open");
-    expect(viewer).toContainElement(document.activeElement as HTMLElement);
-    await user.click(within(viewer).getByRole("button", { name: "Close screenshot" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(terminal).toHaveFocus();
-    await expectAccessible(container);
   });
 
   it("never fetches or displays public image URLs for a private source", async () => {

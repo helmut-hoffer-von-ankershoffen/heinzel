@@ -251,7 +251,7 @@ def test_provider_review_cannot_coerce_fixed_json_types(connected, monkeypatch):
 def test_rolling_window_requires_fresh_review_and_advances_using_host_clock(connected):
     from datetime import UTC, datetime, timedelta
 
-    from heinzel.modules.heinzel._connected_grant_models import RollingWindowPolicy
+    from heinzel.modules.heinzel._connected_grants import RollingWindowPolicy
 
     _current, crud, session, grants, _fixed, state = connected
     instant = datetime.now(UTC)
@@ -287,7 +287,7 @@ def test_rolling_window_requires_fresh_review_and_advances_using_host_clock(conn
 def test_rolling_policy_rejects_ambiguous_or_unbounded_terms(connected):
     from pydantic import ValidationError
 
-    from heinzel.modules.heinzel._connected_grant_models import RollingWindowPolicy
+    from heinzel.modules.heinzel._connected_grants import RollingWindowPolicy
 
     _current, _crud, session, grants, _fixed, state = connected
     for back, ahead, zone in [(0, 0, "UTC"), (1, 31 * 86400, "UTC"), (0, 1, "unknown/zone")]:
@@ -443,7 +443,7 @@ def test_input_snapshot_key_loss_and_foreign_context_fail_before_provider_read(c
 def test_input_snapshot_rolling_window_does_not_fake_event_identity(connected):
     from datetime import UTC, datetime, timedelta
 
-    from heinzel.modules.heinzel._connected_grant_models import RollingWindowPolicy
+    from heinzel.modules.heinzel._connected_grants import RollingWindowPolicy
     from heinzel.modules.heinzel._input_receipts import ApprovedInputSnapshots
 
     current, crud, session, grants, _, state = connected

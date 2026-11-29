@@ -4,11 +4,6 @@ Normal indexed pages avoid reading the conversation spine; recovery may rescan i
 Cursors are navigation hints, not credentials or tamper-proof attestations.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._session_crud",
-    "heinzel.modules.heinzel._session_models",
-]
-
 import base64
 import hashlib
 

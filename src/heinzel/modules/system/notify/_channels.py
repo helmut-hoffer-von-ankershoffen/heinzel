@@ -4,12 +4,6 @@
 pop up anything says so instead of recording a notice nobody will see.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.notify._macos",
-    "heinzel.modules.system.notify._models",
-    "heinzel.modules.system.notify._native",
-]
-
 from dataclasses import dataclass
 
 from heinzel.modules.system.notify._macos import NotifierApp

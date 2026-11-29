@@ -12,10 +12,6 @@ A contract directory or file that can't be read or deleted is a problem of its o
 so one bad entry never keeps every other expired file.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._models",
-]
-
 import errno
 import os
 import stat

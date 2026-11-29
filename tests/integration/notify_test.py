@@ -12,7 +12,6 @@ from typer.testing import CliRunner
 from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
 from heinzel.heads.cli import build
-from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -61,8 +60,7 @@ def test_turned_off_it_says_how_to_turn_it_on(kernel, monkeypatch):
 
 def test_notices_are_for_the_web_head_behind_its_token_not_the_unauthenticated_rest_head(kernel):
     assert not any(item.path[:2] == ("system", "notify") for item in exposed(kernel, api.HEAD))
-    with pytest.raises(OperationNotExposedError):
-        operate("api", kernel, "system.notify.list")
+    assert TestClient(api.build(kernel, port=8000), base_url=BASE).get("/system/notify/list").status_code == 404
     client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url=BASE)
     assert client.get("/api/system/notify/list").status_code == 401
     listed = client.get("/api/system/notify/list", headers={"Authorization": f"Bearer {TOKEN}"})
@@ -77,36 +75,3 @@ def test_the_native_test_is_for_people_not_agents_over_mcp(kernel):
     assert not any(item.path == ("system", "notify", "settings") for item in exposed(kernel, "mcp"))
     assert not any(item.path == ("system", "notify", "settings") for item in exposed(kernel, api.HEAD))
     assert any(item.path == ("system", "notify", "settings") for item in exposed(kernel, "web"))
-
-
-def test_push_is_dark_and_says_how_to_switch_it_on(kernel):
-    status = json.loads(hz(kernel, "system", "notify", "push", "--json"))
-    assert status["feature"] is False
-    assert status["devices"] == []
-    assert "push_notices" in status["detail"]
-
-
-def test_a_device_registers_only_through_the_web_head_behind_its_token(kernel, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", "push_notices")
-    assert not any(item.path == ("system", "notify", "push-register") for item in exposed(kernel, "cli"))
-    assert not any(item.path == ("system", "notify", "push-register") for item in exposed(kernel, "mcp"))
-    assert not any(item.path == ("system", "notify", "push-unregister") for item in exposed(kernel, "mcp"))
-    client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url=BASE)
-    query = {
-        "device": "0f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f",
-        "name": "iPhone",
-        "platform": "ios",
-        "environment": "production",
-        "topic": "team.example.app",
-        "token": "ab" * 32,
-        "public_key": "A" * 43,
-    }
-    assert client.post("/api/system/notify/push-register", json=query).status_code == 401
-    # Through the token, the JSON body reaches the operation: a sandbox build is refused there, before any relay call.
-    sent = client.post(
-        "/api/system/notify/push-register",
-        json=query | {"environment": "sandbox"},
-        headers={"Authorization": f"Bearer {TOKEN}"},
-    )
-    assert sent.status_code != 422, sent.text
-    assert "TestFlight" in sent.text

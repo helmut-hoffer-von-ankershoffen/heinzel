@@ -699,6 +699,62 @@
       "maintained": true
     },
     {
+      "name": "heinzel-issues",
+      "title": "Issues",
+      "id": "heinzel-issues-c2a5f0ee73",
+      "summary": "Report a problem or request something, and see when it is done and released; needs a Beads database you can write to.",
+      "category": "utilities",
+      "highlights": [
+        "Report a problem or request something in plain words",
+        "See Received, Being worked on or Done, and the release that shipped it",
+        "A notice when something changes; any tracker behind one contract, Beads built in",
+        "For maintainers: needs a Beads database you can write to (today the private management repository); until then it only says how to set it up"
+      ],
+      "version": "0.2.3",
+      "core": "<0.10,>=0.9.31",
+      "declares_standard": false,
+      "included_version": "",
+      "provides": [],
+      "requires": [
+        "core:plugin-api@1"
+      ],
+      "sibling_plugins": [],
+      "source": {
+        "repository": "helmut-hoffer-von-ankershoffen/heinzel-plugins",
+        "revision": "cf3be1812333e34c2c773ea741abce9ec7ba8034",
+        "visibility": "public"
+      },
+      "directory": "plugins/heinzel-issues",
+      "url": "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/cf3be1812333e34c2c773ea741abce9ec7ba8034/plugins/heinzel-issues",
+      "install": "hz system plugin add 'git+https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins.git@cf3be1812333e34c2c773ea741abce9ec7ba8034#subdirectory=plugins/heinzel-issues'",
+      "themes": [],
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/cf3be1812333e34c2c773ea741abce9ec7ba8034/plugins/heinzel-issues/docs/assets/screenshots/issues-page.png",
+          "surface": "ui",
+          "caption": "Three fictional reports: received, being worked on, and released in 0.9.27 — with a form to send another"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/cf3be1812333e34c2c773ea741abce9ec7ba8034/plugins/heinzel-issues/docs/assets/screenshots/report-history.png",
+          "surface": "ui",
+          "caption": "A fictional report opened: what was sent, the file sent with it, and its history up to the release"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/cf3be1812333e34c2c773ea741abce9ec7ba8034/plugins/heinzel-issues/docs/assets/screenshots/today-open-reports.png",
+          "surface": "ui",
+          "caption": "Your open fictional reports and requests on Today, in dark mode; done ones leave the list"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/cf3be1812333e34c2c773ea741abce9ec7ba8034/plugins/heinzel-issues/docs/assets/screenshots/cli-list.png",
+          "surface": "cli",
+          "caption": "The same fictional reports and their plain states through the real CLI"
+        }
+      ],
+      "soundscapes": [],
+      "artwork": [],
+      "maintained": true
+    },
+    {
       "name": "heinzel-resource",
       "title": "System Resources",
       "id": "heinzel-resource-c3ccd26ae0",

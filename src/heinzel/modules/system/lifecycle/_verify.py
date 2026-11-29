@@ -5,16 +5,12 @@ The routes that serve this (and the streamed-body bound) stay in the web head; n
 
 import json
 import re
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from pydantic.errors import PydanticInvalidForJsonSchema, PydanticUserError
 
-from heinzel.kernel import Settings
-
-if TYPE_CHECKING:
-    from heinzel.kernel import _head_view
-
+from heinzel.kernel import Kernel, Settings
 
 _ORIGIN_POLICY = ("hz", "ui_allowed_origins")
 _FEATURE_FLAGS = ("hz", "features")
@@ -90,7 +86,7 @@ def _safe_schema(node: object, definitions: dict[str, object], seen: frozenset[s
     ) and all(_safe_schema(child, definitions, seen) for key, child in table.items() if key != "$ref")
 
 
-def loaded_settings(kernel: "_head_view.HeadKernel") -> dict[tuple[str, str], str]:
+def loaded_settings(kernel: Kernel) -> dict[tuple[str, str], str]:
     """Capture only safe declared fields; a private or secret field never becomes an equality oracle."""
     loaded: dict[tuple[str, str], str] = {}
     for section, settings in kernel.settings_of():

@@ -7,8 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
-
 pytestmark = pytest.mark.e2e
 REPO = Path(__file__).resolve().parents[2]
 
@@ -21,7 +19,7 @@ def test_private_skill_review_mobile_chromium_and_webkit():
         cwd=REPO,
         capture_output=True,
         check=True,
-        timeout=scaled(600),
+        timeout=600,
     )
     result = subprocess.run(
         [*run, "exec", "node", "e2e/private-skill-mobile.mjs"],
@@ -29,7 +27,7 @@ def test_private_skill_review_mobile_chromium_and_webkit():
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(120),
+        timeout=120,
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout.strip().splitlines()[-1]) == [

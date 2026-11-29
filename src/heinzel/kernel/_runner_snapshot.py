@@ -1,15 +1,28 @@
-"""A private, comparable snapshot of the owning runner module's current configuration.
+"""A private, comparable snapshot of the owning runner module's current configuration."""
 
-Historical import path of `heinzel.services.core._runner_snapshot`, sharing its globals, classes and patch points.
-"""
+from dataclasses import dataclass, field
 
-import sys
+from heinzel.kernel._config import Config
+from heinzel.kernel._errors import HeinzelError
 
-from heinzel.services.core import _runner_snapshot
 
-RunnerSnapshot = _runner_snapshot.RunnerSnapshot
-RunnerSnapshotProvider = _runner_snapshot.RunnerSnapshotProvider
+@dataclass(frozen=True, slots=True)
+class RunnerSnapshot:
+    """The selected executable/model and an opaque full-configuration change detector."""
 
-# Explicit re-exports advertise the historical API to static consumers. Runtime imports share the moved module's
-# globals, so a patch set at either path reaches every caller.
-sys.modules[__name__] = _runner_snapshot
+    claude_executable: str
+    model: str | None
+    revision: str = field(repr=False)
+
+
+class RunnerSnapshotProvider:
+    """Host service implemented by the runner owner, never by the model or request payload."""
+
+    def snapshot(self, _config: Config) -> RunnerSnapshot:
+        """Refuse when the owning runner module has not supplied its implementation.
+
+        Raises:
+            HeinzelError: Always for this base service.
+        """
+        msg = "The configured runner snapshot is unavailable"
+        raise HeinzelError(msg)

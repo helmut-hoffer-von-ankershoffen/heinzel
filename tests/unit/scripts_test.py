@@ -61,11 +61,8 @@ def metadata_problems(script: Path) -> list[str]:
     metadata = inline_metadata(script)
     if project_bound(script):
         problems = [] if metadata is None else ["is project-bound but has a `# /// script` block"]
-        # PyYAML has no upstream wheel for the project's Python: only the project environment has the reviewed build.
-        if not re.search(r"(?m)^[ \t]*(from|import) (heinzel|yaml)\b", text):
-            problems.append(
-                "is project-bound but imports neither heinzel nor yaml; give it a `# /// script` block instead"
-            )
+        if not re.search(r"(?m)^[ \t]*(from|import) heinzel\b", text):
+            problems.append("is project-bound but doesn't import heinzel; give it a `# /// script` block instead")
         return problems
     if metadata is None:
         return [f"has neither a `# /// script` block nor a `{PROJECT_BOUND}` comment saying why"]
@@ -129,10 +126,6 @@ def test_finds_scripts_that_declare_where_they_run_wrongly(tmp_path):
     assert metadata_problems(script) != []
     script.write_text(f"{PROJECT_BOUND}, because.\nfrom heinzel import Kernel\n", encoding="utf-8")
     assert metadata_problems(script) == []
-    script.write_text(f"{PROJECT_BOUND}, because.\nimport yaml\n", encoding="utf-8")
-    assert metadata_problems(script) == []
-    script.write_text(f"{PROJECT_BOUND}, because.\nimport yamlish\n", encoding="utf-8")
-    assert metadata_problems(script) != []
 
 
 def test_finds_scripts_run_the_wrong_way():

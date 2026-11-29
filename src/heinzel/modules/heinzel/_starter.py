@@ -5,10 +5,6 @@ inputs, requirements and publishes are commented examples. The schedule is comme
 through any head never schedules a daemon job by itself.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._models",
-]
-
 import re
 
 from heinzel.kernel import ContractTemplate

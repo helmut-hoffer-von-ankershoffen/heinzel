@@ -11,7 +11,6 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.system.lifecycle._models import Activation, RuntimeManifest
 from heinzel.modules.system.lifecycle._store import LifecycleStore, atomic_record
-from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 
@@ -157,7 +156,7 @@ os._exit(0)
             ready.register(owner.stdout, selectors.EVENT_READ)
             assert ready.select(5), "child did not reach its inherited-lease boundary"
         assert owner.stdout.readline() == "ready\n"
-        assert owner.wait(timeout=scaled(5)) == 0
+        assert owner.wait(timeout=5) == 0
         with store.lock():
             plan = store.prepare(None)
             with pytest.raises(HeinzelError, match="commands"):
@@ -172,7 +171,7 @@ os._exit(0)
             store.complete(plan.id)
     finally:
         owner.stdin.close()
-        owner.wait(timeout=scaled(5))
+        owner.wait(timeout=5)
         owner.stdout.close()
         owner.stderr.close()
 
@@ -190,7 +189,7 @@ def test_private_typed_authority_controls_do_not_take_an_ordinary_writer_lease(i
         input=json.dumps({"directory": str(store.directory), "action": "cancel", "id": str(plan.id)}),
         text=True,
         capture_output=True,
-        timeout=scaled(5),
+        timeout=5,
         check=False,
     )
     assert result.returncode == 0, result.stderr
@@ -203,7 +202,7 @@ def test_private_typed_authority_controls_do_not_take_an_ordinary_writer_lease(i
         input=json.dumps({"directory": str(store.directory), "action": "switch", "id": str(plan.id)}),
         text=True,
         capture_output=True,
-        timeout=scaled(5),
+        timeout=5,
         check=False,
     )
     assert result.returncode == 0, result.stderr

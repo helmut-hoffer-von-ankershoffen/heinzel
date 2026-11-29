@@ -11,6 +11,7 @@ import tty
 
 import anyio
 import pytest
+from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
 
 from heinzel import ActionGate, CurrentUser, HeinzelError, Module
@@ -20,7 +21,6 @@ from heinzel.kernel import ChatTool
 from heinzel.kernel.session._chat_tools import RESULT_LIMIT
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.testing import scaled
-from heinzel.testing.transports import McpHarness
 
 pytestmark = pytest.mark.unit
 
@@ -120,8 +120,7 @@ def test_a_chat_asked_for_all_tools_gets_every_tool_the_mcp_head_has_and_nothing
     assert {"notes_personal_read", "notes_personal_change"} <= private
 
     async def listed_tools(tools: str) -> set[str]:
-        harness = McpHarness(kernel, chat=open_chat(kernel), chat_tools=tools)  # type: ignore[arg-type]
-        async with harness.client() as client:
+        async with Client(mcp.build(kernel, chat=open_chat(kernel), chat_tools=tools)) as client:  # type: ignore[arg-type]
             return {tool.name for tool in (await client.list_tools()).tools}
 
     everyday = anyio.run(listed_tools, "everyday")  # the default: what a short message needs, far cheaper (ADR 0057)
@@ -152,7 +151,7 @@ def test_chat_read_uses_only_the_local_stdio_identity(kernel):
     assert json.loads(tools(kernel)["notes_authenticated_read"]()) == "mcp-stdio:private:read"
 
     async def call_and_read_schema():
-        async with McpHarness(kernel, chat=open_chat(kernel), chat_tools="all").client() as client:
+        async with Client(mcp.build(kernel, chat=open_chat(kernel), chat_tools="all")) as client:
             tool = next(tool for tool in (await client.list_tools()).tools if tool.name == "notes_authenticated_read")
             result = await client.call_tool("notes_authenticated_read", {})
             return tool, result.content[0].text
@@ -363,7 +362,7 @@ def test_schedule_approval_rejects_a_wrong_terminal_challenge_and_missing_tty(mo
             mcp._confirm_schedule_on_tty(arguments)
     # The prompt is written in bounded chunks, so one read can return only the first of them: drain what was written.
     chunks = b""
-    while select.select([master], [], [], scaled(0.5))[0]:
+    while select.select([master], [], [], 0.5)[0]:
         chunks += os.read(master, 4096)
     prompt = chunks.decode("utf-8")
     os.close(master)
@@ -374,7 +373,7 @@ def test_schedule_approval_rejects_a_wrong_terminal_challenge_and_missing_tty(mo
 def test_chat_server_fails_closed_for_non_stdio_transport_before_exposing_or_invoking_tools(kernel, ran):
     gate = kernel.resolve(ActionGate)
     with pytest.raises(HeinzelError, match="served over stdio only"):
-        McpHarness(kernel, "streamable-http", chat=open_chat(kernel))
+        mcp.build(kernel, "streamable-http", chat=open_chat(kernel))
     # No server or privileged confirmation consumer is returned for model callers on the unauthenticated port.
     assert gate.calls == []
     assert ran == []

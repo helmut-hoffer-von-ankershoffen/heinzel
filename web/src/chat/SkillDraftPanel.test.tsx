@@ -8,21 +8,6 @@ const sessionId = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 afterEach(() => sessionStorage.clear());
 
 describe("private skill draft review", () => {
-  it("offers the configured team as the reference of the team scope, and takes another", async () => {
-    mockApi({});
-    const user = userEvent.setup();
-    render(<SkillDraftPanel sessionId={sessionId} team="Payments" />);
-    await user.click(screen.getByText("Skill draft"));
-    await user.selectOptions(screen.getByLabelText("Requested sharing scope"), "team");
-    const reference = screen.getByRole("combobox", { name: "Scope reference" });
-    await user.click(reference);
-    await user.click(screen.getByRole("option", { name: /Payments \(your team\)/ }));
-    expect(reference).toHaveValue("Payments");
-    await user.clear(reference);
-    await user.type(reference, "team-2");
-    expect(reference).toHaveValue("team-2");
-  });
-
   it("reviews exact files and sharing intent before saving without publishing", async () => {
     let stored: Record<string, unknown> | null = null;
     const { calls } = mockApi({

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, unwrap } from "./client";
-import { keys } from "./keys";
+import { keys } from "./queries";
 
 function useVisible() {
   const [visible, setVisible] = useState(() => document.visibilityState !== "hidden");
@@ -16,7 +16,7 @@ function useVisible() {
 export function useFooterHealth() {
   const visible = useVisible();
   return useQuery({
-    queryKey: keys.system.doctor,
+    queryKey: keys.doctor,
     queryFn: ({ signal }) => unwrap(api.GET("/system/doctor", { signal })),
     enabled: visible,
     staleTime: 0,

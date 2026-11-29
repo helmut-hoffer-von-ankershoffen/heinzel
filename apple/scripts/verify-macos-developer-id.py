@@ -10,9 +10,6 @@ from pathlib import Path
 APP = "team.heinzel.apple"
 WIDGET = f"{APP}.widgets"
 GROUPS = "com.apple.security.application-groups"
-KEYCHAIN = "keychain-access-groups"
-APS = "com.apple.developer.aps-environment"
-PUSH_GROUP = "team.heinzel.push"
 
 
 def require(condition: object, message: str) -> None:
@@ -26,19 +23,9 @@ def require(condition: object, message: str) -> None:
 
 
 def verify_metadata(  # noqa: PLR0913 - independent release and bundle inputs
-    bundle_id: str,
-    team: str,
-    version: str,
-    revision: str,
-    *,
-    info: dict[str, object],
-    signed: dict[str, object],
-    cloud_sign_in: bool = False,
+    bundle_id: str, team: str, version: str, revision: str, *, info: dict[str, object], signed: dict[str, object]
 ) -> str:
-    """Check that signed App Group and Keychain access agree with the runtime metadata.
-
-    iCloud sign-in is only allowed with the Keychain group of the app's own identifier; the profile that authorizes it
-    is checked separately by verify-macos-cloud.py.
+    """Check that signed App Group access agrees with the runtime metadata.
 
     Raises:
         ValueError: If the bundle metadata differs from the expected release.
@@ -58,24 +45,7 @@ def verify_metadata(  # noqa: PLR0913 - independent release and bundle inputs
     require(info.get("HeinzelWidgetEnrollmentEnabled") == "NO", "widget credential enrollment is enabled")
     if bundle_id == APP:
         require(info.get("HeinzelManagedInstall") == "YES", "not the managed desktop application")
-        expected = "YES" if cloud_sign_in else "NO"
-        require(info.get("HeinzelCloudSignIn") == expected, f"iCloud sign-in is not {expected}")
-        identifier = signed.get("com.apple.application-identifier")
-        prefix = identifier.partition(".")[0] if isinstance(identifier, str) else ""
-        # The profiled app also keeps the device's push key in its own group (ADR 0176).
-        own = (
-            [identifier, f"{prefix}.{PUSH_GROUP}"]
-            if isinstance(identifier, str) and identifier.endswith(f".{APP}")
-            else None
-        )
-        require(
-            signed.get(KEYCHAIN) == own if cloud_sign_in else KEYCHAIN not in signed,
-            "signed Keychain group differs from iCloud sign-in",
-        )
-        require(
-            signed.get(APS) == "production" if cloud_sign_in else APS not in signed,
-            "signed push environment differs from iCloud sign-in",
-        )
+        require(info.get("HeinzelCloudSignIn") == "NO", "iCloud sign-in is enabled")
     if bundle_id == WIDGET:
         extension = info.get("NSExtension")
         require(
@@ -87,9 +57,7 @@ def verify_metadata(  # noqa: PLR0913 - independent release and bundle inputs
     return build
 
 
-def verify_bundle(  # noqa: PLR0913 - independent release and bundle inputs
-    bundle: Path, bundle_id: str, team: str, version: str, revision: str, *, cloud_sign_in: bool = False
-) -> str:
+def verify_bundle(bundle: Path, bundle_id: str, team: str, version: str, revision: str) -> str:
     """Verify the certificate class, signing Team, hardened runtime, and bundle metadata."""
     bundle = bundle.resolve(strict=True)
     # This Apple leaf marker denotes a Developer ID Application certificate.
@@ -125,7 +93,7 @@ def verify_bundle(  # noqa: PLR0913 - independent release and bundle inputs
     ).stdout
     signed = plistlib.loads(entitlements)
     require(isinstance(info, dict) and isinstance(signed, dict), "invalid bundle or entitlement metadata")
-    return verify_metadata(bundle_id, team, version, revision, info=info, signed=signed, cloud_sign_in=cloud_sign_in)
+    return verify_metadata(bundle_id, team, version, revision, info=info, signed=signed)
 
 
 def main() -> None:
@@ -135,7 +103,6 @@ def main() -> None:
     parser.add_argument("team")
     parser.add_argument("version")
     parser.add_argument("revision")
-    parser.add_argument("--cloud-sign-in", choices=("YES", "NO"), default="NO")
     args = parser.parse_args()
     try:
         require(re.fullmatch(r"[A-Z0-9]{10}", args.team), "invalid signing Team")
@@ -147,9 +114,8 @@ def main() -> None:
             and widget.resolve(strict=True).is_relative_to(args.app.resolve(strict=True)),
             "WidgetKit extension is missing or escapes the app",
         )
-        cloud = args.cloud_sign_in == "YES"
-        app_build = verify_bundle(args.app, APP, args.team, args.version, args.revision, cloud_sign_in=cloud)
-        widget_build = verify_bundle(widget, WIDGET, args.team, args.version, args.revision, cloud_sign_in=cloud)
+        app_build = verify_bundle(args.app, APP, args.team, args.version, args.revision)
+        widget_build = verify_bundle(widget, WIDGET, args.team, args.version, args.revision)
         require(app_build == widget_build, "host and widget build numbers differ")
     except (OSError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError) as exc:
         parser.exit(1, f"Mac Developer ID verification failed: {exc}\n")

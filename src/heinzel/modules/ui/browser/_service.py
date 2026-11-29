@@ -10,11 +10,6 @@ leaves as `BrowserCommitError`, which the chat's tool policy proposes to the per
 for the person's click on the card in that tab.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.ui.browser._gate",
-    "heinzel.modules.ui.browser._models",
-]
-
 import base64
 import binascii
 import ipaddress

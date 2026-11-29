@@ -1,6 +1,6 @@
 // Personal identities use the durable private session API; they are distinct from the existing workflow list and chat.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   api,
@@ -56,24 +56,18 @@ function readProfileSave(sessionId: string): { pending: ProfileSave | null; inva
   }
 }
 
-/** The same look, field by field: an absent field equals null, and the order of the keys does not matter. */
-function sameLook(saved: SchemaHeinzelAppearance, requested: SchemaHeinzelAppearance): boolean {
+function profileSaveApplied(pending: ProfileSave, snapshot: SchemaSessionSnapshot): boolean {
+  const saved = snapshot.appearance ?? { age: "grown", build: "regular" };
+  const requested = pending.appearance;
   return (
+    snapshot.profile_revision > pending.expected_revision &&
+    snapshot.name === pending.name &&
     saved.age === requested.age &&
     saved.build === requested.build &&
     (saved.beard ?? null) === (requested.beard ?? null) &&
     (saved.hat ?? null) === (requested.hat ?? null) &&
     (saved.shirt ?? null) === (requested.shirt ?? null) &&
     JSON.stringify(saved.accessories ?? []) === JSON.stringify(requested.accessories ?? [])
-  );
-}
-
-function profileSaveApplied(pending: ProfileSave, snapshot: SchemaSessionSnapshot): boolean {
-  const saved = snapshot.appearance ?? { age: "grown", build: "regular" };
-  return (
-    snapshot.profile_revision > pending.expected_revision &&
-    snapshot.name === pending.name &&
-    sameLook(saved, pending.appearance)
   );
 }
 
@@ -451,8 +445,6 @@ const COLOUR_LABEL: Record<keyof typeof HATS | keyof typeof SHIRTS, MessageKey> 
   rose: "personal.colour.rose",
 };
 
-const SWATCH_STEP: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
-
 /** One colour choice as swatches: the theme's own colour first, then the closed palette, each named for a reader. */
 export function Swatches<Colour extends keyof typeof COLOUR_LABEL>({
   label,
@@ -470,28 +462,11 @@ export function Swatches<Colour extends keyof typeof COLOUR_LABEL>({
     ...(Object.keys(palette) as Colour[]).map((item): [Colour, string] => [item, t(COLOUR_LABEL[item])]),
   ];
   const id = useId();
-  // The radio pattern (WAI-ARIA): one tab stop, the chosen swatch; arrow keys, Home and End choose and move the focus.
-  const at = Math.max(
-    0,
-    choices.findIndex(([item]) => item === value),
-  );
-  const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = SWATCH_STEP[event.key];
-    let next = -1;
-    if (step !== undefined) next = (at + step + choices.length) % choices.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = choices.length - 1;
-    const choice = choices[next];
-    if (choice === undefined) return;
-    event.preventDefault();
-    onChange(choice[0]);
-    event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
-  };
   return (
     <div className="space-y-1 text-sm">
       <span id={id}>{label}</span>
-      <div role="radiogroup" aria-labelledby={id} onKeyDown={onKey} className="flex flex-wrap gap-1.5">
-        {choices.map(([item, name], index) => (
+      <div role="radiogroup" aria-labelledby={id} className="flex flex-wrap gap-1.5">
+        {choices.map(([item, name]) => (
           // A swatch of a radio group: the shared icon button, painted in the colour it chooses.
           <Button
             key={item ?? "theme"}
@@ -500,7 +475,6 @@ export function Swatches<Colour extends keyof typeof COLOUR_LABEL>({
             size="icon"
             role="radio"
             aria-checked={value === item}
-            tabIndex={index === at ? 0 : -1}
             aria-label={name}
             title={name}
             onClick={() => onChange(item)}
@@ -648,23 +622,7 @@ export function ProfileEditor({
   const [draftStorageFailed, setDraftStorageFailed] = useState(false);
   const [draft] = useState(() => readProfileDraft(initial.session_id));
   const [snapshot, setSnapshot] = useState(initial);
-  // A reload between a save's commit and its handling leaves the request stored. When the snapshot already holds
-  // exactly that save at a newer revision, it is settled (the acknowledgement's own rule) and the old compare-and-swap
-  // can no longer apply: show the saved profile instead of an unresolved save.
-  const [savedRequest] = useState(() => {
-    const stored = readProfileSave(initial.session_id);
-    return stored.pending && profileSaveApplied(stored.pending, initial)
-      ? { pending: null, invalid: false, settled: true }
-      : { ...stored, settled: false };
-  });
-  useEffect(() => {
-    if (!savedRequest.settled) return;
-    try {
-      sessionStorage.removeItem(profileSaveKey(initial.session_id));
-    } catch {
-      setDraftStorageFailed(true);
-    }
-  }, [savedRequest.settled, initial.session_id]);
+  const [savedRequest] = useState(() => readProfileSave(initial.session_id));
   const [name, setName] = useState(savedRequest.pending?.name ?? draft?.name ?? initial.name);
   const [look, setLook] = useState<SchemaHeinzelAppearance>(
     savedRequest.pending?.appearance ?? draft?.appearance ?? initial.appearance ?? { age: "grown", build: "regular" },
@@ -680,7 +638,7 @@ export function ProfileEditor({
     const key = profileDraftKey(snapshot.session_id);
     const savedLook = snapshot.appearance ?? { age: "grown", build: "regular" };
     try {
-      if (name === snapshot.name && sameLook(savedLook, look)) sessionStorage.removeItem(key);
+      if (name === snapshot.name && JSON.stringify(look) === JSON.stringify(savedLook)) sessionStorage.removeItem(key);
       else sessionStorage.setItem(key, JSON.stringify({ name, appearance: look }));
       setDraftStorageFailed(false);
     } catch {
@@ -790,7 +748,7 @@ export function ProfileEditor({
     pendingStorageInvalid || (pending !== null && snapshot.profile_revision !== pending.expected_revision);
   const disabled = busy || pending !== null || pendingStorageInvalid;
   const savedLook = snapshot.appearance ?? { age: "grown" as const, build: "regular" as const };
-  const hasUncommittedChanges = name !== snapshot.name || !sameLook(savedLook, look);
+  const hasUncommittedChanges = name !== snapshot.name || JSON.stringify(look) !== JSON.stringify(savedLook);
   useEffect(() => {
     onLock(hasUncommittedChanges || pending !== null || pendingStorageInvalid || busy);
   }, [hasUncommittedChanges, pending, pendingStorageInvalid, busy, onLock]);

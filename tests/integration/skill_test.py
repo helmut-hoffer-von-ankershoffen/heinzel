@@ -4,10 +4,11 @@ import json
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from heinzel import Config, Kernel, Module, ModuleRecord, Settings
+from heinzel.heads.cli import build
 from heinzel.kernel import Origin, discover
-from heinzel.testing.transports import CliHarness
 
 pytestmark = pytest.mark.integration
 
@@ -28,7 +29,7 @@ def kernel(settings: Settings, tmp_path: Path, description: str = "Review meetin
 
 
 def hz(k: Kernel, *args: str) -> tuple[int, object]:
-    result = CliHarness(k).invoke([*args, "--json"])
+    result = CliRunner().invoke(build(k), [*args, "--json"])
     try:
         return result.exit_code, json.loads(result.output)
     except json.JSONDecodeError:
@@ -69,11 +70,10 @@ def test_a_conflict_exits_1_and_show_of_an_unknown_skill_says_so(settings, tmp_p
 
 def test_human_output_lists_and_shows(settings, tmp_path):
     k = kernel(settings, tmp_path)
-    cli = CliHarness(k)
-    listed = cli.invoke(["system", "skill", "list"]).output
+    listed = CliRunner().invoke(build(k), ["system", "skill", "list"]).output
     assert "review-notes" in listed
     assert "heinzel-notes (plugin)" in listed
-    shown = cli.invoke(["system", "skill", "show", "review-notes"]).output
+    shown = CliRunner().invoke(build(k), ["system", "skill", "show", "review-notes"]).output
     assert "Hints, not applied by hz: allowed-tools: Bash" in shown
-    exported = cli.invoke(["system", "skill", "export", "--name", "review-notes"]).output
+    exported = CliRunner().invoke(build(k), ["system", "skill", "export", "--name", "review-notes"]).output
     assert "exported  review-notes" in exported

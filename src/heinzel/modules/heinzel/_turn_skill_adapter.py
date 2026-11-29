@@ -4,12 +4,6 @@ This internal adapter has no runner registration, publication, approval or execu
 must derive TurnDeps from trusted authority, not a model or client. Draft bodies live only in the private skill store.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._engine",
-    "heinzel.modules.heinzel._model_grants",
-    "heinzel.modules.heinzel._session_crud",
-]
-
 import hashlib
 import json
 import re

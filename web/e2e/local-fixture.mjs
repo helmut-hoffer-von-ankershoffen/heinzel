@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
-import { privateCacheDir } from "./vite-server.mjs";
 
 // This is only a base for parsing origin-form request targets; it is never contacted.
 export const requestUrl = (target) => new URL(target, "https://fixture.invalid");
@@ -15,7 +14,6 @@ export async function startFixture(handler) {
     // Do not load the development config: its HZ_API_PORT proxy can reach a real backend.
     configFile: false,
     envFile: false,
-    cacheDir: privateCacheDir(),
     root: fileURLToPath(new URL("..", import.meta.url)),
     resolve: { alias: { "@": fileURLToPath(new URL("../src", import.meta.url)) } },
     server: { host: "127.0.0.1", port: 0 },

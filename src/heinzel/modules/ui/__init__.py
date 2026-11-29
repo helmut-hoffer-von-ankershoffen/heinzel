@@ -1,22 +1,16 @@
 """Keep the authenticated web workspace available through the user's own service manager."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.lifecycle._runtime",
-    "heinzel.modules.system.lifecycle._strays",
-]
-
 from pathlib import Path
 from typing import Annotated
 
 from pydantic import Field
 
-from heinzel import Check, Config, Kernel, Module, Progress, Settings, Status, __version__
+from heinzel import Check, Config, Kernel, Module, Settings, Status, __version__
 from heinzel import HeinzelError as HeinzelError
-from heinzel.kernel import HeadRefresh, Installation, OwnedWebFacts, PersistentWeb, WebHeadRefresh, WebOverview
+from heinzel.kernel import HeadRefresh, Installation, PersistentWeb, WebHeadRefresh, WebOverview
 from heinzel.modules.system.lifecycle._runtime import runtime_checks
-from heinzel.modules.system.lifecycle._service import WebService
+from heinzel.modules.system.lifecycle._service import WebChange, WebRestart, WebService
 from heinzel.modules.system.lifecycle._strays import retire_strays
-from heinzel.modules.system.lifecycle._web_models import WebChange, WebRestart
 from heinzel.modules.ui._clients import UiStatus, read_status, render_status
 from heinzel.modules.ui._overview import WebOverviewService
 
@@ -46,19 +40,6 @@ def _persistent_web(kernel: Kernel) -> PersistentWeb:
 
 
 module.service(PersistentWeb, _persistent_web)
-
-
-def _owned_web_facts(kernel: Kernel) -> OwnedWebFacts:
-    def read() -> tuple[int, frozenset[str]] | None:
-        try:
-            return kernel.resolve(WebService).web_facts()
-        except (OSError, HeinzelError):
-            return None
-
-    return OwnedWebFacts(read=read)
-
-
-module.service(OwnedWebFacts, _owned_web_facts)
 
 
 def _web_head_refresh(kernel: Kernel) -> WebHeadRefresh:
@@ -123,12 +104,11 @@ def runtime(kernel: Kernel) -> list[Check]:
 @module.operation(read_only=False, heads={"cli"}, audience="everyday")
 def install(
     service: WebService,
-    progress: Progress,
     port: Annotated[int, Field(description="Fixed loopback port for the web workspace.", ge=1, le=65535)] = 8737,
     dry_run: Annotated[bool, Field(description="Show the exact service definition without changing anything.")] = False,
 ) -> WebChange:
     """Install web availability after login, separately from scheduled Heinzels."""
-    return service.install(port, dry_run=dry_run, progress=progress)
+    return service.install(port, dry_run=dry_run)
 
 
 @module.operation(heads={"cli"}, audience="everyday", render=render_status)

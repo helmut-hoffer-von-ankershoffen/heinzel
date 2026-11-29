@@ -4,10 +4,6 @@ These are private application models, not kernel primitives. Heads render the sa
 the public session identity, pending decisions or contract versions.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._levels",
-]
-
 import json
 import re
 from datetime import datetime

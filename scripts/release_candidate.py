@@ -140,7 +140,7 @@ def dispatch_pull(
     require(valid_sha(head), "candidate dispatch requires the exact source head")
     pulls = get(f"commits/{head}/pulls?per_page={PR_PAGE_SIZE}")
     require(isinstance(pulls, list) and len(pulls) < PR_PAGE_SIZE, "candidate pull request lookup may be truncated")
-    matches: list[dict[str, Any]] = [
+    matches = [
         pr
         for pr in pulls
         if pr["state"] == "open"
@@ -299,35 +299,6 @@ QUARANTINE_RUNS = frozenset({"Quarantine (ubuntu-24.04)", "Quarantine (macos-lat
 QUARANTINE_IDLE = "Quarantine (${{ matrix.os }})"
 
 
-BROWSER_JOURNEY = "Browser journey (Xvfb)"
-"""The hosted Xvfb browser journey (9h8l): non-blocking for its first release, then a required candidate job."""
-
-
-def browser_journey_lane(
-    jobs: list[dict[str, Any]], run_id: object, head: str, attempt: int = 1
-) -> list[dict[str, Any]]:
-    """Check the non-blocking browser journey job and return the others for the exact inventory.
-
-    Absent from a workflow that predates it; otherwise one job in the inventory of `attempt` (as the quarantine lane:
-    a rerun lists a job it did not repeat under its own attempt) on the exact head, whatever it concluded.
-
-    Raises:
-        CandidateError: The journey ran twice, was rerun or belongs to another run or head.
-    """
-    found = [job for job in jobs if job.get("name") == BROWSER_JOURNEY]
-    require(len(found) <= 1, "duplicated browser journey job")
-    for job in found:
-        require(
-            job.get("run_id") == run_id
-            and job.get("run_attempt") == attempt
-            and job.get("head_sha") == head
-            and job.get("status") == "completed"
-            and job.get("conclusion") in {"success", "failure", "skipped", "cancelled"},
-            "browser journey job changed or reran",
-        )
-    return [job for job in jobs if job.get("name") != BROWSER_JOURNEY]
-
-
 def quarantine_lane(jobs: list[dict[str, Any]], run_id: object, head: str, attempt: int = 1) -> list[dict[str, Any]]:
     """Check the quarantine lane's jobs and return the others for the exact inventory.
 
@@ -339,7 +310,6 @@ def quarantine_lane(jobs: list[dict[str, Any]], run_id: object, head: str, attem
     Raises:
         CandidateError: The lane's jobs are incomplete, duplicated, rerun or the registry check did not pass.
     """
-    jobs = browser_journey_lane(jobs, run_id, head, attempt)  # the other non-blocking lane, wherever this is checked
     names = {QUARANTINE_REGISTRY, QUARANTINE_PLAN, QUARANTINE_IDLE, *QUARANTINE_RUNS}
     lane = [job for job in jobs if job.get("name") in names]
     if not lane:

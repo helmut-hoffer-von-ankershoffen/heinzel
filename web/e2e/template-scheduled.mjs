@@ -49,11 +49,7 @@ try {
   await panel.getByRole("checkbox", { name: /Use a rolling window/ }).check();
   await panel.getByLabel("Lookback seconds").fill("60");
   await panel.getByLabel("Lookahead seconds").fill("600");
-  // The display time zone is a picker (hlhg): open it, search, take the match, as a person does.
-  await panel.getByRole("button", { name: /^Display time zone:/ }).click();
-  await page.getByRole("combobox", { name: "Search time zones" }).fill("Europe/Berlin");
-  await page.getByRole("combobox", { name: "Search time zones" }).press("Enter");
-  await panel.getByRole("button", { name: /^Display time zone: Berlin · Europe\/Berlin/ }).waitFor();
+  await panel.getByLabel("Display timezone (IANA)").fill("Europe/Berlin");
   await panel.getByLabel("Fixed arguments (JSON)").fill("{}");
   await panel.getByRole("button", { name: "Prepare review" }).click();
   await panel.getByText("Account: account-one").waitFor();

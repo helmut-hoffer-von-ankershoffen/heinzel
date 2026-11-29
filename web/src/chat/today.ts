@@ -12,7 +12,6 @@ import {
   type SchemaProfile,
   unwrap,
 } from "@/api/client";
-import { keys } from "@/api/keys";
 import { useDoctor, useJobs, useProfile } from "@/api/queries";
 import { format, t } from "@/i18n";
 
@@ -27,10 +26,6 @@ export type TodayCard = {
   /** For a notice, what it is about (`failed`, `doctor`, `draft`), so the app doesn't say it twice. */
   kind?: string;
 };
-
-/** A Doctor finding in warn tone: setup can still fix it, so it waits behind the open wizard (c2s.4). */
-const setupFinding = (card: TodayCard) =>
-  card.tone === "warn" && (card.id.startsWith("doctor:") || card.kind === "doctor");
 
 const KEY = "hz.today.dismissed";
 
@@ -87,8 +82,7 @@ export function eventCards(list: SchemaNoticeList | undefined, now = Date.now())
     .map((notice) => ({
       id: `event:${notice.id}`,
       kind: notice.kind,
-      // A doctor notice's key says its status: `doctor:<status>:…`.
-      tone: notice.kind === "doctor" && notice.key.startsWith("doctor:down:") ? "bad" : (TONE[notice.kind] ?? "info"),
+      tone: TONE[notice.kind] ?? "info",
       title: notice.title,
       detail: notice.body,
       route: notice.route,
@@ -98,7 +92,7 @@ export function eventCards(list: SchemaNoticeList | undefined, now = Date.now())
 /** The notices the web app may read; none when the notify module is off or not there. */
 const useNotices = () =>
   useQuery({
-    queryKey: keys.system.notify.list,
+    queryKey: ["system", "notify", "list"],
     queryFn: () => unwrap(api.GET("/system/notify/list", { params: { query: { limit: 20 } } })),
     retry: false,
   });
@@ -111,8 +105,7 @@ function loadDismissed(): Set<string> {
   }
 }
 
-/** `deferSetup`: the setup wizard is open, so warn-tone Doctor cards wait until it closes; nothing is dismissed. */
-export function useToday({ deferSetup = false }: { deferSetup?: boolean } = {}) {
+export function useToday() {
   const doctor = useDoctor();
   const jobs = useJobs();
   const profile = useProfile();
@@ -137,7 +130,7 @@ export function useToday({ deferSetup = false }: { deferSetup?: boolean } = {}) 
     }
   };
   return {
-    cards: all.filter((card) => !dismissed.has(card.id) && !(deferSetup && setupFinding(card))),
+    cards: all.filter((card) => !dismissed.has(card.id)),
     loading: doctor.isLoading || jobs.isLoading || profile.isLoading,
     dismiss,
   };

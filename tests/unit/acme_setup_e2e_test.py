@@ -124,19 +124,3 @@ def test_only_an_executable_named_hz_is_run(script, tmp_path):
             script.executable(path)
     with pytest.raises(script.SetupError, match="never passes"):
         script.run_hz(str(hz.resolve()), {}, "system", "; rm -rf /")
-
-
-def test_the_preview_names_what_acme_requires_under_its_candidate(script):
-    needs = [
-        {"distribution": "heinzel-github", "required": True},
-        {"distribution": "heinzel-atlassian", "required": True},
-        {"distribution": "heinzel-calendar", "required": False},
-    ]
-    assert script.required_in({"candidate": {"needs": needs}, "needs": []}) == ["heinzel-atlassian", "heinzel-github"]
-    assert script.required_in({"candidate": None, "needs": needs}) == []
-
-
-def test_a_flag_like_confirm_is_passed_and_a_shell_word_is_not(script):
-    assert script.ARGUMENT.fullmatch("--confirm")
-    for bad in ("-rf", "---x", "--", "; rm", "$(id)"):
-        assert not script.ARGUMENT.fullmatch(bad)

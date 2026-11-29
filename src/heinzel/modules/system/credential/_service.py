@@ -1,9 +1,5 @@
 """The OS keychain as a credential backend, and the service behind `hz system credential` (ADR 0030)."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.credential._models",
-]
-
 import getpass
 import sys
 from collections import defaultdict

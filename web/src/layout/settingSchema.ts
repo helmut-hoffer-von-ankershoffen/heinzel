@@ -15,7 +15,6 @@ export type JsonSchema = {
   minItems?: number;
   maxItems?: number;
   properties?: Record<string, JsonSchema>;
-  additionalProperties?: boolean | JsonSchema;
   required?: string[];
   default?: unknown;
   anyOf?: JsonSchema[];
@@ -27,16 +26,12 @@ export type JsonSchema = {
   "x-labels"?: Record<string, string>;
   "x-feature-catalog"?: Record<string, string>;
   "x-unit"?: string;
-  /** Choices from what is installed; `multiple`: several may be on at once, a list (ADR 0161). `source: "values"`
-   *  lists the names itself (`values`, their `labels`), and `free` lets a person type one not listed (z348). */
+  /** Choices from what is installed; `multiple`: several may be on at once, a list (ADR 0161). */
   "x-options"?: {
     source: string;
     capability?: string;
     none?: string;
     multiple?: boolean;
-    values?: string[];
-    labels?: Record<string, string>;
-    free?: boolean;
   };
   "x-hidden"?: boolean;
   /** The running server reads it again by itself: a change is saved at once, with no restart. */
@@ -80,13 +75,10 @@ export type Control =
   | { kind: "path" }
   | { kind: "switch" }
   | { kind: "choice"; options: (string | number)[] }
-  | { kind: "values"; values: string[]; labels: Record<string, string>; free: boolean }
-  | { kind: "object"; properties: [string, JsonSchema][] }
   | { kind: "number"; integer: boolean; min?: number; max?: number }
   | { kind: "timezone" }
   | { kind: "range"; options: number[] }
-  /** A list of words; `suggestions` are known ones to pick from, `free` lets a person add one not listed. */
-  | { kind: "chips"; suggestions?: string[]; labels?: Record<string, string>; free?: boolean }
+  | { kind: "chips" }
   | { kind: "table"; item: JsonSchema; columns: [string, JsonSchema][] }
   | { kind: "text" };
 
@@ -115,22 +107,6 @@ export function controlFor(raw: JsonSchema | undefined | null): Control {
       multiple: type === "array" || options.multiple === true,
     };
   }
-  if (options?.source === "values" && Array.isArray(options.values) && type === "array") {
-    return {
-      kind: "chips",
-      suggestions: options.values.map(String),
-      labels: options.labels ?? {},
-      free: options.free === true,
-    };
-  }
-  if (options?.source === "values" && Array.isArray(options.values)) {
-    return {
-      kind: "values",
-      values: options.values.map(String),
-      labels: options.labels ?? {},
-      free: options.free === true,
-    };
-  }
   if (schema.enum?.every((value) => typeof value === "string" || typeof value === "number")) {
     return { kind: "choice", options: schema.enum as (string | number)[] };
   }
@@ -148,9 +124,6 @@ export function controlFor(raw: JsonSchema | undefined | null): Control {
       max: schema.maximum,
     };
   }
-  // A nested model is a group of its own controls; a dict of objects (open keys) stays JSON text.
-  if (type === "object" && schema.properties && Object.keys(schema.properties).length && !schema.additionalProperties)
-    return { kind: "object", properties: Object.entries(schema.properties) };
   if (type === "array") {
     const pair = schema.prefixItems;
     if (pair?.length === 2) {
@@ -167,14 +140,6 @@ export function controlFor(raw: JsonSchema | undefined | null): Control {
     }
     if (item && typeOf(item) === "string" && (!item.format || item.format === "path") && !item.enum)
       return { kind: "chips" };
-    // A list of known words (`list[Literal[...]]`): each one on or off, nothing else.
-    if (item?.enum?.length && item.enum.every((value) => typeof value === "string"))
-      return {
-        kind: "chips",
-        suggestions: item.enum as string[],
-        labels: item["x-labels"] ?? schema["x-labels"] ?? {},
-        free: false,
-      };
   }
   return { kind: "text" };
 }

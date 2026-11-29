@@ -74,7 +74,7 @@ credential, each device can be revoked on its own, and nothing new crosses the m
   `worker-src 'self'`; `sw.js` and the manifest are served with `Cache-Control: no-cache`.
 - **The service worker** (`sw.js`, same origin, scope `/`, no inline script): it caches the app's shell (the page,
   hashed assets, the manifest and an icon) so the installed app opens even while `hz ui` isn't running, and never
-  caches API data; old caches go after a new version activated (best effort, "Bounded waits" below). It shows notifications with
+  caches API data; old caches go when a new version activates. It shows notifications with
   `registration.showNotification`; a click focuses an open window of the app and routes it, or opens one, at the
   notice's route with `?event=<id>`. Paths are this app's only.
 - **Notifications in the app** (amends ADR 0043). `GET /api/system/notify/stream` is server-sent events read with
@@ -135,32 +135,3 @@ doesn't answer.
   (the hash matches the script, no other inline script is allowed), `tests/integration/web_pwa_test.py` (the colours
   agree with the default theme) and `tests/e2e/web_ui_test.py` (the splash with a slow API in light and dark, gone by
   itself, and the fix when hz is gone).
-
-**Bounded waits in the service worker.** No page request waits on `sw.js` without a bound; the offline
-page stays.
-
-- **Why.** While a new build's worker is "activating", every page request of the origin waits for it to become
-  "activated". The worker held activation on dropping the old builds' caches (`caches.keys`, `caches.delete`) and on
-  `clients.claim()`, with no bound: a Cache Storage call that never settled stalled every navigation until the browser
-  gave up, in WebKit and in Chromium alike. A worker stuck "installing" does not stall navigations.
-- **Activation** holds only on the claim, bounded at `CLAIM_MS` (3 s). The old builds' caches go after activation, best
-  effort; a worker stopped first leaves them to the next build's activation. Nothing is dropped while a newer build is
-  installing or waiting, and a build whose own cache an older build's late cleanup deleted fetches its shell again
-  (checked by its offline page, since a lookup in between creates an empty cache of the same name).
-- **A page request** races the network against `NAVIGATION_MS` (15 s), then answers with this build's offline page,
-  which reloads itself once hz answers. Without an offline page it ends with the browser's own network error
-  (`Response.error()`), never with an unanswered `respondWith`. The request given up on is aborted, so it holds no
-  connection to hz. Any answer from hz, an error page too, is served as it is. The abort signal is passed as a `fetch`
-  init, which copies the request with the mode `same-origin` instead of `navigate`; it stays a same-origin GET, and hz
-  answers it the same way.
-- **Cache lookups** for the offline page and `/assets/` are bounded at `CACHE_MS` (3 s); one that fails or doesn't answer
-  is a miss.
-- **Where 15 s comes from.** Measured on the Mac mini at a load average of 8 to 12 (8 rounds, isolated profiles,
-  `hz ui serve` from a checkout): the first answer came 0.9 to 2.9 s after the start, and a stopped server's replacement
-  on the same port answered 1.6 to 2.6 s after the stop. While hz is down the connection is refused and the offline page
-  shows at once; the bound only matters when hz holds the connection without answering. 15 s is five times the slowest
-  start, and stays under the 18.7 s after which WebKit ended an unanswered page request by itself without a worker.
-- **Confirmation**: `web/src/pwa/bounds.test.ts` (each bound with fake timers; the bounds keep their order against the
-  measurements) and `web/e2e/sw-activation-bound.mjs` through `tests/e2e/sw_activation_bound_test.py` (a new build whose
-  cleanup never answers, in WebKit and Chromium: a navigation during the update is answered; the worker before this
-  change stalls it).

@@ -4,12 +4,6 @@ No tool approves, executes, publishes, grants access, or starts a schedule. Arti
 canonical link present in the authenticated user's current message and never contacts the provider.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._notification_proposals",
-    "heinzel.modules.heinzel._session_crud",
-    "heinzel.modules.heinzel._session_models",
-]
-
 import hashlib
 import json
 from collections.abc import Callable

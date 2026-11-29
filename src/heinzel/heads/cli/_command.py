@@ -1,12 +1,11 @@
 """Turn an `OperationLet` into a Typer command."""
 
 import inspect
-import json
 from collections.abc import Callable
 from datetime import date, datetime, time
 from enum import StrEnum
 from types import UnionType
-from typing import TYPE_CHECKING, Annotated, Any, Literal, cast, get_args, get_origin
+from typing import Annotated, Any, Literal, cast, get_args, get_origin
 
 import typer
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -14,18 +13,12 @@ from pydantic.fields import FieldInfo
 from rich.console import Console
 from rich.text import Text
 
-from heinzel.heads._error_body import error_body
 from heinzel.heads._presence import mark_presence
 from heinzel.heads.cli import _playful
 from heinzel.heads.cli._progress import ConsoleProgress
 from heinzel.heads.cli._render import TerminalSafe, message, show, to_json
-from heinzel.kernel import CurrentUser, HeinzelError, OperationLet, Prompter
-
-if TYPE_CHECKING:
-    from heinzel.kernel import _head_view
-
+from heinzel.kernel import CurrentUser, HeinzelError, Kernel, OperationLet, Prompter
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.spec._signatures import parameter_signature
 
 FORMAT_PARAMETER = "output_format"
 JSON_PARAMETER = "json_output"
@@ -46,7 +39,7 @@ def has_terminal() -> bool:
 
 
 def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prologue and epilogue
-    kernel: "_head_view.HeadKernel",
+    kernel: Kernel,
     operation: OperationLet,
     console: Console,
     err_console: Console,
@@ -63,15 +56,12 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
     text. Progress goes to stderr, so stdout always holds just the result. With JSON output an operation's named
     steps go to stderr as one JSON object per `phase` event, and are left out when stderr is stdout (`2>&1`).
     `prologue` runs before text output, with the result, and `epilogue` after it; neither runs for JSON.
-    A failure prints `Error: ...`; with JSON output it is one JSON error object on stderr (`_say_failure`).
     """
-    operation_parameters = [
-        parameter
-        for parameter in parameter_signature(operation.func).parameters.values()
+    parameters = [
+        _cli_parameter(parameter)
+        for parameter in operation.signature().parameters.values()
         if not kernel.provides(parameter.annotation)
     ]
-    parameters = [_cli_parameter(parameter) for parameter in operation_parameters]
-    aliases = {p.name: _alias(p) for p in operation_parameters if p.default is not p.empty and _positional(p)}
     format_option = inspect.Parameter(
         FORMAT_PARAMETER,
         inspect.Parameter.KEYWORD_ONLY,
@@ -96,7 +86,6 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
         from heinzel.heads.cli._setup import ConsolePrompter  # noqa: PLC0415 - prompts only run with a command
 
         chosen = kwargs.pop(FORMAT_PARAMETER)
-        _fold_aliases(kwargs, aliases, operation_parameters)
         as_json = kwargs.pop(JSON_PARAMETER) or (chosen or Format(kernel.settings.output_format)) is Format.JSON
         progress.enabled = not as_json
         progress.as_json = as_json
@@ -115,9 +104,13 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
                     result = kernel.invoke(operation, **kwargs)
                 finally:
                     progress.finish()
-        except (HeinzelError, OSError) as exc:
-            playful = isinstance(exc, HeinzelError) and not as_json and _playful.allowed(kernel.settings, err_console)
-            _say_failure(err_console, exc, as_json=as_json, private=operation.private, playful=playful)
+        except HeinzelError as exc:
+            if not as_json and _playful.allowed(kernel.settings, err_console):
+                err_console.print(_playful.glyph(), end=" ")
+            err_console.print(message("Error:", str(exc)), highlight=False, soft_wrap=True)
+            raise typer.Exit(code=1) from exc
+        except OSError as exc:
+            err_console.print(message("Error:", str(exc)), highlight=False, soft_wrap=True)
             raise typer.Exit(code=1) from exc
         except Exception as exc:
             if kernel.settings.log_level == "DEBUG":
@@ -138,31 +131,10 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
         if operation.exit_code is not None and (code := operation.exit_code(result)):
             raise typer.Exit(code=code)
 
-    run.__signature__ = inspect.Signature([*parameters, *aliases.values(), format_option, json_option])  # type: ignore[attr-defined]
+    run.__signature__ = inspect.Signature([*parameters, format_option, json_option])  # type: ignore[attr-defined]
     run.__doc__ = inspect.getdoc(operation.func)
     run.__name__ = operation.name
     return run
-
-
-def _say_failure(
-    err_console: Console, exc: HeinzelError | OSError, *, as_json: bool, private: bool, playful: bool
-) -> None:
-    """An expected failure on stderr: `Error: ...`, or under `--json` one line of JSON (`error`, and `code`).
-
-    The JSON is the body REST and the web stream answer for the same failure; an OSError has the code `os_error`.
-    Non-ASCII is escaped, so no bidirectional or control character reaches a terminal raw.
-    """
-    if as_json:
-        body = (
-            error_body(exc, private=private)
-            if isinstance(exc, HeinzelError)
-            else {"error": str(exc), "code": "os_error"}
-        )
-        err_console.print(json.dumps(body, ensure_ascii=True), markup=False, highlight=False, soft_wrap=True)
-        return
-    if playful:
-        err_console.print(_playful.glyph(), end=" ")
-    err_console.print(message("Error:", str(exc)), highlight=False, soft_wrap=True)
 
 
 def _present(
@@ -193,53 +165,6 @@ def _hidden(field: FieldInfo) -> bool:
     return isinstance(extra, dict) and bool(cast("dict[str, object]", extra).get("hidden"))
 
 
-def _fields(parameter: inspect.Parameter) -> list[FieldInfo]:
-    if get_origin(parameter.annotation) is not Annotated:
-        return []
-    return [m for m in get_args(parameter.annotation)[1:] if isinstance(m, FieldInfo)]
-
-
-def _fields_base(parameter: inspect.Parameter) -> Any:  # noqa: ANN401 - any annotation
-    annotation = parameter.annotation
-    return get_args(annotation)[0] if get_origin(annotation) is Annotated else annotation
-
-
-def _positional(parameter: inspect.Parameter) -> bool:
-    """Whether `Field(json_schema_extra={"positional": True})` makes this defaulted parameter an optional argument."""
-    extras = [cast("object", field.json_schema_extra) for field in _fields(parameter)]
-    return any(isinstance(extra, dict) and cast("dict[str, object]", extra).get("positional") for extra in extras)
-
-
-def _alias(parameter: inspect.Parameter) -> inspect.Parameter:
-    """The hidden `--NAME` option an optional argument keeps, so commands written before it was positional still run."""
-    option = typer.Option(None, f"--{parameter.name.replace('_', '-')}", hidden=True)  # the default, not Annotated
-    return inspect.Parameter(
-        f"{parameter.name}_option",
-        inspect.Parameter.KEYWORD_ONLY,
-        default=option,
-        annotation=_as_text(_fields_base(parameter)) | None,
-    )
-
-
-def _fold_aliases(
-    kwargs: dict[str, Any], aliases: dict[str, inspect.Parameter], parameters: list[inspect.Parameter]
-) -> None:
-    """Fill each optional argument from its hidden option.
-
-    Raises:
-        typer.BadParameter: If both the argument and its option are given.
-    """
-    defaults = {parameter.name: parameter.default for parameter in parameters}
-    for name, alias in aliases.items():
-        value = kwargs.pop(alias.name, None)
-        if value is None:
-            continue
-        if kwargs.get(name, defaults[name]) != defaults[name]:
-            msg = f"Give the {name} once: as an argument or with --{name.replace('_', '-')}, not both."
-            raise typer.BadParameter(msg)
-        kwargs[name] = value
-
-
 def _cli_parameter(parameter: inspect.Parameter) -> inspect.Parameter:
     annotation = parameter.annotation
     description, hidden = None, False
@@ -252,8 +177,6 @@ def _cli_parameter(parameter: inspect.Parameter) -> inspect.Parameter:
     info = (
         typer.Argument(help=description, metavar=_metavar(annotation), parser=parser, hidden=hidden)
         if parameter.default is inspect.Parameter.empty
-        else typer.Argument(help=description, metavar=_metavar(annotation), parser=parser, show_default=False)
-        if _positional(parameter)
         else typer.Option(help=description, metavar=_metavar(annotation), parser=parser, hidden=hidden)
     )
     return parameter.replace(annotation=Annotated[_as_text(annotation), info], kind=inspect.Parameter.KEYWORD_ONLY)

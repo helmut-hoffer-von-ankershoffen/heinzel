@@ -12,9 +12,8 @@ import pytest
 
 from heinzel import HeinzelError, Status
 from heinzel.modules.system.lifecycle._runtime import runtime_checks
-from heinzel.modules.system.lifecycle._service import WebService
+from heinzel.modules.system.lifecycle._service import WebService, WebStatus
 from heinzel.modules.system.lifecycle._strays import retire_strays, strays
-from heinzel.modules.system.lifecycle._web_models import WebStatus
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(10)]
 

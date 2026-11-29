@@ -160,7 +160,6 @@ def execute(run, routes):
     (run / "defaults-suite.txt").write_text("example.soundscape.fixture." + uuid.uuid4().hex)
     sources = [
         SHARED / "AlbumLibrary.swift",
-        SHARED / "SoundscapeRepeat.swift",
         SHARED / "SoundscapePlayback.swift",
         TESTS / "SoundscapeAlbumTests.swift",
         TESTS / "ApprovedAlbumFilmRangeTests.swift",

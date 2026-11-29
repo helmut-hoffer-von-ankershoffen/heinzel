@@ -38,6 +38,4 @@
     <key>HeinzelWidgetGroup</key><string>$(HEINZEL_WIDGET_GROUP)</string>
     <key>HeinzelWidgetEnrollmentEnabled</key><string>$(HEINZEL_MAC_WIDGET_REFRESH)</string>
     <key>HeinzelWidgetKeychainGroup</key><string>$(AppIdentifierPrefix)team.heinzel.widget</string>
-    <key>HeinzelPushEnabled</key><string>$(HEINZEL_PUSH)</string>
-    <key>HeinzelPushKeychainGroup</key><string>$(AppIdentifierPrefix)team.heinzel.push</string>
 </dict></plist>

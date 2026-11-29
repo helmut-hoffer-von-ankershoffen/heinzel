@@ -90,11 +90,6 @@ HOSTED_PAUSE = 20
 """Seconds (jittered) before the second direct round when a hosted step has no token for the gh route."""
 
 
-def in_ci() -> bool:
-    """A CI run, hosted or not (`CI` or `GITHUB_ACTIONS`): a scanner there is the pinned build or nothing."""
-    return os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("CI", "").lower() in {"1", "true"}
-
-
 def hosted_without_token() -> bool:
     """A GitHub Actions step that passes no GH_TOKEN or GITHUB_TOKEN, where gh cannot authenticate."""
     return os.environ.get("GITHUB_ACTIONS") == "true" and not (
@@ -486,10 +481,9 @@ def install(
         binary = extract(fetch_(download), download)
     except ToolError as error:
         found = on_path(tool.name, tools_dir)
-        if found and not in_ci():
-            return Result(tool, "system", found, f"UNPINNED stand-in, the pinned build is unavailable: {error}")
-        why = f"CI never runs an unpinned stand-in, not even {found}" if found else "or install it yourself"
-        return Result(tool, "missing", note=f"{error}; {why}: {tool.hint(platform_)}")
+        if found:
+            return Result(tool, "system", found, f"the pinned build is unavailable: {error}")
+        return Result(tool, "missing", note=f"{error}; or install it yourself: {tool.hint(platform_)}")
     home = tools_dir / f"{tool.name}-{tool.version}"
     home.mkdir(parents=True, exist_ok=True)
     _write_atomically(home / tool.name, binary, 0o755)

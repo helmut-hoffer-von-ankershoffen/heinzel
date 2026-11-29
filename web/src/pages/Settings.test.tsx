@@ -71,53 +71,6 @@ describe("Settings dialog", () => {
     expect(await within(dialog).findByRole("heading", { name: "Runner" })).toBeInTheDocument();
   });
 
-  it("shows a suggestion for a profile with only a full team name and saves or resets an override", async () => {
-    const config = shell["/api/system/config/show"];
-    let shortName: string | null = null;
-    const { calls } = mockApi({
-      ...shell,
-      "/api/system/config/show": () => ({
-        ...config,
-        settings: [
-          ...config.settings,
-          { section: "team", key: "name", value: "Design Systems", source: "user", description: "Team name." },
-          {
-            section: "team",
-            key: "short_name",
-            value: shortName,
-            source: shortName === null ? "default" : "user",
-            description: "A compact team label.",
-            json_schema: { title: "Team short name", type: "string", "x-live": true },
-          },
-        ],
-      }),
-      "/api/system/config/set": (request: Request) => {
-        const params = new URL(request.url).searchParams;
-        expect(params.get("key")).toBe("team.short_name");
-        shortName = JSON.parse(params.get("value") ?? "null");
-        return "/tmp/x";
-      },
-      "/api/system/config/unset": () => {
-        shortName = null;
-        return "/tmp/x";
-      },
-    });
-    const user = userEvent.setup();
-    renderAt("/?settings=team");
-    const dialog = await screen.findByRole("dialog", { name: "Settings" });
-    const short = await within(dialog).findByLabelText("Team short name");
-    expect(short).toHaveAttribute("placeholder", "DS");
-    expect(short).toHaveValue("");
-    expect(calls.some((call) => call.url.includes("/api/system/config/set"))).toBe(false);
-
-    await user.type(short, "2026{Enter}");
-    await waitFor(() => expect(shortName).toBe("2026"));
-    const row = within(short.closest("li") as HTMLLIElement);
-    await user.click(await row.findByRole("button", { name: "Reset" }));
-    await waitFor(() => expect(short).toHaveValue(""));
-    expect(short).toHaveAttribute("placeholder", "DS");
-  });
-
   it("has a Browser section whose link switch lives in the desktop app: on by default, live, read back from it", async () => {
     mockApi(shell);
     let stored = true;

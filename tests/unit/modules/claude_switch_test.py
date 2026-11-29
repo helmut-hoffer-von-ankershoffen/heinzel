@@ -386,16 +386,3 @@ def test_no_setting_and_no_daemon_profile_decides_where_the_switches_are_kept(
     for key, value in profile.items():
         monkeypatch.setenv(key, value)
     assert switch_file() == default
-
-
-def test_every_e2e_server_that_keeps_the_real_home_moves_the_switch_folder():
-    """p4nx: an E2E env that drops HZ_* but keeps HOME would read the real switch file, so it sets the folder."""
-    e2e = Path(__file__).resolve().parents[3] / "tests" / "e2e"
-    keeps_home = [
-        path.name
-        for path in sorted(e2e.glob("*_test.py"))
-        if 'not key.startswith("HZ_")' in (text := path.read_text(encoding="utf-8"))
-        and '"HOME":' not in text
-        and '"HZ_CLAUDE_SWITCH_DIR":' not in text
-    ]
-    assert keeps_home == []

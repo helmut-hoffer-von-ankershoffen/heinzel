@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
 from tests.e2e._interpreter_diagnostics import interpreter_diagnostics
 
 pytestmark = pytest.mark.e2e
@@ -106,7 +105,7 @@ def test_uv_reinstall_preserves_foreign_entrypoint_and_allows_restoration(
             command.append("--reinstall")
         command.append(str(wheel))
         return subprocess.run(
-            command, env=environment, cwd=root, capture_output=True, text=True, timeout=scaled(120), check=False
+            command, env=environment, cwd=root, capture_output=True, text=True, timeout=120, check=False
         )
 
     first = _fixture_wheel(root / "wheels", "1.0.0", ["hz"])

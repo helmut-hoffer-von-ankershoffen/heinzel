@@ -55,14 +55,6 @@ def test_open_information_drops_facts_when_document_authority_changes(tmp_path: 
     with LoopbackThreadingHTTPServer(("127.0.0.1", 0), Workspace) as server:
         Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         try:
-            result = subprocess.run(
-                [str(probe), f"http://127.0.0.1:{server.server_port}"],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=scaled(35),
-            )
-            assert result.returncode == 0, result.stderr
-            assert "PASS: a slow or failing full report through a proxy falls back" in result.stdout
+            subprocess.run([str(probe), f"http://127.0.0.1:{server.server_port}"], check=True, timeout=scaled(35))
         finally:
             server.shutdown()

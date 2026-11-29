@@ -1,10 +1,5 @@
 """Closed local control for the one lifecycle store; no plugin discovery or installation-source override."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.lifecycle._store",
-    "heinzel.modules.system.lifecycle._uninstall",
-]
-
 from pathlib import Path
 from typing import Literal
 from uuid import UUID

@@ -1,7 +1,7 @@
 // Times on demand and day headings: the time is in the page for screen readers and shows above the message on hover,
 // keyboard focus or a tap; a conversation is one tab stop; day headings split it at the person's day boundaries. Time
 // is frozen and the zone given, so nothing here depends on the runner's clock, zone or ICU data.
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MessageTime } from "@/chat/MessageTime";
@@ -110,34 +110,6 @@ describe("MessageTime", () => {
     await user.keyboard("{ArrowDown}");
     expect(rows[28]).toHaveFocus();
   });
-
-  it("leaves the arrow keys to a control inside the message", () => {
-    render(
-      <div>
-        {["first", "second"].map((name) => (
-          <div key={name} data-message-speaker="you">
-            <MessageTime at={at} own zone={zone}>
-              <a href={`#${name}`}>{name}</a>
-            </MessageTime>
-          </div>
-        ))}
-      </div>,
-    );
-    const link = screen.getByRole("link", { name: "first" });
-    link.focus();
-    expect(fireEvent.keyDown(link, { key: "ArrowDown" })).toBe(true);
-    expect(link).toHaveFocus();
-  });
-
-  it("shows the time on keyboard focus after a press that was dragged off the message", () => {
-    const row = one();
-    fireEvent.pointerDown(row);
-    act(() => row.focus()); // the press focuses the row
-    fireEvent.pointerUp(document.body); // released elsewhere: no click on the row
-    act(() => row.blur());
-    act(() => row.focus()); // back with the keyboard
-    expect(shownTime(row)).toHaveTextContent("09:05");
-  });
 });
 
 const flagless = config;
@@ -189,12 +161,5 @@ describe("in the conversation", () => {
     const chat = within(await screen.findByRole("complementary", { name: "Chat" }));
     await chat.findByText("Third");
     expect(document.querySelectorAll("[data-day-heading]")).toHaveLength(1);
-  });
-
-  it("keeps one tab stop when the newest message has no time", async () => {
-    mount([message(1, "user", "Dated", "2026-11-14T09:00:00Z"), message(2, "assistant", "Undated")]);
-    const chat = within(await screen.findByRole("complementary", { name: "Chat" }));
-    await chat.findByText("Undated");
-    expect(document.querySelectorAll("[data-message-time-row][tabindex='0']")).toHaveLength(1);
   });
 });

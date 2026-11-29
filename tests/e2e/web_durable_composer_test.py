@@ -11,8 +11,6 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from heinzel.testing import scaled
-
 pytestmark = pytest.mark.e2e
 
 REPO = Path(__file__).resolve().parents[2]
@@ -51,7 +49,7 @@ def test_durable_composer_survives_update_reload_and_stays_session_scoped(tmp_pa
         [*run, "exec", "playwright-core", "install", "chromium"],
         cwd=REPO,
         check=True,
-        timeout=scaled(600),
+        timeout=600,
         capture_output=True,
     )
     user_dir = tmp_path / "workflows"
@@ -64,8 +62,6 @@ def test_durable_composer_survives_update_reload_and_stays_session_scoped(tmp_pa
         "HZ_STATE_DIR": str(tmp_path / "state"),
         "HZ_LOG_DIR": str(tmp_path / "log"),
         "HZ_SYSTEM_DAEMON__UNIT_DIR": str(tmp_path / "units"),
-        # HOME stays the real one here, so the MCP server switches must not be read from or written to it (ADR 0146).
-        "HZ_CLAUDE_SWITCH_DIR": str(tmp_path / "switch"),
         "HZ_SYSTEM_CREDENTIAL__BACKEND": "environment",
         "HZ_PLUGINS_ENABLED": "false",
         "HZ_HEINZEL__USER_DIR": str(user_dir),
@@ -98,7 +94,7 @@ def test_durable_composer_survives_update_reload_and_stays_session_scoped(tmp_pa
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=scaled(300),
+                timeout=300,
             )
         except subprocess.TimeoutExpired:
             timed_out = True
@@ -113,10 +109,10 @@ def test_durable_composer_survives_update_reload_and_stays_session_scoped(tmp_pa
         try:
             ui.terminate()
             try:
-                ui.wait(scaled(30))
+                ui.wait(30)
             except subprocess.TimeoutExpired:
                 ui.kill()
-                ui.wait(scaled(30))
+                ui.wait(30)
         finally:
             if ui.stdout is not None:
                 ui.stdout.close()

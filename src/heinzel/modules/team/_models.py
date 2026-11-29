@@ -1,13 +1,7 @@
 """Settings, the files of a team repository, and the results of `hz team` (proposed onboarding ADR)."""
 
-__lazy_modules__ = [
-    "heinzel.modules.team._repo",
-]
-
 import re
-import unicodedata
 from datetime import date
-from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Literal, cast
 
@@ -33,40 +27,6 @@ HANDLE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MAX_HANDLE = 39
 MAX_TEAM_NAME = 60
 """A team name is shown in titles; longer ones would not fit."""
-MAX_TEAM_SHORT_NAME = 16
-SHORT_WORD_GRAPHEMES = 8
-"""A one-word team name keeps this many characters (graphemes) as its suggested short name."""
-SHORT_INITIALS = 4
-"""A longer team name gives the initials of this many words at most."""
-
-
-def _word_char(char: str) -> bool:
-    return unicodedata.category(char)[0] in {"L", "N"}
-
-
-def _graphemes(word: str) -> list[str]:
-    return [str(cluster) for cluster in unicodedata.iter_graphemes(word)]
-
-
-def suggest_team_short_name(name: str) -> str:
-    """The short name the web suggests for `name` (`web/src/features/team/shortName.ts`, the same vectors).
-
-    One word: its first 8 graphemes ("Observability" -> "Observab"). Several: the upper-cased initials of up to 4 words
-    ("Design Systems" -> "DS"). Words are split at white space and dashes; a word without a letter or digit is skipped.
-    """
-    spaced = "".join(" " if char.isspace() or unicodedata.category(char) == "Pd" else char for char in name)
-    words = [word for word in spaced.split() if any(_word_char(char) for char in word)]
-    if not words:
-        return ""
-    if len(words) == 1:
-        return "".join(islice(_graphemes(words[0]), SHORT_WORD_GRAPHEMES))
-    # The grapheme holding each word's first letter or digit, so an accent stays on its letter.
-    return "".join(
-        next(cluster for cluster in _graphemes(word) if any(_word_char(char) for char in cluster)).upper()
-        for word in words[:SHORT_INITIALS]
-    )
-
-
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
 """A GitHub login as GitHub allows it."""
 NAME = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
@@ -147,13 +107,6 @@ class TeamSettings(ModuleSettings):
         description="What your team is called here, e.g. Payments. Shown in the team graph and on your profile.",
         examples=["Payments"],
     )
-    short_name: str | None = Field(
-        default=None,
-        title="Team short name",
-        description="A compact team label, up to 16 characters. Leave it empty to use a suggestion from the team name.",
-        examples=["DS"],
-        json_schema_extra={"x-live": True},
-    )
     repository: str | None = Field(
         default=None,
         title="Team repository",
@@ -173,11 +126,10 @@ class TeamSettings(ModuleSettings):
         title="Team layer",
         description="The layer plugin your team uses, by module name, when your team repository "
         "names none or you want another.",
-        # The installed layers; a stored one that is not installed stays shown.
-        json_schema_extra={"x-expert": True, "x-options": {"source": "provider", "free": False}},
+        json_schema_extra={"x-expert": True},
     )
 
-    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"name", "short_name", "repository", "checkout", "layer"})
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"name", "repository", "checkout", "layer"})
 
     @field_validator("name")
     @classmethod
@@ -187,17 +139,6 @@ class TeamSettings(ModuleSettings):
         name = name.strip()
         if not name or len(name) > MAX_TEAM_NAME or any(not char.isprintable() for char in name):
             msg = f"A team name is 1 to {MAX_TEAM_NAME} printable characters, e.g. Payments."
-            raise ValueError(msg)
-        return name
-
-    @field_validator("short_name")
-    @classmethod
-    def _short_name(cls, name: str | None) -> str | None:
-        if name is None:
-            return None
-        name = name.strip()
-        if not name or len(name) > MAX_TEAM_SHORT_NAME or any(not char.isprintable() for char in name):
-            msg = f"A team short name is 1 to {MAX_TEAM_SHORT_NAME} printable characters, e.g. DS."
             raise ValueError(msg)
         return name
 
@@ -459,11 +400,6 @@ class TeamShow(BaseModel):
     checkout: Path | None = Field(description="Its local checkout.")
     exists: bool = Field(description="Whether the checkout exists.")
     name: str | None = Field(default=None, description="The team's name from `hz.yaml`.")
-    short_name_effective: str | None = Field(
-        default=None,
-        description="The compact team label to show: `team.short_name` when set, else the suggestion from "
-        "`team.name` (initials, or the first 8 characters of one word); none without either.",
-    )
     plugin: str | None = Field(default=None, description="The team plugin the manifest names.")
     members: list[MemberView] = Field(default_factory=list[MemberView], description="Active members.")
     problems: list[str] = Field(default_factory=list[str], description="What is wrong with the checkout or its files.")

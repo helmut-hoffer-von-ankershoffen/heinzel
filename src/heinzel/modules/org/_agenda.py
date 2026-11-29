@@ -4,10 +4,6 @@ It never fails for a missing or broken calendar: the web app's footer shows it a
 or an adapter error (an expired sign-in) comes back as `problem`, with the command that fixes it in `fix`.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.org._discovery",
-]
-
 from datetime import UTC, datetime, time, timedelta
 from typing import Annotated, Protocol, cast
 from zoneinfo import ZoneInfo
@@ -32,7 +28,6 @@ from heinzel.kernel import CalendarSources, Requirement, clean_text, link_proble
 from heinzel.modules.org._discovery import local_timezone
 
 CALENDAR = Requirement.parse("calendar:read")
-CALENDAR_WRITE = Requirement.parse("calendar:write")
 LOOKAHEAD_DAYS = 2
 MAX_CALENDARS = 100
 """The window ends at midnight this many days after today: the rest of today and all of tomorrow."""
@@ -86,11 +81,6 @@ class Agenda(BaseModel):
     fix: str | None = Field(
         default=None,
         description="The command that connects a calendar when none is; none otherwise (`problem` says what to do).",
-    )
-    writable: bool | None = Field(
-        default=None,
-        description="Whether the bound calendar adapter declares write: true when it does, false when it is "
-        "read-only; none when no usable calendar is bound. Says nothing about the granted sign-in scope.",
     )
 
 
@@ -243,21 +233,17 @@ def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime) -> Agenda
             calendar=bound,
             problem=f"Your calendar binding {bound!r} can't be used: {problem}. {bindings.fix(CALENDAR.capability)}",
         )
-    writable = bindings.serves(CALENDAR_WRITE)[1] is None
     midnight = datetime.combine(now.date() + timedelta(days=LOOKAHEAD_DAYS), time(), tzinfo=now.tzinfo)
     try:
         events = calendar.events(Window(since=now, until=midnight))
     except HeinzelError as exc:
-        return Agenda(
-            now=now, timezone=getattr(now.tzinfo, "key", None), calendar=adapter, problem=str(exc), writable=writable
-        )
+        return Agenda(now=now, timezone=getattr(now.tzinfo, "key", None), calendar=adapter, problem=str(exc))
     except Exception as exc:  # noqa: BLE001 - isolation boundary: a broken adapter must not break the footer
         return Agenda(
             now=now,
             timezone=getattr(now.tzinfo, "key", None),
             calendar=adapter,
             problem=f"Reading your {adapter} calendar failed: {type(exc).__name__}",
-            writable=writable,
         )
     instant = now.astimezone(UTC)
     meetings = [
@@ -276,7 +262,6 @@ def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime) -> Agenda
         next=min(upcoming, key=lambda e: (e.start.astimezone(UTC), e.id), default=None),
         timezone=getattr(now.tzinfo, "key", None),
         calendar=adapter,
-        writable=writable,
     )
 
 

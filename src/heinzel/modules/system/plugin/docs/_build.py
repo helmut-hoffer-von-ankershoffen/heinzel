@@ -1,12 +1,5 @@
 """Write the pages: one directory per distribution with its `index.md`, swatches and recordings (ADR 0082)."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.plugin.docs._files",
-    "heinzel.modules.system.plugin.docs._models",
-    "heinzel.modules.system.plugin.docs._render",
-    "heinzel.modules.system.plugin.docs._service",
-]
-
 from pathlib import Path
 from shlex import quote
 

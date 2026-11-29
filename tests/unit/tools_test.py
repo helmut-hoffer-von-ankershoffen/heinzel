@@ -480,28 +480,6 @@ def test_a_platform_without_a_pinned_build_uses_the_program_on_path(isolated, mo
     assert result.path == system / "fake"
 
 
-@pytest.mark.parametrize(("variable", "value"), [("GITHUB_ACTIONS", "true"), ("CI", "true"), (None, None)])
-def test_a_failed_pinned_download_uses_an_unpinned_stand_in_only_outside_ci(isolated, monkeypatch, variable, value):
-    for name in ("GITHUB_ACTIONS", "CI"):
-        monkeypatch.delenv(name, raising=False)
-    if variable:
-        monkeypatch.setenv(variable, value)
-    system = isolated / "system"
-    system.mkdir()
-    (system / "fake").write_bytes(BINARY)
-    (system / "fake").chmod(0o755)
-    monkeypatch.setenv("PATH", str(system))
-    result = tools.install(
-        tool(BINARY), "linux-x86_64", isolated / ".tools", installer(Network({}), isolated / "cache")
-    )
-    if variable:
-        assert (result.status, result.path, result.ok) == ("missing", None, False)
-        assert "CI never runs an unpinned stand-in" in result.note
-    else:
-        assert (result.status, result.path) == ("system", system / "fake")
-        assert result.note.startswith("UNPINNED stand-in")
-
-
 def test_the_program_on_path_does_not_count_when_it_is_our_own_link(isolated, monkeypatch):
     own = isolated / ".tools" / "bin"
     own.mkdir(parents=True)

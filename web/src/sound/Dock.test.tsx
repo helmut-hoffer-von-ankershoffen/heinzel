@@ -10,8 +10,6 @@ import { nearSlot, resetDock } from "./dock";
 import { resetPagePolicy } from "./queries";
 import { resetSound, soundState } from "./store";
 
-const RESIZE = "Resize the player (drag, or arrow keys)";
-
 const ORIGIN = "https://www.youtube-nocookie.com";
 const base = { module: null, plugin: null, selected: false, effective: false, fade_seconds: 4 };
 const off: SchemaSoundscapeView = { ...base, name: "off", title: "Off", kind: "off" };
@@ -163,9 +161,8 @@ describe("the mini-player docked in the sidebar", () => {
     expect(card.style.width).toBe(`${width}px`);
     await user.click(within(card).getByRole("button", { name: "Pop the player out of the sidebar" }));
     expect(card.style.width).toBe(`${width}px`);
-    expect(within(card).queryByRole("slider", { name: /width/i })).toBeNull();
-    fireEvent.keyDown(within(card).getByRole("button", { name: RESIZE }), { key: "ArrowRight", shiftKey: true });
-    expect(card.style.width).toBe(`${Math.max(202, width + 64)}px`);
+    fireEvent.change(within(card).getByRole("slider", { name: "Player width" }), { target: { value: "450" } });
+    expect(card.style.width).toBe("450px");
     expect(card.querySelector("iframe")).toBe(media);
   });
 
@@ -175,30 +172,12 @@ describe("the mini-player docked in the sidebar", () => {
     const frame = card.querySelector("iframe");
     expect(frame).not.toBeNull();
     await user.click(within(card).getByRole("button", { name: "Pop the player out of the sidebar" }));
-    const corner = within(card).getByRole("button", { name: RESIZE });
-    expect(corner).toHaveAttribute("title", "Resize the player (drag, or arrow keys)");
-    // Dragging the corner like a window's: wider by the pointer's travel, persisted for the next visit.
-    fireEvent.pointerDown(corner, { clientX: 500, clientY: 500, pointerId: 1 });
-    fireEvent.pointerMove(corner, { clientX: 380, clientY: 500, pointerId: 1 });
-    fireEvent.pointerUp(corner, { pointerId: 1 });
-    expect(card.style.width).toBe("362px");
-    expect(JSON.parse(localStorage.getItem("hz.sound.player") ?? "{}").width).toBe(362);
-    // The right border drags too; the keyboard alternative steps and clamps to the minimum.
-    const edge = card.querySelector<HTMLElement>('[data-player-resize="x"]');
-    expect(edge).not.toBeNull();
-    fireEvent.pointerDown(edge as HTMLElement, { clientX: 100, clientY: 0, pointerId: 2 });
-    fireEvent.pointerMove(edge as HTMLElement, { clientX: 120, clientY: 0, pointerId: 2 });
-    fireEvent.pointerUp(edge as HTMLElement, { pointerId: 2 });
-    expect(card.style.width).toBe("382px");
-    fireEvent.keyDown(corner, { key: "Home" });
-    expect(card.style.width).toBe("202px");
-    fireEvent.keyDown(corner, { key: "ArrowLeft" });
-    expect(card.style.width).toBe("202px");
-    fireEvent.keyDown(corner, { key: "ArrowRight" });
-    expect(card.style.width).toBe("218px");
+    const width = within(card).getByRole("slider", { name: "Player width" });
+    fireEvent.change(width, { target: { value: "360" } });
+    expect(card.style.width).toBe("360px");
     expect(card.querySelector("iframe")).toBe(frame);
     await user.click(within(card).getByRole("button", { name: "Dock the player in the sidebar" }));
-    expect(within(card).queryByRole("button", { name: RESIZE })).toBeNull();
+    expect(within(card).queryByRole("slider", { name: "Player width" })).toBeNull();
     expect(card.querySelector("iframe")).toBe(frame);
   });
 

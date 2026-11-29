@@ -1,9 +1,5 @@
 """Calendar owns exact profile inventory; system removal consumes only the public maintenance port."""
 
-__lazy_modules__ = [
-    "heinzel.modules.org._reminder_service",
-]
-
 import os
 import plistlib
 import re

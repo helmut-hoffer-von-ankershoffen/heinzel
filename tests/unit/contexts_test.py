@@ -42,6 +42,7 @@ HEAD_EXCEPTIONS = {
 }
 HEAD_TO_MODULE_EXCEPTIONS = {
     "heinzel.heads._compose -> heinzel.modules.system.client",
+    "heinzel.heads._mcp_tokens -> heinzel.modules.system.client",
     "heinzel.heads.mcp -> heinzel.modules.system.client",
     "heinzel.heads.web -> heinzel.modules.system.client",
     "heinzel.heads.web._auto_update -> heinzel.modules.system.client",

@@ -1,9 +1,5 @@
 """The capability module: which adapter serves each capability, and who reads and writes what (ADR 0028)."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.capability._models",
-]
-
 from rich.console import RenderableType
 
 from heinzel import Check, Module

@@ -5,7 +5,7 @@ This spike uses a SwiftUI shell and WebKit to display the same Heinzel workspace
 Open `Heinzel.xcodeproj` in Xcode, select the **Heinzel** scheme and run on **My Mac**, an iPhone simulator, or an iPad simulator. macOS 15 and iOS/iPadOS 18 are the deployment targets.
 The build also requires Node.js with `stripTypeScriptTypes` support (Node.js 22.13 or newer) to generate the widget artwork from the shared web source.
 
-- On macOS, install the matching `hz` CLI first. Leaving **This Mac**, selecting a remote workspace, and quitting the Swift app all leave the local workspace running. Returning to **This Mac** reuses its verified session while it is healthy. Sharing is controlled independently.
+- On macOS, install the matching `hz` CLI first. Leaving **This Mac**, selecting a remote workspace, and quitting the Swift app all leave the local backend running. Returning to **This Mac** reuses its verified session while it is healthy. Sharing is controlled independently.
   When testing a Debug build against a checkout, set `HZ_SPIKE_CLI` to the absolute path of that checkout's `hz` executable after running `make web-build`.
 - On iPhone and iPad, open a known workspace from the start screen. Choose **Add Workspace** to paste its private sign-in URL. A known workspace that needs a fresh sign-in opens the same private-link field. See [private web sharing](../docs/PRIVATE_WEB_SHARING.md).
 - Run `apple/scripts/package-macos` to build a local arm64 archive. Its version is Heinzel's version in `pyproject.toml`; a `VERSION` argument must equal it. The managed install and update commands require the official version-matched, attested release assets.
@@ -30,8 +30,6 @@ The Swift shell uses the same title-bar layout and Browser panel as Electron. Th
 
 Add **Workspace**, **Active Heinzels**, **Heinzel Status**, **Heinzel Picker**, or **Heinzel Roster** from the **Heinzelmännchen** entry in the widget gallery. Edit the Status widget to pin a Heinzel. Its status always includes the snapshot age; open asks and future scheduled wakes appear only while the snapshot is fresh. Launcher widgets name the action rather than repeating app branding. Tap a roster entry to open its chat. Activity and roster widgets put Heinzels needing attention first, show the snapshot age, and label expired statuses as last known. Tap a row to open its chat and refresh through the app. On the iPhone and iPad Lock Screen, add **Workspace** or **Connection Help**. In Shortcuts, use **Open Workspace**, **Open Connection Help**, or **Ask Heinzel**, including with the Action Button on supported iPhones. **Ask Heinzel** opens Write a Prompt, where you choose a Heinzel, enter your question, and tap **Send Prompt**.
 
-On Mac, the Heinzel in the menu bar opens a panel with a quick entry, the calendar and your Heinzels. Type into **What can I help you with?** and press Return to send it to the Heinzel shown beside it: the last one you sent to from this Mac, otherwise the most recently approved one. Choose another from its menu. Shift-Return adds a line and Escape closes the panel. **Sent** appears once the Heinzel's inbox has your message; **Open chat** shows the reply. The calendar is the same pane as the footer calendar and needs the workspace on Heinzel 0.9.59 or later. While the menu bar item is on, closing the window keeps Heinzel running without a Dock icon. Turn the item off under **Heinzelmännchen → Show in Menu Bar** or in the panel's **Menu bar settings**, which also set the global shortcut that opens the panel (⌥Space by default; you can change it or turn it off).
-
 On Mac, the app starts and signs in to its local workspace automatically. To open a remote workspace, choose **Heinzelmännchen → Workspaces…** or open the profile menu and select **Workspaces…** below Settings, then select the workspace. The activity widgets show the local workspace while the app is running. Shared widget data requires an app and extension signed by the same Apple Developer team. For a signed local package, run `HEINZEL_MAC_SIGNING_TEAM=TEAM_ID apple/scripts/package-macos VERSION`. The teamless package supports the workspace and help launchers.
 
 For an iCloud-enabled Mac development package, also set `HEINZEL_ICLOUD_SIGN_IN=YES`, `HEINZEL_MAC_PROFILE` to the installed app profile specifier, and `HEINZEL_MAC_WIDGET_PROFILE` to the separate installed widget profile specifier. The build uses an Apple Development signing identity and requires profiles for the target Mac and corresponding bundle identifiers. Before promoting the package, the script checks both extracted products against
@@ -43,27 +41,9 @@ The release administrator configures the GitHub environment `macos-developer-id`
 
 Keep the Developer ID Application P12, its password and the Apple notary P8 exclusively in that environment as `HEINZEL_MAC_CERTIFICATE_B64`, `HEINZEL_MAC_CERTIFICATE_PASSWORD` and `HEINZEL_MAC_NOTARY_KEY_B64`. Set environment variables `HEINZEL_MAC_SIGNING_TEAM`, `HEINZEL_MAC_NOTARY_KEY_ID` and `HEINZEL_MAC_NOTARY_ISSUER`. Core forwards the three named secrets to the protected job. [Environment secrets in reusable workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)
 
-iCloud sign-in in the released app needs two Developer ID provisioning profiles, one for `team.heinzel.apple` and one for `team.heinzel.apple.widgets`, created for the Developer ID Application certificate. Store them base64-encoded as `HEINZEL_MAC_APP_PROFILE_B64` and `HEINZEL_MAC_WIDGET_PROFILE_B64` in the same environment. With both, the signer installs them, builds with `HEINZEL_ICLOUD_SIGN_IN=YES` and checks the extracted app against them. Without them, iCloud sign-in stays off, the job warns, and the app's Connection Help says the build is not signed for iCloud Keychain.
-
 For a release managed by the chain, its immutable pre-merge receipt supplies the candidate run ID. For a release without that receipt, the release administrator records its independently approved first-attempt CI run ID in the repository variable `HEINZEL_MAC_CANDIDATE_RUN` before release. The unprivileged admission verifies the unique merged release PR, matching candidate and squash trees and parents, the complete original CI run and tested checkout, and completion before merge. Reused archives must come from that approved run and match their GitHub ZIP digests. Rebuilds still require the candidate receipt. Before approving the environment, match the candidate to the tag and the successful promotion or fallback builds. Retain the signer job summary with the notary submission ID, archive SHA-256 and extracted host/widget checks. After publication, compare the attested archive hash and exercise the installed widget against the same app, including saved Watch with networking disconnected.
 
 In notification settings, choose **Notify me on this device**. Heinzel confirms the workspace and asks for system permission. Notifications come from the connected workspace while the app is open. Tapping an alert opens the notice when its workspace is connected. On iPhone and iPad, keep Heinzel active to receive new notices.
-
-### Push notifications (preview, ADR 0176)
-
-Builds with `HEINZEL_PUSH=YES` offer **Push to this device** in Settings > Notifications while the workspace has the
-preview feature `push_notices`. The app makes this device's key pair once (Keychain group `team.heinzel.push`, never
-synced), gets an APNs token and the page registers both over its paired connection. Pushes are end-to-end encrypted;
-the `HeinzelNotificationService` extension opens them on iPhone and iPad, and the Mac app opens them itself while it
-runs. Reply, Approve and Reject require unlock and open the app: Reply sends its text into that chat, Approve and
-Reject open the review. Only TestFlight and App Store builds receive pushes: the APNs key is Production-only.
-
-The app embeds the extension on iOS and is signed with `Shared/PushActivity.entitlements` (`aps-environment`, the
-push keychain group) and the `remote-notification` background mode, which clears notices seen elsewhere. The
-iCloud-capable Mac app adds `com.apple.developer.aps-environment` and the push group in `App/MacCloudSignIn.entitlements`;
-the Mac verifiers require both. Nothing is pushed until the workspace switches on `push_notices` and the relay is live.
-Create the App IDs, the Push capability and the App Store profiles with `scripts/apple_push_profiles.py`, then refresh
-the Developer ID profiles with `scripts/apple_devid_profiles.py`.
 
 In the local macOS workspace, system audio uses a private Core Audio tap and macOS audio recording permission. On iOS/iPadOS 27 or later, it uses the system ScreenCaptureKit picker where available. iOS Simulator builds omit system audio because their SDK does not expose ScreenCaptureKit. The microphone uses WebKit’s permission prompt in the workspace.
 
@@ -82,8 +62,7 @@ app declares that mode only for its iOS app target, alongside `audio` for backgr
 The native stream can continue while the app is backgrounded;
 the visualizer draws when visible. Background survival and signal recovery still require physical-device
 acceptance. Microphone capture still requires its existing permission. Before uploading an archive,
-verify the resolved app plist contains exactly `UIBackgroundModes = [screen-capture, audio, remote-notification]` (the last
-for clearing pushes seen elsewhere, ADR 0176) and the widget declares no
+verify the resolved app plist contains exactly `UIBackgroundModes = [screen-capture, audio]` and the widget declares no
 background modes; preserve enrollment, signed groups and the exact build/source checks.
 Both Mac and iOS app/widget source plists map `HeinzelSourceRevision` to `$(HEINZEL_SOURCE_REVISION)`
 so paired artifacts can be checked against the same source commit.

@@ -5,10 +5,6 @@ is what you could run yourself, reads only your own account, and gives up quietl
 or slow; then the identity step asks instead. Each function is a seam tests replace.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.org._models",
-]
-
 import json
 import shutil
 import subprocess

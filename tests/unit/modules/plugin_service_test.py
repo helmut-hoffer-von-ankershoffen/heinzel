@@ -15,9 +15,9 @@ import pytest
 from packaging.utils import canonicalize_name
 from rich.console import Console
 
-from heinzel import HeinzelError, Kernel, Module, ModuleRecord, Progress, Settings, Theme, __version__
+from heinzel import HeinzelError, Kernel, Module, ModuleRecord, Progress, Settings, Theme
 from heinzel.heads.cli._progress import ConsoleProgress
-from heinzel.kernel import DEFAULT_THEME, HeadRefresh, Installation, Origin, WebHeadRefresh
+from heinzel.kernel import DEFAULT_THEME, Installation, Origin
 from heinzel.kernel._logging import record_fields
 from heinzel.modules.system.plugin import _receipts, _service, _sources
 from heinzel.modules.system.plugin._models import PluginCandidate, PluginInfo, PluginSettings
@@ -1732,24 +1732,6 @@ def test_search_discovers_monorepo_plugins_without_a_manifest(make_kernel, tmp_p
     ]
 
 
-def test_search_leaves_out_a_plugin_that_asks_to_stay_unlisted(make_kernel, tmp_path, monkeypatch):
-    hidden = (
-        '[project]\nname="heinzel-tracker"\n'
-        '[project.entry-points."heinzel.modules"]\ntracker="heinzel_tracker:module"\n'
-        "[tool.heinzel.catalog]\nlisted = false\n"
-    )
-    monorepo(
-        monkeypatch,
-        {
-            "plugins": [{"name": "heinzel-weather", "type": "dir"}, {"name": "heinzel-tracker", "type": "dir"}],
-            "plugins/heinzel-weather/pyproject.toml": plugin_project("heinzel-weather"),
-            "plugins/heinzel-tracker/pyproject.toml": contents(hidden),
-        },
-    )
-    community = [p.name for p in service_for(make_kernel, tmp_path).search().plugins if p.community]
-    assert community == ["heinzel-weather"]
-
-
 def test_topic_repository_must_declare_a_plugin_entry_point(make_kernel, tmp_path, monkeypatch):
     monorepo(monkeypatch, {})
     assert service_for(make_kernel, tmp_path).search().plugins == []
@@ -2108,7 +2090,7 @@ def test_connector_install_prints_the_planned_cli_steps_in_execution_order(make_
     lines = output.getvalue().splitlines()
     assert [line for line in lines if line.endswith(" ...")] == [
         "[1/4] Installing heinzel-crm ...",
-        "[2/4] Checking the plugin installation ...",
+        "[2/4] Verifying the plugin installation ...",
         "[3/4] Recording the add ...",
         "[4/4] Set up which connector serves what ...",
     ]
@@ -2711,95 +2693,3 @@ def test_git_runs_without_the_callers_git_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_DIR", str(other / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", str(other))
     assert _sources.from_local(_sources.parse(str(repository), origin="user")).revision == commit
-
-
-def test_restart_web_without_a_web_service_restarts_nothing(make_kernel, tmp_path):
-    service = service_for(make_kernel, tmp_path)
-    assert service.restart_web() == HeadRefresh(head="web", status="not-installed")
-
-
-def test_restart_web_restarts_the_owned_service_into_this_version(make_kernel, tmp_path):
-    asked: list[str] = []
-
-    def refresh(target: str) -> HeadRefresh:
-        asked.append(target)
-        return HeadRefresh(head="web", status="verified", version=target)
-
-    service = service_for(make_kernel, tmp_path)
-    service._web = WebHeadRefresh(refresh=refresh)
-    assert service.restart_web().status == "verified"
-    assert asked == [__version__]
-
-
-# The recorded set and `restore` (25i3): plugins a rebuilt tool environment dropped come back from the history -------
-
-
-def test_the_history_folds_into_the_recorded_set_last_add_wins_and_a_remove_deletes(make_kernel, tmp_path):
-    service = service_for(make_kernel, tmp_path)
-    assert service.recorded() is None  # no history: nothing is guessed
-    service._record("add", "heinzel-crm", requirement="heinzel-crm==1.0.0")
-    service._record(
-        "add", "heinzel-maps", requirement=f"heinzel-maps @ git+https://github.com/acme-example/m@{'a' * 40}"
-    )
-    service._record("add", "heinzel-crm", requirement="heinzel-crm==1.1.0")
-    service._record("remove", "heinzel-maps")
-    service._record("disable", "heinzel-crm")
-    service._record("unpin", "heinzel-crm", requirement="heinzel-crm")
-    assert service.recorded() == {"heinzel-crm": "heinzel-crm"}
-
-
-def test_a_history_that_cant_be_parsed_skips_the_check(make_kernel, tmp_path):
-    service = service_for(make_kernel, tmp_path)
-    service._record("add", "heinzel-crm", requirement="heinzel-crm==1.0.0")
-    with service._history_path().open("a", encoding="utf-8") as history:
-        history.write("{torn\n")
-    assert service.recorded() is None
-    assert service.missing_check().detail == "the plugin history can't be read, so nothing is compared"
-
-
-def test_the_check_names_each_recorded_plugin_missing_from_the_environment_and_the_fix(make_kernel, tool_env):
-    service = service_for(make_kernel, tool_env)
-    service._record("add", "heinzel-old", requirement="heinzel-old @ git+https://github.com/org/heinzel-old")
-    assert service.missing_check().status == "up"
-    service._record("add", "heinzel-crm", requirement="heinzel-crm==1.1.0")
-    check = service.missing_check()
-    assert (check.status, check.detail, check.fix) == (
-        "degraded",
-        "heinzel-crm is recorded but not installed",
-        "Run `hz system plugin restore`",
-    )
-
-
-def test_restore_without_confirm_installs_nothing_and_names_the_command(make_kernel, tool_env, monkeypatch):
-    service, runs = installing(make_kernel, tool_env, monkeypatch)
-    service._record("add", "heinzel-crm", requirement="heinzel-crm==1.1.0")
-    result = service.restore()
-    assert (result.done, runs) == (False, [])
-    assert [(p.distribution, p.requirement) for p in result.missing] == [("heinzel-crm", "heinzel-crm>=1.1.0")]
-    assert result.next == ["hz system plugin restore --confirm"]
-
-
-def test_restore_re_adds_the_missing_set_in_one_run_with_index_pins_as_floors(make_kernel, tool_env, monkeypatch):
-    service, runs = installing(make_kernel, tool_env, monkeypatch)
-    service._record("add", "heinzel-gone", requirement="heinzel-gone==2.0.0")
-    service._record("remove", "heinzel-gone")  # removed on purpose: it stays removed
-    service._record("add", "heinzel-crm", requirement="heinzel-crm==1.1.0")
-    result = service.restore(confirm=True)
-    [(command, _environment)] = runs
-    assert command[command.index("heinzel-crm>=1.1.0") - 1] == "--with"  # a floor: it follows releases again
-    assert "heinzel-gone" not in " ".join(command)
-    assert (result.done, result.restart_required, [p.distribution for p in result.missing]) == (
-        True,
-        True,
-        ["heinzel-crm"],
-    )
-    event = service.history()[-1]
-    assert (event.action, event.distribution, event.requirement) == ("add", "heinzel-crm", "heinzel-crm>=1.1.0")
-
-
-def test_restore_with_nothing_missing_runs_nothing(make_kernel, tool_env, monkeypatch):
-    service, runs = installing(make_kernel, tool_env, monkeypatch)
-    service._record("add", "heinzel-old", requirement="heinzel-old @ git+https://github.com/org/heinzel-old")
-    result = service.restore(confirm=True)
-    assert (result.done, result.missing, runs) == (True, [], [])
-    assert result.message == "Every recorded plugin is installed."

@@ -1,15 +1,5 @@
 """Opt-in OS ownership of the foreground web server, independent of scheduled daemon ticks."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.lifecycle",
-    "heinzel.modules.system.lifecycle._adapter_launchd",
-    "heinzel.modules.system.lifecycle._adapter_systemd",
-    "heinzel.modules.system.lifecycle._launcher_transition",
-    "heinzel.modules.system.lifecycle._profile",
-    "heinzel.modules.system.lifecycle._recovery_launcher",
-    "heinzel.modules.system.lifecycle._user_web",
-]
-
 import json
 import os
 import plistlib
@@ -22,20 +12,22 @@ import subprocess
 import sys
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Protocol, cast
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 
-from heinzel import HeinzelError, Kernel
+from heinzel import Config, HeinzelError, Kernel, Settings
 from heinzel._adapter_service import Job, LaunchdServiceManager, SystemdServiceManager
 from heinzel._adapter_system import SYSTEM_CLOCK, SYSTEM_RUNNER
-from heinzel._phases import Phases
 from heinzel.kernel import (
     HeadRefresh,
+    HostServiceManager,
+    Installation,
     MaintenanceLocks,
     PrivateControl,
-    Progress,
+    boot,
     host_maintenance_gate,
     host_maintenance_lock,
     installation_mutation_paths,
@@ -47,7 +39,8 @@ from heinzel.kernel import (
     private_write,
 )
 from heinzel.kernel._private_control import LIMIT as PRIVATE_CONTROL_LIMIT
-from heinzel.kernel.install._tool_uninstall import owned_file, remove_owned_file
+from heinzel.kernel.install._offline_uv import verified_installed_path
+from heinzel.kernel.install._tool_uninstall import OwnedFile, owned_file, remove_owned_file
 from heinzel.kernel.install._uv_locate import find_uv
 from heinzel.modules.system.lifecycle import _adapter_launchd as launchd
 from heinzel.modules.system.lifecycle import _adapter_systemd as systemd
@@ -56,27 +49,17 @@ from heinzel.modules.system.lifecycle._adapter_systemd import SystemdWebCommands
 from heinzel.modules.system.lifecycle._launcher_transition import Action, LauncherTransition
 from heinzel.modules.system.lifecycle._profile import (
     default_profile,
+    installation_overrides,
     require_installation_profile,
+    user_profile,
     validated_profile,
 )
-from heinzel.modules.system.lifecycle._recovery_launcher import interpreter_matches, recover_config
-from heinzel.modules.system.lifecycle._user_web import user_web_service
-from heinzel.modules.system.lifecycle._web_models import (
-    UpdateSchedule,
-    WebChange,
-    WebRemoval,
-    WebRestart,
-    WebStatus,
-    parse_web_facts,
-    schedule_of,
-)
+from heinzel.modules.system.lifecycle._recovery_launcher import interpreter, interpreter_matches, recover_config
 from heinzel.modules.system.lifecycle._web_registration import MAX_PORT, WEB_SERVICE_LABEL, WebRegistration
 from heinzel.ports import ServiceManager
 
 LABEL = WEB_SERVICE_LABEL
 UNIT = "hz-web.service"
-UNIT_STEP = "Writing the service definition"
-VERIFY_STEP = "Checking that it is loaded"
 STARTUP_PENDING = ".heinzel-startup-pending"
 """The continuity marker an installation change keeps while its outcome is uncertain (ADR 0108)."""
 STOP_SECONDS = 5.0
@@ -98,6 +81,57 @@ def _encode_registration(record: dict[str, JsonValue]) -> str:
         msg = "The web registration exceeds its control-file budget. No service files were changed."
         raise HeinzelError(msg)
     return text
+
+
+class WebStatus(BaseModel):
+    """Observed OS ownership and live authenticated server identity; never contains a bearer credential."""
+
+    installed: bool = Field(description="Exact owned integration files and private installation record exist.")
+    loaded: bool = Field(description="The service manager identifies the exact installed service.")
+    ready: bool = Field(description="Its live private endpoint confirms PID, generation, port and web instance.")
+    port: int | None = Field(default=None, description="Fixed loopback port installed for this service.")
+    pid: int | None = Field(default=None, description="Current PID reported by the exact owned service manager.")
+    instance: str | None = Field(default=None, description="The live web lifecycle instance, when ready.")
+    version: str | None = Field(default=None, description="Code loaded by that live web server, when ready.")
+    problem: str | None = Field(default=None, description="A safe ownership or readiness problem.")
+
+
+class WebRestart(BaseModel):
+    """A restart request is distinct from observing its replacement."""
+
+    requested: bool = Field(description="The owned server accepted the restart request.")
+    retiring_instance: str = Field(description="The instance accepting the request; a replacement must differ.")
+    message: str = Field(description="How to independently verify the replacement.")
+
+
+class WebChange(BaseModel):
+    """An explicit OS integration change; loaded and ready are distinct observations."""
+
+    changed: bool = Field(description="Whether integration changed.")
+    dry_run: bool = Field(default=False, description="Whether no changes were made.")
+    files: dict[str, str] = Field(
+        default_factory=dict, description="Exact integration files, containing no credentials."
+    )
+    status: WebStatus = Field(description="The independently observed service state.")
+
+
+class WebStop(Protocol):
+    """Stopping a historical launcher additionally requires the coordinator's exact compatibility token."""
+
+    def __call__(self, token: str | None = None) -> None:
+        """Stop only after every required fence is owned by this operation."""
+        ...
+
+
+@dataclass(frozen=True)
+class WebRemoval:
+    """One held, preflighted integration: stopping and final file cleanup are separate operations."""
+
+    files: tuple[OwnedFile, ...]
+    stop: WebStop
+    finish: Callable[[], WebChange]
+    manager_units: dict[str, dict[str, object]]
+    compatibility_gates: tuple[Path, ...] = ()
 
 
 class WebService(WebRegistration):
@@ -161,7 +195,38 @@ class WebService(WebRegistration):
         Raises:
             HeinzelError: If the selected standard tool or fixed user-manager authority cannot be verified.
         """
-        return user_web_service(cls, kernel)
+        config = Config.load(Path.home())
+        settings = config.settings(Settings, "hz")
+        if not settings.state_dir.is_absolute():
+            msg = "Persistent web availability requires an absolute hz.state_dir in your user configuration."
+            raise HeinzelError(msg)
+        installation = kernel.resolve(Installation)
+        _store, binary = installation.tool_destination()
+        uv = installation.prefix / "bin/uv"
+        manager = boot(builtin_only=True, cwd=Path.home(), maintenance=True).resolve_builtin_service(
+            HostServiceManager, "system.daemon"
+        )
+        return cls(
+            settings.state_dir,
+            Path.home(),
+            binary / "hz",
+            prefix=installation.prefix.resolve(strict=True),
+            uv=uv,
+            runner=lambda command: manager.command(list(command)),
+            which=lambda name: launchd.PATH if name == launchd.MANAGER else systemd.PATH,
+            profile=user_profile(
+                config, settings, Path.home(), installation.prefix.resolve(strict=True), binary / "hz"
+            ),
+            unsupported=installation_overrides(config),
+            repair=installation.clear_stale_startup_pending,
+            recovery=interpreter(installation.prefix),
+            verify=lambda: (
+                installation.is_tool
+                and installation.startup_state_matches()
+                and (binary / "hz").samefile(installation.prefix / "bin/hz")
+                and verified_installed_path(installation.prefix) == uv
+            ),
+        )
 
     @staticmethod
     def removal_uv_hint(state: Path) -> Path:
@@ -375,37 +440,8 @@ class WebService(WebRegistration):
             result.problem = "The owned job has not reported a matching ready web server."
         return result
 
-    def web_facts(self) -> tuple[int, frozenset[str]] | None:
-        """The owned running web server's port and loaded origins, for `OwnedWebFacts`; None on any doubt.
-
-        Asked like `update_schedule`. A web server from before 0.9.59 tells no `origins`: it reads as unavailable.
-        """
-        return parse_web_facts(self._verified_status())
-
-    def _verified_status(self) -> dict[str, JsonValue] | None:
-        """The live `status` answer of the verified owned web server (as `status` checks it); None on any doubt."""
-        try:
-            record = self._record()
-            if record is None or self._transition_needed() or self.historical_record(record):
-                return None
-            loaded, pid = self._manager(record)
-            if not loaded or pid is None:
-                return None
-            return self._control(record, pid, "status")
-        except (OSError, ValueError, HeinzelError, subprocess.SubprocessError):
-            return None
-
-    def update_schedule(self) -> UpdateSchedule:
-        """The automatic updates' next check, asked only of the verified owned web server over its private control.
-
-        Verified as `status` is (loaded service, process, published runtime); any doubt is unavailable, never guessed.
-        """
-        return schedule_of(self._verified_status())
-
-    def install(self, port: int, *, dry_run: bool = False, progress: Progress | None = None) -> WebChange:
+    def install(self, port: int, *, dry_run: bool = False) -> WebChange:
         """Install the web service under one exclusive lifecycle writer.
-
-        A fresh install tells `progress` its steps (write, load, check), as the daemon install does.
 
         Raises:
             HeinzelError: If installation or writer ownership cannot be established.
@@ -416,9 +452,9 @@ class WebService(WebRegistration):
             with MaintenanceLocks((host_maintenance_lock(self.prefix), self.directory / "lifecycle.lock")) as locks:
                 return self._transition("migrate", locks=locks, port=port)
         with private_lock(self.directory / "lifecycle.lock"):
-            return self._install(port, progress=progress)
+            return self._install(port)
 
-    def _install(self, port: int, *, dry_run: bool = False, progress: Progress | None = None) -> WebChange:
+    def _install(self, port: int, *, dry_run: bool = False) -> WebChange:
         """Install only into an absent owned label and free fixed port.
 
         Raises:
@@ -461,32 +497,25 @@ class WebService(WebRegistration):
                 status=WebStatus(installed=False, loaded=False, ready=False),
             )
         self._prepare_install(port)
-        manager = "launchd" if self.platform == "darwin" else "systemd"
-        steps = (UNIT_STEP, f"Loading it into {manager}", VERIFY_STEP)
-        phases = Phases(
-            progress or Progress(), list(zip(("unit", "load", "verify"), steps, strict=True)), operation="ui.install"
-        )
-        with phases.step("unit", UNIT_STEP):
-            private_write(self.launcher, launcher)
-            descriptor = os.open(self.unit, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(descriptor, "w") as handle:
-                handle.write(content)
-                handle.flush()
-                os.fsync(handle.fileno())
-            private_write(self.marker, registration)
-        with phases.step("load", steps[1]):
-            for command in self._commands().load(str(self.unit)):
-                if self.runner(command).returncode:
-                    msg = (
-                        "The web integration was written but could not be loaded. "
-                        "Inspect `hz ui status`; no readiness is claimed."
-                    )
-                    raise HeinzelError(msg)
-        with phases.step("verify", VERIFY_STEP):
-            status = self.status()
-            if not status.loaded:
-                msg = "The service manager did not confirm the exact web integration. Inspect `hz ui status`."
+        private_write(self.launcher, launcher)
+        descriptor = os.open(self.unit, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(descriptor, "w") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        private_write(self.marker, registration)
+        commands = self._commands().load(str(self.unit))
+        for command in commands:
+            if self.runner(command).returncode:
+                msg = (
+                    "The web integration was written but could not be loaded. "
+                    "Inspect `hz ui status`; no readiness is claimed."
+                )
                 raise HeinzelError(msg)
+        status = self.status()
+        if not status.loaded:
+            msg = "The service manager did not confirm the exact web integration. Inspect `hz ui status`."
+            raise HeinzelError(msg)
         return WebChange(
             changed=True,
             files={str(self.unit): content, str(self.launcher): launcher},

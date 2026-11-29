@@ -102,8 +102,9 @@ try {
           active.end(
             `event: phase\ndata: ${JSON.stringify({ id: "verify", label: "Checking the service", state: "done" })}\n\nevent: result\ndata: ${JSON.stringify({ data: { restarted: result } })}\n\n`,
           );
-        if (result === true) await page.getByText("Restart sent. Waiting for its next check-in.").waitFor();
-        else if (result === false) await page.getByText("Not restarted. Install the service and try again.").waitFor();
+        if (result === true) await page.getByText("Restart sent. Waiting for the daemon's next check-in.").waitFor();
+        else if (result === false)
+          await page.getByText("The daemon was not restarted. Install it and try again.").waitFor();
         else {
           await page.getByText(/Restart unconfirmed/i).waitFor();
           assert.equal(await restart.isDisabled(), true);

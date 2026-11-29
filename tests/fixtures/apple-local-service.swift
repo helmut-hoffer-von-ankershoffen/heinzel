@@ -316,11 +316,3 @@ struct LocalServiceProbe {
         case spawnsAServer, unexpectedStartup, unexpectedLifecycle, serviceStopped, lossUnnoticed, falseLoss, backoff
     }
 }
-
-/// Stands in for the app's push registration (ADR 0176), which `LocalService` forwards to; the probe tests the service.
-@MainActor final class PushNotifications {
-    static let shared = PushNotifications()
-    func received(token: Data) {}
-    func failed() {}
-    func received(remote sealed: String, hint: String) async {}
-}

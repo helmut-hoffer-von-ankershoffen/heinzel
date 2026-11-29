@@ -12,10 +12,6 @@ A fingerprint is not an account identity or a grant. The host must keep the snap
 review/decision when required, and enforce runner, price, budget and revision fences independently at launch.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.ai.access._models",
-]
-
 import contextlib
 import fcntl
 import hashlib

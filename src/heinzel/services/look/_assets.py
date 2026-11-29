@@ -29,13 +29,3 @@ read_regular = _read_regular
 
 # Preserve the published qualified name when the old path is serialized.
 _read_regular.__module__ = "heinzel.kernel.look._themes"
-
-
-# Explicit internal exports support the historical kernel facades.
-__all__ = [
-    "Path",
-    "_read_regular",
-    "os",
-    "read_regular",
-    "stat",
-]

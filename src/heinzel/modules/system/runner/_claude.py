@@ -24,10 +24,6 @@ Flags as in `claude --help` of Claude Code 2.1 (checked 2026-10-24):
   hint can't be enforced here.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.runner._models",
-]
-
 import json
 import shutil
 import tempfile

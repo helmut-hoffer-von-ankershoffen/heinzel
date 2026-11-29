@@ -6,10 +6,6 @@ else to keep or lose. Lines are appended under an exclusive lock, so two hz proc
 once, and never through a symbolic link.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.state._models",
-]
-
 import fcntl
 import os
 import re

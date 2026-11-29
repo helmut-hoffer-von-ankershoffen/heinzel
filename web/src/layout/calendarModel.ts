@@ -13,7 +13,7 @@ export type AgendaData = {
   next: AgendaMeeting | null;
   problem: string | null;
   fix?: string | null;
-  /** Whether the bound connector declares calendar write; null when unknown (no usable calendar), absent before .59. */
+  /** Whether the bound connector may change the calendar; absent until the server reports it (read as false). */
   writable?: boolean | null;
 };
 

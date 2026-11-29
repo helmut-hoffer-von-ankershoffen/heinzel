@@ -68,22 +68,6 @@ describe("installing", () => {
     expect(installState()).toBe("installed");
   });
 
-  it("counts the native app's page as installed, so the iPad app shows no Add to Home Screen hint", () => {
-    vi.stubGlobal("navigator", {
-      userAgent: "Mozilla/5.0 (iPad; CPU OS 27_2 like Mac OS X) AppleWebKit/605.1.15",
-      platform: "iPad",
-      maxTouchPoints: 5,
-    });
-    expect(installState()).toBe("ios");
-    const host = window as Window & { heinzelDesktop?: unknown };
-    host.heinzelDesktop = { appBuild: "1" };
-    try {
-      expect(installState()).toBe("installed");
-    } finally {
-      delete host.heinzelDesktop;
-    }
-  });
-
   it("keeps the browser's prompt and shows it when asked", async () => {
     const target = new EventTarget() as unknown as Window;
     captureInstallPrompt(target);

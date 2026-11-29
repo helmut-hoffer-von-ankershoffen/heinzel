@@ -7,10 +7,6 @@ Every operation is a CLI command and an MCP tool, over stdio and at `/mcp`. An a
 (`agents=`).
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.bookmark._models",
-]
-
 from collections.abc import Mapping
 from typing import Annotated, Any
 
@@ -30,7 +26,7 @@ module.service(BookmarkService)
 # both transports: over stdio for an agent you started, and at `/mcp` for a token (reads with any token, writes
 # with a write token; removing or repointing still waits for you).
 HEADS = {"cli", "mcp", "web"}
-# The favicon cache is the web app's own: the desktop hands over what a page showed, and hz fetches the rest itself.
+# The favicon cache is the web app's own: the desktop hands over what a page showed.
 WEB = {"web"}
 
 Entry = Annotated[str, Field(description="The entry's id, as `hz system bookmark list` shows it.")]
@@ -131,13 +127,6 @@ def favicon(
 ) -> BookmarkList:
     """Keep the small icon a bookmarked site showed, per origin."""
     return service.set_favicon(origin, image)
-
-
-# hz asks each bookmarked site for its own icon: never a favicon service, and never a request from the browser.
-@module.operation(name="fetch-favicons", read_only=False, render=render, heads=WEB, agents="never")
-def fetch_favicons(service: BookmarkService) -> BookmarkList:
-    """Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time."""
-    return service.fetch_favicons()
 
 
 __all__ = ["Bookmark", "BookmarkList", "BookmarkService", "module"]

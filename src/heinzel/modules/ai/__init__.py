@@ -6,10 +6,6 @@ request and switches between them. `hz ai models` lists the models and efforts o
 picker. The module itself keeps what every run spent (`UsageLog`) and reports it with `hz ai usage`.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.ai._models",
-]
-
 from typing import Annotated
 
 from pydantic import Field

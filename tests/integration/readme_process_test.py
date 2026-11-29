@@ -12,7 +12,6 @@ import time
 
 import pytest
 
-from heinzel.testing import scaled
 from tests.e2e import docs_test
 
 pytestmark = pytest.mark.integration
@@ -106,7 +105,7 @@ def test_guardian_preserves_command_exit_status(tmp_path, status):
         [sys.executable, "-I", "-c", f"print('fixture'); raise SystemExit({status})"], env=None, cwd=tmp_path
     )
     try:
-        assert command.wait(scaled(3)) == status
+        assert command.wait(3) == status
     finally:
         command.stop()
     assert "fixture" in command.capture.text("stdout")
@@ -143,7 +142,7 @@ def test_guardian_kills_interrupt_ignoring_command_after_timeout(tmp_path, monke
             command.capture.pump(0.05)
         assert "READY" in command.capture.text("stdout")
         with pytest.raises(subprocess.TimeoutExpired):
-            command.wait(scaled(0.4))
+            command.wait(0.4)
         assert "READY" in command.capture.text("stdout")
     finally:
         original = command.wait
@@ -165,19 +164,19 @@ def test_unexpected_guardian_exit_is_uncertain_and_never_signals_again(tmp_path,
         os.killpg(command.process.pid, signal.SIGKILL)
         deadline = time.monotonic() + 3
         while command.alive() and time.monotonic() < deadline:
-            time.sleep(scaled(0.01))
+            time.sleep(0.01)
         assert not command.alive()
         monkeypatch.setattr(os, "killpg", lambda *_args: pytest.fail("Must not signal after guardian exit"))
         with pytest.raises(RuntimeError, match="cleanup is uncertain"):
             command.stop()
     finally:
-        command.process.wait(timeout=scaled(2))
+        command.process.wait(timeout=2)
 
 
 def test_guardian_start_failure_is_reported_after_owned_group_cleanup(tmp_path):
     command = docs_test.GuardedCommand([str(tmp_path / "missing-executable")], env=None, cwd=tmp_path)
     try:
-        ready, _, _ = select.select([command.status_fd], [], [], scaled(3))
+        ready, _, _ = select.select([command.status_fd], [], [], 3)
         assert ready
         with pytest.raises(RuntimeError, match="could not start"):
             command.stop()
@@ -185,14 +184,14 @@ def test_guardian_start_failure_is_reported_after_owned_group_cleanup(tmp_path):
     finally:
         if command.process.poll() is None:
             command.process.kill()
-            command.process.wait(timeout=scaled(2))
+            command.process.wait(timeout=2)
 
 
 def test_guardian_observation_works_without_waitid_or_reaping(tmp_path, monkeypatch):
     monkeypatch.delattr(os, "waitid", raising=False)
     command = docs_test.GuardedCommand([sys.executable, "-I", "-c", "raise SystemExit(0)"], env=None, cwd=tmp_path)
     try:
-        assert command.wait(scaled(3)) == 0
+        assert command.wait(3) == 0
         assert command.alive()
         assert command.process.returncode is None
     finally:
@@ -229,7 +228,7 @@ time.sleep(60)
         os.kill(command.process.pid, signal.SIGKILL)
         deadline = time.monotonic() + 3
         while command.alive() and time.monotonic() < deadline:
-            time.sleep(scaled(0.01))
+            time.sleep(0.01)
         assert not command.alive()
         assert command.process.returncode is None
         watcher = select.poll()
@@ -249,7 +248,7 @@ time.sleep(60)
         if command.process.returncode is None:
             if command.alive():
                 original_killpg(command.process.pid, signal.SIGKILL)
-            command.process.wait(timeout=scaled(3))
+            command.process.wait(timeout=3)
 
 
 @pytest.mark.parametrize("problem", ["denied", "unknown-status"])
@@ -278,7 +277,7 @@ def test_unknown_guardian_identity_fails_closed_without_group_signal(tmp_path, m
         if command.process.returncode is None:
             with contextlib.suppress(ProcessLookupError):
                 original_killpg(command.process.pid, signal.SIGKILL)
-            command.process.wait(timeout=scaled(3))
+            command.process.wait(timeout=3)
 
 
 def test_guardian_child_receives_sigint_when_its_ready_byte_arrives_late(tmp_path, monkeypatch):
@@ -292,7 +291,7 @@ def test_guardian_child_receives_sigint_when_its_ready_byte_arrives_late(tmp_pat
         cwd=tmp_path,
     )
     try:
-        deadline = time.monotonic() + scaled(3)
+        deadline = time.monotonic() + 3
         while "READY" not in command.capture.text("stdout") and time.monotonic() < deadline:
             command.capture.pump(0.05)
         assert "READY" in command.capture.text("stdout")

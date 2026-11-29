@@ -199,16 +199,6 @@ def test_without_a_terminal_setup_refuses_with_the_equivalent_commands(kernel):
     assert runner.invoke(build(kernel), ["setup", "greet"]).exit_code == 1
 
 
-def test_without_a_terminal_setup_json_lists_the_pending_steps_as_json(kernel):
-    result = runner.invoke(build(kernel), ["setup", "--json"])
-    assert result.exit_code == 1
-    refusal = json.loads(result.stdout)
-    assert refusal["error"] == "needs-terminal"
-    assert {"greet", "vault"} <= set(refusal["pending"])
-    assert "hz system config set greet.greeting '\"Hello\"'" in refusal["commands"]
-    assert "nothing to configure" not in result.output
-
-
 def test_a_bound_prompter_answers_instead_of_the_terminal(kernel):
     prompter = ScriptedPrompter(["Hallo"])
     kernel.bind(Prompter, prompter)

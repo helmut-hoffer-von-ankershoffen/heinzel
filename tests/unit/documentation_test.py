@@ -14,14 +14,9 @@ from pydantic.fields import FieldInfo
 
 from heinzel import OperationLet, SettingsLet
 from heinzel.heads._exposure import exposed
-from heinzel.kernel import discover
 from heinzel.modules.system.agent._service import parse_frontmatter
 
 pytestmark = pytest.mark.unit
-
-# The first kernel built in a process imports every built-in module: about a second on an idle Mac mini, past the 5 s
-# unit limit at load 30 (bead 6dfk6). Importing them while the file is collected keeps that out of the tests.
-discover(plugins=False)
 
 REPO = Path(__file__).resolve().parents[2]
 # Vite removes/recreates this ignored output during parallel preflight; it is not authored documentation.
@@ -187,14 +182,6 @@ def test_adrs_follow_the_template(adr):
     headings = re.findall(r"^#{2,3} .+$", text, flags=re.MULTILINE)
     assert [h for h in headings if h in ADR_SECTIONS] == ADR_SECTIONS, "required sections, in template order"
     assert set(headings) <= {*ADR_SECTIONS, *ADR_OPTIONAL_SECTIONS}, "only the template's sections"
-
-
-@pytest.mark.parametrize("adr", [a for a in ADRS if a.parent == REPO / "docs" / "adr"], ids=lambda p: p.name[:4])
-def test_adr_confirmation_names_only_tests_that_exist(adr):
-    """A deleted feature takes its tests along; the record must not keep confirming with them (0161 after 7259)."""
-    confirmation = adr.read_text(encoding="utf-8").partition("### Confirmation")[2].partition("\n## ")[0]
-    cited = re.findall(r"`((?:tests/(?:unit|integration|e2e)|web/(?:src|e2e))/[^`\s]+\.(?:py|tsx?|mjs))`", confirmation)
-    assert not [path for path in cited if not (REPO / path).is_file()], "Confirmation cites a missing test file"
 
 
 @pytest.mark.parametrize("directory", sorted({adr.parent for adr in ADRS}), ids=lambda p: str(p.relative_to(REPO)))

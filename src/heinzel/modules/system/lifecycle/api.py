@@ -4,11 +4,6 @@ Heads import this file, never a private one (the "Heads only know what the kerne
 `__init__` stays lazy for the POSIX bootstrap; this file imports eagerly, as the heads did before.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.lifecycle._supervision",
-    "heinzel.modules.system.lifecycle._verify",
-]
-
 from heinzel.modules.system.lifecycle._supervision import (
     SUPERVISED_LOG,
     SupervisedWeb,

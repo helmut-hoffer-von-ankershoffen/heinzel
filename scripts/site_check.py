@@ -93,12 +93,8 @@ def privacy_flow(browser: "Browser", base: str, snapshot: dict[str, Any]) -> Non
     context = browser.new_context(viewport={"width": 1280, "height": 900})
     serve_site_url_locally(context, base)
     page = context.new_page()
-    visiting = [""]
-    seen: dict[str, dict[str, str]] = {}
-    page.on(
-        "request",
-        lambda request: seen.setdefault(visiting[0], {}).setdefault(urlsplit(request.url).netloc, request.url),
-    )
+    hosts: dict[str, str] = {}
+    page.on("request", lambda request: hosts.setdefault(urlsplit(request.url).netloc, request.url))
     plugins = [
         project["id"] for project in snapshot["plugins"] if project.get("screenshots") or project.get("soundscapes")
     ]
@@ -111,22 +107,16 @@ def privacy_flow(browser: "Browser", base: str, snapshot: dict[str, Any]) -> Non
         *(f"{name}/" for name in LEGAL_PAGES),
     ]
     for path in paths:
-        visiting[0] = path
         page.goto(base + path, wait_until="networkidle")
         page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
         page.wait_for_load_state("networkidle")
-    visiting[0] = ""
     page.goto(base, wait_until="networkidle")
     page.locator('[data-md-toggle="search"] ~ * [name="query"], input.md-search__input').first.fill(
         "plugin", force=True
     )
     page.wait_for_load_state("networkidle")
-    bad = [
-        f"{host} ({path or 'home'}: {hosts[host]})"
-        for path, hosts in sorted(seen.items())
-        for host in unlisted({host for host in hosts if host not in {own, SITE_URL.netloc}}, path)
-    ]
-    require(not bad, "A page view contacted hosts other than the site: " + "; ".join(bad))
+    bad = unlisted({host for host in hosts if host not in {own, SITE_URL.netloc}})
+    require(not bad, "A page view contacted hosts other than the site: " + "; ".join(f"{h} ({hosts[h]})" for h in bad))
     require(not context.cookies(), f"The site must not set cookies: {context.cookies()}")
     context.close()
 

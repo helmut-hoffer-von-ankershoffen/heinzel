@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import select
 import shutil
 import stat
 import subprocess
@@ -119,7 +120,6 @@ def make(make_kernel, settings, tmp_path, bin_dir):
         install_notifier=None,
         settings_=None,
         profile_config=None,
-        mode="tick",
     ) -> DaemonService:
         from heinzel import Progress
         from heinzel.kernel import Installation
@@ -134,8 +134,7 @@ def make(make_kernel, settings, tmp_path, bin_dir):
         service = DaemonService(
             make_kernel(**{m.name: m for m in modules}),
             settings_ or settings,
-            # These tests cover the tick (ADR 0020); the resident default has its own (ADR 0169).
-            DaemonSettings(unit_dir=tmp_path / "units", mode=mode),
+            DaemonSettings(unit_dir=tmp_path / "units"),
             runner=selected_runner,
             platform=platform,
             uid=lambda: 501,
@@ -524,52 +523,6 @@ def test_one_failed_run_after_a_good_one_does_not_degrade_the_doctor(make):
         assert [run.job for run in service.tick().runs] == ["feed:watch"]
         seen.append((service.status().failing, [c.name for c in service.health() if c.name == "jobs"]))
     assert seen == [([], []), (["feed:watch"], []), (["feed:watch"], ["jobs"]), ([], [])]
-
-
-def test_status_names_the_jobs_the_doctor_alarms_on(make):
-    """`alarming` is the doctor's list: one failure after a good run is calm, the second in a row is not (t3d2)."""
-    feed = Module("feed", "A feed that is sometimes unreachable.")
-    reachable = [True, False, False]
-
-    @feed.job(schedule="0 * * * *")
-    def watch() -> None:
-        """Read the feed."""
-        if not reachable.pop(0):
-            msg = "feed unreachable"
-            raise HeinzelError(msg)
-
-    clock = Clock()
-    service = make(feed, clock=clock)
-    seen = []
-    for hour in (11, 12, 13):
-        clock.set(hour, 1)
-        service.tick()
-        seen.append(service.status().alarming)
-    assert seen == [[], [], ["feed:watch"]]
-
-
-def test_one_failed_run_older_than_two_periods_alarms(make):
-    """A daily job that failed once is not calm for two days: past two of its periods the failure counts (t3d2)."""
-    feed = Module("feed", "A feed that is sometimes unreachable.")
-    reachable = [True, False]
-
-    @feed.job(schedule="0 * * * *")
-    def watch() -> None:
-        """Read the feed."""
-        if not reachable.pop(0):
-            msg = "feed unreachable"
-            raise HeinzelError(msg)
-
-    clock = Clock()
-    service = make(feed, clock=clock)
-    for hour in (11, 12):
-        clock.set(hour, 1)
-        service.tick()
-    clock.set(13, 30)
-    assert service.status().alarming == []
-    clock.set(14, 30)
-    assert service.status().alarming == ["feed:watch"]
-    assert [c.name for c in service.health() if c.name == "jobs"] == ["jobs"]
 
 
 def test_a_job_whose_first_run_fails_degrades_the_doctor(make):
@@ -1290,23 +1243,6 @@ def test_worker_thread_inherits_only_the_callers_context():
     assert within(owner.get, 1).value == "none"
 
 
-def test_a_tick_unit_from_an_older_release_is_still_owned_and_upgrades(make, bin_dir, tmp_path):
-    """The tick service without KillMode (0.9.58 and older) is this profile's own, so install replaces it (re7g)."""
-    runner = Runner(bin_dir)
-    service = make(platform="linux", runner=runner)
-    service.install(timedelta(minutes=5))
-    unit = tmp_path / "units" / "hz-daemon.service"
-    current = unit.read_text()
-    assert "KillMode=process\n" in current
-    unit.write_text(current.replace("KillMode=process\n", ""))
-    assert service.owned_unit_state(bin_dir)
-    unit.write_text(current.replace("KillMode=process\n", "KillMode=none\n"))
-    assert not service.owned_unit_state(bin_dir)
-    unit.write_text(current.replace("KillMode=process\n", ""))
-    service.install(timedelta(minutes=5))
-    assert unit.read_text() == current
-
-
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
 def test_update_handover_keeps_uninstalled_unloaded_and_paused_services_off(make, bin_dir, platform):
     runner = Runner(bin_dir)
@@ -1520,13 +1456,10 @@ def test_attestation_boundary_exposes_scoped_handover_and_rejects_forged_snapsho
     from heinzel.modules.system.daemon import _attestation, _installation_lifecycle
 
     service = make()
-    # Read-only facts only: the status, whether a tick runs jobs now (automatic updates wait, ADR 0116), whether the
-    # resident service runs a task, and whether it is paused (ADR 0169).
-    assert [field.name for field in fields(DaemonAttestation)] == ["status", "job_running", "task_running", "paused"]
+    # Read-only facts only: the status, and whether a tick runs jobs now (automatic updates wait, ADR 0116).
+    assert [field.name for field in fields(DaemonAttestation)] == ["status", "job_running"]
     assert _attestation(service).status().installed is False
     assert _attestation(service).job_running() is False
-    assert _attestation(service).task_running("org:calendar-reminders") is False
-    assert _attestation(service).paused() is False
     boundary = _installation_lifecycle(service)
     snapshot = boundary.capture()
     assert not boundary.request(snapshot).requested
@@ -1806,6 +1739,7 @@ def test_inaccessible_pending_marker_denies_lifecycle_and_status(make, bin_dir, 
 
 
 def test_admission_guard_blocks_another_process_lifecycle_writer(make, bin_dir):
+    import sys
 
     service = make(runner=Runner(bin_dir))
     lock_path = service.state_dir / "lifecycle.lock"
@@ -1823,6 +1757,7 @@ def test_admission_guard_blocks_another_process_lifecycle_writer(make, bin_dir):
 
 
 def test_external_mutation_lock_prevents_tick_jobs(make, jobs, calls, bin_dir):
+    import sys
 
     service = make(jobs, runner=Runner(bin_dir))
     lock_path = service.state_dir / "lifecycle.lock"
@@ -1850,6 +1785,7 @@ def test_external_mutation_lock_prevents_tick_jobs(make, jobs, calls, bin_dir):
 
 
 def test_tick_blocks_mutation_and_pause_remains_available(make, jobs, bin_dir, monkeypatch, tmp_path):
+    import sys
 
     service = make(jobs, runner=Runner(bin_dir))
     entered, release = threading.Event(), threading.Event()
@@ -2036,6 +1972,54 @@ def test_mutation_scope_rejects_changed_token_and_replay(make, bin_dir):
     assert (service.state_dir / "mutation-pending.json").exists()
     with pytest.raises(HeinzelError, match="requires recovery"), service.mutation_guard(lambda: True, lambda: "b" * 64):
         pytest.fail("pending mutation must not be replayed")
+
+
+def test_killed_mutator_leaves_admission_denied_after_fake_uv(make, bin_dir, tmp_path):
+    service = make(runner=Runner(bin_dir))
+    service._continuity_fingerprint = lambda: "a" * 64
+    fake_uv_output = tmp_path / "fake-uv-wrote"
+    code = """import os, sys, time
+from pathlib import Path
+from heinzel import Kernel, Settings
+from heinzel.modules.system.daemon import DaemonService, DaemonSettings
+settings = Settings(state_dir=Path(sys.argv[1]), data_dir=Path(sys.argv[2]), log_dir=Path(sys.argv[3]))
+service = DaemonService(Kernel(settings, []), settings, DaemonSettings(unit_dir=Path(sys.argv[4])),
+                        platform="darwin", continuity_fingerprint=lambda: "a" * 64)
+with service.mutation_guard(lambda: True, lambda: "b" * 64) as scope:
+    scope.capture()
+    Path(sys.argv[5]).write_text("fake mutation completed")
+    os.write(1, b"R")
+    time.sleep(60)
+"""
+    child = subprocess.Popen(
+        [sys.executable, "-c", code, str(service.state_dir.parent), str(tmp_path / "data"),
+         str(tmp_path / "logs"), str(tmp_path / "units"), str(fake_uv_output)],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    )  # fmt: skip
+    try:
+        assert child.stdout is not None
+        ready, _, _ = select.select([child.stdout], [], [], 3)
+        assert ready
+        assert os.read(child.stdout.fileno(), 1) == b"R"
+        assert fake_uv_output.read_text() == "fake mutation completed"
+        with lock(service.state_dir / "lifecycle.lock") as acquired:
+            assert not acquired
+        with pytest.raises(HeinzelError, match="changing or requires recovery"), service.admission_guard():
+            pytest.fail("an active mutation must hold the cross-process lifecycle lock")
+        child.kill()
+        assert child.wait(timeout=scaled(2)) < 0
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=scaled(2))
+        if child.stdout is not None:
+            child.stdout.close()
+    assert fake_uv_output.read_text() == "fake mutation completed"
+    with lock(service.state_dir / "lifecycle.lock") as acquired:
+        assert acquired
+    assert (service.state_dir / "mutation-pending.json").exists()
+    with pytest.raises(HeinzelError, match="requires recovery"), service.admission_guard():
+        pytest.fail("uncertain mutation must deny schedule admission")
 
 
 def test_unreadable_handover_request_keeps_legacy_marker_denied(make, bin_dir):
@@ -2297,6 +2281,7 @@ def test_quiescent_refuses_writable_unit_parent_before_manager_query(make, bin_d
 
 
 def test_quiescence_reader_bounds_an_owned_child_output():
+    import sys
 
     from heinzel.modules.system.daemon._service import _quiescence_command
 

@@ -1,14 +1,5 @@
 """Guard daemon uninstall and offline package removal using the owned service files."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.daemon._handover_files",
-    "heinzel.modules.system.daemon._mutation_scope",
-    "heinzel.modules.system.daemon._ownership",
-    "heinzel.modules.system.daemon._runtime",
-    "heinzel.modules.system.daemon._uninstall_history",
-    "heinzel.modules.system.daemon._units",
-]
-
 import os
 from collections.abc import Callable, Generator
 from contextlib import contextmanager

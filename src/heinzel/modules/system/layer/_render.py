@@ -1,9 +1,5 @@
 """How the CLI head presents layers and stacks: one line per layer, so long path names never fold."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.layer._models",
-]
-
 import json
 
 from rich.console import Group, RenderableType

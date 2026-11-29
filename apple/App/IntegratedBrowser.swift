@@ -343,7 +343,6 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         if let selected { result["selected"] = selected.id }
         if status != "unavailable", let url = surface?.url { result["url"] = url.absoluteString }
-        if let browser = DefaultBrowser.current() { result["externalBrowser"] = browser }
         if clearFailed { result["notice"] = "clear-failed" }
         return result
     }
@@ -478,7 +477,6 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         guard let configuration, tabs.contains(where: { $0 === tab }) else { throw URLError(.cancelled) }
         let view = BrowserGuestView(frame: .zero, configuration: configuration)
-        view.customUserAgent = BrowserIdentity.guestUserAgent
         view.navigationDelegate = self
         view.uiDelegate = self
         view.isHidden = true

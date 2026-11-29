@@ -20,8 +20,6 @@ const ROW = "[data-message-time-row]";
 
 /** Up and Down walk from one message to the next; the rest of the keys are the page's. */
 function walk(event: KeyboardEvent<HTMLElement>) {
-  // A key pressed in a control inside the message (a link, a button) stays that control's.
-  if (event.target !== event.currentTarget) return;
   if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
   const rows = [...(event.currentTarget.closest("[data-message-speaker]")?.parentElement?.querySelectorAll(ROW) ?? [])];
   const next = rows[rows.indexOf(event.currentTarget) + (event.key === "ArrowDown" ? 1 : -1)];
@@ -69,15 +67,6 @@ export function MessageTime({
       onPointerLeave={() => setHover(false)}
       onPointerDown={() => {
         pressed.current = true;
-        // The press has focused the row by the time it ends. A press dragged off the row never clicks it, so the end
-        // of the press, wherever it is, forgets it: a later keyboard focus shows the time again.
-        const release = () => {
-          pressed.current = false;
-          window.removeEventListener("pointerup", release, true);
-          window.removeEventListener("pointercancel", release, true);
-        };
-        window.addEventListener("pointerup", release, true);
-        window.addEventListener("pointercancel", release, true);
       }}
       onFocus={() => setFocus(!pressed.current)}
       onBlur={() => {

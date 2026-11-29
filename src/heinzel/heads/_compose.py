@@ -20,15 +20,11 @@ from heinzel.kernel import (
     ConfigEditor,
     CurrentUser,
     HeinzelError,
+    Kernel,
     PersistentWeb,
     Settings,
     parse_duration,
 )
-
-if TYPE_CHECKING:
-    from heinzel.kernel import _head_view
-    from heinzel.spec import _kernel_view
-
 
 if TYPE_CHECKING:
     from rich.console import RenderableType
@@ -67,11 +63,7 @@ class ProjectMcpClient(StrEnum):
 
 
 def serve_group(
-    group_cls: type[TyperGroup],
-    footer: str | None,
-    kernel: "_head_view.HeadKernel",
-    out_console: Console,
-    err_console: Console,
+    group_cls: type[TyperGroup], footer: str | None, kernel: Kernel, out_console: Console, err_console: Console
 ) -> typer.Typer:
     """The `serve` command group; the heads are imported only when started, so `hz` itself stays fast."""
     serve = typer.Typer(
@@ -124,7 +116,6 @@ def serve_group(
             ChatToolSet,
             typer.Option(help="With --chat: the everyday operations as tools (cheaper messages), or all of them."),
         ] = ChatToolSet.EVERYDAY,
-        exit_with_stdin: Annotated[bool, typer.Option("--exit-with-stdin", hidden=True)] = False,
     ) -> None:
         """Serve every operation as an MCP tool, e.g. `claude mcp add hz -- hz system serve mcp`.
 
@@ -138,9 +129,6 @@ def serve_group(
         if chat is not None and transport is not Transport.STDIO:
             err_console.print(message("Can't serve:", "--chat serves one chat's agent over stdio only, never a port."))
             raise typer.Exit(2)
-        from heinzel.heads._compose_owned import watch_parent_when  # noqa: PLC0415 - it imports this module
-
-        watch_parent_when(exit_with_stdin)
         if project is not None:
             os.chdir(project)  # before the head boots its kernel, so it finds the same project file
         serving = partial(head.serve, transport.value, host, port, chat=chat, chat_tools=chat_tools.value)
@@ -148,12 +136,7 @@ def serve_group(
 
     _add_mcp_switch(serve, footer, kernel, err_console)
     _add_mcp_check(serve, footer, err_console)
-    from heinzel.heads._compose_harness import add_harness_commands  # noqa: PLC0415 - it imports this module
-
-    add_harness_commands(serve, footer, err_console)
-    from heinzel.heads._compose_owned import add_owned_commands  # noqa: PLC0415 - it imports this module
-
-    add_owned_commands(serve, footer, kernel, err_console)
+    _add_mcp_project_install(serve, footer, err_console)
 
     serve.add_typer(_mcp_token_group(group_cls, footer, err_console))
 
@@ -169,7 +152,7 @@ def serve_group(
             typer.Option(help="New owner-only file for the private API credential; never put the token in arguments."),
         ] = None,
     ) -> None:
-        """Serve every operation as a REST endpoint on this computer; OpenAPI docs at /docs."""
+        """Serve every operation as a REST endpoint; OpenAPI docs at /docs."""
         _serve_api(host, port, private, credential_file, err_console)
 
     @serve.command(epilog=footer)
@@ -200,9 +183,7 @@ UI_STOPPED = "Heinzel stopped. Run `hz ui serve` to start it again."
 """Ctrl-C is a normal web-server stop (exit 0), unlike an interrupted setup (130)."""
 
 
-def ui_command(
-    kernel: "_head_view.HeadKernel", err_console: Console, *, open_existing: bool = False
-) -> Callable[..., None]:
+def ui_command(kernel: Kernel, err_console: Console, *, open_existing: bool = False) -> Callable[..., None]:
     """`hz ui serve`: the web head on its fixed localhost port, with a token for this session and paired devices."""
 
     def ui(  # noqa: PLR0913, PLR0917 - one CLI option per supported foreground and service control
@@ -293,7 +274,7 @@ def ui_command(
 _BRIDGE_TOKEN_LIMIT = 256
 
 
-def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Callable[..., None]:
+def attach_command(kernel: Kernel, err_console: Console) -> Callable[..., None]:
     """`hz ui attach`: what the desktop apps run at launch instead of starting a server of their own."""
 
     def attach(
@@ -340,7 +321,7 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
     return attach
 
 
-def _retire_strays_in_background(kernel: "_kernel_view.KernelView") -> None:
+def _retire_strays_in_background(kernel: Kernel) -> None:
     """At supervised start: stop the servers older desktop apps left (one backend per machine); never delays serving."""
     if not kernel.provides(PersistentWeb):
         return
@@ -378,7 +359,7 @@ def _ui_announcement(err_console: Console, *, browser: bool) -> Callable[[str], 
     return announce
 
 
-def _open_persistent(kernel: "_kernel_view.KernelView", *, browser: bool) -> bool:
+def _open_persistent(kernel: Kernel, *, browser: bool) -> bool:
     if not kernel.provides(PersistentWeb):
         return False
     url = kernel.resolve(PersistentWeb).open_local()
@@ -416,6 +397,43 @@ def _devices(paired: "Devices", revoke: str | None, err_console: Console) -> Non
 
 
 _MAX_MCP_TOKEN_LENGTH = 4096
+
+
+def _add_mcp_project_install(serve: typer.Typer, footer: str | None, err_console: Console) -> None:
+    """Register explicit creation of an ordinary client project configuration."""
+
+    @serve.command(name="mcp-install-project", epilog=footer)
+    def mcp_install_project(
+        client: Annotated[ProjectMcpClient, typer.Option(help="Client whose project configuration to create.")],
+        project: Annotated[
+            Path, typer.Option(help="Existing project directory other than home; no global configuration is changed.")
+        ],
+        expected_device: Annotated[int | None, typer.Option(hidden=True)] = None,
+        expected_inode: Annotated[int | None, typer.Option(hidden=True)] = None,
+    ) -> None:
+        """Create a new project MCP config; existing configs are never replaced.
+
+        The client may require project trust or approval. Connection readiness is not verified.
+
+        \f
+
+        Raises:
+            typer.Exit: If the project config already exists or its directory is unavailable.
+        """  # noqa: D301 - Typer ends the help at a real form feed
+        from heinzel.heads.mcp._standard_project import StandardClient, install_project  # noqa: PLC0415
+
+        if (expected_device is None) != (expected_inode is None):
+            err_console.print(message("Can't install:", "The selected project identity is incomplete."))
+            raise typer.Exit(2)
+        identity = (
+            (expected_device, expected_inode) if expected_device is not None and expected_inode is not None else None
+        )
+        try:
+            path = install_project(StandardClient(client.value), project, expected_identity=identity)
+        except HeinzelError as exc:
+            err_console.print(message("Can't install:", str(exc)))
+            raise typer.Exit(1) from None
+        typer.echo(json.dumps({"configuration": "created", "path": str(path), "mcp_readiness": "unverified"}))
 
 
 def _add_mcp_check(serve: typer.Typer, footer: str | None, err_console: Console) -> None:
@@ -467,7 +485,7 @@ class McpState(TypedDict):
     serving: bool
 
 
-def _mcp_state(kernel: "_head_view.HeadKernel") -> McpState:
+def _mcp_state(kernel: Kernel) -> McpState:
     """The `[hz] mcp_http` switch as the files hold it now, where it is served, and whether the web app answers."""
     settings = kernel.config.reread().settings(Settings, KERNEL_SECTION)
     url = f"http://127.0.0.1:{settings.ui_port}/mcp"
@@ -511,9 +529,7 @@ def _print_mcp_state(state: McpState, *, json_output: bool) -> None:
     typer.echo("Every agent needs a token: `hz system serve mcp-token create --actor NAME`.")
 
 
-def _add_mcp_switch(
-    serve: typer.Typer, footer: str | None, kernel: "_head_view.HeadKernel", err_console: Console
-) -> None:
+def _add_mcp_switch(serve: typer.Typer, footer: str | None, kernel: Kernel, err_console: Console) -> None:
     """Register `mcp-start`, `mcp-stop` and `mcp-status`: the one setting that serves MCP at `/mcp` on the web app."""
 
     def change(*, on: bool, json_output: bool) -> None:
@@ -690,4 +706,4 @@ def _serve_api(host: str, port: int, private: bool, credential_file: Path | None
     if private:
         head.serve(host, port, private=True, credential_file=credential_file, announce=err_console.print)
     else:
-        _refused_or_served(lambda: head.serve(host, port), err_console)
+        head.serve(host, port)

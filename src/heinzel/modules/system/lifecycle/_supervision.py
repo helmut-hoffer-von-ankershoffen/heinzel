@@ -66,45 +66,6 @@ def redirect_supervised_log(log_dir: Path, flush: Callable[[], None]) -> Path | 
     return path
 
 
-SCHEDULE_KEYS = ("next_update_check", "update_check_hold", "update_holds")
-"""What `status` adds about automatic updates when the server runs them: read by `WebService.update_schedule`."""
-
-
-def _schedule(check_schedule: Callable[[], dict[str, JsonValue]] | None) -> dict[str, JsonValue]:
-    """The schedule keys of a status answer: none without a schedule, all of them none when it can't be read."""
-    if check_schedule is None:
-        return {}
-    try:
-        schedule = check_schedule()
-    except Exception:  # noqa: BLE001 - a status answer never fails for the schedule; the CLI then says unknown
-        schedule = {}
-    return {key: schedule.get(key) for key in SCHEDULE_KEYS}
-
-
-def _origins(web_origins: Callable[[], list[str]] | None) -> dict[str, JsonValue]:
-    """The `origins` key of a status answer (`WebService.web_facts`): none without them or when they can't be read."""
-    if web_origins is None:
-        return {}
-    try:
-        return {"origins": [str(origin) for origin in web_origins()]}
-    except Exception as exc:  # noqa: BLE001 - a status answer never fails for its origins; a CLI then reads no facts
-        if not _ORIGINS_FAILED:  # once per process: a status poll must not fill the log
-            _ORIGINS_FAILED.add(type(exc).__name__)
-            log_event(logger, "web.status.origins_failed", level=logging.DEBUG, error_type=type(exc).__name__)
-        return {}
-
-
-_ORIGINS_FAILED: set[str] = set()
-"""Whether a failing `web_origins` was logged already in this process (the first failure's type)."""
-
-
-def _status(
-    check_schedule: Callable[[], dict[str, JsonValue]] | None, web_origins: Callable[[], list[str]] | None
-) -> dict[str, JsonValue]:
-    """What `status` adds to the identity: the automatic updates' schedule and the loaded origins."""
-    return {**_schedule(check_schedule), **_origins(web_origins)}
-
-
 class SupervisedWeb:
     """The live server's control lifetime, bound to its installed service generation and actual lifecycle."""
 
@@ -119,13 +80,8 @@ class SupervisedWeb:
         url: str,
         restart: Callable[[], None],
         register_bridge: Callable[[str], bool] | None = None,
-        check_schedule: Callable[[], dict[str, JsonValue]] | None = None,
-        web_origins: Callable[[], list[str]] | None = None,
     ) -> None:
         """Publish only after the server starts and only for its exact owned installation.
-
-        `check_schedule` adds the automatic updates' next check and holds to `status` (`AutoUpdater.check_schedule`),
-        `web_origins` the origins this server's policy has loaded now (`LocalWebRuntime.loaded_origins`).
 
         Raises:
             HeinzelError: If the installed generation or port does not match.
@@ -160,11 +116,7 @@ class SupervisedWeb:
                 return {**self.identity, "version": version, "bridge": register_bridge(argument)}
             if command not in {"status", "open", "restart"}:
                 return {"error": "Unknown local web command."}
-            response = {
-                **self.identity,
-                "version": version,
-                **(_status(check_schedule, web_origins) if command == "status" else {}),
-            }
+            response = {**self.identity, "version": version}
             if command == "open":
                 response["url"] = url
             if command == "restart":
@@ -206,8 +158,6 @@ class WebPublication:
     failed: Callable[[], None]
     control: SupervisedWeb | None = None
     register_bridge: Callable[[str], bool] | None = None
-    check_schedule: Callable[[], dict[str, JsonValue]] | None = None
-    web_origins: Callable[[], list[str]] | None = None
 
     def publish(
         self, announce: Callable[[str], None], *, browser: bool, opener: Callable[[str], object] | None = None
@@ -231,8 +181,6 @@ class WebPublication:
                 url=self.url,
                 restart=self.restart,
                 register_bridge=self.register_bridge,
-                check_schedule=self.check_schedule,
-                web_origins=self.web_origins,
             )
         except (OSError, ValueError, HeinzelError) as exc:
             # Publication can contain a session bearer: log fixed categories, never exception text or paths.

@@ -1,10 +1,5 @@
 """The graph service: reads the team's promises and telemetry through the kernel and builds the graph (ADR 0054)."""
 
-__lazy_modules__ = [
-    "heinzel.modules.graph._build",
-    "heinzel.modules.graph._models",
-]
-
 from collections.abc import Callable
 from datetime import UTC, datetime, tzinfo
 from typing import Any

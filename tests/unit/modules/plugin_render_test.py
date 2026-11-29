@@ -7,7 +7,7 @@ import pytest
 from rich.console import Console
 
 from heinzel import HeinzelError
-from heinzel.kernel import CallIdentity, CurrentUser, HeadRefresh, ScriptedPrompter
+from heinzel.kernel import CurrentUser, ScriptedPrompter
 from heinzel.modules.system import plugin as plugin_module
 from heinzel.modules.system.plugin import _render
 from heinzel.modules.system.plugin._models import (
@@ -430,6 +430,7 @@ def test_plain_operations_pass_arguments_to_the_plugin_service(tmp_path):
     assert plugin_module.unpin(service, "heinzel-crm", confirm="abc") == "answer"
     assert plugin_module.pending(service) == "answer"
     assert plugin_module.operation(service, "op1") == "answer"
+    assert plugin_module.develop(service, Path("/x")) == "answer"
     assert plugin_module.remove(service, "heinzel-crm") == "answer"
     assert plugin_module.disable(service, "heinzel-crm") == "answer"
     assert plugin_module.enable(service, "heinzel-crm") == "answer"
@@ -446,6 +447,7 @@ def test_plain_operations_pass_arguments_to_the_plugin_service(tmp_path):
         "unpin",
         "pending",
         "operation",
+        "develop",
         "remove",
         "disable",
         "enable",
@@ -456,148 +458,39 @@ def test_plain_operations_pass_arguments_to_the_plugin_service(tmp_path):
         "new",
     ]
     assert service.calls[3] == ("unpin", ("heinzel-crm",), {"confirm": "abc"})
-    assert service.calls[11] == ("search", ("cal",), {"refresh": True})
-    assert service.calls[12][2] == {"defaults": True, "layout": "standalone", "preset": "contributions"}
-    assert service.calls[12][1][3] == ["a=b"]
-    assert service.calls[13][1][3] == ()
-    developed = change(action="develop", done=True, candidate=None)
-    develop = Recorder(developed)
-    assert plugin_module.develop(develop, quiet_prompter(), CurrentUser(tmp_path), Path("/x")) is developed
-    assert develop.calls == [("develop", (Path("/x"),), {})]
+    assert service.calls[12] == ("search", ("cal",), {"refresh": True})
+    assert service.calls[13][2] == {"defaults": True, "layout": "standalone", "preset": "contributions"}
+    assert service.calls[13][1][3] == ["a=b"]
+    assert service.calls[14][1][3] == ()
 
 
-def test_add_confirmed_or_without_a_person_returns_the_service_answer_as_is(tmp_path):
+def test_add_confirmed_or_without_a_person_returns_the_service_answer_as_is():
     preview = change()
     service = Recorder(preview)
     quiet = ScriptedPrompter()
     quiet.interactive = False
-    user = CurrentUser(tmp_path)
-    assert plugin_module.add(service, quiet, user, "crm") is preview
-    assert plugin_module.add(service, ScriptedPrompter(), user, "crm", confirm=True) is preview
+    assert plugin_module.add(service, quiet, "crm") is preview
+    assert plugin_module.add(service, ScriptedPrompter(), "crm", confirm=True) is preview
     assert len(service.calls) == 2
     without_candidate = Recorder(change(candidate=None))
-    assert plugin_module.add(without_candidate, ScriptedPrompter(), user, "crm").candidate is None
+    assert plugin_module.add(without_candidate, ScriptedPrompter(), "crm").candidate is None
 
 
-def test_add_at_a_terminal_asks_and_installs_on_yes(tmp_path):
+def test_add_at_a_terminal_asks_and_installs_on_yes():
     preview = change(operation_id="op1")
-    done = change(done=True, restart_required=False)
+    done = change(done=True)
     service = Recorder(lambda _n, _a, kwargs: done if kwargs["confirm"] else preview)
     prompter = ScriptedPrompter(["y"])
-    user = CurrentUser(tmp_path)
-    with user.local("cli"):
-        assert plugin_module.add(service, prompter, user, "crm", bind=False) is done
+    assert plugin_module.add(service, prompter, "crm", bind=False) is done
     assert any("Install heinzel-crm 1.2.0 now?" in line for line in prompter.transcript)
     assert service.calls[1][2]["operation_id"] == "op1"
     assert service.calls[1][2]["confirm"] is True
     assert service.calls[1][2]["bind"] is False
 
 
-VERIFIED = HeadRefresh(head="web", status="verified", version="0.9.59", detail="The web server restarted into it.")
-
-
-def quiet_prompter():
-    prompter = ScriptedPrompter()
-    prompter.interactive = False
-    return prompter
-
-
-def restarting(done, refresh=VERIFIED):
-    """A service whose confirmed add answers `done` and whose web restart answers `refresh`."""
-    return Recorder(lambda name, _a, kwargs: refresh if name == "restart_web" else done)
-
-
-def restarts(service):
-    return [name for name, _a, _k in service.calls if name == "restart_web"]
-
-
-def test_add_restart_restarts_hz_ui_once_after_a_confirmed_add_that_needs_it(tmp_path):
-    user = CurrentUser(tmp_path)
-    service = restarting(change(done=True))
-    with user.local("cli"):
-        result = plugin_module.add(service, quiet_prompter(), user, "crm", confirm=True, restart=True)
-    assert restarts(service) == ["restart_web"]
-    assert result.restart == VERIFIED
-    assert "Restarted hz ui; the plugin is loaded." in text(_render.render_change(result))
-    assert "Restart and apply" not in text(_render.render_change(result))
-
-
-def test_add_restart_does_nothing_for_a_preview_or_without_restart_required(tmp_path):
-    user = CurrentUser(tmp_path)
-    preview = restarting(change())
-    no_need = restarting(change(done=True, restart_required=False))
-    with user.local("cli"):
-        assert plugin_module.add(preview, quiet_prompter(), user, "crm", restart=True).restart is None
-        assert plugin_module.add(no_need, quiet_prompter(), user, "crm", confirm=True, restart=True).restart is None
-    assert restarts(preview) == []
-    assert restarts(no_need) == []
-
-
-@pytest.mark.parametrize("authentication", ["web-session", "mcp-stdio", "api-bearer"])
-def test_add_restart_is_refused_for_any_caller_but_the_cli_before_installing(tmp_path, authentication):
-    user = CurrentUser(tmp_path)
-    service = restarting(change(done=True))
-    identity = CallIdentity(user.owner(), authentication, "session", "hz-web")
-    with user.using(identity), pytest.raises(HeinzelError, match="only from the CLI"):
-        plugin_module.add(service, quiet_prompter(), user, "crm", confirm=True, restart=True)
-    with pytest.raises(HeinzelError, match="only from the CLI"):
-        plugin_module.add(service, quiet_prompter(), user, "crm", confirm=True, restart=True)
-    assert service.calls == []
-
-
-def test_add_restart_without_a_web_service_says_so_and_restarts_nothing(tmp_path):
-    user = CurrentUser(tmp_path)
-    absent = HeadRefresh(head="web", status="not-installed")
-    service = restarting(change(done=True), absent)
-    with user.local("cli"):
-        result = plugin_module.add(service, quiet_prompter(), user, "crm", confirm=True, restart=True)
-    shown = text(_render.render_change(result))
-    assert "hz ui is not running as a service; nothing was restarted." in shown
-    assert "Restarted hz ui" not in shown
-
-
-def test_add_at_a_terminal_asks_to_restart_after_the_install(tmp_path):
-    user = CurrentUser(tmp_path)
-    yes, no = restarting(change(done=True)), restarting(change(done=True))
-    asked = ScriptedPrompter([""])
-    with user.local("cli"):
-        assert plugin_module.add(yes, asked, user, "crm", confirm=True).restart == VERIFIED
-        assert plugin_module.add(no, ScriptedPrompter(["n"]), user, "crm", confirm=True).restart is None
-    assert asked.transcript == ["Restart hz ui now to load it? [Y/n] "]
-    assert restarts(yes) == ["restart_web"]
-    assert restarts(no) == []
-
-
-def test_add_with_no_restart_asks_nothing_and_restarts_nothing(tmp_path):
-    user = CurrentUser(tmp_path)
-    service = restarting(change(done=True))
-    asked = ScriptedPrompter()
-    with user.local("cli"):
-        assert plugin_module.add(service, asked, user, "crm", confirm=True, restart=False).restart is None
-    assert asked.transcript == []
-    assert restarts(service) == []
-
-
-def test_add_asks_no_restart_question_outside_the_cli(tmp_path):
-    user = CurrentUser(tmp_path)
-    service = restarting(change(done=True))
-    with user.local("mcp-stdio"):
-        assert plugin_module.add(service, ScriptedPrompter(), user, "crm", confirm=True).restart is None
-    assert restarts(service) == []
-
-
-def test_develop_restart_restarts_hz_ui_after_adding(tmp_path):
-    user = CurrentUser(tmp_path)
-    service = restarting(change(action="develop", done=True, candidate=None))
-    with user.local("cli"):
-        result = plugin_module.develop(service, quiet_prompter(), user, Path("/x"), restart=True)
-    assert restarts(service) == ["restart_web"]
-    assert "Restarted hz ui; the plugin is loaded." in text(_render.render_change(result))
-
-
 def test_add_at_a_terminal_answered_no_marks_the_preview_as_shown():
     service = Recorder(change())
-    result = plugin_module.add(service, ScriptedPrompter(["n"]), CurrentUser(Path("/nonexistent")), "crm")
+    result = plugin_module.add(service, ScriptedPrompter(["n"]), "crm")
     assert result.previewed is True
     assert result.done is False
     assert len(service.calls) == 1

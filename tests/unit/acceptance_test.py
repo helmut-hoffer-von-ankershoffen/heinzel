@@ -8,7 +8,6 @@ import json
 import re
 import shutil
 import subprocess
-import sys
 import urllib.error
 import zipfile
 from email.message import Message
@@ -301,24 +300,6 @@ def test_noninteractive_cases_supply_fictional_profile_without_inheriting_identi
     assert case.env["HZ_CONFIG_HOME"] == str(case.root / "config_home")
     assert case.env["XDG_CONFIG_HOME"] == str(case.root / "xdg-config")
     assert case.env["HZ_SYSTEM_CREDENTIAL__BACKEND"] == "environment"
-    assert case.env["HZ_DESKTOP_ISOLATED"] == "1"
-
-
-def test_private_case_child_inherits_desktop_isolation(tmp_path):
-    case = harness.Case(
-        "2",
-        tmp_path,
-        {
-            "args": SimpleNamespace(expect_version="0.9.16"),
-            "explicit_profile": None,
-            "Guarded": load("vendor/guardian").Guarded,
-        },
-    )
-    _, out, _ = case.run(
-        [sys.executable, "-I", "-c", "import os; print(os.environ['HZ_DESKTOP_ISOLATED'])"],
-        "desktop-isolation",
-    )
-    assert out.strip() == "1"
 
 
 def test_release_candidate_urls_accept_only_this_projects_final_or_edge_assets():

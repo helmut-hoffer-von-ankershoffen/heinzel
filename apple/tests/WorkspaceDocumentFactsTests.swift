@@ -48,20 +48,13 @@ import WebKit
             sessionStorage.setItem('hz.token', 'first');
             globalThis.held = '';
             globalThis.legacyHost = false;
-            globalThis.failing = '';
             globalThis.reads = [];
             globalThis.fetch = async (path, options) => {
                 const name = options.headers.Authorization.slice(7);
                 reads.push([path, name]);
                 if (legacyHost && path === '/api/workspace-version') return new Response(null, {status: 404});
-                if (failing && path === '/api/workspace-version') {
-                    // A 0.9.57 host behind Tailscale Serve: the full report times out or the proxy answers 502.
-                    if (failing === 'timeout') throw new DOMException('The operation timed out.', 'TimeoutError');
-                    return new Response('Bad Gateway', {status: 502});
-                }
                 if (name === 'expired') return new Response(null, {status: 401});
                 if (name === 'denied') return new Response(null, {status: 403});
-                if (path === '/api/lifecycle') return new Response(JSON.stringify({instance: 'fixture', version: name + '-lifecycle'}));
                 if (name === held) await new Promise(resolve => { globalThis.finishReply = resolve; });
                 if (path === '/api/system/info') return new Response(JSON.stringify({version: name}));
                 return new Response(JSON.stringify({
@@ -132,24 +125,11 @@ import WebKit
         try await wait { model.snapshot == nil }
         selected = view
         try await wait { model.snapshot?.version.version == "legacy" }
-        for failure in ["timeout", "502"] {
-            let _: Any? = try await script("legacyHost = false; failing = '\(failure)'; sessionStorage.setItem('hz.token', 'proxied');")
-            let proxied = await WorkspaceDocumentFacts.version(in: view, origin: origin)
-            precondition(proxied?.version == "proxied-lifecycle",
-                         "A \(failure) on the full report must still give the session's version, got \(String(describing: proxied?.version))")
-        }
-        let _: Any? = try await script("failing = 'timeout'; sessionStorage.setItem('hz.token', 'denied');")
-        let denied = await WorkspaceDocumentFacts.version(in: view, origin: origin)
-        precondition(denied == nil, "A forbidden report must not fall back to another route")
-        print("PASS: a slow or failing full report through a proxy falls back to the session's lifecycle version")
-        let _: Any? = try await script("failing = ''; sessionStorage.removeItem('hz.token'); legacyHost = true;")
-        try await wait { model.snapshot?.version.version == "legacy" }
         let paired = await WorkspaceDocumentFacts.authority(in: view, origin: origin)
         view.reload()
         try await wait { !view.isLoading }
         try await wait { await WorkspaceDocumentFacts.authority(in: view, origin: origin) != paired }
         try await wait { model.snapshot == nil }
         print("PASS: delayed facts, open Information, sign-out, pairing and same-origin document replacement")
-
     }
 }

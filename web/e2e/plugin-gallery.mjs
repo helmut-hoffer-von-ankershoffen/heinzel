@@ -77,12 +77,10 @@ export async function exercisePluginGallery(page, requests, shots, name) {
   const bounds = await dialog.boundingBox();
   assert.ok(install && bounds && install.x >= bounds.x && install.x + install.width <= bounds.x + bounds.width);
   const gallery = dialog.getByRole("region", { name: "Screenshot gallery: Harbor", exact: true });
-  // The chooser's thumbnails; the large preview above them opens the same full-size viewer under the same name.
-  const chooser = gallery.getByRole("list", { name: "Choose a screenshot", exact: true });
-  const ui = chooser.getByRole("button", { name: "Open full size: Harbor UI preview", exact: true });
-  const cli = chooser.getByRole("button", { name: "Open full size: Harbor CLI preview", exact: true });
+  const ui = gallery.getByRole("button", { name: "Open full size: Harbor UI preview", exact: true });
+  const cli = gallery.getByRole("button", { name: "Open full size: Harbor CLI preview", exact: true });
   await ui.scrollIntoViewIfNeeded();
-  await ui.locator("img").evaluate((element) => element.decode()); // decorative (alt=""), so no img role
+  await ui.getByRole("img").evaluate((element) => element.decode());
   assert.ok(requests.metadata >= 1, "Thumbnails load without opening the gallery");
   await page.screenshot({ path: join(shots, `${name}-plugin-gallery-ui.png`) });
 

@@ -1,13 +1,9 @@
 """Paired devices (ADR 0046): the session token pairs once, the device token reopens the app, revoking ends it."""
 
 import json
-import os
 import stat
-import subprocess
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -27,7 +23,6 @@ from heinzel.modules.system.client._devices import (
     WidgetReceipt,
     digest,
 )
-from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -259,66 +254,3 @@ def test_concurrent_pairing_cannot_exceed_capacity(tmp_path):
         results = list(pool.map(lambda _: pair_once(), range(2)))
     assert sorted(results) == [False, True]
     assert len(devices.paired()) == MAX_DEVICES
-
-
-@pytest.mark.parametrize("lookup", ["real", "historical"])
-def test_assembled_app_uses_live_origin_and_device_hooks(make_kernel, monkeypatch, tmp_path, lookup):
-    # Only this disposable interpreter may patch the default factory lookup.
-    if os.environ.get("WEB_FACTORY_PROBE") != lookup:
-        home = tmp_path / "home"
-        home.mkdir()
-        env = {key: value for key, value in os.environ.items() if not key.startswith(("HZ_", "XDG_"))}
-        env.update(HOME=str(home), HZ_CONFIG_HOME=str(home / "config"), WEB_FACTORY_PROBE=lookup)
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                f"{__file__}::test_assembled_app_uses_live_origin_and_device_hooks[{lookup}]",
-                "-q",
-            ],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=scaled(15),
-            check=False,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        return
-
-    home = Path(os.environ["HOME"])
-    monkeypatch.setenv("HZ_CONFIG_HOME", str(home / "config"))
-    monkeypatch.setenv("HZ_STATE_DIR", str(home / "state"))
-    paired = web.devices_for_user()
-    lookups = []
-
-    def devices_for_user():
-        lookups.append(paired)
-        return paired
-
-    if lookup == "historical":
-        monkeypatch.setattr(web, "devices_for_user", devices_for_user)
-    app = web.build(
-        make_kernel(builtins=True),
-        port=8000,
-        token="session-token",
-        static=None,
-        mcp_tokens=web.McpTokens(home / "mcp"),
-    )
-    assert lookups == ([paired] if lookup == "historical" else [])
-    with TestClient(app, base_url=BASE) as client:
-        headers = {"Authorization": "Bearer session-token"}
-        result = client.post("/api/_web/device", json={"name": "Fixture phone"}, headers=headers)
-        assert result.status_code == 200
-        device_headers = {"Authorization": f"Bearer {result.json()['token']}"}
-        assert client.get("/api/lifecycle", headers=device_headers).status_code == 200
-        assert paired.revoke("all")
-        assert client.get("/api/lifecycle", headers=device_headers).status_code == 401
-        assert client.get("/api/lifecycle", headers=headers).status_code == 200
-        assert client.get("/api/lifecycle").status_code == 401
-        assert client.get("/api/lifecycle", headers={**headers, "Origin": "https://example.invalid"}).status_code == 403
-        assert client.get("/api/lifecycle", headers={**headers, "Host": "127.0.0.1:8001"}).status_code == 403
-        monkeypatch.setattr(web._kit, "request_refusal", lambda *args, **kwargs: "fixture refusal")
-        response = client.get("/api/lifecycle", headers=headers)
-        assert response.status_code == 403
-        assert response.json() == {"error": "fixture refusal"}

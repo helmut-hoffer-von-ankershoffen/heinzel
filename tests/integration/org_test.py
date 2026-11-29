@@ -3,15 +3,17 @@
 import tomllib
 
 import pytest
+from typer.testing import CliRunner
 
 from heinzel import Config, Prompter
-from heinzel.heads.cli import _setup
+from heinzel.heads.cli import _setup, build
 from heinzel.kernel import ScriptedPrompter, user_config_dir
 from heinzel.modules.org import _discovery as discovery
 from heinzel.modules.org._discovery import Discovered, Login
-from heinzel.testing.transports import CliHarness
 
 pytestmark = pytest.mark.integration
+
+runner = CliRunner()
 
 
 def user_config() -> dict:
@@ -100,7 +102,7 @@ def test_setup_finds_your_identity_and_asks_role_and_hours_once(make_kernel, mon
     kernel = make_kernel(builtins=True)
     prompter = ScriptedPrompter(["engineering-manager", "08-17"])
     kernel.bind(Prompter, prompter)
-    result = CliHarness(kernel).invoke(["setup"])
+    result = runner.invoke(build(kernel), ["setup"])
     assert result.exit_code == 0, result.output
     assert user_config() == {
         "org": {
@@ -124,7 +126,7 @@ def test_setup_with_an_invalid_role_says_how_to_reset_it(make_kernel, monkeypatc
     kernel = make_kernel(builtins=True, config=Config(files=(), data={"org": {"role": "ceo"}}))
     prompter = ScriptedPrompter([])
     kernel.bind(Prompter, prompter)
-    result = CliHarness(kernel).invoke(["setup"])
+    result = runner.invoke(build(kernel), ["setup"])
     assert result.exit_code == 1
     failed = next(line for line in prompter.transcript if line.startswith("org failed:"))
     assert failed.endswith("`hz system config unset org.role` resets it, then run setup again")

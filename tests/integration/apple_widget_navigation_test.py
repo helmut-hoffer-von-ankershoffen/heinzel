@@ -92,19 +92,16 @@ def test_enrollment_is_opt_in_and_uses_view_lifecycle_not_widget_scope() -> None
         project,
         re.DOTALL,
     )
-    assert len(configurations) == 8
+    assert len(configurations) == 6
     for name in ("Debug", "Release"):
         settings = [body for config, body in configurations if config == name]
-        assert len(settings) == 4  # Project, app, widgets and notification service; every target inherits NO.
+        assert len(settings) == 3  # Project, app and extension; both targets inherit NO.
         defaults = [body for body in settings if "HEINZEL_MAC_WIDGET_REFRESH" in body]
         assert len(defaults) == 1
         assert "HEINZEL_MAC_WIDGET_REFRESH = NO;" in defaults[0]
         assert defaults[0].count("HEINZEL_MAC_WIDGET_REFRESH") == 1
         targets = [body for body in settings if "INFOPLIST_FILE =" in body]
-        assert len(targets) == 3
-        service = [body for body in targets if "INFOPLIST_FILE = NotificationService/Info.plist;" in body]
-        assert len(service) == 1
-        assert "HEINZEL_MAC_WIDGET_REFRESH" not in service[0]
+        assert len(targets) == 2
         for target in ("Widgets", "App"):
             matching = [body for body in targets if f"INFOPLIST_FILE = {target}/Info.plist;" in body]
             assert len(matching) == 1
@@ -126,32 +123,3 @@ def test_enrollment_is_opt_in_and_uses_view_lifecycle_not_widget_scope() -> None
     assert "let url = ActivityWidgetData.sharedCatalogURL()" in configured
     assert 'let group = Bundle.main.object(forInfoDictionaryKey: "HeinzelWidgetKeychainGroup") as? String' in configured
     assert "let keychain = SharedWidgetKeychain(accessGroup: group) else { return nil }" in configured
-
-
-def test_widget_backend_notice_is_document_scoped_and_preserves_pending_recovery() -> None:
-    """0mdy: only a definitive missing enrollment route says the workspace may need an update, scoped to its page."""
-    transport = (ROOT / "apple/Shared/WidgetEnrollmentTransport.swift").read_text(encoding="utf-8")
-    assert "operation === 'negotiate' && response.status === 404" in transport
-    assert 'case "unsupported": return operation == .negotiate ? .unsupported : .unavailable' in transport
-    assert "case .unsupported: return .backendUnsupported" in transport
-    assert "if case .unsupported = status { return .backendUnsupported }" in transport
-    assert "if case .unsupported = refreshed { return .backendUnsupported }" in transport
-    source = (ROOT / "apple/App/Navigation.swift").read_text(encoding="utf-8")
-    enrollment = source.split("private func scheduleWidgetEnrollment", 1)[1].split("\n    func webView(", 1)[0]
-    assert "guard current() else { return }\n            if case .backendUnsupported" in enrollment
-    assert "reportWidgetBackendUnsupported(true)" in enrollment
-    assert "if case .installed = result { reportWidgetBackendUnsupported(false) }" in enrollment
-    navigation = source.split("didStartProvisionalNavigation navigation:", 1)[1].split("didCommit navigation:", 1)[0]
-    assert navigation.index("webView === workspace") < navigation.index("reportWidgetBackendUnsupported(false)")
-    terminated = source.split("func webViewWebContentProcessDidTerminate", 1)[1].split("\n    func ", 1)[0]
-    assert terminated.index("webView === workspace") < terminated.index("reportWidgetBackendUnsupported(false)")
-    view = (ROOT / "apple/App/WorkspaceView.swift").read_text(encoding="utf-8")
-    assert "coordinator.reportWidgetBackendUnsupported = reportWidgetBackendUnsupported" in view
-    app = (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
-    callback = app.split("}, reportWidgetBackendUnsupported: { unsupported in", 1)[1].split("}, reportError:", 1)[0]
-    assert "self.endpoint == endpoint" in callback
-    assert "serverOrigin == endpoint.origin.absoluteString" in callback
-    assert "loadRevision == revision" in callback
-    assert "widgetNoticeScope == scope" in callback
-    assert "!obscured && showsWidgetBackendNotice(endpoint, revision: revision)" in app
-    assert "if showsWidgetBackendNotice(endpoint, revision: loadRevision)" in app

@@ -97,12 +97,11 @@ def missing(listing: dict | list, expected: tuple[str, ...] = EXPECTED) -> list[
 
 
 def required_in(preview: dict) -> list[str]:
-    """The plugins a preview says it installs too: an unconfirmed add names them under its candidate."""
-    needs = (preview.get("candidate") or {}).get("needs", [])
-    return sorted(n["distribution"] for n in needs if n.get("required"))
+    """The plugins a preview says it installs too."""
+    return sorted(n["distribution"] for n in preview.get("needs", []) if n.get("required"))
 
 
-ARGUMENT = re.compile(r"(?:--)?[A-Za-z0-9][A-Za-z0-9_.:/=+-]*")
+ARGUMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/=+-]*")
 """What an argument to hz may look like here: the script's own subcommands, flags and values, nothing a shell reads."""
 
 

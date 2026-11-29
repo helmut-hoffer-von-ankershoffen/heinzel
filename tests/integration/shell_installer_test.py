@@ -7,8 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
-
 pytestmark = pytest.mark.integration
 INSTALLER = Path(__file__).resolve().parents[2] / "docs/install.sh"
 
@@ -56,7 +54,7 @@ def invoke(machine, *args):
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(10),
+        timeout=10,
     )
 
 

@@ -6,18 +6,13 @@ The models and the comparison live in the lifecycle context (`_verify`); this fi
 import json
 import secrets
 from collections.abc import Callable
-from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from heinzel import __version__
-from heinzel.kernel import CurrentUser, HeinzelError
-
-if TYPE_CHECKING:
-    from heinzel.kernel import _head_view
-
+from heinzel.kernel import CurrentUser, HeinzelError, Kernel
 from heinzel.modules.system.lifecycle.api import (
     ExpectedLifecycle,
     Lifecycle,
@@ -63,7 +58,7 @@ async def _expectation(request: Request) -> ExpectedLifecycle:
         return expected
 
 
-def add_lifecycle(app: FastAPI, kernel: "_head_view.HeadKernel", restart: Callable[[], None] | None) -> None:
+def add_lifecycle(app: FastAPI, kernel: Kernel, restart: Callable[[], None] | None) -> None:
     """Add transport lifecycle routes to an API whose shared middleware already enforces authentication."""
     lifecycle = Lifecycle(instance=secrets.token_hex(16), version=__version__, restartable=restart is not None)
     app.state.lifecycle = lifecycle

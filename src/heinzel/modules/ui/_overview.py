@@ -1,10 +1,5 @@
 """Fast local web server observation for the interactive CLI."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.daemon._overview",
-    "heinzel.modules.system.lifecycle._service",
-]
-
 import sys
 from pathlib import Path
 

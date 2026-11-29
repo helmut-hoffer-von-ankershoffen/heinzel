@@ -286,32 +286,8 @@ def test_foreign_owner_and_writable_external_python_are_refused(tool, tmp_path, 
     assert not python.samefile(sys._base_executable)
     python.chmod(0o644)
     tmp_path.chmod(0o777)
-    with pytest.raises(HeinzelError, match="interpreter directory") as refused:
+    with pytest.raises(HeinzelError, match="interpreter directory"):
         tool.startup_fingerprint()
-    # The refusal names the folder and the fix (bead c2s.1: Homebrew's admin-writable folders).
-    assert str(tmp_path.resolve()) in str(refused.value)
-    assert "uv tool install --reinstall --managed-python heinzel" in str(refused.value)
-    assert "hz system plugin restore" in str(refused.value)  # a reinstall drops the plugins: the restore adds them
-
-
-def test_an_interpreter_that_cannot_be_verified_names_its_cause_and_the_fix(tool, tmp_path):
-    python = tmp_path / "python"
-    python.write_bytes(b"fixture")
-    python.chmod(0o644)  # not executable
-    (tool.prefix / "bin/python").symlink_to(python)
-    with pytest.raises(HeinzelError, match="is not executable") as refused:
-        _installation_continuity.external_python(python.resolve())
-    text = str(refused.value)
-    assert str(python.resolve()) in text
-    assert "uv tool install --reinstall --python-preference only-managed heinzel" in text
-    assert "hz system plugin restore" in text
-    inside = tool.prefix / "bin/python3"
-    inside.write_bytes(b"fixture")
-    inside.chmod(0o755)
-    (tool.prefix / "bin/python").unlink()
-    (tool.prefix / "bin/python").symlink_to(inside)
-    with pytest.raises(HeinzelError, match="is inside the tool folder"):
-        _installation_continuity.tool_python(tool.prefix)
 
 
 def test_prefix_replacement_after_atomic_write_is_reported_uncertain(tool, monkeypatch):

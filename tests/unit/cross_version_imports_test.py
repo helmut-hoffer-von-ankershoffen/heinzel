@@ -4,10 +4,10 @@ Two kinds of code run across a version boundary:
 
 - `hz system update` replaces the installed files while the published process keeps its booted modules in
   memory. Each import that process makes later, inside a function, loads a file of the new tree, and that file
-  takes names from the old modules in memory. A release updates only from the one right before it (owner decision
-  2026-11-28: .59 from .58), so `tests/fixtures/published_resident/0.9.58.txt.gz` records that release's modules in
-  memory after boot with their runtime names, the classes each of them defines and the imports made inside
-  functions (`record.py` says how to record one). The 0.9.14 and 0.9.15 manifests stay only for the legacy fixture.
+  takes names from the old modules in memory. The manifests in `tests/fixtures/published_resident/` record, per
+  published version (the legacy fixture's 0.9.14 and 0.9.15, and the 0.9.52 to 0.9.55 users update from), the
+  modules in memory after boot with their runtime names, the classes each of them defines (from 0.9.52 on), and
+  the imports made inside functions (`record.py` says how to record one).
 - A class that moved keeps one identity: a published process that holds it from the old file must never load a
   second definition from the new one, and in the current tree the old path re-exports the very same object.
 - `tests/fixtures/legacy_recovery_manager.py` is installed next to published wheels and imported by their
@@ -33,22 +33,49 @@ SOURCE = REPO / "src"
 MANIFESTS = REPO / "tests/fixtures/published_resident"
 FIXTURE = REPO / "tests/fixtures/legacy_recovery_manager.py"
 # The legacy fixture's versions and what users update from.
-VERSIONS = ("0.9.58",)  # the release users update from (owner decision 2026-11-28)
-FIXTURE_VERSIONS = ("0.9.14", "0.9.15")  # the legacy fixture's interpreters only, not an update source
-DEFINING = VERSIONS  # recorded with their `define` lines
-# Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
-# after a swap bypasses its compatibility facade. Helper and package loads alone are harmless.
+VERSIONS = ("0.9.14", "0.9.15", "0.9.52", "0.9.53", "0.9.54", "0.9.55")
+FIXTURE_VERSIONS = ("0.9.14", "0.9.15")
+DEFINING = ("0.9.52", "0.9.53", "0.9.54", "0.9.55")  # recorded with their `define` lines
+# Packages the kernel move (KERNEL-HARNESS-056) fills: only facades import them, so a published process never
+# loads them after a swap, until the facades go with the oldest supported version.
 FACADE_ONLY = ("heinzel.spec", "heinzel.services")
-# The plugin test harness: its functions import heads only inside a plugin's own tests, never in a running hz that
-# finishes its update, so its function-level imports are not swap imports.
-TEST_HARNESS = ("heinzel.testing",)
 
 # Imports inside functions of a published version that already failed after a swap to a newer tree before the
 # check existed (version skew of those heads and renderers, not of the update path). This list may only shrink.
-KNOWN_BROKEN: dict[str, set[str]] = {"0.9.58": set()}
+KNOWN_BROKEN: dict[str, set[str]] = {
+    "0.9.14": {"heinzel.heads"},
+    "0.9.15": {
+        "heinzel.heads",
+        "heinzel.heads.cli._discovery",
+        "heinzel.heads.cli._join",
+        "heinzel.heads.cli._setup",
+        "heinzel.modules.heinzel._interactive_turn",
+        "heinzel.modules.system.claude._render",
+        "heinzel.modules.system.plugin._render",
+    },
+    "0.9.52": set(),
+    "0.9.53": set(),
+    "0.9.54": set(),
+    "0.9.55": set(),
+}
 
-# Classes the published release holds that a fresh file of the current tree defines again. Only shrinks.
-KNOWN_SPLIT: dict[str, set[str]] = {"0.9.58": set()}
+# Files #895 (published in 0.9.54) moved into kernel subpackages without a file at the old path: after a swap, a
+# 0.9.52 or 0.9.53 process holds their classes from the old file and loads a second copy from the new one. This
+# list may only shrink; nothing may be added to it.
+_MOVED_BY_895 = {
+    "heinzel.kernel.ai._agent_writes",
+    "heinzel.kernel.ai._ai_models",
+    "heinzel.kernel.session._chat",
+    "heinzel.kernel.session._chat_services",
+    "heinzel.kernel.session._chat_tools",
+    "heinzel.kernel.session._presence",
+}
+KNOWN_SPLIT: dict[str, set[str]] = {
+    "0.9.52": _MOVED_BY_895,
+    "0.9.53": _MOVED_BY_895,
+    "0.9.54": set(),
+    "0.9.55": set(),
+}
 
 
 @dataclass
@@ -71,37 +98,20 @@ def published(version: str) -> Published:
             record.resident[rest[0]] = set(rest[1:])
         elif kind == "define":
             record.defines[rest[0]] = set(rest[1:])
-        elif kind == "lazy" and not rest[0].startswith(TEST_HARNESS):
+        elif kind == "lazy":
             record.lazy.append((rest[0], rest[1], rest[2].split(",") if len(rest) > 2 else []))
     return record
-
-
-class _Parsed(dict[str, tuple[ast.Module, bool] | None]):
-    """Module name to (AST, is package); a file is parsed on first lookup, so a probe pays only for what it reads."""
-
-    def __init__(self, paths: dict[str, Path]) -> None:
-        super().__init__()
-        self.paths = paths
-        self.update(dict.fromkeys(paths))  # None until parsed
-
-    def __getitem__(self, module: str) -> tuple[ast.Module, bool]:
-        value = super().__getitem__(module)
-        if value is None:
-            path = self.paths[module]
-            value = (ast.parse(path.read_text()), path.name == "__init__.py")
-            self[module] = value
-        return value
 
 
 class Tree:
     """The current source tree, read without importing it."""
 
     def __init__(self, root: Path) -> None:
-        paths: dict[str, Path] = {}
+        self.modules: dict[str, tuple[ast.Module, bool]] = {}
         for path in (root / "heinzel").rglob("*.py"):
             parts = list(path.relative_to(root).with_suffix("").parts)
-            paths[".".join(parts[:-1] if parts[-1] == "__init__" else parts)] = path
-        self.modules = _Parsed(paths)
+            package = parts[-1] == "__init__"
+            self.modules[".".join(parts[:-1] if package else parts)] = (ast.parse(path.read_text()), package)
 
     def defines(self, module: str, name: str) -> bool:
         if f"{module}.{name}" in self.modules:
@@ -300,18 +310,14 @@ def swap_identity_problems(old: Published, tree: Tree | SourceTree) -> dict[str,
         moved.setdefault(qualified.rpartition(".")[2], set()).add(module)
     problems: dict[str, list[str]] = {}
     for target, fresh in swap_fresh_loads(old, tree).items():
-        splits = {
-            (module, name, held)
+        found = [f"{module} is facade-only and loads fresh" for module in fresh if module.startswith(FACADE_ONLY)]
+        found += [
+            f"{module} defines {name} again; the process holds it from {held}"
             for module in fresh
             for name in tree.classes(module)
             for held in moved.get(name, set())
             if _moved_to(held, name, module, tree)
-        }
-        # A fresh service leaf or empty package is not itself a second class definition.
-        # Require the same qualified move evidence as the identity diagnostic.
-        owners = {module for module, _, _ in splits}
-        found = [f"{module} defines {name} again; the process holds it from {held}" for module, name, held in splits]
-        found += [f"{module} is facade-only and loads fresh" for module in owners if module.startswith(FACADE_ONLY)]
+        ]
         if found:
             problems[target] = sorted(set(found))
     return problems
@@ -326,34 +332,22 @@ def test_a_published_process_can_finish_its_update_on_the_current_tree(version: 
 
 
 def test_recent_evidence_loads_without_any_resident_kernel_exports() -> None:
-    """A synthetic resident package needs no exports to load the fresh child and its services home.
+    """A synthetic resident package needs no exports to load the fresh child.
 
-    Both ancestor packages are already loaded, as Python requires. The published release holds the module itself, so
-    its process never loads it fresh after a swap; this minimal closure pins that it needs no kernel exports either.
+    Both ancestor packages are already loaded, as Python requires. This minimal
+    closure models no published release; historical manifests remain separate.
     """
-    target = "heinzel.kernel.recent_clients"
-    assert target in published(VERSIONS[-1]).resident
     old = Published(resident={"heinzel": set(), "heinzel.kernel": set()})
+    target = "heinzel.kernel.recent_clients"
     old.lazy = [("probe", target, ["RecentClient", "RecentUse", "recent_clients"])]
     tree = Tree(SOURCE)
     assert swap_problems(old, tree) == {}
-    home = "heinzel.services.core._recent_clients"
-    assert swap_fresh_loads(old, tree) == {
-        target: {
-            target,
-            home,
-            "heinzel.services",
-            "heinzel.services._resident",
-            "heinzel.services.core",
-            "heinzel.spec",
-            "heinzel.spec._published",
-        }
-    }
+    assert swap_fresh_loads(old, tree) == {target: {target}}
 
     # Pin the guard: an accidental dependency on a new kernel export must fail.
-    source, package = tree.modules[home]
-    tree.modules[home] = (ast.parse("from heinzel.kernel import RecentUse\n" + ast.unparse(source)), package)
-    assert swap_problems(old, tree) == {target: [f"{home} needs heinzel.kernel.RecentUse"]}
+    source, package = tree.modules[target]
+    tree.modules[target] = (ast.parse("from heinzel.kernel import RecentUse\n" + ast.unparse(source)), package)
+    assert swap_problems(old, tree) == {target: [f"{target} needs heinzel.kernel.RecentUse"]}
 
 
 @pytest.mark.parametrize("version", DEFINING)
@@ -383,7 +377,7 @@ def test_a_moved_class_is_the_same_object_at_its_old_path(version: str, source_t
     assert split == []
 
 
-@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("version", ["0.9.54", "0.9.55"])
 def test_the_kernel_entry_keeps_every_name_the_published_updater_holds(version: str) -> None:
     """`heinzel.kernel` stays a re-export of all its published names while the code behind it moves."""
     import heinzel.kernel
@@ -393,10 +387,9 @@ def test_the_kernel_entry_keeps_every_name_the_published_updater_holds(version: 
 
 
 def test_a_resident_lazy_hook_serves_only_the_names_the_current_package_has() -> None:
-    """The published updater package answers `Activity` through its PEP 562 hook; a name the hook lost is a problem."""
-    tree, old, updater = Tree(SOURCE), published("0.9.58"), "heinzel.modules.system.updater"
-    # The web head now asks `updater.api`, a file the published release never held; pin the model with a file
-    # that asks the package.
+    """0.9.54's updater package answers `Activity` through its PEP 562 hook; a name the hook lost is a problem."""
+    tree, old, updater = Tree(SOURCE), published("0.9.54"), "heinzel.modules.system.updater"
+    # The web head now asks `updater.api`, a file 0.9.54 never held; pin the model with a file that asks the package.
     asker = "heinzel.heads.web._auto_update"
     tree.modules[asker] = (ast.parse(f"from {updater} import Activity"), False)
     needs = f"{asker} needs {updater}.Activity"
@@ -406,7 +399,7 @@ def test_a_resident_lazy_hook_serves_only_the_names_the_current_package_has() ->
     assert needs in swap_problems(old, tree)["heinzel.heads"]
 
 
-def test_every_published_version_records_its_classes() -> None:
+def test_every_published_version_since_052_records_its_classes() -> None:
     for version in DEFINING:
         assert published(version).defines, f"record {version} again with record.py"
 
@@ -414,7 +407,7 @@ def test_every_published_version_records_its_classes() -> None:
 def test_the_identity_check_catches_a_second_definition() -> None:
     """Pin the model: a class moved to a fresh file that a published process loads after the swap is a split."""
     tree = Tree(SOURCE)
-    old = published("0.9.58")
+    old = published("0.9.54")
     module, names = next((m, n) for m, n in sorted(old.defines.items()) if m in tree.modules and m in old.resident)
     name = min(names)
     renderer = "heinzel.modules.system._render"
@@ -425,6 +418,22 @@ def test_the_identity_check_catches_a_second_definition() -> None:
     found = swap_identity_problems(old, tree)[renderer]
     assert f"{copy} defines {name} again; the process holds it from {module}" in found
     assert f"{copy} is facade-only and loads fresh" in found
+
+
+def test_the_update_result_renders_after_the_published_015_updater_swapped_the_files(source_tree: SourceTree) -> None:
+    """The exact failure of #895: `hz system update` of 0.9.15 renders its result with the new `_render`."""
+    broken = swap_problems(published("0.9.15"), source_tree)
+    assert "heinzel.modules.system._render" not in broken
+
+
+def test_the_check_catches_the_895_regression() -> None:
+    """Pin the model itself: an eager schedule import in the updater package must show up as a problem."""
+    tree = Tree(SOURCE)
+    updater = "heinzel.modules.system.updater"
+    eager = "from heinzel.modules.system.updater._schedule import Activity, AutoUpdateStatus, Schedule, StateFiles"
+    tree.modules[updater] = (ast.parse(eager), True)
+    found = swap_problems(published("0.9.15"), tree)["heinzel.modules.system._render"]
+    assert "heinzel.modules.system.updater._schedule needs heinzel.kernel.PluginNews" in found
 
 
 def _fixture_imports(nodes: list[ast.stmt]) -> set[tuple[str, str]]:
@@ -491,15 +500,24 @@ def test_cross_version_product_entries_keep_their_module_names(name: str) -> Non
     assert importlib.util.find_spec(name) is not None, name
 
 
+def test_the_kept_mcp_tokens_path_answers_with_the_client_context() -> None:
+    """`hz system serve` up to 0.9.53 imports this path inside a function, also after an in-place update."""
+    from heinzel.heads._mcp_tokens import tokens_for_user
+    from heinzel.modules.system.client import tokens_for_user as current
+
+    assert tokens_for_user is current
+
+
 @pytest.mark.parametrize(
     ("old", "new"),
     [
+        ("heinzel.modules.system.updater._phases", "heinzel._phases"),
         ("heinzel.heads.cli._serve", "heinzel.heads._compose"),
         ("heinzel.kernel._signals", "heinzel.spec._signals"),
     ],
 )
 def test_a_moved_module_keeps_its_old_path_with_the_same_objects(old: str, new: str) -> None:
-    """A kept old path re-exports every name of the new module, as is."""
+    """No importable path disappears in 0.9.55: the old module re-exports every name of the new one, as is."""
     before, after = importlib.import_module(old), importlib.import_module(new)
     assert before.__all__, old
     assert {name: getattr(before, name) is getattr(after, name) for name in before.__all__} == dict.fromkeys(
@@ -516,66 +534,40 @@ def test_the_rest_head_keeps_the_authority_names_the_kit_now_owns() -> None:
         assert getattr(api, name) is getattr(_kit, name), name
 
 
-def test_the_published_process_cannot_load_spec_errors_directly() -> None:
-    """Pin the model: a post-swap renderer must use resident errors, not a fresh file that defines them again."""
-    tree = Tree(SOURCE)
-    held, fresh, renderer = "heinzel.kernel._errors", "heinzel.spec._errors", "heinzel.modules.system._render"
+def test_the_published_055_process_cannot_load_spec_errors_directly() -> None:
+    """A post-swap renderer must use resident errors, even if their new file preserves the old pickle path."""
+    old, tree = published("0.9.55"), Tree(SOURCE)
+    renderer = "heinzel.modules.system._render"
     original, package = tree.modules[renderer]
-    direct = ast.parse(f"from {fresh} import HeinzelError").body
+    direct = ast.parse("from heinzel.spec._errors import HeinzelError").body
     tree.modules[renderer] = (ast.Module(body=[*original.body, *direct], type_ignores=[]), package)
-    old = Published({held: {"HeinzelError"}}, {held: {"HeinzelError"}}, [("probe", renderer, [])])
     found = {line for lines in swap_identity_problems(old, tree).values() for line in lines}
-    assert f"{fresh} is facade-only and loads fresh" in found
-    assert f"{fresh} defines HeinzelError again; the process holds it from {held}" in found
+    assert "heinzel.spec._errors is facade-only and loads fresh" in found
+    assert "heinzel.spec._errors defines HeinzelError again; the process holds it from heinzel.kernel._errors" in found
+
+
+@pytest.mark.parametrize("version", ["0.9.52", "0.9.53"])
+def test_a_published_process_cannot_move_agent_models_directly_to_spec(version: str) -> None:
+    """Neither facade may cause an older running process to load a second agent model definition."""
+    old, tree = published(version), Tree(SOURCE)
+    legacy = "heinzel.kernel._agents"
+    current = "heinzel.kernel.ai._agents"
+    spec = "heinzel.spec._agents"
+    tree.modules[spec] = tree.modules["heinzel.kernel._agent_models"]
+    facade = ast.parse(f"from {spec} import AgentResult")
+    tree.modules[legacy] = tree.modules[current] = (facade, False)
+    found = {line for lines in swap_identity_problems(old, tree).values() for line in lines}
+    assert f"{spec} is facade-only and loads fresh" in found
+    assert f"{spec} defines AgentResult again; the process holds it from {legacy}" in found
 
 
 def test_a_published_window_caller_must_keep_using_the_kernel_facades() -> None:
-    """Pin the model: a newly loaded caller must reuse both published runtime types."""
-    tree = Tree(SOURCE)
+    """A newly loaded caller must reuse both published runtime types."""
+    old, tree = published("0.9.55"), Tree(SOURCE)
     renderer = "heinzel.modules.system._render"
     original, package = tree.modules[renderer]
     direct = ast.parse("from heinzel.spec._window import Window, Span").body
     tree.modules[renderer] = (ast.Module(body=[*original.body, *direct], type_ignores=[]), package)
-    held = {"heinzel.kernel._protocols": {"Window"}, "heinzel.kernel._duration": {"Span"}}
-    old = Published(dict(held), dict(held), [("probe", renderer, [])])
     found = {line for lines in swap_identity_problems(old, tree).values() for line in lines}
     assert "heinzel.spec._window defines Window again; the process holds it from heinzel.kernel._protocols" in found
     assert "heinzel.spec._window defines Span again; the process holds it from heinzel.kernel._duration" in found
-
-
-def test_fresh_service_helpers_are_not_class_identity_splits() -> None:
-    """Package and helper loads alone do not prove that a resident class was replaced."""
-    tree = Tree(SOURCE)
-    helper = "heinzel.services._identity_probe"
-    tree.modules[helper] = (ast.parse("class Unrelated: ..."), False)
-    old = Published(lazy=[("probe", helper, [])])
-    assert swap_identity_problems(old, tree) == {}
-
-
-def test_stale_published_look_class_still_reports_a_split() -> None:
-    """A service importing a moved look definition must not evade the qualified check."""
-    tree = Tree(SOURCE)
-    held = "heinzel.kernel.look._soundscapes"
-    fresh = "heinzel.services.look._soundscapes"
-    old = Published({held: {"Soundscape"}}, {held: {"Soundscape"}}, [("probe", fresh, ["Soundscape"])])
-    found = swap_identity_problems(old, tree)[fresh]
-    assert f"{fresh} defines Soundscape again; the process holds it from {held}" in found
-    assert f"{fresh} is facade-only and loads fresh" in found
-
-
-def test_a_mutation_probe_parses_only_the_files_its_swap_reaches(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each probe builds its own Tree; parsing every source file per probe cost seconds on a loaded runner (whj7p)."""
-    parsed: list[str] = []
-    real = ast.parse
-
-    def counted(source: str) -> ast.Module:
-        parsed.append(source[:40])
-        return real(source)
-
-    monkeypatch.setattr(ast, "parse", counted)
-    tree = Tree(SOURCE)
-    assert parsed == []  # listing the files reads none of them
-    old = Published(resident={"heinzel": set(), "heinzel.kernel": set()})
-    old.lazy = [("probe", "heinzel.kernel.recent_clients", ["RecentClient"])]
-    assert swap_problems(old, tree) == {}
-    assert 0 < len(parsed) < len(tree.modules) // 4

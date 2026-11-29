@@ -64,7 +64,7 @@ enum WorkspaceMenuAction: String {
     case settings, updates, search, sidebar, terminal, browser, chat, notifications
     case newChat = "new-chat"
     case today = "go:today", heinzel = "go:heinzel", team = "go:team", plugins = "go:plugins"
-    case help, changelog, doctor, copy, daemon, calendar
+    case help, changelog, doctor, copy, daemon
     case reload, zoomIn, zoomOut, resetZoom
 }
 

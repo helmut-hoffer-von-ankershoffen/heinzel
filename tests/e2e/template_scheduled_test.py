@@ -14,21 +14,11 @@ import uvicorn
 
 from heinzel import ChatDraftTemplate, ConnectedItemIdentity, HeinzelError, Module, Notifications, PlaybookLet
 from heinzel.heads import web
-from heinzel.testing import scaled
 from tests.e2e._browser_result import check_browser, require_browser, run_browser
-from tests.e2e._person import known_person
 from tests.integration._scheduled_journey import Notices, assert_ticks, freeze_clock, write_model
 from tests.integration.scheduled_connected_read_test import _fixture
 
 pytestmark = pytest.mark.e2e
-
-
-@pytest.fixture(autouse=True)
-def _known_person(monkeypatch):
-    """The required first setup step answered: the journey's page is the app, not a wizard that can't be closed."""
-    known_person(monkeypatch)
-
-
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -69,7 +59,7 @@ def _run_browser(url, tmp_path):
             cwd=ROOT,
             capture_output=True,
             text=True,
-            timeout=scaled(180),
+            timeout=180,
         )
     )
     check_browser(result.returncode, (result.stderr + "\n" + result.stdout).replace(token, "<redacted-session>"))
@@ -118,7 +108,7 @@ def _wake(tmp_path, stop, finished, context):
         deadline = time.monotonic() + 120
         for name in ("preconfirm.json", "wake.json"):
             marker = tmp_path / name
-            while not marker.exists() and time.monotonic() < deadline and not stop.wait(scaled(0.05)):
+            while not marker.exists() and time.monotonic() < deadline and not stop.wait(0.05):
                 pass
             if stop.is_set():
                 return
@@ -163,17 +153,17 @@ def test_mounted_template_approvals_precede_fake_scheduled_turn(make_kernel, tmp
     worker = threading.Thread(target=_wake, args=(tmp_path, stop, finished, context), daemon=True)
     worker.start()
     try:
-        assert ready.wait(scaled(15))
+        assert ready.wait(15)
         _run_browser(urls[0], tmp_path)
-        assert finished.wait(scaled(15))
+        assert finished.wait(15)
         assert json.loads((tmp_path / "wake-result.json").read_text())["ok"] is True
         assert state["reads"] == 2
         assert len(notices.calls) == 1
     finally:
         if RecordedServer.instances:
             RecordedServer.instances[0].should_exit = True
-        server.join(scaled(15))
+        server.join(15)
         assert not server.is_alive()
         stop.set()
-        worker.join(scaled(15))
+        worker.join(15)
         assert not worker.is_alive()

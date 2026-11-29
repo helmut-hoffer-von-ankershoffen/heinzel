@@ -40,7 +40,7 @@ function fixture() {
     connection: () => ({ origin: "http://127.0.0.1:8737", token: "a".repeat(32) }), now: () => time,
     createSession: () => Object.assign(new EventEmitter(), { clearStorageData: async () => {}, setPermissionCheckHandler: () => {},
       setPermissionRequestHandler: () => {}, setDevicePermissionHandler: () => {}, setDisplayMediaRequestHandler: () => {},
-      setUserAgent: () => {}, registerPreloadScript: () => {}, webRequest: { onBeforeRequest: () => {}, onBeforeSendHeaders: () => {} } }),
+      webRequest: { onBeforeRequest: () => {} } }),
     createView: () => {
       let url = "", dead = false, attached = false;
       // `pressed`: whether a press lands on the described element; `blocked`: input the guard held back; `on`: what
@@ -992,36 +992,6 @@ test("an override whose answer never came is still taken away when the tab is sh
   await f.call(HEINZEL, "close", { tab });
   assert.deepEqual(sizes().slice(4), ["setDeviceMetricsOverride", "clearDeviceMetricsOverride"]);
   assert.equal(methods(view).at(-1), "detach");
-});
-
-test("a clear that failed is sent again the next time the tab is shown", async () => {
-  const f = fixture();
-  const settle = () => new Promise((resolve) => setImmediate(resolve));
-  await f.invoke({ action: "navigate", url: "https://mine.example.com" });
-  const mine = (await f.invoke({ action: "state" })).selected;
-  await f.invoke({ action: "layout", bounds: { x: 0, y: 40, width: 400, height: 300 } });
-  const tab = (await f.call(HEINZEL, "open", { url: "https://shop.example.com/" })).id;
-  const view = f.views[1];
-  const sizes = () => view.sent.filter(([name]) => name.startsWith("Emulation.")).map(([name]) => name.split(".")[1]);
-  const show = async () => { await f.invoke({ action: "select-tab", tab: mine }); await f.invoke({ action: "select-tab", tab }); await settle(); };
-  // The clear is refused, then not answered at all: the override is not forgotten either time.
-  view.page.on = (method) => { if (method === "Emulation.clearDeviceMetricsOverride") throw new Error("Session closed"); };
-  await show();
-  assert.deepEqual(sizes(), ["setDeviceMetricsOverride", "clearDeviceMetricsOverride"]);
-  view.page.on = () => {};
-  view.page.hang = "Emulation.clearDeviceMetricsOverride";
-  await show();
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  assert.deepEqual(sizes().slice(2), ["clearDeviceMetricsOverride"]);
-  // The next show sends it again; once it is answered there is nothing left to clear.
-  view.page.hang = null;
-  await show();
-  assert.deepEqual(sizes().slice(3), ["clearDeviceMetricsOverride"]);
-  await show();
-  await f.invoke({ action: "take-over", tab });
-  await f.invoke({ action: "hand-back", tab });
-  await settle();
-  assert.equal(sizes().length, 4);
 });
 
 test("screenshot: the guest view only, hidden or not, 1568 pixels at most", async () => {

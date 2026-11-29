@@ -17,10 +17,6 @@ last listing only. `test` lists the models the API offers (kept for the picker)
 and sends one short request, capped at one request and a few tokens.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.ai.access._models",
-]
-
 import asyncio
 import concurrent.futures
 import importlib.util
@@ -32,16 +28,8 @@ from typing import Any, cast
 
 from heinzel import AccessStatus, AccessTest, Config, CredentialLet, Credentials, CurrentUser, HeinzelError, Settings
 from heinzel.kernel import clean_text
-from heinzel.modules.ai.access._discovery import (
-    Fetch,
-    ModelCache,
-    chat_models,
-    fetch,
-    is_local,
-    listing,
-    safe_for_key,
-)
-from heinzel.modules.ai.access._models import DEFAULT_MODELS, AccessSettings, Bindings
+from heinzel.modules.ai.access._discovery import Fetch, ModelCache, fetch, is_local, listing, safe_for_key
+from heinzel.modules.ai.access._models import AccessSettings, Bindings
 
 NAME = "pydantic-ai"
 TITLE = "Model API"
@@ -408,7 +396,7 @@ class PydanticAiAccess:
         model, base, vendor = settings.model, settings.base_url, vendor_of(settings)
         listed = self._cache.load(self._source) if model else []
         models: list[str] = list(dict.fromkeys([*([model] if model else []), *listed]))
-        status = AccessStatus(title=TITLE, summary=SUMMARY, installed=False, models=models, suggested=self._suggested())
+        status = AccessStatus(title=TITLE, summary=SUMMARY, installed=False, models=models)
         if model is None:
             return status.model_copy(update={"detail": "no model is configured", "fix": SET_MODEL})
         if not vendor:
@@ -501,15 +489,6 @@ class PydanticAiAccess:
             msg = "The configured model credential is unavailable"
             raise HeinzelError(msg)
         return key, source
-
-    def _suggested(self) -> list[str]:
-        """The key's last listing of chat models, newest first; else the current defaults (none for an endpoint).
-
-        An endpoint names its own models, so the vendors' defaults would only mislead there.
-        """
-        vendor = vendor_of(self._settings)
-        listed = chat_models(vendor, self._cache.load(self._source)) if vendor else []
-        return listed or ([] if self._settings.base_url else list(DEFAULT_MODELS))
 
     def _discover(self, key: str | None) -> str:
         """List the API's models and keep them; a note on what happened, empty when they were listed."""

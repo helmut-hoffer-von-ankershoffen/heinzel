@@ -17,7 +17,6 @@ from heinzel.heads import _start_messages as words
 from heinzel.heads import install
 from heinzel.heads._tool_install import inspection_guidance, resolve_target
 from heinzel.kernel import FILENAME, Installation
-from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._logging import get_logger, log_event
 
 if TYPE_CHECKING:
@@ -72,9 +71,8 @@ def _remember_app_decline() -> None:
 
 def _app_choice(arguments: list[str], flags: set[str], *, interactive: bool) -> bool:
     """Whether to install and open the desktop app: asked first, only on Apple silicon, declines remembered."""
-    if arguments or "--no-app" in flags or desktop_isolated():
-        source = "arguments" if arguments else "flag" if "--no-app" in flags else "isolated"
-        _event("start.app.decision", answer=False, source=source)
+    if arguments or "--no-app" in flags:
+        _event("start.app.decision", answer=False, source="flag" if not arguments else "arguments")
         return False
     if not _supports_app():
         _event("start.app.decision", answer=False, source="platform")

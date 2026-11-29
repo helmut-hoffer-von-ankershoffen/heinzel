@@ -4,10 +4,6 @@ One JSON line per run in `<state_dir>/ai/usage.jsonl`, readable by this user onl
 prompt or answer text. Lines older than KEEP are dropped when the file grows past LIMIT bytes.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.ai.access._models",
-]
-
 import contextlib
 import logging
 import os

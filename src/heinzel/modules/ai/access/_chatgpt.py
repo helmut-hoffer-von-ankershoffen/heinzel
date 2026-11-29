@@ -10,10 +10,6 @@ later sign-in reuse the registration. `status` reads the keychain only; `test` s
 
 from __future__ import annotations
 
-__lazy_modules__ = [
-    "heinzel.modules.ai.access._models",
-]
-
 import asyncio
 import concurrent.futures
 import dataclasses
