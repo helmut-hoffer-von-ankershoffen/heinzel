@@ -854,6 +854,26 @@ def test_every_not_make_exemption_is_used():
     assert stale == [], "remove stale NOT_MAKE entries"
 
 
+DOCS_CHECKOUT_REF = (
+    "${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && github.sha || 'main' }}"
+)
+"""Bead uz3c.3: Docs builds the exact event commit, never a main that moved while the run waited."""
+
+DOCS_UV_VERSION = "0.13.10"
+"""Bead uz3c.3: the uv that Docs runs, exact: `required-version` in pyproject.toml is a range setup-uv resolves."""
+
+
+@pytest.mark.parametrize("job", ["record", "site"])
+def test_docs_runs_on_exact_inputs(job):
+    """The checkout and the uv of each Docs job are fixed by the event, not resolved when the job starts."""
+    docs = yaml.safe_load((REPO / ".github/workflows/docs.yml").read_text(encoding="utf-8"))
+    steps = docs["jobs"][job]["steps"]
+    checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
+    setup_uv = next(s for s in steps if s.get("uses", "").startswith("astral-sh/setup-uv@"))
+    assert checkout["with"]["ref"] == DOCS_CHECKOUT_REF
+    assert setup_uv["with"]["version"] == DOCS_UV_VERSION
+
+
 def test_release_docs_follow_the_successful_producer_without_recording_or_delaying_it():
     release = yaml.safe_load((REPO / ".github/workflows/release-tag.yml").read_text(encoding="utf-8"))
     docs = yaml.safe_load((REPO / ".github/workflows/docs.yml").read_text(encoding="utf-8"))
@@ -875,7 +895,7 @@ def test_release_docs_follow_the_successful_producer_without_recording_or_delayi
         "github.ref == 'refs/heads/main' && "
         "github.event.sender.login == 'github-actions[bot]')"
     )
-    assert site["steps"][0]["with"]["ref"] == "${{ github.event_name == 'pull_request' && github.sha || 'main' }}"
+    assert site["steps"][0]["with"]["ref"] == DOCS_CHECKOUT_REF
     assert docs["jobs"]["pages"]["needs"] == "site"
     assert docs[True]["workflow_call"]["inputs"]["site_only"]["default"] is False
     assert docs["jobs"]["record"]["if"] == (

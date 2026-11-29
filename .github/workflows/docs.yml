@@ -67,9 +67,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+          # The exact event commit on main and in pull requests; a dispatch from another branch builds main.
+          ref: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && github.sha || 'main' }}
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: "0.13.10" # exact: required-version in pyproject.toml is a range
           enable-cache: false # this job pushes a branch, and a poisoned cache must not be able to reach it (zizmor)
       - name: Fonts for the terminal recordings
         run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-jetbrains-mono fonts-noto-color-emoji
@@ -111,9 +113,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+          # The exact event commit on main and in pull requests; a dispatch from another branch builds main.
+          ref: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && github.sha || 'main' }}
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: "0.13.10" # exact: required-version in pyproject.toml is a range
           enable-cache: false # the site is published, and a poisoned cache must not be able to reach it (zizmor)
       - name: Build the reviewed PyYAML once (no upstream wheel for Python 3.15)
         run: make pyyaml
