@@ -40,6 +40,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 KINDS = ("e2e", "pytest", "vitest", "browser-journey")
 JOURNEY = "journey"  # the browser-journey kind's one selector: the whole journey, as the candidate's job runs it
+JOURNEY_TALLY = "HZ_JOURNEY_TALLY"  # where the journey runner writes its in-frame tally (ci.yml sets it the same)
 JOURNEY_OS = "ubuntu-24.04"  # the runner of ci.yml's Browser journey (Xvfb) job; the recipe refuses any other host
 LANES = ("cli", "supervised", "web-1", "web-2", "web-3")
 MAX_IDS = 4096
@@ -266,7 +267,7 @@ def main(argv: list[str]) -> int:
     (out / "tally.json").unlink(missing_ok=True)
     env = dict(os.environ, HZ_SCREENSHOTS=str((out / "screenshots").resolve()), VERBOSE="1", FOCUSED_REPEAT=str(repeat))
     if kind == "browser-journey":  # as ci.yml's Browser journey job: a disposable runner, the in-frame tally kept
-        env |= {"HZ_DISPOSABLE_NATIVE_CI": "1", "HZ_JOURNEY_TALLY": str((out / "journey-in-frame").resolve())}
+        env |= {"HZ_DISPOSABLE_NATIVE_CI": "1", JOURNEY_TALLY: str((out / "journey-in-frame").resolve())}
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(ROOT / "scripts"), env.get("PYTHONPATH")]))
     start = time.monotonic()
     code = 0

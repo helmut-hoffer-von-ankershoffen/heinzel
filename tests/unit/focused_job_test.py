@@ -320,5 +320,5 @@ def test_the_browser_journey_main_sets_the_disposable_runner_and_tally(tmp_path,
     assert [command for command, _ in seen][-1] == ["make", "desktop-browser-journey"]
     env = seen[-1][1]
     assert env["HZ_DISPOSABLE_NATIVE_CI"] == "1"
-    assert env["HZ_JOURNEY_TALLY"] == str((tmp_path / "journey-in-frame").resolve())
+    assert env[focused_job.JOURNEY_TALLY] == str((tmp_path / "journey-in-frame").resolve())
     assert json.loads((tmp_path / "tally.json").read_text())["green"] == 1
