@@ -392,6 +392,13 @@ def test_claude_md_names_every_bash_guard_rule(root):
     assert blocked == blocked_in((REPO / "CLAUDE.md").read_text(encoding="utf-8"))
 
 
+def test_bash_guard_points_pull_requests_at_sm_ship():
+    """Where sm runs, its run lock refuses make pr; a guard hint naming make pr also names sm ship (cdx9)."""
+    hints = [reason for _, reason in GUARD_RULES if "make pr" in reason]
+    assert hints
+    assert all("sm ship WORKTREE" in reason for reason in hints), hints
+
+
 # Dependencies: every declaration says which version it needs at least.
 
 LOWER_BOUNDS = {">=", ">", "==", "~=", "==="}

@@ -376,6 +376,14 @@ def test_managed_backend_verification_gates_ci_without_leaking_into_plugin_templ
         assert "managed-backend" not in (REPO / "template" / name).read_text()
 
 
+def test_wheel_builds_keep_the_backend_error_visible():
+    """uv build --quiet hides why the build backend failed; the core and template builds keep its stderr (kid8)."""
+    for path in (REPO / "Makefile", REPO / "template" / "Makefile"):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        quiet = [line for line in lines if re.search(r"(uv build|scripts/build\.py)( [^ &;|]+)* --quiet", line)]
+        assert not quiet, f"{path.name}: {quiet}"
+
+
 def test_core_lint_does_not_export_an_empty_github_token_to_zizmor():
     workflow = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())
     job = workflow["jobs"]["lint"]
@@ -1907,7 +1915,7 @@ def test_e2e_prepares_core_build_before_suite_and_removes_owned_temp(tmp_path, f
     lines = trace.read_text().splitlines()
     assert lines[0] == "build:run --quiet --script scripts/build.py sync"
     if failure != "sync":
-        assert lines[1].startswith("build:run --quiet --script scripts/build.py --quiet --wheel --out-dir ")
+        assert lines[1].startswith("build:run --quiet --script scripts/build.py --wheel --out-dir ")
         assert lines[2].startswith("dir:")
         directory = Path(lines[2].removeprefix("dir:"))
         assert directory.is_relative_to(tmp_path)
@@ -1972,7 +1980,7 @@ def test_e2e_sequence_stops_after_readme_failure(tmp_path, first_fails):
     )
     commands = trace.read_text().splitlines()
     assert commands[0] == "run --quiet --script scripts/build.py sync"
-    assert commands[1].startswith("run --quiet --script scripts/build.py --quiet --wheel ")
+    assert commands[1].startswith("run --quiet --script scripts/build.py --wheel ")
     assert len(commands) == (3 if first_fails else 4)
     assert "--deselect=" not in commands[2]
     if not first_fails:
