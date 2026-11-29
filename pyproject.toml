@@ -207,7 +207,11 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["heinzel"]
+# A package name, never a directory: a test child that starts where a `heinzel` folder sits (one planted to prove the
+# helper never imports it) would otherwise measure that folder as the source.
+source_pkgs = ["heinzel"]
+# Old module copies the tests load under heinzel's names (tests/fixtures) are inputs, not source.
+omit = ["tests/*"]
 branch = true
 relative_files = true
 # make test runs the suite on xdist workers: subprocesses, measured through coverage's .pth hook into a data file each

@@ -66,6 +66,9 @@ export const ALBUM_TITLE = "Dreaming of Electric Snow";
 
 let snapshot: AlbumSnapshot | null = null;
 export const albumState = (): AlbumSnapshot | null => snapshot;
+/** When the current snapshot's position was taken (a `performance.now()` time): its answer's arrival, not a render. */
+let snapshotAt = 0;
+export const albumStateAt = (): number => snapshotAt;
 let generation = 0;
 let dismissed = false;
 let pendingActions = 0;
@@ -97,6 +100,7 @@ export async function albumAction(action: AlbumAction, geometry?: AlbumOptions):
       durationSeconds: null,
       media: { ...snapshot.media, selectedTrackID: geometry.trackID, extendedVideo: null },
     };
+    snapshotAt = performance.now();
     emit();
   }
   const request = ++generation;
@@ -104,6 +108,7 @@ export async function albumAction(action: AlbumAction, geometry?: AlbumOptions):
     const answer = await (geometry ? desktop.album(action, geometry) : desktop.album(action));
     if (request === generation && desktop === bridge()) {
       snapshot = dismissed ? { ...answer, playing: false, active: false } : answer;
+      snapshotAt = performance.now();
       emit();
     }
     return request === generation ? (snapshot ?? undefined) : undefined;
