@@ -243,7 +243,7 @@ window size, and any tool that drives the YouTube player.
 5. **Where a Heinzel's proposals go.** A Heinzel's turn proposes into the Heinzel's own actions chat: a chat of
    context kind `heinzel`, bound to the owner and to that Heinzel, the newest with room or a new one. The person
    confirms there, on the card, through the chat's usual confirm (`/system/runner/chat/confirm`);
-   `hz system runner chat heinzel-actions` lists what waits. Only the browser's own commit path proposes a browser
+   that chat lists what waits. Only the browser's own commit path proposes a browser
    call, and the gate takes it only as a `click`, `type` or `key` pinned to the described target (`expected`).
 
 **For outside agents.**

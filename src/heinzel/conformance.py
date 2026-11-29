@@ -4,8 +4,7 @@ A private plugin can't be tested by Core. This kit runs in the plugin's own test
 pins, and checks what Core relies on, for every adapter a module provides:
 
 - **Shape.** Every method of the modes the adapter declares exists and takes the protocol's parameters, with the
-  same defaults, unless the adapter lists it in `unsupported`; it may leave out a keyword the method grew by
-  (ADR 0178). An `unsupported` entry names a real method.
+  same defaults (less a keyword the method grew by, ADR 0178), unless listed in `unsupported`, a real method.
 - **Modes and hosts.** Every declared mode has a method the adapter supports. The adapter names the hosts it sends
   data to, or a function of its settings that does.
 - **Read calls.** Each read method that needs no arguments, or for which the test passes sample arguments, is
@@ -327,8 +326,7 @@ def parameters(function: Callable[..., object]) -> list[str]:
 
 
 def _shape(adapter: object, spec: "Capability", served: frozenset[str], label: str) -> list[Finding]:
-    from heinzel.kernel.ai._capabilities import declared_unsupported  # noqa: PLC0415
-    from heinzel.spec._capability_types import grown_keywords, older  # noqa: PLC0415
+    from heinzel.spec._capability_types import declared_unsupported, grown_keywords, older  # noqa: PLC0415
 
     findings: list[Finding] = []
     declared: object = getattr(adapter, "unsupported", ())
