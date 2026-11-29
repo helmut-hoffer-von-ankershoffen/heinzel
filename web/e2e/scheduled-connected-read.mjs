@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createHeinzelWith,
+  openAppWithSetupClosed,
   openChatJourney,
   openDetails,
   recurringTurns,
@@ -124,11 +125,8 @@ page.on("response", (response) => {
     revocations.push({ kind: "response", status: response.status() });
 });
 try {
-  await page.goto(url.href);
-  await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
-  const setup = page.getByRole("dialog");
-  await setup.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-  if (await setup.isVisible().catch(() => false)) await setup.getByRole("button", { name: "Close setup" }).click();
+  // Setup closes only after the profile answered and the splash left (chat-ready.mjs); a known person starts it.
+  await openAppWithSetupClosed(page, url);
   await createHeinzelWith(page, "Read my selected source.");
   await openDetails(page);
   await page.getByRole("button", { name: "Send" }).click();

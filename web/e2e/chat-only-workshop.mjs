@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
-import { createHeinzelWithMessage } from "./chat-ready.mjs";
+import { createHeinzelWithMessage, openAppWithSetupClosed } from "./chat-ready.mjs";
 
 const url = new URL(process.argv[2]);
 const token = url.hash.match(/(?:^#|&)token=([^&]+)/)?.[1] ?? "";
@@ -14,11 +14,8 @@ const browser = await { chromium, webkit }[engine].launch({ headless: true });
 const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 390, height: 844 } });
 const page = await context.newPage();
 try {
-  await page.goto(url.href);
-  await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
-  const setup = page.getByRole("dialog");
-  await setup.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-  if (await setup.isVisible().catch(() => false)) await setup.getByRole("button", { name: "Close setup" }).click();
+  // Setup closes only after the profile answered and the splash left (chat-ready.mjs); a known person starts it.
+  await openAppWithSetupClosed(page, url);
   const sentence = "Help me keep a private summary of my notes current";
   const message = await createHeinzelWithMessage(page, sentence);
   await page.getByText("Which information and output should I use?").waitFor({ timeout: 30000 });
