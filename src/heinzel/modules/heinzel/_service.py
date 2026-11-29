@@ -73,6 +73,7 @@ from heinzel.kernel import (
     record_usage,
     toml_value,
 )
+from heinzel.kernel._logging import log_event
 from heinzel.modules.heinzel import _measure, _playbooks
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._contracts import Contract, collect, read_contract
@@ -565,8 +566,15 @@ class HeinzelService:
                 continue
             try:
                 jobs.append(self._job_let(contract))
-            except Exception:
-                logger.exception("compiling %s failed; the other contracts still run", contract.qualified)
+            except Exception:  # noqa: BLE001 - one broken contract must not stop the others; logged with its traceback
+                log_event(
+                    logger,
+                    "heinzel.contract.compile",
+                    level=logging.ERROR,
+                    exc_info=True,
+                    outcome="error",
+                    contract=contract.qualified,
+                )
         jobs.extend(
             input_job(
                 self, c, InputCursors(self.data_dir / DRAFTS[0]), self._clock, _valid(c).hz.timeout + FETCH_MARGIN

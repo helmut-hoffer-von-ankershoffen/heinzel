@@ -283,6 +283,28 @@ def test_a_claude_code_test_answers_through_the_chat_admission_and_names_the_rel
     assert (result.ok, result.detail) == (True, "OK (Claude Code 2.1.321)")
 
 
+def test_a_claude_code_test_truncates_a_long_answer(tmp_path):
+    result = claude(tmp_path, "true", answer=" " + "A" * 150 + "B" * 150 + " ").test()
+    assert (result.ok, result.detail) == (True, "A" * 150 + "B" * 50 + " (Claude Code 2.1.321)")
+
+
+def test_a_claude_code_test_keeps_an_ambient_api_key_out_of_every_child(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ambient")
+    access = claude(tmp_path, "true")
+    answer = access._execute
+    environments: list[object] = []
+
+    def execute(command, **options):
+        environments.append(options.get("env"))
+        return answer(command, **options)
+
+    access._execute = execute
+    assert access.test().ok
+    assert len(environments) >= 4  # auth status, version, help and the answer each started a child
+    assert all(isinstance(env, dict) and "ANTHROPIC_API_KEY" not in env for env in environments)
+    assert "sk-ambient" not in repr(environments)
+
+
 @pytest.mark.parametrize(
     ("changes", "words"),
     [

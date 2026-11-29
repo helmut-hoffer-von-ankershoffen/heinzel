@@ -318,7 +318,7 @@ class Schedule:
     def start(self) -> None:
         """Run the plan on a background thread until `stop`; never while developing, so nothing is checked."""
         if self.development is not None:
-            log.info("automatic updates are off: %s", self.development)
+            log_event(log, "update.auto.off", reason=self.development)
             return
         threading.Thread(target=self._run, name="hz-auto-update", daemon=True).start()
 
@@ -354,16 +354,16 @@ class Schedule:
         waiting = self.waiting_for()
         if waiting != self._waited:  # what holds the countdown off, in the log once per change
             self._waited = waiting
-            log.info("automatic update %s", f"waits for: {', '.join(waiting)}" if waiting else "waits for nothing")
+            log_event(log, "update.auto.waiting", waits_for=", ".join(waiting) or "nothing")
         with self._editing() as plan:
             counting = plan.apply_at
             due = step(plan, now, busy=bool(waiting))
             if due:
                 plan.applying = True
             elif plan.apply_at != counting:
-                log.info("automatic update countdown %s", "opened" if plan.apply_at else "held off")
+                log_event(log, "update.auto.countdown", state="opened" if plan.apply_at else "held_off")
         if due:
-            log.info("automatic update applies now: %s", update_summary(plan))
+            log_event(log, "update.auto.apply", update=update_summary(plan))
             self.apply()
         elif checking and not waiting and not self.plan.core and not self.plan.plugins:
             self._refresh_desktop()
@@ -379,9 +379,9 @@ class Schedule:
             return
         self._skips[decision] = line
         if line:
-            log.warning("%s", line)
+            log_event(log, "update.auto.skipped", level=logging.WARNING, decision=decision, reason=line)
         elif before and cleared:
-            log.warning("%s", cleared)
+            log_event(log, "update.auto.resumed", level=logging.WARNING, decision=decision, reason=cleared)
 
     def _repair_plugins(self) -> None:
         """Install the plugins installed plugins require but lack (`system.plugin.repair`), then restart to load them.
@@ -435,14 +435,14 @@ class Schedule:
         try:
             core, commit, core_held = self._check_core(settings, now)
         except Exception as exc:  # noqa: BLE001 - offline or rate-limited: keep what hz's last check found
-            log.info("automatic update check of hz failed: %s", exc)
+            log_event(log, "update.auto.check", outcome="error", target="hz", error=str(exc))
             core, commit, core_held = self.plan.core, self.plan.commit, self.plan.core_held
             core_ok = False
             errors.append(f"hz: {error_reason(exc)}")
         try:
             news = self._check_plugins(settings, now)
         except Exception as exc:  # noqa: BLE001 - the same for the plugins
-            log.info("automatic update check of the plugins failed: %s", exc)
+            log_event(log, "update.auto.check", outcome="error", target="plugins", error=str(exc))
             news = None
             plugins_ok = False
             errors.append(f"plugins: {error_reason(exc)}")
@@ -463,10 +463,10 @@ class Schedule:
                 plan.followed = list(news.followed)
                 if news.held != plan.held_plugins:
                     for line in news.held:
-                        log.info("automatic update holds a plugin back: %s", line)
+                        log_event(log, "update.auto.plugin_held", reason=line)
                 plan.held_plugins = list(news.held)
             if (plan.core, plan.plugins) != before:
-                log.info("automatic update found: %s", update_summary(plan) or "nothing newer")
+                log_event(log, "update.auto.found", update=update_summary(plan) or "nothing newer")
         return True
 
     def _check_core(self, settings: Settings, now: datetime) -> tuple[str | None, str | None, str | None]:
@@ -544,7 +544,7 @@ class Schedule:
         try:
             result = self._run_update(news)
         except Exception as exc:  # noqa: BLE001 - every failure leaves the old version running and is reported once
-            log.warning("automatic update failed: %s", exc)
+            log_event(log, "update.auto.apply_failed", level=logging.WARNING, outcome="error", error=str(exc))
             self._error = error_reason(exc)
             self._fail(failure_message(self._version), reason=self._error)  # 0.9.21's words: recovery reads them
             return
@@ -561,7 +561,7 @@ class Schedule:
         try:
             self._restart()  # the apply lock stays held until this process is replaced
         except Exception as exc:  # noqa: BLE001 - the windows must stop showing "applying" and say what to do
-            log.warning("restarting into hz %s failed: %s", after, exc)
+            log_event(log, "update.auto.restart", level=logging.WARNING, outcome="error", version=after, error=str(exc))
             self._fail(
                 f"hz {after} is installed, but this server couldn't restart into it, so hz {self._version} keeps "
                 "running. Restart hz ui to finish the update."
