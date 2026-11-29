@@ -229,3 +229,119 @@ def test_an_option_shaped_revision_is_refused_and_never_reaches_git(tmp_path, mo
     assert not planted.exists()
     assert "option" in capsys.readouterr().err
     assert integration.main(["--repo", str(repo), "--base", "main~0", "--head", "main"]) == 0
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "docs(security): name ADR 0173 in the Chrome import sources (zhhey)",
+        "docs(adr): renumber attested plugin wheels ADR to 0168 (065)",
+        "docs(adr): name the integration tests in 0175's confirmation (4pih.3)",
+        "docs(adr): fit the 0021 input wake amendment to the template (4p8.10)",
+        "fix(web): cookie query keys in keys, ADR 0173 in template shape (zhhey)",
+        "docs: carry the allowed French word into the plugin template",
+    ],
+)
+def test_adr_bookkeeping_is_maintenance(subject):
+    assert integration.collect([subject]) == integration.Changes([], 1)
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "docs(adr): 0173 the person imports Chrome sign-ins per site",
+        "fix(system): keep ADR numbers out of the daemon mode setting copy",
+        "feat(web): name the default browser on the Browser panel",
+    ],
+)
+def test_an_adr_or_a_name_that_says_something_stays_listed(subject):
+    assert len(integration.changes([subject])) == 1
+
+
+def test_a_git_revert_drops_the_change_and_its_revert_and_a_revert_of_it_brings_it_back():
+    messages = [
+        "feat: add Paper",
+        "fix(web): keep tabs closed",
+        'Revert "fix(web): keep tabs closed"\n\nThis reverts commit 0123456789abcdef.',
+        "fix: keep the rail",
+        "revert: fix: keep the rail",
+        'Revert "revert: fix: keep the rail"',
+        'Revert "fix: never on this branch"',
+    ]
+    found = integration.collect(messages)
+    assert [c.title for c in found.listed] == ["add Paper", "keep the rail"]
+    assert found.dropped == [
+        "fix(web): keep tabs closed",
+        'Revert "fix(web): keep tabs closed"',
+        "revert: fix: keep the rail",
+        'Revert "revert: fix: keep the rail"',
+    ]
+    assert integration.without_reverts(messages)[0] == [messages[0], messages[3], messages[6]]
+    assert found.maintenance == 0
+
+
+def test_named_drops_leave_both_changes_out_and_are_recorded_in_the_body():
+    messages = [
+        "fix(security): refuse unauthenticated REST writes and wide binds (bfd7)",
+        "feat: add Paper",
+        "test: cover the gate",
+        "fix(heads): let a REST server without login run every operation again",
+    ]
+    drops = [
+        "fix(security): refuse unauthenticated REST writes and wide binds",
+        "let a REST server without login run every operation again",
+        "fix: something renamed since",
+    ]
+    found = integration.collect(messages, drops=drops)
+    assert [c.title for c in found.listed] == ["add Paper"]
+    assert found.unmatched == ["fix: something renamed since"]
+    body = integration.block(found.listed, found.maintenance, found.dropped)
+    assert body.endswith(
+        "Undone on this branch, not listed:\n\n"
+        "- Drops fix(security): refuse unauthenticated REST writes and wide binds\n"
+        "- Drops fix(heads): let a REST server without login run every operation again\n"
+    )
+    assert integration.drops_in(body) == [
+        "fix(security): refuse unauthenticated REST writes and wide binds",
+        "fix(heads): let a REST server without login run every operation again",
+    ]
+    again = integration.collect(messages, drops=integration.drops_in(body))
+    assert (again.listed, again.dropped, again.unmatched) == (found.listed, found.dropped, [])
+    assert [m.title for m in combines.members(body)] == ["add Paper"], "the changelog never lists a drop"
+
+
+def test_a_reverted_pair_read_back_from_the_body_is_no_stale_drop():
+    messages = ["fix: x", 'Revert "fix: x"', "feat: y"]
+    found = integration.collect(messages)
+    body = integration.block(found.listed, found.maintenance, found.dropped)
+    assert integration.collect(messages, drops=integration.drops_in(body)).unmatched == []
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_the_script_reads_drops_from_the_pull_request_body(tmp_path, monkeypatch, capsys):
+    for name in [n for n in os.environ if n.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    for name in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.setenv(name, "a")
+    for name in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.setenv(name, "a@b")
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True, timeout=scaled(30))
+
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "feat: on main")
+    git("switch", "-q", "-c", "integrate/059")
+    git("commit", "-q", "--allow-empty", "-m", "fix: refuse writes")
+    git("commit", "-q", "--allow-empty", "-m", "feat: add Paper")
+    git("commit", "-q", "--allow-empty", "-m", "fix: allow writes again")
+    body = tmp_path / "body.md"
+    body.write_text("Summary.\n\nUndone on this branch, not listed:\n\n- Drops fix: refuse writes\n", encoding="utf-8")
+    args = ["--repo", str(tmp_path), "--base", "main", "--head", "integrate/059", "--body", str(body)]
+    assert integration.main([*args, "--drop", "allow writes again", "--drop", "gone"]) == 0
+    out = capsys.readouterr()
+    assert out.out == (
+        "Integrated changes:\n\n- Integrates feat: add Paper\n\nUndone on this branch, not listed:\n\n"
+        "- Drops fix: refuse writes\n- Drops fix: allow writes again\n"
+    )
+    assert out.err == "--drop names no change on the branch: gone\n"

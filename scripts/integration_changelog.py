@@ -20,9 +20,16 @@ chores, styling, tests, refactorings, build and CI changes, the `ci`, `test`, `b
 Titles lose the tracker codes commits carry, which mean nothing to a reader: a leading code with a digit ("rx0d send
 agenda writable", "c2s.6 restart ...") and trailing ones in parentheses ("(25i3)", "(c2s.1)", "(xccg5, ylm0k)");
 a leading code without a digit only when the same code ends another title, is a `Bead:` footer or is given with
-`--code`. Footers are not copied. The same
-change picked onto several branches is listed once. A trailing `(#N)` is kept. `--changelog` leaves out changes an
-earlier release already lists.
+`--code`. Footers are not copied. The same change picked onto several branches is listed once. A trailing `(#N)` is
+kept. `--changelog` leaves out changes an earlier release already lists. Entries that only file an ADR number
+somewhere ("name ADR 0173 in the Chrome import sources", "renumber ... to 0168") count as maintenance.
+
+A change undone later on the branch is neither listed nor counted, and neither is the change that undid it. A
+`git revert` (`Revert "fix: x"`, or `revert: fix: x`) is found by its subject. A later commit that restores the old
+code by hand cannot be told apart reliably from one that builds on it, so such pairs are named with `--drop TITLE`
+(the title with or without its `type(scope): `). The block records every dropped change as a `- Drops ...` line, so
+the reviewed list lives in the pull request body; `--body FILE` reads those lines back from the current body
+(`gh pr view N --json body --jq .body > body.md`). A drop that matches nothing is reported on stderr.
 
 Open the integration pull request with the block under the release summary:
 
@@ -30,7 +37,7 @@ Open the integration pull request with the block under the release summary:
     gh pr create --base main --head integrate/059 --title "feat: integrate Heinzel 0.9.59" --body-file body.md
 
 Usage: uv run --script scripts/integration_changelog.py [--base REF] [--head REF] [--repo DIR] [--changelog FILE]
-       [--code CODE ...]
+       [--code CODE ...] [--drop TITLE ...] [--body FILE]
 """
 
 import argparse
@@ -60,9 +67,18 @@ KINDS = ("feat", "fix", "perf", "docs", "doc", "revert")
 # Scopes and titles of the development process, counted as maintenance even as a feature or fix.
 MAINTENANCE_SCOPES = frozenset({"ci", "test", "tests", "build", "release", "dx", "deps", "template"})
 MAINTENANCE_TITLE = re.compile(
-    r"\b(?:pyright|mypy|ruff|typos|lint|linter|ratchets?|fixtures?|in tests|integration changelog)\b|^regenerate\b",
+    r"\b(?:pyright|mypy|ruff|typos|lint|linter|ratchets?|fixtures?|in tests|integration changelog)\b|^regenerate\b"
+    # ADR bookkeeping: an ADR number filed in sources, renumbered, or an amendment fitted to the template.
+    r"|^(?:name|cite|mention|renumber)\b.*\b(?:ADR\b|\d{4}\b)|\b(?:in|to) (?:the )?template(?: shape)?$"
+    r"|\bADR \d{4} in (?:the )?template shape\b"
+    # Spelling allowlists: "carry the allowed French word into the plugin template".
+    r"|\ballowed (?:\w+ )?words?\b",
     re.IGNORECASE,
 )
+# A revert by git (`Revert "fix: x"`) or as a conventional commit (`revert: fix: x`).
+REVERT = re.compile(r'^(?:Revert "(?P<quoted>.+)"|revert(?:\([^)]+\))?: (?P<plain>.+))$')
+DROPS_LEADER = "Undone on this branch, not listed:"
+DROP_LINE = re.compile(r"^- Drops (?P<title>\S.*)$")
 LEADER = "Integrated changes:"
 MAINTENANCE = "Maintenance: {count} {noun} to build, CI, tests and tooling, not listed one by one."
 ENTRY_TITLE = re.compile(r"^- (?:\*\*[^*]+:\*\* )?(?P<title>.+?)(?: \(\[#\d+\].*)?(?: \(\[[0-9a-f]{7}\].*)$")
@@ -166,20 +182,74 @@ def known_codes(messages: list[str]) -> frozenset[str]:
 
 @dataclass
 class Changes:
-    """What an integration branch changes: the listed changes and how many maintenance changes were counted."""
+    """What an integration branch changes: the listed changes, the maintenance count and the dropped subjects."""
 
     listed: list[Change] = field(default_factory=list[Change])
     maintenance: int = 0
+    dropped: list[str] = field(default_factory=list[str])
+    unmatched: list[str] = field(default_factory=list[str])
 
 
-def collect(messages: list[str], released: set[str] | None = None, codes: frozenset[str] = frozenset()) -> Changes:
-    """The changes of `messages` (oldest first), each once: listed ones grouped by type, maintenance counted."""
+def _subject(message: str) -> str:
+    return message.strip().partition("\n")[0].strip()
+
+
+def without_reverts(messages: list[str]) -> tuple[list[str], list[str]]:
+    """`messages` without reverted commits and their reverts, and the subjects of both, oldest first.
+
+    A revert of a revert brings the change back: each revert undoes the latest still-standing commit it names.
+    """
+    undone: set[int] = set()
+    undid: dict[int, int] = {}  # a revert's index -> the index of the commit it undid
+    for index, message in enumerate(messages):
+        match = REVERT.match(_subject(message))
+        if match is None:
+            continue
+        target = normalized(match["quoted"] or match["plain"])
+        named = [i for i in range(index) if normalized(_subject(messages[i])) == target]
+        if standing := [i for i in named if i not in undone]:
+            undone.update((standing[-1], index))
+            undid[index] = standing[-1]
+        elif reverts := [i for i in named if i in undid]:
+            # Reverting a revert: the change it undid stands again; both reverts are left out.
+            undone.discard(undid.pop(reverts[-1]))
+            undone.add(index)
+    kept = [m for i, m in enumerate(messages) if i not in undone]
+    return kept, [_subject(messages[i]) for i in sorted(undone)]
+
+
+def drops_in(body: str) -> list[str]:
+    """The titles a pull request body's `- Drops ...` lines name."""
+    return [m["title"].strip() for line in body.splitlines() if (m := DROP_LINE.match(line.strip()))]
+
+
+def collect(
+    messages: list[str],
+    released: set[str] | None = None,
+    codes: frozenset[str] = frozenset(),
+    drops: list[str] | None = None,
+) -> Changes:
+    """The changes of `messages` (oldest first), each once: listed ones grouped by type, maintenance counted.
+
+    Reverted commits, their reverts and the changes `drops` names are left out and recorded in `dropped`; a drop that
+    names no change is recorded in `unmatched`.
+    """
     known = known_codes(messages) | codes
+    messages, dropped = without_reverts(messages)
+    # A drop read back from a body may name a revert pair found again here: that is no stale drop.
+    reverted = {normalized(subject) for subject in dropped}
+    wanted = {normalized(clean(d, known)): d for d in drops or [] if normalized(d) not in reverted}
+    used: set[str] = set()
     found: dict[tuple[str, str], Change] = {}
     counted: set[tuple[str, str]] = set()
     for message in messages:
         change = _conventional(message, known)
         if change is None or normalized(change.title) in (released or set()):
+            continue
+        hit = {normalized(change.title), normalized(change.line().removeprefix("- Integrates "))} & wanted.keys()
+        if hit:
+            used |= hit
+            dropped.append(change.line().removeprefix("- Integrates "))
             continue
         if maintenance(change):
             counted.add(change.key)
@@ -190,7 +260,8 @@ def collect(messages: list[str], released: set[str] | None = None, codes: frozen
             seen.breaking = seen.breaking or change.breaking
     order = {kind: index for index, kind in enumerate(KINDS)}
     listed = sorted(found.values(), key=lambda c: (not c.breaking, order.get(c.type, -1)))
-    return Changes(listed, len(counted - found.keys()))
+    unmatched = [title for key, title in wanted.items() if key not in used]
+    return Changes(listed, len(counted - found.keys()), list(dict.fromkeys(dropped)), unmatched)
 
 
 def changes(messages: list[str], released: set[str] | None = None) -> list[Change]:
@@ -198,13 +269,18 @@ def changes(messages: list[str], released: set[str] | None = None) -> list[Chang
     return collect(messages, released).listed
 
 
-def block(listed: list[Change], maintained: int = 0) -> str:
-    """The body block: a leader line, one list item per change, the maintenance count; empty if there is none."""
-    if not listed and not maintained:
+def block(listed: list[Change], maintained: int = 0, dropped: list[str] | None = None) -> str:
+    """The body block: a leader line, one list item per change, the maintenance count and the dropped changes.
+
+    Empty if there is nothing to say.
+    """
+    if not listed and not maintained and not dropped:
         return ""
     parts = ["\n".join(change.line() for change in listed)] if listed else []
     if maintained:
         parts.append(MAINTENANCE.format(count=maintained, noun="change" if maintained == 1 else "changes"))
+    if dropped:
+        parts.append(DROPS_LEADER + "\n\n" + "\n".join(f"- Drops {subject}" for subject in dropped))
     return LEADER + "\n\n" + "\n\n".join(parts) + "\n"
 
 
@@ -242,15 +318,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", type=Path, default=Path())
     parser.add_argument("--changelog", type=Path, help="leave out changes this changelog already lists")
     parser.add_argument("--code", action="append", default=[], help="a tracker code to strip where it leads a title")
+    parser.add_argument("--drop", action="append", default=[], help="a change undone on the branch, by its title")
+    parser.add_argument("--body", type=Path, help="read the reviewed `- Drops ...` lines from this pull request body")
     args = parser.parse_args(argv)
     try:
         messages = git_messages(args.repo, args.base, args.head)
         released = released_titles(args.changelog.read_text(encoding="utf-8")) if args.changelog else None
+        drops = [*args.drop, *(drops_in(args.body.read_text(encoding="utf-8")) if args.body else [])]
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(getattr(exc, "stderr", "") or exc, file=sys.stderr)
         return 1
-    found = collect(messages, released, frozenset(args.code))
-    sys.stdout.write(block(found.listed, found.maintenance))
+    found = collect(messages, released, frozenset(args.code), drops)
+    for title in found.unmatched:
+        print(f"--drop names no change on the branch: {title}", file=sys.stderr)
+    sys.stdout.write(block(found.listed, found.maintenance, found.dropped))
     return 0
 
 
