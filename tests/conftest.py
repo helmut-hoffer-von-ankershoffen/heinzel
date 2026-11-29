@@ -19,6 +19,7 @@ from heinzel import Config, Kernel, Module, ModuleRecord, Settings
 from heinzel.kernel import Origin, _desktop_app, discover
 from heinzel.modules.org import _discovery as discovery
 from heinzel.modules.system import _github
+from heinzel.modules.system.plugin import _feed
 from heinzel.modules.system.prerequisite._host import ToolHost
 from heinzel.testing import CATEGORIES, OWN_DIRECTORIES, account_home, isolate_home, reaching_home
 
@@ -143,7 +144,7 @@ def no_catalog_feed_requests(monkeypatch: pytest.MonkeyPatch) -> None:
         message = "no network in tests"
         raise OSError(message)
 
-    monkeypatch.setattr("heinzel.modules.system.plugin._feed._fetch", refuse)
+    monkeypatch.setattr(_feed, "_fetch", refuse)
 
 
 @pytest.fixture

@@ -1,5 +1,6 @@
 """heinzel.testing's test-suite policy: one level per test, fastest level first, each with its level's timeout."""
 
+import ast
 import os
 import re
 import stat
@@ -341,3 +342,33 @@ def test_isolating_the_home_keeps_the_download_caches_only_where_nothing_moved_t
     with pytest.MonkeyPatch.context() as patch:
         isolate_home(patch, tmp_path / "own", home)
         assert "UV_CACHE_DIR" not in os.environ  # uv already caches under XDG_CACHE_HOME
+
+
+def _autouse_fixtures(tree: ast.Module) -> list[ast.FunctionDef]:
+    def autouse(decorator: ast.expr) -> bool:
+        return isinstance(decorator, ast.Call) and any(
+            k.arg == "autouse" and isinstance(k.value, ast.Constant) and k.value.value for k in decorator.keywords
+        )
+
+    return [f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and any(map(autouse, f.decorator_list))]
+
+
+@pytest.mark.parametrize("conftest", sorted((REPO / "tests").rglob("conftest.py")), ids=lambda p: str(p.parent.name))
+def test_no_autouse_fixture_imports_a_module_inside_the_first_tests_clock(conftest):
+    """`monkeypatch.setattr("a.b.c", ...)` imports `a.b` when the first test sets up, inside its 5 s (bead 6dfk6).
+
+    The unit model guard imported pydantic_ai.models that way: 0.8 s idle on the Mac mini, past 5 s at load 30, on
+    whichever test a worker ran first. Patch an object the conftest imported at collection instead.
+    """
+    by_name = [
+        f"{fixture.name}: {ast.unparse(call.args[0])}"
+        for fixture in _autouse_fixtures(ast.parse(conftest.read_text(encoding="utf-8")))
+        for call in ast.walk(fixture)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "setattr"
+        and call.args
+        and isinstance(call.args[0], ast.Constant)
+        and isinstance(call.args[0].value, str)
+    ]
+    assert not by_name, f"Patch an imported object, not a dotted name: {by_name}"
