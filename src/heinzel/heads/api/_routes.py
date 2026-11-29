@@ -2,6 +2,7 @@
 
 import inspect
 from collections.abc import Callable, Coroutine, Iterable
+from threading import RLock
 from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
 
 from anyio.lowlevel import checkpoint_if_cancelled
@@ -14,7 +15,6 @@ from starlette.types import Message
 
 from heinzel.heads._exposure import Exposed
 from heinzel.heads._presence import mark_authenticated_presence
-from heinzel.heads._route_schema import SCHEMA_LOCK, SerializedRoute
 from heinzel.heads._stream import request_person, streamed
 
 if TYPE_CHECKING:
@@ -24,8 +24,10 @@ from heinzel.kernel.ai._agent_writes import calling
 
 UNAVAILABLE = 503
 
-# Operation schema construction (body models, route classes) holds the lock every route build takes (`_route_schema`).
-_SCHEMA_LOCK = SCHEMA_LOCK
+# FastAPI builds TypeAdapters inside temporary process-wide warning contexts.
+# Overlapping contexts can restore another thread's filters mid-construction.
+# Protect only operation schema construction, not host setup or request handling.
+_SCHEMA_LOCK = RLock()
 
 
 def normal_body(item: Exposed) -> bool:
@@ -59,7 +61,7 @@ def endpoint(
 def bounded_body_route(limit: int) -> type[APIRoute]:
     """Limit bytes as the router reads them, including chunked requests and JSON padding."""
 
-    class BoundedBodyRoute(SerializedRoute):
+    class BoundedBodyRoute(APIRoute):
         def get_route_handler(self) -> Callable[[Request], Coroutine[None, None, Response]]:
             handler = super().get_route_handler()
 

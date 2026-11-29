@@ -5,7 +5,6 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
-import { openAppWithSetupClosed } from "./chat-ready.mjs";
 
 const require = createRequire(import.meta.url);
 const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
@@ -43,8 +42,11 @@ async function openFooter(name) {
   return page.getByRole("region", { name }); // the pane is named for what the footer item says
 }
 try {
-  // Setup closes only after the profile answered and the splash left (chat-ready.mjs); a known person starts it.
-  await openAppWithSetupClosed(page, url);
+  await page.goto(url.href);
+  await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
+  const setup = page.getByRole("dialog", { name: "Set up hz" });
+  await setup.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+  if (await setup.isVisible().catch(() => false)) await setup.getByRole("button", { name: "Close setup" }).click();
   const pageTab = page.getByRole("tab", { name: "Page", exact: true });
   if (await pageTab.isVisible().catch(() => false)) await pageTab.click();
 

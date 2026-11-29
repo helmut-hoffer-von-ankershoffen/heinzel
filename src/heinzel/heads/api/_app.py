@@ -8,7 +8,6 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from heinzel.heads._route_schema import serialize_routes
 from heinzel.heads.api._auth import ApiBearer
 from heinzel.kernel import HeinzelError
 
@@ -74,7 +73,6 @@ def build(  # noqa: PLR0913 - the head, where it listens and its credential, all
         if credentials is not None
         else [],
     )
-    serialize_routes(app)  # its routes build one at a time with any other app's in this process
     api.bind_authentication(
         app,
         user,

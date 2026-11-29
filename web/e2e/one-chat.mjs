@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
-import { openAppWithSetupClosed } from "./chat-ready.mjs";
 
 const require = createRequire(import.meta.url);
 const url = new URL(process.argv[2] ?? "");
@@ -30,8 +29,14 @@ async function accessible(selector) {
 }
 
 try {
-  // Setup closes only after the profile answered and the splash left (chat-ready.mjs); a known person starts it.
-  await openAppWithSetupClosed(page, url);
+  await page.goto(url.href);
+  // A fresh profile opens the setup first; it can be closed and comes back from the menu.
+  const setup = page.getByRole("dialog", { name: /Set up hz/ });
+  await setup.waitFor({ timeout: 15_000 }).catch(() => {});
+  if (await setup.isVisible()) {
+    await setup.getByRole("button", { name: "Close setup" }).click();
+    await setup.waitFor({ state: "hidden" });
+  }
   const chat = page.getByRole("complementary", { name: "Chat" });
   await chat.getByRole("heading", { name: "Meet your first Heinzelmännchen" }).waitFor({ timeout: 60_000 });
   await accessible('[aria-label="Chat"] form');

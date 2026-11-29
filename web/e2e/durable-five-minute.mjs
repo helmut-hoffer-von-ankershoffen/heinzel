@@ -1,5 +1,5 @@
 import { chromium, webkit } from "playwright-core";
-import { openAppWithSetupClosed, openDetails } from "./chat-ready.mjs";
+import { openDetails } from "./chat-ready.mjs";
 import { fetchOnce } from "./fetch-once.mjs";
 
 const supplied = process.argv[2];
@@ -17,8 +17,11 @@ const token = new URL(supplied).hash.match(/(?:^#|&)token=([^&]+)/)?.[1];
 try {
   const target = new URL(supplied);
   target.pathname = "/heinzel";
-  // Setup closes only after the profile answered and the splash left (chat-ready.mjs); a known person starts it.
-  await openAppWithSetupClosed(page, target);
+  await page.goto(target.href);
+  await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
+  const setup = page.getByRole("dialog");
+  await setup.waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
+  if (await setup.isVisible().catch(() => false)) await setup.getByRole("button", { name: "Close setup" }).click();
   // Style first: the draft has a preview and a name field, and nothing is created until it is saved.
   await page.getByRole("button", { name: "Create a personal Heinzel" }).click();
   await page.getByRole("heading", { name: "Your new Heinzel" }).waitFor();
