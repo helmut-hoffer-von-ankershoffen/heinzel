@@ -183,6 +183,9 @@ final class SoundscapePlayback {
     private var publishedDuration: Double?
     private var endObserver: NSObjectProtocol?
     private var failureObserver: NSObjectProtocol?
+    /// The next track, already queued behind the current item so the player crosses the boundary by itself.
+    private var upcoming: (item: AVPlayerItem, id: String)?
+    private var currentItemObservation: NSKeyValueObservation?
     #if os(iOS) && HEINZEL_APP_INTENTS
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
     private var lifecycleObservers: [NSObjectProtocol] = []
@@ -261,6 +264,9 @@ final class SoundscapePlayback {
         timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in self?.publishWidgetState() }
         }
+        currentItemObservation = player.observe(\.currentItem, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.adoptAdvancedItem() }
+        }
         seekObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemTimeJumped, object: nil, queue: .main
         ) { [weak self] note in
@@ -278,6 +284,8 @@ final class SoundscapePlayback {
             Task { @MainActor [weak self] in
                 guard let self, self.player.currentItem === item else { return }
                 self.watchGeneration = UUID()
+                // A queued next item: the player advances by itself, also while the app is suspended (e42gs).
+                if let upcoming = self.upcoming, self.player.items().contains(where: { $0 === upcoming.item }) { return }
                 do {
                     if self.repeatMode == "Track" { self.albumEnded = true; try self.startSelected() }
                     else { try self.move(1) }
@@ -437,6 +445,7 @@ final class SoundscapePlayback {
     func setRepeat(_ mode: String) {
         guard SoundscapeRepeat.modes.contains(mode) else { return }
         repeatMode = mode
+        if !albumEnded { scheduleUpcoming() }
         publishWidgetState()
     }
 
@@ -461,6 +470,7 @@ final class SoundscapePlayback {
             currentTitle = track.title
             videoURL = videoSelected ? track.url : nil
             errorMessage = nil
+            scheduleUpcoming()
             if autoplay { player.play() }
             setPlaying(player.rate != 0)
             return
@@ -468,23 +478,10 @@ final class SoundscapePlayback {
         let position = albumEnded ? 0 : playbackPosition
         clearItem()
         albumEnded = false
-        // Keep the completed item until our explicit queue/repeat transition runs.
+        // Without a queued next item, keep the completed item until the album-end transition runs.
         player.actionAtItemEnd = .pause
         let item = AVPlayerItem(url: track.url)
-        itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.player.currentItem === item, item.status == .failed else { return }
-                self.failCurrentItem("This track could not play. Open Sound and try again.")
-            }
-        }
-        durationObservation = item.observe(\.duration, options: [.new]) { [weak self] item, _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.player.currentItem === item,
-                      item.duration.seconds.isFinite, item.duration.seconds > 0,
-                      item.duration.seconds != self.publishedDuration else { return }
-                self.publishWidgetState()
-            }
-        }
+        observe(item)
         player.insert(item, after: nil)
         loadedURL = track.url
         if position > 0 {
@@ -505,7 +502,80 @@ final class SoundscapePlayback {
         currentTitle = track.title
         videoURL = videoSelected ? track.url : nil
         errorMessage = nil
+        scheduleUpcoming()
         if autoplay { player.play() }
+        setPlaying(player.rate != 0)
+    }
+
+    private func observe(_ item: AVPlayerItem) {
+        itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.player.currentItem === item, item.status == .failed else { return }
+                self.failCurrentItem("This track could not play. Open Sound and try again.")
+            }
+        }
+        durationObservation = item.observe(\.duration, options: [.new]) { [weak self] item, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.player.currentItem === item,
+                      item.duration.seconds.isFinite, item.duration.seconds > 0,
+                      item.duration.seconds != self.publishedDuration else { return }
+                self.publishWidgetState()
+            }
+        }
+    }
+
+    /// The track that follows the current one under the repeat mode, or nil at the end of the album with repeat off.
+    private func followingTrack() -> AlbumPlayableTrack? {
+        guard let index = tracks.firstIndex(where: { $0.id == selectedID }) else { return nil }
+        if repeatMode == "Track" { return tracks[index] }
+        if tracks.indices.contains(index + 1) { return tracks[index + 1] }
+        return repeatMode == "Album" ? tracks.first : nil
+    }
+
+    /// Queue the following track behind the current item. AVQueuePlayer then crosses the boundary on its own, so
+    /// playback continues while the app is suspended in the background (a widget start never foregrounds it).
+    private func scheduleUpcoming() {
+        guard let current = player.currentItem, loadedURL != nil,
+              let next = followingTrack() else {
+            dropUpcoming()
+            return
+        }
+        if let upcoming, upcoming.id == next.id, (upcoming.item.asset as? AVURLAsset)?.url == next.url,
+           player.items().contains(where: { $0 === upcoming.item }) {
+            player.actionAtItemEnd = .advance
+            return
+        }
+        dropUpcoming()
+        let item = AVPlayerItem(url: next.url)
+        guard player.canInsert(item, after: current) else { return }
+        player.insert(item, after: current)
+        upcoming = (item, next.id)
+        player.actionAtItemEnd = .advance
+    }
+
+    private func dropUpcoming() {
+        if let upcoming, player.items().contains(where: { $0 === upcoming.item }) { player.remove(upcoming.item) }
+        upcoming = nil
+        player.actionAtItemEnd = .pause
+    }
+
+    /// The player moved to the queued item: it is now the selected track.
+    private func adoptAdvancedItem() {
+        guard let upcoming, let item = player.currentItem, item === upcoming.item,
+              let track = tracks.first(where: { $0.id == upcoming.id }) else { return }
+        self.upcoming = nil
+        watchGeneration = UUID()
+        selectedID = track.id
+        showsAlbumArtwork = false
+        loadedURL = track.url
+        currentTitle = track.title
+        videoURL = videoSelected ? track.url : nil
+        pendingResumePosition = nil
+        restoredPosition = 0
+        albumEnded = false
+        publishedDuration = nil
+        observe(item)
+        scheduleUpcoming()
         setPlaying(player.rate != 0)
     }
 
@@ -692,6 +762,8 @@ final class SoundscapePlayback {
         pendingResumePosition = nil
         player.pause()
         player.removeAllItems()
+        upcoming = nil
+        player.actionAtItemEnd = .pause
         loadedURL = nil
         videoURL = nil
         publishedDuration = nil
@@ -777,6 +849,7 @@ final class SoundscapePlayback {
         failureObserver = nil
         rateObservation = nil
         timeControlObservation = nil
+        currentItemObservation = nil
         publishWidgetState()
     }
 
