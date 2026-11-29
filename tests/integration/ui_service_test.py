@@ -774,7 +774,7 @@ def test_user_service_factory_captures_verified_uv_and_tool_prefix_without_loadi
     service, make_kernel, monkeypatch
 ):
     from heinzel.kernel import Installation
-    from heinzel.modules.system.lifecycle import _service
+    from heinzel.modules.system.lifecycle import _service, _user_web
 
     service, manager, _ = service
     expected = service.prefix / "bin/hz"
@@ -786,8 +786,8 @@ def test_user_service_factory_captures_verified_uv_and_tool_prefix_without_loadi
     monkeypatch.setattr(_service.shutil, "which", lambda name, path=None: "/poison/uv" if name == "uv" else None)
     monkeypatch.setattr(_service, "_run", lambda _: pytest.fail("No ambient subprocess"))
     verified = []
-    monkeypatch.setattr(
-        _service, "verified_installed_path", lambda prefix: verified.append(prefix) or prefix / "bin/uv"
+    monkeypatch.setattr(  # the factory of the person's own web service (`WebService.for_user`) verifies uv
+        _user_web, "verified_installed_path", lambda prefix: verified.append(prefix) or prefix / "bin/uv"
     )
     kernel = make_kernel(builtins=True)
     kernel.bind(

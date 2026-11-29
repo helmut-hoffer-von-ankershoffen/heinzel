@@ -4,12 +4,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, TypeGuard, cast
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 
 from heinzel.kernel.install._tool_uninstall import OwnedFile
+from heinzel.services.core._origins import MAX_ORIGINS, validate_origins
 
+_SCHEDULE_TEXT = 1024
+"""The longest hold or held line a schedule answer may carry; a longer one makes the answer unavailable."""
+_SCHEDULE_LINES = 64
 SCHEDULE_UNAVAILABLE = "The web server, which runs automatic updates, did not say when it checks next."
 """Why `hz system update` names no next check: no owned web server answered over its private control socket."""
 
@@ -71,3 +75,50 @@ class UpdateSchedule(BaseModel):
     next_check_at: datetime | None = Field(default=None, description="Its next scheduled check; none when held.")
     hold: str | None = Field(default=None, description="Why no check is scheduled, or why the time is unknown.")
     held: list[str] = Field(default_factory=list[str], description="One line per release it holds back.")
+
+
+def parse_schedule(live: dict[str, JsonValue]) -> UpdateSchedule | None:
+    """The schedule in a live status answer; None unless it is exactly a zone-aware time or a reason, never both."""
+    at, hold, held = live.get("next_update_check"), live.get("update_check_hold"), live.get("update_holds", [])
+    if not isinstance(held, list) or len(held) > _SCHEDULE_LINES:
+        return None
+    lines = [line for line in held if _plain(line)]
+    if len(lines) != len(held):
+        return None
+    if at is None and _plain(hold):
+        return UpdateSchedule(hold=hold, held=lines)
+    if not isinstance(at, str) or hold is not None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(at)
+        parsed.astimezone()  # a time past this machine's calendar (year 1 or 9999) can't be printed: never trusted
+    except (ValueError, OverflowError, OSError):
+        return None
+    return UpdateSchedule(next_check_at=parsed, held=lines) if parsed.utcoffset() is not None else None
+
+
+def _plain(text: object) -> TypeGuard[str]:
+    """Whether `text` is one short printable line, safe to print on the person's terminal."""
+    return isinstance(text, str) and 0 < len(text) <= _SCHEDULE_TEXT and text.isprintable()
+
+
+def parse_web_facts(live: dict[str, JsonValue] | None) -> tuple[int, frozenset[str]] | None:
+    """The port and loaded origins in a live status answer; None unless they are exactly what the server holds."""
+    if live is None:
+        return None
+    origins = live.get("origins")
+    if not isinstance(origins, list) or len(origins) > MAX_ORIGINS:
+        return None
+    if not all(isinstance(origin, str) and origin.isascii() and origin.isprintable() for origin in origins):
+        return None
+    try:
+        loaded = validate_origins(frozenset(cast("list[str]", origins)))
+    except ValueError:
+        return None
+    port = live.get("port")
+    return (port, loaded) if type(port) is int and len(loaded) == len(origins) else None
+
+
+def schedule_of(live: dict[str, JsonValue] | None) -> UpdateSchedule:
+    """The schedule a verified live status answer tells, or unavailable: never guessed."""
+    return (parse_schedule(live) if live is not None else None) or UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)

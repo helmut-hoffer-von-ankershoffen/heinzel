@@ -71,6 +71,7 @@ from heinzel.modules.system.updater._schedule_plan import (
     Plan,
     PluginHold,
     UpdateFailure,
+    check_answer,
     done,
     failed,
     failure_message,
@@ -669,16 +670,7 @@ class Schedule:
         """
         reason = self.reason()
         with self._lock:
-            holds: list[JsonValue] = [*self.plan.held_plugins]
-            if self.plan.core_held is not None:
-                holds.insert(0, f"hz {self.plan.core_held} is not accepted yet: its release has not passed acceptance.")
-        if reason is None and (self._held or self._stop.is_set()):
-            reason = "The web server has not scheduled its next check yet."
-        return {
-            "next_update_check": None if reason is not None else self._next_check.isoformat(),
-            "update_check_hold": reason,
-            "update_holds": holds,
-        }
+            return check_answer(self.plan, reason, waiting=self._held or self._stop.is_set(), at=self._next_check)
 
     def status(self) -> AutoUpdateStatus:
         """The plan as every window shows it."""

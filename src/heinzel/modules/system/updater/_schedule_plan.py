@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
 
 from packaging.version import InvalidVersion, Version
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 
 ACCEPTANCE_EVENT = "web.auto_update.acceptance"
 """Once per check of a newer hz old enough to install: whether its release was accepted (ADR 0138)."""
@@ -443,3 +443,17 @@ class Activity:
         """What is running, by name, for the log."""
         with self._lock:
             return sorted(self._running)
+
+
+def check_answer(plan: Plan, reason: str | None, *, waiting: bool, at: datetime) -> dict[str, JsonValue]:
+    """The next check, why there is none, and what is held, for `hz system update` (`Schedule.check_schedule`)."""
+    holds: list[JsonValue] = [*plan.held_plugins]
+    if plan.core_held is not None:
+        holds.insert(0, f"hz {plan.core_held} is not accepted yet: its release has not passed acceptance.")
+    if reason is None and waiting:
+        reason = "The web server has not scheduled its next check yet."
+    return {
+        "next_update_check": None if reason is not None else at.isoformat(),
+        "update_check_hold": reason,
+        "update_holds": holds,
+    }
