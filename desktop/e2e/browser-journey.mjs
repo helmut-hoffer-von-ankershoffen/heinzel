@@ -660,7 +660,17 @@ try {
   ownedPid = Number(await readFile(join(root, "owned-pid"), "utf8"));
   const origin = new URL(page.url()).origin;
   assert.equal(new URL(origin).hostname, "127.0.0.1");
-  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((window) => window.isVisible())), visible,
+  // The product shows its window only after the page loaded, drew its shell and answered the lifecycle probe
+  // (openProductUi); the token and the bridge are there earlier. So wait for that show, as long as the product's own
+  // load timeout allows, before asking whether the window is shown.
+  const anyShown = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((window) => window.isVisible()));
+  if (visible) {
+    const started = Date.now(), until = started + 20_000;
+    while (!(await anyShown()) && Date.now() < until) await delay(100);
+    // Diagnostic: how long after the page's token the product showed its window.
+    console.log(`Browser journey "${journey}": the window was shown ${Date.now() - started} ms after the page had its token.`);
+  }
+  assert.equal(await anyShown(), visible,
     visible ? "Under the virtual display the window must be shown." : "The journey's app must stay hidden.");
   try {
     if (journey === "heinzel") await heinzelJourney(page, origin);
