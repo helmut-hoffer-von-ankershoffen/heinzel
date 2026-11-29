@@ -47,16 +47,89 @@ MESSAGES = [
 
 
 def test_only_user_facing_changes_are_listed_once_each_grouped_by_type():
-    listed = integration.changes(MESSAGES)
-    assert [change.line() for change in listed] == [
+    found = integration.collect(MESSAGES)
+    assert [change.line() for change in found.listed] == [
         "- Integrates refactor!: drop the old session store",
         "- Integrates build!: pin the toolkit",
-        "- Integrates feat: select and recover workspaces [bead otcz4]",
-        "- Integrates fix(web): keep explicitly closed browser tabs closed (#1003) [bead 7joh7] [bead y41sg]",
-        "- Integrates fix(ci): bind homepage gate decisions to the tested Git paths",
-        "- Integrates perf(ci): reuse identical selector inputs",
+        "- Integrates feat: select and recover workspaces",
+        "- Integrates fix(web): keep explicitly closed browser tabs closed (#1003)",
         "- Integrates docs: make the banner span the viewport",
     ]
+    # test(ci), refactor(kernel), fix(ci), style, perf(ci); glue and chore(release) are not counted.
+    assert found.maintenance == 5
+    assert integration.changes(MESSAGES) == found.listed
+
+
+@pytest.mark.parametrize(
+    ("title", "clean"),
+    [
+        (
+            "rx0d send agenda writable; ask calendar permissions on need",
+            "send agenda writable; ask calendar permissions on need",
+        ),
+        ("c2s.6 restart hz ui after plugin add or develop", "restart hz ui after plugin add or develop"),
+        ("restore recorded plugins a rebuild dropped (25i3)", "restore recorded plugins a rebuild dropped"),
+        ("name the unsafe interpreter folder and the fix (c2s.1)", "name the unsafe interpreter folder and the fix"),
+        ("anchor the Sound popover inside the window (xccg5, ylm0k)", "anchor the Sound popover inside the window"),
+        ("keep and show the last failed update (zeqvc)", "keep and show the last failed update"),
+        ("0176 what is built dark", "0176 what is built dark"),
+        ("tell changed units apart", "tell changed units apart"),
+        ("native actions contract v1; links send text at once", "native actions contract v1; links send text at once"),
+    ],
+)
+def test_titles_lose_tracker_codes_and_keep_their_words(title, clean):
+    assert integration.clean(title) == clean
+
+
+def test_a_leading_code_without_a_digit_goes_when_it_is_known():
+    messages = [
+        "fix(org): isjn tell changed and unverified reminder units apart",
+        "fix(web): ceoe keep the rail\n\nBead: ceoe",
+        "fix(web): hlhg list values\n\nBead: heinzel-tracker-hlhg",
+        "feat(web): zone pickers (hlhg)",
+    ]
+    assert integration.known_codes(messages) == {"ceoe", "hlhg"}
+    titles = [c.title for c in integration.changes(messages)]
+    assert titles == [
+        "zone pickers",
+        "isjn tell changed and unverified reminder units apart",
+        "keep the rail",
+        "list values",
+    ]
+    titles = [c.title for c in integration.collect(messages, codes=frozenset({"isjn"})).listed]
+    assert titles[1] == "tell changed and unverified reminder units apart"
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "feat: prepare 0.9.59 on the protected 0.9.58 product merge",
+        "fix: integrate the reviewed repairs",
+        "chore(release): v0.9.59",
+    ],
+)
+def test_integration_glue_is_neither_listed_nor_counted(subject):
+    assert integration.collect([subject]) == integration.Changes([], 0)
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "fix(ci): read SonarCloud's long pull request list",
+        "fix(release): type the candidate pull request matches",
+        "fix(dx): keep hook GIT_* away from test git",
+        "feat(release): script the provisioning profiles",
+        "fix(system): type the update channel read for pyright",
+        "fix: spell the words the typos check flags in tests and vectors",
+        "docs(system): regenerate references for config set-many",
+        "test: cover the player",
+    ],
+)
+def test_process_changes_are_counted_as_maintenance_not_listed(subject):
+    assert integration.collect([subject]) == integration.Changes([], 1)
+    assert integration.block([], 1) == (
+        "Integrated changes:\n\nMaintenance: 1 change to build, CI, tests and tooling, not listed one by one.\n"
+    )
 
 
 def test_changes_an_earlier_release_lists_are_left_out():
@@ -83,6 +156,24 @@ def test_the_block_round_trips_through_the_changelog_expansion():
     assert len(members) == len(integration.changes(MESSAGES))
 
 
+def test_the_maintenance_count_becomes_one_changelog_entry():
+    found = integration.collect(MESSAGES)
+    body = "feat: integrate Heinzel 0.9.59 (#997)\n\nSummary.\n\n" + integration.block(found.listed, found.maintenance)
+    sha = "f31a181b450d517b41f9028b494981a39991f5e9"
+    url = "https://github.com/o/r"
+    section = (
+        f"## [0.9.59]({url}/releases/tag/v0.9.59) - 2026-11-29\n\nSummary.\n\n### ✨ Features\n\n"
+        f"- Integrate Heinzel 0.9.59 ([#997]({url}/pull/997)) ([f31a181]({url}/commit/{sha}))\n"
+    )
+    out = combines.expand(section, "0.9.59", {sha: body}.__getitem__)
+    assert out.endswith(
+        f"### 🧹 Maintenance\n\n- 5 changes to build, CI, tests and tooling (via [#997]({url}/pull/997))"
+        f" ([f31a181]({url}/commit/{sha}))\n"
+    )
+    assert out.index("### 📚 Documentation") < out.index("### 🧹 Maintenance")
+    assert "Integrate Heinzel" not in out
+
+
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_the_script_reads_the_branch_since_its_base_without_merges(tmp_path, monkeypatch, capsys):
     for name in [n for n in os.environ if n.startswith("GIT_")]:
@@ -100,14 +191,16 @@ def test_the_script_reads_the_branch_since_its_base_without_merges(tmp_path, mon
     git("switch", "-q", "-c", "fix/a")
     git("commit", "-q", "--allow-empty", "-m", "fix: keep tabs closed (#12)")
     git("switch", "-q", "-c", "integrate/059", "main")
-    git("commit", "-q", "--allow-empty", "-m", "feat: add Paper\n\nBead: hpg99")
+    git("commit", "-q", "--allow-empty", "-m", "feat: hpg99 add Paper\n\nBead: hpg99")
+    git("commit", "-q", "--allow-empty", "-m", "test(web): cover Paper")
     git("merge", "-q", "--no-ff", "-m", "chore: integrate fix/a", "fix/a")
     changelog = tmp_path / "CHANGELOG.md"
     changelog.write_text("", encoding="utf-8")
     args = ["--repo", str(tmp_path), "--base", "main", "--head", "integrate/059", "--changelog", str(changelog)]
     assert integration.main(args) == 0
     assert capsys.readouterr().out == (
-        "Integrated changes:\n\n- Integrates feat: add Paper [bead hpg99]\n- Integrates fix: keep tabs closed (#12)\n"
+        "Integrated changes:\n\n- Integrates feat: add Paper\n- Integrates fix: keep tabs closed (#12)\n\n"
+        "Maintenance: 1 change to build, CI, tests and tooling, not listed one by one.\n"
     )
     assert integration.main(["--repo", str(tmp_path), "--base", "nope"]) == 1
 
