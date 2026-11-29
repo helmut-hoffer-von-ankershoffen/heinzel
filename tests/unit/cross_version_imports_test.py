@@ -76,15 +76,32 @@ def published(version: str) -> Published:
     return record
 
 
+class _Parsed(dict[str, tuple[ast.Module, bool] | None]):
+    """Module name to (AST, is package); a file is parsed on first lookup, so a probe pays only for what it reads."""
+
+    def __init__(self, paths: dict[str, Path]) -> None:
+        super().__init__()
+        self.paths = paths
+        self.update(dict.fromkeys(paths))  # None until parsed
+
+    def __getitem__(self, module: str) -> tuple[ast.Module, bool]:
+        value = super().__getitem__(module)
+        if value is None:
+            path = self.paths[module]
+            value = (ast.parse(path.read_text()), path.name == "__init__.py")
+            self[module] = value
+        return value
+
+
 class Tree:
     """The current source tree, read without importing it."""
 
     def __init__(self, root: Path) -> None:
-        self.modules: dict[str, tuple[ast.Module, bool]] = {}
+        paths: dict[str, Path] = {}
         for path in (root / "heinzel").rglob("*.py"):
             parts = list(path.relative_to(root).with_suffix("").parts)
-            package = parts[-1] == "__init__"
-            self.modules[".".join(parts[:-1] if package else parts)] = (ast.parse(path.read_text()), package)
+            paths[".".join(parts[:-1] if parts[-1] == "__init__" else parts)] = path
+        self.modules = _Parsed(paths)
 
     def defines(self, module: str, name: str) -> bool:
         if f"{module}.{name}" in self.modules:
@@ -544,3 +561,21 @@ def test_stale_published_look_class_still_reports_a_split() -> None:
     found = swap_identity_problems(old, tree)[fresh]
     assert f"{fresh} defines Soundscape again; the process holds it from {held}" in found
     assert f"{fresh} is facade-only and loads fresh" in found
+
+
+def test_a_mutation_probe_parses_only_the_files_its_swap_reaches(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each probe builds its own Tree; parsing every source file per probe cost seconds on a loaded runner (whj7p)."""
+    parsed: list[str] = []
+    real = ast.parse
+
+    def counted(source: str) -> ast.Module:
+        parsed.append(source[:40])
+        return real(source)
+
+    monkeypatch.setattr(ast, "parse", counted)
+    tree = Tree(SOURCE)
+    assert parsed == []  # listing the files reads none of them
+    old = Published(resident={"heinzel": set(), "heinzel.kernel": set()})
+    old.lazy = [("probe", "heinzel.kernel.recent_clients", ["RecentClient"])]
+    assert swap_problems(old, tree) == {}
+    assert 0 < len(parsed) < len(tree.modules) // 4
