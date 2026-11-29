@@ -1,11 +1,28 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { chromium, webkit } from "playwright-core";
 import { publishJson } from "./atomic-json.mjs";
 
 const require = createRequire(import.meta.url);
+
+// How often the WebKit restyle nudge below was needed. Its stderr lines show only when a run fails, so a passing run
+// says it in one line of the CI job summary (bead q1is).
+const nudges = { checked: 0, restyled: 0 };
+
+/** Append one line with the nudge count to `summary` (the job summary file), when this driver checked any select. */
+export function reportRestyles(counts, summary, script) {
+  if (!counts.checked || !summary) return;
+  appendFileSync(
+    summary,
+    `WebKit select restyle nudge: ${counts.restyled} of ${counts.checked} checked in ${script}\n`,
+  );
+}
+
+process.on("exit", () =>
+  reportRestyles(nudges, process.env.GITHUB_STEP_SUMMARY, basename(process.argv[1] ?? "driver")),
+);
 
 /** The phone-sized browser a chat journey runs in, at /doctor: argv is the app's URL and the browser engine. */
 export async function openChatJourney() {
@@ -67,6 +84,8 @@ export async function openDetails(page, { show = "chat" } = {}) {
   if (show === "chat") await heinzelComposer(page).waitFor();
   const selects = await page.locator("main").locator("select").all();
   const restyled = (await Promise.all(selects.map((select) => select.evaluate(quirkRestyled)))).filter(Boolean).length;
+  nudges.checked += selects.length;
+  nudges.restyled += restyled;
   if (restyled) process.stderr.write(`openDetails: restyled ${restyled} select(s) after the WebKit visibility quirk\n`);
 }
 
@@ -111,7 +130,9 @@ export async function requireShown(locator, label) {
   try {
     await locator.waitFor({ state: "visible", timeout: 10000 });
   } catch (error) {
+    nudges.checked += 1;
     if (await locator.evaluate(quirkRestyled).catch(() => false)) {
+      nudges.restyled += 1;
       process.stderr.write(`requireShown: restyled ${label} after the WebKit visibility quirk\n`);
       if (
         await locator.waitFor({ state: "visible", timeout: 5000 }).then(
