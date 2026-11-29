@@ -87,10 +87,11 @@ def test_dispatch_requires_summary_input():
 @pytest.mark.parametrize(
     ("project", "versions", "plan", "calls"),
     [
-        ("heinzel", ("0.9.19", "0.9.20"), "known", ["plan", "switch", "check", "bump"]),
-        ("heinzel", ("0.9.20", "0.9.21"), "new", ["plan", "switch", "apply", "check", "bump"]),
-        ("heinzel", ("0.9.21", "0.9.21"), "new", ["plan", "switch", "apply", "check", "lock"]),
-        ("heinzel", ("0.9.20", "0.9.21"), "refused", ["plan"]),
+        ("heinzel", ("0.9.19", "0.9.20"), "known", ["prices", "plan", "switch", "check", "bump"]),
+        ("heinzel", ("0.9.20", "0.9.21"), "new", ["prices", "plan", "switch", "apply", "check", "bump"]),
+        ("heinzel", ("0.9.21", "0.9.21"), "new", ["prices", "plan", "switch", "apply", "check", "lock"]),
+        ("heinzel", ("0.9.20", "0.9.21"), "refused", ["prices", "plan"]),
+        ("heinzel", ("0.9.20", "0.9.21"), "stale-prices", ["prices"]),
         ("heinzel-example", ("0.9.20", "0.9.21"), "plugin", ["switch", "bump"]),
     ],
 )
@@ -122,6 +123,10 @@ case "$*" in
     exec "$TEST_PYTHON" "$VERSION_SCRIPT" "$@"
     ;;
   'version --color never') printf '%s %s\n' "$PROJECT" "$CURRENT" ;;
+  'run --frozen --no-sync --no-build python -I scripts/price_freshness.py')
+    echo prices >> "$CALLS"
+    if [ "$PLAN" = stale-prices ]; then exit 1; fi
+    ;;
   'run --frozen --no-sync --no-build python -I scripts/prepare_release_ui.py '*)
     echo plan >> "$CALLS"
     test "$*" = "run --frozen --no-sync --no-build python -I scripts/prepare_release_ui.py $NEXT" || exit 97
@@ -176,7 +181,7 @@ esac
         check=False,
         timeout=scaled(5),
     )
-    assert result.returncode == (1 if plan == "refused" else 29), result.stderr
+    assert result.returncode == (1 if plan in {"refused", "stale-prices"} else 29), result.stderr
     assert events.read_text().splitlines() == calls
     if plan == "new":
         expected = original.replace(previous, previous + f'    "{version}": ("ui", "serve"),\n')

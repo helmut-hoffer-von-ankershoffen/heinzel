@@ -197,6 +197,7 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/acceptance/README.md": "documents the core's public installer acceptance harness",
     "scripts/acceptance/run_acceptance.py": "public installer acceptance of the published core; plugins have none",
     "scripts/prepare_release_ui.py": "checks the Core app CLI for its acceptance harness; plugins have neither",
+    "scripts/price_freshness.py": "gates a Core release on Core's AI price table; plugins ship no price table",
     ".github/workflows/focused-job.yml": "dispatched diagnostic of one core test selection on one hosted runner",
     "scripts/focused_job.py": "validates and runs the core focused-job workflow's selection; plugins have none",
     "scripts/affected.py": "maps affected Core production, test and browser paths for scope review",
