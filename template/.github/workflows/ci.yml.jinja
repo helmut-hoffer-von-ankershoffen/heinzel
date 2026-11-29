@@ -288,6 +288,16 @@ jobs:
           # read-only (contents: read): e2e tests ask GitHub's API (`hz system changelog --newer`), which rate-limits
           # shared runners' unauthenticated requests; hz sends the token to api.github.com only (ADR 0031)
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Browser drivers write their screenshots (and a failure's page) here; a failed run keeps them.
+          HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
+      - name: Keep the browser screenshots of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-screenshots-${{ matrix.suite }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/e2e-screenshots
+          if-no-files-found: ignore
+          retention-days: 7
 
 
   build:
