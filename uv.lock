@@ -789,6 +789,7 @@ docs = [
 ]
 test = [
     { name = "coverage" },
+    { name = "git-cliff" },
     { name = "httpx" },
     { name = "hypothesis" },
     { name = "jsonschema" },
@@ -868,6 +869,7 @@ docs = [
 fuzz = [{ name = "atheris", marker = "python_full_version < '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux'", specifier = ">=3.1" }]
 test = [
     { name = "coverage", specifier = ">=7.12" },
+    { name = "git-cliff", specifier = ">=2.14.0,<3" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "hypothesis", specifier = ">=6.140" },
     { name = "jsonschema", specifier = ">=4.26" },

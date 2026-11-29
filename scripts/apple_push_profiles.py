@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
-# requires-python = ">=3.11"
-# dependencies = ["pyjwt[crypto]"]
+# requires-python = ">=3.15"
+# dependencies = ["cryptography==50.0.2", "pyjwt==2.15.1"]  # pyjwt[crypto]: ES256 needs cryptography
 # ///
 """Provision push for the iOS app (ADR 0176): the App IDs, the Push capability and the App Store profiles.
 
