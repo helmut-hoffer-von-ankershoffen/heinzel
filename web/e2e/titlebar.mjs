@@ -115,6 +115,11 @@ async function tabOrder(page, count) {
   const stops = [];
   for (let index = 0; index < count; index += 1) {
     await page.keyboard.press("Tab");
+    // A page that has not taken keyboard focus yet can keep <body> on the first Tab: press until focus enters it.
+    for (let tries = 0; index === 0 && tries < 3; tries += 1) {
+      if (await page.evaluate(() => document.activeElement !== document.body)) break;
+      await page.keyboard.press("Tab");
+    }
     labels.push(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""));
     stops.push(
       await page.evaluate(() => document.activeElement?.outerHTML.replace(/ class="[^"]*"/g, "").slice(0, 120)),
