@@ -2,7 +2,7 @@
 // Source column's right edge, so the tags line up, and the source text stays on the left. Local API mocks only.
 // Optional argument: a directory for one screenshot per browser and width.
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium, webkit } from "playwright-core";
 import { journeyServer } from "./vite-server.mjs";
 
@@ -67,7 +67,18 @@ try {
         await page.waitForFunction(() => typeof window.openAbout === "function");
         await page.evaluate(() => window.openAbout());
         const table = page.getByRole("dialog").getByRole("table");
-        await table.getByRole("row").nth(4).waitFor();
+        await table
+          .getByRole("row")
+          .nth(4)
+          .waitFor()
+          .catch(async (error) => {
+            // Hosted-only so far: keep what the page showed, so the artifact says why a row is missing.
+            if (shots) {
+              await page.screenshot({ path: `${shots}/about-plugins-failure-${name}-${width}.png`, fullPage: true });
+              writeFileSync(`${shots}/about-plugins-failure-${name}-${width}.html`, await page.content());
+            }
+            throw error;
+          });
         const facts = await table.evaluate((element) =>
           [...element.querySelectorAll("tbody tr")].map((row) => {
             const cell = row.children[2].getBoundingClientRect();
