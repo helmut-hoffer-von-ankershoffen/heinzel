@@ -37,6 +37,7 @@ def test_local_requests_work(app, base):
     client = TestClient(app, base_url=base)
     assert client.get("/notes/title").json() == "Weekly"
     assert client.get("/notes/title", headers={"Origin": base}).json() == "Weekly"
+    assert client.post("/notes/touch", headers={"Origin": base}).json() == "touched"
 
 
 def test_without_a_credential_writes_run_and_are_in_the_schema(make_kernel):
@@ -95,19 +96,35 @@ def test_a_dns_rebinding_host_header_is_refused(app):
     assert response.status_code == 403
 
 
-def test_a_cross_origin_request_is_refused(app):
-    client = TestClient(app, base_url="http://localhost:8000")
-    response = client.get("/notes/title", headers={"Origin": "https://evil.example.test"})
+@pytest.mark.parametrize(("method", "path"), [("get", "/notes/title"), ("post", "/notes/touch")])
+def test_a_cross_origin_request_is_refused(make_kernel, method, path):
+    """Without login the origin check is what stops a web page writing through REST (owner decision 2026-11-28)."""
+    ran: list[bool] = []
+    module = notes()
+
+    @module.operation(read_only=False)
+    def mark() -> str:
+        """Record that a write ran."""
+        ran.append(True)
+        return "marked"
+
+    client = TestClient(
+        api.build(make_kernel(builtins=True, notes=module), port=8000), base_url="http://localhost:8000"
+    )
+    response = client.request(method, path, headers={"Origin": "https://evil.example.test"})
     assert response.status_code == 403
     assert "another origin" in response.json()["error"]
+    assert client.post("/notes/mark", headers={"Origin": "https://evil.example.test"}).status_code == 403
+    assert ran == []
 
 
 @pytest.mark.parametrize(
     ("site", "status"), [("cross-site", 403), ("same-site", 403), ("same-origin", 200), ("none", 200)]
 )
-def test_without_an_origin_a_request_another_site_made_is_refused(app, site, status):
+@pytest.mark.parametrize(("method", "path"), [("get", "/notes/title"), ("post", "/notes/touch")])
+def test_without_an_origin_a_request_another_site_made_is_refused(app, site, status, method, path):
     client = TestClient(app, base_url="http://localhost:8000")
-    response = client.get("/notes/title", headers={"Sec-Fetch-Site": site})
+    response = client.request(method, path, headers={"Sec-Fetch-Site": site})
     assert response.status_code == status
     if status == 403:
         assert "Sec-Fetch-Site" in response.json()["error"]
