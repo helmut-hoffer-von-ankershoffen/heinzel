@@ -28,6 +28,9 @@ class ModelPolicyReview(BaseModel):
     )
     billing: Literal["api-priced"] = Field(default="api-priced", description="Bounded standard API pricing policy.")
     proposal: dict[str, JsonValue] = Field(description="Exact model, request, revision, limits and tool fingerprints.")
+    price_note: str | None = Field(
+        default=None, description='"Prices as of DATE" once the price snapshot is older than its review window.'
+    )
 
 
 def _utc_now() -> datetime:
@@ -44,8 +47,13 @@ class ModelPolicyService:
         self.binding = binding
         self._now = now
 
-    def _supported(self, grant: ModelGrant, billing: str) -> None:
-        from heinzel.modules.heinzel._priced_model import MODEL, resolve_pricing  # noqa: PLC0415 - pricing runtime only during explicit model policy review
+    def _supported(self, grant: ModelGrant, billing: str) -> str | None:
+        """Refuse an unsupported policy; return the price note for the current time.
+
+        Raises:
+            HeinzelError: If the billing, access, model or tool grants are unsupported.
+        """
+        from heinzel.modules.heinzel._priced_model import MODEL, price_note, resolve_pricing  # noqa: PLC0415 - pricing runtime only during explicit model policy review
 
         if billing != "api-priced" or grant.access != "pydantic-ai" or grant.model != MODEL:
             msg = "This model billing policy is not supported for review"
@@ -53,7 +61,9 @@ class ModelPolicyService:
         if grant.allowed_tools or grant.allowed_skill_tools:
             msg = "Tool grants require a verified catalog review that is not yet available"
             raise HeinzelError(msg)
-        resolve_pricing(MODEL, "standard", (self._now or _utc_now)())
+        now = (self._now or _utc_now)()
+        resolve_pricing(MODEL, "standard", now)
+        return price_note(now)
 
     def propose(self, session: str, billing: str, proposal: dict[str, JsonValue]) -> ModelPolicyReview:
         """Store an inert, versioned exact proposal; never creates approval.
@@ -69,7 +79,7 @@ class ModelPolicyService:
         except ValidationError:
             msg = "The model policy proposal is invalid"
             raise HeinzelError(msg) from None
-        self._supported(grant, billing)
+        note = self._supported(grant, billing)
         grant = grant.model_copy(update={"binding": self.binding.capture()})
         if grant.binding is None or grant.binding.access != grant.access or grant.binding.model != grant.model:
             msg = "The model policy does not match the selected access"
@@ -78,7 +88,9 @@ class ModelPolicyService:
         status: Literal["approved", "proposed"] = (
             "approved" if ModelGrants(self.crud).applied(session, saved.request_id) else "proposed"
         )
-        return ModelPolicyReview(session_id=session, status=status, proposal=saved.model_dump(mode="json"))
+        return ModelPolicyReview(
+            session_id=session, status=status, proposal=saved.model_dump(mode="json"), price_note=note
+        )
 
     def review(self, session: str, request: str) -> ModelPolicyReview:
         """Read a current owner-private proposal, without issuing a proof.
@@ -87,12 +99,12 @@ class ModelPolicyService:
             HeinzelError: If the selected access differs from the reviewed binding.
         """
         grant = ModelGrants(self.crud).review(session, request)
-        self._supported(grant, "api-priced")
+        note = self._supported(grant, "api-priced")
         if grant.binding is None:
             msg = "The model policy has no verified configured access binding"
             raise HeinzelError(msg)
         self.binding.recheck(grant.binding)
-        return ModelPolicyReview(session_id=session, proposal=grant.model_dump(mode="json"))
+        return ModelPolicyReview(session_id=session, proposal=grant.model_dump(mode="json"), price_note=note)
 
     def confirm(
         self, confirmation: ApprovalConfirmation, session: str, request: str, review: dict[str, JsonValue], proof: str

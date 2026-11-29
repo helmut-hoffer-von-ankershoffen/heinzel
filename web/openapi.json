@@ -10867,6 +10867,18 @@
             "title": "Billing",
             "type": "string"
           },
+          "price_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\"Prices as of DATE\" once the price snapshot is older than its review window.",
+            "title": "Price Note"
+          },
           "proposal": {
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"

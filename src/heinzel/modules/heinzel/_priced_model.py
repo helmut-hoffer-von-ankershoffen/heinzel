@@ -36,13 +36,15 @@ from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
 
 MODEL = "openai:gpt-4.1-mini-2025-04-14"
-# Verify the pinned snapshot and standard text rates before refreshing this 72-hour window.
+# Verify the pinned snapshot and standard text rates before refreshing this 72-hour review window.
 # https://developers.openai.com/api/docs/models/gpt-4.1-mini
 # https://developers.openai.com/api/docs/deprecations
 # The provider retires this snapshot on 2027-01-14; replace the model before then.
+# The window gates releases (scripts/price_freshness.py in scripts/release.sh), never an installed version: after
+# FRESH_UNTIL the rates keep pricing proposals and turns, and reviews say "Prices as of CHECKED" (el89).
 REVISION = "openai-gpt-4.1-mini-standard-2026-11-29"
 CHECKED = datetime(2026, 11, 29, 6, 37, tzinfo=UTC)
-EXPIRES = datetime(2026, 12, 2, 6, 37, tzinfo=UTC)
+FRESH_UNTIL = datetime(2026, 12, 2, 6, 37, tzinfo=UTC)
 CONTEXT = 1_047_576
 MAX_OUTPUT = 32_768
 MAX_REQUESTS = 100
@@ -59,13 +61,18 @@ def priced(access: str, model: str, endpoint: str) -> bool:
     return access == "pydantic-ai" and model == MODEL and endpoint.rstrip("/") == ENDPOINT
 
 
+def price_note(now: datetime) -> str | None:
+    """Name the price date once the snapshot is older than its review window; None while it is fresh."""
+    return f"Prices as of {CHECKED:%Y-%m-%d}" if now.astimezone(UTC) >= FRESH_UNTIL else None
+
+
 def resolve_pricing(model: str, mode: str, now: datetime) -> tuple[Decimal, Decimal]:
-    """Return a short-lived published standard text-rate snapshot for the one pinned model.
+    """Return the published standard text-rate snapshot for the one pinned model, also after its review window.
 
     Raises:
-        HeinzelError: If the model, billing mode or snapshot freshness is unsupported.
+        HeinzelError: If the model or billing mode is unsupported, or the clock is naive or before the check.
     """
-    if now.tzinfo is None or not CHECKED <= now.astimezone(UTC) < EXPIRES or model != MODEL or mode != "standard":
+    if now.tzinfo is None or now.astimezone(UTC) < CHECKED or model != MODEL or mode != "standard":
         msg = "The model pricing policy is missing, stale or unsupported"
         raise HeinzelError(msg)
     return Decimal("0.40"), Decimal("1.60")

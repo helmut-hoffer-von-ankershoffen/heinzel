@@ -28,10 +28,11 @@ from heinzel.modules.heinzel._interactive_turn import InteractiveTurn
 from heinzel.modules.heinzel._priced_model import (
     CHECKED,
     CONTEXT,
-    EXPIRES,
+    FRESH_UNTIL,
     MODEL,
     REVISION,
     ReservedModel,
+    price_note,
     resolve_pricing,
 )
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -51,10 +52,11 @@ class CountedModel(FunctionModel):
         return RequestUsage(input_tokens=100)
 
 
-def test_policy_refuses_unknown_stale_or_unapproved_modes():
+def test_policy_refuses_unknown_unapproved_or_unverifiable_times():
     assert resolve_pricing(MODEL, "standard", CHECKED) == (Decimal("0.40"), Decimal("1.60"))
     for model, mode, when in [
-        (MODEL, "standard", EXPIRES),
+        (MODEL, "standard", CHECKED.replace(tzinfo=None)),
+        (MODEL, "standard", CHECKED - timedelta(microseconds=1)),
         (MODEL, "priority", CHECKED),
         ("unknown", "standard", CHECKED),
     ]:
@@ -64,11 +66,19 @@ def test_policy_refuses_unknown_stale_or_unapproved_modes():
 
 def test_reviewed_snapshot_window_stays_short_and_names_its_check_date():
     assert MODEL == "openai:gpt-4.1-mini-2025-04-14"
-    assert timedelta(hours=72) == EXPIRES - CHECKED
+    assert timedelta(hours=72) == FRESH_UNTIL - CHECKED
     assert f"openai-gpt-4.1-mini-standard-{CHECKED:%Y-%m-%d}" == REVISION
-    with pytest.raises(HeinzelError, match="pricing policy"):
-        resolve_pricing(MODEL, "standard", CHECKED - timedelta(microseconds=1))
-    assert resolve_pricing(MODEL, "standard", EXPIRES - timedelta(microseconds=1)) == (Decimal("0.40"), Decimal("1.60"))
+
+
+def test_an_installed_release_keeps_pricing_after_the_review_window_and_says_as_of_when():
+    """A released version never loses priced proposals on a timer: the window gates releases, not users (el89)."""
+    rates = (Decimal("0.40"), Decimal("1.60"))
+    for when in (FRESH_UNTIL - timedelta(microseconds=1), FRESH_UNTIL, FRESH_UNTIL + timedelta(days=365)):
+        assert resolve_pricing(MODEL, "standard", when) == rates
+    assert price_note(CHECKED) is None
+    assert price_note(FRESH_UNTIL - timedelta(microseconds=1)) is None
+    assert price_note(FRESH_UNTIL) == f"Prices as of {CHECKED:%Y-%m-%d}"
+    assert price_note(FRESH_UNTIL + timedelta(days=30)) == f"Prices as of {CHECKED:%Y-%m-%d}"
 
 
 def test_worst_case_tokens_and_dollars_are_reserved_before_any_provider_work(tmp_path):
@@ -406,14 +416,14 @@ def test_changed_authority_after_reservation_blocks_provider_call(tmp_path):
         assert len(repo.budget_read(session).events) == 1
 
 
-def test_expired_price_after_reservation_blocks_provider_call(tmp_path):
+def test_unverifiable_clock_after_reservation_blocks_provider_call(tmp_path):
     current = CurrentUser(tmp_path / "identity")
     calls = []
     clock_calls = []
 
     def clock():
         clock_calls.append(1)
-        return CHECKED if len(clock_calls) <= 3 else EXPIRES
+        return CHECKED if len(clock_calls) <= 3 else CHECKED - timedelta(seconds=1)
 
     model = CountedModel(lambda *_: calls.append(1) or ModelResponse([]))
     with current.local("cli"):
@@ -443,6 +453,46 @@ def test_expired_price_after_reservation_blocks_provider_call(tmp_path):
                 )
             )
         assert calls == []
+        assert model.counted == []
+        assert len(repo.budget_read(session).events) == 1
+
+
+def test_a_reservation_crossing_the_review_window_still_dispatches(tmp_path):
+    current = CurrentUser(tmp_path / "identity")
+    calls = []
+    clock_calls = []
+
+    def clock():
+        clock_calls.append(1)
+        return CHECKED if len(clock_calls) <= 3 else FRESH_UNTIL
+
+    model = CountedModel(lambda *_: calls.append(1) or ModelResponse([]))
+    with current.local("cli"):
+        repo = PersonalSessionRepository(current)
+        session = (
+            SessionCrud(repo, lambda: SessionCosts(session_max_usd=2, message_max_usd=1)).new_chat("one").session_id
+        )
+        wrapped = ReservedModel(
+            model,
+            repo,
+            session,
+            "turn",
+            message_cap=Decimal(1),
+            max_requests=1,
+            max_turn_tokens=2_000_000,
+            max_turn_output_tokens=200,
+            session_cap=Decimal(2),
+            owner_cap=Decimal(3),
+            now=clock,
+        )
+        asyncio.run(
+            wrapped.request(
+                [ModelRequest(parts=[UserPromptPart(content="private")])],
+                {"max_tokens": 200},
+                ModelRequestParameters(),
+            )
+        )
+        assert calls == [1]
         assert model.counted == []
         assert len(repo.budget_read(session).events) == 1
 
