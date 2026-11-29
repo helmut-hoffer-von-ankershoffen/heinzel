@@ -167,6 +167,7 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(tmp_path:
         "PASS: Online comes only from a fresh live probe and turns Not reachable when the host goes away",
         "PASS: the row status shows live reachability and the problem, never Current",
         "PASS: a live version wins; a recorded one is labelled last seen",
+        "PASS: an online row shows the version read live without a sign-in, a record only as last seen",
         "PASS: the connect sheet offers Retry, Choose another workspace and Close and ends on success",
         "PASS: reachable, unreachable, reachable reconnects without user action",
     ):

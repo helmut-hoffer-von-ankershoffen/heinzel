@@ -1063,7 +1063,7 @@ struct ConnectionView: View {
         return DirectoryProbe(origins: origins.filter { $0 != paused }, revision: directoryRevision)
     }
 
-    private func checkDirectory(_ probe: DirectoryProbe) async {
+    private func checkDirectory(_ probe: DirectoryProbe, forceVersions: Bool = false) async {
         let session = Endpoint.probeSession()
         defer { session.invalidateAndCancel() }
         directoryLedger.begin(probe.origins)
@@ -1074,20 +1074,43 @@ struct ConnectionView: View {
             directoryClock = at
         }
         directoryClock = .now
-        await readLiveVersions(probe.origins)
+        await readLiveVersions(probe.origins, using: session, force: forceVersions)
+        directoryClock = .now
         restartRecoveredWorkspaceIfReachable()
     }
 
-    /// A reachable workspace with a synced sign-in answers its version live; others keep their last-seen record.
-    private func readLiveVersions(_ origins: [URL]) async {
-        for origin in origins where directoryLedger.isReachable(origin, now: .now) && directoryLedger.needsVersionRead(origin, now: .now) {
-            let address = origin.absoluteString
-            guard !Task.isCancelled, !cloudDirectoryUnavailable,
-                  let credential = WorkspaceKeychain.signIn(address: address, newerThan: forgottenWorkspaceDates[address]),
-                  let target = Endpoint(credential.link),
-                  let lifecycle = try? await target.readLifecycle() else { continue }
+    /// Every reachable workspace answers its version live, signed in or not (the public version route); a host
+    /// without that route (0.9.58) answers through a synced sign-in. Others keep their last-seen record.
+    private func readLiveVersions(_ origins: [URL], using session: URLSession, force: Bool) async {
+        for origin in origins where directoryLedger.isReachable(origin, now: .now)
+            && directoryLedger.needsVersionRead(origin, now: .now, force: force) {
             guard !Task.isCancelled else { return }
-            directoryLedger.recordVersion(lifecycle.version, for: origin, at: .now)
+            let version: String?
+            if let open = await Endpoint.readPublicVersion(at: origin, using: session) {
+                version = open
+            } else {
+                let address = origin.absoluteString
+                if !cloudDirectoryUnavailable,
+                   let credential = WorkspaceKeychain.signIn(address: address, newerThan: forgottenWorkspaceDates[address]),
+                   let target = Endpoint(credential.link) {
+                    version = try? await target.readLifecycle().version
+                } else { version = nil }
+            }
+            guard !Task.isCancelled else { return }
+            if let version {
+                directoryLedger.recordVersion(version, for: origin, at: .now)
+                rememberSeenVersion(version, for: origin.absoluteString)
+            }
+        }
+    }
+
+    /// A live read is the newest sighting: an unreachable row later says "last seen" with this version and time.
+    private func rememberSeenVersion(_ version: String, for address: String) {
+        var versions = recordedVersions
+        guard WorkspaceVersionObservation.seen(version, origin: address, at: .now, into: &versions) else { return }
+        let newest = versions.sorted { $0.value.observedAt > $1.value.observedAt }.prefix(12)
+        if let encoded = try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })) {
+            workspaceBackendVersions = encoded
         }
     }
 
@@ -1708,8 +1731,11 @@ struct ConnectionView: View {
         #endif
         .task(id: directoryProbe) {
             guard let probe = directoryProbe else { return }
+            // The first pass follows the list appearing or a pull to refresh: read every version again.
+            var first = true
             while !Task.isCancelled {
-                await checkDirectory(probe)
+                await checkDirectory(probe, forceVersions: first)
+                first = false
                 // With no default path, make one bounded check per destination on
                 // discovery or path change. While the list is visible, check every 15 s:
                 // Online means a probe answered within the last 30 s.
@@ -2442,7 +2468,7 @@ struct ConnectionView: View {
                     let recorded = versions[item.address]
                     WorkspaceDirectoryRow(name: item.name, detail: recovery?.label(network: routeAvailable(to: url)) ?? directoryDetail(item, origin: url),
                         version: live ?? recorded?.version,
-                        versionNote: live == nil ? recorded.map(WorkspaceVersionLabel.note) : nil,
+                        versionNote: live == nil ? recorded.map { WorkspaceVersionLabel.note($0, now: directoryClock) } : nil,
                         symbol: item.source == .iCloud ? "icloud" : "arrow.up.right", session: session,
                         address: addresses[item.address],
                         available: recovery != nil || WorkspaceHostProbe.canAttemptConnection(networkAvailable: directoryHasNetwork, probe: directoryResults[url]),
