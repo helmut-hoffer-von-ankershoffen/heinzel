@@ -14,9 +14,14 @@ from pydantic.fields import FieldInfo
 
 from heinzel import OperationLet, SettingsLet
 from heinzel.heads._exposure import exposed
+from heinzel.kernel import discover
 from heinzel.modules.system.agent._service import parse_frontmatter
 
 pytestmark = pytest.mark.unit
+
+# The first kernel built in a process imports every built-in module: about a second on an idle Mac mini, past the 5 s
+# unit limit at load 30 (bead 6dfk6). Importing them while the file is collected keeps that out of the tests.
+discover(plugins=False)
 
 REPO = Path(__file__).resolve().parents[2]
 # Vite removes/recreates this ignored output during parallel preflight; it is not authored documentation.
