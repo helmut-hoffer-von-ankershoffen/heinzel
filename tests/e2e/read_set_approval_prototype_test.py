@@ -16,11 +16,18 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from heinzel.testing import scaled
+from tests.e2e._person import known_person
 from tests.e2e.durable_five_minute_journey_test import BROWSER_CACHE, REPO, web_build
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude
 
 pytestmark = pytest.mark.e2e
 pytest_plugins = ("tests.integration.source_discovery_prototype_test",)
+
+
+@pytest.fixture(autouse=True)
+def _known_person(monkeypatch):
+    """The required first setup step answered: the journey's page is the app, not a wizard that can't be closed."""
+    known_person(monkeypatch)
 
 
 @pytest.mark.timeout(600)

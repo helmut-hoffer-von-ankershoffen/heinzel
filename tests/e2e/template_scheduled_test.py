@@ -16,10 +16,19 @@ from heinzel import ChatDraftTemplate, ConnectedItemIdentity, HeinzelError, Modu
 from heinzel.heads import web
 from heinzel.testing import scaled
 from tests.e2e._browser_result import check_browser, require_browser, run_browser
+from tests.e2e._person import known_person
 from tests.integration._scheduled_journey import Notices, assert_ticks, freeze_clock, write_model
 from tests.integration.scheduled_connected_read_test import _fixture
 
 pytestmark = pytest.mark.e2e
+
+
+@pytest.fixture(autouse=True)
+def _known_person(monkeypatch):
+    """The required first setup step answered: the journey's page is the app, not a wizard that can't be closed."""
+    known_person(monkeypatch)
+
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
