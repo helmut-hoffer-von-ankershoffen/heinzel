@@ -15,6 +15,14 @@ const LONG = "Paris Interlude: Afternoon to Evening Along the Seine";
 const VIEWPORTS = {
   desktop: { viewport: { width: 1280, height: 800 } },
   phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+  // An iPhone held sideways, as the hosted phone-mounted journey drives it.
+  landscape: {
+    viewport: { width: 667, height: 375 },
+    isMobile: true,
+    hasTouch: true,
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",
+  },
 };
 
 const server = await journeyServer("owner-player");
@@ -53,6 +61,11 @@ try {
       for (const [form, options] of Object.entries(VIEWPORTS)) {
         const where = `${engineName} ${form}`;
         const context = await browser.newContext({ ...options, serviceWorkers: "block" });
+        // As the hosted phone journey found it: floating at its first, bottom-anchored place, full default width.
+        if (form === "landscape")
+          await context.addInitScript(() =>
+            localStorage.setItem("hz.sound.player", JSON.stringify({ docked: false, x: null, y: null, width: null })),
+          );
         const page = await context.newPage();
         const errors = [];
         page.on("pageerror", (error) => errors.push(String(error)));
@@ -80,6 +93,34 @@ try {
         const shot = async (name) => {
           if (shots) await page.screenshot({ path: join(shots, `${engineName}-${form}-${name}.png`) });
         };
+        if (form === "landscape") {
+          // A landscape phone: the floating YouTube player must fit the short window whole, its video at least the
+          // provider's 200 x 200 and never below the screen's bottom edge. (The floating album card lies over the
+          // rail here, so the speaker is used from the keyboard.)
+          await page.getByRole("button", { name: /^Choose a soundscape/ }).focus();
+          await page.keyboard.press("Enter");
+          await page
+            .getByRole("dialog", { name: "Sound", exact: true })
+            .getByRole("radio", { name: /^Example FM/ })
+            .click();
+          const fm = page.getByRole("region", { name: "Example FM player" });
+          const frame = fm.locator("iframe");
+          await frame.waitFor();
+          await page.waitForTimeout(300);
+          await shot("landscape-video");
+          await inWindow(fm, `${where} floating player`);
+          const box = await frame.boundingBox();
+          assert.ok(box.width >= 200 && box.height >= 200, `${where}: provider minimum ${JSON.stringify(box)}`);
+          assert.ok(
+            box.y >= 0 && box.y + box.height <= 375 + 0.5,
+            `${where}: video inside the window ${JSON.stringify(box)}`,
+          );
+          assert.ok(Math.abs(box.width / box.height - 16 / 9) < 0.03, `${where}: aspect kept ${JSON.stringify(box)}`);
+          assert.deepEqual(errors, [], `${where}: page errors`);
+          results.push({ engine: engineName, form, ok: true });
+          await context.close();
+          continue;
+        }
         if (form === "phone") {
           // The phone starts in the compact rail: its speaker popover must fit the narrow window too (xccg5).
           await page.getByRole("button", { name: "Expand navigation" }).waitFor();
