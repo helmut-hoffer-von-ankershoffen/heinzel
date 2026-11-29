@@ -45,6 +45,8 @@ git rev-parse -q --verify "refs/tags/$tag" >/dev/null && die "tag $tag already e
 project="$(uv version --color never)"
 foreground_patch="$work/foreground-ui.patch"
 if [[ "${project%% *}" == "heinzel" ]]; then
+  # A stale AI price table blocks the cut; an installed release keeps pricing and says "Prices as of DATE".
+  uv run --frozen --no-sync --no-build python -I scripts/price_freshness.py || die "refresh the AI price table first"
   uv run --frozen --no-sync --no-build python -I scripts/prepare_release_ui.py "$next" > "$foreground_patch"
 fi
 

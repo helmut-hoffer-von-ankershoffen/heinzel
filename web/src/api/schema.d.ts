@@ -11121,6 +11121,11 @@ export interface components {
              */
             billing: "api-priced";
             /**
+             * Price Note
+             * @description "Prices as of DATE" once the price snapshot is older than its review window.
+             */
+            price_note?: string | null;
+            /**
              * Proposal
              * @description Exact model, request, revision, limits and tool fingerprints.
              */
