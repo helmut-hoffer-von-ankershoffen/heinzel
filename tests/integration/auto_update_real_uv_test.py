@@ -339,7 +339,7 @@ def test_unsafe_runner_provisions_one_private_old_interpreter_for_repeated_insta
     def install(command, *, env, **options):
         calls.append(command)
         assert command[1:] == ["python", "install", "--no-bin", "3.13", "--install-dir", str(folder)]
-        assert options["timeout"] == 60
+        assert options["timeout"] == scaled(60)
         assert env["UV_NO_CONFIG"] == "1"
         assert env["UV_CACHE_DIR"] == str(folder / "cache")
         chosen.parent.mkdir(parents=True)
