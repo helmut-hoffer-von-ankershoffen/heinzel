@@ -138,4 +138,4 @@ def test_setup_installs_the_shared_hooks_with_a_prek_outside_every_worktree():
     assert "uv run --quiet prek" not in recipe, "a venv's prek is gone with its worktree"
     assert "uv tool install" in recipe
     assert "--only-group test" in recipe, "the tool prek is the locked version"
-    assert '"$$(uv tool dir --bin)/prek" install' in recipe
+    assert '"$$(NO_COLOR=1 uv tool dir --bin --color never)/prek" install' in recipe, "a coloured path breaks"

@@ -110,7 +110,7 @@ def makefile() -> str:
         " venv's\n"
         '\t@uv tool install --quiet "$$(uv export --frozen --no-hashes --only-group test --no-emit-project'
         " | grep '^prek==')\"\n"
-        '\t@"$$(uv tool dir --bin)/prek" install',
+        '\t@"$$(NO_COLOR=1 uv tool dir --bin --color never)/prek" install',
         "\t@uv tool run --from prek==0.5.7 prek install",
     )
     text = text.replace(" template-test template-sync docs attributions fuzz demo", "")

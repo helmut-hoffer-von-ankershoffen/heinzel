@@ -69,7 +69,7 @@ install: ## Install what the build needs: Python with every dependency group (.v
 setup: install ## Install what the build needs, and the git hooks (prek: lint on commit, conventional commits)
 	@# The hooks are shared by every worktree: install them with a uv tool prek (the locked version), never a venv's
 	@uv tool install --quiet "$$(uv export --frozen --no-hashes --only-group test --no-emit-project | grep '^prek==')"
-	@"$$(uv tool dir --bin)/prek" install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push >/dev/null
+	@"$$(NO_COLOR=1 uv tool dir --bin --color never)/prek" install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push >/dev/null
 	@uv run --quiet --script scripts/install_push_hook.py
 	@echo "✓ git hooks: pre-commit, commit-msg, pre-push"
 

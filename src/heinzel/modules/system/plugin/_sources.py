@@ -36,6 +36,7 @@ from pydantic import SecretStr
 from heinzel import HeinzelError, __version__
 from heinzel.kernel import CORE_DISTRIBUTION, subprocess_environment
 from heinzel.modules.system._github import GITHUB_API, RateLimitedError, get_json, rate_limit_in
+from heinzel.modules.system.plugin import _github_errors as gh_errors
 
 PREFIX = "heinzel-"
 PYPI = "https://pypi.org"
@@ -489,7 +490,7 @@ def from_github(source: PluginSource, get: JsonGetter) -> Metadata:
         revision = str(cast("dict[str, Any]", get(f"{base}/commits/{quote(ref, safe='')}"))["sha"])
         project, directory = _github_project(source, get, base, revision)
     except LookupError as exc:  # a missing repository, ref or file: gh and urllib both end up here
-        hint = exc.hint if isinstance(exc, GitHubNotFoundError) else UNKNOWN_HINT
+        hint = exc.hint if isinstance(exc, gh_errors.GitHubNotFoundError) else gh_errors.UNKNOWN_HINT
         where = f"{source.url}{'@' + source.ref if source.ref else ''}"
         msg = f"Can't read {where} on GitHub ({exc}). Check the URL; {hint}"
         raise HeinzelError(msg) from exc
@@ -692,24 +693,6 @@ def _sibling_project(get: JsonGetter, base: str, revision: str, name: str) -> tu
     return None
 
 
-UNKNOWN_HINT = "for a private repository, sign in with `gh auth login`."
-GH_MISSING_HINT = (
-    "gh isn't installed, so only public repositories can be read; for a private one install gh and run `gh auth login`."
-)
-GH_SIGNED_OUT_HINT = (
-    "gh isn't signed in, so only public repositories can be read; for a private one run `gh auth login`."
-)
-GH_NO_ACCESS_HINT = "gh is signed in, but that account has no access to this repository, or it doesn't exist."
-
-
-class GitHubNotFoundError(LookupError):
-    """GitHub answered 404; `hint` names why: gh missing, gh not signed in, or gh signed in without access."""
-
-    def __init__(self, message: str, hint: str) -> None:
-        super().__init__(message)
-        self.hint = hint
-
-
 def github_getter(token: SecretStr | None) -> JsonGetter:
     """Reads the GitHub API through the gh CLI when it is installed, so private repositories work with your login.
 
@@ -734,22 +717,22 @@ def github_getter(token: SecretStr | None) -> JsonGetter:
         if result.returncode != 0:
             problem = result.stderr.strip() or f"gh api {path} failed"
             if "gh auth login" in problem or "not logged" in problem.lower():
-                return through_https(path, GH_SIGNED_OUT_HINT)
+                return through_https(path, gh_errors.GH_SIGNED_OUT_HINT)
             if rate_limit_in(problem):
                 raise RateLimitedError(None, authenticated=True)
             if "404" in problem or "Not Found" in problem:
-                raise GitHubNotFoundError(problem, GH_NO_ACCESS_HINT)
+                raise gh_errors.GitHubNotFoundError(problem, gh_errors.GH_NO_ACCESS_HINT)
             raise OSError(problem)
         return json.loads(result.stdout)
 
-    def through_https(path: str, hint: str = GH_MISSING_HINT) -> Any:  # noqa: ANN401 - free-form JSON
+    def through_https(path: str, hint: str = gh_errors.GH_MISSING_HINT) -> Any:  # noqa: ANN401 - free-form JSON
         try:
             return get_json(f"{GITHUB_API}/{path}", token, TIMEOUT)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:  # noqa: PLR2004 - not found
                 exc.close()
                 msg = f"not found: {path}"
-                raise GitHubNotFoundError(msg, hint) from None
+                raise gh_errors.GitHubNotFoundError(msg, hint) from None
             raise
 
     return through_gh if gh else through_https
