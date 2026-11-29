@@ -53,6 +53,9 @@ def _assert_inert_workshop(kernel, result, digest):
 def test_mounted_workshop_discovers_chat_draft_without_grant(make_kernel, tmp_path, monkeypatch, engine):
     web_build.ensure_built()
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(BROWSER_CACHE))
+    # A known person: the required first setup step is answered, so the page is the app, not the setup wizard.
+    for key, value in {"HANDLE": "mira", "ROLE": "engineer", "TIMEZONE": "Europe/Berlin"}.items():
+        monkeypatch.setenv(f"HZ_ORG__{key}", value)
     source = "Ask what information and output the person wants before proposing an inert draft."
     digest = hashlib.sha256(source.encode()).hexdigest()
     module = Module("fixture", "Fixture")

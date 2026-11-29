@@ -75,6 +75,11 @@ export function RestartAndApply({
   const [deferred, setDeferred] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const mounted = useRef(true);
+  // A change staged after a saved-for-later one needs its own save: the action comes back for it.
+  const changed = changes.join("\n");
+  useEffect(() => {
+    if (changed) setDeferred(false);
+  }, [changed]);
   useEffect(() => {
     mounted.current = true;
     return () => {
