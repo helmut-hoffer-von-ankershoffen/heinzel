@@ -94,7 +94,45 @@ private final class FakeProber: @unchecked Sendable {
         precondition(seen.hasPrefix("v0.9.50 · last seen "), seen)
         precondition(WorkspaceVersionLabel.text(live: nil, recorded: nil) == "Version unknown")
         precondition(WorkspaceVersionLabel.accessibility(live: nil, recorded: recorded).contains("last seen"))
+        let threeDaysLater = recorded.observedAt.addingTimeInterval(3 * 86_400)
+        let ago = WorkspaceVersionLabel.text(live: nil, recorded: recorded, now: threeDaysLater)
+        precondition(ago == "v0.9.50 · last seen 3 days ago", ago)
+        precondition(WorkspaceVersionLabel.note(recorded, now: recorded.observedAt.addingTimeInterval(-5)) == "last seen just now")
         print("PASS: a live version wins; a recorded one is labelled last seen")
+    }
+
+    /// The owner's report: a listed, online, not-signed-in workspace showed a recorded version as if it were current.
+    static func verifyOnlineRowReadsItsVersionLive() {
+        let origin = URL(string: "https://mini.tailnet.ts.net")!
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        var ledger = WorkspaceReachabilityLedger()
+        let recorded = WorkspaceVersionObservation(version: "0.9.50", observedAt: clock.addingTimeInterval(-3 * 86_400))
+        ledger.record(WorkspaceHostProbe(.online, nil), for: origin, at: clock)
+        // Online with no live read yet: the recorded version is never shown plainly.
+        precondition(ledger.liveVersion(origin, now: clock) == nil)
+        let before = WorkspaceVersionLabel.text(live: ledger.liveVersion(origin, now: clock), recorded: recorded, now: clock)
+        precondition(before == "v0.9.50 · last seen 3 days ago", before)
+        precondition(ledger.needsVersionRead(origin, now: clock))
+        // The public route answers without a sign-in; that is the version the row shows.
+        let answer = Endpoint.publicVersion(from: Data(#"{"version":"0.9.58"}"#.utf8))
+        precondition(answer == "0.9.58")
+        ledger.recordVersion(answer!, for: origin, at: clock)
+        precondition(WorkspaceVersionLabel.text(live: ledger.liveVersion(origin, now: clock), recorded: recorded) == "v0.9.58")
+        // Within the interval no new read, unless the list appears again or is pulled to refresh.
+        clock += 10
+        ledger.record(WorkspaceHostProbe(.online, nil), for: origin, at: clock)
+        precondition(!ledger.needsVersionRead(origin, now: clock))
+        precondition(ledger.needsVersionRead(origin, now: clock, force: true))
+        clock += WorkspaceReachabilityLedger.versionInterval
+        ledger.record(WorkspaceHostProbe(.online, nil), for: origin, at: clock)
+        precondition(ledger.needsVersionRead(origin, now: clock))
+        // Unreachable: the live read is dropped and only the marked record remains.
+        ledger.record(WorkspaceHostProbe(.offline, .unavailable), for: origin, at: clock)
+        precondition(ledger.liveVersion(origin, now: clock) == nil)
+        for bad in [#"{"version":""}"#, #"{"version":7}"#, "<html>", #"{"other":"0.9.58"}"#] {
+            precondition(Endpoint.publicVersion(from: Data(bad.utf8)) == nil, bad)
+        }
+        print("PASS: an online row shows the version read live without a sign-in, a record only as last seen")
     }
 
     static func verifyConnectFlow() {
@@ -172,6 +210,7 @@ private final class FakeProber: @unchecked Sendable {
         await verifyLiveReachability()
         verifyRowStatus()
         verifyVersionLabel()
+        verifyOnlineRowReadsItsVersionLive()
         verifyConnectFlow()
         await verifyRecoveryRestart()
     }

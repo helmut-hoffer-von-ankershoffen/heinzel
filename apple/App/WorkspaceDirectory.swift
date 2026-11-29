@@ -525,9 +525,13 @@ struct WorkspaceReachabilityLedger {
         return live.version
     }
 
-    func needsVersionRead(_ origin: URL, now: Date) -> Bool {
-        guard let live = liveVersions[origin] else { return true }
-        return now.timeIntervalSince(live.at) > 5 * 60
+    /// How often a listed, reachable workspace is asked for its version while the list stays visible.
+    static let versionInterval: TimeInterval = 60
+
+    /// `force` is set when the list appears or is pulled to refresh: every reachable row reads its version again.
+    func needsVersionRead(_ origin: URL, now: Date, force: Bool = false) -> Bool {
+        guard !force, let live = liveVersions[origin] else { return true }
+        return now.timeIntervalSince(live.at) >= Self.versionInterval
     }
 
     /// Probe every listed workspace, at most `width` at a time, through `prober`.
@@ -578,21 +582,35 @@ enum WorkspaceRowStatus {
 /// The version beside a workspace name. Only a live read is shown plainly; a recorded one says when it was seen.
 enum WorkspaceVersionLabel {
     static func text(live: String?, recorded: WorkspaceVersionObservation?) -> String {
+        text(live: live, recorded: recorded, now: .now)
+    }
+
+    static func text(live: String?, recorded: WorkspaceVersionObservation?, now: Date) -> String {
         if let live { return "v" + live }
         guard let recorded else { return "Version unknown" }
-        return "v" + recorded.version + " · " + note(recorded)
+        return "v" + recorded.version + " · " + note(recorded, now: now)
     }
 
-    /// The suffix of a recorded version, shown after it: when this device last saw that version.
-    static func note(_ recorded: WorkspaceVersionObservation) -> String {
-        "last seen " + recorded.observedAt.formatted(.dateTime.day().month(.abbreviated))
+    /// The suffix of a recorded version, shown after it: how long ago this device last saw that version.
+    static func note(_ recorded: WorkspaceVersionObservation) -> String { note(recorded, now: .now) }
+
+    static func note(_ recorded: WorkspaceVersionObservation, now: Date) -> String {
+        "last seen " + ago(recorded.observedAt, now: now)
     }
 
-    static func accessibility(live: String?, recorded: WorkspaceVersionObservation?) -> String {
+    static func accessibility(live: String?, recorded: WorkspaceVersionObservation?, now: Date = .now) -> String {
         if let live { return "Server version " + live }
         guard let recorded else { return "Server version unknown" }
-        return "Server version " + recorded.version + ", last seen " +
-            recorded.observedAt.formatted(date: .abbreviated, time: .omitted)
+        return "Server version " + recorded.version + ", " + note(recorded, now: now)
+    }
+
+    /// "3 days ago", "2 hr ago"; a moment in the future (a changed clock) reads as "just now".
+    private static func ago(_ date: Date, now: Date) -> String {
+        guard now.timeIntervalSince(date) >= 60 else { return "just now" }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        formatter.dateTimeStyle = .numeric
+        return formatter.localizedString(for: date, relativeTo: now)
     }
 }
 

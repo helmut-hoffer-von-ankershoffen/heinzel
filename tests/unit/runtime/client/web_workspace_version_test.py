@@ -228,6 +228,18 @@ def test_workspace_version_is_authenticated_and_refreshes_installed_facts(make_k
     assert unavailable_response.json()["web"]["observed_since"] == result["web"]["observed_since"]
 
 
+def test_public_version_answers_without_a_token_and_keeps_the_handshake_private(make_kernel):
+    token = "t" * 43
+    app = web.build(make_kernel(builtins=True), port=8000, token=token, static=None)
+    client = TestClient(app, base_url="http://127.0.0.1:8000")
+    response = client.get(web.PUBLIC_VERSION_ROUTE)
+    assert response.status_code == 200
+    assert response.json() == {"version": __version__}
+    assert response.headers["cache-control"] == "no-store"
+    assert client.get("/api/workspace-version").status_code == 401
+    assert client.get(web.PUBLIC_VERSION_ROUTE, headers={"Host": "evil.example:8000"}).status_code == 403
+
+
 @pytest.mark.parametrize(
     "server",
     [

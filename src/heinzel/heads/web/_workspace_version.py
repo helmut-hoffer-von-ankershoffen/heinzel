@@ -5,6 +5,9 @@ from ipaddress import ip_address
 from typing import TYPE_CHECKING, cast
 
 from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
+
+from heinzel import __version__
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -18,6 +21,8 @@ SlowWorkspaceFacts = cast("type[_Slow] | None", getattr(_client, "SlowWorkspaceF
 Read at call time, so setting it here (a test's `monkeypatch`) applies."""
 
 _MAX_PORT = 65_535
+PUBLIC_VERSION_ROUTE = "/api/workspace-version/public"
+"""The running version without a sign-in, for the apps' workspace list (a listed workspace not signed in yet)."""
 
 
 def _backend_ip(server: object) -> str | None:
@@ -52,3 +57,15 @@ def add_workspace_version(app: FastAPI, kernel: "_head_view.HeadKernel") -> None
         )
         result.web.backend_ip = _backend_ip(request.scope.get("server"))
         return result
+
+
+def add_public_workspace_version(app: FastAPI) -> None:
+    """Answer only the running version, without the token; register on the outer app before `/api` is mounted.
+
+    The outer app's Host and Origin checks still apply. Nothing else of the handshake (installed version, daemon,
+    socket address) is public: those stay behind `/api/workspace-version`.
+    """
+
+    @app.get(PUBLIC_VERSION_ROUTE, include_in_schema=False)
+    def public_version() -> JSONResponse:
+        return JSONResponse({"version": __version__}, headers={"Cache-Control": "no-store"})

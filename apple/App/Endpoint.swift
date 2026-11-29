@@ -177,6 +177,27 @@ struct Endpoint: Equatable {
         return URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
     }
 
+    /// The route that answers the running version without a sign-in (0.9.59 and later; older hosts answer 401 or 404).
+    static let publicVersionRoute = "api/workspace-version/public"
+
+    /// The version the workspace runs now, read without a credential, so a listed row that is not signed in shows it.
+    static func readPublicVersion(at origin: URL, using session: URLSession) async -> String? {
+        var request = URLRequest(url: origin.appending(path: publicVersionRoute),
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let reply = try? await session.data(for: request, delegate: RefuseRedirects()),
+              (reply.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return publicVersion(from: reply.0)
+    }
+
+    static func publicVersion(from data: Data) -> String? {
+        struct Answer: Decodable { let version: String }
+        guard let version = (try? JSONDecoder().decode(Answer.self, from: data))?.version
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !version.isEmpty, version.count <= 64 else { return nil }
+        return version
+    }
+
     static func connectionIssue(at origin: URL, using existingSession: URLSession? = nil) async -> WorkspaceProblem? {
         await probeHost(at: origin, using: existingSession).issue
     }
