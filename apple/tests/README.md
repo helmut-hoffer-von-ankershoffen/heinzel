@@ -58,7 +58,7 @@ This is a synthetic API proof, not installed app, widget extension or visual acc
 
 ### Repeat at playback boundaries
 
-Run the native two-track fixture on a test Mac with Xcode and ffmpeg. Supply a new scratch directory for each run. The report records the selected track, player position and observed end event for Off, Album and Track, first while streaming from loopback and then in fresh processes playing saved files with network access denied.
+Run the native two-track fixture on a test Mac with Xcode and ffmpeg. Supply a new scratch directory for each run. The report records the selected track, player position and observed end event for Off, Album and Track, first while streaming from loopback and then in fresh processes playing saved files with network access denied. Before each boundary the following track must already be queued in the player, so it advances without app code at the end of a track (a suspended iPhone app runs none); after it, that queued item must be the one playing.
 
 ```sh
 sm gate run -- python3 apple/tests/run_soundscape_repeat.py --execute --scratch "$repeat_run"
