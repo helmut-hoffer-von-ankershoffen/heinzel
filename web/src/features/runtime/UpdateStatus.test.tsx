@@ -595,6 +595,14 @@ it("shows a changed preview and waits for a fresh install click", async () => {
   await screen.findByText("Heinzelmännchen: 0.1.0 → 0.2.0");
   await user.click(screen.getByRole("button", { name: "Update now" }));
   expect(await screen.findByText("Heinzelmännchen: 0.1.0 → 0.3.0")).toBeVisible();
+  const plugins = screen.getByRole("list", { name: "Plugins" });
+  const [weather, , kept] = within(plugins).getAllByRole("listitem");
+  expect(weather).toHaveTextContent("Pinned to d71fdfd90152; moves to release 0.5.4");
+  expect(kept).toHaveTextContent("Pinned to e6315377ced6, which names no release to follow");
+  expect(screen.getByRole("switch", { name: "Also update the desktop app" })).toBeChecked();
+  const details = plugins.closest("details");
+  assert(details);
+  await expectAccessible(details);
   expect(startUpdate).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Update now" }));
   await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(1));

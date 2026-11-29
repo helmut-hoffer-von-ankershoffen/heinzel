@@ -53,6 +53,10 @@ def kernel(make_kernel):
     return make_kernel(builtins=True, example=example())
 
 
+def test_parity_covers_all_four_heads():
+    assert HEADS == ("cli", "api", "mcp", "web")
+
+
 @pytest.mark.parametrize("head", HEADS)
 @pytest.mark.parametrize("arguments", [{}, {"name": "Ada"}], ids=["default", "explicit"])
 def test_typed_result_across_real_heads(settings, head, arguments, monkeypatch):
@@ -174,13 +178,15 @@ def test_structural_fake_has_no_kernel_inheritance(settings):
         ("example.greet", {"name": ""}, "Invalid arguments"),
     ],
 )
-def test_structural_fake_preserves_transport_errors(settings, hz_head, case, monkeypatch):
+@pytest.mark.parametrize("head", HEADS)
+def test_structural_fake_preserves_transport_errors(settings, head, case, monkeypatch):
     operation, arguments, detail = case
     real = RealKernelFixture(settings=settings, records=[ModuleRecord("example", example(), ORIGIN)])
     monkeypatch.setattr(Kernel, "__init__", lambda *a, **kw: pytest.fail("Concrete Kernel construction"))
     kernel = FakeKernel(settings=settings, records=[ModuleRecord("example", example(), ORIGIN)])
-    result = hz_head(kernel, operation, **arguments)
-    assert result == hz_head(real, operation, **arguments)
+    # Mandatory parity: every head exposes these operations, so none may skip.
+    result = operate(head, kernel, operation, **arguments)
+    assert result == operate(head, real, operation, **arguments)
     assert result.error_kind is not None
     assert result.status != 0
     if operation == "example.greet" and result.error_kind == "mcp":
@@ -190,8 +196,9 @@ def test_structural_fake_preserves_transport_errors(settings, hz_head, case, mon
         assert detail in result.detail
 
 
+@pytest.mark.parametrize("head", HEADS)
 @pytest.mark.parametrize("authorized", [True, False])
-def test_private_transport_outcomes_match(settings, hz_head, authorized):
+def test_private_transport_outcomes_match(settings, head, authorized):
     from dataclasses import replace
 
     from heinzel.kernel import CurrentUser, Principal
@@ -231,7 +238,7 @@ def test_private_transport_outcomes_match(settings, hz_head, authorized):
         kernel = fixture(
             settings=settings, records=[ModuleRecord("private", module, ORIGIN)], services={CurrentUser: user}
         )
-        outcomes.append(hz_head(kernel, "private.probe"))
+        outcomes.append(operate(head, kernel, "private.probe"))
     assert outcomes[0] == outcomes[1]
     if authorized:
         assert outcomes[0].payload == {"text": "allowed"}
