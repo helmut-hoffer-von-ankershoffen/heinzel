@@ -1,6 +1,7 @@
 """`hz ai access test --all`: one tiny request per model, bounded, recorded and kept for the picker (ADR 0159)."""
 
 import asyncio
+import importlib
 import json
 import threading
 import time
@@ -442,7 +443,8 @@ def test_marks_of_models_the_plugin_dropped_are_pruned_and_never_crowd_out_new_o
 
 
 def test_cut_off_requests_are_bounded_across_runs(tmp_path, monkeypatch):
-    from heinzel.modules.ai.access import _plugin_models
+    # The package also has a function named `_plugin_models`, which `from ... import` would give; take the module.
+    _plugin_models = importlib.import_module("heinzel.modules.ai.access._plugin_models")
 
     adapter = Models()
     access, _found = option(tmp_path, adapter)
