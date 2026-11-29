@@ -45,6 +45,8 @@ PAUSE = 15  # seconds between tries
 PR_TRIES = 20  # polls for SonarCloud's analysis of this pull request's head
 PR_PAUSE = 30  # seconds between polls: 10 minutes in all
 MAX_BODY = 64 * 1024
+MAX_LIST_BODY = 4 * 1024 * 1024
+"""The pull request list holds every pull request SonarCloud keeps (640 KiB at #1009), not one answer's worth."""
 
 
 class RatingError(ValueError):
@@ -61,13 +63,14 @@ def fetch(url: str) -> Any:  # noqa: ANN401 - whatever the API returns, checked 
     Raises:
         ToolError: The API did not answer usably.
     """
+    limit = MAX_LIST_BODY if url.startswith(PULL_REQUESTS_API + "?") else MAX_BODY
     try:
         with urllib.request.urlopen(url, timeout=30) as reply:  # noqa: S310 - the fixed https API above
-            body = reply.read(MAX_BODY + 1)
+            body = reply.read(limit + 1)
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         message = f"SonarCloud did not answer: {error}"
         raise ToolError(message) from error
-    if len(body) > MAX_BODY:
+    if len(body) > limit:
         message = "SonarCloud's answer is oversized"
         raise ToolError(message)
     try:
