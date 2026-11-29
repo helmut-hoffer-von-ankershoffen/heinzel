@@ -10,13 +10,11 @@ import json
 import os
 import stat
 import sys
-import sysconfig
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from importlib import machinery
 from importlib.machinery import ModuleSpec
-from importlib.metadata import EntryPoint, distribution
+from importlib.metadata import EntryPoint
 from importlib.resources.abc import Traversable, TraversableResources
 from pathlib import Path
 from types import MappingProxyType, ModuleType
@@ -34,6 +32,7 @@ from heinzel.kernel._connected_read import (
 from heinzel.kernel._discovery import walk
 from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._kernel import Kernel, ModuleRecord, Origin
+from heinzel.services.core._host_runtime_origin import HostRuntimeOrigins, is_submodule
 
 _MAX_FILES = 256
 _MAX_BYTES = 2_000_000
@@ -159,16 +158,6 @@ def _check_dependencies(snapshot: SourceSnapshot, package: str, approved: frozen
                 raise HeinzelError(msg)
 
 
-def _is_submodule(package: ModuleType, name: str) -> bool:
-    """Whether a not yet loaded name is a submodule of a loaded package; finding executes no code."""
-    if vars(package).get("__path__") is None:
-        return False
-    try:
-        return importlib.util.find_spec(name) is not None
-    except (ImportError, ValueError):
-        return False
-
-
 class SealedRuntime:
     """Already-loaded host runtime objects available to a captured plugin's static imports.
 
@@ -181,96 +170,20 @@ class SealedRuntime:
         self.attributes: dict[tuple[str, str], object] = {}
         self.specs: dict[str, tuple[object, object, object, object]] = {}
         self.paths: dict[str, tuple[str, ...] | None] = {}
-        self.stdlib = Path(sysconfig.get_path("stdlib")).resolve()
-        self.site_roots = tuple(Path(sysconfig.get_path(key)).resolve() for key in ("purelib", "platlib"))
-        core = sys.modules["heinzel"]
-        core_file = vars(core).get("__file__")
-        if not isinstance(core_file, str):
-            msg = "The host core runtime has no verifiable origin"
-            raise HeinzelError(msg)
-        self.core_root = Path(core_file).resolve().parent
-        dist = distribution("pydantic")
-        if dist.files is None:
-            msg = "The host pydantic manifest is unavailable"
-            raise HeinzelError(msg)
-        locations = [dist.locate_file(item) for item in dist.files]
-        if any(not isinstance(location, Path) for location in locations):
-            msg = "The host pydantic manifest has unsupported locations"
-            raise HeinzelError(msg)
-        self.pydantic_files = {location.resolve() for location in locations if isinstance(location, Path)}
+        self.origins = HostRuntimeOrigins.current()
         self.approved = approved
         self._scan(snapshot)
-
-    def _trusted(self, spec: ModuleSpec, file: object) -> bool:
-        """Whether a host runtime spec comes from the host's own stdlib, core or pydantic files.
-
-        Raises:
-            HeinzelError: If a built-in or frozen loader changed.
-        """
-        origin = spec.origin
-        if origin in {"built-in", "frozen"}:
-            expected = machinery.BuiltinImporter if origin == "built-in" else machinery.FrozenImporter
-            canonical = expected.find_spec(spec.name)
-            if cast("object", spec.loader) is not expected or canonical is None or canonical.origin != origin:
-                msg = "A host runtime loader changed"
-                raise HeinzelError(msg)
-            return True
-        if not isinstance(origin, str) or file != origin:
-            msg = "A host runtime origin changed"
-            raise HeinzelError(msg)
-        path = Path(origin).resolve()
-        top = spec.name.split(".")[0]
-        valid = (
-            (top == "heinzel" and path.is_relative_to(self.core_root))
-            or (top == "pydantic" and path in self.pydantic_files)
-            or (
-                top in sys.stdlib_module_names
-                and path.is_relative_to(self.stdlib)
-                and not any(path.is_relative_to(site) for site in self.site_roots)
-                and "site-packages" not in path.relative_to(self.stdlib).parts
-                and "dist-packages" not in path.relative_to(self.stdlib).parts
-            )
-        )
-        return valid and isinstance(
-            spec.loader,
-            (
-                machinery.SourceFileLoader,
-                machinery.SourcelessFileLoader,
-                machinery.ExtensionFileLoader,
-            ),
-        )
-
-    def _load(self, name: str) -> ModuleType:
-        """Load a declared host runtime module that the host loads on first use (ADR 0174).
-
-        The module is found first and only executed when its spec already has a verified host origin,
-        so a shadowing file never runs; ``_seal`` verifies the loaded module again.
-
-        Raises:
-            HeinzelError: If the module is unavailable or its origin is unverified.
-        """
-        try:
-            spec = importlib.util.find_spec(name)
-        except (ImportError, ValueError):
-            spec = None
-        if spec is None:
-            msg = f"A declared host runtime module is not available: {name}"
-            raise HeinzelError(msg)
-        if spec.name != name or not self._trusted(spec, spec.origin if spec.has_location else None):
-            msg = f"A declared host runtime origin is unverified: {name}"
-            raise HeinzelError(msg)
-        return importlib.import_module(name)
 
     def _seal(self, name: str) -> ModuleType:
         module = sys.modules.get(name)
         if not isinstance(module, ModuleType):
-            module = self._load(name)
+            module = self.origins.load(name)
         spec = vars(module).get("__spec__")
         if not isinstance(spec, ModuleSpec) or sys.modules.get(spec.name) is not module:
             msg = f"A declared host runtime module has an invalid spec: {name}"
             raise HeinzelError(msg)
         origin = spec.origin
-        if not self._trusted(spec, vars(module).get("__file__")):
+        if not self.origins.trusted(spec, vars(module).get("__file__")):
             msg = f"A declared host runtime origin is unverified: {name}"
             raise HeinzelError(msg)
         self.modules[name] = module
@@ -332,7 +245,7 @@ class SealedRuntime:
 
     def _seal_attribute(self, name: str, attr: str) -> None:
         module = self.modules[name]
-        if attr != "*" and attr not in vars(module) and _is_submodule(module, f"{name}.{attr}"):
+        if attr != "*" and attr not in vars(module) and is_submodule(module, f"{name}.{attr}"):
             self._seal_import(f"{name}.{attr}", [])
         if attr == "*" or attr not in vars(module):
             msg = f"A declared host runtime attribute is not already loaded: {name}.{attr}"
