@@ -193,6 +193,9 @@ export async function revealChat(page) {
 // the splash or the wizard covers the app, #root is inert: a press on the composer's buttons then lands and does
 // nothing (bead f67s). So wait for the profile's answer, close the wizard and see it gone, and wait until the app takes
 // input again before the first press.
+// An incomplete profile keeps the wizard open on its required first step (Close is disabled), and the wizard opens
+// only once the app has read the answer, after any single look (beads uidpx, z6h47). So the journey must start as a
+// known person (tests/e2e/_person.py): fail at once and say so instead of waiting 30 s on a disabled button.
 export async function openAppWithSetupClosed(page, url) {
   const profileAnswered = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/org/show" && response.ok(),
@@ -200,7 +203,12 @@ export async function openAppWithSetupClosed(page, url) {
   );
   await page.goto(url.href);
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
-  await profileAnswered;
+  const profile = await (await profileAnswered).json();
+  if (profile.complete === false)
+    throw new Error(
+      `The profile is incomplete (missing ${profile.missing?.join(", ")}), so setup can't be closed: start the test ` +
+        "as a known person (tests/e2e/_person.py known_person)",
+    );
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const setup = page.getByRole("dialog", { name: "Set up hz" });
   if (await setup.isVisible()) {

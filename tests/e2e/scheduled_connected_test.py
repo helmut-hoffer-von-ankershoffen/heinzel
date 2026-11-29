@@ -14,9 +14,16 @@ from heinzel.heads import web
 from heinzel.testing import scaled
 from tests._fake_claude import CLAUDE_PRELUDE
 from tests.e2e._browser_result import require_browser, run_browser
+from tests.e2e._person import known_person
 from tests.e2e.durable_five_minute_journey_test import BROWSER_CACHE, REPO, web_build
 
 pytestmark = pytest.mark.e2e
+
+
+@pytest.fixture(autouse=True)
+def _known_person(monkeypatch):
+    """The required first setup step answered: the journey's page is the app, not a wizard that can't be closed."""
+    known_person(monkeypatch)
 
 
 def _setup_kernel(make_kernel, tmp_path, monkeypatch):
