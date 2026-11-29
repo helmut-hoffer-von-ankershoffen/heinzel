@@ -22,6 +22,7 @@ Connect calls go through the tag's apple/scripts/testflight.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import plistlib
 import re
@@ -56,6 +57,32 @@ GROUP_GRACE_SECONDS = 120  # automatic distribution usually adds a VALID build w
 
 class IosError(Exception):
     """The TestFlight step cannot finish; the message says why."""
+
+
+class GroupRefusedError(IosError):
+    """App Store Connect refused the manual internal-group assignment while automatic distribution adds the build."""
+
+
+GROUP_REFUSAL = re.compile(r"POST /v1/betaGroups/[^/\s]+/relationships/builds: HTTP 422\s+")
+
+
+def group_refusal(text: str) -> bool:
+    """Whether `text` is exactly the one App Store Connect error of that race (0.9.55 build 34, bead yia89)."""
+    match = GROUP_REFUSAL.match(text.strip())
+    if match is None:
+        return False
+    try:
+        body = json.loads(text.strip()[match.end() :])
+    except json.JSONDecodeError:
+        return False
+    errors = body.get("errors") if isinstance(body, dict) else None
+    if not isinstance(errors, list) or len(errors) != 1 or not isinstance(errors[0], dict):
+        return False
+    return (errors[0].get("code"), errors[0].get("title"), errors[0].get("detail")) == (
+        "ENTITY_UNPROCESSABLE",
+        "Builds cannot be assigned to this internal group.",
+        "Cannot add internal group to a build.",
+    )
 
 
 @dataclass
@@ -156,7 +183,7 @@ class Step:
         done = self.run(list(argv), timeout, self.checkout)
         if done.rc:
             msg = f"{what} exited {done.rc}: {(done.err or done.out).strip()[-300:]}"
-            raise IosError(msg)
+            raise GroupRefusedError(msg) if what == "testflight assign" and group_refusal(done.err) else IosError(msg)
         return done.out
 
     def testflight(self, *args: str, timeout: float = 180) -> str:
@@ -282,6 +309,7 @@ class Step:
         deadline = self.clock() + wait_seconds
         assign_after: float | None = None
         assigned = False
+        refused: GroupRefusedError | None = None
         while True:
             row = self.row(build)
             r.state = row["state"] if row else "NOT-LISTED"
@@ -297,16 +325,31 @@ class Step:
                 elif not assigned:
                     assign_after = self.clock() + GROUP_GRACE_SECONDS if assign_after is None else assign_after
                     if self.clock() >= assign_after:
-                        self.testflight("assign", build)
                         assigned = True
-                        r.steps.append(f"assigned build {build} to the internal group")
-                        continue
+                        refused = self.assign(build)
+                        if refused is None:
+                            continue
             remaining = deadline - self.clock()
             if remaining <= 0:
-                where = f"{r.state}{', in the internal group' if r.in_group else ''}, beta {r.beta or '?'}"
-                msg = f"build {build} is {where} after {int(wait_seconds // 60)} min; rerun the job to resume"
-                raise IosError(msg)
+                raise self.late(build, wait_seconds, refused)
             self.sleep(min(POLL_SECONDS, remaining))
+
+    def assign(self, build: str) -> GroupRefusedError | None:
+        """Add the build to the internal group; the race's refusal is returned, App Store Connect is read again."""
+        try:
+            self.testflight("assign", build)
+        except GroupRefusedError as error:
+            return error  # automatic distribution is adding it right now
+        self.result.steps.append(f"assigned build {build} to the internal group")
+        return None
+
+    def late(self, build: str, wait_seconds: float, refused: GroupRefusedError | None) -> IosError:
+        """The failure at the deadline, naming the refusal when the build never appeared in the group after it."""
+        r = self.result
+        if refused is not None and not r.in_group:
+            return IosError(f"{refused}; build {build} did not appear in the internal group before the deadline")
+        where = f"{r.state}{', in the internal group' if r.in_group else ''}, beta {r.beta or '?'}"
+        return IosError(f"build {build} is {where} after {int(wait_seconds // 60)} min; rerun the job to resume")
 
     def publish(self, notes: Path, wait_seconds: float) -> Result:
         """The whole step.
