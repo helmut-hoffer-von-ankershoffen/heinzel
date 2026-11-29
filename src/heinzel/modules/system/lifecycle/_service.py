@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.lifecycle._launcher_transition",
     "heinzel.modules.system.lifecycle._profile",
     "heinzel.modules.system.lifecycle._recovery_launcher",
+    "heinzel.modules.system.lifecycle._user_web",
 ]
 
 import json
@@ -21,24 +22,20 @@ import subprocess
 import sys
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
-from datetime import datetime
 from pathlib import Path
-from typing import TypeGuard, cast
+from typing import cast
 
 from pydantic import JsonValue, TypeAdapter
 
-from heinzel import Config, HeinzelError, Kernel, Settings
+from heinzel import HeinzelError, Kernel
 from heinzel._adapter_service import Job, LaunchdServiceManager, SystemdServiceManager
 from heinzel._adapter_system import SYSTEM_CLOCK, SYSTEM_RUNNER
 from heinzel._phases import Phases
 from heinzel.kernel import (
     HeadRefresh,
-    HostServiceManager,
-    Installation,
     MaintenanceLocks,
     PrivateControl,
     Progress,
-    boot,
     host_maintenance_gate,
     host_maintenance_lock,
     installation_mutation_paths,
@@ -50,7 +47,6 @@ from heinzel.kernel import (
     private_write,
 )
 from heinzel.kernel._private_control import LIMIT as PRIVATE_CONTROL_LIMIT
-from heinzel.kernel.install._offline_uv import verified_installed_path
 from heinzel.kernel.install._tool_uninstall import owned_file, remove_owned_file
 from heinzel.kernel.install._uv_locate import find_uv
 from heinzel.modules.system.lifecycle import _adapter_launchd as launchd
@@ -60,30 +56,26 @@ from heinzel.modules.system.lifecycle._adapter_systemd import SystemdWebCommands
 from heinzel.modules.system.lifecycle._launcher_transition import Action, LauncherTransition
 from heinzel.modules.system.lifecycle._profile import (
     default_profile,
-    installation_overrides,
     require_installation_profile,
-    user_profile,
     validated_profile,
 )
-from heinzel.modules.system.lifecycle._recovery_launcher import interpreter, interpreter_matches, recover_config
+from heinzel.modules.system.lifecycle._recovery_launcher import interpreter_matches, recover_config
+from heinzel.modules.system.lifecycle._user_web import user_web_service
 from heinzel.modules.system.lifecycle._web_models import (
-    SCHEDULE_UNAVAILABLE,
     UpdateSchedule,
     WebChange,
     WebRemoval,
     WebRestart,
     WebStatus,
+    parse_web_facts,
+    schedule_of,
 )
 from heinzel.modules.system.lifecycle._web_registration import MAX_PORT, WEB_SERVICE_LABEL, WebRegistration
 from heinzel.ports import ServiceManager
-from heinzel.services.core._origins import MAX_ORIGINS, validate_origins
 
 LABEL = WEB_SERVICE_LABEL
 UNIT = "hz-web.service"
 UNIT_STEP = "Writing the service definition"
-_SCHEDULE_TEXT = 1024
-"""The longest hold or held line a schedule answer may carry; a longer one makes the answer unavailable."""
-_SCHEDULE_LINES = 64
 VERIFY_STEP = "Checking that it is loaded"
 STARTUP_PENDING = ".heinzel-startup-pending"
 """The continuity marker an installation change keeps while its outcome is uncertain (ADR 0108)."""
@@ -169,38 +161,7 @@ class WebService(WebRegistration):
         Raises:
             HeinzelError: If the selected standard tool or fixed user-manager authority cannot be verified.
         """
-        config = Config.load(Path.home())
-        settings = config.settings(Settings, "hz")
-        if not settings.state_dir.is_absolute():
-            msg = "Persistent web availability requires an absolute hz.state_dir in your user configuration."
-            raise HeinzelError(msg)
-        installation = kernel.resolve(Installation)
-        _store, binary = installation.tool_destination()
-        uv = installation.prefix / "bin/uv"
-        manager = boot(builtin_only=True, cwd=Path.home(), maintenance=True).resolve_builtin_service(
-            HostServiceManager, "system.daemon"
-        )
-        return cls(
-            settings.state_dir,
-            Path.home(),
-            binary / "hz",
-            prefix=installation.prefix.resolve(strict=True),
-            uv=uv,
-            runner=lambda command: manager.command(list(command)),
-            which=lambda name: launchd.PATH if name == launchd.MANAGER else systemd.PATH,
-            profile=user_profile(
-                config, settings, Path.home(), installation.prefix.resolve(strict=True), binary / "hz"
-            ),
-            unsupported=installation_overrides(config),
-            repair=installation.clear_stale_startup_pending,
-            recovery=interpreter(installation.prefix),
-            verify=lambda: (
-                installation.is_tool
-                and installation.startup_state_matches()
-                and (binary / "hz").samefile(installation.prefix / "bin/hz")
-                and verified_installed_path(installation.prefix) == uv
-            ),
-        )
+        return user_web_service(cls, kernel)
 
     @staticmethod
     def removal_uv_hint(state: Path) -> Path:
@@ -417,22 +378,9 @@ class WebService(WebRegistration):
     def web_facts(self) -> tuple[int, frozenset[str]] | None:
         """The owned running web server's port and loaded origins, for `OwnedWebFacts`; None on any doubt.
 
-        Asked like `update_schedule`; the origins must be exact HTTPS origins, at most `MAX_ORIGINS`, as the server's
-        own policy holds them. A web server from before 0.9.59 tells no `origins`: it reads as unavailable, the same
-        as no server, until it runs this release.
+        Asked like `update_schedule`. A web server from before 0.9.59 tells no `origins`: it reads as unavailable.
         """
-        live = self._verified_status()
-        origins = None if live is None else live.get("origins")
-        if not isinstance(origins, list) or len(origins) > MAX_ORIGINS:
-            return None
-        if not all(isinstance(origin, str) and origin.isascii() and origin.isprintable() for origin in origins):
-            return None
-        try:
-            loaded = validate_origins(frozenset(cast("list[str]", origins)))
-        except ValueError:
-            return None
-        port = live.get("port") if live is not None else None
-        return (port, loaded) if type(port) is int and len(loaded) == len(origins) else None
+        return parse_web_facts(self._verified_status())
 
     def _verified_status(self) -> dict[str, JsonValue] | None:
         """The live `status` answer of the verified owned web server (as `status` checks it); None on any doubt."""
@@ -450,12 +398,9 @@ class WebService(WebRegistration):
     def update_schedule(self) -> UpdateSchedule:
         """The automatic updates' next check, asked only of the verified owned web server over its private control.
 
-        The same verification as `status`: the exact loaded service, its process and the runtime it published. Any
-        doubt, and any answer that is not exactly a time zone aware time or a reason, is unavailable, never guessed.
+        Verified as `status` is (loaded service, process, published runtime); any doubt is unavailable, never guessed.
         """
-        unavailable = UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)
-        live = self._verified_status()
-        return (_schedule(live) if live is not None else None) or unavailable
+        return schedule_of(self._verified_status())
 
     def install(self, port: int, *, dry_run: bool = False, progress: Progress | None = None) -> WebChange:
         """Install the web service under one exclusive lifecycle writer.
@@ -1183,28 +1128,3 @@ class WebService(WebRegistration):
         if self._record() != record:
             msg = "Web integration changed during removal; its files were retained."
             raise HeinzelError(msg)
-
-
-def _schedule(live: dict[str, JsonValue]) -> UpdateSchedule | None:
-    """The schedule in a live status answer; None unless it is exactly a zone-aware time or a reason, never both."""
-    at, hold, held = live.get("next_update_check"), live.get("update_check_hold"), live.get("update_holds", [])
-    if not isinstance(held, list) or len(held) > _SCHEDULE_LINES:
-        return None
-    lines = [line for line in held if _plain(line)]
-    if len(lines) != len(held):
-        return None
-    if at is None and _plain(hold):
-        return UpdateSchedule(hold=hold, held=lines)
-    if not isinstance(at, str) or hold is not None:
-        return None
-    try:
-        parsed = datetime.fromisoformat(at)
-        parsed.astimezone()  # a time past this machine's calendar (year 1 or 9999) can't be printed: never trusted
-    except (ValueError, OverflowError, OSError):
-        return None
-    return UpdateSchedule(next_check_at=parsed, held=lines) if parsed.utcoffset() is not None else None
-
-
-def _plain(text: object) -> TypeGuard[str]:
-    """Whether `text` is one short printable line, safe to print on the person's terminal."""
-    return isinstance(text, str) and 0 < len(text) <= _SCHEDULE_TEXT and text.isprintable()

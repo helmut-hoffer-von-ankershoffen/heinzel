@@ -23,7 +23,7 @@ def test_worker_timing_measures_cpu_and_phases_from_session_start(monkeypatch, r
         )
     )
     monkeypatch.setattr(reporter, "time", SimpleNamespace(monotonic=lambda: next(times)))
-    monkeypatch.setattr(reporter, "os", SimpleNamespace(times=lambda: next(cpus)))
+    monkeypatch.setattr(reporter, "os", SimpleNamespace(times=lambda: next(cpus), environ=reporter.os.environ))
     config = SimpleNamespace(workeroutput={})
     timing = reporter._SessionTiming(config)
     for phase, duration in (("setup", 1.0), ("call", 4.0), ("teardown", 2.0)):
@@ -40,7 +40,7 @@ def test_worker_timing_measures_cpu_and_phases_from_session_start(monkeypatch, r
 
 def test_unchanged_rounded_cpu_counters_still_emit_the_worker_report(monkeypatch, capsys, reporter):
     cpu = SimpleNamespace(user=0.49, system=0.11, children_user=0.49, children_system=0.11)
-    monkeypatch.setattr(reporter, "os", SimpleNamespace(times=lambda: cpu))
+    monkeypatch.setattr(reporter, "os", SimpleNamespace(times=lambda: cpu, environ=reporter.os.environ))
     config = SimpleNamespace(workeroutput={})
     timing = reporter._SessionTiming(config)
     timing.pytest_runtest_logreport(SimpleNamespace(when="teardown", duration=0.001))

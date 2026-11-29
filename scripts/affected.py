@@ -124,7 +124,9 @@ WEB_IMPORTS = (
 )
 # An E2E script name, matched only where a name starts, so a long run of name characters is not rescanned.
 MJS_NAME = re.compile(r"(?<![a-z0-9-])[a-z0-9-]+\.mjs")
-E2E_BROWSER_DRIVER = re.compile(r"playwright|_browser_ready|_browser_result|_mounted|web_build")
+E2E_BROWSER_DRIVER = re.compile(
+    r"playwright|_browser_ready|_browser_result|_mounted|connector_bindings_test import|web_build"
+)
 E2E_DIR = "tests/e2e"
 REVISION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/@^~{}-]*")
 SHA = re.compile(r"[0-9a-f]{40}")

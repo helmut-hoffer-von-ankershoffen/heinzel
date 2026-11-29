@@ -921,8 +921,7 @@ class Kernel:
                     case JobLet():
                         requesters.append(requester := Requester(record.qualname, "job", let.name, let.requires, own))
                         self._own(owners, let.func, requester, record)
-                    # Factories and providers act for their module; a factory two modules share is a service
-                    # collision, reported where services are registered.
+                    # Factories and providers act for their module; a factory two modules share is a collision.
                     case ServiceLet() | ProviderLet():
                         owners.setdefault(let.factory, module)
                     case InfoLet() | HealthLet() | OptionsLet():

@@ -258,6 +258,7 @@ from heinzel.kernel._sign_in import (
     SignInStatus,
 )
 from heinzel.kernel._signals import SIGNALS, Signal
+from heinzel.kernel._skill_exports import *  # noqa: F403
 from heinzel.kernel._soundscape_exports import *  # noqa: F403
 from heinzel.kernel._source_loading import SourceGuardedConnectedService
 from heinzel.kernel._telemetry import HEINZEL_ID, VERBS, TelemetryEntry, TelemetryLog, TelemetryRead, Verb, check_target
@@ -326,24 +327,6 @@ from heinzel.kernel.ai._playbooks import (
     PlaybookLet,
     PlaybookSetup,
 )
-from heinzel.kernel.ai._skills import MAX_LOAD as MAX_SKILL_LOAD
-from heinzel.kernel.ai._skills import (
-    LoadedSkill,
-    Skill,
-    SkillEntry,
-    SkillFile,
-    SkillLet,
-    Skills,
-    SkillSource,
-    read_skill,
-    read_skill_file,
-    skill_frame,
-    skill_instructions,
-    skill_text,
-    skill_tools,
-    skills_in,
-)
-from heinzel.kernel.ai._skills import name_problem as skill_name_problem
 from heinzel.kernel.install._host_maintenance import (
     HostIntegration,
     HostIntegrationScope,
