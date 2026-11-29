@@ -130,6 +130,17 @@ describe("PaneActions", () => {
     }
   });
 
+  it("takes a lead's words only as a string, so the row's shape is keyed by them (dp7y)", () => {
+    // The shape key reads the lead's children as text; an element would read as "[object Object]". The type refuses it.
+    const element = (
+      // @ts-expect-error an element lead is not a PaneAction's words
+      <PaneAction icon={BellRing} onClick={() => {}}>
+        <span>Turn on reminders</span>
+      </PaneAction>
+    );
+    expect(element.props.children).not.toBeTypeOf("string");
+  });
+
   it("forgets what it learnt when an icon leaves under the same lead", () => {
     const layout = paneLayout({ width: 250, line: 400, lead: 150 });
     try {
