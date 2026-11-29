@@ -215,7 +215,7 @@ $ hz app [OPTIONS] COMMAND [ARGS]...
 * `open`: Open the desktop app, installing it first...
 * `refresh`: Refresh the managed app after an orderly...
 * `uninstall`: Remove the managed desktop app and keep...
-* `update`: Install the desktop app for this version...
+* `update`: Update the managed desktop to this hz...
 
 ### `hz app doctor`
 
@@ -236,6 +236,9 @@ $ hz app doctor [OPTIONS]
 ### `hz app install`
 
 Install the desktop app for this version of Heinzel.
+
+Install or refresh the desktop app to match this hz version. Use `hz system update` to update Heinzel core
+and plugins. An installed app keeps its flavor unless you choose another.
 
 The app is unsigned and not notarized by Apple. Heinzel checks the download&#x27;s sha256 and build
 provenance, makes sure its ad-hoc code seal is valid, and by default does not quarantine it.
@@ -303,10 +306,10 @@ $ hz app uninstall [OPTIONS]
 
 ### `hz app update`
 
-Install the desktop app for this version of Heinzel.
+Update the managed desktop to this hz version; keep a newer desktop.
 
-The app is unsigned and not notarized by Apple. Heinzel checks the download&#x27;s sha256 and build
-provenance, makes sure its ad-hoc code seal is valid, and by default does not quarantine it.
+Run hz app install first for an absent or unmanaged app. Use hz system update for core and plugins.
+Switching flavor quits and reopens the owned app. An app that cannot quit is left unchanged.
 
 **Usage**:
 
@@ -316,12 +319,12 @@ $ hz app update [OPTIONS]
 
 **Options**:
 
-* `--keep-quarantine`: Mark the app as downloaded so macOS asks once before the first open (Open Anyway in System Settings, Privacy &amp; Security).
-* `--replace`: Move a Heinzelmaennchen.app that hz app install did not install to the Trash (nothing is deleted), then install a verified copy.
-* `-y, --yes`: Forget an earlier install whose app is gone, without asking.
+* `--keep-quarantine`: Keep the macOS quarantine mark.
+* `--replace`: Replacement requires hz app install --replace.
+* `-y, --yes`: Compatibility flag; update never adopts an unmanaged app.
 * `--details`: Also print the installer&#x27;s full diagnosis (paths and internal state) when something fails.
 * `--flavor <native|electron>`: Which desktop app: native (the default for a new install on macOS) or electron (the only one on Linux). An installed app keeps its flavor unless you name the other one.
-* `--restart`: If the app is open and needs the update, quit it, install, and open it again. It waits up to 20 seconds for the quit and never forces it: an app still open then is left open and the command ends with exit code 75. Switching to the other --flavor always does this.
+* `--restart`: Quit and reopen an owned app that needs updating.
 * `--help`: Show this message and exit.
 
 ## `hz chat`
@@ -354,8 +357,6 @@ $ hz chat [OPTIONS] COMMAND [ARGS]...
 * `propose-agent-contract`: Stage current agent contract terms for...
 * `propose-agent-notification`: Stage one exact notification draft for a...
 * `propose-agent-schedule-review`: Stage the exact current agent schedule for...
-* `propose-captured-write`: Stage exact owner-private captured write...
-* `propose-channel-item`: Stage exact owner-private channel posting...
 * `propose-connected-read-review`: Stage current connected-read terms for an...
 * `propose-connected-read-set-review`: Stage the current read-set review for an...
 * `propose-model-policy`: Stage the exact current model policy for...
@@ -560,48 +561,6 @@ $ hz chat propose-agent-schedule-review [OPTIONS] {durable_session} {request_id}
 
 * `durable_session <str>`: The personal agent session.  [required]
 * `request_id <str>`: The schedule proposal request id.  [required]
-
-**Options**:
-
-* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
-* `--json`: Shorthand for --format json, for scripts and agents.
-* `--help`: Show this message and exit.
-
-### `hz chat propose-captured-write`
-
-Stage exact owner-private captured write terms for separate human confirmation.
-
-**Usage**:
-
-```console
-$ hz chat propose-captured-write [OPTIONS] {durable_session} {request_id}
-```
-
-**Arguments**:
-
-* `durable_session <str>`: Owner-scoped personal conversation.  [required]
-* `request_id <str>`: Identity of the captured write draft.  [required]
-
-**Options**:
-
-* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
-* `--json`: Shorthand for --format json, for scripts and agents.
-* `--help`: Show this message and exit.
-
-### `hz chat propose-channel-item`
-
-Stage exact owner-private channel posting terms for separate human confirmation.
-
-**Usage**:
-
-```console
-$ hz chat propose-channel-item [OPTIONS] {durable_session} {request_id}
-```
-
-**Arguments**:
-
-* `durable_session <str>`: Owner-scoped personal conversation.  [required]
-* `request_id <str>`: Identity of the channel posting draft.  [required]
 
 **Options**:
 
@@ -1945,7 +1904,7 @@ $ hz org calendar-reminders-install [OPTIONS]
 
 ### `hz org calendar-reminders-status`
 
-(expert) Show calendar reminder consent and the supervised worker&#x27;s state.
+(expert) Show calendar reminder consent and who delivers them: the background service or the separate worker.
 
 **Usage**:
 
@@ -2726,6 +2685,7 @@ $ hz system config [OPTIONS] COMMAND [ARGS]...
 * `reveal`: (expert) Show a configuration file in...
 * `reveal-setting`: (expert) Show the file or folder a path...
 * `set`: (expert) Change a setting in the user or...
+* `set-many`: (expert) Change several settings at once:...
 * `show`: (expert) Show the configuration files...
 * `unset`: (expert) Remove a setting from the user or...
 
@@ -2824,6 +2784,25 @@ $ hz system config set [OPTIONS] {key} {value}
 
 **Options**:
 
+* `--scope <user|project>`: Which file to change: user, or the project&#x27;s hz.toml.  [default: user]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system config set-many`
+
+(expert) Change several settings at once: validated together, then written in one save or not at all.
+
+**Usage**:
+
+```console
+$ hz system config set-many [OPTIONS]
+```
+
+**Options**:
+
+* `--assign <list[str]>`: A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each.
+* `--unset <list[str]>`: A setting to remove so its default applies again; repeat for each.
 * `--scope <user|project>`: Which file to change: user, or the project&#x27;s hz.toml.  [default: user]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
@@ -3144,19 +3123,23 @@ $ hz system daemon [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `install`: (expert) Install and load scheduled...
+* `install`: (expert) Install and load the background...
 * `jobs`: (expert) List every job with its schedule,...
 * `logs`: (expert) Show the latest lines of the...
+* `migrate`: (expert) Move an unchanged tick install to...
 * `pause`: (expert) Pause the daemon: ticks run no...
 * `restart`: (expert) Restart the daemon so it runs...
 * `resume`: (expert) Resume a paused daemon.
+* `resume-job`: (expert) Let a job the background service...
+* `run-job`: (expert) Run one job once and write its...
+* `serve`: (expert) Run the resident background...
 * `status`: (expert) Check-ins need a resumed daemon...
 * `tick`: (expert) Run the jobs that are due and...
 * `uninstall`: (expert) Unload and remove the daemon&#x27;s...
 
 #### `hz system daemon install`
 
-(expert) Install and load scheduled Heinzels; native notifier installation is a separate choice.
+(expert) Install and load the background service for scheduled Heinzels; the notifier is a separate choice.
 
 **Usage**:
 
@@ -3169,6 +3152,7 @@ $ hz system daemon install [OPTIONS]
 * `--interval <str>`: Minutes between ticks, dividing an hour: 1m … 30m, or 1h.  [default: 5m]
 * `--dry-run / --no-dry-run`: Only show the unit that would be written.  [default: no-dry-run]
 * `--notifier / --no-notifier`: Also install the native notifier; otherwise choose it separately.  [default: no-notifier]
+* `--mode <resident|tick>`: resident: one background process runs every task when due; tick: a timer every --interval. By default the `mode` setting, resident unless changed.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3202,6 +3186,23 @@ $ hz system daemon logs [OPTIONS]
 **Options**:
 
 * `--lines <int>`: How many of the latest lines to show.  [default: 50]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system daemon migrate`
+
+(expert) Move an unchanged tick install to the resident background service.
+
+**Usage**:
+
+```console
+$ hz system daemon migrate [OPTIONS]
+```
+
+**Options**:
+
+* `--after-pid <int>`: Wait until this process ended first.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3250,6 +3251,64 @@ $ hz system daemon resume [OPTIONS]
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system daemon resume-job`
+
+(expert) Let a job the background service stopped after repeated failures run again.
+
+**Usage**:
+
+```console
+$ hz system daemon resume-job [OPTIONS] {job}
+```
+
+**Arguments**:
+
+* `job <str>`: The job, as `&lt;module&gt;:&lt;job&gt;` from `hz system daemon jobs`.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system daemon run-job`
+
+(expert) Run one job once and write its receipt; what the background service starts for each run.
+
+**Usage**:
+
+```console
+$ hz system daemon run-job [OPTIONS] {job}
+```
+
+**Arguments**:
+
+* `job <str>`: The job, as `&lt;module&gt;:&lt;job&gt;` from `hz system daemon jobs`.  [required]
+
+**Options**:
+
+* `--slot <str>`: The schedule slot this run covers, as ISO 8601; none for a resident job.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system daemon serve`
+
+(expert) Run the resident background service: start each due task as its own process until stopped.
+
+**Usage**:
+
+```console
+$ hz system daemon serve [OPTIONS]
+```
+
+**Options**:
+
+* `--foreground / --no-foreground`: Run the background service in this terminal instead of under launchd or systemd.  [default: no-foreground]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3478,6 +3537,8 @@ $ hz system notify [OPTIONS] COMMAND [ARGS]...
 * `clean`: (expert) End leftover Heinzel Notifier...
 * `install`: (expert) Install the native notifier...
 * `list`: (expert) Show the latest notices, whether...
+* `push`: (expert) Show whether notices are also...
+* `push-unregister`: (expert) Stop pushing to a device: forget...
 * `recover`: (expert) Recover a durable notification...
 * `settings`: (expert) Open the system&#x27;s notification...
 * `test`: (expert) Record a test notice, report each...
@@ -3569,6 +3630,42 @@ $ hz system notify list [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+#### `hz system notify push`
+
+(expert) Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.
+
+**Usage**:
+
+```console
+$ hz system notify push [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system notify push-unregister`
+
+(expert) Stop pushing to a device: forget it here and at the relay.
+
+**Usage**:
+
+```console
+$ hz system notify push-unregister [OPTIONS] {device}
+```
+
+**Arguments**:
+
+* `device <str>`: The device&#x27;s id, from `push`.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 #### `hz system notify recover`
 
 (expert) Recover a durable notification store whose replay keys a legacy notice list replaced.
@@ -3650,6 +3747,7 @@ $ hz system plugin [OPTIONS] COMMAND [ARGS]...
 * `pending`: (expert) List plugins changed on this...
 * `remove`: (expert) Remove a plugin.
 * `repair`: (expert) Install every plugin an installed...
+* `restore`: (expert) Add back the recorded plugins the...
 * `sdk`: (expert) Export the versioned plugin view...
 * `search`: (expert) Find plugins to install:...
 * `setup`: (expert) Set up a module&#x27;s playbook...
@@ -3677,6 +3775,7 @@ $ hz system plugin add [OPTIONS] {spec}
 * `--operation-id <str>`: Opaque receipt returned by a preview; confirms that exact candidate only once.
 * `--with-recommended / --no-with-recommended`: Also install the plugins it recommends (its connectors). Off: they are only offered. Decided by the preview: a receipt installs what its preview showed.  [default: with-recommended]
 * `--bind / --no-bind`: After installing, set the connector bindings its playbooks recommend; a binding you set is always kept, and `hz system plugin unbind &lt;module&gt;` undoes them.  [default: bind]
+* `--restart / --no-restart`: The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3757,6 +3856,7 @@ $ hz system plugin develop [OPTIONS] {path}
 
 **Options**:
 
+* `--restart / --no-restart`: The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3993,6 +4093,23 @@ $ hz system plugin repair [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+#### `hz system plugin restore`
+
+(expert) Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.
+
+**Usage**:
+
+```console
+$ hz system plugin restore [OPTIONS]
+```
+
+**Options**:
+
+* `--confirm / --no-confirm`: Add them back. Without it, only show which recorded plugins are missing.  [default: no-confirm]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 #### `hz system plugin sdk`
 
 (expert) Export the versioned plugin view SDK from this installation, without a core checkout.
@@ -4020,12 +4137,15 @@ $ hz system plugin sdk [OPTIONS] {destination}
 **Usage**:
 
 ```console
-$ hz system plugin search [OPTIONS]
+$ hz system plugin search [OPTIONS] [text]
 ```
+
+**Arguments**:
+
+* `text <str>`: Words that name or describe the plugin, e.g. `calendar`; sent to GitHub&#x27;s search. All plugins if omitted.
 
 **Options**:
 
-* `--text <str>`: Words that name or describe the plugin, e.g. `calendar`; sent to GitHub&#x27;s search. All plugins if omitted.
 * `--refresh / --no-refresh`: Ask GitHub again instead of using the answer kept for the last minute.  [default: no-refresh]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
@@ -4262,15 +4382,21 @@ $ hz system serve [OPTIONS] COMMAND [ARGS]...
 * `daemon`: (expert) Run the daemon&#x27;s tick in the...
 * `mcp`: (expert) Serve every operation as an MCP...
 * `mcp-check`: (expert) Authenticate and initialize a...
+* `mcp-check-project`: (expert) Say whether a harness&#x27;s MCP...
+* `mcp-install`: (expert) Add hz&#x27;s stdio server to a...
 * `mcp-install-project`: (expert) Create a new project MCP config;...
+* `mcp-owned-check`: (expert) Ask the Heinzel app whether its...
+* `mcp-owned-start`: (expert) Ask the Heinzel app to start its...
+* `mcp-owned-stop`: (expert) Ask the Heinzel app to stop its...
 * `mcp-start`: (expert) Serve MCP to other agents at /mcp...
 * `mcp-status`: (expert) Say whether MCP is on, where it...
 * `mcp-stop`: (expert) Stop serving MCP at /mcp; open...
 * `mcp-token`: Make, list and revoke the tokens agents...
+* `mcp-uninstall-project`: (expert) Remove a harness&#x27;s MCP config...
 
 #### `hz system serve api`
 
-(expert) Serve every operation as a REST endpoint; OpenAPI docs at /docs.
+(expert) Serve every operation as a REST endpoint on this computer; OpenAPI docs at /docs.
 
 **Usage**:
 
@@ -4341,6 +4467,47 @@ $ hz system serve mcp-check [OPTIONS]
 * `--token-stdin`: Read the bearer from standard input; the network timeout starts after input arrives.
 * `--help`: Show this message and exit.
 
+#### `hz system serve mcp-check-project`
+
+(expert) Say whether a harness&#x27;s MCP config has hz: missing, matching or conflicting; reads only.
+
+Matching means this hz and the fixed stdio command. The file&#x27;s contents are never printed.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-check-project [OPTIONS]
+```
+
+**Options**:
+
+* `--client <claude|codex|cursor>`: Client whose configuration to look at.  [required]
+* `--scope <user|project>`: Your own configuration (user) or one project&#x27;s (needs --project).  [default: user]
+* `--project <path>`: Project directory other than home, with --scope project.
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-install`
+
+(expert) Add hz&#x27;s stdio server to a harness&#x27;s MCP config: shows the change, writes only once confirmed.
+
+Without --confirm it prints the file, the change and the digest, and writes nothing. With it, hz backs the file
+up, adds its `heinzel` server and keeps everything else; it refuses a file that changed since, or one that
+already has another `heinzel` server. Removal (`mcp-uninstall-project`) takes only the entry hz wrote.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-install [OPTIONS]
+```
+
+**Options**:
+
+* `--client <claude|codex|cursor>`: Client to install hz into.  [required]
+* `--scope <user|project>`: Your own configuration (user) or a new project file (needs --project).  [default: user]
+* `--project <path>`: Project directory other than home, with --scope project.
+* `--confirm <str>`: The digest the change was shown with; without it the change is only shown.
+* `--help`: Show this message and exit.
+
 #### `hz system serve mcp-install-project`
 
 (expert) Create a new project MCP config; existing configs are never replaced.
@@ -4357,6 +4524,55 @@ $ hz system serve mcp-install-project [OPTIONS]
 
 * `--client <claude|codex|cursor>`: Client whose project configuration to create.  [required]
 * `--project <path>`: Existing project directory other than home; no global configuration is changed.  [required]
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-owned-check`
+
+(expert) Ask the Heinzel app whether its MCP server answers an authenticated initialize.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-owned-check [OPTIONS]
+```
+
+**Options**:
+
+* `--json`: Print JSON.
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-owned-start`
+
+(expert) Ask the Heinzel app to start its own MCP server: a fresh profile and read token each time.
+
+The app chooses which hz runs; nothing here can change that.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-owned-start [OPTIONS]
+```
+
+**Options**:
+
+* `-y, --yes`: Don&#x27;t ask; for scripts.
+* `--json`: Print JSON.
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-owned-stop`
+
+(expert) Ask the Heinzel app to stop its MCP server; processes the server started are not checked.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-owned-stop [OPTIONS]
+```
+
+**Options**:
+
+* `-y, --yes`: Don&#x27;t ask; for scripts.
+* `--json`: Print JSON.
 * `--help`: Show this message and exit.
 
 #### `hz system serve mcp-start`
@@ -4476,6 +4692,25 @@ $ hz system serve mcp-token revoke [OPTIONS] {which}
 **Options**:
 
 * `--json`: Print JSON.
+* `--help`: Show this message and exit.
+
+#### `hz system serve mcp-uninstall-project`
+
+(expert) Remove a harness&#x27;s MCP config only when it holds hz&#x27;s entry and nothing else.
+
+A file with other servers or settings is left as it is; the error names it.
+
+**Usage**:
+
+```console
+$ hz system serve mcp-uninstall-project [OPTIONS]
+```
+
+**Options**:
+
+* `--client <claude|codex|cursor>`: Client whose configuration to look at.  [required]
+* `--scope <user|project>`: Your own configuration (user) or one project&#x27;s (needs --project).  [default: user]
+* `--project <path>`: Project directory other than home, with --scope project.
 * `--help`: Show this message and exit.
 
 ### `hz system skill`
@@ -5237,6 +5472,7 @@ $ hz ui [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `attach`: Start the owned web service if needed and...
+* `browser`: (expert) Let a Heinzel or an outside agent...
 * `install`: Install web availability after login,...
 * `open`: Open the owned web service, or run in the...
 * `restart`: Restart the owned web service with its...
@@ -5258,6 +5494,134 @@ $ hz ui attach [OPTIONS]
 
 * `--json`: Print JSON.
 * `--bridge-token-stdin`: Read the desktop app&#x27;s browser-bridge token from standard input and register it.
+* `--help`: Show this message and exit.
+
+### `hz ui browser`
+
+(expert) Let a Heinzel or an outside agent use its own tabs in the desktop app&#x27;s browser.
+
+**Usage**:
+
+```console
+$ hz ui browser [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `cookie`: (expert) Bring your Chrome sign-ins into...
+
+#### `hz ui browser cookie`
+
+(expert) Bring your Chrome sign-ins into the built-in browser, one site at a time.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `import`: (expert) Import the chosen sites&#x27; Chrome...
+* `imported`: (expert) List the sites whose Chrome...
+* `preview`: (expert) Show which sites a Chrome profile...
+* `profiles`: (expert) List the Chrome profiles on this...
+* `remove`: (expert) Take a site&#x27;s imported cookies...
+
+##### `hz ui browser cookie import`
+
+(expert) Import the chosen sites&#x27; Chrome cookies into the built-in browser; the desktop app asks you first.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie import [OPTIONS] {site}...
+```
+
+**Arguments**:
+
+* `site... <list[str]>`: A site as the dry run lists it, such as example.org; repeat for each.  [required]
+
+**Options**:
+
+* `--profile <str>`: Chrome&#x27;s profile folder, such as Default or Profile 1.  [default: Default]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+##### `hz ui browser cookie imported`
+
+(expert) List the sites whose Chrome cookies are in the built-in browser.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie imported [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+##### `hz ui browser cookie preview`
+
+(expert) Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie preview [OPTIONS]
+```
+
+**Options**:
+
+* `--profile <str>`: Chrome&#x27;s profile folder, such as Default or Profile 1.  [default: Default]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+##### `hz ui browser cookie profiles`
+
+(expert) List the Chrome profiles on this Mac you can import sign-ins from.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie profiles [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+##### `hz ui browser cookie remove`
+
+(expert) Take a site&#x27;s imported cookies out of the built-in browser again; the desktop app asks you first.
+
+**Usage**:
+
+```console
+$ hz ui browser cookie remove [OPTIONS]
+```
+
+**Options**:
+
+* `--site <list[str]>`: An imported site to take out again; repeat for each.
+* `--every / --no-every`: Remove the imported cookies of every site.  [default: no-every]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
 ### `hz ui install`

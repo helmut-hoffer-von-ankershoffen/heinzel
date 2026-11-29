@@ -17,6 +17,7 @@ from heinzel.kernel._approval import (
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionCosts
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 NOW = datetime(2026, 10, 27, 12, tzinfo=UTC)
@@ -28,7 +29,7 @@ def consume_process(root, session, encoded_intent, start, results):
     repository = PersonalSessionRepository(current, clock=lambda: NOW)
     intent = ApprovalIntent.model_validate_json(encoded_intent)
     with current.local("mcp-stdio"):
-        assert start.wait(10)
+        assert start.wait(scaled(10))
         result = consume_approval(repository, session, PROOF, intent, lambda _: intent, lambda: NOW)
         results.put((result.disposition, result.sequence))
 
@@ -73,14 +74,14 @@ def test_multiple_processes_cannot_consume_one_nonce_twice(tmp_path, monkeypatch
         process.start()
     try:
         start.set()
-        outcomes = [results.get(timeout=15) for _ in processes]
+        outcomes = [results.get(timeout=scaled(15)) for _ in processes]
     finally:
         start.set()
         for process in processes:
-            process.join(10)
+            process.join(scaled(10))
             if process.is_alive():
                 process.terminate()
-                process.join(10)
+                process.join(scaled(10))
     assert all(process.exitcode == 0 for process in processes)
     assert {disposition for disposition, _ in outcomes} == {"recorded", "existing"}
     assert len({sequence for _, sequence in outcomes}) == 1

@@ -420,3 +420,30 @@ def test_local_receipt_reconciliation_refuses_raw_empty_url_delimiters(tmp_path,
         constraints.reverse()
     with pytest.raises(HeinzelError, match="conflict with existing constraints"):
         validate_constraint_policy(["heinzel"], tuple(constraints))
+
+
+def test_service_move_preserves_historical_identity_and_patch_points(monkeypatch):
+    from importlib import import_module
+
+    from heinzel.kernel.install import _installed_metadata as published
+    from heinzel.services.install import _installed_metadata as service
+
+    for name in (
+        "inspect_core_version",
+        "inspect_requirements",
+        "inspect_versions",
+        "preserved_wheel_constraints",
+        "validate_constraint_policy",
+        "_StartupPathError",
+        "_MismatchError",
+    ):
+        assert getattr(published, name) is getattr(service, name)
+    assert published.os is service.os
+    assert published.hashlib is service.hashlib
+    assert "/services/install/" in service.inspect_requirements.__code__.co_filename
+    for error in (published._StartupPathError, published._MismatchError):
+        assert error.__module__ == published.__name__
+        assert getattr(import_module(error.__module__), error.__qualname__) is error
+    sentinel = object()
+    monkeypatch.setattr(published.os, "getuid", lambda: sentinel)
+    assert service.os.getuid() is sentinel

@@ -74,7 +74,8 @@ These are the rules a reviewer applies to every setting. The mechanical ones are
 | `examples=` | `Field` | The first example is the placeholder of an empty field. |
 | `Literal[...]` / `enum` | type | A choice. |
 | `x-labels` | `json_schema_extra` | What each choice is called: `{"DEBUG": "Everything, for debugging"}`. |
-| `x-options` | `json_schema_extra` | Choices the app looks up: `{"source": "modules"}` (installed modules), `{"source": "adapters", "capability": ...}`. |
+| `x-options` | `json_schema_extra` | Choices the app looks up: `{"source": "modules"}` (installed modules), `{"source": "adapters", "capability": ...}`; or names the field lists itself, `{"source": "values", "values": [...], "labels": {...}, "free": true}`, a select whose "Other…" opens a field for a name not listed (older apps show text); more than 12 with `free` are one searchable field instead. On a list (`list[str]`) the values are suggestions under its chips, or a switch each for at most 12 without `free`. `{"source": "provider", "free": ...}` says a lookup gives the values: a module registers it with `@module.options("section.key")`, a function that may ask for injected services and returns the values or each value with its label; the config report writes them in as `source: "values"` (a nested property or table column by `section.key.property`). A lookup that fails, finds nothing or takes over two seconds leaves the field text. |
+| nested model | type | A model with properties is a group of its own controls, saved as one inline table; a dict of objects stays JSON text. |
 | `format: iana-timezone` | `json_schema_extra` or a type | A searchable time zone picker. |
 | `format: path` | `Path` | A path with Show in Finder. |
 | `format: duration` | `json_schema_extra` | A number and a unit, stored as `90m`, `36h` or `2d`. |
@@ -83,9 +84,14 @@ These are the rules a reviewer applies to every setting. The mechanical ones are
 | `x-unit` | `json_schema_extra` | What a number counts: `seconds`, `minutes`, `hours`, `days`, `weeks`, `usd`, `per hour`; `hour-of-day` for hours of a day, shown in the viewer's 12- or 24-hour clock. |
 | `x-expert` | `json_schema_extra` | Listed only in expert mode. |
 | `x-hidden` | `json_schema_extra` | Never listed: another control edits it. |
-| `x-live` | `json_schema_extra` | Saved at once, with no Restart and apply: the running server reads it again itself. Every setting is listed in [SETTINGS_RESTART](SETTINGS_RESTART.md) with why. |
+| `x-live` | `json_schema_extra` | Saved at once, with no Restart and apply: the running server reads it again itself. Without it a change waits with the others for one Restart and apply. Every setting is listed in [SETTINGS_RESTART](SETTINGS_RESTART.md) with why. |
 | `deprecated` | `json_schema_extra` | Never listed. |
 | `section_title` | ClassVar on the settings model | The section's heading. |
+
+A stored value the list doesn't have (an older version's, a hand-edited file, a plugin that is gone) is always shown
+and selected, marked as not offered; nothing is saved until the person picks another. `tests/unit/settings_ux_test.py`
+fails for a new word or list-of-words setting until it declares its values, an `enum` or a `format`, or is added to
+`FREE_TEXT` with the reason nobody can list its values.
 
 A list of objects (`list[Zone]`) becomes a table: one row per item with a control per property, buttons to move a row
 up or down and to remove it, and Add.

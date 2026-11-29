@@ -10,6 +10,11 @@ the daemon status through the kernel. The web head serves it (`heinzel.heads.web
 guarded state folder of the client context (`StateFiles`), which this context does not import.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.updater._schedule_plan",
+    "heinzel.modules.system.updater._schedule_state",
+]
+
 import contextlib
 import json
 import logging
@@ -25,6 +30,7 @@ from pathlib import Path
 from typing import IO, Any, ClassVar
 
 from packaging.version import Version
+from pydantic import JsonValue
 
 from heinzel import HeinzelError, __version__
 from heinzel._adapter_system import SYSTEM_CLOCK
@@ -33,7 +39,6 @@ from heinzel.kernel import (
     CurrentUser,
     DaemonAttestation,
     Installation,
-    Kernel,
     OperationLet,
     PluginNews,
     PluginReleases,
@@ -43,6 +48,7 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
+from heinzel.modules.system.updater import _schedule_kernel, _schedule_release
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
     CHECK_EVERY,
@@ -64,6 +70,8 @@ from heinzel.modules.system.updater._schedule_plan import (
     AutoUpdateStatus,
     Plan,
     PluginHold,
+    UpdateFailure,
+    check_answer,
     done,
     failed,
     failure_message,
@@ -72,12 +80,8 @@ from heinzel.modules.system.updater._schedule_plan import (
     settle,
     step,
 )
-from heinzel.modules.system.updater._schedule_plan import (
-    not_newer as _not_newer,
-)
-from heinzel.modules.system.updater._schedule_plan import (
-    plan_phase as _phase,
-)
+from heinzel.modules.system.updater._schedule_plan import not_newer as _not_newer
+from heinzel.modules.system.updater._schedule_plan import plan_phase as _phase
 from heinzel.modules.system.updater._schedule_policy import (
     CHECKS_OFF,
     DEVELOPMENT,
@@ -85,27 +89,20 @@ from heinzel.modules.system.updater._schedule_policy import (
     PINNED,
     SOURCE_CHECKOUT,
     TEST_OVERRIDE,
+    AgeGate,
     development_reason,
     error_reason,
     plugin_holds,
     source_plugins,
     update_summary,
 )
-from heinzel.modules.system.updater._schedule_policy import (
-    old_enough as _old_enough,
-)
-from heinzel.modules.system.updater._schedule_state import (
-    StateFiles,
-)
-from heinzel.modules.system.updater._schedule_state import (
-    locked as _locked,
-)
-from heinzel.modules.system.updater._schedule_state import (
-    try_lock as _try_lock,
-)
-from heinzel.modules.system.updater._schedule_state import (
-    unlock as _unlock,
-)
+from heinzel.modules.system.updater._schedule_policy import old_enough as _old_enough
+from heinzel.modules.system.updater._schedule_state import StateFiles
+from heinzel.modules.system.updater._schedule_state import locked as _locked
+from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
+from heinzel.modules.system.updater._schedule_state import unlock as _unlock
+
+UpdateKernel = _schedule_kernel.UpdateKernel
 
 __all__ = [
     "ACCEPTANCE_EVENT",
@@ -164,7 +161,7 @@ class Schedule:
 
     def __init__(  # noqa: PLR0913 - the seams tests replace and all by keyword
         self,
-        kernel: Kernel,
+        kernel: UpdateKernel,
         *,
         restart: Callable[[], None] | None,
         activity: Activity | None = None,
@@ -190,6 +187,8 @@ class Schedule:
         self._run_update = update or self._update
         self.development = development(kernel.settings.state_dir) if callable(development) else development
         self._lock = threading.Lock()
+        # One person-asked look at a time; a press meanwhile waits for it and shares its answer.
+        self._recheck_lock = threading.Lock()
         self._stop = threading.Event()
         folder = kernel.settings.state_dir / "web"
         self._path = folder / FILENAME
@@ -197,6 +196,8 @@ class Schedule:
         self._apply_lock = folder / "auto-update-apply.lock"
         self._held = False
         """Automatic updates couldn't run at the last look; once they can, the next look checks at once."""
+        self._skips: dict[str, str | None] = {}
+        """The last skip line logged per decision (why off, check failed, hz held back): each kept once per change."""
         self._looked: tuple[datetime, bool, bool] | None = None
         """When hz and the plugins were last asked for news, and whether each answered; this process only."""
         self._error: str | None = None
@@ -230,9 +231,11 @@ class Schedule:
             installed = self._kernel.resolve(Installation).installed_versions(list(plan.plugins))
         except Exception:  # noqa: BLE001 - unreadable metadata keeps the news; the next check asks again
             return
-        for name, version in list(plan.plugins.items()):
-            if name in installed and _not_newer(version, installed[name]):
-                del plan.plugins[name]
+        plan.plugins = {
+            name: version
+            for name, version in plan.plugins.items()
+            if not (name in installed and _not_newer(version, installed[name]))
+        }
         if not plan.pending:
             plan.window_at = plan.apply_at = None
             plan.postponements = 0
@@ -315,7 +318,7 @@ class Schedule:
     def start(self) -> None:
         """Run the plan on a background thread until `stop`; never while developing, so nothing is checked."""
         if self.development is not None:
-            log.info("automatic updates are off: %s", self.development)
+            log_event(log, "update.auto.off", reason=self.development)
             return
         threading.Thread(target=self._run, name="hz-auto-update", daemon=True).start()
 
@@ -333,7 +336,9 @@ class Schedule:
     def tick(self) -> None:
         """One look at the plan: check when due, open or cancel the countdown, apply when it ends."""
         now = self._clock()
-        if self.reason() is not None:
+        reason = self.reason()
+        self._skip("off", reason and f"automatic update skipped: {reason}", "automatic updates run again")
+        if reason is not None:
             self._held = True
             if self.plan.apply_at is not None:
                 with self._editing() as plan:
@@ -349,20 +354,34 @@ class Schedule:
         waiting = self.waiting_for()
         if waiting != self._waited:  # what holds the countdown off, in the log once per change
             self._waited = waiting
-            log.info("automatic update %s", f"waits for: {', '.join(waiting)}" if waiting else "waits for nothing")
+            log_event(log, "update.auto.waiting", waits_for=", ".join(waiting) or "nothing")
         with self._editing() as plan:
             counting = plan.apply_at
             due = step(plan, now, busy=bool(waiting))
             if due:
                 plan.applying = True
             elif plan.apply_at != counting:
-                log.info("automatic update countdown %s", "opened" if plan.apply_at else "held off")
+                log_event(log, "update.auto.countdown", state="opened" if plan.apply_at else "held_off")
         if due:
-            log.info("automatic update applies now: %s", update_summary(plan))
+            log_event(log, "update.auto.apply", update=update_summary(plan))
             self.apply()
         elif checking and not waiting and not self.plan.core and not self.plan.plugins:
             self._refresh_desktop()
             self._repair_plugins()
+
+    def _skip(self, decision: str, line: str | None, cleared: str | None = None) -> None:
+        """Keep why an automatic update is skipped in the log, once per change; `cleared` once it stops, if given.
+
+        A warning, not an info line: the default log level keeps it, so a quiet server still says why it waits.
+        """
+        before = self._skips.get(decision)
+        if line == before:
+            return
+        self._skips[decision] = line
+        if line:
+            log_event(log, "update.auto.skipped", level=logging.WARNING, decision=decision, reason=line)
+        elif before and cleared:
+            log_event(log, "update.auto.resumed", level=logging.WARNING, decision=decision, reason=cleared)
 
     def _repair_plugins(self) -> None:
         """Install the plugins installed plugins require but lack (`system.plugin.repair`), then restart to load them.
@@ -416,19 +435,21 @@ class Schedule:
         try:
             core, commit, core_held = self._check_core(settings, now)
         except Exception as exc:  # noqa: BLE001 - offline or rate-limited: keep what hz's last check found
-            log.info("automatic update check of hz failed: %s", exc)
+            log_event(log, "update.auto.check", outcome="error", target="hz", error=str(exc))
             core, commit, core_held = self.plan.core, self.plan.commit, self.plan.core_held
             core_ok = False
             errors.append(f"hz: {error_reason(exc)}")
         try:
             news = self._check_plugins(settings, now)
         except Exception as exc:  # noqa: BLE001 - the same for the plugins
-            log.info("automatic update check of the plugins failed: %s", exc)
+            log_event(log, "update.auto.check", outcome="error", target="plugins", error=str(exc))
             news = None
             plugins_ok = False
             errors.append(f"plugins: {error_reason(exc)}")
         self._looked = (now, core_ok, plugins_ok)
         self._error = "; ".join(errors) or None
+        self._skip("check", self._error and f"automatic update check failed: {self._error}")
+        self._skip("held", core_held and f"automatic update holds hz {core_held} back: its release is not accepted yet")
         plugins = dict(self.plan.plugins) if news is None else {n: r.version for n, r in news.releases.items()}
         with self._editing() as plan:
             before = (plan.core, dict(plan.plugins))
@@ -442,10 +463,10 @@ class Schedule:
                 plan.followed = list(news.followed)
                 if news.held != plan.held_plugins:
                     for line in news.held:
-                        log.info("automatic update holds a plugin back: %s", line)
+                        log_event(log, "update.auto.plugin_held", reason=line)
                 plan.held_plugins = list(news.held)
             if (plan.core, plan.plugins) != before:
-                log.info("automatic update found: %s", update_summary(plan) or "nothing newer")
+                log_event(log, "update.auto.found", update=update_summary(plan) or "nothing newer")
         return True
 
     def _check_core(self, settings: Settings, now: datetime) -> tuple[str | None, str | None, str | None]:
@@ -480,10 +501,8 @@ class Schedule:
         """Newer plugin releases old enough to install that can move with what they need, dependencies first."""
         if not self._kernel.provides(PluginReleases):
             return PluginNews({})
-        hours = settings.auto_update_plugin_min_age_hours
-        return self._kernel.resolve(PluginReleases).announceable(
-            TIMEOUT, lambda release: _old_enough(release.uploaded_at, hours, now)
-        )
+        gate = AgeGate(settings.auto_update_plugin_min_age_hours, now)
+        return self._kernel.resolve(PluginReleases).announceable(TIMEOUT, gate)
 
     def _from_tag(self) -> bool:
         """Whether hz is installed from a release tag (else from PyPI)."""
@@ -518,17 +537,16 @@ class Schedule:
         news: dict[str, Any] = {"core": self.plan.core, "plugins": dict(self.plan.plugins), "commit": self.plan.commit}
         if commits := {n: c for n, c in self.plan.plugin_commits.items() if n in self.plan.plugins}:
             news["plugin_commits"] = commits
-        if (moved := self._tag_moved(news) or self._plugin_tag_moved(news)) is not None:
+        # A moved tag of hz fails the plan; one of a plugin holds only that plugin and what needs it.
+        if (moved := self._tag_moved(news) or self._hold_moved_plugins(news)) is not None:
             self._fail(moved)
             return
         try:
             result = self._run_update(news)
         except Exception as exc:  # noqa: BLE001 - every failure leaves the old version running and is reported once
-            log.warning("automatic update failed: %s", exc)
+            log_event(log, "update.auto.apply_failed", level=logging.WARNING, outcome="error", error=str(exc))
             self._error = error_reason(exc)
-            self._fail(
-                failure_message(self._version)
-            )  # the stored words stay as 0.9.21 wrote them: recovery reads them
+            self._fail(failure_message(self._version), reason=self._error)  # 0.9.21's words: recovery reads them
             return
         after = getattr(result, "after", None)
         message = getattr(result, "message", None) or failure_message(self._version)
@@ -543,7 +561,7 @@ class Schedule:
         try:
             self._restart()  # the apply lock stays held until this process is replaced
         except Exception as exc:  # noqa: BLE001 - the windows must stop showing "applying" and say what to do
-            log.warning("restarting into hz %s failed: %s", after, exc)
+            log_event(log, "update.auto.restart", level=logging.WARNING, outcome="error", version=after, error=str(exc))
             self._fail(
                 f"hz {after} is installed, but this server couldn't restart into it, so hz {self._version} keeps "
                 "running. Restart hz ui to finish the update."
@@ -597,45 +615,26 @@ class Schedule:
             return f"{message} Reason: {self._error}"
         return message
 
-    def _fail(self, message: str) -> None:
+    def _fail(self, message: str, *, reason: str | None = None) -> None:
         with self._editing() as plan:
-            failed(plan, message, self._clock(), self._version)
+            failed(plan, message, self._clock(), self._version, reason)
+        log_event(events, "update.auto.failed", level=logging.WARNING, outcome="error", reason=self.plan.failed_reason)
         _unlock(self._applying)
         self._applying = None
 
     def _tag_moved(self, news: dict[str, Any]) -> str | None:
         """Why hz's tag can't be trusted now: it names another commit than when announced, or can't be asked."""
-        core, commit = news["core"], news["commit"]
-        if core is None or commit is None or not self._from_tag():  # from PyPI: no tag, GitHub isn't asked
-            return None
-        try:
-            now = self._kernel.resolve(ReleaseSource).release_facts(core, TIMEOUT).commit
-        except Exception as exc:  # noqa: BLE001 - offline: not now, and say so
-            log.info("automatic update: the tag of hz %s couldn't be asked: %s", core, exc)
-            return failure_message(self._version)
-        if now == commit:
-            return None
-        return (
-            f"The tag of hz {core} names another commit than when it was announced, so nothing was installed and "
-            f"hz {self._version} keeps running. It will look again in 6 hours."
-        )
+        return _schedule_release.core_tag_moved(self._kernel, news, self._version, self._from_tag)
 
-    def _plugin_tag_moved(self, news: dict[str, Any]) -> str | None:
-        """Why a tagged plugin can't be trusted now: its tag names another commit than when announced, or is unasked."""
-        commits: dict[str, str] = news.get("plugin_commits") or {}
-        for name, commit in commits.items():
-            version = news["plugins"][name]
-            try:
-                now = self._kernel.resolve(PluginReleases).tag_commit(name, version, TIMEOUT)
-            except Exception as exc:  # noqa: BLE001 - offline: not now, and say so
-                log.info("automatic update: the tag of %s %s couldn't be asked: %s", name, version, exc)
-                return failure_message(self._version)
-            if now != commit:
-                return (
-                    f"The tag of {name} {version} names another commit than when it was announced, so nothing was "
-                    f"installed and hz {self._version} keeps running. It will look again in 6 hours."
-                )
-        return None
+    def _plugin_tag_moved(self, news: dict[str, Any]) -> dict[str, tuple[str, bool]]:
+        """Each tagged plugin that can't be trusted now, with one line why and whether its tag moved (else unasked)."""
+        return _schedule_release.plugin_tag_moved(self._kernel, news)
+
+    def _hold_moved_plugins(self, news: dict[str, Any]) -> str | None:
+        """Take each untrusted tagged plugin, and every announced plugin that needs it, out of `news` (ADR 0137)."""
+        return _schedule_release.hold_moved_plugins(
+            self._kernel, news, self._version, self._plugin_tag_moved(news), self._editing
+        )
 
     def _recover(self) -> None:
         """Put back an update that a dead process left half done, before anything else (`system.recover-announced`).
@@ -660,19 +659,18 @@ class Schedule:
                     log.exception("finishing an interrupted automatic update failed")
 
     def _update(self, news: dict[str, Any]) -> object:
-        plugins = [f"{name}=={version}" for name, version in news["plugins"].items()]
-        tagged: dict[str, str] = news.get("plugin_commits") or {}
-        commits = [f"{name}@{commit}" for name, commit in tagged.items()]
-        for record, operation in self._kernel.lets(OperationLet):
-            if record.qualname == UPDATE_MODULE and operation.name == UPDATE_OPERATION:
-                with self._kernel.resolve(CurrentUser).local("daemon"):
-                    return self._kernel.invoke(
-                        operation, core=news["core"], plugins=plugins, commit=news["commit"], plugin_commits=commits
-                    )
-        msg = "The system module is off, so hz can't update itself."
-        raise RuntimeError(msg)
+        return _schedule_release.run_update(self._kernel, news)
 
     # What windows see and do -----------------------------------------------------------------------------------------
+
+    def check_schedule(self) -> dict[str, JsonValue]:
+        """What `hz system update` reads over the private control socket: the next check, why none, what is held.
+
+        The next check is this process's own deadline, never one worked out from the interval.
+        """
+        reason = self.reason()
+        with self._lock:
+            return check_answer(self.plan, reason, waiting=self._held or self._stop.is_set(), at=self._next_check)
 
     def status(self) -> AutoUpdateStatus:
         """The plan as every window shows it."""
@@ -697,6 +695,7 @@ class Schedule:
                 development=self.development,
                 held=self.development or (reason if reason == CHECKS_OFF else None),
                 error=None if self.development is not None else self._error,
+                last_failure=None if self.development else UpdateFailure.of(plan.failed_at, plan.failed_reason),
                 by_hand=[] if self.development is not None else self.by_hand(),
                 holds=[] if self.development is not None else self.holds(),
                 checked_at=self._looked[0] if self._looked else None,
@@ -707,17 +706,21 @@ class Schedule:
             )
 
     def recheck(self) -> AutoUpdateStatus:
-        """Look for news now because a person asked (the pane's retry button), at most once every ten seconds."""
-        now = self._clock()
-        if self._looked is not None and now - self._looked[0] < RECHECK_GAP:
+        """Look for news now because a person asked (the pane's retry button), at most once a minute.
+
+        Presses at the same moment share one look: the later ones wait for it and then find it too recent.
+        """
+        with self._recheck_lock:
+            now = self._clock()
+            if self._looked is not None and now - self._looked[0] < RECHECK_GAP:
+                return self.status()
+            if self.reason() is None:
+                self.check(now)
+            elif self.development is None and self._read_settings().update_check:
+                # Automatic updates can't run here, but the pane still shows when hz itself was last looked up.
+                ReleaseCache(self._kernel.settings.cache_dir).refresh(self._kernel.resolve(ReleaseSource), TIMEOUT)
+                self._looked = (now, ReleaseCache(self._kernel.settings.cache_dir).error is None, False)
             return self.status()
-        if self.reason() is None:
-            self.check(now)
-        elif self.development is None and self._read_settings().update_check:
-            # Automatic updates can't run here, but the pane still shows when hz itself was last looked up.
-            ReleaseCache(self._kernel.settings.cache_dir).refresh(self._kernel.resolve(ReleaseSource), TIMEOUT)
-            self._looked = (now, ReleaseCache(self._kernel.settings.cache_dir).error is None, False)
-        return self.status()
 
     def postpone(self) -> AutoUpdateStatus:
         """Put the update off by an hour, for every window."""
@@ -763,9 +766,9 @@ class Schedule:
             if latest is not None:
                 latest.applying = self.plan.applying
                 self.plan = latest
-            before = self.plan.to_json()
+            before = json.dumps(self.plan.to_json(), sort_keys=True)  # a copy: an in-place edit still counts
             yield self.plan
-            if folder is not None and self.plan.to_json() != before:
+            if folder is not None and json.dumps(self.plan.to_json(), sort_keys=True) != before:
                 self._save(folder=folder)
 
     def _save(self, *, folder: int | None = None) -> None:

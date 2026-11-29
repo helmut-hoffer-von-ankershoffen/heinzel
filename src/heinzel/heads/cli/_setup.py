@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, NoReturn, cast
+from typing import TYPE_CHECKING, Annotated, Any, NoReturn, cast
 
 import typer
 from pydantic import ValidationError
@@ -50,6 +50,10 @@ from heinzel.kernel import (
     SetupLet,
     toml_value,
 )
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 
 DOCTOR = ("system.doctor", "doctor")
 PLAYBOOK_BIND = ("system.plugin", "bind")
@@ -139,7 +143,7 @@ class StepResult:
     """Whether this is the preparation of an owner that has no setup step, not a step of its own (ADR 0112)."""
 
 
-def steps(kernel: Kernel) -> list[tuple[ModuleRecord, SetupLet]]:
+def steps(kernel: "_head_view.HeadKernel") -> list[tuple[ModuleRecord, SetupLet]]:
     """Every setup step that can run, in order: by phase, then built-in modules first, then by qualified name.
 
     Among plugins, the layers of your stack come first, most specific first, so your team's recommendations are
@@ -159,14 +163,16 @@ def steps(kernel: Kernel) -> list[tuple[ModuleRecord, SetupLet]]:
     )
 
 
-def prerequisite_owners(kernel: Kernel, plan: list[tuple[ModuleRecord, SetupLet]]) -> list[ModuleRecord]:
+def prerequisite_owners(
+    kernel: "_head_view.HeadKernel", plan: list[tuple[ModuleRecord, SetupLet]]
+) -> list[ModuleRecord]:
     """Modules that declare external tools but have no step in `plan`; their tools are prepared on their own."""
     with_step = {record.qualname for record, _ in plan}
     owners = {record.qualname: record for record, _ in kernel.lets(PrerequisiteLet) if record.qualname not in with_step}
     return sorted(owners.values(), key=lambda record: (not record.origin.builtin, record.path))
 
 
-def is_configured(kernel: Kernel, record: ModuleRecord) -> bool:
+def is_configured(kernel: "_head_view.HeadKernel", record: ModuleRecord) -> bool:
     """Whether one of the module's settings is set in a file or the environment, or one of its credentials stored."""
     for owner, let in kernel.lets(SettingsLet):
         if owner.qualname == record.qualname and kernel.resolve(let.model).model_fields_set:
@@ -181,7 +187,7 @@ def is_configured(kernel: Kernel, record: ModuleRecord) -> bool:
         return False
 
 
-def equivalent_commands(kernel: Kernel, record: ModuleRecord) -> list[str]:
+def equivalent_commands(kernel: "_head_view.HeadKernel", record: ModuleRecord) -> list[str]:
     """The commands that configure what the module's step would, for running without a terminal."""
     commands = [
         f"hz system config set {record.qualname}.{key} {shlex.quote(toml_value(value))}"
@@ -202,7 +208,12 @@ class Runner:
     """Runs setup steps with a prompter and collects what became of each."""
 
     def __init__(
-        self, kernel: Kernel, prompter: Prompter, state: SetupState | None = None, *, from_file: bool = True
+        self,
+        kernel: "_head_view.HeadKernel",
+        prompter: Prompter,
+        state: SetupState | None = None,
+        *,
+        from_file: bool = True,
     ) -> None:
         """Run steps of `kernel`, asking through `prompter`, recording each finished step in `state`.
 
@@ -400,15 +411,9 @@ def invalid(exc: ValidationError) -> str:
 
 def summary(results: list[StepResult]) -> Table:
     """A table of every step and what became of it."""
-    table = Table(title="Setup")
-    for column in ("Module", "Step", "Outcome", "Detail"):
-        table.add_column(column, overflow="fold")
-    for result in results:
-        kind = "required" if result.required else "optional"
-        if result.prerequisites:
-            kind = "tools"
-        table.add_row(Text(result.module), kind, result.outcome.value, Text(result.detail))
-    return table
+    from heinzel.heads.cli._setup_render import summary_table  # noqa: PLC0415 - resident-safe presentation split
+
+    return summary_table(results, table_type=Table, text_type=Text)
 
 
 def exit_code(results: list[StepResult]) -> int:
@@ -440,7 +445,7 @@ JSON_HELP = "Print the outcome of every step as JSON on stdout; questions, if an
 class SetupCommands:
     """Builds `hz setup [MODULE]`, the one command that runs setup steps (ADR 0032)."""
 
-    kernel: Kernel
+    kernel: "_head_view.HeadKernel"
     console: Console
     err_console: Console
 
@@ -655,7 +660,7 @@ class SetupCommands:
         if code := exit_code([result]):
             raise typer.Exit(code=code)
 
-    def _operation(self, key: tuple[str, str], kernel: Kernel | None = None) -> OperationLet | None:
+    def _operation(self, key: tuple[str, str], kernel: "_head_view.HeadKernel | None" = None) -> OperationLet | None:
         return next(
             (let for owner, let in (kernel or self.kernel).lets(OperationLet) if (owner.qualname, let.name) == key),
             None,
@@ -689,7 +694,7 @@ class SetupCommands:
         prompter.say(done.message)
         return [b.model_dump(mode="json") for b in done.bindings]
 
-    def _checklist(self, name: str, fresh: Kernel) -> dict[str, object] | None:
+    def _checklist(self, name: str, fresh: "_head_view.HeadKernel") -> dict[str, object] | None:
         """What is still to do for `name`'s playbook, with the bindings just written."""
         let = self._operation(PLAYBOOK_CHECKLIST, fresh)
         if let is None or not any(owner.qualname == name for owner, _ in fresh.lets(PlaybookLet)):
@@ -737,29 +742,34 @@ class SetupCommands:
         elif presets is not None:
             chosen = Prompter()  # nobody to ask: every keyed question needs its answer in the file
         else:
-            self._refuse(plan)
+            self._refuse(plan, as_json=as_json)
         if presets is not None:
             chosen.presets = presets
         return chosen
 
-    def _refuse(self, plan: list[tuple[ModuleRecord, SetupLet]]) -> NoReturn:
+    def _refuse(self, plan: list[tuple[ModuleRecord, SetupLet]], *, as_json: bool) -> NoReturn:
         """Say that setup needs a terminal or an answers file, and the commands that configure the same.
+
+        With `--json`, stdout holds the same as JSON: the modules whose steps wait and the commands.
 
         Raises:
             typer.Exit: Always, with 1.
         """
-        lines = [f"  {command}" for record, _ in plan for command in equivalent_commands(self.kernel, record)]
-        self.err_console.print(
-            message(
-                "Error:",
-                "setup asks questions and needs a terminal on standard input and output, or the answers in a file "
-                "(`hz setup --answers answers.toml`). Without either, configure with:",
-            ),
-            highlight=False,
-            soft_wrap=True,
+        commands = [command for record, _ in plan for command in equivalent_commands(self.kernel, record)]
+        needs = (
+            "setup asks questions and needs a terminal on standard input and output, or the answers in a file "
+            "(`hz setup --answers answers.toml`)"
         )
-        listing = terminal_safe("\n".join(lines)) or "  (nothing to configure)"
-        self.err_console.print(Text(listing), highlight=False, soft_wrap=True)
+        if as_json:
+            pending = list(dict.fromkeys(record.qualname for record, _ in plan))
+            refusal = {"error": "needs-terminal", "message": f"{needs}.", "pending": pending, "commands": commands}
+            typer.echo(json.dumps(refusal, indent=2))
+            raise typer.Exit(code=1)
+        text = f"{needs}. Without either, configure with:" if commands else f"{needs}."
+        self.err_console.print(message("Error:", text), highlight=False, soft_wrap=True)
+        if commands:
+            listing = terminal_safe("\n".join(f"  {command}" for command in commands))
+            self.err_console.print(Text(listing), highlight=False, soft_wrap=True)
         raise typer.Exit(code=1)
 
     def _doctor(self, *, show: bool = True) -> tuple[int, str] | None:
@@ -784,10 +794,6 @@ class SetupCommands:
 
 
 def _json(result: StepResult) -> dict[str, object]:
-    return {
-        "module": result.module,
-        "required": result.required,
-        "outcome": result.outcome.value,
-        "detail": result.detail,
-        "prerequisites": result.prerequisites,
-    }
+    from heinzel.heads.cli._setup_render import step_json  # noqa: PLC0415 - resident-safe presentation split
+
+    return step_json(result)

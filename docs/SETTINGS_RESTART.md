@@ -1,6 +1,8 @@
 # Which settings need a restart
 
-Settings saves a live setting at once; every other setting waits under "Restart and apply". The marker is `x-live` on the
+Settings saves a live setting at once; every other setting waits, marked "Applies after restart", in one bar at the
+bottom of Settings that collects them across pages. Its "Restart and apply" writes them all in one validated save
+(`hz system config set-many`) and restarts once. The marker is `x-live` on the
 setting (docs/SETTINGS_UX.md). A setting is live only when everything that uses it reads it again by itself.
 `tests/unit/settings_restart_test.py` keeps this table and the markers the same, and fails for a setting
 missing here.
@@ -82,6 +84,8 @@ set of modules truly needs a restart.
 | `system.changelog.github_token` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.credential.backend` | yes | The credential store is opened once, when the server starts. |
 | `system.daemon.unit_dir` | yes | Where the background jobs are installed is fixed once the daemon is. |
+| `system.daemon.mode` | yes | The installed background service is resident or a timer; `hz system daemon install` applies a change. |
+| `system.daemon.max_children` | yes | The resident background service reads it once, when it starts. |
 | `system.directory.lookback_days` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.directory.min_occurrences` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.notify.enabled` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
@@ -101,6 +105,14 @@ set of modules truly needs a restart.
 | `system.notify.per_hour` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.notify.repeat_hours` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.notify.native` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
+| `system.notify.push` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
+| `system.notify.push_heinzel` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
+| `system.notify.push_draft` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
+| `system.notify.push_failed` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
+| `system.notify.push_doctor` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
+| `system.notify.push_release` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
+| `system.notify.push_plugin` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
+| `system.notify.push_calendar` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
 | `system.plugin.catalog_sources` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.plugin.catalog_feed` | yes | The plugin service retains its settings until restart. |
 | `system.plugin.github_token` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
@@ -136,6 +148,7 @@ set of modules truly needs a restart.
 | `system.ui.contributions` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.ui.audio_visualizer` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `team.name` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
+| `team.short_name` | no | Read through the current configuration report when displaying the team label. |
 | `team.repository` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `team.checkout` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `team.layer` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |

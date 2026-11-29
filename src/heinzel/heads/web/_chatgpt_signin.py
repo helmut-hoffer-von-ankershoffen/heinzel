@@ -5,14 +5,18 @@ import logging
 import secrets
 import webbrowser
 from collections.abc import Callable
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
 
-from heinzel import CurrentUser, Kernel
+from heinzel import CurrentUser
 from heinzel.kernel import AiAccessWebAttempt, AiAccessWebSignIn
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 from heinzel.kernel._logging import log_event
 
 START = "/ai/access/chatgpt-sign-in"
@@ -49,6 +53,10 @@ def local_callback_navigation(request: Request, port: int | None) -> bool:
     return request.method == "GET" and request.url.path in {CALLBACK, FINISHED} and _local(request, port)
 
 
+_watchers: set[asyncio.Task[None]] = set()
+"""Disconnect watchers of finished attempts, kept referenced until their request's response is sent."""
+
+
 async def _disconnected(request: Request) -> None:
     while (await request.receive())["type"] != "http.disconnect":
         pass
@@ -66,7 +74,7 @@ async def _keep(commit: Callable[[], bool]) -> Outcome:
 class ChatGptSignIn:
     """Own a single cancellable attempt for this web server instance."""
 
-    def __init__(self, kernel: Kernel, port: int | None) -> None:
+    def __init__(self, kernel: "_head_view.HeadKernel", port: int | None) -> None:
         """Use the already listening web server as the exact loopback OAuth callback."""
         self._kernel = kernel
         self._port = port
@@ -114,7 +122,12 @@ class ChatGptSignIn:
         finally:
             work.cancel()
             disconnect.cancel()
-            await asyncio.gather(work, disconnect, return_exceptions=True)
+            # Never awaited: under BaseHTTPMiddleware the watcher's `receive()` waits in an anyio task group that can
+            # leave this cancel pending until the response is sent, and the response waits for this block, so awaiting
+            # it hung the request and kept the sign-in slot taken. It ends by itself once the response is out.
+            _watchers.add(disconnect)
+            disconnect.add_done_callback(_watchers.discard)
+            await asyncio.gather(work, return_exceptions=True)
             self._callback = None
             self._login = None
             log_event(logger, "ai.access.chatgpt.web_sign_in", phase="finish", outcome=outcome)

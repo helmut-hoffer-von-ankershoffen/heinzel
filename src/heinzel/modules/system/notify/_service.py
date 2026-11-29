@@ -8,12 +8,22 @@ The service reads only user-scope configuration, as the daemon does: a project's
 interrupts you or where notices are kept.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.notify",
+    "heinzel.modules.system.notify._app_health",
+    "heinzel.modules.system.notify._channels",
+    "heinzel.modules.system.notify._models",
+    "heinzel.modules.system.notify._native",
+    "heinzel.modules.system.notify._store",
+    "heinzel.modules.system.notify._upkeep",
+    "heinzel.modules.system.notify._watch",
+]
+
 import logging
 import os
 import re
 import secrets
 import shutil
-import subprocess
 import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -35,11 +45,12 @@ from heinzel import (
     Status,
     clean_text,
 )
-from heinzel.kernel import KERNEL_SECTION
+from heinzel.kernel import KERNEL_SECTION, feature_enabled
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat
-from heinzel.modules.system.notify import _chat, _resolve
+from heinzel.modules.system.notify import _chat, _push, _resolve
 from heinzel.modules.system.notify import _policy as policy
+from heinzel.modules.system.notify._app_health import app_checks
 from heinzel.modules.system.notify._channels import (
     SHOWN,
     DaemonState,
@@ -48,7 +59,6 @@ from heinzel.modules.system.notify._channels import (
     pops_up,
     web_channel,
 )
-from heinzel.modules.system.notify._macos import QUARANTINE, STALE_AFTER, NotifierApp
 from heinzel.modules.system.notify._models import (
     Cleaned,
     Delivered,
@@ -61,8 +71,9 @@ from heinzel.modules.system.notify._models import (
     SelfChatUse,
     Tested,
 )
-from heinzel.modules.system.notify._native import ALLOW, DENIED_DETAIL, DENIED_FIX, HEINZEL, ICON_CACHE, Native, native
-from heinzel.modules.system.notify._store import INTEGRITY_LEGACY, Store, recover
+from heinzel.modules.system.notify._native import ALLOW, HEINZEL, ICON_CACHE, Native, native
+from heinzel.modules.system.notify._store import Store, integrity_fix, recover
+from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
 
@@ -77,8 +88,6 @@ LOOK_EVERY = timedelta(hours=1)
 """How often the daemon runs doctor to look for problems no one asked about."""
 SETTINGS_URL = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
 """macOS's System Settings > Notifications."""
-STRAY_EVERY = timedelta(days=1)
-"""How often the daemon asks macOS to forget copies of Heinzel Notifier it met at other paths (it takes seconds)."""
 STALE = timedelta(hours=12)
 """A notice that waited longer than this to be shown doesn't pop up any more; it stays in the list."""
 MAX_LOG_PROBLEM = 280
@@ -117,7 +126,7 @@ class NotifyService(Notifications):
         """What `look` runs once an hour; set by `for_user`."""
         self.daemon: Callable[[], DaemonState | None] = lambda: None
         """How the daemon stands, for a test; set by `for_user`."""
-        self.opener: Callable[[list[str]], None] = _open
+        self.opener: Callable[[list[str]], None] = open_command
         """Starts a program and doesn't wait (`open` on macOS); tests replace it so nothing opens."""
         self.platform = sys.platform
         self.calendar_valid: Callable[[datetime], set[str]] | None = None
@@ -136,6 +145,14 @@ class NotifyService(Notifications):
         self.chat_ledger = _chat.notice_ledger(settings.state_dir / STATE)
         self._chat_busy = threading.Lock()
         self._chat_again = threading.Event()
+        self.pusher = _push.Pusher(settings.state_dir / "notify" / "push")
+        """The devices that get pushes, and what went to them (ADR 0176)."""
+        self.push_feature: Callable[[], bool] = lambda: feature_enabled(settings, _push.FEATURE)
+        """Whether the preview feature `push_notices` is on; `for_user` reads the person's files afresh."""
+        self.push_in_background = True
+        """Whether recording a notice pushes it in a thread; tests switch it off and call `post_push`."""
+        self._push_busy = threading.Lock()
+        self._push_again = threading.Event()
 
     @classmethod
     def for_user(cls, kernel: Kernel) -> "NotifyService":
@@ -162,6 +179,7 @@ class NotifyService(Notifications):
         service.capability = _resolve.kernel_probe(kernel)
         service.problems = lambda: doctor_problems(kernel)
         service.self_chat = kernel.self_chat
+        service.push_feature = _push.user_feature
         return service
 
     @property
@@ -275,6 +293,7 @@ class NotifyService(Notifications):
             )
             return None
         self.kick_chat()
+        self.kick_push()
         return recorded
 
     def emit_once(  # noqa: PLR0913 - the notice fields match emit
@@ -328,6 +347,7 @@ class NotifyService(Notifications):
             )
             return False
         self.kick_chat()
+        self.kick_push()
         return recorded
 
     def withdraw(self, key: str) -> bool:
@@ -583,6 +603,7 @@ class NotifyService(Notifications):
             return self._post_due_natively()
         finally:
             self.kick_chat()  # after the pop-ups, in the background: a slow chat never holds them or the tick
+            self.kick_push()
 
     def _post_due_natively(self) -> int:
         if not self.settings.native or self.is_watched() or self.notifier.name is None:
@@ -700,56 +721,78 @@ class NotifyService(Notifications):
             detail=detail,
         )
 
-    def _end_leftover_instances(self, *, install: bool = True) -> None:
-        """End Heinzel Notifier processes that outlived any notification: a build that couldn't end itself, or a hang.
+    # Pushes to your devices (ADR 0176) ------------------------------------------------------------------------------
 
-        Every tick with native delivery enabled does it, so an installation heals itself after it is updated.
-        Its failure is logged.
-        """
-        notifier = self.notifier
-        if notifier.name != HEINZEL or notifier.app is None:
-            return
+    def _push_settings(self) -> NotifySettings | None:
+        """The settings if pushes may go out now (feature and switch on, not quiet); None otherwise. Never raises."""
         try:
-            if install:  # missing or an older build: put the bundled one in place, no command to type
-                installed = notifier.app.ensure()
-                if installed.state in {"outdated", "missing"} and installed.detail:
-                    log_event(
-                        _EVENTS,
-                        "notify.notifier.install_incomplete",
-                        level=logging.WARNING,
-                        state=installed.state,
-                        detail=installed.detail,
-                    )
-            ended = notifier.app.clean()
-        except Exception:
-            logger.exception("looking after Heinzel Notifier failed")
-            return
-        if ended:
-            log_event(_EVENTS, "notify.notifier.ended_leftovers", level=logging.WARNING, count=ended)
-        self._forget_stray_copies(notifier.app)
+            if not self.push_feature():
+                return None
+            settings = (self._refresh_chat_settings or self._refresh_settings)()
+        except Exception as exc:  # noqa: BLE001 - isolation boundary: a push never costs a notice
+            log_event(_EVENTS, "notify.push.unavailable", level=logging.WARNING, problem=type(exc).__name__)
+            return None
+        return settings if settings.enabled and settings.push and not settings.quiet else None
 
-    def _forget_stray_copies(self, app: NotifierApp) -> int:
-        """Make macOS forget copies of the app it met elsewhere (a test, a worktree), at most once a day.
-
-        macOS lists every path an app was launched from, under one name, in System Settings > Notifications.
-        """
-        marker = self.store.directory / "strays-forgotten-at"
-        now = self._clock()
-        try:
-            if now - STRAY_EVERY < datetime.fromisoformat(marker.read_text(encoding="utf-8")) <= now:
-                return 0
-        except (OSError, ValueError):
-            pass
-        try:
-            self.store.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-            marker.write_text(now.isoformat(), encoding="utf-8")
-            forgotten = app.unregister_strays()
-        except Exception:
-            logger.exception("making macOS forget stray Heinzel Notifier copies failed")
+    def post_push(self) -> int:
+        """Push the due notices to the registered devices, and clear the ones shown since; how many pushes went."""
+        settings = self._push_settings()
+        if settings is None:
             return 0
-        if forgotten:
-            log_event(_EVENTS, "notify.notifier.forgot_strays", level=logging.WARNING, count=forgotten)
-        return forgotten
+        try:
+            notices = sorted(self.store.read(), key=lambda notice: notice.id)
+        except (OSError, ValueError):
+            return 0
+        self.pusher.clear(notices, lambda notice: notice.delivered_by is Delivery.WEB, self._clock())
+        if self.is_watched():
+            return 0  # the open web app shows them
+        pushed, to_mac = self.pusher.send(notices, settings.pushes, event_route, self._clock())
+        if to_mac:
+            self.deliver(to_mac, Delivery.DAEMON)  # the Mac app showed it: the daemon's notifier doesn't again
+        return pushed
+
+    def kick_push(self) -> None:
+        """Push in the background, so recording a notice never waits for the relay; one sender at a time."""
+        if not self.push_in_background:
+            return
+        self._push_again.set()
+        if not self._push_busy.acquire(blocking=False):
+            return
+
+        def run() -> None:
+            try:
+                while self._push_again.is_set():
+                    self._push_again.clear()
+                    self.post_push()
+            finally:
+                self._push_busy.release()
+
+        threading.Thread(target=run, name="hz-notify-push", daemon=True).start()
+
+    def push_status(self) -> _push.PushStatus:
+        """Whether notices are pushed, which kinds, to which devices; never a token or key."""
+        settings = (self._refresh_chat_settings or self._refresh_settings)()
+        return _push.status(self.push_feature(), settings, self.pusher.devices())
+
+    def push_register(self, **values: str) -> _push.PushStatus:
+        """Register a device for pushes, or rotate its token.
+
+        Raises:
+            HeinzelError: If the feature is off, or the registration is malformed or refused.
+        """
+        if not self.push_feature():
+            raise HeinzelError(_push.NEEDS_FEATURE)
+        self.pusher.register(values, self._clock())
+        return self.push_status()
+
+    def push_unregister(self, device: str) -> _push.PushStatus:
+        """Forget a device here and at the relay."""
+        self.pusher.unregister(device)
+        return self.push_status()
+
+    def _end_leftover_instances(self, *, install: bool = True) -> None:
+        """End Heinzel Notifier processes that outlived any notification, after putting the bundled app in place."""
+        look_after(self.notifier, self.store.directory, self._clock(), install=install)
 
     def recover(self, *, apply: bool) -> Recovered:
         """Archive and restart a durable store a legacy writer overwrote; refuse every other shape untouched.
@@ -773,13 +816,7 @@ class NotifyService(Notifications):
 
     def clean(self) -> Cleaned:
         """End every leftover Heinzel Notifier process (ones that ran longer than five minutes)."""
-        notifier = self.notifier
-        if notifier.name != HEINZEL or notifier.app is None:
-            return Cleaned(ended=0, running=0, unregistered=0)
-        ended = notifier.app.clean()
-        return Cleaned(
-            ended=ended, running=len(notifier.app.instances()), unregistered=notifier.app.unregister_strays()
-        )
+        return clean(self.notifier)
 
     def _release(self, notices: Sequence[Notice]) -> None:
         """Hand claimed notices back, so they are due again."""
@@ -863,18 +900,7 @@ class NotifyService(Notifications):
         path = state = previous = detail = None
         steps: list[str] = []
         if notifier.name == HEINZEL and notifier.app is not None:
-            previous = notifier.app.inspect().state
-            failed = notifier.app.rebuild()  # a source checkout: the bundled app may predate its sources
-            try:
-                installed = notifier.app.ensure() if failed is None else None
-            except OSError as exc:
-                msg = f"Heinzel Notifier can't be installed in {notifier.app.path}: {exc.strerror or exc}"
-                raise HeinzelError(msg) from exc
-            if installed is None:  # never copy a bundle the rebuild could not bring up to date
-                path, state = str(notifier.app.path), "outdated" if previous != "missing" else "missing"
-                detail = f"building it failed ({failed}); install the Xcode Command Line Tools: xcode-select --install"
-            else:
-                path, state, detail = str(installed.path), installed.state, installed.detail or None
+            path, state, previous, detail = install_app(notifier.app)
         problem = notifier.post("Notifications work", "This is how hz tells you that a draft is ready.", asking=True)
         self.store.native_result(self._clock(), problem)
         if problem is not None:
@@ -909,24 +935,16 @@ class NotifyService(Notifications):
         return NoticeList(notices=notices, waiting=waiting, native=self.notifier.detail)
 
     def ack(self, ids: Sequence[str]) -> Delivered:
-        """Mark notices as shown by the web app."""
-        return Delivered(delivered=[notice.id for notice in self.deliver(ids, Delivery.WEB)])
+        """Mark notices as shown by the web app; they are then cleared from the devices they were pushed to."""
+        delivered = Delivered(delivered=[notice.id for notice in self.deliver(ids, Delivery.WEB)])
+        if delivered.delivered:
+            self.kick_push()
+        return delivered
 
     def health(self) -> list[Check]:
         """Report durable store integrity and how notices reach you, without changing notification state."""
         if problem := self.store.integrity_problem():
-            fix = (
-                "Preserve the store for recovery review; "
-                "use a coherent trusted backup if replay evidence is damaged. "
-                "Do not delete its marker or rebuild replay keys."
-            )
-            if problem == INTEGRITY_LEGACY:
-                fix = (
-                    "Restore a coherent trusted backup if you have one; otherwise run "
-                    "`hz system notify recover --apply` in your own terminal, which archives the store with a receipt "
-                    "and starts a new replay-key set. Do not delete its marker or rebuild replay keys by hand."
-                )
-            return [Check(name="notification store", status=Status.DOWN, detail=problem, fix=fix)]
+            return [Check(name="notification store", status=Status.DOWN, detail=problem, fix=integrity_fix(problem))]
         settings = self.settings
         if not settings.enabled:
             return [Check(name="notifications", status=Status.UP, detail="off ([system.notify] enabled = false)")]
@@ -951,90 +969,13 @@ class NotifyService(Notifications):
                 )
             )
         if settings.native and notifier.name == HEINZEL and notifier.app is not None:
-            checks.extend(_app_checks(notifier.app))
+            checks.extend(app_checks(notifier.app))
         return checks
-
-
-def _app_checks(app: NotifierApp) -> list[Check]:
-    """Heinzel Notifier: installed and current, not quarantined, allowed by macOS."""
-    installed = app.inspect()  # doctor reads; installing is what a notification or setup does
-    if installed.state == "missing":
-        return [
-            Check(
-                name="heinzel notifier",
-                status=Status.UP,
-                detail=installed.detail,
-                fix="hz system notify install installs it now and sends a test",
-            )
-        ]
-    if installed.state == "outdated":
-        checks = [
-            Check(
-                name="heinzel notifier",
-                status=Status.DEGRADED,
-                detail=f"{app.path}: {installed.detail}; the next notification replaces it",
-                fix="hz system notify install",
-            )
-        ]
-    else:
-        checks = [Check(name="heinzel notifier", status=Status.UP, detail=f"{app.path} ({installed.state})")]
-    leftover = [instance for instance in app.instances() if instance.stale]
-    if leftover:
-        checks.append(
-            Check(
-                name="heinzel notifier processes",
-                status=Status.DEGRADED,
-                detail=f"{len(leftover)} Heinzel Notifier process(es) have run for over {STALE_AFTER // 60} minutes, "
-                "though each should end within a minute; an older build left them running",
-                fix="hz system notify clean",
-            )
-        )
-    else:
-        checks.append(Check(name="heinzel notifier processes", status=Status.UP, detail="none left running"))
-    if app.quarantined():
-        checks.append(
-            Check(
-                name="heinzel notifier quarantine",
-                status=Status.DEGRADED,
-                detail="the app carries macOS's quarantine flag, so Gatekeeper may stop it; hz installs it without one",
-                fix=f'xattr -d {QUARANTINE} "{app.path}"',
-            )
-        )
-    status = app.status()
-    if status == "denied":
-        checks.append(
-            Check(name="heinzel notifier permission", status=Status.DEGRADED, detail=DENIED_DETAIL, fix=DENIED_FIX)
-        )
-    elif status == "not-determined":
-        checks.append(
-            Check(
-                name="heinzel notifier permission",
-                status=Status.UP,
-                detail="macOS hasn't asked yet; it asks with the first notification",
-                fix="hz system notify install",
-            )
-        )
-    else:
-        checks.append(Check(name="heinzel notifier permission", status=Status.UP, detail=status))
-    return checks
 
 
 def event_route(notice: Notice) -> str:
     """The notice's route with its id, so the app can open on the notice (`?event=<id>`)."""
     return f"{notice.route}{'&' if '?' in notice.route else '?'}event={notice.id}"
-
-
-def _open(command: list[str]) -> None:
-    """Start `command` (an argument list, no shell) without waiting for it.
-
-    Raises:
-        HeinzelError: If its program isn't on this machine's PATH.
-    """
-    executable = shutil.which(command[0])
-    if executable is None:
-        msg = f"{command[0]} isn't on this machine's PATH"
-        raise HeinzelError(msg)
-    subprocess.Popen([executable, *command[1:]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603 - a fixed program and URL, no shell
 
 
 def _no_url(route: str) -> str | None:  # noqa: ARG001 - the web app has no stable address yet

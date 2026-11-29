@@ -51,8 +51,13 @@ if [[ "$cloud_sign_in" == YES || "$widget_refresh" == YES ]]; then
         printf '%s\n' 'iCloud sign-in requires separate Mac app and widget provisioning profiles.' >&2
         exit 2
     fi
-    signing+=("CODE_SIGN_STYLE=Manual" "CODE_SIGN_IDENTITY=Apple Development"
-        "HEINZEL_MAC_ENTITLEMENTS=App/MacCloudSignIn.entitlements"
+    if [[ "$distribution" == development ]]; then
+        signing+=("CODE_SIGN_STYLE=Manual" "CODE_SIGN_IDENTITY=Apple Development" "HEINZEL_APS_ENVIRONMENT=development")
+    else
+        # Developer ID: the profile's application identifier is named explicitly, nothing is injected.
+        signing+=("HEINZEL_MAC_WIDGET_ENTITLEMENTS=Widgets/MacWidgetGroupCloud.entitlements")
+    fi
+    signing+=("HEINZEL_MAC_ENTITLEMENTS=App/MacCloudSignIn.entitlements"
         "HEINZEL_MAC_PROFILE=$HEINZEL_MAC_PROFILE"
         "HEINZEL_MAC_WIDGET_PROFILE=$HEINZEL_MAC_WIDGET_PROFILE")
 fi
@@ -61,10 +66,11 @@ if [[ "$widget_refresh" == YES ]]; then
         "HEINZEL_MAC_WIDGET_ENTITLEMENTS=Widgets/MacWidgetRefresh.entitlements")
 fi
 if [[ "$distribution" == developer-id ]]; then
+    # iCloud sign-in needs the Developer ID provisioning profiles; without it, no profile may be embedded.
     if [[ ! ${HEINZEL_MAC_SIGNING_TEAM:-} =~ ^[A-Z0-9]{10}$ ||
-          -z ${HEINZEL_MAC_NOTARY_PROFILE:-} || "$cloud_sign_in" != NO || "$widget_refresh" != NO ||
-          -n ${HEINZEL_MAC_PROFILE:-} || -n ${HEINZEL_MAC_WIDGET_PROFILE:-} ]]; then
-        printf '%s\n' 'Developer ID requires a signing Team and notary profile, using only the Mac local widget group.' >&2
+          -z ${HEINZEL_MAC_NOTARY_PROFILE:-} || "$widget_refresh" != NO ||
+          ( "$cloud_sign_in" == NO && ( -n ${HEINZEL_MAC_PROFILE:-} || -n ${HEINZEL_MAC_WIDGET_PROFILE:-} ) ) ]]; then
+        printf '%s\n' 'Developer ID requires a signing Team and notary profile, and app profiles only for iCloud sign-in.' >&2
         exit 2
     fi
     # Use the explicit app and widget entitlements without Xcode adding debugger access.
@@ -82,20 +88,47 @@ stage="$(mktemp -d "$out/.package.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 candidate="$stage/${archive##*/}"
 revision=$(git rev-parse HEAD)
-xcodebuild -scheme Heinzel -configuration Release -destination 'generic/platform=macOS' \
-    -derivedDataPath "$out" ARCHS=arm64 MARKETING_VERSION="$version" HEINZEL_MANAGED_INSTALL=YES \
-    HEINZEL_SOURCE_REVISION="$revision" \
-    HEINZEL_MAC_WIDGET_REFRESH="$widget_refresh" \
-    HEINZEL_HTTPS_LINKS="$https_links" HEINZEL_ICLOUD_SIGN_IN="$cloud_sign_in" ${signing[@]+"${signing[@]}"} build -quiet
 app="$stage/Heinzelmaennchen.app"
-/usr/bin/ditto "$out/Build/Products/Release/Heinzel.app" "$app"
+# A resumed notarization (HEINZEL_MAC_NOTARY_RESUME) continues with the signed bytes an earlier job submitted:
+# no rebuild, no second signature, no second submission (apple/scripts/notary.py).
+resume=${HEINZEL_MAC_NOTARY_RESUME:-}
+if [[ -n "$resume" ]]; then
+    if [[ "$distribution" != developer-id || ! -f "$resume/notarize.zip" || ! -f "$resume/notary.json" ]]; then
+        printf '%s\n' 'A notarization resume needs a Developer ID build and its recorded submission.' >&2
+        exit 2
+    fi
+    /usr/bin/ditto -x -k "$resume/notarize.zip" "$stage"
+else
+    xcodebuild -scheme Heinzel -configuration Release -destination 'generic/platform=macOS' \
+        -derivedDataPath "$out" ARCHS=arm64 MARKETING_VERSION="$version" HEINZEL_MANAGED_INSTALL=YES \
+        HEINZEL_SOURCE_REVISION="$revision" \
+        HEINZEL_MAC_WIDGET_REFRESH="$widget_refresh" \
+        HEINZEL_HTTPS_LINKS="$https_links" HEINZEL_ICLOUD_SIGN_IN="$cloud_sign_in" ${signing[@]+"${signing[@]}"} build -quiet
+    /usr/bin/ditto "$out/Build/Products/Release/Heinzel.app" "$app"
+fi
 /usr/bin/codesign --verify --strict --deep "$app"
 if [[ "$distribution" == developer-id ]]; then
-    python3 scripts/verify-macos-developer-id.py "$app" "$HEINZEL_MAC_SIGNING_TEAM" "$version" "$revision"
-    /usr/bin/ditto -c -k --keepParent "$app" "$stage/notarize.zip"
-    xcrun notarytool submit "$stage/notarize.zip" --keychain-profile "$HEINZEL_MAC_NOTARY_PROFILE" \
-        ${notary_keychain[@]+"${notary_keychain[@]}"} \
-        --wait --timeout 20m --output-format json > "$stage/notary.json"
+    python3 scripts/verify-macos-developer-id.py "$app" "$HEINZEL_MAC_SIGNING_TEAM" "$version" "$revision" \
+        --cloud-sign-in "$cloud_sign_in"
+    if [[ -n "$resume" ]]; then
+        cp -- "$resume/notarize.zip" "$resume/notary.json" "$stage/"
+    else
+        /usr/bin/ditto -c -k --keepParent "$app" "$stage/notarize.zip"
+    fi
+    # The submission id is recorded before any wait; a wait past its budget keeps the signed bytes and the record
+    # (HEINZEL_MAC_NOTARY_PENDING) and exits 75, so a later job waits for the same submission.
+    python3 scripts/notary.py submit "$stage/notarize.zip" --record "$stage/notary.json" \
+        --keychain-profile "$HEINZEL_MAC_NOTARY_PROFILE" ${notary_keychain[@]+"${notary_keychain[@]}"} >/dev/null
+    notarized=0
+    python3 scripts/notary.py wait --record "$stage/notary.json" --budget "${HEINZEL_MAC_NOTARY_BUDGET:-1500}" \
+        --keychain-profile "$HEINZEL_MAC_NOTARY_PROFILE" ${notary_keychain[@]+"${notary_keychain[@]}"} || notarized=$?
+    if [[ $notarized == 75 && -n ${HEINZEL_MAC_NOTARY_PENDING:-} ]]; then
+        mkdir -p -- "$HEINZEL_MAC_NOTARY_PENDING"
+        cp -- "$stage/notarize.zip" "$stage/notary.json" "$HEINZEL_MAC_NOTARY_PENDING/"
+    fi
+    if [[ $notarized != 0 ]]; then
+        exit "$notarized"
+    fi
     # A successful submission is not an Accepted decision.
     [[ $(/usr/bin/plutil -extract status raw -o - "$stage/notary.json") == Accepted ]] || {
         printf '%s\n' 'Apple did not accept the Mac app for notarization.' >&2
@@ -121,18 +154,19 @@ if [[ "$archived_cloud" != "$cloud_sign_in" ]]; then
     exit 1
 fi
 if [[ "$cloud_sign_in" == YES || "$widget_refresh" == YES ]]; then
-    python3 scripts/verify-macos-cloud.py "$archived_app" "$HEINZEL_MAC_SIGNING_TEAM" "$widget_refresh"
+    python3 scripts/verify-macos-cloud.py "$archived_app" "$HEINZEL_MAC_SIGNING_TEAM" "$widget_refresh" "$distribution"
 fi
 if [[ "$distribution" == developer-id ]]; then
-    python3 scripts/verify-macos-developer-id.py "$archived_app" "$HEINZEL_MAC_SIGNING_TEAM" "$version" "$revision"
+    python3 scripts/verify-macos-developer-id.py "$archived_app" "$HEINZEL_MAC_SIGNING_TEAM" "$version" "$revision" \
+        --cloud-sign-in "$cloud_sign_in"
     xcrun stapler validate "$archived_app"
     /usr/sbin/spctl --assess --type execute "$archived_app"
     if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
         submission=$(/usr/bin/plutil -extract id raw -o - "$stage/notary.json")
         [[ "$submission" =~ ^[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$ ]]
         digest=$(/usr/bin/shasum -a 256 "$candidate")
-        printf 'Swift v%s (%s), archive SHA-256 %s, notary submission %s Accepted. Extracted app and widget signatures, App Group, ticket and Gatekeeper verified.\n' \
-            "$version" "$revision" "${digest%% *}" "$submission" >> "$GITHUB_STEP_SUMMARY"
+        printf 'Swift v%s (%s), archive SHA-256 %s, notary submission %s Accepted. Extracted app and widget signatures, App Group, ticket and Gatekeeper verified. iCloud sign-in: %s.\n' \
+            "$version" "$revision" "${digest%% *}" "$submission" "$cloud_sign_in" >> "$GITHUB_STEP_SUMMARY"
     fi
 fi
 mv -f -- "$candidate" "$archive"

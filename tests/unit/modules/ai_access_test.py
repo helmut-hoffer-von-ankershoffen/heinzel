@@ -283,6 +283,28 @@ def test_a_claude_code_test_answers_through_the_chat_admission_and_names_the_rel
     assert (result.ok, result.detail) == (True, "OK (Claude Code 2.1.321)")
 
 
+def test_a_claude_code_test_truncates_a_long_answer(tmp_path):
+    result = claude(tmp_path, "true", answer=" " + "A" * 150 + "B" * 150 + " ").test()
+    assert (result.ok, result.detail) == (True, "A" * 150 + "B" * 50 + " (Claude Code 2.1.321)")
+
+
+def test_a_claude_code_test_keeps_an_ambient_api_key_out_of_every_child(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ambient")
+    access = claude(tmp_path, "true")
+    answer = access._execute
+    environments: list[object] = []
+
+    def execute(command, **options):
+        environments.append(options.get("env"))
+        return answer(command, **options)
+
+    access._execute = execute
+    assert access.test().ok
+    assert len(environments) >= 4  # auth status, version, help and the answer each started a child
+    assert all(isinstance(env, dict) and "ANTHROPIC_API_KEY" not in env for env in environments)
+    assert "sk-ambient" not in repr(environments)
+
+
 @pytest.mark.parametrize(
     ("changes", "words"),
     [
@@ -566,3 +588,64 @@ def test_a_broken_option_and_an_unwritable_result_are_logged_as_named_events(set
     assert events["ai.access.option_failed"].error == "RuntimeError"
     assert (events["ai.access.option_failed"].option, events["ai.access.option_failed"].call) == ("acme", "test")
     assert events["ai.access.keep_test_failed"].option == "acme"
+
+
+@pytest.fixture
+def own_state(monkeypatch, tmp_path):
+    """The model listing cache of these tests lives in their own state folder."""
+    monkeypatch.setenv("HZ_STATE_DIR", str(tmp_path))
+
+
+def test_suggested_models_are_the_key_s_listing_newest_first_with_chat_models_only(monkeypatch, caplog, own_state):
+    monkeypatch.setenv("HZ_CREDENTIAL_AI_ACCESS_API_KEY", "sk-listing")
+    listing_body = {
+        "data": [
+            {"id": "claude-haiku-4-5", "created_at": "2025-10-01T00:00:00Z"},
+            {"id": "claude-opus-5-5", "created_at": "2026-11-01T00:00:00Z"},
+            {"id": "claude-sonnet-5-5", "created_at": "2026-10-01T00:00:00Z"},
+        ]
+    }
+    option = pydantic("anthropic:claude-haiku-4-5", get=lambda _url, _headers: json.dumps(listing_body).encode())
+    with caplog.at_level(logging.DEBUG):
+        assert option.test().ok
+    suggested = option.status().suggested
+    assert suggested == ["anthropic:claude-opus-5-5", "anthropic:claude-sonnet-5-5", "anthropic:claude-haiku-4-5"]
+    assert "sk-listing" not in caplog.text
+
+
+def test_openai_suggestions_skip_models_that_cannot_chat(monkeypatch, own_state):
+    monkeypatch.setenv("HZ_CREDENTIAL_AI_ACCESS_API_KEY", "sk-listing")
+    body = {
+        "data": [
+            {"id": "text-embedding-3-large", "created": 300},
+            {"id": "gpt-5", "created": 200},
+            {"id": "whisper-1", "created": 400},
+            {"id": "gpt-4o-mini-tts", "created": 500},
+            {"id": "o3", "created": 100},
+        ]
+    }
+    option = pydantic("openai:gpt-5", get=lambda _url, _headers: json.dumps(body).encode())
+    assert option.test().ok
+    assert option.status().suggested == ["openai:gpt-5", "openai:o3"]
+
+
+def test_without_a_listing_the_suggestions_are_the_current_defaults(own_state):
+    from heinzel.modules.ai.access._models import DEFAULT_MODELS
+
+    assert pydantic(None).status().suggested == list(DEFAULT_MODELS)
+    assert pydantic("anthropic:claude-sonnet-4-5").status().suggested == list(DEFAULT_MODELS)  # never tested: offline
+    assert all(":" in model for model in DEFAULT_MODELS)
+    assert not any("4-5" in model for model in DEFAULT_MODELS)  # not the stale 2025 list
+
+
+def test_an_endpoint_s_suggestions_are_its_own_listing_unfiltered(monkeypatch, own_state):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    body = b'{"data": [{"id": "llama3.1:8b"}, {"id": "qwen3:14b"}]}'
+    option = pydantic("llama3.1:8b", base_url="http://localhost:11434/v1/", get=lambda _url, _headers: body)
+    assert option.test().ok
+    assert option.status().suggested == ["llama3.1:8b", "qwen3:14b"]
+
+
+@pytest.mark.usefixtures("own_state")
+def test_an_unlisted_endpoint_suggests_nothing_rather_than_vendor_defaults():
+    assert pydantic("llama3.1:8b", base_url="http://localhost:11434/v1/").status().suggested == []

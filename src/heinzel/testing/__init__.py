@@ -23,9 +23,9 @@ run in that order, and each test has its level's timeout (`TIMEOUTS`) unless it 
 
 import json
 import os
-from collections.abc import Callable, Iterable, MutableMapping
+from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import pytest
 
@@ -114,6 +114,19 @@ OWN_DIRECTORIES = (
 )
 """Each test gets its own empty directory for each of these."""
 
+HOME_CACHES = (
+    ("UV_CACHE_DIR", "XDG_CACHE_HOME", ".cache/uv"),
+    ("UV_PYTHON_INSTALL_DIR", "XDG_DATA_HOME", ".local/share/uv/python"),
+    ("PLAYWRIGHT_BROWSERS_PATH", None, "Library/Caches/ms-playwright"),
+    ("PLAYWRIGHT_BROWSERS_PATH", None, ".cache/ms-playwright"),
+    ("NPM_CONFIG_CACHE", None, ".npm"),
+)
+"""Download caches that stay where they are when a test gets its own HOME (`isolate_home`): the variable that moves
+one, the XDG variable that already moved it elsewhere, and its default place in the home. Never Heinzel's state."""
+
+HOME_SETTINGS = ("Library", "Applications")
+"""Folders of a home, besides its dot folders, where installed apps and their settings live."""
+
 
 @dataclass(frozen=True, slots=True)
 class Result:
@@ -126,6 +139,77 @@ class Result:
     def json(self) -> Any:  # noqa: ANN401 - whatever the command printed
         """The output parsed as JSON (the command must have run with `--json`, which `hz(...)` adds)."""
         return json.loads(self.output)
+
+
+class _Invoked(Protocol):
+    exit_code: int
+    output: str
+
+
+def cli_error_message(result: _Invoked) -> str | None:
+    """The message of a failed `hz` command, the same for text output and for `--json`; None when it succeeded.
+
+    `result` is what `hz(...)` or Typer's `CliRunner().invoke` returns. A failure prints `Error: <message>` as text, and
+    under `--json` (from 0.9.59) one JSON object `{"error": <message>, "code": ...}` on stderr: both give `<message>`.
+    Any other failure output (a usage error, a bug report) comes back stripped, as it is. Plugin tests read a failure
+    with this instead of matching either shape.
+
+    ```python
+    def test_without_a_login_the_command_says_how_to_log_in(hz):
+        assert "gh auth login" in cli_error_message(hz("github", "digest"))
+    ```
+    """
+    if result.exit_code == 0:
+        return None
+    text = result.output.strip()
+    try:
+        parsed: object = json.loads(text)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict) and isinstance(error := cast("dict[str, object]", parsed).get("error"), str):
+        return error
+    before, said, rest = text.partition("Error:")
+    glyph = before.strip()  # a terminal may show the Heinzel glyph first
+    return rest.strip() if said and len(glyph) <= 1 and not glyph.isalnum() else text
+
+
+def account_home() -> "Path":
+    """The home of the account that runs the tests, from the user database: what HOME was before any test moved it."""
+    import pwd  # noqa: PLC0415 - POSIX only, like the suites that guard their home
+    from pathlib import Path  # noqa: PLC0415 - see the note on imports above
+
+    return Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+
+
+def reaching_home(environ: Mapping[str, str], home: "Path", names: Iterable[str]) -> list[str]:
+    """The variables among `names` that lead into `home`: the home itself, or its dot folders, Library or Applications.
+
+    HOME missing counts too, since `Path.home()` then falls back to the account's home. A folder elsewhere in the home
+    (a checkout's own temporary folder) is fine.
+    """
+    from pathlib import Path  # noqa: PLC0415 - see the note on imports above
+
+    found: list[str] = []
+    for name in names:
+        value = environ.get(name)
+        if not value:
+            if name == "HOME":
+                found.append(name)
+            continue
+        path = Path(value).expanduser().resolve()
+        inside = path.relative_to(home).parts if path.is_relative_to(home) else None
+        if inside is not None and (not inside or inside[0].startswith(".") or inside[0] in HOME_SETTINGS):
+            found.append(name)
+    return found
+
+
+def isolate_home(monkeypatch: pytest.MonkeyPatch, directory: "Path", home: "Path") -> None:
+    """Give a test the empty `directory` as its HOME; the download caches of `home` (`HOME_CACHES`) stay in use."""
+    for name, moved_by, place in HOME_CACHES:
+        if name not in os.environ and not (moved_by and os.environ.get(moved_by)) and (home / place).is_dir():
+            monkeypatch.setenv(name, str(home / place))
+    directory.mkdir(mode=0o700, exist_ok=True)
+    monkeypatch.setenv("HOME", str(directory))
 
 
 def pin_terminal(environ: MutableMapping[str, str]) -> None:
@@ -253,7 +337,8 @@ def assert_adapter(adapter: object, capability: str, modes: Iterable[str] = ("re
 
     The kernel checks the same when it registers an adapter; this runs it in a plugin's own unit tests, and also
     compares each method's parameters and their defaults with the protocol's, which the kernel does not. Methods the
-    adapter declares unsupported (ADR 0159), and optional ones it doesn't define (ADR 0160), are skipped.
+    adapter declares unsupported (ADR 0159), and optional ones it doesn't define (ADR 0160), are skipped; a keyword a
+    method grew by (ADR 0178) may be left out.
 
     Raises:
         AssertionError: Naming every method of those modes the adapter lacks or declares with other parameters.
@@ -261,6 +346,7 @@ def assert_adapter(adapter: object, capability: str, modes: Iterable[str] = ("re
     """
     from heinzel.kernel import CAPABILITIES  # noqa: PLC0415 - see the module comment
     from heinzel.kernel.ai._capabilities import declared_unsupported  # noqa: PLC0415 - see the module comment
+    from heinzel.spec._capability_types import grown_keywords, older  # noqa: PLC0415 - see the module comment
 
     spec = CAPABILITIES.get(capability)
     if spec is None:
@@ -278,7 +364,7 @@ def assert_adapter(adapter: object, capability: str, modes: Iterable[str] = ("re
             continue
         expected = _parameters(getattr(spec.protocol, name))
         found = _parameters(method)
-        if found != expected:
+        if found != older(expected, found, grown_keywords(spec, name)):
             problems.append(f"{name} takes ({', '.join(found)}), the protocol ({', '.join(expected)})")
     if problems:
         label = adapter.__name__ if isinstance(adapter, type) else type(adapter).__name__

@@ -34,14 +34,14 @@ dev = [
     { include-group = "test" },
     "bump-my-version>=1.6.7,<2",
     "commitizen>=4.10.0,<5",
-    "git-cliff>=2.14.0,<3",
+    "git-cliff>=2.14.0,<3", # release.sh writes the changelog with it
     "mypy>=1.19.0,<3",
     "pip-audit>=2.10.0,<3",
     "pyright[nodejs]>=1.1.414", # Node.js from a locked wheel, instead of a download at the first run
     "ruff>=0.14.8,<1",
     "shellcheck-py>=0.10",
     "types-pyyaml>=6.0.12",
-    "typos>=1.51",
+    "typos==1.51.1", # heinzel-plugin-tools 0.4.2 pins it (scripts/plugin-tooling-requirements.txt)
     "zizmor>=1.31",
 ]
 # The documentation site and the recordings of every plugin's page (ADR 0082): `make docs-site`, `make docs-record`.
@@ -222,6 +222,9 @@ body = """
 ### {{ group | striptags | trim | upper_first }}
 {% for commit in commits %}
 - {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}]({{ self::remote_url() }}/commit/{{ commit.id }})){% if commit.breaking and commit.breaking_description and commit.breaking_description != commit.message %} — **Breaking:** {{ commit.breaking_description | split(pat="\n\n") | first | trim | replace(from="\n", to=" ") }}{% endif %}
+{%- if version %}{% for footer in commit.footers %}{% if footer.token == "Screenshot" and footer.value is matching("^[a-z0-9][a-z0-9.-]{0,79}\\.png$") %}
+  ![{{ commit.message | upper_first }}](/changelog-media/{{ version | trim_start_matches(pat="v") }}/{{ footer.value }})
+{%- endif %}{% endfor %}{% endif %}
 {%- endfor %}
 {% endfor %}
 """
@@ -276,6 +279,7 @@ CPY = "CPY" # ruff rule prefix (flake8-copyright)
 Prompty = "Prompty" # a prompt file format, cited in docs/research/workflow-contracts.md
 Univeral = "Univeral" # Chrome DevTools Protocol parameter, misspelled by Chrome itself
 intoto = "intoto" # in-toto attestations, as in provenance.intoto.jsonl
+normale = "normale" # French, "école normale" in the team short-name vectors
 
 [tool.typos.default]
 extend-ignore-re = [
@@ -284,4 +288,4 @@ extend-ignore-re = [
 ]
 
 [tool.typos.files]
-extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md"] # plugins own their sources and docs; the two German legal pages are not English
+extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md", "src/heinzel/modules/ui/browser/cookie/public_suffix_list.dat", "apple/tests/fixtures/push-sealed.json"] # plugins own their sources and docs; the two German legal pages are not English; the Public Suffix List is domain names, not words; the push fixture is sealed bytes

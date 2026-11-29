@@ -1,5 +1,10 @@
 """Compile installed playbook material into an inert, provenance-labelled chat draft (ADR 0109)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._playbooks",
+    "heinzel.modules.heinzel._session_crud",
+]
+
 import hashlib
 import json
 import re

@@ -16,8 +16,10 @@ from heinzel import ChatDraftTemplate, CurrentUser, Module
 from heinzel.heads import web
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._user_chat import UserChatService
+from heinzel.testing import scaled
 from tests._fake_claude import CLAUDE_PRELUDE
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
+from tests.e2e._person import known_person
 from tests.e2e.docs_test import GuardedCommand
 from tests.e2e.durable_five_minute_journey_test import BROWSER_CACHE, web_build
 from tests.unit.modules.user_chat_test import FixtureConfig
@@ -52,6 +54,7 @@ def _assert_inert_workshop(kernel, result, digest):
 def test_mounted_workshop_discovers_chat_draft_without_grant(make_kernel, tmp_path, monkeypatch, engine):
     web_build.ensure_built()
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(BROWSER_CACHE))
+    known_person(monkeypatch)
     source = "Ask what information and output the person wants before proposing an inert draft."
     digest = hashlib.sha256(source.encode()).hexdigest()
     module = Module("fixture", "Fixture")
@@ -112,7 +115,7 @@ print(json.dumps({{'type':'result','subtype':'success','is_error':False,
     thread = threading.Thread(target=lambda: web.serve(kernel, port=0, browser=False, announce=announce), daemon=True)
     thread.start()
     try:
-        assert ready.wait(15)
+        assert ready.wait(scaled(15))
         token = parse_qs(urlsplit(urls[0]).fragment).get("token", [""])[0]
         assert token
         command = [
@@ -137,5 +140,5 @@ print(json.dumps({{'type':'result','subtype':'success','is_error':False,
     finally:
         if RecordedServer.instances:
             RecordedServer.instances[0].should_exit = True
-        thread.join(15)
+        thread.join(scaled(15))
         assert not thread.is_alive()

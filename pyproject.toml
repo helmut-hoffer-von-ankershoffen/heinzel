@@ -19,7 +19,7 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
     "Typing :: Typed",
 ]
-dependencies = ["croniter>=6.2.4", "fastapi>=0.161", "keyring>=25.6", "mcp>=2.3", "packaging>=25.0", "platformdirs>=4.5", "pluggy>=1.6.0,<2", "psutil==7.2.2", "pydantic>=2.12.0,<3", "pydantic-ai-slim==2.61.0", "pydantic-settings>=2.11.0,<3", "pyyaml>=6.0.3,<7", "rich>=14.2.0", "tomlkit>=0.13", "typer>=0.23.0", "uv==0.13.7", "uvicorn>=0.54", "wsproto>=1.3"]
+dependencies = ["croniter>=6.2.4", "cryptography>=50.0", "fastapi>=0.161", "keyring>=25.6", "mcp>=2.3", "packaging>=25.0", "platformdirs>=4.5", "pluggy>=1.6.0,<2", "psutil==7.2.2", "pydantic>=2.12.0,<3", "pydantic-ai-slim==2.61.0", "pydantic-settings>=2.11.0,<3", "pyyaml>=6.0.3,<7", "rich>=14.2.0", "tomlkit>=0.13", "typer>=0.23.0", "uv==0.13.7", "uvicorn>=0.54", "wsproto>=1.3"]
 
 [project.optional-dependencies]
 # A vendor's client for the `pydantic-ai` AI access option (ADR 0050, 0057); the core imports only pydantic_ai.
@@ -45,7 +45,7 @@ Issues = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/issues"
 # Isolated wheel and editable backends, prepared before builds (ADR 0125); never runtime dependencies.
 build = ["hatchling>=1.32.4", "editables>=0.5", "nodejs-wheel-binaries==24.19.0"]
 # What the unit, integration and e2e tests need, and no more: CI installs only this group for the test matrix.
-test = ["coverage>=7.12", "httpx>=0.28", "hypothesis>=6.140", "jsonschema>=4.26", "markdown>=3.10", "pydantic-ai-slim[anthropic,openai]==2.61.0", "prek>=0.2", "pytest>=9.0.3,<10", "pytest-timeout>=2.4.0,<3", "pytest-xdist>=3.8", "types-psutil>=7.2.2.20260906"]
+test = ["coverage>=7.12", "git-cliff>=2.14.0,<3", "httpx>=0.28", "hypothesis>=6.140", "jsonschema>=4.26", "markdown>=3.10", "pydantic-ai-slim[anthropic,openai]==2.61.0", "prek>=0.2", "pytest>=9.0.3,<10", "pytest-timeout>=2.4.0,<3", "pytest-xdist>=3.8", "types-psutil>=7.2.2.20260906"]
 # Fuzzing the contract parser (`make fuzz`, weekly in CI); atheris has wheels for x86_64 Linux, Python 3.14 and older; paused on 3.15.
 fuzz = ["atheris>=3.1; sys_platform == 'linux' and platform_machine == 'x86_64' and python_version < '3.15'"]
 dev = [
@@ -53,7 +53,7 @@ dev = [
     "bump-my-version>=1.6.7,<2",
     "commitizen>=4.10.0,<5",
     "copier>=9.19",
-    "git-cliff>=2.14.0,<3",
+    "git-cliff>=2.14.0,<3", # release.sh writes the changelog with it
     "import-linter>=2.5",
     "mypy>=1.19.0,<3",
     "pip-audit>=2.10.0,<3",
@@ -62,7 +62,7 @@ dev = [
     "shellcheck-py>=0.10",
     "types-croniter>=6.2.4",
     "types-pyyaml>=6.0.12",
-    "typos>=1.51",
+    "typos==1.51.1", # heinzel-plugin-tools 0.4.2 pins it (scripts/plugin-tooling-requirements.txt)
     "zizmor>=1.31",
 ]
 # The documentation site and the recordings of every plugin's page (ADR 0082): `make docs-site`, `make docs-record`.
@@ -207,7 +207,11 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["heinzel"]
+# A package name, never a directory: a test child that starts where a `heinzel` folder sits (one planted to prove the
+# helper never imports it) would otherwise measure that folder as the source.
+source_pkgs = ["heinzel"]
+# Old module copies the tests load under heinzel's names (tests/fixtures) are inputs, not source.
+omit = ["tests/*"]
 branch = true
 relative_files = true
 # make test runs the suite on xdist workers: subprocesses, measured through coverage's .pth hook into a data file each
@@ -274,6 +278,9 @@ body = """
 ### {{ group | striptags | trim | upper_first }}
 {% for commit in commits %}
 - {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}]({{ self::remote_url() }}/commit/{{ commit.id }})){% if commit.breaking and commit.breaking_description and commit.breaking_description != commit.message %} — **Breaking:** {{ commit.breaking_description | split(pat="\n\n") | first | trim | replace(from="\n", to=" ") }}{% endif %}
+{%- if version %}{% for footer in commit.footers %}{% if footer.token == "Screenshot" and footer.value is matching("^[a-z0-9][a-z0-9.-]{0,79}\\.png$") %}
+  ![{{ commit.message | upper_first }}](/changelog-media/{{ version | trim_start_matches(pat="v") }}/{{ footer.value }})
+{%- endif %}{% endfor %}{% endif %}
 {%- endfor %}
 {% endfor %}
 """
@@ -328,6 +335,7 @@ CPY = "CPY" # ruff rule prefix (flake8-copyright)
 Prompty = "Prompty" # a prompt file format, cited in docs/research/workflow-contracts.md
 Univeral = "Univeral" # Chrome DevTools Protocol parameter, misspelled by Chrome itself
 intoto = "intoto" # in-toto attestations, as in provenance.intoto.jsonl
+normale = "normale" # French, "école normale" in the team short-name vectors
 
 [tool.typos.default]
 extend-ignore-re = [
@@ -336,7 +344,7 @@ extend-ignore-re = [
 ]
 
 [tool.typos.files]
-extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md"] # plugins own their sources and docs; the two German legal pages are not English
+extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md", "src/heinzel/modules/ui/browser/cookie/public_suffix_list.dat", "apple/tests/fixtures/push-sealed.json"] # plugins own their sources and docs; the two German legal pages are not English; the Public Suffix List is domain names, not words; the push fixture is sealed bytes
 
 [tool.importlinter]
 root_packages = ["heinzel"]
@@ -355,9 +363,9 @@ source_modules = ["heinzel.kernel"]
 forbidden_modules = ["heinzel.heads", "heinzel.modules"]
 
 [[tool.importlinter.contracts]]
-name = "The kernel never imports keyring: the keychain backend belongs to system.credential (ADR 0030)"
+name = "The kernel and its services never import keyring: the keychain backend belongs to system.credential (ADR 0030)"
 type = "forbidden"
-source_modules = ["heinzel.kernel"]
+source_modules = ["heinzel.kernel", "heinzel.services", "heinzel.spec"]
 forbidden_modules = ["keyring"]
 
 [[tool.importlinter.contracts]]
@@ -395,7 +403,9 @@ source_modules = ["heinzel.modules"]
 forbidden_modules = [
     "heinzel.kernel.ai._agents", "heinzel.kernel._bindings", "heinzel.kernel.session._chat", "heinzel.kernel._boot", "heinzel.kernel.ai._capabilities", "heinzel.kernel._config", "heinzel.kernel._connected_read", "heinzel.kernel._credentials", "heinzel.kernel._discovery", "heinzel.kernel._duration", "heinzel.kernel._errors", "heinzel.kernel.install._installation", "heinzel.kernel._identity", "heinzel.kernel._jobs",
     "heinzel.kernel._git", "heinzel.kernel.session._presence",
-    "heinzel.kernel._kernel", "heinzel.kernel._lets", "heinzel.kernel._module", "heinzel.kernel._notifications", "heinzel.kernel._org", "heinzel.kernel._progress", "heinzel.kernel.install._release", "heinzel.kernel._settings", "heinzel.kernel.session._session", "heinzel.kernel.session._session_io", "heinzel.kernel.session._session_store", "heinzel.kernel.ai._skills", "heinzel.kernel._signals", "heinzel.kernel.look._soundscapes",
+    # Capabilities stays kernel-internal authority (ADR 0028) at its new runtime homes too.
+    "heinzel.services.core._capabilities", "heinzel.services.core._capability_routing",
+    "heinzel.kernel._kernel", "heinzel.kernel._lets", "heinzel.kernel._module", "heinzel.kernel._notifications", "heinzel.kernel._org", "heinzel.kernel._progress", "heinzel.kernel.install._release", "heinzel.kernel._settings", "heinzel.kernel.session._session", "heinzel.kernel.session._session_store", "heinzel.kernel.ai._skills", "heinzel.kernel._signals", "heinzel.kernel.look._soundscapes",
     "heinzel.kernel._protocols", "heinzel.kernel._spec", "heinzel.kernel._telemetry",
 ]
 allow_indirect_imports = true
@@ -410,8 +420,6 @@ forbidden_modules = ["heinzel.modules"]
 # never a private file. Until the kernel injects them by type, each importing file is listed; the list may only shrink.
 ignore_imports = [
     "heinzel.heads._compose -> heinzel.modules.system.client",
-    # The old path of the MCP tokens, kept for a published `hz system serve` that outlives an in-place update.
-    "heinzel.heads._mcp_tokens -> heinzel.modules.system.client",
     "heinzel.heads.mcp -> heinzel.modules.system.client",
     "heinzel.heads.web -> heinzel.modules.system.client",
     "heinzel.heads.web._auto_update -> heinzel.modules.system.client",

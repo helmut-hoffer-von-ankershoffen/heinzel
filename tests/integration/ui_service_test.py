@@ -3,6 +3,7 @@
 import ast
 import hashlib
 import json
+import logging
 import os
 import plistlib
 import shlex
@@ -10,13 +11,14 @@ import socket
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
 
-from heinzel import Config, HeinzelError, Settings
+from heinzel import Config, HeinzelError, OwnedWebFacts, Settings
 from heinzel.heads.cli import build
 from heinzel.heads.web._supervision import SupervisedWeb
 from heinzel.kernel import (
@@ -27,8 +29,12 @@ from heinzel.kernel import (
     private_socket_directory,
     private_write,
 )
+from heinzel.modules.system.lifecycle import _supervision
 from heinzel.modules.system.lifecycle._service import LABEL, WebService
+from heinzel.modules.system.lifecycle._web_models import SCHEDULE_UNAVAILABLE, UpdateSchedule
 from heinzel.modules.system.runner.chat._policy import refusal
+from heinzel.services.core._origins import MAX_ORIGINS
+from tests._ports import ephemeral_range, unallocated_port
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 TOKEN = "t" * 43
@@ -130,10 +136,8 @@ def service_factory(tmp_path):
             verify=lambda: True,
         )
         manager.service = service
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            port = listener.getsockname()[1]
-        return service, manager, port
+        # Never a released bind(0) port: another worker or an outgoing connection could hold it when the server binds.
+        return service, manager, unallocated_port()
 
     return create
 
@@ -141,6 +145,13 @@ def service_factory(tmp_path):
 @pytest.fixture(params=["darwin", "linux"])
 def service(service_factory, request):
     return service_factory(request.param)
+
+
+def test_the_service_port_is_never_one_the_kernel_allocates_by_itself(service):
+    """A released bind(0) port let another worker's socket take it first; the server then missed attach's deadline."""
+    _, _, port = service
+    low, high = ephemeral_range()
+    assert not low <= port <= high
 
 
 def start_control(service, port, *, restart=lambda: None):
@@ -154,6 +165,228 @@ def start_control(service, port, *, restart=lambda: None):
         url=f"http://127.0.0.1:{port}/#token={TOKEN}",
         restart=restart,
     )
+
+
+def _web_control(service, port, origins):
+    record = json.loads(private_read(service.marker))
+    return SupervisedWeb(
+        service.directory,
+        generation=record["generation"],
+        port=port,
+        instance=INSTANCE,
+        version="1.2.3",
+        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        restart=lambda: None,
+        web_origins=origins,
+    )
+
+
+def test_a_cli_reads_the_listener_and_its_origins_only_from_the_verified_owned_server(service):
+    """`hz tailscale status` in a CLI process sees the web app's real port and loaded origins (ws6g)."""
+    service, _, port = service
+    assert service.web_facts() is None  # nothing installed
+    service.install(port)
+    assert service.web_facts() is None  # installed, no server answers
+    shared = "https://hz.example-tailnet.ts.net"
+    control = _web_control(service, port, lambda: [shared])
+    try:
+        assert service.web_facts() == (port, frozenset({shared}))
+    finally:
+        control.close()
+    assert service.web_facts() is None  # its server is gone
+
+
+@pytest.mark.parametrize(
+    "origins",
+    [
+        ["http://hz.example-tailnet.ts.net"],  # not https
+        ["https://hz.example-tailnet.ts.net/path"],
+        ["https://a\u202e.ts.net"],
+        "https://hz.example-tailnet.ts.net",  # not a list
+        [f"https://hz{n}.example-tailnet.ts.net" for n in range(MAX_ORIGINS + 1)],  # more than any policy holds
+    ],
+)
+def test_malformed_origins_are_never_trusted(service, origins):
+    service, _, port = service
+    service.install(port)
+    control = _web_control(service, port, lambda: origins)
+    try:
+        assert service.web_facts() is None
+    finally:
+        control.close()
+
+
+def test_the_facts_hold_as_many_origins_as_a_policy_does(service):
+    """One limit: as many origins as `validate_origins` accepts, never a larger one of its own (review of ws6g)."""
+    service, _, port = service
+    service.install(port)
+    full = [f"https://hz{n}.example-tailnet.ts.net" for n in range(MAX_ORIGINS)]
+    control = _web_control(service, port, lambda: full)
+    try:
+        assert service.web_facts() == (port, frozenset(full))
+    finally:
+        control.close()
+
+
+def test_a_failing_origins_callback_is_logged_once_at_debug(service, caplog):
+    service, _, port = service
+    service.install(port)
+
+    def broken():
+        raise RuntimeError
+
+    caplog.set_level(logging.DEBUG, logger="heinzel.modules.system.lifecycle._supervision")
+    _supervision._ORIGINS_FAILED.clear()
+    control = _web_control(service, port, broken)
+    try:
+        assert service.web_facts() is None
+        assert service.web_facts() is None
+    finally:
+        control.close()
+    logged = [r for r in caplog.records if r.getMessage() == "web.status.origins_failed"]
+    assert [r.levelno for r in logged] == [logging.DEBUG]
+
+
+def test_a_server_that_tells_no_origins_tells_no_facts(service):
+    service, _, port = service
+    service.install(port)
+
+    def broken():
+        raise RuntimeError
+
+    for origins in (None, broken):
+        control = _web_control(service, port, origins)
+        try:
+            assert service.status().ready
+            assert service.web_facts() is None
+        finally:
+            control.close()
+
+
+def test_web_facts_never_ask_an_unverified_manager(service, monkeypatch):
+    service, _, port = service
+    service.install(port)
+
+    def timed_out(command):
+        raise subprocess.TimeoutExpired(command, 10)
+
+    service.runner = timed_out
+    monkeypatch.setattr(service, "_control", lambda *_args: pytest.fail("an unverified manager never reaches control"))
+    assert service.web_facts() is None
+
+
+def test_the_ui_module_provides_owned_web_facts_to_every_process(make_kernel):
+    kernel = make_kernel(builtins=True)
+    kernel.bind(WebService, SimpleNamespace(web_facts=lambda: (8737, frozenset())))
+    assert kernel.resolve(OwnedWebFacts).read() == (8737, frozenset())
+
+    def failing():
+        raise OSError
+
+    kernel.bind(WebService, SimpleNamespace(web_facts=failing))
+    assert kernel.resolve(OwnedWebFacts).read() is None
+
+
+def test_next_update_check_is_read_only_from_the_verified_owned_server(service):
+    """`hz system update` names the web server's real next check, asked over its private control socket (0ttc.2)."""
+    service, _, port = service
+    assert service.update_schedule() == UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)  # nothing installed
+    service.install(port)
+    record = json.loads(private_read(service.marker))
+    line = "heinzel-acme 1.1.0 is not accepted yet: automatic updates install it from 2026-11-12 08:00 UTC."
+    control = SupervisedWeb(
+        service.directory,
+        generation=record["generation"],
+        port=port,
+        instance=INSTANCE,
+        version="1.2.3",
+        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        restart=lambda: None,
+        check_schedule=lambda: {
+            "next_update_check": "2026-11-11T12:00:00+00:00",
+            "update_check_hold": None,
+            "update_holds": [line],
+        },
+    )
+    try:
+        schedule = service.update_schedule()
+        assert schedule.next_check_at is not None
+        assert schedule.next_check_at.isoformat() == "2026-11-11T12:00:00+00:00"
+        assert (schedule.hold, schedule.held) == (None, [line])
+    finally:
+        control.close()
+    assert service.update_schedule() == UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)  # its server is gone
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"next_update_check": "2026-11-11T12:00:00"},  # no time zone
+        {"next_update_check": "soon"},
+        {"next_update_check": "9999-12-31T23:59:59-05:00"},  # past the last local time: rendering it would overflow
+        {"next_update_check": "0001-01-01T00:00:00+05:00"},
+        {"next_update_check": "2026-11-11T12:00:00+00:00", "update_check_hold": "both"},
+        {"update_check_hold": "x" * 2000},
+        {"update_holds": "not a list"},
+        {"update_holds": ["x" * 2000]},
+    ],
+)
+def test_a_malformed_schedule_answer_is_unavailable_never_trusted(service, answer):
+    """Each answer differs from a valid one in one key only."""
+    service, _, port = service
+    service.install(port)
+    record = json.loads(private_read(service.marker))
+    control = SupervisedWeb(
+        service.directory,
+        generation=record["generation"],
+        port=port,
+        instance=INSTANCE,
+        version="1.2.3",
+        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        restart=lambda: None,
+        check_schedule=lambda: {"next_update_check": None, "update_check_hold": None, "update_holds": [], **answer},
+    )
+    try:
+        assert service.update_schedule() == UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)
+    finally:
+        control.close()
+
+
+def test_a_failing_schedule_never_fails_the_status_answer(service):
+    service, _, port = service
+    service.install(port)
+    record = json.loads(private_read(service.marker))
+
+    def broken():
+        raise RuntimeError
+
+    control = SupervisedWeb(
+        service.directory,
+        generation=record["generation"],
+        port=port,
+        instance=INSTANCE,
+        version="1.2.3",
+        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        restart=lambda: None,
+        check_schedule=broken,
+    )
+    try:
+        assert service.status().ready
+        assert service.update_schedule() == UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)
+    finally:
+        control.close()
+
+
+def test_next_update_check_never_asks_an_unverified_manager(service, monkeypatch):
+    service, _, port = service
+    service.install(port)
+
+    def timed_out(command):
+        raise subprocess.TimeoutExpired(command, 10)
+
+    service.runner = timed_out
+    monkeypatch.setattr(service, "_control", lambda *_args: pytest.fail("an unverified manager never reaches control"))
+    assert service.update_schedule() == UpdateSchedule(hold=SCHEDULE_UNAVAILABLE)
 
 
 def test_install_reports_loaded_separately_from_live_ready_and_never_persists_a_bearer(service):
@@ -179,6 +412,53 @@ def test_install_reports_loaded_separately_from_live_ready_and_never_persists_a_
     assert manager.active
     assert not service.status().ready
     assert service.install(port).changed is False
+
+
+class Phased:
+    """A `Progress` that remembers the steps a head would show, as (id, state) pairs."""
+
+    def __init__(self):
+        self.events = []
+
+    def emitter(self):
+        return lambda kind, data: self.events.append(dict(data)) if kind == "phase" else None
+
+    @contextmanager
+    def task(self, description, total=None):
+        yield lambda _amount: None
+
+
+def test_install_shows_its_steps_like_the_daemon_install(service):
+    """`hz ui install` is a long-running command: its write, load and check show as steps (c0z)."""
+    service, _, port = service
+    phased = Phased()
+    service.install(port, progress=phased)
+    told = [(event["id"], event["state"]) for event in phased.events]
+    assert told == [
+        ("unit", "pending"),
+        ("load", "pending"),
+        ("verify", "pending"),
+        ("unit", "running"),
+        ("unit", "done"),
+        ("load", "running"),
+        ("load", "done"),
+        ("verify", "running"),
+        ("verify", "done"),
+    ]
+    assert phased.events[2]["label"] == "Checking that it is loaded"
+    again = Phased()
+    assert service.install(port, progress=again).changed is False
+    assert again.events == []  # nothing to do, nothing to show
+
+
+def test_a_failed_load_ends_its_step_as_failed(service):
+    service, manager, port = service
+    manager.fail_load = True
+    phased = Phased()
+    with pytest.raises(HeinzelError, match="could not be loaded"):
+        service.install(port, progress=phased)
+    told = [(event["id"], event["state"]) for event in phased.events if event["state"] != "pending"]
+    assert told == [("unit", "running"), ("unit", "done"), ("load", "running"), ("load", "failed")]
 
 
 def test_dry_run_and_status_never_create_files_or_load_jobs(service):
@@ -494,7 +774,7 @@ def test_user_service_factory_captures_verified_uv_and_tool_prefix_without_loadi
     service, make_kernel, monkeypatch
 ):
     from heinzel.kernel import Installation
-    from heinzel.modules.system.lifecycle import _service
+    from heinzel.modules.system.lifecycle import _service, _user_web
 
     service, manager, _ = service
     expected = service.prefix / "bin/hz"
@@ -506,8 +786,8 @@ def test_user_service_factory_captures_verified_uv_and_tool_prefix_without_loadi
     monkeypatch.setattr(_service.shutil, "which", lambda name, path=None: "/poison/uv" if name == "uv" else None)
     monkeypatch.setattr(_service, "_run", lambda _: pytest.fail("No ambient subprocess"))
     verified = []
-    monkeypatch.setattr(
-        _service, "verified_installed_path", lambda prefix: verified.append(prefix) or prefix / "bin/uv"
+    monkeypatch.setattr(  # the factory of the person's own web service (`WebService.for_user`) verifies uv
+        _user_web, "verified_installed_path", lambda prefix: verified.append(prefix) or prefix / "bin/uv"
     )
     kernel = make_kernel(builtins=True)
     kernel.bind(

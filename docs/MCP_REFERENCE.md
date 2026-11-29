@@ -1948,7 +1948,7 @@ Module `org`. Read-only. Result: `Profile {handle: string \| null, role: string 
 
 Show the meeting you are in now and your next one, from your calendar, or how to connect one.
 
-Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, calendar: string \| null, problem: string \| null, fix: string \| null}`.
+Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null}`.
 
 ```json
 {
@@ -3258,6 +3258,63 @@ Module `system.config`. Changes state. Result: `string`.
 }
 ```
 
+## `system_config_set_many`
+
+Change several settings at once: validated together, then written in one save or not at all.
+
+Module `system.config`. Changes state. Result: `string`.
+
+```json
+{
+  "properties": {
+    "assign": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each.",
+      "title": "Assign"
+    },
+    "unset": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A setting to remove so its default applies again; repeat for each.",
+      "title": "Unset"
+    },
+    "scope": {
+      "default": "user",
+      "description": "Which file to change: user, or the project's hz.toml.",
+      "enum": [
+        "user",
+        "project"
+      ],
+      "title": "Scope",
+      "type": "string"
+    }
+  },
+  "title": "system_config_set_manyArguments",
+  "type": "object"
+}
+```
+
 ## `system_config_unset`
 
 Remove a setting from the user or project configuration file, so its default applies again.
@@ -3346,7 +3403,7 @@ Module `system.credential`. Read-only. Result: `list[CredentialInfo] {name: stri
 
 Restart the daemon so it runs with the installed hz.
 
-Module `system.daemon`. Changes state. Result: `Restarted {restarted: boolean, version: string, interval_minutes: integer \| null}`.
+Module `system.daemon`. Changes state. Result: `Restarted {restarted: boolean, version: string, interval_minutes: integer \| null, mode: string \| null}`.
 
 ```json
 {
@@ -3360,7 +3417,7 @@ Module `system.daemon`. Changes state. Result: `Restarted {restarted: boolean, v
 
 Check-ins need a resumed daemon with 5m ticks and a matching service version.
 
-Module `system.daemon`. Read-only. Result: `DaemonStatus {platform: string, installed: boolean, owned: boolean, loaded: boolean, paused: boolean, interval_minutes: integer \| null, executable: string \| null, last_tick: string \| null, last_tick_interval_minutes: integer \| null, jobs: integer, failing: list[string], version: string \| null, installed_version: string \| null, installed_at: string \| null, version_mismatch: boolean}`.
+Module `system.daemon`. Read-only. Result: `DaemonStatus {platform: string, installed: boolean, owned: boolean, loaded: boolean, paused: boolean, interval_minutes: integer \| null, executable: string \| null, last_tick: string \| null, last_tick_interval_minutes: integer \| null, jobs: integer, failing: list[string], alarming: list[string], version: string \| null, installed_version: string \| null, installed_at: string \| null, mode: string \| null, supervisor: Supervisor \| null, tasks: list[TaskInfo], keeping: list[Keeping], overdue: list[string], version_mismatch: boolean}`.
 
 ```json
 {
@@ -3427,6 +3484,29 @@ Module `system.daemon`. Changes state. Result: `TickReport {at: string, dry_run:
 }
 ```
 
+## `system_daemon_resume_job`
+
+Let a job the background service stopped after repeated failures run again.
+
+Module `system.daemon`. Changes state. Result: `list[string]`.
+
+```json
+{
+  "properties": {
+    "job": {
+      "description": "The job, as `<module>:<job>` from `hz system daemon jobs`.",
+      "title": "Job",
+      "type": "string"
+    }
+  },
+  "required": [
+    "job"
+  ],
+  "title": "system_daemon_resume_jobArguments",
+  "type": "object"
+}
+```
+
 ## `system_daemon_pause`
 
 Pause the daemon: ticks run no job until resumed.
@@ -3459,7 +3539,7 @@ Module `system.daemon`. Changes state. Result: `Toggled {paused: boolean}`.
 
 List every job with its schedule, next slot and last run.
 
-Module `system.daemon`. Read-only. Result: `list[JobInfo] {job: string, summary: string, schedule: string, scope: string, timeout_seconds: number, retries: integer, catch_up: CatchUp, next_run: string \| null, last_disposition: Disposition \| null, last_as_of: string \| null, problem: string \| null}`.
+Module `system.daemon`. Read-only. Result: `list[JobInfo] {job: string, summary: string, schedule: string, scope: string, timeout_seconds: number, retries: integer, catch_up: CatchUp, next_run: string \| null, last_disposition: Disposition \| null, last_as_of: string \| null, problem: string \| null, trigger: string, every_seconds: number \| null, max_parallel: integer}`.
 
 ```json
 {
@@ -3649,6 +3729,20 @@ Module `system.notify`. Read-only. Result: `SelfChatStatus {adapter: string \| n
 }
 ```
 
+## `system_notify_push`
+
+Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.
+
+Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: boolean, kinds: dict[string, boolean], devices: list[PushDeviceView], detail: string}`.
+
+```json
+{
+  "properties": {},
+  "title": "system_notify_pushArguments",
+  "type": "object"
+}
+```
+
 ## `system_plugin_list`
 
 List installed plugins, enabled or not, with their source and the modules and adapters they bring.
@@ -3697,7 +3791,7 @@ Module `system.plugin`. Read-only. Result: `PluginShowcase {title: string, revis
 
 Show what a plugin would install, then add it with `--confirm`; adding it again replaces it.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding]}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
@@ -3737,6 +3831,19 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
       "description": "After installing, set the connector bindings its playbooks recommend; a binding you set is always kept, and `hz system plugin unbind <module>` undoes them.",
       "title": "Bind",
       "type": "boolean"
+    },
+    "restart": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply.",
+      "title": "Restart"
     }
   },
   "required": [
@@ -3795,6 +3902,27 @@ Module `system.plugin`. Changes state. Result: `PluginRepair {needs: list[Plugin
 }
 ```
 
+## `system_plugin_restore`
+
+Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.
+
+Module `system.plugin`. Changes state. Result: `PluginRestore {missing: list[RecordedPlugin], done: boolean, restart_required: boolean, next: list[string], message: string}`.
+
+```json
+{
+  "properties": {
+    "confirm": {
+      "default": false,
+      "description": "Add them back. Without it, only show which recorded plugins are missing.",
+      "title": "Confirm",
+      "type": "boolean"
+    }
+  },
+  "title": "system_plugin_restoreArguments",
+  "type": "object"
+}
+```
+
 ## `system_plugin_pending`
 
 List plugins changed on this machine since this server started: what a restart would load.
@@ -3836,7 +3964,7 @@ Module `system.plugin`. Read-only. Result: `PluginOperation {operation_id: strin
 
 Remove a plugin.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding]}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
@@ -3859,7 +3987,7 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
 
 Switch a plugin off without removing it, in `[hz] disabled_modules` of your user file.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding]}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
@@ -3882,7 +4010,7 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
 
 Switch a disabled plugin on again.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding]}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
@@ -3927,6 +4055,7 @@ Module `system.plugin`. Read-only. Result: `PluginSearch {plugins: list[Availabl
     "text": {
       "default": "",
       "description": "Words that name or describe the plugin, e.g. `calendar`; sent to GitHub's search. All plugins if omitted.",
+      "positional": true,
       "title": "Text",
       "type": "string"
     },
@@ -4527,7 +4656,7 @@ Module `system.ui`. Read-only. Result: `list[NavEntry] {id: string, module: stri
 
 List every contribution to the web app, where it may show and whether it does; nothing runs.
 
-Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean]}`.
+Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
 
 ```json
 {
@@ -4541,7 +4670,7 @@ Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, modu
 
 Show a contribution in a slot of the web app, such as the clock in the sidebar.
 
-Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean]}`.
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
 
 ```json
 {
@@ -4577,7 +4706,7 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
 
 Hide a contribution from a slot of the web app, such as the clock from the footer.
 
-Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean]}`.
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
 
 ```json
 {
@@ -4613,7 +4742,7 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
 
 Bring back every contribution you hid from a slot, such as the widgets hidden from Today.
 
-Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean]}`.
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
 
 ```json
 {
@@ -4861,7 +4990,7 @@ Module `team`. Changes state. Result: `TeamPlan {operation: 'new' \| 'join' \| '
 
 Show your team: its repository, checkout and members, and what is wrong with them.
 
-Module `team`. Read-only. Result: `TeamShow {repository: string \| null, checkout: string \| null, exists: boolean, name: string \| null, plugin: string \| null, members: list[MemberView], problems: list[string], next: list[string]}`.
+Module `team`. Read-only. Result: `TeamShow {repository: string \| null, checkout: string \| null, exists: boolean, name: string \| null, short_name_effective: string \| null, plugin: string \| null, members: list[MemberView], problems: list[string], next: list[string]}`.
 
 ```json
 {

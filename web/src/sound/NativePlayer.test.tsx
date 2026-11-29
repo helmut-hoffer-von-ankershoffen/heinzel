@@ -114,8 +114,11 @@ describe("native tracks", () => {
     expect(player).toHaveTextContent("First tone");
     expect(player).toHaveTextContent("Track 1 of 2 · 3:07");
     expect(within(player).queryByRole("link")).toBeNull();
+    // A long name is truncated; hovering it shows the full name (q95ko).
+    expect(within(player).getByText("First tone")).toHaveAttribute("title", "First tone");
     act(() => media.end(audio));
     await waitFor(() => expect(player).toHaveTextContent("Second tone"));
+    expect(within(player).getByText("Second tone")).toHaveAttribute("title", "Second tone");
     expect(audio.paused).toBe(false);
   });
 

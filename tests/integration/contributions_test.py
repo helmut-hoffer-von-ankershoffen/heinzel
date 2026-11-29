@@ -3,18 +3,16 @@
 The built-in ones are enough: the daemon's status item and the org agenda's, which degrades without a calendar.
 """
 
-import json
 from typing import Annotated
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import Field
-from typer.testing import CliRunner
 
 from heinzel import Kernel, Module, RunOperation, StatusItem, WidgetAction
-from heinzel.heads import api, web
-from heinzel.heads.cli import build
+from heinzel.heads import web
 from heinzel.kernel import boot
+from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -27,19 +25,16 @@ def kernel() -> Kernel:
     return boot()
 
 
-def hz(kernel: Kernel, *args: str) -> tuple[int, object]:
-    result = CliRunner().invoke(build(kernel), [*args, "--json"])
-    try:
-        return result.exit_code, json.loads(result.output)
-    except json.JSONDecodeError:
-        return result.exit_code, result.output
+def hz(kernel: Kernel, operation: str, **arguments: object) -> tuple[int, object]:
+    result = operate("cli", kernel, operation, **arguments)
+    return result.status, result.detail if result.status else result.payload
 
 
 def test_the_cli_lists_the_built_in_status_items_with_their_slots(kernel):
-    code, entries = hz(kernel, "system", "ui", "status")
+    code, entries = hz(kernel, "system.ui.status")
     assert code == 0
     by_id = {entry["id"]: entry for entry in entries}  # type: ignore[union-attr]
-    assert by_id["system.daemon:daemon"]["item"]["text"] == "Daemon not installed"
+    assert by_id["system.daemon:daemon"]["item"]["text"] == "Background service not installed"
     assert by_id["system.daemon:daemon"]["slots"] == {"footer": True}
     agenda = by_id["org:meeting"]
     # Optional: without a usable calendar it degrades, never fails. Which one depends on the installed plugins: none
@@ -50,17 +45,17 @@ def test_the_cli_lists_the_built_in_status_items_with_their_slots(kernel):
 
 
 def test_the_listing_runs_nothing_and_hide_writes_the_choice(kernel):
-    code, listed = hz(kernel, "system", "ui", "list")
+    code, listed = hz(kernel, "system.ui.list")
     assert code == 0
     assert {"id": "org:meeting", "module": "org", "kind": "status", "title": "Meeting"}.items() <= next(
         info
         for info in listed
         if info["id"] == "org:meeting"  # type: ignore[union-attr]
     ).items()
-    code, after = hz(kernel, "system", "ui", "hide", "org:meeting")
+    code, after = hz(kernel, "system.ui.hide", item="org:meeting")
     assert code == 0
     assert next(info for info in after if info["id"] == "org:meeting")["slots"] == {"footer": False}  # type: ignore[union-attr]
-    code, refused = hz(kernel, "system", "ui", "hide", "org:meeting", "--slot", "today")
+    code, refused = hz(kernel, "system.ui.hide", item="org:meeting", slot="today")
     assert code == 1
     assert "org:meeting shows in footer" in str(refused)
 
@@ -81,6 +76,18 @@ def test_the_web_head_serves_them_behind_its_token(kernel):
     shown = client.post("/api/system/ui/hide", params={"item": "system.daemon:daemon"}, headers=AUTH)
     assert shown.status_code == 200
     assert client.get("/api/system/ui/status", params={"item": "nope"}, headers=AUTH).status_code == 400
+
+
+def test_the_web_head_restores_a_slot_in_one_call(kernel):
+    client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url="http://127.0.0.1:8000")
+    assert client.post("/api/system/ui/restore", params={"slot": "footer"}).status_code == 401
+    nothing_hidden = client.post("/api/system/ui/restore", headers=AUTH)
+    assert nothing_hidden.status_code == 200
+    assert client.post("/api/system/ui/hide", params={"item": "org:meeting"}, headers=AUTH).status_code == 200
+    restored = client.post("/api/system/ui/restore", params={"slot": "footer"}, headers=AUTH)
+    assert restored.status_code == 200
+    assert next(info for info in restored.json() if info["id"] == "org:meeting")["slots"] == {"footer": True}
+    assert client.post("/api/system/ui/restore", params={"slot": "nowhere"}, headers=AUTH).status_code == 422
 
 
 def acme() -> Module:
@@ -131,7 +138,70 @@ def test_a_confirmed_call_reaches_the_operation_the_server_named(make_kernel):
 
 
 def test_the_rest_head_has_none_of_them(kernel):
-    client = TestClient(api.build(kernel, port=8000), base_url="http://127.0.0.1:8000")
     for path in ("status", "actions", "widgets", "list"):
-        assert client.get(f"/system/ui/{path}").status_code == 404
-    assert client.post("/system/ui/hide", params={"item": "org:meeting"}).status_code == 404
+        with pytest.raises(OperationNotExposedError):
+            operate("api", kernel, f"system.ui.{path}")
+    with pytest.raises(OperationNotExposedError):
+        operate("api", kernel, "system.ui.hide", item="org:meeting")
+
+
+def weather() -> Module:
+    """A module whose merged Today card shows a graphic with compact rows and took over an older card's id."""
+    from heinzel import GraphicRow, GraphicWidget, Timeline, TimelineSegment
+
+    module = Module("weather", "Weather.")
+
+    @module.operation
+    def forecast() -> int:
+        """The forecast."""
+        return -3
+
+    @module.widget(source="forecast", replaces=("forecast-today",))
+    def weather_today(result: int) -> GraphicWidget:
+        return GraphicWidget(
+            label="Weather today",
+            value=f"{result}°C",
+            caption="Berlin",
+            detail="Partly cloudy · feels like -7°C, wear a scarf",
+            rows=[
+                GraphicRow(label="Sun", icon="cloud-snow", icon_label="Snow", value="-4 to 0°C", detail="0% rain"),
+                GraphicRow(
+                    label="Mon",
+                    value="-2 to 3°C",
+                    hint="Dry and bright",
+                    timeline=Timeline(
+                        summary="Daylight 08:00 to 16:00; now 14:20",
+                        segments=[TimelineSegment(start_minute=480, end_minute=960, kind="work")],
+                        now_minute=860,
+                    ),
+                ),
+            ],
+        )
+
+    return module
+
+
+def test_a_graphic_with_rows_reads_the_same_on_the_cli_mcp_and_web_heads(make_kernel):
+    kernel = make_kernel(builtins=True, weather=weather())
+    payloads = {}
+    for head in ("cli", "mcp", "web"):
+        result = operate(head, kernel, "system.ui.widgets", item="weather:forecast-today")  # the old id
+        assert result.status in {0, 200}, result.detail
+        payload = result.payload
+        # MCP wraps a list result as structured content's `result`.
+        payloads[head] = payload["result"] if isinstance(payload, dict) and set(payload) == {"result"} else payload
+    assert payloads["cli"] == payloads["mcp"] == payloads["web"]
+    (entry,) = payloads["web"]  # type: ignore[misc]
+    assert entry["id"] == "weather:weather-today"
+    widget = entry["widget"]
+    assert widget["detail"] == "Partly cloudy · feels like -7°C, wear a scarf"
+    assert [row["label"] for row in widget["rows"]] == ["Sun", "Mon"]
+    assert widget["rows"][0]["icon_label"] == "Snow"
+    assert widget["rows"][1]["timeline"] == {
+        "summary": "Daylight 08:00 to 16:00; now 14:20",
+        "segments": [{"start_minute": 480, "end_minute": 960, "kind": "work"}],
+        "now_minute": 860,
+    }
+    listed = operate("web", kernel, "system.ui.list").payload
+    info = next(i for i in listed if i["module"] == "weather")  # type: ignore[union-attr]
+    assert info["replaces"] == ["weather:forecast-today"]

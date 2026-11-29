@@ -6,20 +6,25 @@ import {
   Mic,
   MicOff,
   MonitorSpeaker,
+  PanelLeftOpen,
+  Settings2,
   Sparkles,
   Speaker,
   Users,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { requestMenuAction } from "@/about/menu";
 import { FooterItem, type State } from "@/components/FooterItem";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import type { HeinzelLook } from "@/components/heinzel";
+import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { type Segment, SegmentedControl } from "@/components/ui/segmented";
 import { t } from "@/i18n";
 import { Switch } from "@/layout/SettingControls";
 import { cn } from "@/lib/utils";
+import { usePlayhead } from "@/sound/playhead";
 import {
   BANDS,
   bandEdges,
@@ -29,14 +34,16 @@ import {
   FRAME_MS,
   isSettled,
   readPalette,
+  SOFTWARE_MAX_PIXELS,
   stepState,
 } from "./aurora";
 import { type CapturedAudio, captureAudio, captureMicrophone, hasDesktopAudio, systemAudioAvailable } from "./capture";
 import { useOwnAudio } from "./own";
+import { useBeatHops } from "./useBeatHops";
 import { Analysis, bandRanges } from "./viz/analysis";
 import { watchTheme } from "./viz/color";
 import { drawHalo } from "./viz/halo";
-import { SOFTWARE_AFTER, watchLost } from "./viz/lost";
+import { MAX_REPLACEMENTS, SOFTWARE_AFTER, watchLost } from "./viz/lost";
 import { drawRail } from "./viz/rail";
 import { STYLES, setMaster, setStyle, styleOn, useVizSettings, type VizStyle } from "./viz/settings";
 import { useVizStage } from "./viz/stage";
@@ -168,7 +175,7 @@ function microphoneProblem(error: unknown) {
 function captureProblem(error: unknown) {
   if (error instanceof DOMException && error.name === "AbortError") return "Audio sharing was cancelled.";
   if (error instanceof DOMException && error.name === "NotAllowedError")
-    return "Audio sharing was cancelled or blocked. Your browser or operating system may not offer audio for this source.";
+    return "Audio sharing was cancelled or blocked.";
   return error instanceof Error ? error.message : "Audio sharing is unavailable.";
 }
 
@@ -204,7 +211,8 @@ export function AudioVisualizer({
   const [hasSignal, setHasSignal] = useState(false);
   /**
    * Bumped when a lost canvas context does not come back: every canvas is keyed by it, so React mounts new elements
-   * with new contexts. After `SOFTWARE_AFTER` replacements they draw in memory, off the GPU that keeps failing.
+   * with new contexts. After `SOFTWARE_AFTER` replacements they draw in memory, off the GPU that keeps failing, at
+   * fewer pixels; after `MAX_REPLACEMENTS` a context that is lost again stays lost instead of remounting forever.
    */
   const [canvasGeneration, setCanvasGeneration] = useState(0);
   const software = canvasGeneration >= SOFTWARE_AFTER;
@@ -397,6 +405,11 @@ export function AudioVisualizer({
   // The Heinzel styles stand in the sidebar's gap above the player, only while the Heinzels play along.
   const haloOn = styleOn(settings, "halo") && stageElement !== null;
   const swarmOn = styleOn(settings, "swarm") && stageElement !== null;
+  // The album and streams play where the page cannot listen without a capture: the Swarm then hops on the playback
+  // position and the track's measured beat (a gentle bob without one), with or without an analyser.
+  const playhead = usePlayhead();
+  const beatSwarm = swarmOn && enabled && playhead.present;
+  useBeatHops(swarmFigures, playhead, stageElement, beatSwarm);
   const drawing = Boolean(analyser) && (railOn || auroraOn);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stage or canvas generation remounts the canvases
   useEffect(() => {
@@ -459,10 +472,14 @@ export function AudioVisualizer({
         const size = Math.max(1, Math.min(2.4, crowdSize.height / 80));
         const moves = stepSwarm(swarm, analysis, dt, reduced, size);
         const standing = figures();
-        standing.forEach((figure, index) => {
-          const move = moves[index] ?? "none";
-          figure.style.transform = move === "none" ? "" : move;
-        });
+        // A playhead owns the figures' hops (useBeatHops); the analysis still lights and sparks them.
+        const beat = playhead.ref.current;
+        if (!beat)
+          standing.forEach((figure, index) => {
+            const move = moves[index] ?? "none";
+            figure.style.transform = move === "none" ? "" : move;
+          });
+        else if (!beat.playing) for (const figure of standing) figure.style.transform = "";
         const centres = standing.map((figure) => figure.offsetLeft + figure.offsetWidth / 2);
         drawSwarm(crowdContext, swarm, analysis, theme, crowdSize.width, crowdSize.height, centres, dt, reduced, size);
       }
@@ -470,7 +487,7 @@ export function AudioVisualizer({
     const sizeOf = (element: HTMLCanvasElement, context: CanvasRenderingContext2D) => {
       const width = Math.max(1, element.clientWidth);
       const height = Math.max(1, element.clientHeight);
-      const next = canvasSize(width, height, window.devicePixelRatio);
+      const next = canvasSize(width, height, window.devicePixelRatio, software ? SOFTWARE_MAX_PIXELS : undefined);
       if (element.width !== next.width || element.height !== next.height) {
         element.width = next.width;
         element.height = next.height;
@@ -609,7 +626,7 @@ export function AudioVisualizer({
     };
     // Not back after the grace time (a GPU process that did not recover): replace every canvas.
     const lost = watchLost(canvases, [railContext, skyContext, ringContext, crowdContext], restored, () =>
-      setCanvasGeneration((generation) => generation + 1),
+      setCanvasGeneration((generation) => Math.min(MAX_REPLACEMENTS, generation + 1)),
     );
     document.addEventListener("visibilitychange", visibility);
     visibility();
@@ -639,6 +656,8 @@ export function AudioVisualizer({
   const offeredStyles = STYLES.filter(
     (style) => drawable && ((style !== "halo" && style !== "swarm") || stageElement !== null),
   );
+  // Why the Heinzel styles are missing, if they are: no sidebar stage (the rail), or the Heinzels do not play along.
+  const stylesHidden = !drawable ? null : stage === null ? "sidebar" : stage.playful ? null : "playful";
   const nothingShown = !offeredStyles.some((style) => settings.styles[style]);
   if (!settings.master) {
     status = "Audio visualisation is off.";
@@ -720,6 +739,17 @@ export function AudioVisualizer({
           state === "bad" ? "text-bad" : settings.master ? "text-foreground" : "text-muted-foreground"
         }`}
         popoverClassName="w-80 max-w-[calc(100vw-1rem)] p-3"
+        actions={
+          settings.master && stylesHidden === "sidebar" ? (
+            <PaneAction icon={PanelLeftOpen} leaves onClick={() => requestMenuAction("sidebar")}>
+              Open sidebar
+            </PaneAction>
+          ) : settings.master && stylesHidden === "playful" ? (
+            <PaneAction icon={Settings2} to={playfulTarget()}>
+              Turn on the Heinzels
+            </PaneAction>
+          ) : undefined
+        }
       >
         <div className="space-y-3 px-1.5 pt-2 pb-1">
           {settings.master && (
@@ -758,6 +788,16 @@ export function AudioVisualizer({
                   </div>
                 </fieldset>
               )}
+              {/* A hidden choice is never silent (owner 2026-11-14): one line says why, with its one action. */}
+              {stylesHidden && (
+                <HiddenChoice
+                  line={
+                    stylesHidden === "sidebar"
+                      ? "Halo and Swarm show with the sidebar open."
+                      : "Halo and Swarm show while the Heinzels play."
+                  }
+                />
+              )}
               {/* Off is always there; with no source this browser can take, there is nothing to choose. */}
               {sourceSegments.length > 1 && (
                 <div className="pt-3">
@@ -771,6 +811,7 @@ export function AudioVisualizer({
                   />
                 </div>
               )}
+              {!hasDesktopAudio() && <HiddenChoice line="System audio works only in the desktop app." />}
             </>
           )}
           <p className="flex items-start gap-1.5 text-sm">
@@ -836,9 +877,8 @@ export function AudioVisualizer({
           />,
           document.body,
         )}
-      {analyser &&
-        stageElement &&
-        (haloOn || swarmOn) &&
+      {stageElement &&
+        ((analyser && (haloOn || swarmOn)) || beatSwarm) &&
         createPortal(
           // The stage is the sidebar's free gap (5 to 20 rem high). As a strip the Halo and the Swarm stand side by
           // side; from 12 rem the Halo takes the upper part and the Swarm the floor, each over the full width.
@@ -846,7 +886,7 @@ export function AudioVisualizer({
             aria-hidden
             className="absolute inset-0 flex items-end gap-1 px-2 pb-1 [@container(min-height:12rem)]:flex-col [@container(min-height:12rem)]:items-stretch"
           >
-            {haloOn && (
+            {haloOn && analyser && (
               <div
                 className={cn(
                   "relative h-full min-h-0",
@@ -897,10 +937,10 @@ export function AudioVisualizer({
         )}
       {settings.master && framed && !session && !requesting && canPromptForSource && (
         <SourcePrompt
-          remembered={remembered}
           onSystem={systemOffered ? () => choose("system") : null}
           onTab={sharing ? () => choose("tab") : null}
           tabLabel={workspaceAudio ? "Use workspace audio" : "Share this tab"}
+          tabLast={!workspaceAudio}
           onMic={listenable ? () => choose("mic") : null}
         />
       )}
@@ -908,26 +948,46 @@ export function AudioVisualizer({
   );
 }
 
-/** The one compact question, once music plays in a frame: browsers require the person's own yes. On a phone or a short
- * landscape screen a floating card would cover the player it asks about, so there the question stays in the Audio
- * pane. */
+/** Why a choice is not offered here: one plain line; its one action, if any, is in the pane's action row. */
+function HiddenChoice({ line }: { line: string }) {
+  return <p className="text-xs text-muted-foreground">{line}</p>;
+}
+
+/** Settings on the one "playful" switch, from the screen the person is on (the app's browser router). */
+function playfulTarget(): string {
+  const params = new URLSearchParams(window.location.search);
+  params.set("settings", "hz");
+  params.set("q", "hz.playful");
+  return `${window.location.pathname}?${params}${window.location.hash}`;
+}
+
+/** The one compact question, once music plays in a frame: browsers require the person's own yes. Sources that need no
+ * share prompt come first (h2a): system audio, the desktop's workspace audio, the microphone; a browser tab share,
+ * with its sharing bar, comes last. On a phone or a short landscape screen a floating card would cover the player it
+ * asks about, so there the question stays in the Audio pane. */
 function SourcePrompt({
-  remembered,
   onSystem,
   onTab,
   tabLabel,
+  tabLast,
   onMic,
 }: {
-  remembered: Remembered;
   onSystem: (() => void) | null;
   /** Null where the browser cannot share a tab's audio (every iPhone browser). */
   onTab: (() => void) | null;
   tabLabel: string;
+  /** A browser tab share shows the browser's sharing bar, so it is offered after the microphone. */
+  tabLast: boolean;
   /** Null when the microphone API is unavailable. */
   onMic: (() => void) | null;
 }) {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
+  const tab = onTab && (
+    <Button size="sm" variant="outline" onClick={onTab}>
+      {tabLabel}
+    </Button>
+  );
   return createPortal(
     <aside
       aria-label="Let Heinzel see the music"
@@ -936,24 +996,17 @@ function SourcePrompt({
       <p className="mb-2 font-medium">Let Heinzel see the music?</p>
       <div className="flex flex-wrap gap-2">
         {onSystem && (
-          <Button size="sm" onClick={onSystem}>
+          <Button size="sm" variant="outline" onClick={onSystem}>
             Use system audio
           </Button>
         )}
-        {onTab && (
-          <Button size="sm" variant={onSystem || remembered === "mic" ? "outline" : "default"} onClick={onTab}>
-            {tabLabel}
-          </Button>
-        )}
+        {!tabLast && tab}
         {onMic && (
-          <Button
-            size="sm"
-            variant={!onSystem && (remembered === "mic" || !onTab) ? "default" : "outline"}
-            onClick={onMic}
-          >
+          <Button size="sm" variant="outline" onClick={onMic}>
             Use microphone
           </Button>
         )}
+        {tabLast && tab}
         <Button size="sm" variant="ghost" aria-label="Not now" onClick={() => setDismissed(true)}>
           Not now
         </Button>

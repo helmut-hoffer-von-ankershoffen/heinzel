@@ -172,6 +172,15 @@ known flake cannot block every merge and release:
 - `main` changes only through pull requests ([ADR 0013](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0013-pull-request-based-development-and-releases.md)).
   They are squash-merged; the PR title must be a conventional commit and becomes the commit on `main`.
 - Releases are pull requests too, opened by the Release workflow; merging one tags and publishes it.
+- An integration pull request (a release assembled on an `integrate/*` branch, one squash commit) lists every
+  change in its body so the changelog gets one entry each: put the release summary first, then the block
+  `uv run --script scripts/integration_changelog.py --head integrate/NNN --changelog CHANGELOG.md` prints. The
+  release script expands it (`scripts/changelog_combines.py`); a published section is corrected in a PR with
+  `changelog_combines.py CHANGELOG.md --version X.Y.Z --body SHA=FILE`. The block lists user-facing changes
+  without tracker codes and counts build, CI, test and tooling changes in one Maintenance entry; `--code ID`
+  strips a leading tracker code the script cannot recognize. A change undone on the branch is left out with the
+  change that undid it: git reverts are found; name a hand-made undo with `--drop "TITLE"` (both commits). The
+  block keeps the reviewed list as `- Drops ...` lines; `--body FILE` reads them back from the current PR body.
 - Versions follow [SemVer](https://semver.org) and are derived from commits by git-cliff. While on 0.x, `feat`
   bumps the minor version, everything else the patch version.
 
@@ -198,6 +207,9 @@ known flake cannot block every merge and release:
 Typer renders with Rich, so long commands use the shared helpers in `heinzel.heads.cli._progress` and never print nothing for more than a second.
 
 - Progress and prompts go to stderr; stdout carries only the result. A redirected stderr gets no ANSI codes and no spinner.
+- A failure prints `Error: <message>` on stderr and exits 1. Under `--json` it is one line of JSON on stderr instead,
+  `{"error": ..., "code": ...}`, the body REST and the web stream answer for the same failure; stdout stays empty.
+  Tests read either shape with `heinzel.testing.cli_error_message(result)`, never by matching `Error:` or the object.
 - `StepReporter(err_console, header=..., rows=...)` folds the steps of a long operation into labelled rows: one download row with a bar, size and elapsed time, then check-marked rows with a 10-character past-tense label and one fact each. Redirected, with `NO_COLOR` or under `CI` it prints the same words without art, bar or colour (`Downloading 48.2 MB ... done (7 s)`, `ok` for the check mark). Pass it to code that must stay UI-free as a `Reporter` (`heinzel.heads._desktop_report`); background callers use `SILENT`. `hz app`'s words all live in `heinzel.heads._desktop_messages`.
 - `ConsoleProgress.task(...)` is the kernel's `Progress` for operations (a spinner or a bar for `rich.progress.track`-style loops). Use `track(items, description=...)` or `typer.progressbar(..., length=...)` for a loop over known work.
 - Prompts are the exception: every answer has a flag (`--yes`, `--no-launch`) that works without a terminal. `confirm(console, question, yes=flag, flag="--yes")` asks only on a terminal and otherwise raises an error naming the flag, never blocking on stdin.

@@ -312,3 +312,26 @@ golden tests for fingerprints and `hz workflow check` in a team repository's CI 
   ([ADR 0029](0029-agent-runners-are-capability-adapters.md)); inputs and publishes name capabilities and operations,
   not vendors ([ADR 0028](0028-integrations-are-capability-adapters.md)); tools: render packets pre-fetch inputs and
   the agent gets no hz tools (option a), `hz.tools` later.
+
+- **Amendment: input wakes on `tracker.issues_updated`.** Point 2 of the Decision Outcome deferred input wakes, and
+  the first one is needed now: a bead that changes state reaches its Heinzel only when a schedule happens to poll the
+  tracker. This amendment builds input wakes for one input, `tracker.issues_updated`, as this ADR describes them (by
+  fingerprint, not by a separate event system). It changes the deferred list in these ways only:
+
+  - Input `recheck` (`5m` to `7d`) is accepted on a `tracker.issues_updated` input. It says how often the daemon may
+    look; looking never wakes anyone by itself. Any other input refuses it, and `facet` stays refused with `HZC023`
+    until a tracker row can be named.
+  - Each look fingerprints every row it gets by `(key, updated_at, state)`. A durable cursor per contract and input
+    (the newest `updated_at` seen plus the keys at that instant) lives in the Heinzel state folder, written
+    atomically.
+  - A row whose fingerprint moved past the cursor wakes the contract with cause `input`. The dedupe key is `(contract,
+    key, updated_at)`: a wake is recorded before the cursor moves, so a restart mid-look repeats no wake.
+  - The daemon compiles one `input-<namespace>-<name>` job per such contract, every five minutes; no schedule is
+    needed. Pending wakes render the contract once and are acknowledged after the render, done or failed, so a failing
+    agent is told once, and a daemon stopped mid-render wakes the contract once more.
+  - The owner hears of an input wake through the existing Notifications, which name the rows that moved; no new REST,
+    MCP or event source.
+
+  Rejected: a `WatchLet` or webhooks (a new let and a network listener need their own ADR), and polling in the
+  coordinator (it runs outside hz and has no dedupe). Coupled to ADR 0049 step 6, which builds `recheck` and `facet`
+  for every input.

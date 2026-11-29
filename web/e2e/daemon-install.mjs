@@ -39,7 +39,7 @@ async function openFooter(name) {
   await direct.or(more).first().waitFor();
   if (!(await direct.isVisible())) await more.click();
   await trigger.click();
-  return page.getByRole("region", { name: /^Daemon/ });
+  return page.getByRole("region", { name }); // the pane is named for what the footer item says
 }
 try {
   await page.goto(url.href);
@@ -51,12 +51,12 @@ try {
   if (await pageTab.isVisible().catch(() => false)) await pageTab.click();
 
   // Not installed: the pane says what installing does, and Install is an operation, not a terminal command.
-  let pane = await openFooter(/^Daemon not installed/);
+  let pane = await openFooter(/^Background service not installed/);
   await pane.getByText("Keeps your Heinzelmännchen working while the app is closed").waitFor();
   await pane.getByRole("button", { name: "Install" }).click();
   const dialog = page.getByRole("dialog", { name: "Keep my Heinzelmännchen working while the app is closed." });
   await dialog.waitFor();
-  assert.match((await dialog.textContent()) ?? "", /checks for due work/);
+  assert.match((await dialog.textContent()) ?? "", /runs each task on time/);
   await accessible(dialog);
   await noHorizontalScroll();
   const box = await dialog.boundingBox();
@@ -86,23 +86,23 @@ try {
     await noHorizontalScroll();
     await page.screenshot({ path: join(shots, `install-running-${engine}.png`) });
     writeFileSync(join(directory, "release"), "");
-    await dialog.getByText("Installed. Its first check comes within 5 minutes.").waitFor();
+    await dialog.getByText("Installed. It starts within a few seconds.").waitFor(); // the resident service is the default
     assert.equal(await steps.getByText("Setting up desktop notifications: done").count(), 0);
     await accessible(dialog);
     await page.screenshot({ path: join(shots, `install-done-${engine}.png`) });
     await dialog.getByRole("button", { name: "Done" }).click();
 
     // The footer follows the real state: starting, with the first check named, and no restart advice.
-    pane = await openFooter(/^Daemon starting/);
+    pane = await openFooter(/^Background service starting/);
     await pane.getByText("Waiting for its first check").waitFor();
-    assert.equal(await pane.getByRole("button", { name: "Restart daemon" }).count(), 0);
+    assert.equal(await pane.getByRole("button", { name: "Restart background service" }).count(), 0);
     assert.doesNotMatch((await pane.textContent()) ?? "", /restart|Unit records|unknown/i);
     await pane.getByRole("button", { name: "Uninstall" }).click();
     const removal = page.getByRole("dialog", { name: "Stop the background service?" });
     await removal.getByRole("button", { name: "Uninstall" }).click();
     await removal.getByText("Removed. Nothing starts at login any more.").waitFor();
     await removal.getByRole("button", { name: "Done" }).click();
-    await openFooter(/^Daemon not installed/);
+    await openFooter(/^Background service not installed/);
     assert.deepEqual(terminalRequests, []);
     console.log(JSON.stringify({ session }));
   }

@@ -1,5 +1,13 @@
 """Explicit legacy retirement; never called by ordinary lifecycle operations (ADR 0132)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._models",
+    "heinzel.modules.system.daemon._ownership",
+    "heinzel.modules.system.daemon._recovery_files",
+    "heinzel.modules.system.daemon._runtime",
+    "heinzel.modules.system.daemon._units",
+]
+
 import hashlib
 import json
 import os
@@ -26,18 +34,10 @@ from heinzel.kernel import (
 )
 from heinzel.modules.system.daemon._models import DaemonSettings
 from heinzel.modules.system.daemon._ownership import profile_environment
-from heinzel.modules.system.daemon._recovery_files import (
-    RecoveryFile as _File,
-)
-from heinzel.modules.system.daemon._recovery_files import (
-    path_absent as _absent,
-)
-from heinzel.modules.system.daemon._recovery_files import (
-    recovery_file as _file,
-)
-from heinzel.modules.system.daemon._recovery_files import (
-    rename_exclusive as _rename_exclusive,
-)
+from heinzel.modules.system.daemon._recovery_files import RecoveryFile as _File
+from heinzel.modules.system.daemon._recovery_files import path_absent as _absent
+from heinzel.modules.system.daemon._recovery_files import recovery_file as _file
+from heinzel.modules.system.daemon._recovery_files import rename_exclusive as _rename_exclusive
 from heinzel.modules.system.daemon._runtime import fsync_dir
 from heinzel.modules.system.daemon._units import INTERVALS, LABEL, PATH, TICK, launchd_plist, plist_path
 

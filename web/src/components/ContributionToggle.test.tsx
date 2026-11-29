@@ -63,6 +63,106 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// Provider wording and fields from heinzel-tailscale 0.9.10, Plugins aa6cd4b:
+// _service.Sharing._state and __init__.sharing; host_test covers the guarded server mutation.
+describe("Tailscale 0.9.10 projected adoption", () => {
+  function route(requested: boolean, adoptable = true) {
+    const summary = adoptable ? "Private route to this Heinzel found." : "Existing Tailscale route in use.";
+    return control({
+      label: "Share over Tailscale",
+      requested,
+      status: requested ? null : summary,
+      problem: requested ? summary : null,
+      explanation: adoptable
+        ? `${requested ? "Try again" : "Turn sharing on"} to let Heinzel manage this route.`
+        : "Open sharing in the Heinzel web app that this route points to.",
+      enable: { call: { ...call("enable"), path: "/tailscale/enable" } },
+      disable: { call: { ...call("disable"), path: "/tailscale/disable" } },
+    });
+  }
+
+  it.each([false, true])("renders the existing adoption gesture (requested=%s)", async (requested) => {
+    const user = userEvent.setup();
+    const { refresh, applySettings } = show(route(requested));
+    expect(screen.getByRole("status")).toHaveTextContent("Private route to this Heinzel found.");
+    await user.click(screen.getByText("Details"));
+    expect(
+      screen.getByText(`${requested ? "Try again" : "Turn sharing on"} to let Heinzel manage this route.`),
+    ).toBeVisible();
+    expect(fetch).not.toHaveBeenCalled();
+    await user.click(requested ? screen.getByRole("button", { name: "Try again" }) : screen.getByRole("switch"));
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(new URL(sentRequest().url).pathname).toBe("/api/tailscale/enable");
+    expect(await sentRequest().json()).toEqual({});
+    expect(applySettings).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("preserves foreign-route guidance without claiming readiness or granting access", async () => {
+    const user = userEvent.setup();
+    show(route(false, false));
+    expect(screen.getByRole("status")).toHaveTextContent("Existing Tailscale route in use.");
+    await user.click(screen.getByText("Details"));
+    expect(screen.getByText("Open sharing in the Heinzel web app that this route points to.")).toBeVisible();
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("deduplicates first and repeated failures while retaining distinct diagnostics", async () => {
+    const user = userEvent.setup();
+    const value = route(true, false);
+    vi.mocked(fetch).mockImplementation(async () =>
+      Response.json({ error: `${value.explanation?.toUpperCase()}\nHandler remains on port 443.` }, { status: 400 }),
+    );
+    const { refresh, applySettings } = show(value);
+    await user.click(screen.getByText("Details"));
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(refresh).toHaveBeenCalledTimes(attempt));
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not finish turning it on.");
+      const text = screen.getByText(/Handler remains on port 443/).textContent ?? "";
+      expect(text.match(/open sharing in the heinzel web app/gi)).toHaveLength(1);
+      expect(text).toContain("Handler remains on port 443.");
+      expect(new URL(sentRequest(attempt - 1).url).pathname).toBe("/api/tailscale/enable");
+      expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    }
+    expect(applySettings).not.toHaveBeenCalled();
+  });
+
+  it("names a command the explanation already gives only once, however the failure words it", async () => {
+    const user = userEvent.setup();
+    const value = control({
+      label: "Share over Tailscale",
+      requested: true,
+      problem: "Last change did not finish. Check Tailscale Serve.",
+      explanation:
+        "To see what is left, run:\ntailscale serve status\nTo delete what is left of the mapping, run:\ntailscale serve --https=443 off",
+      enable: { call: { ...call("enable"), path: "/tailscale/enable" } },
+    });
+    vi.mocked(fetch).mockImplementation(async () =>
+      Response.json(
+        {
+          error:
+            "Tailscale Serve changed while Heinzel was turning sharing on. To see the current state, run: tailscale serve status. Then try again.",
+        },
+        { status: 400 },
+      ),
+    );
+    const { refresh } = show(value);
+    await user.click(screen.getByText("Details"));
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(refresh).toHaveBeenCalledTimes(attempt));
+      const text = screen.getByText(/To delete what is left/).textContent ?? "";
+      expect(text.match(/tailscale serve status/g)).toHaveLength(1);
+      expect(text).toContain("tailscale serve --https=443 off");
+      expect(text).toContain("Then try again.");
+    }
+  });
+});
+
 describe("generic provider toggle", () => {
   it.each([true, false])("shows the live switch state as visible text (%s)", (checked) => {
     show(control({ checked, requested: checked }));

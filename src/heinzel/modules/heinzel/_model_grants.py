@@ -3,6 +3,12 @@
 This internal service is not a head operation. Neither a model nor an API client can call its proof issuer.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._configured_api_binding",
+    "heinzel.modules.heinzel._session_bodies",
+    "heinzel.modules.heinzel._session_crud",
+]
+
 import json
 import re
 import secrets

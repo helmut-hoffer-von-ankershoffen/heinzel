@@ -1,22 +1,19 @@
-// The first-run wizard: a dialog over the app that walks through what `hz setup` asks, plus what only the app can do
-// (theme, browser notifications). Every step can be skipped; the step reached is remembered in this browser, and every
-// answer is written through hz at once (`hz system config set`, `hz system theme use`), so nothing is lost on closing.
-// It opens by itself while hz doesn't know your role or time zone and you haven't closed it, and from the account
-// menu ("Set up hz", `?onboarding=`) at any time. Commands that change this machine (joining a team, installing the
-// daemon, writing a contract) are confirmed first, then typed into the terminal panel, where the CLI runs them.
+// The first-run wizard. The same persisted profile used by Doctor unlocks optional steps and dismissal.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check, ChevronsRight, Play, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { api, type SchemaProfile, unwrap } from "@/api/client";
-import { keys, useConfig, useHeinzelSessions, useProfile, useSetSetting, useSetting } from "@/api/queries";
+import { useConfig, useHeinzelSessions, useProfile, useSetSetting, useSetting } from "@/api/queries";
 import { MeetHeinzel } from "@/chat/MeetHeinzel";
 import { runCommand } from "@/components/CommandActions";
 import { Gnome } from "@/components/Gnome";
 import { OperationDialog } from "@/components/OperationDialog";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
+import { TEAM_SHORT_NAME_KEY, useTeamShortName } from "@/features/team/shortName";
 import { type MessageKey, t } from "@/i18n";
+import { toToml } from "@/layout/settingSchema";
 import { ThemePreviews } from "@/layout/ThemePreviews";
 import { TimeZonePicker } from "@/layout/TimeZonePicker";
 import { isLocalServer } from "@/lib/browser";
@@ -25,27 +22,90 @@ import { requestOperation } from "@/lib/operationRun";
 import { cn } from "@/lib/utils";
 import { nativeNotices, notificationStateKey, setDesktop, useDesktopState } from "@/notifications/desktop";
 import { NotificationTest } from "@/notifications/NotificationTest";
-import { loadProgress, type Progress, ROLES, STEPS, type StepId, saveProgress, setupIncomplete } from "./progress";
+import { unreachableError } from "@/splash/store";
+import {
+  loadProgress,
+  type Progress,
+  publishOnboardingOpen,
+  ROLES,
+  STEPS,
+  type StepId,
+  saveProgress,
+  setupIncomplete,
+  wizardOpen,
+} from "./progress";
 
 /** The wizard where the Shell mounts it: open while `?onboarding` is in the URL, or by itself on a first run. */
+/** How long the first profile read may take before an unknown profile gates the app. */
+const FIRST_READ_GRACE_MS = 400;
+
 export function Onboarding() {
   const [params, setParams] = useSearchParams();
   const profile = useProfile();
+  const client = useQueryClient();
+  const [temporarilyHidden, setTemporarilyHidden] = useState(false);
   const [progress, setProgress] = useState(loadProgress);
+  const [checking, setChecking] = useState(false);
   const asked = params.has("onboarding");
-  const first = setupIncomplete(profile.data) && !progress.closed;
-  // Once open by itself it stays open: answering the first step completes setup, which must not close the wizard.
+  const first = setupIncomplete(profile.data);
+  // No answer yet is not proof of a complete profile. Do not reset saved progress while the first read is pending.
+  const unknown = profile.data === undefined;
+  const unfinished = !progress.closed && (progress.step !== "you" || progress.visited.length > 0);
+  // Answering the required step shouldn't close the wizard while the person is still using it.
   const [auto, setAuto] = useState(false);
+  // A healthy profile answers within moments; gating before that would flash the wizard over every page load.
+  const [waited, setWaited] = useState(false);
   useEffect(() => {
-    if (first) setAuto(true);
-  }, [first]);
-  if (!asked && !first && !auto) return null;
+    const timer = setTimeout(() => setWaited(true), FIRST_READ_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (!first) return;
+    setAuto(true);
+    if (progress.step === "you" && !progress.closed && !progress.visited.includes("you")) return;
+    const required: Progress = {
+      step: "you",
+      visited: progress.visited.filter((step) => step !== "you"),
+      closed: false,
+    };
+    saveProgress(required);
+    setProgress(required);
+  }, [first, progress]);
+  // hz gone (the network failed, or a proxy in front of it did) is the splash's to say; the wizard waits behind it.
+  const unreachable = profile.isError && unreachableError(profile.error);
+  const shown =
+    !unreachable &&
+    wizardOpen({
+      settings: params.has("settings"),
+      asked,
+      first,
+      unknown,
+      waited,
+      failed: profile.isError,
+      temporarilyHidden,
+      auto,
+      unfinished,
+    });
+  useEffect(() => publishOnboardingOpen(shown), [shown]);
+  useEffect(() => () => publishOnboardingOpen(false), []);
+  if (!shown) return null;
+  const ready = profile.isSuccess && profile.data.complete;
+  const current = ready ? progress : { ...progress, step: "you" as const };
   const update = (next: Progress) => {
     saveProgress(next);
     setProgress(next);
   };
-  const close = () => {
-    update({ ...progress, closed: true });
+  const close = async (finished = false) => {
+    if (unknown) {
+      setTemporarilyHidden(true);
+      return;
+    }
+    if (!ready || checking) return;
+    setChecking(true);
+    const latest = await profile.refetch({ cancelRefetch: false });
+    setChecking(false);
+    if (!latest.isSuccess || !latest.data.complete) return;
+    update({ ...progress, step: finished ? "you" : progress.step, closed: true });
     setAuto(false);
     if (asked)
       setParams(
@@ -57,10 +117,32 @@ export function Onboarding() {
         { replace: true },
       );
   };
-  return <OnboardingWizard progress={progress} onProgress={update} onClose={close} />;
+  return (
+    <OnboardingWizard
+      progress={current}
+      profile={profile.data}
+      profileError={profile.isError}
+      checking={checking}
+      ready={ready}
+      onRetry={() => {
+        void client.cancelQueries({ queryKey: ["org", "show"], exact: true }).then(() => profile.refetch());
+      }}
+      onProgress={update}
+      onClose={(finished) => void close(finished)}
+    />
+  );
 }
 
-type Props = { progress: Progress; onProgress: (progress: Progress) => void; onClose: () => void };
+type Props = {
+  progress: Progress;
+  profile: SchemaProfile | undefined;
+  profileError: boolean;
+  checking: boolean;
+  ready: boolean;
+  onRetry: () => void;
+  onProgress: (progress: Progress) => void;
+  onClose: (finished?: boolean) => void;
+};
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -69,7 +151,7 @@ const FOCUSABLE =
 const shown = (element: HTMLElement) =>
   typeof element.checkVisibility === "function" ? element.checkVisibility() : true;
 
-export function OnboardingWizard({ progress, onProgress, onClose }: Props) {
+function OnboardingWizard({ progress, profile, profileError, checking, ready, onRetry, onProgress, onClose }: Props) {
   const titleId = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -89,16 +171,13 @@ export function OnboardingWizard({ progress, onProgress, onClose }: Props) {
   const go = (step: StepId, done = false) =>
     onProgress({
       ...progress,
+      closed: false,
       step,
       visited: done ? [...new Set([...progress.visited, progress.step])] : progress.visited,
     });
-  const next = () => (last ? finish() : go(STEPS[index + 1] as StepId, true));
+  const next = () => (last ? onClose(true) : go(STEPS[index + 1] as StepId, true));
   const skip = () => go(STEPS[index + 1] as StepId);
-  const finish = () => {
-    onProgress({ step: "you", visited: [...STEPS], closed: true });
-    onClose();
-  };
-  // Escape closes; Tab stays inside the dialog.
+  // Escape follows the same profile check as the close button; Tab stays inside the dialog.
   const keys = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape" && !event.defaultPrevented) {
       event.preventDefault();
@@ -138,6 +217,7 @@ export function OnboardingWizard({ progress, onProgress, onClose }: Props) {
               <li key={step}>
                 <button
                   type="button"
+                  disabled={!ready || checking}
                   onClick={() => go(step)}
                   aria-current={step === progress.step ? "step" : undefined}
                   className={cn(
@@ -169,7 +249,13 @@ export function OnboardingWizard({ progress, onProgress, onClose }: Props) {
               {t("onboarding.position", { step: index + 1, count: STEPS.length })}
             </p>
             <div data-pane-chrome="" className="ml-auto">
-              <PaneAction ghost icon={X} onClick={onClose} title={t("onboarding.closeHint")}>
+              <PaneAction
+                ghost
+                icon={X}
+                disabled={profile !== undefined && (!ready || checking)}
+                onClick={() => onClose()}
+                title={t("onboarding.closeHint")}
+              >
                 {t("onboarding.close")}
               </PaneAction>
             </div>
@@ -179,23 +265,38 @@ export function OnboardingWizard({ progress, onProgress, onClose }: Props) {
               {t(`onboarding.${progress.step}.title`)}
             </h2>
             <p className="mt-1 mb-5 text-sm text-muted-foreground">{t(`onboarding.${progress.step}.intro`)}</p>
-            <Step id={progress.step} onClose={onClose} />
+            {progress.step === "you" ? (
+              <You profile={profile} loadFailed={profileError} onRetry={onRetry} />
+            ) : (
+              <OptionalStep id={progress.step} onClose={() => onClose()} />
+            )}
+            {checking && (
+              <p role="status" className="mt-2 text-sm">
+                {t("onboarding.checkingProfile")}
+              </p>
+            )}
           </section>
           <PaneActions align="end" words="all" className="mt-0 shrink-0 px-5 py-3">
             <PaneAction
               key="back"
               icon={ArrowLeft}
-              disabled={index === 0}
+              disabled={index === 0 || checking}
               onClick={() => go(STEPS[index - 1] as StepId)}
             >
               {t("onboarding.back")}
             </PaneAction>
-            {!last && (
-              <PaneAction key="skip" icon={ChevronsRight} onClick={skip}>
+            {!last && index > 0 && (
+              <PaneAction key="skip" icon={ChevronsRight} disabled={checking} onClick={skip}>
                 {t("onboarding.skip")}
               </PaneAction>
             )}
-            <PaneAction key="next" icon={last ? Check : ArrowRight} primary onClick={next}>
+            <PaneAction
+              key="next"
+              icon={last ? Check : ArrowRight}
+              primary
+              disabled={!ready || checking}
+              onClick={next}
+            >
               {last ? t("onboarding.finish") : t("onboarding.next")}
             </PaneAction>
           </PaneActions>
@@ -205,18 +306,16 @@ export function OnboardingWizard({ progress, onProgress, onClose }: Props) {
   );
 }
 
-function Step({ id, onClose }: { id: StepId; onClose: () => void }) {
+function OptionalStep({ id, onClose }: { id: Exclude<StepId, "you">; onClose: () => void }) {
   switch (id) {
-    case "you":
-      return <You />;
     case "team":
-      return <Team onClose={onClose} />;
+      return <Team />;
     case "look":
       return <ThemePreviews />;
     case "ai":
-      return <SettingsLink section="ai" label="onboarding.ai.open" onClose={onClose} />;
+      return <SettingsLink section="ai" label="onboarding.ai.open" />;
     case "connectors":
-      return <SettingsLink section="connectors" label="onboarding.connectors.open" onClose={onClose} />;
+      return <SettingsLink section="connectors" label="onboarding.connectors.open" />;
     case "notifications":
       return <Notifications onClose={onClose} />;
     case "first":
@@ -224,31 +323,27 @@ function Step({ id, onClose }: { id: StepId; onClose: () => void }) {
   }
 }
 
-/** A button into Settings: it closes the wizard (which remembers the step) and opens that section. */
-function SettingsLink({ section, label, onClose }: { section: string; label: MessageKey; onClose: () => void }) {
-  const navigate = useNavigate();
+/** Settings temporarily takes the wizard's place so its current step is still there on return. */
+function SettingsLink({ section, label }: { section: string; label: MessageKey }) {
+  const [, setParams] = useSearchParams();
   return (
     <Button
       type="button"
       variant="outline"
       className="self-start"
-      onClick={() => {
-        onClose();
-        navigate(`?settings=${section}`);
-      }}
+      onClick={() =>
+        setParams((current) => {
+          const next = new URLSearchParams(current);
+          next.set("onboarding", "");
+          next.set("settings", section);
+          next.delete("q");
+          return next;
+        })
+      }
     >
       {t(label)}
     </Button>
   );
-}
-
-/** `hz system config set` for one of the wizard's answers; the profile is read again, so the fields show it. */
-function useSave() {
-  const client = useQueryClient();
-  const set = useSetSetting();
-  const save = (key: string, value: string | null) =>
-    set.mutate({ key, value }, { onSuccess: () => client.invalidateQueries({ queryKey: keys.profile }) });
-  return { save, status: set.status, error: set.error?.message };
 }
 
 function Saved({ state, error }: { state: "idle" | "pending" | "success" | "error"; error?: string }) {
@@ -263,19 +358,59 @@ function Saved({ state, error }: { state: "idle" | "pending" | "success" | "erro
 const field = "h-8 w-full rounded-lg border border-border bg-input px-2.5 text-sm";
 const selectField = cn(field, "min-w-0 max-w-full pr-8");
 
-function You() {
-  const profile = useProfile();
-  // The name field starts from what hz knows, so it waits for the profile.
-  return profile.data ? <YouForm me={profile.data} /> : null;
+function You({
+  profile,
+  loadFailed,
+  onRetry,
+}: {
+  profile: SchemaProfile | undefined;
+  loadFailed: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="flex max-w-md flex-col items-start gap-4">
+      {loadFailed ? (
+        <>
+          <p role="alert" className="text-sm text-bad">
+            {t("onboarding.you.loadFailed")}
+          </p>
+          <Button variant="outline" onClick={onRetry}>
+            {t("onboarding.retryProfile")}
+          </Button>
+        </>
+      ) : !profile ? (
+        <>
+          <p role="status" className="text-sm">
+            {t("onboarding.checkingProfile")}
+          </p>
+          <Button variant="outline" onClick={onRetry}>
+            {t("onboarding.retryProfile")}
+          </Button>
+        </>
+      ) : !profile.complete ? (
+        <p role="status" className="text-sm">
+          {t("onboarding.you.required")}
+        </p>
+      ) : null}
+      {profile && <YouForm me={profile} />}
+      {(!profile || loadFailed || profile.complete === false) && (
+        <SettingsLink section="you" label="onboarding.you.settings" />
+      )}
+    </div>
+  );
 }
 
 function YouForm({ me }: { me: SchemaProfile }) {
-  const { save, status, error } = useSave();
   const [name, setName] = useState(me.name ?? "");
-  const ids = { name: useId(), role: useId(), zone: useId() };
+  const [handle, setHandle] = useState(me.handle ?? "");
+  const saveName = useSetSetting();
+  const saveHandle = useSetSetting();
+  const saveRole = useSetSetting();
+  const saveZone = useSetSetting();
+  const ids = { name: useId(), handle: useId(), role: useId(), zone: useId() };
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return (
-    <div className="flex max-w-md flex-col gap-4">
+    <div className="flex w-full flex-col gap-4">
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.name} className="text-sm">
           {t("onboarding.you.name")}
@@ -287,8 +422,39 @@ function YouForm({ me }: { me: SchemaProfile }) {
           placeholder={t("onboarding.you.namePlaceholder")}
           autoComplete="name"
           onChange={(event) => setName(event.target.value)}
-          onBlur={() => name.trim() && name.trim() !== me.name && save("org.name", name.trim())}
+          onBlur={() =>
+            name.trim() &&
+            name.trim() !== me.name &&
+            saveName.mutate({ key: "org.name", value: JSON.stringify(name.trim()) })
+          }
         />
+        <ProfileSave save={saveName} />
+      </div>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={ids.handle} className="text-sm">
+          {t("onboarding.you.handle")}
+        </label>
+        <input
+          id={ids.handle}
+          className={field}
+          value={handle}
+          aria-describedby={`${ids.handle}-hint`}
+          aria-invalid={saveHandle.isError || undefined}
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          onChange={(event) => setHandle(event.target.value)}
+          onBlur={() =>
+            handle.trim() &&
+            handle.trim() !== me.handle &&
+            saveHandle.mutate({ key: "org.handle", value: JSON.stringify(handle.trim()) })
+          }
+          onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+        />
+        <p id={`${ids.handle}-hint`} className="text-xs text-muted-foreground">
+          {t("onboarding.you.handleHint")}
+        </p>
+        <ProfileSave save={saveHandle} />
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.role} className="text-sm">
@@ -298,7 +464,7 @@ function YouForm({ me }: { me: SchemaProfile }) {
           id={ids.role}
           className={selectField}
           value={me.role ?? ""}
-          onChange={(event) => event.target.value && save("org.role", event.target.value)}
+          onChange={(event) => event.target.value && saveRole.mutate({ key: "org.role", value: event.target.value })}
         >
           <option value="">{t("settings.notSet")}</option>
           {ROLES.map(([role, label]) => (
@@ -310,6 +476,7 @@ function YouForm({ me }: { me: SchemaProfile }) {
         {me.retired_role && (
           <output className="block text-xs text-warn">{t("profile.retiredRole", { role: me.retired_role })}</output>
         )}
+        <ProfileSave save={saveRole} />
       </div>
       <div className="flex flex-col gap-1">
         <span className="text-sm">{t("onboarding.you.zone")}</span>
@@ -317,16 +484,32 @@ function YouForm({ me }: { me: SchemaProfile }) {
           id={ids.zone}
           value={me.timezone ?? ""}
           label={t("onboarding.you.zone")}
-          onChange={(zone) => save("org.timezone", zone)}
+          onChange={(zone) => saveZone.mutate({ key: "org.timezone", value: zone })}
         />
         {!me.timezone && browserZone && (
-          <Button variant="ghost" size="sm" className="self-start" onClick={() => save("org.timezone", browserZone)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="self-start"
+            onClick={() => saveZone.mutate({ key: "org.timezone", value: browserZone })}
+          >
             {t("onboarding.you.useZone", { zone: browserZone })}
           </Button>
         )}
+        <ProfileSave save={saveZone} />
       </div>
-      <Saved state={status} error={error} />
     </div>
+  );
+}
+
+function ProfileSave({ save }: { save: ReturnType<typeof useSetSetting> }) {
+  if (save.isIdle) return null;
+  return save.isError ? (
+    <p role="alert" className="text-xs text-bad">
+      {save.error.message}
+    </p>
+  ) : (
+    <Saved state={save.status} />
   );
 }
 
@@ -399,13 +582,13 @@ function Confirmed({
 const useLayers = () =>
   useQuery({ queryKey: ["system", "layer", "list"], queryFn: () => unwrap(api.GET("/system/layer/list")) });
 
-function Team({ onClose }: { onClose: () => void }) {
+function Team() {
   const config = useConfig();
   // The repository field starts from the configured one, so it waits for the configuration.
-  return config.data ? <TeamForm onClose={onClose} /> : null;
+  return config.data ? <TeamForm /> : null;
 }
 
-function TeamForm({ onClose }: { onClose: () => void }) {
+function TeamForm() {
   const saved = useSetting("team", "repository");
   const layer = useSetting("team", "layer");
   const savedName = useSetting("team", "name");
@@ -436,6 +619,7 @@ function TeamForm({ onClose }: { onClose: () => void }) {
         <p className="text-xs text-muted-foreground">{t("onboarding.team.nameHint")}</p>
         <Saved state={set.status} error={set.error?.message} />
       </div>
+      <TeamShortNameField name={name} />
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.url} className="text-sm">
           {t("onboarding.team.repository")}
@@ -458,12 +642,17 @@ function TeamForm({ onClose }: { onClose: () => void }) {
           id={ids.layer}
           className={selectField}
           value={layer}
-          disabled={!layers.data?.layers.length}
+          // A stored layer stays choosable away from even when none is installed.
+          disabled={!layers.data?.layers.length && !layer}
           onChange={(event) => set.mutate({ key: "team.layer", value: event.target.value || null })}
         >
           <option value="">
             {layers.data?.layers.length ? t("onboarding.team.noLayer") : t("onboarding.team.none")}
           </option>
+          {/* The stored layer, when it is not installed: shown as it is, never as "no layer". */}
+          {layer && !chosen && (
+            <option value={layer}>{layers.data ? t("onboarding.team.notInstalled", { layer }) : layer}</option>
+          )}
           {layers.data?.layers.map((entry) => (
             <option key={entry.name} value={entry.name}>
               {entry.name} · {entry.label}
@@ -483,7 +672,47 @@ function TeamForm({ onClose }: { onClose: () => void }) {
           </ul>
         </div>
       )}
-      <SettingsLink section="plugins" label="onboarding.team.plugins" onClose={onClose} />
+      <SettingsLink section="plugins" label="onboarding.team.plugins" />
+    </div>
+  );
+}
+
+function TeamShortNameField({ name }: { name: string }) {
+  const { override, suggestion, source } = useTeamShortName(name);
+  const [text, setText] = useState(override);
+  const save = useSetSetting();
+  const id = useId();
+  useEffect(() => setText(override), [override]);
+  const commit = () => {
+    const shortName = text.trim();
+    if (shortName === override) return;
+    if (!shortName && source !== "user") {
+      setText(override);
+      return;
+    }
+    save.mutate({ key: TEAM_SHORT_NAME_KEY, value: shortName ? toToml(shortName) : null });
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-sm">
+        {t("onboarding.team.shortName")}
+      </label>
+      <input
+        id={id}
+        className={cn(field, "text-base sm:text-sm")}
+        value={text}
+        placeholder={suggestion}
+        aria-describedby={`${id}-hint`}
+        autoComplete="off"
+        disabled={source === "env" || save.isPending}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+      />
+      <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+        {t("onboarding.team.shortNameHint")}
+      </p>
+      <Saved state={save.status} error={save.error?.message} />
     </div>
   );
 }

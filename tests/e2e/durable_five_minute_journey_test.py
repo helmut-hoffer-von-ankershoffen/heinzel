@@ -22,6 +22,8 @@ from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.notify._models import NotifySettings
 from heinzel.modules.system.notify._native import Native
 from heinzel.modules.system.notify._service import NotifyService
+from heinzel.testing import scaled
+from tests.e2e._person import known_person
 
 pytestmark = pytest.mark.e2e
 REPO = Path(__file__).resolve().parents[2]
@@ -121,7 +123,7 @@ def test_mounted_browser_approval_wake_and_restart_deduplicate(  # noqa: PLR0915
         [sys.executable, str(REPO / "scripts/web_build.py"), "exec", "playwright-core", "install", engine],
         cwd=REPO,
         check=True,
-        timeout=600,
+        timeout=scaled(600),
         capture_output=True,
     )
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
@@ -132,6 +134,7 @@ def test_mounted_browser_approval_wake_and_restart_deduplicate(  # noqa: PLR0915
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(BROWSER_CACHE))
     home = tmp_path / "home"
     home.mkdir()
+    known_person(monkeypatch)  # the required first setup step is answered: the setup can be closed
     clock = [datetime.now(UTC)]
     native_calls: list[list[str]] = []
     script = _Script()
@@ -158,7 +161,7 @@ def test_mounted_browser_approval_wake_and_restart_deduplicate(  # noqa: PLR0915
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
     try:
-        assert ready.wait(15), "isolated mounted web head did not start"
+        assert ready.wait(scaled(15)), "isolated mounted web head did not start"
         url = urls[0]
         parsed = urlsplit(url)
         token = parse_qs(parsed.fragment).get("token", [""])[0]
@@ -179,7 +182,7 @@ def test_mounted_browser_approval_wake_and_restart_deduplicate(  # noqa: PLR0915
             capture_output=True,
             text=True,
             check=False,
-            timeout=240,
+            timeout=scaled(240),
         )
         if driven.returncode:
             pytest.fail((driven.stderr + "\n" + driven.stdout).replace(token, "<redacted-session>"))
@@ -192,7 +195,7 @@ def test_mounted_browser_approval_wake_and_restart_deduplicate(  # noqa: PLR0915
     finally:
         if RecordedServer.instances:
             RecordedServer.instances[0].should_exit = True
-        thread.join(15)
+        thread.join(scaled(15))
         assert not thread.is_alive(), "isolated web head did not stop"
 
     # Browser setup and approval can cross the initially chosen slot; wake after the actual activation.

@@ -24,6 +24,7 @@ from heinzel.modules.system.notify._macos import (
     source_version,
     tree_digest,
 )
+from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.unit, pytest.mark.macos_specific]
 
@@ -170,7 +171,7 @@ def test_make_notifier_compiles_the_face_proof_and_the_timed_test_only_runs_it(a
     proof.test_bundled_face_renders_in_an_owned_private_directory_without_posting(tmp_path)
     assert len(commands) == 1  # the timed test compiles nothing
     assert commands[0][0][0].endswith("RenderingProof.app/Contents/MacOS/render")
-    assert commands[0][1]["timeout"] == 3
+    assert commands[0][1]["timeout"] == scaled(3)  # the proof's own limit, scaled on slow runners
 
 
 def test_a_stale_face_proof_is_refused(monkeypatch, tmp_path):
@@ -265,6 +266,9 @@ def test_one_drawing_an_original_one_shows_heinzelmaennchen_everywhere():
     # An app icon is one Heinzelmännchen at every size; the swarm is the logo, not an icon.
     assert script.artwork_for(32) == script.ARTWORK
     assert script.artwork_for(512) == script.ARTWORK
+    # The desktop app's icon is the exception: three Heinzelmännchen (owner decision, bead 7vi6).
+    assert script.DESKTOP_ARTWORK == ROOT / "desktop" / "assets" / "heinzel-trio.svg"
+    assert script.DESKTOP_ARTWORK.read_bytes().count(b"\n  <g transform=") == 3
     for name, (background, fill) in script.WORDMARKS.items():
         made = (script.THEME_LOGO / name).read_text(encoding="utf-8")
         assert made == script.wordmark(background, fill), f"{name} is stale: run make icons"

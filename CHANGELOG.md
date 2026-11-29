@@ -8,7 +8,78 @@ Find, switch and reconnect to workspaces from one list on desktop. Your current 
 
 ### ✨ Features
 
-- Integrate Heinzel 0.9.58 ([#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Select and recover workspaces across Apple and Electron clients (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Restart the Mac app after automatic Core updates (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Resize the floating soundscape player without reloading media (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Prepare native album seeking and progress (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Show Mac album media in the workspace dock (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Play albums and retain floating controls in Electron (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Finish the artwork-first album player and shared seek rail (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Align the Soundscape widget with the album player (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Add Paper and configurable sidebar branding (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Give Paper a printed texture and distinct type (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+
+### 🐛 Bug fixes
+
+- Honor the countdown on older Mac apps and after re-enabling (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- **ci:** Retain full checks for the shared testing package (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Open the browser with a usable tab and toolbar (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- **web:** Keep explicitly closed browser tabs closed (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Preserve resident agent model identities across updates (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Keep the Mac countdown usable when browser storage is full (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Preserve completed daemon handovers during uninstall (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Install updates in one centered dialog (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Keep the Mac browser visible around the floating player (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Sync the soundscape speaker with YouTube pause (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Reflect YouTube pauses before the first desktop playback poll (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Fit portrait album video within the player window (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Give docked widescreen video room for its aspect ratio (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Fit widescreen video in the default native Mac window (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Retain Electron browser and media guest stacking order (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Share one Electron player guest during concurrent opens (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- **web:** Bind reviewed updates and defer desktop restart (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Keep measured soundscape width when detaching (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Admit the approved album film in capable desktop workspaces (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Resize floating players without a sidebar slot (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Keep desktop album playback and selection in the dock (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Extend retained Mac workspace beneath the native title bar (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Inset the album download underline inside the rail ends (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Route widget playback and artwork through the app queue (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- **web:** Show settings when calendars are unavailable (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Omit the built-in theme’s expanded sidebar wordmark row (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Recognize the shipped Heinzel theme in the sidebar (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Inset the widget download edge below the progress rail (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Open the track picker from the selected album cover (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Keep widget playback controls available for a loaded track (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Keep album scrubbing reliable at desktop sidebar widths (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Use the shared calendar settings action (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Use standard controls for Calendar and widget track choices (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Keep album progress visible at the sidebar width (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Keep workspace switching and widget playback in sync (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- **release:** Notarize the managed Swift desktop app (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- **release:** Admit the reviewed source before Mac signing (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- **release:** Require original candidate evidence for Mac signing (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- **ci:** Keep managed Mac signing recipes in Core (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Install the approved workspace film before Electron navigation (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Admit verified offline audio in its private Electron session (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Repair 0.9.58 admission diagnostics (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- **web:** Correct the native player layout anchor (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Render a valid systemd daemon working directory (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Avoid the native workspace link setter compiler crash (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Keep workspace process inspection and team settings live (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Register the album protocol before Electron readiness (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Include the album scheme in the Electron runtime inventory (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Harden release verification and workspace test tooling (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- Preserve session and telemetry boundaries under analysis (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+
+### ⚡ Performance
+
+- **ci:** Reuse identical selector inputs in guard tests (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+- **ci:** Narrow AST processing in the head caller ratchet (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
+
+### 📚 Documentation
+
+- Make the Première banner span the viewport (via [#997](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/997)) ([d1fd052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d1fd0521572f06f0cb7d250b6c591656b96c6a6c))
 
 ### 🐛 Fixes
 
@@ -23,7 +94,35 @@ Soundscape adds Dreaming of Electric Snow by Latent Heinzels. Open Sound to play
 
 ### ✨ Features
 
-- **heinzel:** Integrate the 0.9.57 release scope ([#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- Report authenticated desktop observations in About and status (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+
+### 🐛 Bug fixes
+
+- Keep recent client observations within the kernel contract (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **ci:** Preserve review findings during an operator pause (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **ci:** Run site checks for homepage-only changes (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **web:** Show Heinzels empty state for retired sessions (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **ci:** Exercise real path selection and preserve nightly coverage (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **ci:** Isolate fixture repositories from enclosing Git hooks (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- Restore candidate workflow and deadline contracts (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- Prepare the reviewed plugin wheel independently of the Core lock (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- Type the desktop status observation factory (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- Read desktop status with the production Python runtime (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- Package the desktop client identity module (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **template:** Preserve the reviewed resolver for toolkit acceptance (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- Describe UI observations and scale bootstrap test deadlines (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **heads:** Retain widget position during Soundscape resume (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **ci:** Allow headroom for scheduling-sensitive tests (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **heads:** Retain a Soundscape checkpoint on interrupted resume (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **ci:** Verify the homepage-only hosted job inventory (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **ci:** Bind homepage gate decisions to the tested Git paths (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **ci:** Preserve selector compatibility during rollout (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **ci:** Harden release-scope policy checks (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+- **ci:** Preserve strict path and client-label checks (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
+
+### 📚 Documentation
+
+- Refresh the UI status command summary (via [#994](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/994)) ([d96f02a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d96f02ad897511a44a58ae026c76ee458793cd6e))
 
 ## [0.9.56](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.56) - 2026-11-27 18:44 UTC
 

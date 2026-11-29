@@ -1,17 +1,23 @@
 """Host-observed, inert reviews of exact connected-read sets; no issuer or read tool."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._connected_grants",
+    "heinzel.modules.heinzel._connected_read_sets",
+    "heinzel.modules.heinzel._session_bodies",
+]
+
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.kernel._approval import ApprovalIntent, arguments_hash
-from heinzel.modules.heinzel._connected_grants import (
+from heinzel.modules.heinzel._connected_grant_models import (
     ConnectedGrant,
     ConnectedGrantProposal,
-    ConnectedReadGrants,
     RollingConnectedGrantProposal,
 )
+from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets, ReadSetEntry, ReadSetProposal
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_models import RequestId

@@ -48,12 +48,25 @@ def import_statements(text: str) -> list[tuple[bool, ast.Import | ast.ImportFrom
     stack: list[tuple[ast.AST, bool]] = [(tree, True)]
     while stack:
         parent, top_level = stack.pop()
-        for child in ast.iter_child_nodes(parent):
+        for child in _block_children(parent):
             if isinstance(child, ast.Import | ast.ImportFrom):
                 found.append((top_level, child))
             elif isinstance(child, ast.stmt | ast.ExceptHandler | ast.match_case):
                 stack.append((child, False))
     return found
+
+
+_BLOCKS = ("body", "orelse", "finalbody", "handlers", "cases")
+"""The fields that hold statements: an import is a statement, so expressions are never walked (half the cost)."""
+
+
+def _block_children(node: ast.AST) -> list[ast.AST]:
+    children: list[ast.AST] = []
+    for name in _BLOCKS:
+        value = getattr(node, name, None)
+        if isinstance(value, list):
+            children.extend(item for item in value if isinstance(item, ast.AST))
+    return children
 
 
 @functools.cache

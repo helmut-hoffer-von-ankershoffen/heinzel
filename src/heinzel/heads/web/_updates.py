@@ -21,8 +21,12 @@ from pydantic import BaseModel, Field
 
 from heinzel import __version__
 from heinzel._adapter_system import SYSTEM_CLOCK, SYSTEM_RUNNER
-from heinzel.kernel import HeinzelError, Installation, Kernel, ReleaseCache, subprocess_environment
+from heinzel.kernel import HeinzelError, Installation, ReleaseCache, subprocess_environment
 from heinzel.kernel._desktop_app import DesktopVariant, desktop_app_here
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 from heinzel.kernel._logging import log_event
 
 if TYPE_CHECKING:
@@ -83,6 +87,9 @@ class UpdateStatus(BaseModel):
     )
     check_failed: bool = Field(
         default=False, description="Whether the last time the release source was asked it did not answer."
+    )
+    check_error: str | None = Field(
+        default=None, description="Why the release source did not answer, in one short line; None when it did."
     )
     reason: str | None = Field(description="Why a manual update is required; contains no private installation source.")
     installed: str | None = Field(
@@ -244,7 +251,7 @@ def _start_desktop_update() -> "RunningProcess":
 
 def add_updates(
     app: FastAPI,
-    kernel: Kernel,
+    kernel: "_head_view.HeadKernel",
     static: Path | None,
     *,
     restartable: bool,
@@ -286,6 +293,7 @@ def add_updates(
             checked_at=cache.checked_at if enabled else None,
             last_ok_at=cache.ok_at if enabled else None,
             check_failed=enabled and cache.error is not None,
+            check_error=" ".join(cache.error.split())[:300] if enabled and cache.error else None,
             reason=reason,
             installed=_installed_core(installation) if restartable else None,
             idle=not busy(),
@@ -300,7 +308,9 @@ def add_updates(
         return frontend
 
 
-def _add_desktop_update(app: FastAPI, kernel: Kernel, *, restartable: bool, busy: Callable[[], bool]) -> None:
+def _add_desktop_update(
+    app: FastAPI, kernel: "_head_view.HeadKernel", *, restartable: bool, busy: Callable[[], bool]
+) -> None:
     """Register the detached desktop installer and coalesce concurrent requests."""
     desktop_update_lock = threading.Lock()
     desktop_update_process: RunningProcess | None = None

@@ -13,10 +13,19 @@ from heinzel.modules.system.daemon._models import DaemonSettings
 from heinzel.modules.system.daemon._service import DaemonService
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
+from tests.e2e._person import known_person
 from tests.e2e.docs_test import GuardedCommand
 from tests.e2e.durable_five_minute_journey_test import BROWSER_CACHE, web_build
 
 pytestmark = pytest.mark.e2e
+
+
+@pytest.fixture(autouse=True)
+def _known_person(monkeypatch):
+    """The required first setup step answered: the journey's page is the app, not a wizard that can't be closed."""
+    known_person(monkeypatch)
+
+
 ROOT = Path(__file__).resolve().parents[2]
 
 

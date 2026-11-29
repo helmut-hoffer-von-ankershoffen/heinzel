@@ -544,6 +544,27 @@ def test_an_incomplete_or_rerun_quarantine_lane_is_refused(defect):
         validate(value)
 
 
+@pytest.mark.parametrize("conclusion", ["success", "failure", "skipped", "cancelled"])
+def test_the_browser_journey_never_refuses_a_candidate_in_its_first_release(conclusion):
+    """9h8l: the hosted Xvfb journey runs on candidates without blocking them until it is made required."""
+    value = evidence()
+    required = len(value["jobs"])
+    value["jobs"] += _lane(("Browser journey (Xvfb)", conclusion))
+    assert validate(value)["job_count"] == required
+
+
+@pytest.mark.parametrize("defect", ["rerun", "duplicate", "foreign-head"])
+def test_a_rerun_duplicated_or_foreign_browser_journey_is_refused(defect):
+    value = evidence()
+    value["jobs"] += _lane(*[("Browser journey (Xvfb)", "success")] * (2 if defect == "duplicate" else 1))
+    if defect == "rerun":
+        value["jobs"][-1]["run_attempt"] = 2
+    if defect == "foreign-head":
+        value["jobs"][-1]["head_sha"] = "f" * 40
+    with pytest.raises(candidate.CandidateError, match="browser journey"):
+        validate(value)
+
+
 @pytest.mark.parametrize("event", ["pull_request", "workflow_dispatch"])
 def test_candidate_demands_exactly_the_python_3_15_test_cells(event):
     names = {name for name in candidate.expected_jobs(event) if name.startswith("Test (")}

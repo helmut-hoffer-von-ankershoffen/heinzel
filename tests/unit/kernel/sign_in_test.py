@@ -66,6 +66,11 @@ def test_a_grant_explains_itself_in_one_clean_line_and_orders_its_modes():
         "https://accounts.google.com@evil.example/consent",
         "https://user:pass@accounts.example/consent",
         "https://accounts.example\\@evil.example/consent",
+        "https://accounts.example/consent\x1b[2J",
+        "https://accounts.example/consent\x07",
+        "https://accounts.example/\u202econsent",
+        "https://accounts\u200b.example/consent",
+        "https://accounts.example/caf\u00e9",
     ],
 )
 def test_a_consent_page_is_one_https_address(url):

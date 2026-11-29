@@ -2,6 +2,10 @@ import AVFoundation
 import ImageIO
 import Observation
 import WidgetKit
+#if os(iOS) && HEINZEL_APP_INTENTS
+import MediaPlayer
+import UIKit
+#endif
 
 /// One atomic document contains both playback selection and observed download state.
 struct SoundscapeWidgetState: Codable {
@@ -121,6 +125,10 @@ final class SoundscapePlayback {
     var dockRequest: DockRequest?
     static let dockRequested = Notification.Name("SoundscapePlayback.dockRequested")
     static let widgetPlaybackRequested = Notification.Name("SoundscapePlayback.widgetPlaybackRequested")
+    /// A system transport command for the page's own player; `userInfo["action"]` is play, pause or stop.
+    static let webCommandRequested = Notification.Name("SoundscapePlayback.webCommandRequested")
+    static let albumTitle = "Dreaming of Electric Snow"
+    static let albumArtist = "Latent Heinzels"
     typealias ResumeSeek = @MainActor (AVQueuePlayer, CMTime, @escaping @Sendable (Bool) -> Void) -> Void
 
     private let library: AlbumLibrary
@@ -135,6 +143,10 @@ final class SoundscapePlayback {
     private var loadedURL: URL?
     private var albumEnded = false
     let player: AVQueuePlayer
+    var hasActiveSession: Bool {
+        loadedURL != nil && player.currentItem != nil && player.currentItem?.status != .failed && !albumEnded
+    }
+    var isAdvancing: Bool { isPlaying && !isResuming && player.timeControlStatus == .playing }
     var volume: Double { Double(player.volume) }
     var muted: Bool { player.isMuted || player.volume == 0 }
     var effectiveGain: Double { muted || !isPlaying ? 0 : volume }
@@ -162,7 +174,7 @@ final class SoundscapePlayback {
     private var tracks: [AlbumPlayableTrack] = []
     private(set) var selectedID: String?
     private var videoSelected: Bool
-    private var showsAlbumArtwork: Bool
+    private(set) var showsAlbumArtwork: Bool
     private var rateObservation: NSKeyValueObservation?
     private var itemObservation: NSKeyValueObservation?
     private var durationObservation: NSKeyValueObservation?
@@ -171,6 +183,17 @@ final class SoundscapePlayback {
     private var publishedDuration: Double?
     private var endObserver: NSObjectProtocol?
     private var failureObserver: NSObjectProtocol?
+    /// The next track, already queued behind the current item so the player crosses the boundary by itself.
+    private var upcoming: (item: AVPlayerItem, id: String)?
+    private var currentItemObservation: NSKeyValueObservation?
+    #if os(iOS) && HEINZEL_APP_INTENTS
+    private var remoteTargets: [(MPRemoteCommand, Any)] = []
+    private var lifecycleObservers: [NSObjectProtocol] = []
+    private var artworkURL: URL?
+    private var nowPlayingArtwork: MPMediaItemArtwork?
+    private var nowPlayingSession: UUID?
+    private(set) var webNowPlaying: WebNowPlaying?
+    #endif
 
     // Restore only selection, never a previous process's transport availability.
     private struct Selection: Decodable {
@@ -225,6 +248,10 @@ final class SoundscapePlayback {
                 checkpoint.position = playbackPosition
                 checkpoint.sampledAt = .now
                 if let encoded = try? JSONEncoder().encode(checkpoint) { self.defaults.set(encoded, forKey: "soundscapePlayback") }
+                #if os(iOS) && HEINZEL_APP_INTENTS
+                // Keeps the system clock honest and reclaims Now Playing if anything else cleared it.
+                self.updateNowPlaying()
+                #endif
             }
         }
         rateObservation = player.observe(\.rate, options: [.new]) { [weak self] _, _ in
@@ -236,6 +263,9 @@ final class SoundscapePlayback {
         }
         timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in self?.publishWidgetState() }
+        }
+        currentItemObservation = player.observe(\.currentItem, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.adoptAdvancedItem() }
         }
         seekObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemTimeJumped, object: nil, queue: .main
@@ -254,6 +284,8 @@ final class SoundscapePlayback {
             Task { @MainActor [weak self] in
                 guard let self, self.player.currentItem === item else { return }
                 self.watchGeneration = UUID()
+                // A queued next item: the player advances by itself, also while the app is suspended (e42gs).
+                if let upcoming = self.upcoming, self.player.items().contains(where: { $0 === upcoming.item }) { return }
                 do {
                     if self.repeatMode == "Track" { self.albumEnded = true; try self.startSelected() }
                     else { try self.move(1) }
@@ -407,8 +439,13 @@ final class SoundscapePlayback {
         } catch { fail(error.localizedDescription); throw error }
     }
 
-    func cycleRepeat() {
-        repeatMode = repeatMode == "Off" ? "Album" : repeatMode == "Album" ? "Track" : "Off"
+    func cycleRepeat() { setRepeat(SoundscapeRepeat.next(after: repeatMode)) }
+
+    /// Off, repeat all (the album) or repeat one (the current track, replayed by the end observer).
+    func setRepeat(_ mode: String) {
+        guard SoundscapeRepeat.modes.contains(mode) else { return }
+        repeatMode = mode
+        if !albumEnded { scheduleUpcoming() }
         publishWidgetState()
     }
 
@@ -433,6 +470,7 @@ final class SoundscapePlayback {
             currentTitle = track.title
             videoURL = videoSelected ? track.url : nil
             errorMessage = nil
+            scheduleUpcoming()
             if autoplay { player.play() }
             setPlaying(player.rate != 0)
             return
@@ -440,23 +478,10 @@ final class SoundscapePlayback {
         let position = albumEnded ? 0 : playbackPosition
         clearItem()
         albumEnded = false
-        // Keep the completed item until our explicit queue/repeat transition runs.
+        // Without a queued next item, keep the completed item until the album-end transition runs.
         player.actionAtItemEnd = .pause
         let item = AVPlayerItem(url: track.url)
-        itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.player.currentItem === item, item.status == .failed else { return }
-                self.failCurrentItem("This track could not play. Open Sound and try again.")
-            }
-        }
-        durationObservation = item.observe(\.duration, options: [.new]) { [weak self] item, _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.player.currentItem === item,
-                      item.duration.seconds.isFinite, item.duration.seconds > 0,
-                      item.duration.seconds != self.publishedDuration else { return }
-                self.publishWidgetState()
-            }
-        }
+        observe(item)
         player.insert(item, after: nil)
         loadedURL = track.url
         if position > 0 {
@@ -477,8 +502,88 @@ final class SoundscapePlayback {
         currentTitle = track.title
         videoURL = videoSelected ? track.url : nil
         errorMessage = nil
+        scheduleUpcoming()
         if autoplay { player.play() }
         setPlaying(player.rate != 0)
+    }
+
+    private func observe(_ item: AVPlayerItem) {
+        itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.player.currentItem === item, item.status == .failed else { return }
+                self.failCurrentItem("This track could not play. Open Sound and try again.")
+            }
+        }
+        durationObservation = item.observe(\.duration, options: [.new]) { [weak self] item, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.player.currentItem === item,
+                      item.duration.seconds.isFinite, item.duration.seconds > 0,
+                      item.duration.seconds != self.publishedDuration else { return }
+                self.publishWidgetState()
+            }
+        }
+    }
+
+    /// The track that follows the current one under the repeat mode, or nil at the end of the album with repeat off.
+    private func followingTrack() -> AlbumPlayableTrack? {
+        guard let index = tracks.firstIndex(where: { $0.id == selectedID }) else { return nil }
+        if repeatMode == "Track" { return tracks[index] }
+        if tracks.indices.contains(index + 1) { return tracks[index + 1] }
+        return repeatMode == "Album" ? tracks.first : nil
+    }
+
+    /// Queue the following track behind the current item. AVQueuePlayer then crosses the boundary on its own, so
+    /// playback continues while the app is suspended in the background (a widget start never foregrounds it).
+    private func scheduleUpcoming() {
+        guard let current = player.currentItem, loadedURL != nil,
+              let next = followingTrack() else {
+            dropUpcoming()
+            return
+        }
+        if let upcoming, upcoming.id == next.id, (upcoming.item.asset as? AVURLAsset)?.url == next.url,
+           player.items().contains(where: { $0 === upcoming.item }) {
+            player.actionAtItemEnd = .advance
+            return
+        }
+        dropUpcoming()
+        let item = AVPlayerItem(url: next.url)
+        guard player.canInsert(item, after: current) else { return }
+        player.insert(item, after: current)
+        upcoming = (item, next.id)
+        player.actionAtItemEnd = .advance
+    }
+
+    private func dropUpcoming() {
+        if let upcoming, player.items().contains(where: { $0 === upcoming.item }) { player.remove(upcoming.item) }
+        upcoming = nil
+        player.actionAtItemEnd = .pause
+    }
+
+    /// The player moved to the queued item: it is now the selected track.
+    private func adoptAdvancedItem() {
+        guard let upcoming, let item = player.currentItem, item === upcoming.item,
+              let track = tracks.first(where: { $0.id == upcoming.id }) else { return }
+        self.upcoming = nil
+        watchGeneration = UUID()
+        selectedID = track.id
+        showsAlbumArtwork = false
+        loadedURL = track.url
+        currentTitle = track.title
+        videoURL = videoSelected ? track.url : nil
+        pendingResumePosition = nil
+        restoredPosition = 0
+        albumEnded = false
+        publishedDuration = nil
+        observe(item)
+        scheduleUpcoming()
+        setPlaying(player.rate != 0)
+    }
+
+    func releasePlayback() {
+        watchGeneration = UUID()
+        restoredPosition = playbackPosition
+        clearItem()
+        setPlaying(false)
     }
 
     func pause() { watchGeneration = UUID(); player.pause(); setPlaying(false) }
@@ -657,12 +762,39 @@ final class SoundscapePlayback {
         pendingResumePosition = nil
         player.pause()
         player.removeAllItems()
+        upcoming = nil
+        player.actionAtItemEnd = .pause
         loadedURL = nil
         videoURL = nil
         publishedDuration = nil
+        // The system player follows at the next publish: every caller publishes after its transition,
+        // so a track change keeps one Now Playing session instead of dropping and re-registering it.
+    }
+
+    /// The transport facts the workspace page renders: its player card and footer speaker follow these.
+    func transportSnapshot() -> [String: Any] {
+        var snapshot: [String: Any] = [
+            "positionSeconds": playbackPosition,
+            "playing": isPlaying,
+            "volume": volume,
+            "muted": muted,
+            "effectiveGain": effectiveGain,
+            "title": currentTitle,
+            "repeatMode": repeatMode,
+        ]
+        snapshot["durationSeconds"] = albumDuration
+        #if os(iOS)
+        snapshot["active"] = hasActiveSession
+        snapshot["advancing"] = isAdvancing
+        snapshot["albumArtwork"] = showsAlbumArtwork
+        #endif
+        return snapshot
     }
 
     func publishWidgetState() {
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        updateNowPlaying()
+        #endif
         let download = library.snapshot()
         var state = SoundscapeWidgetState()
         state.title = currentTitle
@@ -678,7 +810,7 @@ final class SoundscapePlayback {
         state.duration = duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         publishedDuration = state.duration
         // Waiting/buffering must freeze the widget clock until media actually advances.
-        state.advancing = isPlaying && !isResuming && player.timeControlStatus == .playing
+        state.advancing = isAdvancing
         let saved = (try? savedTracks()) ?? []
         let queue = loadedURL == nil || player.currentItem == nil ? saved : tracks
         let index = queue.firstIndex(where: { $0.id == selectedID }) ?? 0
@@ -700,6 +832,227 @@ final class SoundscapePlayback {
         publish(state)
         NotificationCenter.default.post(name: Self.changed, object: self)
     }
+
+    /// Explicit lifecycle boundary for a host that releases its playback controller.
+    func teardown() {
+        watchGeneration = UUID()
+        clearItem()
+        isPlaying = false
+        if let positionObserver { player.removeTimeObserver(positionObserver) }
+        positionObserver = nil
+        for observer in [downloadObserver, seekObserver, endObserver, failureObserver].compactMap({ $0 }) {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        downloadObserver = nil
+        seekObserver = nil
+        endObserver = nil
+        failureObserver = nil
+        rateObservation = nil
+        timeControlObservation = nil
+        currentItemObservation = nil
+        publishWidgetState()
+    }
+
+    #if os(iOS) && HEINZEL_APP_INTENTS
+    // HEINZEL_APP_INTENTS is an existing app-target condition, absent in widgets.
+    // No persisted widget state drives the system player: only the live album item or the page's report.
+
+    /// The page's own player (a YouTube soundscape in the workspace view), as the page reports it.
+    struct WebNowPlaying: Equatable {
+        var title: String
+        var artist: String
+        var playing: Bool
+    }
+
+    enum NowPlayingSource: Equatable { case album, web }
+
+    enum NowPlayingCommand: Equatable {
+        case play, pause, toggle, next, previous, stop
+        case seek(Double)
+        case repeatMode(String)
+    }
+
+    /// The live album item wins; otherwise the page's player, if it reported one.
+    var nowPlayingSource: NowPlayingSource? {
+        if hasActiveSession, selectedID != nil { return .album }
+        return webNowPlaying == nil ? nil : .web
+    }
+
+    /// The page reports its player's state, or nil once that player is gone.
+    func publishWebNowPlaying(_ state: WebNowPlaying?) {
+        webNowPlaying = state
+        // iOS shows Now Playing only for an app with an active playback session.
+        if state?.playing == true, !hasActiveSession { try? activateAudio() }
+        updateNowPlaying()
+    }
+
+    func updateNowPlaying() {
+        guard let source = nowPlayingSource else {
+            clearNowPlaying()
+            return
+        }
+        if nowPlayingSession == nil {
+            let session = UUID()
+            nowPlayingSession = session
+            installRemoteCommands(session: session)
+            for name in [UIApplication.didEnterBackgroundNotification, UIApplication.didBecomeActiveNotification] {
+                lifecycleObservers.append(NotificationCenter.default.addObserver(
+                    forName: name, object: nil, queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor [weak self] in self?.updateNowPlaying() }
+                })
+            }
+        }
+        let center = MPNowPlayingInfoCenter.default()
+        let commands = MPRemoteCommandCenter.shared()
+        let album = source == .album
+        for command in [commands.nextTrackCommand, commands.previousTrackCommand,
+                        commands.changePlaybackPositionCommand, commands.changeRepeatModeCommand] as [MPRemoteCommand] {
+            command.isEnabled = album
+        }
+        guard album else {
+            let web = webNowPlaying ?? WebNowPlaying(title: "Soundscape", artist: "", playing: false)
+            center.nowPlayingInfo = Self.nowPlayingInfo(title: web.title, artist: web.artist, album: nil,
+                                                        duration: nil, elapsed: nil, rate: web.playing ? 1 : 0)
+            center.playbackState = web.playing ? .playing : .paused
+            return
+        }
+        var info = Self.nowPlayingInfo(title: currentTitle, artist: Self.albumArtist, album: Self.albumTitle,
+                                       duration: albumDuration, elapsed: playbackPosition,
+                                       rate: isAdvancing ? Double(player.rate) : 0)
+        let poster = showsAlbumArtwork ? nil : library.approvedSavedPoster(for: selectedID)
+        let approved = poster ?? library.approvedSavedCover()
+        if approved != artworkURL {
+            artworkURL = approved
+            nowPlayingArtwork = nil
+            if let approved, approved.isFileURL, let image = UIImage(contentsOfFile: approved.path) {
+                nowPlayingArtwork = Self.nowPlayingArtwork(image)
+            }
+        }
+        if let nowPlayingArtwork { info[MPMediaItemPropertyArtwork] = nowPlayingArtwork }
+        center.nowPlayingInfo = info
+        center.playbackState = isPlaying ? .playing : .paused
+        commands.changeRepeatModeCommand.currentRepeatType = Self.systemRepeat(repeatMode)
+    }
+
+    /// The system player's facts; a source without a duration plays as a live stream.
+    static func nowPlayingInfo(title: String, artist: String, album: String?, duration: Double?,
+                               elapsed: Double?, rate: Double) -> [String: Any] {
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: title,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+            MPNowPlayingInfoPropertyPlaybackRate: rate.isFinite ? max(0, rate) : 0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
+        ]
+        if !artist.isEmpty { info[MPMediaItemPropertyArtist] = artist }
+        if let album { info[MPMediaItemPropertyAlbumTitle] = album }
+        if let duration, duration.isFinite, duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
+        if let elapsed { info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed.isFinite ? max(0, elapsed) : 0 }
+        if duration == nil && elapsed == nil { info[MPNowPlayingInfoPropertyIsLiveStream] = true }
+        return info
+    }
+
+    static func systemRepeat(_ mode: String) -> MPRepeatType {
+        switch mode {
+        case "Album": .all
+        case "Track": .one
+        default: .off
+        }
+    }
+
+    /// MediaPlayer asks for artwork on its own queue. A handler formed in this main-actor
+    /// class would inherit that isolation and trap there, so it is built nonisolated.
+    nonisolated static func nowPlayingArtwork(_ image: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
+    }
+
+    /// One path for every system command: the album's transport, or the page's player through its view.
+    func perform(_ command: NowPlayingCommand) async throws {
+        switch nowPlayingSource {
+        case .album?:
+            switch command {
+            case .play: if player.rate == 0 { try startSelected() }
+            case .pause: pause()
+            case .toggle: if player.rate != 0 { pause() } else { try startSelected() }
+            case .next: try await nextApp()
+            case .previous: try await previousApp()
+            case .stop: releasePlayback()
+            case .seek(let seconds):
+                if let id = selectedID, await seekSelectedTrack(id, to: seconds) { publishWidgetState() }
+            case .repeatMode(let mode): setRepeat(mode)
+            }
+        case .web?:
+            let playing = webNowPlaying?.playing == true
+            let action: String? = switch command {
+            case .play: "play"
+            case .pause: "pause"
+            case .toggle: playing ? "pause" : "play"
+            case .stop: "stop"
+            default: nil
+            }
+            guard let action else { return }
+            NotificationCenter.default.post(name: Self.webCommandRequested, object: self, userInfo: ["action": action])
+        case nil: return
+        }
+    }
+
+    private func installRemoteCommands(session: UUID) {
+        let center = MPRemoteCommandCenter.shared()
+        func bind(_ command: MPRemoteCommand, _ action: @escaping @Sendable (MPRemoteCommandEvent) -> NowPlayingCommand?) {
+            command.isEnabled = true
+            let target = command.addTarget { [weak self] event in
+                guard self != nil, let request = action(event) else { return .commandFailed }
+                Task { @MainActor [weak self] in
+                    guard let self, self.nowPlayingSession == session else { return }
+                    do { try await self.perform(request) }
+                    catch { self.fail(error.localizedDescription) }
+                }
+                return .success
+            }
+            remoteTargets.append((command, target))
+        }
+        bind(center.playCommand) { _ in .play }
+        bind(center.pauseCommand) { _ in .pause }
+        bind(center.togglePlayPauseCommand) { _ in .toggle }
+        bind(center.nextTrackCommand) { _ in .next }
+        bind(center.previousTrackCommand) { _ in .previous }
+        bind(center.stopCommand) { _ in .stop }
+        bind(center.changePlaybackPositionCommand) { event in
+            (event as? MPChangePlaybackPositionCommandEvent).map { .seek($0.positionTime) }
+        }
+        // The system player's repeat control offers the same three modes as the app and the widget.
+        bind(center.changeRepeatModeCommand) { event in
+            guard let change = event as? MPChangeRepeatModeCommandEvent else { return nil }
+            let mode = switch change.repeatType {
+            case .all: "Album"
+            case .one: "Track"
+            default: "Off"
+            }
+            return .repeatMode(mode)
+        }
+        // Skip intervals would replace next and previous in the system player.
+        center.skipForwardCommand.isEnabled = false
+        center.skipBackwardCommand.isEnabled = false
+    }
+
+    /// The installed system command targets, for the wiring probe.
+    var remoteCommandCount: Int { remoteTargets.count }
+
+    private func clearNowPlaying() {
+        guard nowPlayingSession != nil else { return }
+        nowPlayingSession = nil
+        nowPlayingArtwork = nil
+        artworkURL = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+        for (command, target) in remoteTargets {
+            command.removeTarget(target)
+        }
+        remoteTargets.removeAll()
+        for observer in lifecycleObservers { NotificationCenter.default.removeObserver(observer) }
+        lifecycleObservers.removeAll()
+    }
+    #endif
 
     private func failCurrentItem(_ message: String) {
         restoredPosition = playbackPosition

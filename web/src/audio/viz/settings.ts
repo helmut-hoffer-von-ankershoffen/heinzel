@@ -54,6 +54,12 @@ export const reloadSettings = () => {
   for (const listener of listeners) listener();
 };
 
+// Another tab of this browser changed them: take its choice here too, so every open tab shows the same.
+if (typeof window !== "undefined")
+  window.addEventListener("storage", (event) => {
+    if (event.key === KEY || event.key === null) reloadSettings();
+  });
+
 export function useVizSettings(): VizSettings {
   return useSyncExternalStore(
     (listener) => {

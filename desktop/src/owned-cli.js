@@ -7,6 +7,9 @@ import { parseConnection } from "./connection.js";
 // Installing the service on first launch plus its bounded readiness wait take well under this.
 const STARTUP_TIMEOUT_MS = 60_000;
 const OUTPUT_LIMIT = 4096;
+// What attach wrote to stderr is kept only as a bounded tail, for the reason a failed attach names.
+const REASON_TAIL_LIMIT = 4096;
+const REASON_LIMIT = 200;
 // How often the app asks the attached service whether it still answers; a lost service is attached again.
 const PROBE_INTERVAL_MS = 5_000;
 const LOST_AFTER = 3;
@@ -129,6 +132,24 @@ export function acquireDesktopGate(home = homedir(), { spawn = nodeSpawn, timeou
 }
 
 /**
+ * The last line attach wrote to stderr as a short reason: no paths, links or token-like strings, at most
+ * REASON_LIMIT characters. Null when there is nothing to say.
+ */
+export function attachReason(stderr) {
+  const line = String(stderr ?? "").split(/\r?\n/).map((text) => text.trim()).filter(Boolean).at(-1);
+  if (!line) return null;
+  const clean = line
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, "…")
+    .replace(/(^|[\s"'(=])~?\/[^\s"')]+/g, "$1…")
+    .replace(/[A-Za-z0-9_+/=-]{24,}/g, "…")
+    .replace(/\p{Cc}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return null;
+  return clean.length > REASON_LIMIT ? `${clean.slice(0, REASON_LIMIT - 1)}…` : clean;
+}
+
+/**
  * Attach to this computer's one owned web service through `hz ui attach`; never start a server of its own.
  *
  * `hz ui attach` installs or starts the supervised service when needed, prints one session link and exits 0. The
@@ -171,9 +192,16 @@ export function createOwnedCli({
     startPromise = new Promise((resolve, reject) => {
       let settled = false;
       let output = "";
+      let stderr = "";
       let timer;
       let child;
-      const fail = (error = new Error("Heinzelmännchen could not reach its local service.")) => {
+      const unreachable = () => {
+        const reason = attachReason(stderr);
+        return new Error(reason
+          ? `Heinzelmännchen could not reach its local service: ${reason}`
+          : "Heinzelmännchen could not reach its local service.");
+      };
+      const fail = (error = unreachable()) => {
         if (settled) return;
         settled = true;
         failed = true;
@@ -187,7 +215,7 @@ export function createOwnedCli({
         child = spawn(executable(), ATTACH_ARGUMENTS, {
           shell: false,
           windowsHide: true,
-          stdio: ["pipe", "pipe", "ignore"],
+          stdio: ["pipe", "pipe", "pipe"],
           ...(Object.keys(env).length ? { env: { ...process.env, ...env } } : {}),
         });
       } catch {
@@ -196,6 +224,10 @@ export function createOwnedCli({
       }
       timer = setTimeout(() => fail(new Error("Heinzelmännchen took too long to reach its local service.")), startupTimeoutMs);
       child.on("error", () => fail());
+      // Drained so a chatty attach never blocks on a full pipe; only the tail is kept.
+      child.stderr?.on("data", (chunk) => {
+        stderr = (stderr + chunk.toString("utf8")).slice(-REASON_TAIL_LIMIT);
+      });
       child.stdout.on("data", (chunk) => {
         if (settled) return;
         output += chunk.toString("utf8");

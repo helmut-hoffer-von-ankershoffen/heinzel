@@ -2,11 +2,13 @@
 // as tracker or documents), as cards with what each connects and what you use it for; one opens its settings here.
 // Under the cards, which connector serves what (`[capabilities]`).
 import { ChevronLeft, Plug } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { SchemaSettingInfo } from "@/api/client";
 import { useCapabilities, useConnectorReport } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { ViewSlot } from "@/plugins/Views";
+import { CalendarWriteGuidance } from "./CalendarWriteGuidance";
 import { ConnectorSignIn } from "./ConnectorSignIn";
 import { PluginsPending } from "./PluginsPending";
 import { BINDINGS, group, type SettingsNav } from "./settingsSections";
@@ -37,6 +39,7 @@ type Props = {
 export function ConnectorsSection({ connectors, loading = false, open, settings, onOpen, renderSettings }: Props) {
   const capabilities = useCapabilities();
   const report = useConnectorReport(open !== undefined);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   /** The capabilities bound to one of `connector`'s adapters, from `[capabilities]`. */
   const used = (connector: Connector) => {
     const adapters = new Set((connector.plugin.capabilities ?? []).map((capability) => capability.split(":")[0]));
@@ -102,7 +105,10 @@ export function ConnectorsSection({ connectors, loading = false, open, settings,
             </ul>
           )}
         </section>
-        <details className="mb-4 rounded-xl border border-border bg-card p-3 text-sm">
+        <details
+          className="mb-4 rounded-xl border border-border bg-card p-3 text-sm"
+          onToggle={(event) => setDiagnosticsOpen(event.currentTarget.open)}
+        >
           <summary className="cursor-pointer font-medium">{t("connectors.diagnostics")}</summary>
           <p className="mt-2 text-muted-foreground">{t("connectors.diagnosticsHint")}</p>
           {providers.flatMap((provider) => provider.checks).length === 0 ? (
@@ -126,6 +132,10 @@ export function ConnectorsSection({ connectors, loading = false, open, settings,
               )}
             </ul>
           )}
+          {diagnosticsOpen &&
+            [...new Set(open.plugin.modules)].map((module) => (
+              <ViewSlot key={module} slot="settings" section={module} />
+            ))}
         </details>
         {own.length ? (
           renderSettings(own, open.title)
@@ -143,6 +153,7 @@ export function ConnectorsSection({ connectors, loading = false, open, settings,
     <>
       <PluginsPending inline />
       <h3 className="mb-1 text-ui font-medium">{t("connectors.title")}</h3>
+      <CalendarWriteGuidance connectors={connectors} onOpen={onOpen} />
       <p className="mb-4 text-sm text-muted-foreground">{t("connectors.intro")}</p>
       {connectors.length === 0 ? (
         <p role={loading ? "status" : undefined} className="text-sm text-muted-foreground">
@@ -161,7 +172,7 @@ export function ConnectorsSection({ connectors, loading = false, open, settings,
                 >
                   <span className="flex items-center gap-2">
                     <Plug aria-hidden className="size-(--icon) shrink-0 text-icon" />
-                    <span className="truncate text-ui font-medium">{connector.title}</span>
+                    <span className="min-w-0 text-ui font-medium [overflow-wrap:anywhere]">{connector.title}</span>
                     {!connector.plugin.enabled && (
                       <span className="ml-auto shrink-0 text-ui-sm text-muted-foreground">{t("plugins.disabled")}</span>
                     )}

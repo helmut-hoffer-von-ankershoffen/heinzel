@@ -14,11 +14,12 @@ new top-level directory.
 The list is fail-closed. Matching is `fnmatch.fnmatchcase(path, glob)` on the repository-relative POSIX path, so `*`
 also crosses `/`. Each glob names a file type, and a file type's globs leave out the names a tool loads on its own
 (conftest.py, setup or config modules, type declarations), so a new file of that kind is CI wherever it is added.
-A matched Python file that configures pytest for the whole session (`pytest_plugins`, a `pytest_*` hook) is CI too: it
-is named in the exception list, which the manifest carries next to the globs. A new plain product test matches a glob
-and changes nothing in the manifest; a new or edited file that configures pytest makes the manifest stale, and CI
-refuses a stale manifest. Release tooling reads both lists from scripts/release_policy.json (`not_ci`) at the commit it
-checks; tests/unit/release_policy_test.py proves that no CI input is not CI.
+A matched Python file that configures pytest for the whole session (`pytest_plugins`, a `pytest_*` hook, at any
+indentation or imported) is CI too: it is named in the exception list, which the manifest carries next to the globs.
+A new plain product test matches a glob and changes nothing in the manifest; a new or edited file that configures
+pytest makes the manifest stale, and CI refuses a stale manifest. Release tooling reads both lists from
+scripts/release_policy.json (`not_ci`) at the commit it checks; tests/unit/release_policy_test.py proves that no CI
+input is not CI. The check reads text only: import-time patching by other means is not seen (CONFIGURES_PYTEST).
 """
 
 from __future__ import annotations
@@ -35,7 +36,14 @@ PRODUCT_PACKAGES = ("src/heinzel/connectors/", "src/heinzel/heads/", "src/heinze
 # Tests of the product packages, one directory per package; the gate tests at the top of tests/unit/ stay CI. A matched
 # file that configures pytest for the whole session (CONFIGURES_PYTEST) is an exception and stays CI.
 PRODUCT_TESTS = ("tests/unit/connectors/", "tests/unit/heads/", "tests/unit/kernel/", "tests/unit/modules/")
-CONFIGURES_PYTEST = re.compile(r"^(?:pytest_plugins\b|def pytest_(?!generate_tests\b))", re.MULTILINE)
+# Seen at any indentation: `pytest_plugins` assigned or imported, a `pytest_*` hook defined (also `async def`). The
+# limit: this reads the text only, so a file that patches pytest or registers a plugin at import time by other means
+# (`setattr`, `config.pluginmanager.register`, a hook built by a decorator) is not seen; review owns that case.
+CONFIGURES_PYTEST = re.compile(
+    r"^[ \t]*(?:pytest_plugins\b|(?:async[ \t]+)?def[ \t]+pytest_(?!generate_tests\b)"
+    r"|(?:from[ \t]+[\w.]+[ \t]+)?import\b[^\n]*\bpytest_plugins\b)",
+    re.MULTILINE,
+)
 # The web app's sources, except web/src/test/ (the Vitest setup and helpers): web/src/ then any name not starting t.
 WEB_SOURCES = "web/src/[!t]"
 LOADED_PYTHON = ("conftest.py", "setup.py")

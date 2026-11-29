@@ -7,11 +7,17 @@ is configured as the defaults. The answers go to your user configuration, `[org]
 step can't write what `hz system config set` would refuse.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.org",
+    "heinzel.modules.org._discovery",
+    "heinzel.modules.org._models",
+]
+
 from contextlib import suppress
 from pathlib import Path
 from zoneinfo import available_timezones
 
-from heinzel import ConfigEditor, HeinzelError, Prompter
+from heinzel import Config, ConfigEditor, HeinzelError, Prompter
 from heinzel.modules.org import _discovery
 from heinzel.modules.org._discovery import Discovered
 from heinzel.modules.org._models import (
@@ -40,10 +46,19 @@ class ProfileService:
     def __init__(self, settings: OrgSettings) -> None:
         """Read the profile from `settings`."""
         self._settings = settings
+        self._config: Config | None = None
+
+    @classmethod
+    def from_config(cls, config: Config) -> "ProfileService":
+        """Keep the bound configuration fresh for a long-running head."""
+        service = cls(config.settings(OrgSettings, "org"))
+        service._config = config
+        return service
 
     def profile(self) -> Profile:
         """The profile as configured, with what is missing."""
-        return Profile.of(self._settings)
+        settings = self._settings if self._config is None else self._config.reread().settings(OrgSettings, "org")
+        return Profile.of(settings)
 
     def require(self) -> Profile:
         """The profile, complete; for operations that act as you, such as joining a team.

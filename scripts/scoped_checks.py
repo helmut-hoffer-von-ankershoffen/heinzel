@@ -39,8 +39,9 @@ Mixed local plans instead run the bounded selector/partition assertions without 
 real-inventory partition proof and full E2E/integration execution remain explicit hosted obligations. Nested Make
 guards require the same reviewed scope, pushed refs and guard-plan binding; nonmixed guards are unchanged.
 The fixed partition runner verifies all six expected parametrized bodies exactly once, without missing or skipped cases.
-Mixed child checks drop inherited Git environment variables so disposable test repositories cannot target the hook's
-index. Parent source/ref validation retains the original hook environment; nested checks rediscover this worktree.
+Every child check drops inherited Git environment variables (GIT_DIR, GIT_INDEX_FILE, ...) so disposable test
+repositories cannot target the hook's index. Parent source/ref validation retains the original hook environment; nested
+checks rediscover this worktree from their working directory.
 """
 
 import argparse
@@ -647,6 +648,12 @@ def early_guard_commands(changed: list[str]) -> list[list[str]]:
     fixture = any(
         path.startswith((TESTS_PREFIX, "template/")) or path.endswith((".py", ".sh", ".jinja")) for path in changed
     )
+    deadlines = any(
+        path.startswith(TESTS_PREFIX)
+        and not path.startswith("tests/fixtures/")
+        and (path.endswith("_test.py") or Path(path).name == "conftest.py")
+        for path in changed
+    )
     guides = any(
         (path.startswith("docs/guides/") and path.endswith(".md"))
         or path == "tests/integration/guides_test.py"
@@ -680,6 +687,8 @@ def early_guard_commands(changed: list[str]) -> list[list[str]]:
         for path in changed
     )
     groups = []
+    if deadlines:
+        groups.append(["tests/unit/deadline_lint_test.py"])
     if ci:
         # Run the owning workflow tests first, in their own session.
         groups.append(["tests/unit/ci_test.py"])
@@ -721,6 +730,11 @@ def mixed_child_environment() -> dict[str, str] | None:
     return local_check_environment()
 
 
+def hook_free_environment() -> dict[str, str]:
+    """This process's environment without the GIT_* variables a git hook exports for the pushing repository."""
+    return {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+
 def run_check(
     command: list[str],
     *,
@@ -729,38 +743,34 @@ def run_check(
     check: bool = True,
     capture_output: bool = False,
 ) -> subprocess.CompletedProcess[str]:
-    """Run the selected check through the optional host queue, with its own runtime limit."""
-    gate = shutil.which("hz-gate")
-    child_environment = mixed_child_environment()
+    """Run the selected check through the host's run queue (`sm gate run`), with its own runtime limit."""
+    gate = shutil.which("sm")
     if gate is None or not Path(gate).is_absolute():
+        if os.environ.get("HZ_REQUIRE_GATE") == "1":
+            print("HZ_REQUIRE_GATE=1 but `sm` is not on PATH, so checks would run unqueued.", file=sys.stderr)
+            sys.exit(2)
+        gate = None
+    mixed_environment = mixed_child_environment()
+    env = mixed_environment if mixed_environment is not None else hook_free_environment()
+    if gate is None:
         return subprocess.run(  # noqa: S603 - fixed check commands and validated operands
             command,
             check=check,
             timeout=timeout,
             capture_output=capture_output,
             text=True,
-            **({"env": child_environment} if child_environment is not None else {}),
+            env=env,
         )
-    env = child_environment if child_environment is not None else os.environ.copy()
-    try:
-        requested_wait = int(os.environ.get("HZ_GATE_MAX_WAIT", ""))
-    except ValueError:
-        requested_wait = GATE_MAX_WAIT
-    queue_wait = min(requested_wait, GATE_MAX_WAIT) if requested_wait > 0 else GATE_MAX_WAIT
-    env["HZ_GATE_MAX_WAIT"] = str(queue_wait)
-    if light:
-        env["HZ_GATE_LIGHT"] = "1"
-    else:
-        env.pop("HZ_GATE_LIGHT", None)
-    # The host enforces separate queue and runtime limits. The outer watchdog allows both
-    # the optional pre-push lock wait and the slot wait, plus time for launcher startup.
+    lane = ["--light"] if light else []
+    # sm enforces separate queue and runtime limits; the outer watchdog allows both plus launcher startup.
+    queued = [gate, "gate", "run", *lane, "--timeout", str(timeout), "--max-wait", str(GATE_MAX_WAIT), "--", *command]
     return subprocess.run(  # noqa: S603 - absolute gate, fixed check commands and validated operands
-        [gate, "--timeout", str(timeout), *command],
+        queued,
         env=env,
         check=check,
         capture_output=capture_output,
         text=True,
-        timeout=2 * queue_wait + timeout + 10,
+        timeout=GATE_MAX_WAIT + timeout + 30,
     )
 
 

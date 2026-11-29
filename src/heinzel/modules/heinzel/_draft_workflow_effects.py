@@ -1,5 +1,12 @@
 """Journaled external effects for the separately granted draft workflow; no effect is automatically replayed."""
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._draft_workflow_journal",
+    "heinzel.modules.heinzel._draft_workflow_models",
+    "heinzel.modules.heinzel._draft_workflow_publication",
+    "heinzel.modules.heinzel._turn_activity",
+]
+
 import hashlib
 import json
 from typing import TYPE_CHECKING

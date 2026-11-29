@@ -27,10 +27,18 @@ def require(condition: bool, message: str) -> None:
         raise PrivacyError(message)
 
 
-# Every host a visitor's browser may contact besides the site itself, with the reason. The list is empty on purpose:
-# a page view requests only this site (docs/privacy.md says so). To add a host, name it here with the reason AND in
-# docs/privacy.md, or the check fails.
-THIRD_PARTY_HOSTS: dict[str, str] = {}
+# Every host a visitor's browser may contact besides the site itself, with the reason. To add a host, name it here
+# with the reason AND in docs/privacy.md, or the check fails; mkdocs.yml's privacy plugin must leave it to the browser.
+THIRD_PARTY_HOSTS: dict[str, str] = {
+    "img.shields.io": "the homepage's live license, OpenSSF, CodeQL and quality gate badges (owner decision 6rnr)",
+    "sonarcloud.io": "the homepage's live security rating badge (owner decision 6rnr)",
+}
+# The pages each listed host may be loaded on, as the path a browser visits ("" is the homepage); docs/privacy.md
+# promises the badges on the homepage only (bead edsr). A stylesheet belongs to every page, so it may load none.
+THIRD_PARTY_PAGES: dict[str, frozenset[str]] = {
+    "img.shields.io": frozenset({""}),
+    "sonarcloud.io": frozenset({""}),
+}
 LOADED_ATTRIBUTES = {
     ("img", "src"),
     ("img", "srcset"),
@@ -106,15 +114,25 @@ def foreign_host(url: str, own: str) -> str | None:
     return None if not host or host == own else host
 
 
-def unlisted(hosts: set[str]) -> list[str]:
-    """The hosts that THIRD_PARTY_HOSTS does not list."""
-    return sorted(host for host in hosts if host not in THIRD_PARTY_HOSTS)
+def unlisted(hosts: set[str], page: str | None) -> list[str]:
+    """The hosts that THIRD_PARTY_PAGES does not list for `page` (a visited path; None for a stylesheet)."""
+    return sorted(host for host in hosts if page is None or page not in THIRD_PARTY_PAGES.get(host, frozenset()))
+
+
+def page_of(path: Path) -> str | None:
+    """The path a browser visits for a built file relative to the site (`catalog/index.html` is `catalog/`)."""
+    if path.suffix != ".html":
+        return None
+    if path.name != "index.html":
+        return path.as_posix()
+    parent = path.parent.as_posix()
+    return "" if parent == "." else f"{parent}/"
 
 
 def static_privacy(site: Path, own: str) -> None:
     """Every built page and stylesheet may load only its own origin or a listed host; no JavaScript is trusted here."""
-    found: dict[str, str] = {}
-    for path in site.rglob("*"):
+    bad: dict[str, str] = {}
+    for path in sorted(site.rglob("*")):
         if path.suffix == ".html":
             parser = LoadedUrls()
             parser.feed(path.read_text(errors="replace"))
@@ -123,14 +141,14 @@ def static_privacy(site: Path, own: str) -> None:
             urls = [next(filter(None, match)) for match in CSS_URL.findall(path.read_text(errors="replace"))]
         else:
             continue
-        for url in urls:
-            if (host := foreign_host(url, own)) is not None:
-                found.setdefault(host, f"{path.relative_to(site)} -> {url}")
-    bad = unlisted(set(found))
+        relative = path.relative_to(site)
+        found = {host: url for url in urls if (host := foreign_host(url, own)) is not None}
+        for host in unlisted(set(found), page_of(relative)):
+            bad.setdefault(host, f"{relative.as_posix()} -> {found[host]}")
     require(
         not bad,
-        "Third-party loads in the built site (list them in THIRD_PARTY_HOSTS with a reason): "
-        + "; ".join(f"{h} ({found[h]})" for h in bad),
+        "Third-party loads in the built site (list them in THIRD_PARTY_HOSTS with a reason and in THIRD_PARTY_PAGES "
+        "for the page): " + "; ".join(f"{h} ({bad[h]})" for h in sorted(bad)),
     )
 
 

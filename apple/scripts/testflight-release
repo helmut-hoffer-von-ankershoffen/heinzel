@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+# The iOS TestFlight upload of an accepted release (ADR 0172), only on a disposable GitHub-hosted macOS runner: the
+# Apple Distribution identity goes into a temporary keychain, the three App Store profiles into the runner's profile
+# folders and the App Store Connect key into a temporary env file for apple/scripts/testflight. Then
+# scripts/release_testflight.py runs with the given arguments.
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && -n ${RUNNER_TEMP:-} ]]
+: "${HEINZEL_IOS_CERTIFICATE_B64:?Missing protected Apple Distribution certificate}"
+: "${HEINZEL_IOS_CERTIFICATE_PASSWORD:?Missing protected Apple Distribution certificate password}"
+: "${HEINZEL_IOS_PROFILE_B64:?Missing the iOS App Store provisioning profile}"
+: "${HEINZEL_IOS_WIDGETS_PROFILE_B64:?Missing the iOS widgets App Store provisioning profile}"
+: "${HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64:?Missing the iOS notification service App Store provisioning profile}"
+: "${ASC_KEY_P8_B64:?Missing protected App Store Connect API key}"
+[[ ${ASC_KEY_ID:-} =~ ^[A-Z0-9]{10}$ ]] || { echo 'ASC_KEY_ID must be the ten-character key ID.' >&2; exit 2; }
+[[ ${ASC_ISSUER_ID:-} =~ ^[0-9a-f-]{36}$ ]] || { echo 'ASC_ISSUER_ID must be the issuer UUID.' >&2; exit 2; }
+
+scratch=$(mktemp -d "$RUNNER_TEMP/heinzel-testflight.XXXXXXXX")
+keychain="$scratch/distribution.keychain-db"
+installed=()
+cleanup() {
+    /usr/bin/security delete-keychain "$keychain" >/dev/null 2>&1 || true
+    rm -f -- ${installed[@]+"${installed[@]}"}
+    rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+password=$(/usr/bin/openssl rand -hex 24)
+
+printf '%s' "$HEINZEL_IOS_CERTIFICATE_B64" | /usr/bin/base64 -D > "$scratch/identity.p12"
+/usr/bin/security create-keychain -p "$password" "$keychain"
+/usr/bin/security set-keychain-settings -lut 7200 "$keychain"
+/usr/bin/security unlock-keychain -p "$password" "$keychain"
+/usr/bin/security list-keychains -d user -s "$keychain"
+/usr/bin/security import "$scratch/identity.p12" -k "$keychain" -f pkcs12 \
+    -P "$HEINZEL_IOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/xcodebuild
+/usr/bin/security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+rm -f -- "$scratch/identity.p12"
+
+for encoded in "$HEINZEL_IOS_PROFILE_B64" "$HEINZEL_IOS_WIDGETS_PROFILE_B64" "$HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64"; do
+    profile="$scratch/profile.mobileprovision"
+    printf '%s' "$encoded" | /usr/bin/base64 -D > "$profile"
+    uuid=$(/usr/bin/security cms -D -i "$profile" | /usr/bin/plutil -extract UUID raw -o - -)
+    [[ $uuid =~ ^[0-9A-Fa-f-]{36}$ ]]
+    for folder in "$HOME/Library/MobileDevice/Provisioning Profiles" \
+        "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+        mkdir -p -- "$folder"
+        cp -- "$profile" "$folder/$uuid.mobileprovision"
+        installed+=("$folder/$uuid.mobileprovision")
+    done
+    rm -f -- "$profile"
+done
+
+printf '%s' "$ASC_KEY_P8_B64" | /usr/bin/base64 -D > "$scratch/asc.p8"
+printf 'ASC_KEY_ID=%s\nASC_ISSUER_ID=%s\nASC_KEY_PATH=%s\n' "$ASC_KEY_ID" "$ASC_ISSUER_ID" "$scratch/asc.p8" \
+    > "$scratch/asc.env"
+export ASC_ENV_FILE="$scratch/asc.env"
+unset HEINZEL_IOS_CERTIFICATE_B64 HEINZEL_IOS_CERTIFICATE_PASSWORD HEINZEL_IOS_PROFILE_B64 \
+    HEINZEL_IOS_WIDGETS_PROFILE_B64 HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64 ASC_KEY_P8_B64
+
+uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_testflight.py "$@"

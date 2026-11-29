@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MENU_EVENT } from "@/about/menu";
 import { AudioVisualizer, spectrumLevel } from "./AudioVisualizer";
 import { captureAudio, captureMicrophone, systemAudioAvailable } from "./capture";
 import { publishOwnAudio } from "./own";
@@ -47,6 +49,13 @@ beforeEach(() => {
     value: { getDisplayMedia: vi.fn(), getUserMedia: vi.fn() },
   });
 });
+
+/** Reports where the router is, for a test that follows an in-app link. */
+function Where({ onWhere }: { onWhere: (where: string) => void }) {
+  const location = useLocation();
+  onWhere(`${location.pathname}${location.search}`);
+  return null;
+}
 
 const open = () => fireEvent.click(screen.getByRole("button", { name: /^Audio (visualizer|sharing|request)/ }));
 const pane = () => within(screen.getByRole("region", { name: "Audio visualizer controls" }));
@@ -412,6 +421,51 @@ describe("AudioVisualizer", () => {
     }
   });
 
+  it("draws memory canvases at fewer pixels and stops replacing a context that keeps getting lost", async () => {
+    vi.mocked(captureAudio).mockResolvedValue({
+      ...captured,
+      analyser: { frequencyBinCount: 64, getByteFrequencyData: (data: Uint8Array) => data.fill(220) },
+    } as unknown as Awaited<ReturnType<typeof captureAudio>>);
+    const { draw, frames, restore } = paintable();
+    let lost = false;
+    Object.assign(draw, { isContextLost: () => lost });
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1920);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(1080);
+    const ratio = vi.spyOn(window, "devicePixelRatio", "get").mockReturnValue(2);
+    try {
+      render(<AudioVisualizer />);
+      open();
+      fireEvent.click(source("Shared audio"));
+      await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+      for (let generation = 1; generation <= 4; generation += 1) {
+        const before = screen.getByTestId("audio-aurora");
+        lost = true;
+        act(() => before.dispatchEvent(new Event("contextlost")));
+        await waitFor(() => expect(screen.getByTestId("audio-aurora")).not.toBe(before), { timeout: 3000 });
+        lost = false;
+        expect(screen.getByTestId("audio-aurora").dataset.vizGeneration).toBe(String(generation));
+      }
+      const last = screen.getByTestId("audio-aurora");
+      expect(last.dataset.vizRender).toBe("memory");
+      await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+      act(() => frames.at(-1)?.(9000));
+      const sized = last as HTMLCanvasElement;
+      expect(sized.width * sized.height).toBeGreaterThan(1);
+      expect(sized.width * sized.height).toBeLessThanOrEqual(606_000);
+      // Lost once more: the canvases stay instead of remounting without end.
+      lost = true;
+      act(() => last.dispatchEvent(new Event("contextlost")));
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+      expect(screen.getByTestId("audio-aurora")).toBe(last);
+      expect(last.dataset.vizGeneration).toBe("4");
+    } finally {
+      ratio.mockRestore();
+      height.mockRestore();
+      width.mockRestore();
+      restore();
+    }
+  });
+
   it("analyses Heinzel's own sound with no prompt, and honours the master and style switches", () => {
     const analyser = {
       frequencyBinCount: 16,
@@ -456,6 +510,19 @@ describe("AudioVisualizer", () => {
     fireEvent.click(within(prompt).getByRole("button", { name: "Use microphone" }));
     expect(captureMicrophone).toHaveBeenCalledOnce();
     expect(captureAudio).not.toHaveBeenCalled();
+  });
+
+  it("in a browser asks for the microphone before a tab share, whose sharing bar comes last (h2a)", () => {
+    render(<AudioVisualizer />);
+    act(() => publishOwnAudio({ mode: "frame", label: "Hyper Focus" }));
+    const prompt = within(screen.getByRole("complementary", { name: "Let Heinzel see the music" }));
+    expect(prompt.getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "Use microphone",
+      "Share this tab",
+      "Not now",
+    ]);
+    expect(captureAudio).not.toHaveBeenCalled();
+    expect(captureMicrophone).not.toHaveBeenCalled();
   });
 
   it("makes quiet frequency bins visible without letting levels exceed the scale", () => {
@@ -880,6 +947,30 @@ describe("AudioVisualizer", () => {
     }
   });
 
+  it("stands the Swarm for music it cannot listen to and bobs it on the playhead, never the Halo", () => {
+    const { frames, restore } = paintable();
+    const element = document.createElement("div");
+    document.body.append(element);
+    try {
+      act(() => publishOwnAudio({ mode: "frame", label: "Lofi" }));
+      act(() => setVizStage({ element, playful: true }));
+      render(<AudioVisualizer />);
+      expect(element.querySelector("[data-testid=audio-halo]")).toBeNull();
+      const figures = element.querySelectorAll<HTMLElement>("[data-swarm-figure]");
+      expect(figures).toHaveLength(3);
+      act(() => {
+        for (const frame of frames.splice(0)) frame(performance.now() + 700);
+      });
+      expect([...figures].every((figure) => figure.style.transform.startsWith("translate3d("))).toBe(true);
+      act(() => publishOwnAudio({ mode: "none" }));
+      expect(element.querySelector("[data-swarm-figure]")).toBeNull();
+    } finally {
+      act(() => setVizStage(null));
+      element.remove();
+      restore();
+    }
+  });
+
   it("switches from the microphone to shared audio in one step, stopping the microphone only once sharing runs", async () => {
     vi.mocked(captureMicrophone).mockResolvedValueOnce(listening);
     let grant: (value: typeof captured) => void = () => undefined;
@@ -1214,5 +1305,64 @@ describe("AudioVisualizer", () => {
     } finally {
       if (getContext) Object.defineProperty(HTMLCanvasElement.prototype, "getContext", getContext);
     }
+  });
+  it("says why Halo, Swarm and System audio are not offered, with the one action that brings them back", () => {
+    const menu = vi.fn();
+    const onMenu = (event: Event) => menu((event as CustomEvent).detail);
+    window.addEventListener(MENU_EVENT, onMenu);
+    try {
+      // A collapsed sidebar has no stage: the line opens the sidebar.
+      render(<AudioVisualizer />);
+      open();
+      expect(pane().getByText("Halo and Swarm show with the sidebar open.")).toBeVisible();
+      // A browser has no system audio: one line, nothing to press.
+      expect(pane().getByText("System audio works only in the desktop app.")).toBeVisible();
+      fireEvent.click(pane().getByRole("button", { name: "Open sidebar" }));
+      expect(menu).toHaveBeenCalledWith("sidebar");
+      cleanup();
+
+      // The stage is there but the Heinzels do not play: the line opens Settings on that one switch.
+      const element = document.createElement("div");
+      act(() => setVizStage({ element, playful: false }));
+      let where = "";
+      const onWhere = (next: string) => {
+        where = next;
+      };
+      render(
+        <MemoryRouter initialEntries={["/"]}>
+          <AudioVisualizer />
+          <Where onWhere={onWhere} />
+        </MemoryRouter>,
+      );
+      open();
+      expect(pane().queryByText("Halo and Swarm show with the sidebar open.")).not.toBeInTheDocument();
+      expect(pane().getByText("Halo and Swarm show while the Heinzels play.")).toBeVisible();
+      fireEvent.click(pane().getByRole("link", { name: "Turn on the Heinzels" }));
+      expect(new URLSearchParams(where.split("?")[1]).get("settings")).toBe("hz");
+      expect(new URLSearchParams(where.split("?")[1]).get("q")).toBe("hz.playful");
+      cleanup();
+
+      // Everything offered: no line.
+      act(() => setVizStage({ element, playful: true }));
+      vi.stubGlobal("heinzelDesktop", { workspaceAudio: true, systemAudio: vi.fn() });
+      render(<AudioVisualizer />);
+      open();
+      expect(pane().queryByText(/Halo and Swarm show/)).not.toBeInTheDocument();
+      expect(pane().queryByText("System audio works only in the desktop app.")).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+      window.removeEventListener(MENU_EVENT, onMenu);
+    }
+  });
+
+  it("puts a blocked audio share in one sentence", async () => {
+    vi.mocked(captureAudio).mockRejectedValueOnce(new DOMException("denied", "NotAllowedError"));
+    render(<AudioVisualizer />);
+    open();
+    fireEvent.click(source("Shared audio"));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Audio sharing was cancelled or blocked."),
+    );
+    expect(screen.getByRole("status").textContent?.match(/[.!?](\s|$)/g)).toHaveLength(1);
   });
 });

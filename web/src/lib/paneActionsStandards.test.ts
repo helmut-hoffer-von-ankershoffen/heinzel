@@ -65,10 +65,8 @@ const OWN_ROWS: Record<string, { count: number; reason: string }> = {
     reason: "the inline Restart and apply card on the Plugins settings page",
   },
 };
-// Raw links in files that draw a footer pane: only the version pane's release link (freeform). Only shrinks.
-const RAW_LINKS: Record<string, number> = {
-  "../layout/StatusBar.tsx": 1,
-};
+// Raw links in files that draw a footer pane: none; the version pane's release link is a PaneAction (eu8z).
+const RAW_LINKS: Record<string, number> = {};
 
 it("keeps footer pane actions in the frame's one row: no own row, no raw link, no underlined text", () => {
   const rows: Record<string, number> = {};
@@ -164,4 +162,19 @@ it("keeps every action on the shared components: no new hand-drawn divider, end 
   expect(counts.end).toEqual(JUSTIFY_END);
   expect(counts.unnamed).toEqual(UNNAMED_ICONS);
   expect(counts.raw).toEqual(RAW);
+});
+
+it("keeps rust a state: no accent-filled action, no default variant, primary only beside a dialog row", () => {
+  const violations: string[] = [];
+  for (const [file, source] of sources) {
+    // The Button itself names the alias it keeps for plugin views.
+    if (!file.endsWith("/ui/button.tsx") && /variant=["{]+default/.test(source))
+      violations.push(`${file}: variant="default" is an alias for plugin views; actions are outline or solid`);
+    const primaries = openingTags(source, "PaneAction").filter((tag) => /\sprimary\b/.test(tag));
+    if (primaries.length && !/words[=:] ?\{?"all"/.test(source))
+      violations.push(`${file}: primary is a dialog row's committing action (PaneActions words="all")`);
+    for (const tag of [...openingTags(source, "Button"), ...openingTags(source, "PaneAction")])
+      if (/\bbg-primary\b(?!\/)/.test(tag)) violations.push(`${file}: bg-primary fill on an action`);
+  }
+  expect(violations).toEqual([]);
 });

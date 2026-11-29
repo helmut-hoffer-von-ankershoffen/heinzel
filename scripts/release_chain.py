@@ -77,6 +77,7 @@ RELEASE_SCOPE = frozenset(
 NOT_RELEASABLE = re.compile(r"^(chore\(release\)|docs|test|ci|style)(\([^)]*\))?!?:")
 USER_FACING = re.compile(r"^(feat|fix|perf|revert)(\([^)]*\))?!?:\s*")
 COMBINES = re.compile(r"^Combines #(?P<number>\d+) (?P<subject>\S.*)$")
+INTEGRATES = re.compile(r"^(?:[-*] )?Integrates (?P<subject>[a-z]+(?:\([^)]+\))?!?: \S.*?)(?: \[bead [^\]]+\])*$")
 MEMBERS = re.compile(r"^(?:Combines #(\d+)\b.*|Merged via this PR:\s*(.*))$", re.MULTILINE)
 TAIL = "release-tail.yml"
 DEFER_LATEST_TRAILER = "Heinzel-Release-Tail"
@@ -643,15 +644,15 @@ def compare_commits(read: Callable[[str], Any], base: str, head: str) -> list[di
 
 
 def commit_subjects(message: str) -> list[str]:
-    """A commit's subject, or for a combine squash commit its members' subjects (wrapped lines joined)."""
+    """A commit's subject, or for a combine or integration squash commit its members' subjects (wrapped joined)."""
     members: list[str] = []
     current = None
     for raw in message.splitlines()[1:]:
         line = raw.strip()
-        if match := COMBINES.match(line):
+        if match := COMBINES.match(line) or INTEGRATES.match(line):
             current = len(members)
             members.append(match["subject"])
-        elif current is not None and line and not line.startswith(("Combines", "<!--")):
+        elif current is not None and line and not line.startswith(("Combines", "<!--", "- ", "* ")):
             members[current] += " " + line
         else:
             current = None

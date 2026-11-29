@@ -1,5 +1,9 @@
 """Durable, single-use receipts for confirmed plugin adds."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.plugin._models",
+]
+
 import fcntl
 import os
 import re

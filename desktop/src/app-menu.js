@@ -40,7 +40,7 @@ export function isAllowedHelpUrl(target) {
  * The macOS application menu, as data: About and Settings and Check for Updates open the web app's own screens
  * through `send(action)`; the rest are the standard roles. Pure, so a unit test can read it without Electron.
  */
-export function appMenuTemplate({ name, send, open, devTools = false }) {
+export function appMenuTemplate({ name, send, open, devTools = false, menuBar = null }) {
   return [
     {
       label: name,
@@ -50,6 +50,13 @@ export function appMenuTemplate({ name, send, open, devTools = false }) {
         { label: "Settings\u2026", accelerator: "Command+,", click: () => send("settings") },
         { label: "Check for Updates\u2026", click: () => send("updates") },
         { label: "Workspaces\u2026", accelerator: "CommandOrControl+Shift+,", click: () => send("connection") },
+        ...(menuBar ? [
+          { type: "separator" },
+          { label: "Show in Menu Bar", type: "checkbox", checked: menuBar.item, click: () => menuBar.toggle("menuBarItem") },
+          // The global shortcut opens the menu bar panel; ⌥Space, on by default as in the Mac app.
+          { label: "Menu Bar Shortcut \u2325Space", type: "checkbox", checked: menuBar.shortcut, enabled: menuBar.item,
+            click: () => menuBar.toggle("menuBarShortcut") },
+        ] : []),
         { type: "separator" },
         { role: "services" },
         { type: "separator" },
@@ -117,7 +124,7 @@ export function appMenuTemplate({ name, send, open, devTools = false }) {
           submenu: [
             { label: "Run Doctor", click: () => send("doctor") },
             { label: "Copy Diagnostics", click: () => send("copy") },
-            { label: "Restart Daemon\u2026", click: () => send("daemon") },
+            { label: "Restart Background Service\u2026", click: () => send("daemon") },
           ],
         },
         { type: "separator" },
@@ -133,7 +140,7 @@ export function appMenuTemplate({ name, send, open, devTools = false }) {
 }
 
 /** Actions the app itself asks of the page, with no menu item: a link opened a browser tab, so show the panel. */
-export const APP_ACTIONS = ["browser-show"];
+export const APP_ACTIONS = ["browser-show", "calendar"];
 
 /** Runs in the web document. Older workspace servers expose Settings and Profile but no workspace switcher. */
 export function installLegacyWorkspaceMenu(origin) {

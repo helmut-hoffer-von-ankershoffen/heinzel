@@ -1,12 +1,15 @@
 """Newer stable plugin releases from PyPI and GitHub release tags, for automatic updates (ADR 0116, ADR 0137)."""
 
 import base64
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from heinzel.kernel import CorePin, Installation, PluginRelease
-from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases, closure
+from heinzel.modules.system.plugin._provenance import is_first_party
+from heinzel.modules.system.updater._plugin_releases import FIRST_PARTY, PinnedPlugins, PyPIPluginReleases, closure
+from heinzel.modules.system.updater._schedule_policy import AgeGate
+from heinzel.modules.system.updater._update_rules import plugin_plan
 
 pytestmark = pytest.mark.unit
 UPLOAD = {"upload_time_iso_8601": "2026-10-01T08:00:00.000000Z", "yanked": False}
@@ -130,8 +133,18 @@ class GitHub:
                 self.answers[f"{API}/git/ref/tags/{name}/v{version}"] = {"object": {"sha": sha, "type": "commit"}}
                 when = (dates or {}).get(sha, TAGGED)
                 self.answers[f"{API}/commits/{sha}"] = {"sha": sha, "commit": {"committer": {"date": when.isoformat()}}}
+                self.release(name, version, when)
         for (name, sha), answer in (projects or {}).items():
             self.answers[f"{API}/contents/plugins/{name}/pyproject.toml?ref={sha}"] = answer
+
+    def release(self, name, version, published, *, draft=False):
+        """Publish a GitHub Release for the tag `<name>/v<version>`."""
+        self.answers[f"{API}/releases/tags/{name}/v{version}"] = {
+            "tag_name": f"{name}/v{version}",
+            "draft": draft,
+            "prerelease": False,
+            "published_at": None if published is None else published.isoformat(),
+        }
 
     def __call__(self, path):
         self.asked.append(path)
@@ -161,7 +174,7 @@ def test_a_plugin_pinned_to_a_github_commit_is_offered_its_newest_stable_tag_wit
         "heinzel-weather": PluginRelease("0.4.1", TAGGED, commit=NEW["heinzel-weather"]),  # as old as its commit
     }
     assert github.asked[0] == f"{API}/git/matching-refs/tags/heinzel-weather/v"  # one listing of its own tags
-    assert len(github.asked) == 2  # and the commit of the newest one: bounded
+    assert len(github.asked) == 3  # and the commit and the Release of the newest one: bounded
 
 
 def test_an_annotated_tag_is_as_old_as_the_later_of_its_commit_and_itself():
@@ -175,9 +188,43 @@ def test_an_annotated_tag_is_as_old_as_the_later_of_its_commit_and_itself():
         "tagger": {"date": "2026-11-06T08:00:00Z"},  # tagged yesterday on an older commit
     }
     github.answers[f"{API}/commits/{sha}"] = {"commit": {"committer": {"date": TAGGED.isoformat()}}}
+    github.release("heinzel-weather", "0.4.1", TAGGED)
     receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
     found = PyPIPluginReleases(receipt, github=github).newer_releases(5.0)
     assert found == {"heinzel-weather": PluginRelease("0.4.1", datetime(2026, 11, 6, 8, tzinfo=UTC), commit=sha)}
+
+
+def test_a_tagged_release_is_as_old_as_its_github_release_never_older_than_its_commit():
+    published = datetime(2026, 11, 6, 8, tzinfo=UTC)
+    github = GitHub({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]})
+    github.release("heinzel-weather", "0.4.1", published)  # a backdated commit, released only yesterday
+    receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
+    found = PyPIPluginReleases(receipt, github=github).newer_releases(5.0)
+    assert found["heinzel-weather"].uploaded_at == published
+    assert f"{API}/releases/tags/heinzel-weather/v0.4.1" in github.asked
+
+
+@pytest.mark.parametrize("released", ["none", "draft"])
+def test_a_tag_without_a_published_github_release_is_never_announced_and_says_why(released):
+    github = GitHub({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]}, weather())
+    if released == "none":
+        del github.answers[f"{API}/releases/tags/heinzel-weather/v0.4.1"]
+    else:
+        github.release("heinzel-weather", "0.4.1", None, draft=True)
+    receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
+    news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, lambda r: True)
+    assert news.releases == {}
+    assert news.held == ["heinzel-weather 0.4.1 waits: its release tag has no published GitHub Release."]
+    assert news.followed == ["heinzel-weather"]
+
+
+def test_a_tag_naming_a_commit_with_a_trailing_newline_is_never_offered():
+    github = GitHub({})
+    github.answers[f"{API}/git/matching-refs/tags/heinzel-weather/v"] = [
+        {"ref": "refs/tags/heinzel-weather/v0.4.1", "object": {"sha": NEW["heinzel-weather"] + "\n", "type": "commit"}}
+    ]
+    receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
+    assert PyPIPluginReleases(receipt, github=github).newer_releases(5.0) == {}
 
 
 def test_git_plugins_on_a_branch_or_another_host_and_untagged_ones_are_never_offered_and_stay_by_hand():
@@ -202,12 +249,36 @@ def test_a_tag_too_new_is_not_announced_but_the_plugin_is_followed():
     assert (news.releases, news.held, news.followed) == ({}, [], ["heinzel-weather"])
 
 
+def test_a_release_too_new_for_the_age_gate_is_listed_with_when_it_is_accepted():
+    """The plan says which plugin release automatic updates have not accepted yet, and from when (0ttc.1)."""
+    github = GitHub({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]}, weather())
+    receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
+    gate = AgeGate(24, TAGGED + timedelta(hours=2))
+    news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, gate)
+    assert news.releases == {}
+    assert news.held == [
+        "heinzel-weather 0.4.1 is not accepted yet: automatic updates install it from 2026-10-21 08:00 UTC."
+    ]
+    old = AgeGate(24, TAGGED + timedelta(hours=25))
+    assert list(PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, old).releases)
+    assert AgeGate(0, TAGGED).accepted_at(PluginRelease("1.0.0", None)) is None  # no gate: nothing waits
+
+
 def test_a_tagged_commit_must_say_the_version_of_its_tag():
     github = GitHub({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]}, weather(version="0.4.0"))
     receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
     news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, lambda r: True)
     assert news.releases == {}
     assert news.held == ["heinzel-weather 0.4.1 waits: its tag names a commit that doesn't say that version."]
+
+
+def test_a_hand_update_does_not_plan_a_tag_whose_commit_says_another_version():
+    github = GitHub({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]}, weather(version="0.4.0"))
+    found = PyPIPluginReleases(
+        Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"}), github=github
+    ).pinned(5.0)
+    assert found.newer == {}
+    assert found.unasked == {"heinzel-weather": "its tag v0.4.1 names a commit that doesn't say that version"}
 
 
 def test_the_tag_is_asked_again_for_the_commit_it_names_now():
@@ -361,7 +432,8 @@ def test_pinned_sorts_exact_index_pins_and_tagged_commits_into_newer_current_and
         {
             "heinzel-weather": [("0.4.0", OLD), ("0.4.1", NEW["heinzel-weather"])],
             "heinzel-clock": [("0.9.7", OLD)],
-        }
+        },
+        weather(),
     )
     github.answers[f"{API}/git/matching-refs/tags/heinzel-untagged/v"] = []
     found = PyPIPluginReleases(Receipt(pins, versions), fetch, github=github).pinned(5.0)
@@ -447,3 +519,118 @@ def test_pinned_files_an_installed_version_it_cannot_compare_as_ahead_so_it_stay
     receipt = Receipt(pins, {"heinzel-acme": "not-a-version"})
     found = PyPIPluginReleases(receipt, lambda url, timeout: {"releases": {"1.2.0": [UPLOAD]}}).pinned(5.0)
     assert (found.newer, found.current, found.ahead) == ({}, [], {"heinzel-acme": "1.2.0"})
+
+
+def test_an_exactly_pinned_plugin_with_a_newer_release_is_held_with_the_update_that_moves_it():
+    pins = [CorePin("index", "heinzel-clock==0.9.7"), CorePin("index", "heinzel-capped<2")]
+    versions = {"heinzel-clock": "0.9.7", "heinzel-capped": "1.0.0"}
+    latest = {"heinzel-clock": "0.9.8", "heinzel-capped": "2.0.0"}
+
+    def fetch(url, timeout):
+        return {"releases": {"0.9.7": [UPLOAD], latest[url.split("/")[-2]]: [UPLOAD]}}
+
+    releases = PyPIPluginReleases(Receipt(pins, versions), fetch, requires=lambda name: [])
+    news = releases.announceable(5.0, lambda release: True)
+    assert news.releases == {}  # an exact pin never moves by itself
+    assert news.held == [
+        (
+            "heinzel-clock 0.9.8 waits: it is pinned to 0.9.7; `hz system update` moves it and then it follows the "
+            "package index."
+        )
+    ]  # a range the person wrote (<2) stays silent
+
+
+# A first-party plugin installed from git before its releases went to PyPI moves to PyPI (kuvbh) ----------------------
+
+OWN = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins"
+OWN_API = "repos/helmut-hoffer-von-ankershoffen/heinzel-plugins"
+WHEEL, SDIST = "1" * 64, "2" * 64
+
+
+def own_pin(name):
+    return CorePin("commit", f"{name} @ git+{OWN}@{OLD}#subdirectory=plugins/{name}", OLD, name, OWN, f"plugins/{name}")
+
+
+def on_pypi(version, *digests):
+    """PyPI's JSON for a plugin with one stable release `version` whose files have `digests`."""
+
+    def fetch(url, timeout):
+        if url.endswith(f"/{version}/json"):
+            files = [{**UPLOAD, "digests": {"sha256": digest}} for digest in digests]
+            return {"urls": files}
+        return {"releases": {version: [UPLOAD]}}
+
+    return fetch
+
+
+def own_release(version, *digests, draft=False):
+    """The plugin repository's GitHub Release `heinzel-weather/v<version>` with files of `digests`."""
+    answers = {
+        f"{OWN_API}/releases/tags/heinzel-weather/v{version}": {
+            "draft": draft,
+            "prerelease": False,
+            "assets": [{"name": f"file-{d[:4]}", "digest": f"sha256:{d}"} for d in digests],
+        },
+        f"{OWN_API}/git/matching-refs/tags/heinzel-weather/v": [],
+    }
+
+    def get(path):
+        if path not in answers:
+            raise LookupError(path)
+        return answers[path]
+
+    return get
+
+
+@pytest.mark.parametrize("installed", ["0.4.0", "0.5.0"])
+def test_a_first_party_plugin_from_git_moves_to_its_release_on_pypi_when_the_files_are_its_github_release(installed):
+    receipt = Receipt([own_pin("heinzel-weather")], {"heinzel-weather": installed})
+    releases = PyPIPluginReleases(receipt, on_pypi("0.5.0", WHEEL, SDIST), github=own_release("0.5.0", WHEEL, SDIST))
+    found = releases.pinned(5.0)
+    assert found.to_index == {"heinzel-weather": PluginRelease("0.5.0", datetime(2026, 10, 1, 8, tzinfo=UTC))}
+    assert (found.newer, found.current, found.unasked) == ({}, [], {})
+
+
+@pytest.mark.parametrize(
+    ("pin", "fetch", "github"),
+    [
+        pytest.param(
+            own_pin("heinzel-weather"),
+            on_pypi("0.5.0", WHEEL, "3" * 64),
+            own_release("0.5.0", WHEEL, SDIST),
+            id="file-not-released",
+        ),
+        pytest.param(
+            own_pin("heinzel-weather"),
+            on_pypi("0.5.0", WHEEL),
+            own_release("0.5.0", WHEEL, draft=True),
+            id="draft-release",
+        ),
+        pytest.param(own_pin("heinzel-weather"), on_pypi("0.5.0", WHEEL), own_release("0.4.9", WHEEL), id="no-release"),
+        pytest.param(own_pin("heinzel-weather"), on_pypi("0.3.0", WHEEL), own_release("0.3.0", WHEEL), id="older"),
+        pytest.param(own_pin("heinzel-weather"), on_pypi("0.5.0"), own_release("0.5.0"), id="no-files"),
+        pytest.param(
+            tagged_pin("heinzel-weather"), on_pypi("0.5.0", WHEEL), own_release("0.5.0", WHEEL), id="other-repo"
+        ),
+    ],
+)
+def test_a_plugin_stays_on_git_unless_pypi_has_the_very_files_of_its_first_party_release(pin, fetch, github):
+    receipt = Receipt([pin], {"heinzel-weather": "0.4.0"})
+    found = PyPIPluginReleases(receipt, fetch, github=github).pinned(5.0)
+    assert found.to_index == {}
+
+
+def test_the_plan_moves_a_first_party_plugin_from_git_to_the_package_index_keeping_its_settings():
+    found = PinnedPlugins(to_index={"heinzel-weather": PluginRelease("0.5.0", None)})
+    plan = plugin_plan(own_pin("heinzel-weather"), {"heinzel-weather": "0.4.0"}, found, {})
+    assert (plan.action, plan.target, plan.moves_to) == ("update", "0.5.0", "heinzel-weather>=0.5.0")
+    assert "on PyPI" in plan.detail
+    same = plugin_plan(own_pin("heinzel-weather"), {"heinzel-weather": "0.5.0"}, found, {})
+    assert (same.action, same.target, same.moves_to) == ("current", None, "heinzel-weather>=0.5.0")
+
+
+def test_the_first_party_repositories_are_those_plugin_provenance_trusts():
+    for owner, name in FIRST_PARTY:
+        assert is_first_party(f"https://github.com/{owner}/{name}")
+    assert is_first_party(OWN)
+    assert not is_first_party(REPO)

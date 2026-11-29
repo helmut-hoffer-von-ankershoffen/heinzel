@@ -28,6 +28,11 @@ def test_workspace_alert_access(tmp_path: Path) -> None:
             "apple/App/Endpoint.swift",
             "apple/App/BrowserNetwork.swift",
             "apple/App/WorkspaceNotifications.swift",
+            # Notices answer pushes too (ADR 0176): the push registration and the payload it opens.
+            "apple/App/PushNotifications.swift",
+            "apple/Shared/PushContent.swift",
+            "apple/Shared/PushKeyStore.swift",
+            "apple/Shared/PushPayload.swift",
             "apple/tests/WorkspaceAlertAccessTests.swift",
             "-o",
             str(binary),

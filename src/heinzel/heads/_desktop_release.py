@@ -447,3 +447,8 @@ def fetch_archive(
         msg = f"Could not retrieve and verify the official desktop bundle for hz {version}: {type(exc).__name__}."
         raise HeinzelError(msg) from exc
     return archive
+
+
+def version_parts(version: str) -> tuple[int, ...]:
+    """Split a stable release version into its numeric ordering parts."""
+    return tuple(int(part) for part in version.split("."))

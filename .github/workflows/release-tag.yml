@@ -2,6 +2,9 @@ name: Release tag
 
 # Step 2 of a release: when a release pull request ("chore(release): vX.Y.Z") is merged into main, tag the merge
 # commit and publish. Tags pushed with the GitHub token don't trigger workflows, so Publish is called directly.
+# An existing tag is decided by scripts/release_retag.py (ADR 0172): a published one is kept, an unpublished one on
+# this commit is published again, and a failed unpublished one on an older commit is replaced, with the original tag
+# object and the failed run recorded in the new tag's annotation and the `release-retag` artifact.
 
 on:
   push:
@@ -29,7 +32,7 @@ jobs:
       contents: write
       actions: read # verify the pre-merge chain receipt on a tag retry
       pull-requests: read
-      statuses: read
+      statuses: write # the release/<stage> ledger
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
@@ -37,6 +40,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-uv
+      - name: Hold gate
+        if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel'
+        env:
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+        run: python3 -I scripts/release_control.py gate tag
       - id: tag
         name: Create and push the tag
         env:
@@ -55,27 +63,54 @@ jobs:
             exit 0
           fi
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          policy="$(uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_latest.py "$tag" "$GITHUB_SHA")"
-          if git ls-remote --exit-code --tags origin "$tag" >/dev/null; then
-            if [ "$policy" = defer_latest=false ]; then
-              echo "Already tagged $tag; nothing to do."
-              exit 0
-            fi
-            test "$policy" = defer_latest=true
-            git fetch --no-tags origin "refs/tags/$tag"
-            test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA" \
-              || { echo 'error: existing release tag does not point at the verified merge' >&2; exit 1; }
-            if gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx artifact-manifest.json; then
-              echo "Already published $tag with its producer manifest; nothing to do."
-              exit 0
-            fi
+          # Validates the release commit and its optional chain receipt before anything is pushed.
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_latest.py "$tag" "$GITHUB_SHA" > /dev/null
+          if [ "$GITHUB_REPOSITORY" = helmut-hoffer-von-ankershoffen/heinzel ]; then
+            # Create, keep, publish again or replace a failed unpublished tag (ADR 0172); anything else refuses.
+            decision="$(uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_retag.py decide \
+              "$tag" "$GITHUB_SHA" --record "$RUNNER_TEMP/release-retag.json" --message "$RUNNER_TEMP/release-tag-message")"
+          elif git ls-remote --exit-code --tags origin "$tag" >/dev/null; then
+            decision=action=noop # a plugin keeps its existing tag
           else
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "$tag" -m "$tag"
-            git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$tag"
+            decision=action=create
+            printf '%s\n' "$tag" > "$RUNNER_TEMP/release-tag-message"
           fi
+          echo "$decision" >> "$GITHUB_OUTPUT"
+          delete_draft=false
+          if [[ "$decision" == *$'\n'delete_draft=true ]]; then delete_draft=true; decision="${decision%%$'\n'*}"; fi
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          case "$decision" in
+            action=noop) echo "Already published $tag; nothing to do."; exit 0 ;;
+            action=republish)
+              echo "Publishing the unpublished $tag again."
+              if [ "$delete_draft" = true ]; then gh release delete "$tag" -R "$GITHUB_REPOSITORY" --yes; fi
+              ;;
+            action=create|action=replace)
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              if [ "$decision" = action=replace ]; then
+                cat "$RUNNER_TEMP/release-retag.json"
+                git push "$remote" ":refs/tags/$tag"
+              fi
+              git tag -a "$tag" -F "$RUNNER_TEMP/release-tag-message"
+              git push "$remote" "refs/tags/$tag"
+              ;;
+            *) echo "error: unexpected release tag decision $decision" >&2; exit 1 ;;
+          esac
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.tag.outputs.action == 'replace'
+        with:
+          name: release-retag
+          path: ${{ runner.temp }}/release-retag.json
+          if-no-files-found: error
+      - name: Record the stage on the release commit
+        if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && steps.tag.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ steps.tag.outputs.action }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: python3 -I scripts/release_control.py status tag success --commit "$GITHUB_SHA" --description "$TAG $ACTION"
 
   publish:
     needs: tag
@@ -88,10 +123,44 @@ jobs:
       HEINZEL_MAC_CERTIFICATE_B64: ${{ secrets.HEINZEL_MAC_CERTIFICATE_B64 }}
       HEINZEL_MAC_CERTIFICATE_PASSWORD: ${{ secrets.HEINZEL_MAC_CERTIFICATE_PASSWORD }}
       HEINZEL_MAC_NOTARY_KEY_B64: ${{ secrets.HEINZEL_MAC_NOTARY_KEY_B64 }}
+      HEINZEL_MAC_APP_PROFILE_B64: ${{ secrets.HEINZEL_MAC_APP_PROFILE_B64 }}
+      HEINZEL_MAC_WIDGET_PROFILE_B64: ${{ secrets.HEINZEL_MAC_WIDGET_PROFILE_B64 }}
     permissions:
       contents: write
       id-token: write
       attestations: write
       actions: read # Publish promotes the release candidate's macOS apps from its CI run
       pull-requests: read
-      statuses: read
+      statuses: write # the signing jobs record release/<stage>
+
+  # The tail of a published Core release (PyPI, compose, acceptance, verdict, Latest) is its own run of
+  # release-tail.yml (ADR 0172), started here after every Publish, a republish included. Dispatch events are exempt
+  # from the rule that the job token triggers no workflow.
+  tail:
+    name: Start the release tail
+    needs: [tag, publish]
+    if: >-
+      ${{ !cancelled() && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' &&
+          needs.tag.outputs.tag != '' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+      statuses: write # the release/<stage> ledger
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Hold gate
+        env:
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+        run: python3 -I scripts/release_control.py gate tail
+      - name: Dispatch release-tail.yml for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          python3 -I scripts/release_control.py status github success --commit "$GITHUB_SHA" --description "$TAG published"
+          gh workflow run release-tail.yml -R "$GITHUB_REPOSITORY" --ref main -f version="${TAG#v}"
+          python3 -I scripts/release_control.py status tail pending --commit "$GITHUB_SHA" --description "$TAG tail started"

@@ -165,6 +165,22 @@ export function builtInBrowserLink(target, connection) {
   }
 }
 
+// The meeting services whose join pages hand off to their own app (zoommtg:, msteams: and the like). The built-in
+// browser refuses every address but public https, so a join link opened there never reaches the meeting app (pp0x).
+const MEETING_HOSTS = [
+  /(^|\.)zoom\.(us|com)$/i, /^meet\.google\.com$/i, /(^|\.)teams\.(microsoft|live)\.com$/i, /(^|\.)webex\.com$/i,
+];
+
+/** Whether `target` is an https join link of a known meeting service. */
+export function isMeetingLink(target) {
+  try {
+    const url = new URL(target);
+    return url.protocol === "https:" && MEETING_HOSTS.some((host) => host.test(url.hostname));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Electron has no popup blocker and window-open details carry no user activation, so any frame
  * (e.g. a sandboxed embed with allow-popups) could open the browser in a loop. Allow one external
@@ -208,11 +224,17 @@ export function openUiLinkExternally(target, connection, openExternal) {
  */
 export function createUserActivation({ now = Date.now, windowMs = 1000 } = {}) {
   let until = Number.NEGATIVE_INFINITY;
+  let frameUntil = Number.NEGATIVE_INFINITY;
   return {
-    grant: () => { until = now() + windowMs; },
-    consume: () => {
-      const active = now() <= until;
-      until = Number.NEGATIVE_INFINITY;
+    // `frame`: the gesture is the main frame's own (reported by the preload), not native input to any frame.
+    grant: (source = "native") => {
+      until = now() + windowMs;
+      if (source === "frame") frameUntil = until;
+    },
+    // `frameOnly`: only a main-frame gesture counts (mailto:, which an embed must never prefill).
+    consume: (frameOnly = false) => {
+      const active = now() <= (frameOnly ? frameUntil : until);
+      until = frameUntil = Number.NEGATIVE_INFINITY;
       return active;
     },
   };
@@ -225,10 +247,16 @@ export function createUserActivation({ now = Date.now, windowMs = 1000 } = {}) {
  * key-up are no gesture.
  */
 const GESTURE_INPUT = new Set(["mouseDown", "mouseUp", "pointerDown", "pointerUp", "touchEnd", "gestureTap", "rawKeyDown", "keyDown"]);
+const KEY_INPUT = new Set(["rawKeyDown", "keyDown"]);
 
 /** Grant the window's activation from trusted native input to any of its frames. */
 export function grantOnNativeInput(contents, activation) {
-  const grant = (input) => { if (GESTURE_INPUT.has(input?.type)) activation.grant(); };
+  // A key activates a link only as Enter; any other key (typing) is no gesture.
+  const grant = (input) => {
+    if (!GESTURE_INPUT.has(input?.type)) return;
+    if (KEY_INPUT.has(input.type) && input.key !== "Enter") return;
+    activation.grant();
+  };
   // Keyboard input is delegated per WebContents and covers every frame; mouse and touch come as
   // input-event and before-mouse-event. Listening never prevents the event.
   for (const name of ["before-input-event", "input-event", "before-mouse-event"])
@@ -254,11 +282,13 @@ export function guardUiNavigation(contents, connection, openExternal, options = 
   let refusedLogged = false;
   let lastBrowser = Number.NEGATIVE_INFINITY;
   const now = options.now ?? Date.now;
-  // `toBrowser` is false for the window's own "Open in browser" button, which always goes to the system.
+  // `toBrowser` is false for the window's own "Open in browser" button, which always goes to the system, as do
+  // meeting join links: the system's browser hands them to the meeting app.
   const openWith = (target, toBrowser) => {
-    const inBrowser = toBrowser && typeof browser === "function" && browserOn?.() !== false ? builtInBrowserLink(target, connection) : null;
-    if (!inBrowser && classifyUiLink(target, connection).kind !== "external") return false;
-    if (!activation.consume()) {
+    const inBrowser = toBrowser && !isMeetingLink(target) && typeof browser === "function" && browserOn?.() !== false ? builtInBrowserLink(target, connection) : null;
+    const link = inBrowser ? null : classifyUiLink(target, connection);
+    if (link && link.kind !== "external") return false;
+    if (!activation.consume(link?.url.startsWith("mailto:") === true)) {
       if (!refusedLogged) log({ event: "desktop.external_link.without_gesture" });
       refusedLogged = true;
       return false;

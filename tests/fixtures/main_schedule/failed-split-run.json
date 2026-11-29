@@ -1,0 +1,16 @@
+{
+  "id": 45635140984,
+  "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+  "head_branch": "main",
+  "path": ".github/workflows/ci.yml",
+  "event": "workflow_dispatch",
+  "run_attempt": 1,
+  "status": "completed",
+  "conclusion": "failure",
+  "repository": {
+    "full_name": "helmut-hoffer-von-ankershoffen/heinzel"
+  },
+  "head_repository": {
+    "full_name": "helmut-hoffer-von-ankershoffen/heinzel"
+  }
+}

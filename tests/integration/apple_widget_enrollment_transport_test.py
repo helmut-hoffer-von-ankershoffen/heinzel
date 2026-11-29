@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -86,6 +88,17 @@ globalThis.fetch = async (url, opts) => {
   assert.equal((await run(origin, 'negotiate', '')).state, 'unavailable');
   mime = 'application/json'; status = 409;
   assert.equal((await run(origin, 'mutate', payload)).state, 'conflict');
+  status = 404;
+  assert.equal((await run(origin, 'negotiate', '')).state, 'unsupported');
+  assert.equal((await run(origin, 'mutate', payload)).state, 'unavailable');
+  status = 500;
+  assert.equal((await run(origin, 'negotiate', '')).state, 'unavailable');
+  status = 401;
+  assert.equal((await run(origin, 'negotiate', '')).state, 'unauthorized');
+  const workingFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error('offline'); };
+  assert.equal((await run(origin, 'negotiate', '')).state, 'unavailable');
+  globalThis.fetch = workingFetch;
   status = 403;
   assert.equal((await run(origin, 'mutate', payload)).state, 'unauthorized');
   status = 200; switchOrigin = true;
@@ -105,6 +118,8 @@ globalThis.fetch = async (url, opts) => {
   globalThis.localStorage = {getItem: () => bearer}; switchPair = true;
   assert.equal((await run(origin, 'mutate', payload)).state, 'unavailable');
   assert.equal(calls.length, count + 1);
+  globalThis.localStorage = {getItem: () => bearer}; status = 404;
+  assert.equal((await run(origin, 'negotiate', '')).state, 'unavailable');
 })().catch(error => { console.error(error); process.exit(1); });
 """.replace("SCRIPT", json.dumps(script))
-    subprocess.run([node, "-e", harness], check=True, timeout=15)
+    subprocess.run([node, "-e", harness], check=True, timeout=scaled(15))

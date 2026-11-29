@@ -16,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -121,11 +122,43 @@ def listing(vendor: str, base_url: str | None, key: str | None, get: Fetch = fet
         msg = "the models listing has no `data` list"
         raise ValueError(msg)  # noqa: TRY004 - bad data from the API, like bad JSON, not a caller's mistake
     ids: list[str] = []
+    created: dict[str, str] = {}
     for item in cast("list[object]", items):
-        found = cast("dict[str, object]", item).get("id") if isinstance(item, dict) else None
+        entry = cast("dict[str, object]", item) if isinstance(item, dict) else {}
+        found = entry.get("id")
         if isinstance(found, str) and MODEL_ID.fullmatch(model := clean_text(found)) and model not in ids:
             ids.append(model)
-    return ids[:KEEP]
+            created[model] = _created(entry)
+    # Newest first: OpenAI says `created` (seconds), Anthropic `created_at` (ISO); unknown dates keep their order last.
+    return sorted(ids, key=lambda model: created[model], reverse=True)[:KEEP]
+
+
+def _created(entry: dict[str, object]) -> str:
+    """A sortable creation stamp of one listed model, empty when the API gives none."""
+    stamp = entry.get("created_at")
+    if isinstance(stamp, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}[T ][0-9:.+Z-]*", stamp):
+        return stamp[:19].replace(" ", "T")
+    seconds = entry.get("created")
+    if isinstance(seconds, int) and not isinstance(seconds, bool) and 0 <= seconds < 10**11:
+        return datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%S")
+    return ""
+
+
+CHAT_PREFIXES = {"anthropic": ("claude-",), "openai": ("gpt-", "chatgpt-", "o1", "o3", "o4")}
+"""Which listed ids of a vendor can chat; an endpoint's own names are all kept."""
+NOT_CHAT = ("embedding", "tts", "whisper", "transcribe", "realtime", "audio", "image", "moderation", "search")
+
+
+def chat_models(vendor: str, models: list[str]) -> list[str]:
+    """The listed models that can chat, named as the model setting names them (`vendor:id` for a known vendor)."""
+    prefixes = CHAT_PREFIXES.get(vendor)
+    if prefixes is None:
+        return list(models)
+    return [
+        f"{vendor}:{model}"
+        for model in models
+        if model.startswith(prefixes) and not any(word in model for word in NOT_CHAT)
+    ]
 
 
 class ModelCache:

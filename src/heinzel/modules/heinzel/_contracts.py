@@ -4,8 +4,14 @@ Everything here is pure: text in, a `Contract` with its diagnostics out. Nothing
 kernel; checks that need the kernel (publish operations, name collisions) live in the service.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._results",
+]
+
 import errno
 import hashlib
+import logging
 import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -17,19 +23,8 @@ from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
-from heinzel.modules.heinzel._models import (
-    SCHEMA_VERSION,
-    SUFFIX,
-    Agent,
-    Diagnostic,
-    Frontmatter,
-    Hz,
-    Input,
-    Namespace,
-    Output,
-    Publish,
-    Severity,
-)
+from heinzel.modules.heinzel._models import SCHEMA_VERSION, SUFFIX, Agent, Frontmatter, Hz, Input, Output, Publish
+from heinzel.modules.heinzel._results import Diagnostic, Namespace, Severity
 
 KeyPath = tuple[str | int, ...]
 
@@ -594,3 +589,12 @@ def collect(directory: Path) -> list[Path]:
     if not directory.is_dir():
         raise NotADirectoryError(errno.ENOTDIR, "it is a file, not a directory")
     return sorted(p for p in directory.iterdir() if p.name.endswith(SUFFIX) and not p.is_symlink() and p.is_file())
+
+
+def compile_failed(logger: logging.Logger, qualified: str) -> None:
+    """Log one contract that failed to compile, with its traceback; the other contracts still run."""
+    from heinzel.kernel._logging import log_event  # noqa: PLC0415 - only on the error path
+
+    log_event(
+        logger, "heinzel.contract.compile", level=logging.ERROR, exc_info=True, outcome="error", contract=qualified
+    )

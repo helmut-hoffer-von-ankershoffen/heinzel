@@ -83,7 +83,7 @@ export function detailsText(
     `python ${info.python_version} (${info.python_executable})`,
     `platform ${info.platform}`,
     `installation ${info.installation}${info.installed ? ` (installed ${info.installed})` : ""}`,
-    `daemon running ${info.version}`,
+    `background service running ${info.version}`,
   );
   const app = desktopApp(info, desktop);
   if (app) lines.push(`desktop ${app.name} ${app.path}`);
@@ -227,21 +227,34 @@ export function AboutDialog() {
               <p className="text-xs text-muted-foreground">{t("status.tagline")}</p>
             </div>
           </header>
-          {application && (
+          {(application || installed) && (
             <>
               <h3 className="mt-4 mb-1 font-medium">{t("about.application")}</h3>
-              <dl>
-                <Row label={t("about.type")}>{application.type}</Row>
-                {application.version && <Row label={t("about.version")}>{application.version}</Row>}
-                {application.path && <Row label={t("about.location")}>{application.path}</Row>}
-                {application.os && <Row label={t("about.operatingSystem")}>{application.os}</Row>}
+              <dl data-hz-about-section="application">
+                {application ? (
+                  <>
+                    <Row label={t("about.type")}>{application.type}</Row>
+                    {application.version && <Row label={t("about.version")}>{application.version}</Row>}
+                    {application.path && <Row label={t("about.location")}>{application.path}</Row>}
+                    {application.os && <Row label={t("about.operatingSystem")}>{application.os}</Row>}
+                  </>
+                ) : (
+                  <Row label={t("about.client")}>{t("about.browser")}</Row>
+                )}
+                {/* The desktop app installed with this workspace is an application, not part of the hz side. */}
+                {installed && (
+                  <Row label={t("about.desktop")}>
+                    {installed.name}
+                    <span className="block text-xs text-muted-foreground">{installed.path}</span>
+                  </Row>
+                )}
               </dl>
-              <h3 className="mt-4 mb-1 font-medium">{t("about.workspace")}</h3>
             </>
           )}
+          {data && <h3 className="mt-4 mb-1 font-medium">{t("about.workspace")}</h3>}
           {data ? (
             <>
-              <dl className="mt-4">
+              <dl data-hz-about-section="workspace">
                 <Row label={t("about.version")}>
                   hz {answeringVersion}
                   {data.installed && (
@@ -253,13 +266,7 @@ export function AboutDialog() {
                 {installedCore && installedCore.toLowerCase() !== "unknown" && installedCore !== answeringVersion && (
                   <Row label={t("about.installedVersion")}>{installedCore}</Row>
                 )}
-                {installed && (
-                  <Row label={t("about.desktop")}>
-                    {installed.name}
-                    <span className="block text-xs text-muted-foreground">{installed.path}</span>
-                  </Row>
-                )}
-                {!application && <Row label={t("about.client")}>{t("about.browser")}</Row>}
+                {!application && !installed && <Row label={t("about.client")}>{t("about.browser")}</Row>}
                 <Row label={t("about.daemon")}>{t("about.daemonRunning", { version: data.version })}</Row>
                 <Row label={t("about.python")}>{data.python_version}</Row>
                 <Row label={t("about.platform")}>{data.platform}</Row>
@@ -275,9 +282,9 @@ export function AboutDialog() {
                 <table className="w-full text-left text-xs">
                   <thead className="text-muted-foreground">
                     <tr>
-                      <th className="py-1 font-normal">{t("about.pluginName")}</th>
-                      <th className="py-1 font-normal">{t("about.pluginVersion")}</th>
-                      <th className="py-1 font-normal">{t("about.pluginSource")}</th>
+                      <th className="py-1 pr-2 font-normal">{t("about.pluginName")}</th>
+                      <th className="py-1 pr-2 font-normal">{t("about.pluginVersion")}</th>
+                      <th className="py-1 pr-2 font-normal">{t("about.pluginSource")}</th>
                       <th className="py-1 font-normal">{t("about.pluginInstalled")}</th>
                     </tr>
                   </thead>
@@ -287,12 +294,18 @@ export function AboutDialog() {
                         <td className="py-1 pr-2 break-all">{plugin.name}</td>
                         <td className="py-1 pr-2">{plugin.version}</td>
                         <td className="py-1 pr-2">
-                          {plugin.source}
-                          {isFirstParty(plugin.repository) && (
-                            <span className="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px]">
-                              {t("about.firstParty")}
-                            </span>
-                          )}
+                          {/* The source on the left, its tag at the column's right edge: the tags line up. */}
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="whitespace-nowrap">{plugin.source}</span>
+                            {isFirstParty(plugin.repository) && (
+                              <span
+                                data-first-party=""
+                                className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] whitespace-nowrap"
+                              >
+                                {t("about.firstParty")}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-1">{plugin.installed ? installedTime(plugin.installed) : ""}</td>
                       </tr>

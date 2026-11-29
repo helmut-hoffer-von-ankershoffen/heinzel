@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
-import { chatKey } from "@/api/chat";
 import { api, problem, type SchemaChatSession } from "@/api/client";
+import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { ActionCard } from "@/chat/ActionCard";
 import { Button } from "@/components/ui/button";
@@ -36,9 +36,8 @@ export function AgentScheduleReview({
   const chatId = params.get("schedule-request") === proposal.request_id ? params.get("schedule-chat") : null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const reviewKey = ["heinzel", "agent-schedule", sessionId, proposal.request_id] as const;
   const review = useQuery({
-    queryKey: reviewKey,
+    queryKey: keys.heinzel.agentSchedule(sessionId, proposal.request_id),
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/agent-schedule", {
@@ -52,7 +51,7 @@ export function AgentScheduleReview({
     retry: false,
   });
   const chat = useQuery({
-    queryKey: chatKey(chatId ?? ""),
+    queryKey: keys.system.runner.chat.show(chatId ?? ""),
     queryFn: async () => {
       const value = await result(api.GET("/system/runner/chat/show", { params: { query: { session: chatId ?? "" } } }));
       if (value.id !== chatId || value.personal_session_id !== sessionId) throw new Error("Unexpected conversation");
@@ -74,7 +73,7 @@ export function AgentScheduleReview({
   const remember = (value: SchemaChatSession, expected?: string) => {
     if (value.personal_session_id !== sessionId || (expected !== undefined && value.id !== expected))
       throw new Error("Unexpected conversation");
-    client.setQueryData(chatKey(value.id), value);
+    client.setQueryData(keys.system.runner.chat.show(value.id), value);
   };
   const stage = async () => {
     if (busy || !review.data || review.data.status !== "proposed") return;
@@ -128,8 +127,8 @@ export function AgentScheduleReview({
             }),
       );
       remember(value, ownedChat.id);
-      await client.invalidateQueries({ queryKey: reviewKey });
-      await client.invalidateQueries({ queryKey: ["heinzel", "agent-schedules", sessionId] });
+      await client.invalidateQueries({ queryKey: keys.heinzel.agentSchedule(sessionId, proposal.request_id) });
+      await client.invalidateQueries({ queryKey: keys.heinzel.agentSchedules.all(sessionId) });
     } catch {
       setError(true);
       try {
@@ -137,8 +136,8 @@ export function AgentScheduleReview({
           api.GET("/system/runner/chat/show", { params: { query: { session: ownedChat.id } } }),
         );
         remember(value, ownedChat.id);
-        await client.invalidateQueries({ queryKey: reviewKey });
-        await client.invalidateQueries({ queryKey: ["heinzel", "agent-schedules", sessionId] });
+        await client.invalidateQueries({ queryKey: keys.heinzel.agentSchedule(sessionId, proposal.request_id) });
+        await client.invalidateQueries({ queryKey: keys.heinzel.agentSchedules.all(sessionId) });
       } catch {
         // Keep the review link for an explicit later inspection; never repeat confirmation here.
       }
@@ -157,8 +156,8 @@ export function AgentScheduleReview({
         }),
       );
       remember(value, ownedChat.id);
-      await client.invalidateQueries({ queryKey: reviewKey });
-      await client.invalidateQueries({ queryKey: ["heinzel", "agent-schedules", sessionId] });
+      await client.invalidateQueries({ queryKey: keys.heinzel.agentSchedule(sessionId, proposal.request_id) });
+      await client.invalidateQueries({ queryKey: keys.heinzel.agentSchedules.all(sessionId) });
     } catch {
       setError(true);
     } finally {
@@ -221,7 +220,9 @@ export function AgentScheduleReview({
         </div>
       )}
       {review.data?.status === "approved" && (
-        <p role="status">This schedule was approved. Approval alone does not indicate that the daemon is running.</p>
+        <p role="status">
+          This schedule was approved. Approval alone does not indicate that the background service is running.
+        </p>
       )}
       {review.isError && (
         <p role="alert">These terms could not be verified. Refresh the conversation to review them again.</p>

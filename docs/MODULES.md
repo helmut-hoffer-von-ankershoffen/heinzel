@@ -45,6 +45,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`team`](#team) | Your team's repository: create one (`hz team new`), join one by its URL (`hz team join`), add people to it. |
 | [`ui`](#ui) | Open the web workspace or manage its optional persistent service. |
 | [`ui.browser`](#uibrowser) | Let a Heinzel or an outside agent use its own tabs in the desktop app's browser. |
+| [`ui.browser.cookie`](#uibrowsercookie) | Bring your Chrome sign-ins into the built-in browser, one site at a time. |
 
 ## `ai`
 
@@ -173,15 +174,6 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Search the current owner's conversations with explicit bounded progress. | — | — | — | `POST /api/heinzel/search-agent-conversations` | yes |  |
 | Search privately by POST so terms do not appear in request URLs; this changes no state. | — | — | — | `POST /api/heinzel/search-conversation` | yes |  |
 | Search a disposable private text index; its coverage is not a completeness guarantee. | — | — | — | `POST /api/heinzel/indexed-conversation-search` | yes |  |
-| Persist a local draft without writing to a provider or granting authority. | — | — | — | `POST /api/heinzel/propose-captured-write` | yes |  |
-| Execute one exact confirmed conditional write or leave its outcome uncertain. | — | — | — | `POST /api/heinzel/execute-captured-write` | yes |  |
-| Drafts waiting for your decision, with their exact terms; reading them writes nothing. | — | — | — | `GET /api/heinzel/pending-captured-writes` |  |  |
-| Set a draft aside without writing it. | — | — | — | `POST /api/heinzel/discard-captured-write` | yes |  |
-| Read the owner's recorded disposition without repeating a provider operation. | — | — | — | `GET /api/heinzel/captured-write-status` |  |  |
-| Inspect recorded write activity without contacting a provider or authorizing effects. | — | — | — | `GET /api/heinzel/captured-write-activity-page` |  |  |
-| Stage exact posting terms for separate human consent; no message is sent. | — | — | — | `POST /api/heinzel/propose-channel-item` | yes |  |
-| Post one exact human-confirmed message; posting consent does not approve the draft. | — | — | — | `POST /api/heinzel/deliver-channel-item` | yes |  |
-| Read the recorded posting outcome without retrying it. | — | — | — | `GET /api/heinzel/channel-item-status` |  |  |
 | Read bounded release draft activity in the owner's personal chat. | — | — | — | `GET /api/heinzel/release-draft-activity` |  |  |
 | Capture the current edited draft and return the identity for a separate chat confirmation. | — | — | — | `POST /api/heinzel/prepare-release-draft-share` | yes |  |
 | Request review of exact private draft and target; membership and authority are unverified. | — | — | — | `POST /api/heinzel/propose-skill-sharing` | yes |  |
@@ -213,9 +205,9 @@ Your profile, and the team, org and company you work with.
 | --- | --- | --- | --- | --- | --- | --- |
 | Show your profile: who you are, your role, time zone and working hours, and what is still missing. | `hz org show` | `org_show` | — | `GET /api/org/show` |  |  |
 | Show the meeting you are in now and your next one, from your calendar, or how to connect one. | `hz org agenda` | `org_agenda` | — | `GET /api/org/agenda` |  | expert |
-| Install a supervised worker; separately enable calendar reminders to consent to background reads. | `hz org calendar-reminders-install` | — | — | `POST /api/org/calendar-reminders-install` | yes | expert |
+| Install a supervised worker; separately enable calendar reminders to consent to background reads. | `hz org calendar-reminders-install` | — | — | — | yes | expert |
 | Stop and remove the supervised calendar reminder worker. | `hz org calendar-reminders-uninstall` | — | — | `POST /api/org/calendar-reminders-uninstall` | yes | expert |
-| Show calendar reminder consent and the supervised worker's state. | `hz org calendar-reminders-status` | — | — | `GET /api/org/calendar-reminders-status` |  | expert |
+| Show calendar reminder consent and who delivers them: the background service or the separate worker. | `hz org calendar-reminders-status` | — | — | `GET /api/org/calendar-reminders-status` |  | expert |
 | Run the supervised calendar reminder worker until its periodic restart. | `hz org calendar-reminder-worker` | — | — | — | yes | expert |
 | Show a week from your connected calendar. | `hz org calendar` | `org_calendar` | — | `GET /api/org/calendar` |  | expert |
 | Show what your team recommends beside what you have; apply only what you accept, to your user file. | `hz org sync` | `org_sync` | — | — | yes |  |
@@ -283,6 +275,7 @@ Keep the built-in browser's bookmarks: a tree of folders and bookmarks.
 | Remove a bookmark, or a folder with everything in it; `restore` brings it back. | `hz system bookmark remove` | `system_bookmark_remove` | — | `POST /api/system/bookmark/remove` | yes | expert |
 | Bring back a removed bookmark or folder to where it was. | `hz system bookmark restore` | `system_bookmark_restore` | — | `POST /api/system/bookmark/restore` | yes | expert |
 | Keep the small icon a bookmarked site showed, per origin. | — | — | — | `POST /api/system/bookmark/favicon` | yes | expert |
+| Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time. | — | — | — | `POST /api/system/bookmark/fetch-favicons` | yes | expert |
 
 ## `system.capability`
 
@@ -329,6 +322,7 @@ Show, get, set and initialize configuration.
 | Write a configuration file with every setting commented out, ready to edit. | `hz system config init` | `system_config_init` | `POST /system/config/init` | `POST /api/system/config/init` | yes | expert |
 | Show one setting in effect, with its environment variable. | `hz system config get` | `system_config_get` | `GET /system/config/get` | `GET /api/system/config/get` |  | expert |
 | Change a setting in the user or project configuration file, after validating it. | `hz system config set` | `system_config_set` | `POST /system/config/set` | `POST /api/system/config/set` | yes | expert |
+| Change several settings at once: validated together, then written in one save or not at all. | `hz system config set-many` | `system_config_set_many` | `POST /system/config/set-many` | `POST /api/system/config/set-many` | yes | expert |
 | Remove a setting from the user or project configuration file, so its default applies again. | `hz system config unset` | `system_config_unset` | `POST /system/config/unset` | `POST /api/system/config/unset` | yes | expert |
 | Show a configuration file in Finder, Explorer or your desktop's file manager; nothing is created. | `hz system config reveal` | — | — | `POST /api/system/config/reveal` | yes | expert |
 | Show the file or folder a path setting names, such as hz.log_dir, in your file manager. | `hz system config reveal-setting` | — | — | `POST /api/system/config/reveal-setting` | yes | expert |
@@ -368,12 +362,16 @@ Run modules' jobs in the background, supervised by launchd or systemd.
 
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
-| Install and load scheduled Heinzels; native notifier installation is a separate choice. | `hz system daemon install` | — | — | `POST /api/system/daemon/install` | yes | expert |
+| Install and load the background service for scheduled Heinzels; the notifier is a separate choice. | `hz system daemon install` | — | — | `POST /api/system/daemon/install` | yes | expert |
 | Unload and remove the daemon's unit; receipts and logs stay. | `hz system daemon uninstall` | — | — | `POST /api/system/daemon/uninstall` | yes | expert |
 | Restart the daemon so it runs with the installed hz. | `hz system daemon restart` | `system_daemon_restart` | `POST /system/daemon/restart` | `POST /api/system/daemon/restart` | yes | expert |
 | Check-ins need a resumed daemon with 5m ticks and a matching service version. | `hz system daemon status` | `system_daemon_status` | `GET /system/daemon/status` | `GET /api/system/daemon/status` |  | expert |
 | Show the latest lines of the daemon's log. | `hz system daemon logs` | `system_daemon_logs` | `GET /system/daemon/logs` | `GET /api/system/daemon/logs` |  | expert |
 | Run the jobs that are due and write a receipt for each; exits with 1 if any job failed. | `hz system daemon tick` | `system_daemon_tick` | — | — | yes | expert |
+| Move an unchanged tick install to the resident background service. | `hz system daemon migrate` | — | — | — | yes | expert |
+| Run the resident background service: start each due task as its own process until stopped. | `hz system daemon serve` | — | — | — | yes | expert |
+| Run one job once and write its receipt; what the background service starts for each run. | `hz system daemon run-job` | — | — | — | yes | expert |
+| Let a job the background service stopped after repeated failures run again. | `hz system daemon resume-job` | `system_daemon_resume_job` | `POST /system/daemon/resume-job` | `POST /api/system/daemon/resume-job` | yes | expert |
 | Pause the daemon: ticks run no job until resumed. | `hz system daemon pause` | `system_daemon_pause` | `POST /system/daemon/pause` | `POST /api/system/daemon/pause` | yes | expert |
 | Resume a paused daemon. | `hz system daemon resume` | `system_daemon_resume` | `POST /system/daemon/resume` | `POST /api/system/daemon/resume` | yes | expert |
 | List every job with its schedule, next slot and last run. | `hz system daemon jobs` | `system_daemon_jobs` | `GET /system/daemon/jobs` | `GET /api/system/daemon/jobs` |  | expert |
@@ -433,6 +431,9 @@ Pop up what deserves your attention: in the web app while it is open, else nativ
 | Recover a durable notification store whose replay keys a legacy notice list replaced. | `hz system notify recover` | — | — | — | yes | expert |
 | Open the system's notification settings to allow hz's pop-ups (macOS: System Settings). | `hz system notify settings` | — | — | `POST /api/system/notify/settings` | yes | expert |
 | Show whether notices and questions also reach you in chat, and through which connector. | `hz system notify chat` | `system_notify_chat` | — | `GET /api/system/notify/chat` |  | expert |
+| Show whether notices are also pushed to your Apple devices, which kinds, and to which devices. | `hz system notify push` | `system_notify_push` | — | `GET /api/system/notify/push` |  | expert |
+| Stop pushing to a device: forget it here and at the relay. | `hz system notify push-unregister` | — | — | `POST /api/system/notify/push-unregister` | yes | expert |
+| Register this device for pushes, or give it a new APNs token; the same device keeps its route. | — | — | — | `POST /api/system/notify/push-register` | yes | expert |
 
 Settings: [`[system.notify]`](CONFIGURATION.md#systemnotify).
 
@@ -449,6 +450,7 @@ Find, add, remove, enable, disable, list and scaffold plugins.
 | Show what a plugin would install, then add it with `--confirm`; adding it again replaces it. | `hz system plugin add` | `system_plugin_add` | — | `POST /api/system/plugin/add` | yes | expert |
 | Add an optional client of hz itself, such as OpenAI's for the ChatGPT plan; a restart loads it. | `hz system plugin add-extra` | `system_plugin_add_extra` | — | `POST /api/system/plugin/add-extra` | yes | expert |
 | Install every plugin an installed plugin requires that is missing or too old, from the same catalog. | `hz system plugin repair` | `system_plugin_repair` | — | `POST /api/system/plugin/repair` | yes | expert |
+| Add back the recorded plugins the environment lacks, as after a rebuilt tool environment. | `hz system plugin restore` | `system_plugin_restore` | — | `POST /api/system/plugin/restore` | yes | expert |
 | Remove an exact index version pin while keeping the installed plugin. | `hz system plugin unpin` | — | — | `POST /api/system/plugin/unpin` | yes | expert |
 | List plugins changed on this machine since this server started: what a restart would load. | `hz system plugin pending` | `system_plugin_pending` | — | `GET /api/system/plugin/pending` |  | expert |
 | Read the status and result of a plugin add without repeating it. | `hz system plugin operation` | `system_plugin_operation` | — | `GET /api/system/plugin/operation` |  | expert |
@@ -466,6 +468,8 @@ Find, add, remove, enable, disable, list and scaffold plugins.
 | Undo the connector bindings setup wrote for a module; one you changed since stays as you set it. | `hz system plugin unbind` | `system_plugin_unbind` | — | `POST /api/system/plugin/unbind` | yes | expert |
 
 Settings: [`[system.plugin]`](CONFIGURATION.md#systemplugin).
+
+Health checks: reported by `hz system doctor`.
 
 ## `system.plugin.docs`
 
@@ -516,8 +520,6 @@ Chat with the agent runner about where you are; it acts through hz once you conf
 | Stage a schedule action for review in chat; creating the proposal never changes or activates it. | `hz chat propose-schedule-control` | — | — | `POST /api/system/runner/chat/propose-schedule-control` | yes |  |
 | Stage the exact current model policy for human review; no grant or model call is made. | `hz chat propose-model-policy` | — | — | `POST /api/system/runner/chat/propose-model-policy` | yes |  |
 | Stage current agent contract terms for human review. | `hz chat propose-agent-contract` | — | — | `POST /api/system/runner/chat/propose-agent-contract` | yes |  |
-| Stage exact owner-private captured write terms for separate human confirmation. | `hz chat propose-captured-write` | — | — | `POST /api/system/runner/chat/propose-captured-write` | yes |  |
-| Stage exact owner-private channel posting terms for separate human confirmation. | `hz chat propose-channel-item` | — | — | `POST /api/system/runner/chat/propose-channel-item` | yes |  |
 | Stage one exact notification draft for a human decision; no notice is sent. | `hz chat propose-agent-notification` | — | — | `POST /api/system/runner/chat/propose-agent-notification` | yes |  |
 | Stage current connected-read terms for an explicit human decision. | `hz chat propose-connected-read-review` | — | — | `POST /api/system/runner/chat/propose-connected-read-review` | yes |  |
 | Stage the current read-set review for an explicit human decision. | `hz chat propose-connected-read-set-review` | — | — | `POST /api/system/runner/chat/propose-connected-read-set-review` | yes |  |
@@ -596,7 +598,7 @@ List what modules add to the web app: status items, header actions and Today wid
 | List every contribution to the web app, where it may show and whether it does; nothing runs. | `hz system ui list` | `system_ui_list` | — | `GET /api/system/ui/list` |  | expert |
 | Show a contribution in a slot of the web app, such as the clock in the sidebar. | `hz system ui show` | `system_ui_show` | — | `POST /api/system/ui/show` | yes | expert |
 | Hide a contribution from a slot of the web app, such as the clock from the footer. | `hz system ui hide` | `system_ui_hide` | — | `POST /api/system/ui/hide` | yes | expert |
-| Bring back every contribution you hid from a slot, such as the widgets hidden from Today. | `hz system ui restore` | `system_ui_restore` | — | — | yes | expert |
+| Bring back every contribution you hid from a slot, such as the widgets hidden from Today. | `hz system ui restore` | `system_ui_restore` | — | `POST /api/system/ui/restore` | yes | expert |
 
 Settings: [`[system.ui]`](CONFIGURATION.md#systemui).
 
@@ -660,3 +662,15 @@ Let a Heinzel or an outside agent use its own tabs in the desktop app's browser.
 | Click an element by ref or a point; sending, buying, posting or deleting waits for the person's yes. | — | `ui_browser_click` | — | — | yes |  |
 | Type text into the element at a ref or the focused one, never into password, code or card fields. | — | `ui_browser_type` | — | — | yes |  |
 | Press one key or chord in the focused element; Enter in a form waits for the person's yes. | — | `ui_browser_key` | — | — | yes |  |
+
+## `ui.browser.cookie`
+
+Bring your Chrome sign-ins into the built-in browser, one site at a time.
+
+| Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
+| --- | --- | --- | --- | --- | --- | --- |
+| List the Chrome profiles on this Mac you can import sign-ins from. | `hz ui browser cookie profiles` | — | — | `GET /api/ui/browser/cookie/profiles` |  | expert |
+| Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported. | `hz ui browser cookie preview` | — | — | `GET /api/ui/browser/cookie/preview` |  | expert |
+| Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first. | `hz ui browser cookie import` | — | — | `POST /api/ui/browser/cookie/import` | yes | expert |
+| List the sites whose Chrome cookies are in the built-in browser. | `hz ui browser cookie imported` | — | — | `GET /api/ui/browser/cookie/imported` |  | expert |
+| Take a site's imported cookies out of the built-in browser again; the desktop app asks you first. | `hz ui browser cookie remove` | — | — | `POST /api/ui/browser/cookie/remove` | yes | expert |

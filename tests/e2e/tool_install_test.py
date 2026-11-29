@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
 from tests.e2e._interpreter_diagnostics import interpreter_diagnostics
 from tests.e2e.uv_tool_collision_test import _fixture_wheel
 
@@ -25,7 +26,7 @@ pytestmark = pytest.mark.e2e
 
 REPO = Path(__file__).resolve().parents[2]
 HEAD = subprocess.run(
-    ["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True, check=False, timeout=300
+    ["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True, check=False, timeout=scaled(300)
 ).stdout.strip()
 DUMMY_PLUGIN = REPO / "tests" / "fixtures" / "heinzel-dummy"
 SKILLS = REPO / "agent-skills" / "skills"
@@ -115,7 +116,7 @@ class Sandbox:
             text=True,
             check=False,
             env={**self.env, **env},
-            timeout=240,
+            timeout=scaled(240),
         )
         assert result.returncode == 0, f"{command} failed:\n{result.stdout}\n{result.stderr}\n{self.diagnose()}"
         return result.stdout
@@ -195,7 +196,9 @@ def test_sandbox_selects_private_managed_python_without_receipt_options(sandbox,
 def wheel(tmp_path_factory) -> Path:
     dist = tmp_path_factory.mktemp("dist")
     subprocess.run(
-        [sys.executable, str(REPO / "scripts/build.py"), "--wheel", "--out-dir", str(dist)], check=True, timeout=300
+        [sys.executable, str(REPO / "scripts/build.py"), "--wheel", "--out-dir", str(dist)],
+        check=True,
+        timeout=scaled(300),
     )
     return next(dist.glob("heinzel-*.whl"))
 
@@ -222,7 +225,7 @@ def seed_uv_cache(tmp_path_factory, wheel, fixture_managed_python) -> Path:
 def seeded(sandbox: Sandbox, cache: Path) -> Sandbox:
     """The sandbox with its own copy of the seeded cache; the copy clones files where the filesystem can."""
     clone = ["cp", "-cR"] if sys.platform == "darwin" else ["cp", "-R", "--reflink=auto"]
-    subprocess.run([*clone, str(cache), str(sandbox.root / "uv-cache")], check=True, timeout=60)
+    subprocess.run([*clone, str(cache), str(sandbox.root / "uv-cache")], check=True, timeout=scaled(60))
     return sandbox
 
 
@@ -355,13 +358,13 @@ def installed_from_git(sandbox) -> None:
 def dummy_git_source(sandbox, tmp_path):
     """A synthetic HTTPS source backed by a local bare repository; no real plugin or network."""
     work = tmp_path / "work"
-    subprocess.run(["cp", "-R", str(DUMMY_PLUGIN), str(work)], check=True, timeout=60)
+    subprocess.run(["cp", "-R", str(DUMMY_PLUGIN), str(work)], check=True, timeout=scaled(60))
     git = ["git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@example.com"]
-    subprocess.run(["git", "init", "-q", "-b", "main", str(work)], check=True, timeout=60)
-    subprocess.run([*git, "add", "."], check=True, timeout=60)
-    subprocess.run([*git, "commit", "-q", "-m", "plugin"], check=True, timeout=60)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(work)], check=True, timeout=scaled(60))
+    subprocess.run([*git, "add", "."], check=True, timeout=scaled(60))
+    subprocess.run([*git, "commit", "-q", "-m", "plugin"], check=True, timeout=scaled(60))
     bare = tmp_path / "heinzel-dummy.git"
-    subprocess.run(["git", "clone", "-q", "--bare", str(work), str(bare)], check=True, timeout=60)
+    subprocess.run(["git", "clone", "-q", "--bare", str(work), str(bare)], check=True, timeout=scaled(60))
     rewrite = {
         "GIT_CONFIG_COUNT": "1",
         "GIT_CONFIG_KEY_0": f"url.{bare}.insteadOf",
@@ -416,7 +419,7 @@ def test_the_web_head_streams_an_independent_plugin_installation(sandbox, tmp_pa
         base, token = url.split("#token=")
         auth = {"Authorization": f"Bearer {token}"}
         add = f"{base.rstrip('/')}/api/system/plugin/add"
-        shown = httpx.post(add, params={"spec": spec}, headers=auth, timeout=120).json()
+        shown = httpx.post(add, params={"spec": spec}, headers=auth, timeout=scaled(120)).json()
         assert shown["done"] is False
         assert shown["candidate"]["first_party"] is False
         # The UI streams installation so the task appears immediately and quiet builds stay alive across proxies.
@@ -428,7 +431,7 @@ def test_the_web_head_streams_an_independent_plugin_installation(sandbox, tmp_pa
             f"{base.rstrip('/')}/api/stream/system/plugin/add",
             params={"spec": shown["candidate"]["spec"], "confirm": True},
             headers=auth,
-            timeout=240,
+            timeout=scaled(240),
         ) as response:
             assert response.status_code == 200
             assert response.headers["content-type"].startswith("text/event-stream")
@@ -453,7 +456,7 @@ def test_the_web_head_streams_an_independent_plugin_installation(sandbox, tmp_pa
         assert events[-1][1]["data"]["done"] is True
     finally:
         ui.terminate()
-        ui.wait(30)
+        ui.wait(scaled(30))
         if ui.stderr is not None:
             ui.stderr.close()
     assert sandbox.hz("dummy", "--help")

@@ -1,5 +1,20 @@
 // Messages of the calendar area; assembled in ../i18n.ts (ADR 0039).
 export const calendar = {
+  "calendar.writeTitle": "Calendar write permissions",
+  "calendar.writeAction": "Calendar permissions",
+  "calendar.writeProvider": "Calendar provider: {provider}.",
+  "calendar.writeReadOnly": "Calendar provider {provider} supports reading only. Signing in cannot add write support.",
+  "calendar.writeUnknown":
+    "Write support for calendar provider {provider} is unknown. Check the provider’s supported modes before changing permissions.",
+  "calendar.writeAlternatives":
+    "Installed providers with write support: {providers}. Select one in the calendar binding below before checking its permissions.",
+  "calendar.writeUnsupported":
+    "No installed calendar provider reports write support. Install a provider that supports calendar changes, then select it in the calendar binding below.",
+  "calendar.writePermissions":
+    "This provider supports writing. Check your connector’s permissions. Signing in alone does not confirm write access.",
+  "calendar.writeUnavailable": "Calendar provider unavailable. Check the calendar binding below.",
+  "calendar.writeHelp": "Calendar changes are unavailable here. Close Settings to return to your previous screen.",
+  "calendar.openConnector": "Open {title}",
   "meet.nameHelp": "A suggestion: type your own, or let Surprise me pick.",
   "meet.look": "Its look",
   "meet.figure": "{name}, as it looks now",
@@ -71,7 +86,8 @@ export const calendar = {
     "Websites get their own session, separate from your Heinzel. Sign-ins stay until you clear browsing data. Downloads and popups are unavailable.",
   "browser.automationNote":
     "Some websites forbid automated use of an account: whether an agent may use a site with your sign-ins is your choice.",
-  "browser.openInBrowser": "Open in browser",
+  "browser.openInBrowser": "Open in default browser",
+  "browser.openInNamed": "Open in {name}",
   "browser.refusedNote":
     "This address can't open in the built-in browser: only public https websites work here, not local or private addresses.",
   "browser.clearData": "Clear browsing data",
@@ -145,17 +161,21 @@ export const calendar = {
   "calendar.openInCalendar": "Open in calendar",
   "calendar.backToWeek": "Back to the week",
   "calendar.noTitle": "(no title)",
-  "calendar.workerNeeded": "Meeting reminders are not on for this computer yet.",
-  "calendar.workerRemote": "Open Calendar on this computer to turn on reminders.",
+  "calendar.workerNeeded": "Meeting reminders need the background service on this computer.",
+  "calendar.workerRemote": "Open Calendar on this computer to turn on its background service for reminders.",
+  "calendar.backgroundPaused": "The background service is paused, so meeting reminders wait.",
+  "calendar.workerChanged": "Reminder service was changed outside Heinzel.",
+  "calendar.openDoctor": "Open Doctor",
+  "calendar.resumeBackground": "Resume background service",
   "calendar.remindersOff": "Calendar reminders are off or unavailable.",
   "calendar.workerUnknown": "Reminders are on, but their state is unavailable.",
   "calendar.statusUnavailable": "Reminder status unavailable.",
-  "calendar.setUpWorker": "Turn on reminders",
+  "calendar.setUpWorker": "Turn on background service",
   "calendar.removeWorker": "Turn off reminders on this computer",
   "calendar.turnOff": "Turn off reminders",
   "calendar.turnOnInSettings": "Turn on Calendar reminders in Notification settings first.",
   "calendar.workerRepair":
-    "Reminders are on, but they could not be confirmed running here. Turn them on again to repair.",
+    "Reminders are on, but they could not be confirmed running here. Doctor shows the background service.",
   "calendar.loading": "Loading calendar\u2026",
   "calendar.unavailable": "Calendar unavailable. Try again later.",
   "calendar.reminderStatusFailed": "Reminder status unavailable",
@@ -164,7 +184,8 @@ export const calendar = {
   "calendar.statusLeft": "{title}, {left}",
   "calendar.statusNext": "{title} {startsIn}",
   "calendar.installSummary":
-    "Turn on meeting reminders on this computer? A small helper starts at every login, so reminders arrive while the app is closed. Reading your calendar for them needs separate consent in Notification settings.",
+    "Turn on the background service on this computer? It starts at every login and runs your Heinzels' tasks, meeting reminders included, also while the app is closed. Reading your calendar for reminders stays your choice in Notification settings.",
+  "calendar.resumeSummary": "Resume the background service, so meeting reminders arrive again?",
   "calendar.removeSummary": "Turn off meeting reminders on this computer and remove their helper from login?",
   "calendar.notificationSettings": "Notification settings",
   "signIn.button": "Sign in to {title}",
@@ -173,6 +194,17 @@ export const calendar = {
   "signIn.openPage": "Open {title}’s sign-in page",
   "signIn.enterCode": "Enter this code on {title}’s sign-in page:",
   "signIn.cancel": "Cancel",
+  "signIn.googleReadWrite": "Sign in to Google with read and write access",
+  "signIn.googleSelected": "Sign in to Google with selected permissions",
+  "signIn.googleCustomize": "Customize permissions",
+  "signIn.googleUseReadWrite": "Use read and write access instead",
+  "signIn.googleReadWriteHint":
+    "The read and write option requests access to Google Docs, Sheets, Slides, Drive, Calendar and Gmail. Google will ask you to approve access in its own consent page.",
+  "signIn.googleSelectHint":
+    "Heinzel can’t see all the permissions you previously approved in Google. Select any optional permissions you want to keep.",
+  "signIn.permissions": "Permissions for {title}",
+  "signIn.accessLoading": "Loading sign-in options…",
+  "signIn.accessFailed": "Could not load sign-in options.",
   "signIn.couldNotStart": "The sign-in to {title} could not start. Try again.",
   "signIn.otherDevice": "Sign in to {title} on the computer running Heinzel.",
   "signIn.ended.succeeded": "Signed in.",

@@ -502,69 +502,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/heinzel/captured-write-activity-page": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Inspect recorded write activity without contacting a provider or authorizing effects.
-         * @description Inspect recorded write activity without contacting a provider or authorizing effects.
-         *
-         *     Raises:
-         *         HeinzelError: If captured writes are disabled or the activity cannot be verified.
-         */
-        get: operations["heinzel_captured_write_activity_page"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/heinzel/captured-write-status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read the owner's recorded disposition without repeating a provider operation.
-         * @description Read the owner's recorded disposition without repeating a provider operation.
-         */
-        get: operations["heinzel_captured_write_status"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/heinzel/channel-item-status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read the recorded posting outcome without retrying it.
-         * @description Read the recorded posting outcome without retrying it.
-         */
-        get: operations["heinzel_channel_item_status"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/heinzel/chat": {
         parameters: {
             query?: never;
@@ -765,46 +702,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/heinzel/deliver-channel-item": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Post one exact human-confirmed message; posting consent does not approve the draft.
-         * @description Post one exact human-confirmed message; posting consent does not approve the draft.
-         */
-        post: operations["heinzel_deliver_channel_item"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/heinzel/discard-captured-write": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Set a draft aside without writing it.
-         * @description Set a draft aside without writing it.
-         */
-        post: operations["heinzel_discard_captured_write"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/heinzel/discover": {
         parameters: {
             query?: never;
@@ -819,26 +716,6 @@ export interface paths {
         get: operations["heinzel_discover"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/heinzel/execute-captured-write": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Execute one exact confirmed conditional write or leave its outcome uncertain.
-         * @description Execute one exact confirmed conditional write or leave its outcome uncertain.
-         */
-        post: operations["heinzel_execute_captured_write"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1165,26 +1042,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/heinzel/pending-captured-writes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Drafts waiting for your decision, with their exact terms; reading them writes nothing.
-         * @description Drafts waiting for your decision, with their exact terms; reading them writes nothing.
-         */
-        get: operations["heinzel_pending_captured_writes"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/heinzel/personal-artifacts": {
         parameters: {
             query?: never;
@@ -1319,46 +1176,6 @@ export interface paths {
          * @description Propose scheduled turns; separate human confirmation is required to approve them.
          */
         post: operations["heinzel_propose_agent_schedule"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/heinzel/propose-captured-write": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Persist a local draft without writing to a provider or granting authority.
-         * @description Persist a local draft without writing to a provider or granting authority.
-         */
-        post: operations["heinzel_propose_captured_write"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/heinzel/propose-channel-item": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Stage exact posting terms for separate human consent; no message is sent.
-         * @description Stage exact posting terms for separate human consent; no message is sent.
-         */
-        post: operations["heinzel_propose_channel_item"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2125,29 +1942,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/org/calendar-reminders-install": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Install a supervised worker; separately enable calendar reminders to consent to background reads.
-         * @description Install a supervised worker; separately enable calendar reminders to consent to background reads.
-         *
-         *     Raises:
-         *         HeinzelError: If persistent setup has not been explicitly confirmed.
-         */
-        post: operations["org_calendar_reminders_install"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/org/calendar-reminders-status": {
         parameters: {
             query?: never;
@@ -2156,8 +1950,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show calendar reminder consent and the supervised worker's state.
-         * @description Show calendar reminder consent and the supervised worker's state.
+         * Show calendar reminder consent and who delivers them: the background service or the separate worker.
+         * @description Show calendar reminder consent and who delivers them: the background service or the separate worker.
          */
         get: operations["org_calendar_reminders_status"];
         put?: never;
@@ -2365,6 +2159,26 @@ export interface paths {
          * @description Keep the small icon a bookmarked site showed, per origin.
          */
         post: operations["system_bookmark_favicon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/bookmark/fetch-favicons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time.
+         * @description Fetch the missing icons of bookmarked sites from the sites themselves, a few at a time.
+         */
+        post: operations["system_bookmark_fetch_favicons"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2769,6 +2583,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/config/set-many": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change several settings at once: validated together, then written in one save or not at all.
+         * @description Change several settings at once: validated together, then written in one save or not at all.
+         */
+        post: operations["system_config_set_many"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/config/show": {
         parameters: {
             query?: never;
@@ -2999,8 +2833,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Install and load scheduled Heinzels; native notifier installation is a separate choice.
-         * @description Install and load scheduled Heinzels; native notifier installation is a separate choice.
+         * Install and load the background service for scheduled Heinzels; the notifier is a separate choice.
+         * @description Install and load the background service for scheduled Heinzels; the notifier is a separate choice.
          */
         post: operations["system_daemon_install"];
         delete?: never;
@@ -3103,6 +2937,26 @@ export interface paths {
          * @description Resume a paused daemon.
          */
         post: operations["system_daemon_resume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/daemon/resume-job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let a job the background service stopped after repeated failures run again.
+         * @description Let a job the background service stopped after repeated failures run again.
+         */
+        post: operations["system_daemon_resume_job"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3381,6 +3235,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/notify/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.
+         * @description Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.
+         *
+         *     Pushes are end-to-end encrypted for each device and go through the Heinzel push relay (ADR 0176). Switch them on
+         *     with `hz system config set system.notify.push true`; each kind with `push_<kind>`. Preview: needs the feature
+         *     `push_notices`.
+         */
+        get: operations["system_notify_push"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/notify/push-register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register this device for pushes, or give it a new APNs token; the same device keeps its route.
+         * @description Register this device for pushes, or give it a new APNs token; the same device keeps its route.
+         *
+         *     Raises:
+         *         HeinzelError: If the feature is off, or the relay refused the device.
+         */
+        post: operations["system_notify_push_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/notify/push-unregister": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop pushing to a device: forget it here and at the relay.
+         * @description Stop pushing to a device: forget it here and at the relay.
+         */
+        post: operations["system_notify_push_unregister"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/notify/settings": {
         parameters: {
             query?: never;
@@ -3443,7 +3364,10 @@ export interface paths {
          *     Without `confirm` it only reads PyPI or GitHub and answers what `requirement` would be installed, pinned to the
          *     release or commit it read; the answer includes a receipt that can confirm exactly that candidate once. Existing
          *     callers may still confirm by spec. Running servers (`hz ui serve`, MCP) see the plugin after a restart
-         *     (`restart_required`).
+         *     (`restart_required`); from the CLI, `restart` (or yes at the terminal) restarts hz ui right after.
+         *
+         *     Raises:
+         *         HeinzelError: If `restart` comes from anything but the CLI; nothing is installed then.
          */
         post: operations["system_plugin_add"];
         delete?: never;
@@ -3705,6 +3629,31 @@ export interface paths {
          *     in: `hz system doctor` still names each plugin's sign-in step. Running servers load them after a restart.
          */
         post: operations["system_plugin_repair"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/plugin/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.
+         * @description Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.
+         *
+         *     `uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to
+         *     it. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one
+         *     run, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. It never signs
+         *     in. Running servers load them after a restart.
+         */
+        post: operations["system_plugin_restore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4105,46 +4054,6 @@ export interface paths {
          * @description Stage the exact current agent schedule for human review; no schedule is approved yet.
          */
         post: operations["system_runner_chat_propose_agent_schedule_review"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/system/runner/chat/propose-captured-write": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Stage exact owner-private captured write terms for separate human confirmation.
-         * @description Stage exact owner-private captured write terms for separate human confirmation.
-         */
-        post: operations["system_runner_chat_propose_captured_write"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/system/runner/chat/propose-channel-item": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Stage exact owner-private channel posting terms for separate human confirmation.
-         * @description Stage exact owner-private channel posting terms for separate human confirmation.
-         */
-        post: operations["system_runner_chat_propose_channel_item"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4649,6 +4558,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/ui/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring back every contribution you hid from a slot, such as the widgets hidden from Today.
+         * @description Bring back every contribution you hid from a slot, such as the widgets hidden from Today.
+         *
+         *     Hiding only takes a card off the screen: the module behind it keeps running, and its widget comes back here.
+         *
+         *     Raises:
+         *         HeinzelError: If the user file's table isn't valid; nothing is overwritten.
+         */
+        post: operations["system_ui_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/ui/show": {
         parameters: {
             query?: never;
@@ -4780,7 +4714,8 @@ export interface paths {
          *     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
          *     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
          *     prerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:
-         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait.
+         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. The output
+         *     names the web server's next automatic check and each release it holds back, as the running server says them.
          *
          *     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
          *     stdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are
@@ -4870,6 +4805,106 @@ export interface paths {
         get: operations["team_show"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ui/browser/cookie/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.
+         * @description Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.
+         */
+        post: operations["ui_browser_cookie_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ui/browser/cookie/imported": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the sites whose Chrome cookies are in the built-in browser.
+         * @description List the sites whose Chrome cookies are in the built-in browser.
+         */
+        get: operations["ui_browser_cookie_imported"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ui/browser/cookie/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
+         * @description Show which sites a Chrome profile has cookies for, without reading any of them; nothing is imported.
+         */
+        get: operations["ui_browser_cookie_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ui/browser/cookie/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the Chrome profiles on this Mac you can import sign-ins from.
+         * @description List the Chrome profiles on this Mac you can import sign-ins from.
+         */
+        get: operations["ui_browser_cookie_profiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ui/browser/cookie/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.
+         * @description Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.
+         */
+        post: operations["ui_browser_cookie_remove"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5041,6 +5076,11 @@ export interface components {
              * @enum {string}
              */
             status: "signed in" | "not signed in" | "not tested" | "tested" | "test failed" | "needs setup" | "error";
+            /**
+             * Suggested
+             * @description Models its set-up offers, newest first: the key's last listing, else current defaults.
+             */
+            suggested?: string[];
             /**
              * Summary
              * @description One sentence on how it reaches AI.
@@ -5470,6 +5510,11 @@ export interface components {
              * @description Your IANA time zone when known.
              */
             timezone?: string | null;
+            /**
+             * Writable
+             * @description Whether the bound calendar adapter declares write: true when it does, false when it is read-only; none when no usable calendar is bound. Says nothing about the granted sign-in scope.
+             */
+            writable?: boolean | null;
         };
         /**
          * AgentResult
@@ -5722,6 +5767,11 @@ export interface components {
              */
             check_every_minutes: number;
             /**
+             * Check Hold
+             * @description Why no next check time is known: none scheduled, or the web server didn't answer.
+             */
+            check_hold?: string | null;
+            /**
              * Core Min Age Hours
              * @description How old a stable release of hz must be before it is installed.
              */
@@ -5731,6 +5781,16 @@ export interface components {
              * @description The setting `auto_update`: whether hz updates itself and its plugins.
              */
             enabled: boolean;
+            /**
+             * Next Check At
+             * @description When the running web server checks next, as it says; none when it can't say.
+             */
+            next_check_at?: string | null;
+            /**
+             * Not Accepted
+             * @description One line per newer release automatic updates hold back, such as a plugin release too new for `auto_update_plugin_min_age_hours`, with when it is accepted. This command installs them now.
+             */
+            not_accepted?: string[];
             /**
              * Plugin Min Age Hours
              * @description How old a plugin's release must be before it is installed.
@@ -5967,10 +6027,20 @@ export interface components {
              */
             enabled: boolean;
             /**
+             * Owner
+             * @description Who runs them: daemon (the background service) or worker (the separate service).
+             */
+            owner?: string | null;
+            /**
              * Service
-             * @description The local supervisor state for the selected calendar reminder profile.
+             * @description running, paused (the background service is paused), not installed, loaded, unknown, changed (the separate reminder service was changed outside Heinzel) or unverified (it runs another hz).
              */
             service: string;
+            /**
+             * Unit
+             * @description The changed or unverified separate reminder service file, home as ~.
+             */
+            unit?: string | null;
         };
         /**
          * CalendarSource
@@ -6417,164 +6487,6 @@ export interface components {
             requirement: string;
         };
         /**
-         * CapturedWriteActivityItem
-         * @description One saved write draft or verified provider acknowledgement, without replacement text.
-         */
-        CapturedWriteActivityItem: {
-            /**
-             * Account
-             * @description Account recorded in the reviewed draft.
-             */
-            account: string;
-            /**
-             * At
-             * Format: date-time
-             * @description Time of the latest recorded activity.
-             */
-            at: string;
-            /**
-             * Provider
-             * @description Host-selected provider recorded with the draft.
-             */
-            provider: string;
-            /**
-             * Reference
-             * @description Exact artifact reference recorded in the reviewed draft.
-             */
-            reference: string;
-            /**
-             * Request Id
-             * @description Owner-scoped draft identity.
-             */
-            request_id: string;
-            /**
-             * Revision
-             * @description Provider-reported acknowledgement revision, if any.
-             */
-            revision: string | null;
-            /**
-             * Seq
-             * @description Latest recorded activity position.
-             */
-            seq: number;
-            /**
-             * Source
-             * @description Source identity recorded in the reviewed draft.
-             */
-            source: string;
-            /**
-             * Status
-             * @description Verified local attempt disposition.
-             * @enum {string}
-             */
-            status: "draft" | "discarded" | "uncertain" | "acknowledged";
-        };
-        /**
-         * CapturedWriteActivityPage
-         * @description A bounded owner-private page of verified captured-write activity.
-         */
-        CapturedWriteActivityPage: {
-            /**
-             * Items
-             * @description Latest verified activity, newest first.
-             */
-            items: components["schemas"]["CapturedWriteActivityItem"][];
-            /**
-             * Next Before
-             * @description Exclusive activity sequence for the next page, if available.
-             */
-            next_before: number | null;
-            /**
-             * Session Id
-             * @description The owner-scoped conversation.
-             */
-            session_id: string;
-        };
-        /**
-         * CapturedWriteProposal
-         * @description Untrusted inert target terms; owner and provider binding are selected by the host.
-         */
-        CapturedWriteProposal: {
-            /** Account */
-            account: string;
-            /** Base Revision */
-            base_revision: string;
-            /**
-             * Content
-             * Format: password
-             */
-            content: string;
-            /** Operation */
-            operation: string;
-            /** Reference */
-            reference: string;
-            /** Request Id */
-            request_id: string;
-            /** Section */
-            section: string;
-            /** Session Id */
-            session_id: string;
-            /** Source */
-            source: string;
-            /** Write Scope */
-            write_scope: string;
-        };
-        /**
-         * CapturedWriteReceipt
-         * @description Host-recorded provider acknowledgement of one exact attempt; not a later read observation.
-         */
-        CapturedWriteReceipt: {
-            /**
-             * Account
-             * @description Account recorded in the reviewed draft.
-             */
-            account: string;
-            /**
-             * Base Revision
-             * @description Revision reviewed before the attempt.
-             */
-            base_revision: string;
-            /**
-             * Provider
-             * @description Host-selected provider recorded with the draft.
-             */
-            provider: string;
-            /**
-             * Reference
-             * @description Exact artifact reference recorded in the reviewed draft.
-             */
-            reference: string;
-            /**
-             * Request Id
-             * @description Owner-scoped identity of the confirmed write draft.
-             */
-            request_id: string;
-            /**
-             * Revision
-             * @description Revision returned by the provider acknowledgement, if any.
-             */
-            revision?: string | null;
-            /**
-             * Source
-             * @description Source identity recorded in the reviewed draft.
-             */
-            source: string;
-        };
-        /**
-         * CapturedWriteStatus
-         * @description Owner-private state without draft content or an invented success.
-         */
-        CapturedWriteStatus: {
-            /** @description Recorded provider acknowledgement, not a later artifact verification, if present. */
-            receipt?: components["schemas"]["CapturedWriteReceipt"] | null;
-            /**
-             * Status
-             * @description Local state; a draft does not grant a write.
-             * @enum {string}
-             */
-            status: "draft" | "discarded" | "uncertain" | "acknowledged";
-        };
-        /**
          * CardWidget
          * @description A card: a title, a short body and up to three buttons.
          */
@@ -6655,139 +6567,6 @@ export interface components {
              * @enum {string}
              */
             state: "shown" | "ready" | "closed" | "blocked" | "missing" | "off" | "unknown";
-        };
-        /**
-         * ChannelApprovalRequest
-         * @description One decision for the owner, bound to exact arguments by digest and limited in time.
-         */
-        ChannelApprovalRequest: {
-            /**
-             * Action
-             * @description What would happen, in a few plain words.
-             */
-            action: string;
-            /**
-             * Arguments Sha256
-             * @description Digest of the exact arguments.
-             */
-            arguments_sha256: string;
-            /**
-             * Expires At
-             * Format: date-time
-             * @description After this, a reply is ignored and the request must be re-issued.
-             */
-            expires_at: string;
-            /**
-             * Helper
-             * @description The helper asking.
-             */
-            helper: string;
-            /**
-             * Link
-             * @description Where to read the full draft, when it lives elsewhere.
-             */
-            link?: string | null;
-            /**
-             * Preview
-             * @description The exact draft or terms to be approved, as plain text.
-             */
-            preview: string;
-            /**
-             * Request Id
-             * @description Stable identity of this pending approval.
-             */
-            request_id: string;
-        };
-        /**
-         * ChannelDeliveryTerms
-         * @description An inert exact per-item transport proposal, including the full preview and linked owner.
-         */
-        ChannelDeliveryTerms: {
-            /**
-             * Actor
-             * @description The exact linked owner actor, when approval replies are supported.
-             */
-            actor?: string | null;
-            /** @description The exact bounded human approval request, when applicable. */
-            approval?: components["schemas"]["ChannelApprovalRequest"] | null;
-            /**
-             * Binding Id
-             * @description Digest identifying the captured transport source.
-             */
-            binding_id: string;
-            /**
-             * Channel
-             * @description The selected registered channel name.
-             */
-            channel: string;
-            /**
-             * Kind
-             * @description Whether this proposal posts a notice or requests approval.
-             * @enum {string}
-             */
-            kind: "notice" | "approval";
-            /** @description The complete proposed notice, when applicable. */
-            notice?: components["schemas"]["ChannelNotice"] | null;
-            /**
-             * Owner
-             * @description The authenticated installation owner's private identity.
-             */
-            owner: string;
-            /**
-             * Request Id
-             * @description Stable identity for this exact request; reuse only for an unchanged retry.
-             */
-            request_id: string;
-            /**
-             * Session Id
-             * @description The owning durable personal chat identity.
-             */
-            session_id: string;
-            /** @description The exact observed provider account, resource, revision and scope. */
-            target: components["schemas"]["ChannelTarget"];
-            /**
-             * Write Request
-             * @description The linked captured-write request, when applicable.
-             */
-            write_request?: string | null;
-            /**
-             * Write Review
-             * @description The complete exact captured-write review, when applicable.
-             */
-            write_review?: {
-                [key: string]: components["schemas"]["JsonValue"];
-            } | null;
-        };
-        /**
-         * ChannelNotice
-         * @description One notice for the owner; `key` is stable across retries, so a channel can send it at most once.
-         */
-        ChannelNotice: {
-            /**
-             * Body
-             * @description Plain text; helper-written, may repeat untrusted source text.
-             */
-            body: string;
-            /**
-             * Helper
-             * @description The helper's name, shown as the sender.
-             */
-            helper: string;
-            /**
-             * Key
-             * @description Stable idempotency key for this notice.
-             */
-            key: string;
-            /**
-             * Route
-             * @description Path in the web app that opens this helper's chat, such as /heinzel?chat=hz-…
-             */
-            route: string;
-            /**
-             * Title
-             * @description Short headline.
-             */
-            title: string;
         };
         /**
          * ChannelReport
@@ -7436,6 +7215,44 @@ export interface components {
              * @enum {string}
              */
             state: "not-installed" | "not-connected" | "needs-attention" | "connected";
+        };
+        /**
+         * ChromeProfileInfo
+         * @description A Chrome profile to import from.
+         */
+        ChromeProfileInfo: {
+            /**
+             * Id
+             * @description Chrome's folder name, such as `Default` or `Profile 1`.
+             */
+            id: string;
+            /**
+             * Name
+             * @description The name the person gave the profile in Chrome.
+             */
+            name: string;
+        };
+        /**
+         * ChromeProfiles
+         * @description Whether this computer can import from Chrome, and from which profiles.
+         */
+        ChromeProfiles: {
+            /**
+             * Profiles
+             * @description Chrome's profiles on this computer.
+             * @default []
+             */
+            profiles: components["schemas"]["ChromeProfileInfo"][];
+            /**
+             * Reason
+             * @description Why not, when `supported` is false.
+             */
+            reason?: string | null;
+            /**
+             * Supported
+             * @description False where hz has no supported way to read Chrome's cookies.
+             */
+            supported: boolean;
         };
         /**
          * ClaudeScan
@@ -8250,6 +8067,11 @@ export interface components {
              */
             module: string;
             /**
+             * Replaces
+             * @description Ids of earlier widgets this one took over, e.g. `weather:forecast-today`; their choices are its.
+             */
+            replaces?: string[];
+            /**
              * Slots
              * @description Each slot it may show in, and whether it does now.
              */
@@ -8261,6 +8083,103 @@ export interface components {
              * @description What people know it by: the action's label, or its name in words.
              */
             title: string;
+        };
+        /**
+         * CookieImportResult
+         * @description An import into the built-in browser; undo a site with `remove`.
+         */
+        CookieImportResult: {
+            /**
+             * Imported
+             * @description Cookies imported in all.
+             * @default 0
+             */
+            imported: number;
+            /**
+             * Profile
+             * @description The Chrome profile imported from.
+             */
+            profile: string;
+            /**
+             * Sites
+             * @description Each chosen site.
+             * @default []
+             */
+            sites: components["schemas"]["SiteImport"][];
+            /**
+             * Skipped
+             * @description Cookies left out in all.
+             * @default 0
+             */
+            skipped: number;
+        };
+        /**
+         * CookieRemoval
+         * @description Imported cookies taken out of the built-in browser again.
+         */
+        CookieRemoval: {
+            /**
+             * Cookies
+             * @description Cookies removed.
+             * @default 0
+             */
+            cookies: number;
+            /**
+             * Sites
+             * @description The sites removed.
+             * @default []
+             */
+            sites: string[];
+        };
+        /**
+         * CookieSite
+         * @description One site with cookies in the Chrome profile.
+         */
+        CookieSite: {
+            /**
+             * Category
+             * @description `email`, `money` or `sign-in` for a site whose session reaches more than itself; such sites start unchosen.
+             */
+            category?: ("email" | "money" | "sign-in") | null;
+            /**
+             * Cookies
+             * @description How many of its cookies would be imported.
+             */
+            cookies: number;
+            /**
+             * Imported
+             * @description Whether cookies of this site were imported before.
+             * @default false
+             */
+            imported: boolean;
+            /**
+             * Site
+             * @description The registrable domain, such as `example.org`.
+             */
+            site: string;
+        };
+        /**
+         * CookieSites
+         * @description A dry run: the sites an import from this profile could bring in. Nothing was read from the Keychain.
+         */
+        CookieSites: {
+            /**
+             * Profile
+             * @description The Chrome profile.
+             */
+            profile: string;
+            /**
+             * Sites
+             * @description Its sites, by name.
+             * @default []
+             */
+            sites: components["schemas"]["CookieSite"][];
+            /**
+             * Skipped
+             * @description Cookies that are never imported: expired, or kept per embedding site (partitioned).
+             * @default 0
+             */
+            skipped: number;
         };
         /**
          * CredentialDoc
@@ -8386,6 +8305,11 @@ export interface components {
          */
         DaemonStatus: {
             /**
+             * Alarming
+             * @description The failing jobs the doctor and the tray report: two failed runs in a row, a failed first run, or one failure older than two of the job's periods; one failure right after a good run is not yet a problem.
+             */
+            alarming?: string[];
+            /**
              * Executable
              * @description The shim the unit runs, as installed.
              */
@@ -8421,6 +8345,11 @@ export interface components {
              */
             jobs: number;
             /**
+             * Keeping
+             * @description Why the service keeps running, per reason.
+             */
+            keeping?: components["schemas"]["Keeping"][];
+            /**
              * Last Tick
              * @description When the last tick ran.
              */
@@ -8435,6 +8364,16 @@ export interface components {
              * @description Whether launchd or systemd has the unit loaded.
              */
             loaded: boolean;
+            /**
+             * Mode
+             * @description How the service runs: resident (one supervisor) or tick (a timer); None if absent.
+             */
+            mode?: string | null;
+            /**
+             * Overdue
+             * @description Tasks due for over two minutes without running.
+             */
+            overdue?: string[];
             /**
              * Owned
              * @description Whether exact selected-profile files, tool and loaded manager identity were verified.
@@ -8451,6 +8390,13 @@ export interface components {
              * @description The platform's service manager: darwin (launchd) or linux (systemd).
              */
             platform: string;
+            /** @description The resident supervisor, while its heartbeat is fresh. */
+            supervisor?: components["schemas"]["Supervisor"] | null;
+            /**
+             * Tasks
+             * @description The resident supervisor's tasks.
+             */
+            tasks?: components["schemas"]["TaskInfo"][];
             /**
              * Version
              * @description The hz version observed in the last tick whose PID matched the installed service manager; none when the process manager could not verify the invocation.
@@ -9651,8 +9597,53 @@ export interface components {
             maintained: boolean;
         };
         /**
+         * GraphicRow
+         * @description One compact entry under a graphic, e.g. a day of a forecast: `Sun`, an icon, `-4 to 0°C`, `0% rain`.
+         */
+        GraphicRow: {
+            /**
+             * Detail
+             * @description A short second figure, e.g. `0% rain`.
+             */
+            detail?: string | null;
+            /**
+             * Hint
+             * @description More on the entry, shown as its tooltip.
+             */
+            hint?: string | null;
+            /**
+             * Icon
+             * @description An icon beside the label; needs `icon_label`.
+             */
+            icon?: ("activity" | "alarm-clock" | "bell" | "bot" | "briefcase-business" | "calendar" | "calendar-clock" | "chart-line" | "circle-alert" | "circle-check" | "clock" | "cloud" | "cloud-drizzle" | "cloud-fog" | "cloud-lightning" | "cloud-rain" | "cloud-snow" | "cloud-sun" | "code" | "file-text" | "git-pull-request" | "globe" | "heart" | "inbox" | "info" | "link" | "list-checks" | "mail" | "message-square" | "moon" | "party-popper" | "play" | "rocket" | "star" | "sun" | "terminal" | "timer" | "users" | "video" | "wind" | "zap") | null;
+            /**
+             * Icon Label
+             * @description The icon in words for people who can't see it, e.g. `Snow`; required with `icon`.
+             */
+            icon_label?: string | null;
+            /**
+             * Label
+             * @description What the entry is, up to 16 characters, e.g. `Sun`.
+             */
+            label: string;
+            /** @description A thin 24-hour strip under the entry, e.g. working hours in its time zone and now. */
+            timeline?: components["schemas"]["Timeline"] | null;
+            /**
+             * Tone
+             * @description How the value reads: neutral, ok, warn or bad.
+             * @default neutral
+             * @enum {string}
+             */
+            tone: "neutral" | "ok" | "warn" | "bad";
+            /**
+             * Value
+             * @description Its figure as shown, up to 16 characters, e.g. `-4 to 0°C`.
+             */
+            value: string;
+        };
+        /**
          * GraphicWidget
-         * @description A big value with a picture: an icon or a Heinzelmännchen, and a line under it.
+         * @description A big value with a picture: an icon or a Heinzelmännchen, a line under it, and an optional compact row.
          */
         GraphicWidget: {
             /** @description A Heinzelmännchen beside the value; wins over `icon`. */
@@ -9662,6 +9653,11 @@ export interface components {
              * @description A line under the value, e.g. `Light traffic`.
              */
             caption?: string | null;
+            /**
+             * Detail
+             * @description A longer second line under the caption, up to 160 characters, e.g. `Partly cloudy · feels like -7°C, wear a scarf`.
+             */
+            detail?: string | null;
             /**
              * Icon
              * @description An icon beside the value.
@@ -9677,6 +9673,11 @@ export interface components {
              * @description What it shows, e.g. `Commute home`.
              */
             label: string;
+            /**
+             * Rows
+             * @description Up to five compact entries under the value, e.g. the next days of a forecast; each label once.
+             */
+            rows?: components["schemas"]["GraphicRow"][];
             /**
              * Size
              * @description Room in the Today grid; each kind has a default.
@@ -10038,6 +10039,45 @@ export interface components {
             package: string;
         };
         /**
+         * ImportedSite
+         * @description A site whose Chrome cookies are in the built-in browser.
+         */
+        ImportedSite: {
+            /**
+             * At
+             * Format: date-time
+             * @description When they were imported.
+             */
+            at: string;
+            /**
+             * Cookies
+             * @description How many cookies were imported for it.
+             */
+            cookies: number;
+            /**
+             * Profile
+             * @description The Chrome profile they came from.
+             */
+            profile: string;
+            /**
+             * Site
+             * @description The registrable domain.
+             */
+            site: string;
+        };
+        /**
+         * ImportedSites
+         * @description The sites imported from Chrome, each removable on its own.
+         */
+        ImportedSites: {
+            /**
+             * Sites
+             * @description By name.
+             * @default []
+             */
+            sites: components["schemas"]["ImportedSite"][];
+        };
+        /**
          * IndexedHistoryPage
          * @description Private matching messages; coverage is a checked cache, not a completeness proof.
          */
@@ -10156,6 +10196,12 @@ export interface components {
              * @description Minutes between ticks.
              */
             interval_minutes: number;
+            /**
+             * Mode
+             * @description resident (one supervisor) or tick (a timer).
+             * @default tick
+             */
+            mode: string;
             /**
              * Platform
              * @description darwin (launchd) or linux (systemd).
@@ -10279,6 +10325,11 @@ export interface components {
             /** @description What happens to missed slots: latest, all or skip. */
             catch_up: components["schemas"]["CatchUp"];
             /**
+             * Every Seconds
+             * @description Seconds between its slots, for an interval job.
+             */
+            every_seconds?: number | null;
+            /**
              * Job
              * @description The job, as `<module>:<job>`; pass it to `tick --job`.
              */
@@ -10290,6 +10341,12 @@ export interface components {
             last_as_of: string | null;
             /** @description How its last run ended; None if it never ran. */
             last_disposition: components["schemas"]["Disposition"] | null;
+            /**
+             * Max Parallel
+             * @description How many of its runs the resident service runs at once.
+             * @default 1
+             */
+            max_parallel: number;
             /**
              * Next Run
              * @description The next slot; None if the schedule is invalid.
@@ -10325,8 +10382,35 @@ export interface components {
              * @description How long one run may take.
              */
             timeout_seconds: number;
+            /**
+             * Trigger
+             * @description What starts it: cron, every (an interval) or resident.
+             * @default cron
+             */
+            trigger: string;
         };
         JsonValue: unknown;
+        /**
+         * Keeping
+         * @description Why the background service keeps running: a resident task (e9g0).
+         */
+        Keeping: {
+            /**
+             * Label
+             * @description What it keeps running for, in plain words.
+             */
+            label: string;
+            /**
+             * Memory Mb
+             * @description Memory it uses now, in MB.
+             */
+            memory_mb?: number | null;
+            /**
+             * Since
+             * @description Since when its current run goes.
+             */
+            since?: string | null;
+        };
         /**
          * KeyState
          * @description Whether the Model API's key is stored in the credentials store; never the key itself.
@@ -11036,6 +11120,11 @@ export interface components {
              * @constant
              */
             billing: "api-priced";
+            /**
+             * Price Note
+             * @description "Prices as of DATE" once the price snapshot is older than its review window.
+             */
+            price_note?: string | null;
             /**
              * Proposal
              * @description Exact model, request, revision, limits and tool fingerprints.
@@ -12185,6 +12274,8 @@ export interface components {
              * @default false
              */
             previewed: boolean;
+            /** @description The CLI only (`--restart`, or yes at the terminal's question): how restarting hz ui went; none when it was not restarted. */
+            restart?: components["schemas"]["HeadRefresh"] | null;
             /**
              * Restart Required
              * @description Whether a running `hz ui serve` or MCP server must restart to load the change; the web app restarts its server with `POST /api/restart`. Every new `hz` command sees it at once.
@@ -12666,6 +12757,37 @@ export interface components {
             /**
              * Restart Required
              * @description Whether a running server must restart to load what was installed.
+             */
+            restart_required: boolean;
+        };
+        /**
+         * PluginRestore
+         * @description The recorded plugins missing from the environment and, once confirmed, that they were added back.
+         */
+        PluginRestore: {
+            /**
+             * Done
+             * @description Whether they were added back; false for a preview, which only shows them.
+             */
+            done: boolean;
+            /**
+             * Message
+             * @description One line: what is missing, what was added back, or that nothing is missing.
+             */
+            message: string;
+            /**
+             * Missing
+             * @description Each recorded plugin that is not installed, in history order.
+             */
+            missing: components["schemas"]["RecordedPlugin"][];
+            /**
+             * Next
+             * @description The command that confirms, for a preview.
+             */
+            next?: string[];
+            /**
+             * Restart Required
+             * @description Whether a running server must restart to load what was added.
              */
             restart_required: boolean;
         };
@@ -13243,6 +13365,67 @@ export interface components {
             provided: boolean;
         };
         /**
+         * PushDeviceView
+         * @description A registered device as listed: no token, no key.
+         */
+        PushDeviceView: {
+            /**
+             * Device
+             * @description The device's own id, random, made by the app.
+             */
+            device: string;
+            /**
+             * Name
+             * @description What the app calls the device, such as `iPhone`.
+             */
+            name: string;
+            /**
+             * Platform
+             * @description `ios` (iPhone and iPad) or `macos`.
+             * @enum {string}
+             */
+            platform: "ios" | "macos";
+            /**
+             * Registered
+             * Format: date-time
+             * @description When it last registered.
+             */
+            registered: string;
+        };
+        /**
+         * PushStatus
+         * @description Whether notices also reach your devices as pushes, which kinds, and which devices.
+         */
+        PushStatus: {
+            /**
+             * Detail
+             * @description How it stands, in words.
+             */
+            detail: string;
+            /**
+             * Devices
+             * @description The devices registered for pushes.
+             */
+            devices: components["schemas"]["PushDeviceView"][];
+            /**
+             * Feature
+             * @description Whether the preview feature `push_notices` is on; off, nothing is pushed.
+             */
+            feature: boolean;
+            /**
+             * Kinds
+             * @description Each kind of notice and whether it is pushed.
+             */
+            kinds: {
+                [key: string]: boolean;
+            };
+            /**
+             * On
+             * @description Whether `[system.notify] push` is on.
+             */
+            on: boolean;
+        };
+        /**
          * Pushed
          * @description What a push carried to your personal state repository.
          */
@@ -13505,6 +13688,22 @@ export interface components {
             layer: string;
             /** @description The value offered: the most specific layer's. */
             value: components["schemas"]["JsonValue"];
+        };
+        /**
+         * RecordedPlugin
+         * @description A plugin the history records as added and not removed since, with the requirement a restore adds it with.
+         */
+        RecordedPlugin: {
+            /**
+             * Distribution
+             * @description Distribution name, e.g. heinzel-clock.
+             */
+            distribution: string;
+            /**
+             * Requirement
+             * @description What a restore installs: the recorded requirement, an exact index pin as a floor (`>=`) so it follows releases again, a git spec at its recorded commit.
+             */
+            requirement: string;
         };
         /**
          * Recording
@@ -13826,6 +14025,11 @@ export interface components {
              * @description Minutes between ticks, as installed; none if not installed.
              */
             interval_minutes: number | null;
+            /**
+             * Mode
+             * @description resident or tick, as installed; none if not installed.
+             */
+            mode?: string | null;
             /**
              * Restarted
              * @description Whether the daemon was reloaded; false if it isn't installed.
@@ -15102,6 +15306,28 @@ export interface components {
             tool: "ready" | "missing" | "unsupported";
         };
         /**
+         * SiteImport
+         * @description What came in for one site.
+         */
+        SiteImport: {
+            /**
+             * Imported
+             * @description Cookies now in the built-in browser.
+             */
+            imported: number;
+            /**
+             * Site
+             * @description The registrable domain.
+             */
+            site: string;
+            /**
+             * Skipped
+             * @description Cookies left out: expired, partitioned, unreadable or refused by the browser.
+             * @default 0
+             */
+            skipped: number;
+        };
+        /**
          * Skill
          * @description An Agent Skill (agentskills.io) that ships with Heinzelmännchen.
          */
@@ -16132,6 +16358,33 @@ export interface components {
             timezone: string;
         };
         /**
+         * Supervisor
+         * @description The resident background service's process, from its heartbeat.
+         */
+        Supervisor: {
+            /**
+             * Pid
+             * @description Its process id.
+             */
+            pid: number;
+            /**
+             * Rss Mb
+             * @description Its own resident memory, in MB.
+             */
+            rss_mb?: number | null;
+            /**
+             * Since
+             * Format: date-time
+             * @description When it started.
+             */
+            since: string;
+            /**
+             * Version
+             * @description The hz version it runs.
+             */
+            version: string;
+        };
+        /**
          * SystemInfo
          * @description The state of this Heinzelmännchen installation.
          */
@@ -16212,6 +16465,71 @@ export interface components {
             version: string;
         };
         /**
+         * TaskInfo
+         * @description One task of the resident background service, from its heartbeat.
+         */
+        TaskInfo: {
+            /**
+             * Error
+             * @description What went wrong in its last failed run.
+             */
+            error?: string | null;
+            /**
+             * Failing
+             * @description Whether its last run failed or it is quarantined.
+             * @default false
+             */
+            failing: boolean;
+            /**
+             * Id
+             * @description The job, as `<module>:<job>`.
+             */
+            id: string;
+            /**
+             * Last
+             * @description When its last run ended.
+             */
+            last?: string | null;
+            /**
+             * Next
+             * @description When it is due next; None while it runs or is stopped.
+             */
+            next?: string | null;
+            /**
+             * Overdue
+             * @description Due for longer than two minutes without running.
+             * @default false
+             */
+            overdue: boolean;
+            /**
+             * Quarantined
+             * @description Stopped after repeated failures; `resume-job` lifts it.
+             * @default false
+             */
+            quarantined: boolean;
+            /**
+             * Rss Mb
+             * @description Memory of its running children, in MB.
+             */
+            rss_mb?: number | null;
+            /**
+             * Running
+             * @description How many of its runs are going.
+             * @default 0
+             */
+            running: number;
+            /**
+             * Since
+             * @description When its oldest running run started.
+             */
+            since?: string | null;
+            /**
+             * Trigger
+             * @description cron, every or resident.
+             */
+            trigger: string;
+        };
+        /**
          * TeamGraphDocument
          * @description A JSON Graph Format v2 document holding one graph: `{"graph": {...}}`.
          */
@@ -16264,6 +16582,11 @@ export interface components {
              * @description The team repository's URL.
              */
             repository: string | null;
+            /**
+             * Short Name Effective
+             * @description The compact team label to show: `team.short_name` when set, else the suggestion from `team.name` (initials, or the first 8 characters of one word); none without either.
+             */
+            short_name_effective?: string | null;
         };
         /**
          * TemplateView
@@ -17127,6 +17450,49 @@ export interface components {
              * @default []
              */
             weather: ("clear" | "clouds" | "rain" | "drizzle" | "thunder" | "snow" | "fog" | "wind" | "heat" | "cold")[];
+        };
+        /**
+         * Timeline
+         * @description A 24-hour strip of one local day, e.g. working hours in a time zone, with where now is; `summary` says it all.
+         */
+        Timeline: {
+            /**
+             * Now Minute
+             * @description Where now is in that day, 0 to 1439; none hides it.
+             */
+            now_minute?: number | null;
+            /**
+             * Segments
+             * @description Stretches of the day in order, not overlapping; gaps are drawn as unmarked.
+             */
+            segments: components["schemas"]["TimelineSegment"][];
+            /**
+             * Summary
+             * @description The strip in words for people who can't see it, e.g. `Works 09:00 to 17:00; now 14:20, at work`.
+             */
+            summary: string;
+        };
+        /**
+         * TimelineSegment
+         * @description One stretch of a local day, in minutes after midnight: `540` to `1020` is 09:00 to 17:00.
+         */
+        TimelineSegment: {
+            /**
+             * End Minute
+             * @description Where it ends, after `start_minute`, up to 1440.
+             */
+            end_minute: number;
+            /**
+             * Kind
+             * @description What the stretch is: `work`, `off` or `night`.
+             * @enum {string}
+             */
+            kind: "work" | "off" | "night";
+            /**
+             * Start Minute
+             * @description Where it starts, 0 to 1439.
+             */
+            start_minute: number;
         };
         /**
          * ToggleControl
@@ -18043,6 +18409,16 @@ export interface components {
          */
         WorkspaceInstalledVersion: {
             /**
+             * Channel
+             * @description The update channel this installation follows; null if unknown.
+             */
+            channel?: ("stable" | "edge" | "main") | null;
+            /**
+             * Source
+             * @description Where the uv tool receipt installs Core from, without its ref; null if unknown.
+             */
+            source?: ("pypi" | "release" | "edge" | "url" | "git" | "local") | null;
+            /**
              * Updated At
              * @description Unknown unless an installation event is verified.
              */
@@ -18332,39 +18708,6 @@ export interface components {
              */
             when_busy: "follow_up" | "steer";
         };
-        /** heinzel_deliver_channel_item_Input */
-        heinzel_deliver_channel_item_Input: {
-            /** Approval Proof */
-            approval_proof: string;
-            /** Request Id */
-            request_id: string;
-            /** Review */
-            review: {
-                [key: string]: components["schemas"]["JsonValue"];
-            };
-            /** Session Id */
-            session_id: string;
-        };
-        /** heinzel_discard_captured_write_Input */
-        heinzel_discard_captured_write_Input: {
-            /** Request Id */
-            request_id: string;
-            /** Session Id */
-            session_id: string;
-        };
-        /** heinzel_execute_captured_write_Input */
-        heinzel_execute_captured_write_Input: {
-            /** Approval Proof */
-            approval_proof: string;
-            /** Request Id */
-            request_id: string;
-            /** Review */
-            review: {
-                [key: string]: components["schemas"]["JsonValue"];
-            };
-            /** Session Id */
-            session_id: string;
-        };
         /** heinzel_indexed_conversation_search_Input */
         heinzel_indexed_conversation_search_Input: {
             request: components["schemas"]["HistorySearchRequest"];
@@ -18509,22 +18852,6 @@ export interface components {
             session_id: string;
             /** Timeout Seconds */
             timeout_seconds: number;
-        };
-        /** heinzel_propose_captured_write_Input */
-        heinzel_propose_captured_write_Input: {
-            proposal: components["schemas"]["CapturedWriteProposal"];
-        };
-        /** heinzel_propose_channel_item_Input */
-        heinzel_propose_channel_item_Input: {
-            /** Channel */
-            channel: string;
-            notice?: components["schemas"]["ChannelNotice"] | null;
-            /** Request Id */
-            request_id: string;
-            /** Session Id */
-            session_id: string;
-            /** Write Request */
-            write_request?: string | null;
         };
         /** heinzel_propose_check_in_Input */
         heinzel_propose_check_in_Input: {
@@ -19045,6 +19372,46 @@ export interface components {
              */
             flow: string;
         };
+        /** system_notify_push_register_Input */
+        system_notify_push_register_Input: {
+            /**
+             * Device
+             * @description The device's own id, a UUID the app made.
+             */
+            device: string;
+            /**
+             * Environment
+             * @description The APNs environment of the app's build.
+             * @enum {string}
+             */
+            environment: "production" | "sandbox";
+            /**
+             * Name
+             * @description What the device is called, such as `iPhone`.
+             */
+            name: string;
+            /**
+             * Platform
+             * @description `ios` (iPhone and iPad) or `macos`.
+             * @enum {string}
+             */
+            platform: "ios" | "macos";
+            /**
+             * Public Key
+             * @description The device's X25519 public key, base64url.
+             */
+            public_key: string;
+            /**
+             * Token
+             * @description The device's APNs token, hexadecimal.
+             */
+            token: string;
+            /**
+             * Topic
+             * @description The app's bundle id.
+             */
+            topic: string;
+        };
         /** system_runner_chat_propose_release_draft_share_Input */
         system_runner_chat_propose_release_draft_share_Input: {
             /**
@@ -19062,6 +19429,34 @@ export interface components {
         system_state_push_Input: Record<string, never>;
         /** system_state_reset_Input */
         system_state_reset_Input: Record<string, never>;
+        /** ui_browser_cookie_import_Input */
+        ui_browser_cookie_import_Input: {
+            /**
+             * Profile
+             * @description Chrome's profile folder, such as Default or Profile 1.
+             * @default Default
+             */
+            profile: string;
+            /**
+             * Site
+             * @description A site as the dry run lists it, such as example.org; repeat for each.
+             */
+            site: string[];
+        };
+        /** ui_browser_cookie_remove_Input */
+        ui_browser_cookie_remove_Input: {
+            /**
+             * Every
+             * @description Remove the imported cookies of every site.
+             * @default false
+             */
+            every: boolean;
+            /**
+             * Site
+             * @description An imported site to take out again; repeat for each.
+             */
+            site?: string[] | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -19107,17 +19502,9 @@ export type SchemaCapabilityInfo = components['schemas']['CapabilityInfo'];
 export type SchemaCapabilityReport = components['schemas']['CapabilityReport'];
 export type SchemaCapabilityState = components['schemas']['CapabilityState'];
 export type SchemaCapabilityUse = components['schemas']['CapabilityUse'];
-export type SchemaCapturedWriteActivityItem = components['schemas']['CapturedWriteActivityItem'];
-export type SchemaCapturedWriteActivityPage = components['schemas']['CapturedWriteActivityPage'];
-export type SchemaCapturedWriteProposal = components['schemas']['CapturedWriteProposal'];
-export type SchemaCapturedWriteReceipt = components['schemas']['CapturedWriteReceipt'];
-export type SchemaCapturedWriteStatus = components['schemas']['CapturedWriteStatus'];
 export type SchemaCardWidget = components['schemas']['CardWidget'];
 export type SchemaCatchUp = components['schemas']['CatchUp'];
 export type SchemaChannel = components['schemas']['Channel'];
-export type SchemaChannelApprovalRequest = components['schemas']['ChannelApprovalRequest'];
-export type SchemaChannelDeliveryTerms = components['schemas']['ChannelDeliveryTerms'];
-export type SchemaChannelNotice = components['schemas']['ChannelNotice'];
 export type SchemaChannelReport = components['schemas']['ChannelReport'];
 export type SchemaChannelTarget = components['schemas']['ChannelTarget'];
 export type SchemaChartPoint = components['schemas']['ChartPoint'];
@@ -19135,6 +19522,8 @@ export type SchemaCheckAction = components['schemas']['CheckAction'];
 export type SchemaCheckReport = components['schemas']['CheckReport'];
 export type SchemaChecklist = components['schemas']['Checklist'];
 export type SchemaChecklistRow = components['schemas']['ChecklistRow'];
+export type SchemaChromeProfileInfo = components['schemas']['ChromeProfileInfo'];
+export type SchemaChromeProfiles = components['schemas']['ChromeProfiles'];
 export type SchemaClaudeScan = components['schemas']['ClaudeScan'];
 export type SchemaClaudeSummary = components['schemas']['ClaudeSummary'];
 export type SchemaColourDoc = components['schemas']['ColourDoc'];
@@ -19156,6 +19545,10 @@ export type SchemaContractGraph = components['schemas']['ContractGraph'];
 export type SchemaContractReviewView = components['schemas']['ContractReviewView'];
 export type SchemaContractVersion = components['schemas']['ContractVersion'];
 export type SchemaContributionInfo = components['schemas']['ContributionInfo'];
+export type SchemaCookieImportResult = components['schemas']['CookieImportResult'];
+export type SchemaCookieRemoval = components['schemas']['CookieRemoval'];
+export type SchemaCookieSite = components['schemas']['CookieSite'];
+export type SchemaCookieSites = components['schemas']['CookieSites'];
 export type SchemaCredentialDoc = components['schemas']['CredentialDoc'];
 export type SchemaCredentialInfo = components['schemas']['CredentialInfo'];
 export type SchemaCrossHistoryPage = components['schemas']['CrossHistoryPage'];
@@ -19196,6 +19589,7 @@ export type SchemaGraph = components['schemas']['Graph'];
 export type SchemaGraphEdge = components['schemas']['GraphEdge'];
 export type SchemaGraphMetadata = components['schemas']['GraphMetadata'];
 export type SchemaGraphNode = components['schemas']['GraphNode'];
+export type SchemaGraphicRow = components['schemas']['GraphicRow'];
 export type SchemaGraphicWidget = components['schemas']['GraphicWidget'];
 export type SchemaHttpValidationError = components['schemas']['HTTPValidationError'];
 export type SchemaHeadRefresh = components['schemas']['HeadRefresh'];
@@ -19208,6 +19602,8 @@ export type SchemaHintView = components['schemas']['HintView'];
 export type SchemaHistorySearchPage = components['schemas']['HistorySearchPage'];
 export type SchemaHistorySearchRequest = components['schemas']['HistorySearchRequest'];
 export type SchemaHomebrew = components['schemas']['Homebrew'];
+export type SchemaImportedSite = components['schemas']['ImportedSite'];
+export type SchemaImportedSites = components['schemas']['ImportedSites'];
 export type SchemaIndexedHistoryPage = components['schemas']['IndexedHistoryPage'];
 export type SchemaInputSnapshotPage = components['schemas']['InputSnapshotPage'];
 export type SchemaInputSnapshotView = components['schemas']['InputSnapshotView'];
@@ -19218,6 +19614,7 @@ export type SchemaItemNotificationPolicy = components['schemas']['ItemNotificati
 export type SchemaJobDoc = components['schemas']['JobDoc'];
 export type SchemaJobInfo = components['schemas']['JobInfo'];
 export type SchemaJsonValue = components['schemas']['JsonValue'];
+export type SchemaKeeping = components['schemas']['Keeping'];
 export type SchemaKeyState = components['schemas']['KeyState'];
 export type SchemaLastTest = components['schemas']['LastTest'];
 export type SchemaLayerDoc = components['schemas']['LayerDoc'];
@@ -19286,6 +19683,7 @@ export type SchemaPluginPending = components['schemas']['PluginPending'];
 export type SchemaPluginPendingChange = components['schemas']['PluginPendingChange'];
 export type SchemaPluginPlan = components['schemas']['PluginPlan'];
 export type SchemaPluginRepair = components['schemas']['PluginRepair'];
+export type SchemaPluginRestore = components['schemas']['PluginRestore'];
 export type SchemaPluginScreenshot = components['schemas']['PluginScreenshot'];
 export type SchemaPluginSearch = components['schemas']['PluginSearch'];
 export type SchemaPluginShowcase = components['schemas']['PluginShowcase'];
@@ -19302,6 +19700,8 @@ export type SchemaProfile = components['schemas']['Profile'];
 export type SchemaProfileProposal = components['schemas']['ProfileProposal'];
 export type SchemaProgressWidget = components['schemas']['ProgressWidget'];
 export type SchemaPublishStatus = components['schemas']['PublishStatus'];
+export type SchemaPushDeviceView = components['schemas']['PushDeviceView'];
+export type SchemaPushStatus = components['schemas']['PushStatus'];
 export type SchemaPushed = components['schemas']['Pushed'];
 export type SchemaQuestion = components['schemas']['Question'];
 export type SchemaReadSetEntry = components['schemas']['ReadSetEntry'];
@@ -19311,6 +19711,7 @@ export type SchemaReadSetSelection = components['schemas']['ReadSetSelection'];
 export type SchemaReadSetTerms = components['schemas']['ReadSetTerms'];
 export type SchemaRecipientPreview = components['schemas']['RecipientPreview'];
 export type SchemaRecommendationView = components['schemas']['RecommendationView'];
+export type SchemaRecordedPlugin = components['schemas']['RecordedPlugin'];
 export type SchemaRecording = components['schemas']['Recording'];
 export type SchemaReferenceBlock = components['schemas']['ReferenceBlock'];
 export type SchemaReleaseCheck = components['schemas']['ReleaseCheck'];
@@ -19356,6 +19757,7 @@ export type SchemaSetupDoc = components['schemas']['SetupDoc'];
 export type SchemaSignInFlow = components['schemas']['SignInFlow'];
 export type SchemaSignInProgress = components['schemas']['SignInProgress'];
 export type SchemaSignInStatus = components['schemas']['SignInStatus'];
+export type SchemaSiteImport = components['schemas']['SiteImport'];
 export type SchemaSkill = components['schemas']['Skill'];
 export type SchemaSkillDetail = components['schemas']['SkillDetail'];
 export type SchemaSkillDraft = components['schemas']['SkillDraft'];
@@ -19387,7 +19789,9 @@ export type SchemaStreamStatus = components['schemas']['StreamStatus'];
 export type SchemaSuggestedInterval = components['schemas']['SuggestedInterval'];
 export type SchemaSuggestedRead = components['schemas']['SuggestedRead'];
 export type SchemaSuggestedTrigger = components['schemas']['SuggestedTrigger'];
+export type SchemaSupervisor = components['schemas']['Supervisor'];
 export type SchemaSystemInfo = components['schemas']['SystemInfo'];
+export type SchemaTaskInfo = components['schemas']['TaskInfo'];
 export type SchemaTeamGraphDocument = components['schemas']['TeamGraphDocument'];
 export type SchemaTeamShow = components['schemas']['TeamShow'];
 export type SchemaTemplateView = components['schemas']['TemplateView'];
@@ -19408,6 +19812,8 @@ export type SchemaThemeSignalsView = components['schemas']['ThemeSignalsView'];
 export type SchemaThemeVariant = components['schemas']['ThemeVariant'];
 export type SchemaThemeView = components['schemas']['ThemeView'];
 export type SchemaThemeWhen = components['schemas']['ThemeWhen'];
+export type SchemaTimeline = components['schemas']['Timeline'];
+export type SchemaTimelineSegment = components['schemas']['TimelineSegment'];
 export type SchemaToggleControl = components['schemas']['ToggleControl'];
 export type SchemaToggled = components['schemas']['Toggled'];
 export type SchemaTokenUsage = components['schemas']['TokenUsage'];
@@ -19449,9 +19855,6 @@ export type SchemaHeinzelApproveConnectedReadSetInput = components['schemas']['h
 export type SchemaHeinzelApproveModelGrantInput = components['schemas']['heinzel_approve_model_grant_Input'];
 export type SchemaHeinzelAssociateArtifactInput = components['schemas']['heinzel_associate_artifact_Input'];
 export type SchemaHeinzelChatInput = components['schemas']['heinzel_chat_Input'];
-export type SchemaHeinzelDeliverChannelItemInput = components['schemas']['heinzel_deliver_channel_item_Input'];
-export type SchemaHeinzelDiscardCapturedWriteInput = components['schemas']['heinzel_discard_captured_write_Input'];
-export type SchemaHeinzelExecuteCapturedWriteInput = components['schemas']['heinzel_execute_captured_write_Input'];
 export type SchemaHeinzelIndexedConversationSearchInput = components['schemas']['heinzel_indexed_conversation_search_Input'];
 export type SchemaHeinzelNewChatInput = components['schemas']['heinzel_new_chat_Input'];
 export type SchemaHeinzelPauseAgentScheduleInput = components['schemas']['heinzel_pause_agent_schedule_Input'];
@@ -19460,8 +19863,6 @@ export type SchemaHeinzelPrepareReleaseDraftShareInput = components['schemas']['
 export type SchemaHeinzelPrepareSuggestedSourceInput = components['schemas']['heinzel_prepare_suggested_source_Input'];
 export type SchemaHeinzelProfileInput = components['schemas']['heinzel_profile_Input'];
 export type SchemaHeinzelProposeAgentScheduleInput = components['schemas']['heinzel_propose_agent_schedule_Input'];
-export type SchemaHeinzelProposeCapturedWriteInput = components['schemas']['heinzel_propose_captured_write_Input'];
-export type SchemaHeinzelProposeChannelItemInput = components['schemas']['heinzel_propose_channel_item_Input'];
 export type SchemaHeinzelProposeCheckInInput = components['schemas']['heinzel_propose_check_in_Input'];
 export type SchemaHeinzelProposeConnectedReadInput = components['schemas']['heinzel_propose_connected_read_Input'];
 export type SchemaHeinzelProposeConnectedReadSetInput = components['schemas']['heinzel_propose_connected_read_set_Input'];
@@ -19492,9 +19893,12 @@ export type SchemaSystemConnectorCancelInput = components['schemas']['system_con
 export type SchemaSystemConnectorConnectInput = components['schemas']['system_connector_connect_Input'];
 export type SchemaSystemConnectorDisconnectInput = components['schemas']['system_connector_disconnect_Input'];
 export type SchemaSystemConnectorOpenInput = components['schemas']['system_connector_open_Input'];
+export type SchemaSystemNotifyPushRegisterInput = components['schemas']['system_notify_push_register_Input'];
 export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['schemas']['system_runner_chat_propose_release_draft_share_Input'];
 export type SchemaSystemStatePushInput = components['schemas']['system_state_push_Input'];
 export type SchemaSystemStateResetInput = components['schemas']['system_state_reset_Input'];
+export type SchemaUiBrowserCookieImportInput = components['schemas']['ui_browser_cookie_import_Input'];
+export type SchemaUiBrowserCookieRemoveInput = components['schemas']['ui_browser_cookie_remove_Input'];
 export type $defs = Record<string, never>;
 export interface operations {
     web_chatgpt_sign_in: {
@@ -20241,103 +20645,6 @@ export interface operations {
             };
         };
     };
-    heinzel_captured_write_activity_page: {
-        parameters: {
-            query: {
-                session_id: string;
-                /** @description Exclusive activity sequence before this page. */
-                before?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CapturedWriteActivityPage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    heinzel_captured_write_status: {
-        parameters: {
-            query: {
-                session_id: string;
-                request_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CapturedWriteStatus"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    heinzel_channel_item_status: {
-        parameters: {
-            query: {
-                session_id: string;
-                request_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     heinzel_chat: {
         parameters: {
             query?: never;
@@ -20665,72 +20972,6 @@ export interface operations {
             };
         };
     };
-    heinzel_deliver_channel_item: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["heinzel_deliver_channel_item_Input"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    heinzel_discard_captured_write: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["heinzel_discard_captured_write_Input"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": boolean;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     heinzel_discover: {
         parameters: {
             query?: {
@@ -20750,39 +20991,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Discovery"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    heinzel_execute_captured_write: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["heinzel_execute_captured_write_Input"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string;
                 };
             };
             /** @description Validation Error */
@@ -21313,39 +21521,6 @@ export interface operations {
             };
         };
     };
-    heinzel_pending_captured_writes: {
-        parameters: {
-            query: {
-                session_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: components["schemas"]["JsonValue"];
-                    }[];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     heinzel_personal_artifacts: {
         parameters: {
             query: {
@@ -21549,72 +21724,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScheduleBinding"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    heinzel_propose_captured_write: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["heinzel_propose_captured_write_Input"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    heinzel_propose_channel_item: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["heinzel_propose_channel_item_Input"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChannelDeliveryTerms"];
                 };
             };
             /** @description Validation Error */
@@ -22861,38 +22970,6 @@ export interface operations {
             };
         };
     };
-    org_calendar_reminders_install: {
-        parameters: {
-            query?: {
-                /** @description Confirm installing a persistent login worker for this profile. */
-                confirm?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     org_calendar_reminders_status: {
         parameters: {
             query?: never;
@@ -23182,6 +23259,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_bookmark_fetch_favicons: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookmarkList"];
                 };
             };
         };
@@ -23753,6 +23850,42 @@ export interface operations {
             };
         };
     };
+    system_config_set_many: {
+        parameters: {
+            query?: {
+                /** @description A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each. */
+                assign?: string[] | null;
+                /** @description A setting to remove so its default applies again; repeat for each. */
+                unset?: string[] | null;
+                /** @description Which file to change: user, or the project's hz.toml. */
+                scope?: "user" | "project";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     system_config_show: {
         parameters: {
             query?: never;
@@ -24086,6 +24219,8 @@ export interface operations {
                 dry_run?: boolean;
                 /** @description Also install the native notifier; otherwise choose it separately. */
                 notifier?: boolean;
+                /** @description resident: one background process runs every task when due; tick: a timer every --interval. By default the `mode` setting, resident unless changed. */
+                mode?: ("resident" | "tick") | null;
             };
             header?: never;
             path?: never;
@@ -24221,6 +24356,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Toggled"];
+                };
+            };
+        };
+    };
+    system_daemon_resume_job: {
+        parameters: {
+            query: {
+                /** @description The job, as `<module>:<job>` from `hz system daemon jobs`. */
+                job: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -24534,6 +24701,91 @@ export interface operations {
             };
         };
     };
+    system_notify_push: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatus"];
+                };
+            };
+        };
+    };
+    system_notify_push_register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_notify_push_register_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_notify_push_unregister: {
+        parameters: {
+            query: {
+                /** @description The device's id, from `push`. */
+                device: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     system_notify_settings: {
         parameters: {
             query?: never;
@@ -24608,6 +24860,8 @@ export interface operations {
                 with_recommended?: boolean;
                 /** @description After installing, set the connector bindings its playbooks recommend; a binding you set is always kept, and `hz system plugin unbind <module>` undoes them. */
                 bind?: boolean;
+                /** @description The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply. */
+                restart?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -24998,6 +25252,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginRepair"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_plugin_restore: {
+        parameters: {
+            query?: {
+                /** @description Add them back. Without it, only show which recorded plugins are missing. */
+                confirm?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginRestore"];
                 };
             };
             /** @description Validation Error */
@@ -25570,74 +25856,6 @@ export interface operations {
                 /** @description The personal agent session. */
                 durable_session: string;
                 /** @description The schedule proposal request id. */
-                request_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatSession"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    system_runner_chat_propose_captured_write: {
-        parameters: {
-            query: {
-                /** @description Owner-scoped personal conversation. */
-                durable_session: string;
-                /** @description Identity of the captured write draft. */
-                request_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatSession"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    system_runner_chat_propose_channel_item: {
-        parameters: {
-            query: {
-                /** @description Owner-scoped personal conversation. */
-                durable_session: string;
-                /** @description Identity of the channel posting draft. */
                 request_id: string;
             };
             header?: never;
@@ -26387,6 +26605,38 @@ export interface operations {
             };
         };
     };
+    system_ui_restore: {
+        parameters: {
+            query?: {
+                /** @description Where to bring hidden items back: `today` (default), `footer`, `sidebar` or `header`. */
+                slot?: "footer" | "sidebar" | "header" | "today";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributionInfo"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     system_ui_show: {
         parameters: {
             query: {
@@ -26661,6 +26911,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamShow"];
+                };
+            };
+        };
+    };
+    ui_browser_cookie_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ui_browser_cookie_import_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CookieImportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ui_browser_cookie_imported: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportedSites"];
+                };
+            };
+        };
+    };
+    ui_browser_cookie_preview: {
+        parameters: {
+            query?: {
+                /** @description Chrome's profile folder, such as Default or Profile 1. */
+                profile?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CookieSites"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ui_browser_cookie_profiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChromeProfiles"];
+                };
+            };
+        };
+    };
+    ui_browser_cookie_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ui_browser_cookie_remove_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CookieRemoval"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

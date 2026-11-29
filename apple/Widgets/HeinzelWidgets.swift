@@ -303,7 +303,7 @@ private struct ActivityWidgetView: View {
     }
 }
 
-private struct HeinzelChoice: AppEntity {
+struct HeinzelChoice: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Heinzel"
     static let defaultQuery = HeinzelChoiceQuery()
 
@@ -315,7 +315,7 @@ private struct HeinzelChoice: AppEntity {
     }
 }
 
-private struct HeinzelChoiceQuery: EntityStringQuery {
+struct HeinzelChoiceQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [HeinzelChoice] {
         guard let snapshot = ActivityWidgetData.read(), let scope = snapshot.workspaceScope, let generation = snapshot.generation else { return [] }
         return identifiers.prefix(50).compactMap { identifier in
@@ -336,7 +336,7 @@ private struct HeinzelChoiceQuery: EntityStringQuery {
     }
 }
 
-private struct SelectHeinzelIntent: WidgetConfigurationIntent {
+struct SelectHeinzelIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Choose a Heinzel"
 
     @Parameter(title: "Heinzel")
@@ -915,7 +915,7 @@ private struct SoundscapeWidgetView: View {
         state.flatMap { $0.title.isEmpty ? nil : $0.title } ?? "Soundscape"
     }
 
-    private var repeatActive: Bool { repeatMode == "Album" || repeatMode == "Track" }
+    private var repeatActive: Bool { SoundscapeRepeat.isActive(repeatMode) }
 
     private var canControlPlayback: Bool {
         guard let state else { return false }
@@ -1064,9 +1064,12 @@ private struct SoundscapeWidgetView: View {
 
     @ViewBuilder private var downloadSummary: some View {
         if fullySaved {
-            Label("Offline", systemImage: "checkmark.circle")
+            // "Offline" read as lost connectivity; this is local availability (4rro0).
+            Label("Downloaded", systemImage: "arrow.down.circle.fill")
                 .font(.system(size: 10))
-                .accessibilityLabel("Album fully saved offline")
+                .help("Saved on this device, plays without a connection")
+                .accessibilityLabel("Downloaded")
+                .accessibilityHint("Saved on this device, plays without a connection")
         } else if validCount, let state {
             VStack(alignment: .leading, spacing: 1) {
                 Text(downloadStatus)
@@ -1077,7 +1080,7 @@ private struct SoundscapeWidgetView: View {
             }
                 .font(.system(size: 10))
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Offline download: \(state.verified) of \(state.total) files verified, \(downloadStatus)\(state.phase == "cancelled" ? ", saved files kept" : "")")
+                .accessibilityLabel("Album download: \(state.verified) of \(state.total) files verified, \(downloadStatus)\(state.phase == "cancelled" ? ", saved files kept" : "")")
         } else if state?.phase == "cancelled" {
             Text("Cancelled · Saved files kept. File count unknown.")
                 .font(.system(size: 10))
@@ -1086,23 +1089,29 @@ private struct SoundscapeWidgetView: View {
         }
     }
 
+    // The art sits on the card's own background (no panel fill) and keeps its colours when the desktop widget is
+    // inactive or accented, where an opaque image was otherwise flattened into a grey square (8n26m). Its corners are
+    // concentric with the widget's.
+    // A square that the art fills edge to edge: a poster of another shape is cropped to its centre, never
+    // letterboxed with bars (e42gs).
     @ViewBuilder private var artwork: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 4).fill(.primary.opacity(0.08))
-            if let url = state?.artworkURL {
-                #if os(macOS)
-                if let image = NSImage(contentsOf: url) {
-                    Image(nsImage: image).resizable().scaledToFit()
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let url = state?.artworkURL {
+                    #if os(macOS)
+                    if let image = NSImage(contentsOf: url) {
+                        Image(nsImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
+                    } else { Image(systemName: "music.note") }
+                    #else
+                    if let image = UIImage(contentsOfFile: url.path) {
+                        Image(uiImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
+                    } else { Image(systemName: "music.note") }
+                    #endif
                 } else { Image(systemName: "music.note") }
-                #else
-                if let image = UIImage(contentsOfFile: url.path) {
-                    Image(uiImage: image).resizable().scaledToFit()
-                } else { Image(systemName: "music.note") }
-                #endif
-            } else { Image(systemName: "music.note") }
-        }
-        .clipped()
-        .accessibilityHidden(true)
+            }
+            .clipShape(ContainerRelativeShape())
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder private var artworkControl: some View {
@@ -1274,7 +1283,7 @@ private struct SoundscapeWidgetView: View {
 
     private var repeatControl: some View {
         Button(intent: RepeatSoundscapeIntent()) {
-            Image(systemName: repeatMode == "Track" ? "repeat.1" : "repeat")
+            Image(systemName: SoundscapeRepeat.symbol(repeatMode))
                 .foregroundStyle(repeatActive ? Color.accentColor : Color.primary)
                 .font(.system(size: 14, weight: repeatActive ? .bold : .regular))
                 .frame(minWidth: 0, maxWidth: .infinity)
@@ -1283,7 +1292,7 @@ private struct SoundscapeWidgetView: View {
         }
         .disabled(!canControlPlayback)
         .accessibilityLabel("Repeat")
-        .accessibilityValue(repeatMode == "—" ? "Unavailable" : repeatMode)
-        .accessibilityHint("Cycles Off, Album, Track")
+        .accessibilityValue(repeatMode == "—" ? "Unavailable" : SoundscapeRepeat.label(repeatMode))
+        .accessibilityHint("Cycles off, repeat all, repeat one")
     }
 }

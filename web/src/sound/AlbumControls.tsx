@@ -28,9 +28,18 @@ export function AlbumControls({
   };
   return (
     <section aria-label="Album controls" className="min-w-0 space-y-1 px-3 pb-2">
-      {trackID && trackTitle && !showCover && (
+      {/* The host's current track, whenever one is loaded, playing or paused: the cover art never hides it (x1oma). */}
+      {trackID && trackTitle && (
         <div>
-          <p className="truncate text-sm font-semibold">{trackTitle}</p>
+          {/* Focusable so keyboard users can reveal a truncated name too; hover and focus wrap it in full. */}
+          <p
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: reveals the full truncated name on keyboard focus
+            tabIndex={0}
+            title={trackTitle}
+            className="truncate rounded-sm text-sm font-semibold outline-none hover:whitespace-normal focus:whitespace-normal focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {trackTitle}
+          </p>
           {extended && <p className="text-xs text-muted-foreground">Extended Version</p>}
         </div>
       )}
@@ -74,6 +83,7 @@ export function AlbumControls({
         >
           <ListMusic aria-hidden size={16} />
           <select
+            data-album-track
             aria-label="Choose album track"
             className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-default"
             value={showCover ? "" : (trackID ?? "")}

@@ -4,12 +4,14 @@ import os
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import psutil
 import pytest
 
 from heinzel.connectors.mcp import INLINE_UNTRUSTED, McpConnector, McpConnectorError, McpToolsMissingError
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -43,14 +45,18 @@ def launcher(tmp_path: Path) -> list[str]:
 
 def test_starts_a_launcher_calls_it_and_stops_it(launcher: list[str]):
     connector = McpConnector(
-        launcher, tools=["search_mail", "pid"], markers=[INLINE_UNTRUSTED], env={"ACME_REGION": "eu"}, timeout=10
+        launcher,
+        tools=["search_mail", "pid"],
+        markers=[INLINE_UNTRUSTED],
+        env={"ACME_REGION": "eu"},
+        timeout=scaled(10),
     )
     with connector:
         result = connector.call("search_mail", {"query": "plan"})
         process = psutil.Process(int(connector.call("pid").text))
     assert result.text == "plan from eu"
     assert result.untrusted == ("plan from eu",)
-    process.wait(timeout=5)  # gone once stop() returned, or a moment later
+    process.wait(timeout=scaled(5))  # gone once stop() returned, or a moment later
     assert not process.is_running()
 
 
@@ -76,10 +82,11 @@ def test_a_missing_program_is_a_clear_error():
 def test_a_launcher_that_never_answers_times_out_and_is_stopped(tmp_path: Path):
     script = tmp_path / "silent.py"
     script.write_text("import time\nwhile True:\n    time.sleep(1)\n")
+    before = _zombies()
     connector = McpConnector([sys.executable, str(script)], tools=["x"], start_timeout=1, stop_timeout=2)
     with pytest.raises(McpConnectorError, match="didn't start within 1s"):
         connector.start()
-    assert _running_children(script) == []
+    assert _running_children(script, before) == []
 
 
 GRANDCHILD = textwrap.dedent(
@@ -113,24 +120,71 @@ def test_stop_kills_the_whole_launcher_group_even_with_a_short_stop_timeout(
     script.write_text(f"#!{sys.executable}\n{GRANDCHILD}", encoding="utf-8")
     script.chmod(0o755)
     command = [str(script), "launch", "mail"] if shebang else [sys.executable, str(script)]
-    connector = McpConnector(command, tools=["hang"], env={"PID_FILE": str(pid_file)}, timeout=1, stop_timeout=1)
+    before = _zombies()
+    connector = McpConnector(
+        command, tools=["hang"], env={"PID_FILE": str(pid_file)}, timeout=scaled(1), stop_timeout=1
+    )
     with connector, pytest.raises(McpConnectorError, match="didn't answer"):
         connector.call("hang")
     grandchild = int(pid_file.read_text(encoding="utf-8"))
     assert not _alive(grandchild), "the launcher's grandchild outlived stop()"
-    assert _running_children(script) == [], "the launcher outlived stop()"
+    assert _running_children(script, before) == [], "the launcher outlived stop() or was left unreaped"
 
 
-def _running_children(script: Path) -> list[psutil.Process]:
-    """This process's live descendants running `script`; a zombie another test left unreaped is no longer running."""
+def _zombies() -> set[int]:
+    """This process's unreaped descendants now: a zombie another test left before this one started."""
+    found = set()
+    for child in psutil.Process(os.getpid()).children(recursive=True):
+        try:
+            if child.status() == psutil.STATUS_ZOMBIE:
+                found.add(child.pid)
+        except psutil.NoSuchProcess:
+            continue
+    return found
+
+
+def _running_children(script: Path, before: set[int]) -> list[psutil.Process]:
+    """This process's descendants running `script`, and every zombie that was not there `before` the connector started.
+
+    A zombie's command line is unreadable, so a new one counts whatever it ran: an unreaped launcher is a failure.
+    """
     found = []
     for child in psutil.Process(os.getpid()).children(recursive=True):
         try:
-            if child.status() != psutil.STATUS_ZOMBIE and str(script) in " ".join(child.cmdline()):
+            if child.status() == psutil.STATUS_ZOMBIE:
+                if child.pid not in before:
+                    found.append(child)
+            elif str(script) in " ".join(child.cmdline()):
                 found.append(child)
-        except (psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied):
+        except psutil.NoSuchProcess:
             continue
+        except psutil.ZombieProcess:
+            if child.pid not in before:
+                found.append(child)
     return found
+
+
+def test_the_helper_counts_an_unreaped_launcher_but_not_an_older_zombie(tmp_path: Path):
+    script = tmp_path / "unreaped.py"
+    script.write_text("import time\ntime.sleep(60)\n")
+    older = subprocess.Popen([sys.executable, "-c", "pass"])
+    try:
+        deadline = time.monotonic() + scaled(10)
+        while older.pid not in _zombies() and time.monotonic() < deadline:
+            time.sleep(scaled(0.05))
+        before = _zombies()
+        assert older.pid in before
+        launcher = subprocess.Popen([sys.executable, str(script)])
+        try:
+            launcher.kill()
+            while launcher.pid not in _zombies() and time.monotonic() < deadline:
+                time.sleep(scaled(0.05))
+            assert [child.pid for child in _running_children(script, before)] == [launcher.pid]
+        finally:
+            launcher.wait(timeout=scaled(5))
+        assert _running_children(script, before) == []
+    finally:
+        older.wait(timeout=scaled(5))
 
 
 def _alive(pid: int) -> bool:
@@ -162,6 +216,8 @@ HANGING_KIT = textwrap.dedent(
 def test_the_kit_finishes_and_the_process_exits_after_a_call_that_never_returns(tmp_path: Path):
     script = tmp_path / "hanging_kit.py"
     script.write_text(HANGING_KIT, encoding="utf-8")
-    finished = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=30, check=False)
+    finished = subprocess.run(
+        [sys.executable, str(script)], capture_output=True, text=True, timeout=scaled(30), check=False
+    )
     assert finished.returncode == 0, finished.stderr
     assert "models() took longer than 0.2s" in finished.stdout

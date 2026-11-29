@@ -1,5 +1,10 @@
 """Service of the skill module: the skills in effect along the layer stack, read-only, and the Claude Code export."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.skill._export",
+    "heinzel.modules.system.skill._models",
+]
+
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path

@@ -16,7 +16,7 @@ afterEach(() => {
   localStorage.removeItem("hz.calendar.excluded.google");
 });
 
-function panel(local: boolean, service = "not installed") {
+function panel(local: boolean, service = "not installed", owner: string | null = null, unit: string | null = null) {
   vi.spyOn(browser, "isLocalServer").mockReturnValue(local);
   const requests = mockApi({
     "/api/org/calendar": {
@@ -27,8 +27,9 @@ function panel(local: boolean, service = "not installed") {
       problem: null,
       fix: null,
     },
-    "/api/org/calendar-reminders-status": { enabled: true, service },
-    "/api/stream/org/calendar-reminders-install": () => eventStream([], { message: "installed" }),
+    "/api/org/calendar-reminders-status": { enabled: true, service, owner, unit },
+    "/api/stream/system/daemon/install": () => eventStream([], { message: "installed" }),
+    "/api/stream/system/daemon/resume": () => eventStream([], { paused: false }),
   });
   const rendered = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -40,29 +41,61 @@ function panel(local: boolean, service = "not installed") {
   return { ...requests, ...rendered };
 }
 
-it("sets up the profile worker only after explicit confirmation without a terminal command", async () => {
+it("turns on the background service for reminders only after explicit confirmation", async () => {
   const { calls, container } = panel(true);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Turn on reminders" }));
-  expect(screen.getByRole("dialog")).toHaveTextContent("at every login");
-  expect(screen.getByRole("dialog")).toHaveTextContent("separate consent");
+  await user.click(await screen.findByRole("button", { name: "Turn on background service" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("Starts at sign-in");
   expect(container.textContent).not.toContain("hz org");
   expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
   await expectAccessible(container);
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
-  await user.click(screen.getByRole("button", { name: "Turn on reminders" }));
-  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn on reminders" }));
+  await user.click(screen.getByRole("button", { name: "Turn on background service" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Install background service" }));
   await waitFor(() => expect(calls.filter((call) => call.method === "POST")).toHaveLength(1));
   const request = calls.find((call) => call.method === "POST");
-  expect(new URL(request?.url ?? "").pathname).toBe("/api/stream/org/calendar-reminders-install");
-  expect(new URL(request?.url ?? "").searchParams.get("confirm")).toBe("true");
+  expect(new URL(request?.url ?? "").pathname).toBe("/api/stream/system/daemon/install");
+  expect(calls.some((call) => new URL(call.url).pathname.includes("calendar-reminders-install"))).toBe(false);
+});
+
+it("resumes a paused background service as the one reminder action", async () => {
+  const { calls } = panel(true, "paused", "daemon");
+  const user = userEvent.setup();
+  expect(await screen.findByText("The background service is paused, so meeting reminders wait.")).toBeInTheDocument();
+  const row = screen.getByRole("group", { name: "Actions" });
+  const resume = within(row).getByRole("button", { name: "Resume background service" });
+  expect(row.querySelector("button, a")).toBe(resume);
+  await user.click(resume);
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Resume/ }));
+  await waitFor(() => expect(calls.filter((call) => call.method === "POST")).toHaveLength(1));
+  expect(new URL(calls.find((call) => call.method === "POST")?.url ?? "").pathname).toBe(
+    "/api/stream/system/daemon/resume",
+  );
+});
+
+it("names a reminder service changed outside Heinzel and leads to Doctor, with the path only locally", async () => {
+  const unit = "~/Library/LaunchAgents/io.github.example.calendar-reminders.abc.plist";
+  panel(true, "changed", null, unit);
+  expect(await screen.findByText(`Reminder service was changed outside Heinzel. ${unit}`)).toBeInTheDocument();
+  const row = screen.getByRole("group", { name: "Actions" });
+  const doctor = within(row).getByRole("link", { name: "Open Doctor" });
+  expect(row.querySelector("button, a")).toBe(doctor);
+  expect(doctor).toHaveAttribute("href", "/doctor");
+  expect(screen.queryByRole("button", { name: "Turn on background service" })).not.toBeInTheDocument();
+});
+
+it("shows a remote browser the changed reminder service without its path", async () => {
+  panel(false, "unverified", null, "~/Library/LaunchAgents/x.plist");
+  expect(await screen.findByText("Reminder service was changed outside Heinzel.")).toBeInTheDocument();
+  expect(screen.queryByText(/LaunchAgents/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Open Doctor" })).not.toBeInTheDocument();
 });
 
 it("does not offer server persistence setup from a remote browser", async () => {
   const { calls } = panel(false);
   expect(await screen.findByText(/Open Calendar on this computer/)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Turn on reminders" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Turn on background service" })).not.toBeInTheDocument();
   expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
 });
 
@@ -339,17 +372,17 @@ it("opens a meeting row into its detail with provider, a Join icon button, organ
   expect(screen.getByRole("button", { name: /Plain/ })).toBeInTheDocument();
 });
 
-it("leads the bottom row with Turn on reminders, in words, while this computer has no reminders", async () => {
+it("leads the bottom row with Turn on background service, in words, while this computer has no reminders", async () => {
   panel(true);
   const row = (await screen.findByRole("group", { name: "Actions" })) as HTMLElement;
-  const turnOn = await within(row).findByRole("button", { name: "Turn on reminders" });
+  const turnOn = await within(row).findByRole("button", { name: "Turn on background service" });
   expect(row.querySelector("button, a")).toBe(turnOn);
-  expect(turnOn).toHaveTextContent("Turn on reminders");
+  expect(turnOn).toHaveTextContent("Turn on background service");
   expect(screen.queryByText(/background worker/)).not.toBeInTheDocument();
 });
 
 it("puts Close in the title row and every action in one bottom row, Today leading with its words", async () => {
-  panel(true, "running");
+  panel(true, "running", "worker");
   const close = await screen.findByRole("button", { name: "Close calendar" });
   expect(close.closest("[data-pane-chrome]")).not.toBeNull();
   expect(close).toHaveTextContent("");
@@ -402,16 +435,19 @@ const thisWeek = (events: object[], timezone = "Europe/Berlin") => ({
   fix: null,
 });
 
-function agenda(events: object[] = agendaEvents, { local = true, service = "not installed", enabled = true } = {}) {
+function agenda(
+  events: object[] = agendaEvents,
+  { local = true, service = "not installed", enabled = true, owner = null as string | null } = {},
+) {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   vi.setSystemTime(new Date(NOW));
   vi.spyOn(browser, "isLocalServer").mockReturnValue(local);
   const scroll = vi.fn();
-  Object.defineProperty(Element.prototype, "scrollIntoView", { value: scroll, configurable: true, writable: true });
+  Object.defineProperty(Element.prototype, "scrollTo", { value: scroll, configurable: true, writable: true });
   mockApi({
     "/api/org/calendar": (request: Request) =>
       new URL(request.url).searchParams.get("offset") === "1" ? nextWeek : thisWeek(events),
-    "/api/org/calendar-reminders-status": { enabled, service },
+    "/api/org/calendar-reminders-status": { enabled, service, owner },
   });
   const view = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -422,7 +458,7 @@ function agenda(events: object[] = agendaEvents, { local = true, service = "not 
   );
   return { scroll, ...view };
 }
-afterEach(() => Reflect.deleteProperty(Element.prototype, "scrollIntoView"));
+afterEach(() => Reflect.deleteProperty(Element.prototype, "scrollTo"));
 
 const headers = () => screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
 const listed = (section: HTMLElement) =>
@@ -543,8 +579,8 @@ it("keeps Today dimmed on this week, enables it after Next week, and scrolls Tod
   const { scroll } = agenda(agendaEvents, { service: "running" });
   await screen.findByText("Standup");
   expect(scroll).toHaveBeenCalledTimes(1);
-  expect(scroll.mock.contexts[0]).toHaveAttribute("aria-current", "date");
-  expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ block: "start" }));
+  expect(scroll.mock.contexts[0]).toHaveAttribute("data-calendar-scroll");
+  expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ top: 0 }));
   const row = screen.getByRole("group", { name: "Actions" });
   const today = within(row).getByRole("button", { name: /Today/ });
   expect(today).toBeDisabled();
@@ -562,39 +598,59 @@ it("keeps Today dimmed on this week, enables it after Next week, and scrolls Tod
   await screen.findByText("Standup");
   expect(today).toBeDisabled();
   expect(scroll).toHaveBeenCalledTimes(2);
-  expect(scroll.mock.contexts[1]).toHaveAttribute("aria-current", "date");
+  expect(scroll.mock.contexts[1]).toHaveAttribute("data-calendar-scroll");
+});
+
+it("scrolls only the agenda by Today's offset within its viewport", async () => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return { top: this.hasAttribute("aria-current") ? 180 : 60 } as DOMRect;
+  });
+  const { scroll } = agenda();
+  await screen.findByText("Standup");
+  expect(scroll).toHaveBeenCalledTimes(1);
+  expect(scroll.mock.contexts[0]).toHaveAttribute("data-calendar-scroll");
+  expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 120 }));
 });
 
 it("says the reminder state in one line with an icon and nothing to press", async () => {
   const { container } = agenda();
-  const band = await screen.findByText("Meeting reminders are not on for this computer yet.");
+  const band = await screen.findByText("Meeting reminders need the background service on this computer.");
   expect(band.querySelector("svg")).not.toBeNull();
   expect(band.querySelector("a, button")).toBeNull();
   expect(band.closest("a, button")).toBeNull();
   expect(container.querySelectorAll("a")).toHaveLength(1); // only the review meeting
-  expect(screen.getByRole("button", { name: "Turn on reminders" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Turn on background service" })).toBeInTheDocument();
 });
 
-it("hides the band while the worker runs, and shows the remote sentence without a worker button", async () => {
-  agenda(agendaEvents, { service: "running" });
+it("hides the band while the background service delivers reminders, with nothing to remove", async () => {
+  agenda(agendaEvents, { service: "running", owner: "daemon" });
+  await screen.findByRole("button", { name: "Today" });
+  expect(screen.queryByText(/Meeting reminders|Calendar reminders|state is unavailable/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Turn off reminders on this computer" })).not.toBeInTheDocument();
+});
+
+it("hides the band while the separate worker runs, and offers removing it", async () => {
+  agenda(agendaEvents, { service: "running", owner: "worker" });
   await screen.findByRole("button", { name: "Turn off reminders on this computer" });
   expect(screen.queryByText(/Meeting reminders|Calendar reminders|state is unavailable/)).not.toBeInTheDocument();
 });
 
 it("tells a remote browser to use the computer itself", async () => {
   agenda(agendaEvents, { local: false });
-  expect(await screen.findByText("Open Calendar on this computer to turn on reminders.")).toBeInTheDocument();
+  expect(
+    await screen.findByText("Open Calendar on this computer to turn on its background service for reminders."),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /reminders/ })).not.toBeInTheDocument();
 });
 
-it("points to the Calendar reminders setting first while it is off, never offering Turn on reminders", async () => {
+it("points to the Calendar reminders setting first while it is off, never offering the background service", async () => {
   agenda(agendaEvents, { enabled: false });
   expect(await screen.findByText("Turn on Calendar reminders in Notification settings first.")).toBeInTheDocument();
   const row = screen.getByRole("group", { name: "Actions" });
   const settings = within(row).getByRole("link", { name: "Notification settings" });
   expect(row.querySelector("button, a")).toBe(settings);
   expect(settings).toHaveTextContent("Notification settings");
-  expect(screen.queryByRole("button", { name: "Turn on reminders" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Turn on background service" })).not.toBeInTheDocument();
 });
 
 it("says a remote browser that reminders are off, without the local first step", async () => {
@@ -602,16 +658,16 @@ it("says a remote browser that reminders are off, without the local first step",
   expect(await screen.findByText("Calendar reminders are off or unavailable.")).toBeInTheDocument();
 });
 
-it("offers Turn on reminders as the repair when the state is unknown, without saying they run", async () => {
+it("offers the background service as the repair when the state is unknown, without saying they run", async () => {
   agenda(agendaEvents, { service: "unknown" });
   expect(
     await screen.findByText(
-      "Reminders are on, but they could not be confirmed running here. Turn them on again to repair.",
+      "Reminders are on, but they could not be confirmed running here. Doctor shows the background service.",
     ),
   ).toBeInTheDocument();
   const row = screen.getByRole("group", { name: "Actions" });
-  expect(row.querySelector("button, a")).toBe(within(row).getByRole("button", { name: "Turn on reminders" }));
-  expect(within(row).getByRole("button", { name: "Turn off reminders on this computer" })).toBeInTheDocument();
+  expect(row.querySelector("button, a")).toBe(within(row).getByRole("button", { name: "Turn on background service" }));
+  expect(within(row).queryByRole("button", { name: "Turn off reminders on this computer" })).not.toBeInTheDocument();
 });
 
 it("announces Now and Next in one polite status line and nowhere else", async () => {

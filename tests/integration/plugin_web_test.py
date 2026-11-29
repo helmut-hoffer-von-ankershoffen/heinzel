@@ -20,6 +20,7 @@ from heinzel.heads.cli import build as cli_app
 from heinzel.kernel import Installation, user_config_dir
 from heinzel.modules.system.plugin import PluginService, _sources
 from heinzel.modules.system.plugin._models import PluginInfo
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -370,12 +371,12 @@ def test_a_restart_hands_the_port_and_the_token_to_the_process_it_becomes(make_k
         kwargs={"announce": announce, "static": None, "browser": False, "execute": lambda *a: executed.append(a)},
     )
     first.start()
-    assert started.wait(10)
+    assert started.wait(scaled(10))
     token = urls[0].rsplit("#token=", 1)[1]
     port = int(urls[0].split(":")[2].split("/")[0])
     auth = {"Authorization": f"Bearer {token}"}
-    assert httpx.post(f"http://127.0.0.1:{port}/api/restart", headers=auth, timeout=10).status_code == 202
-    first.join(10)
+    assert httpx.post(f"http://127.0.0.1:{port}/api/restart", headers=auth, timeout=scaled(10)).status_code == 202
+    first.join(scaled(10))
     assert web.BROWSER_BRIDGE not in os.environ  # read and removed: nothing the service starts inherits it
     [(executable, command, environment)] = executed
     assert command == [executable, "-m", "heinzel", "ui", "serve", "--port", "0"]
@@ -391,14 +392,17 @@ def test_a_restart_hands_the_port_and_the_token_to_the_process_it_becomes(make_k
     second = threading.Thread(target=web.serve, args=(kernel,), kwargs={"announce": announce, "static": None})
     second.start()
     try:
-        assert started.wait(10)
+        assert started.wait(scaled(10))
         assert urls[1] == urls[0]
         assert web.RESUME not in os.environ
-        assert httpx.get(f"http://127.0.0.1:{port}/api/system/plugin/list", headers=auth, timeout=10).status_code == 200
+        assert (
+            httpx.get(f"http://127.0.0.1:{port}/api/system/plugin/list", headers=auth, timeout=scaled(10)).status_code
+            == 200
+        )
         assert opened == []
     finally:
         servers[-1].should_exit = True
-        second.join(10)
+        second.join(scaled(10))
 
 
 def test_the_cli_shows_what_it_would_install_and_how_to_confirm(kernel):
@@ -433,8 +437,9 @@ def test_on_a_terminal_the_preview_asks_and_installs_on_yes_and_json_stays_two_s
     assert "Not installed." in declined.output
     assert "hz system plugin add heinzel-crm==1.1.0 --confirm" in declined.output
     assert kernel.runs == []
-    accepted = CliRunner().invoke(app, ["system", "plugin", "add", "heinzel-crm"], input="y\n")
+    accepted = CliRunner().invoke(app, ["system", "plugin", "add", "heinzel-crm"], input="y\nn\n")
     assert accepted.exit_code == 0, accepted.output
+    assert "Restart hz ui now to load it? [Y/n]" in accepted.output
     assert "✓ Installed heinzel-crm 1.1.0." in accepted.output
     assert "click Restart and apply in the footer, or restart hz ui" in accepted.output
     assert len(kernel.runs) == 1

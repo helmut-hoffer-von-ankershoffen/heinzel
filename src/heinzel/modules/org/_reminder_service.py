@@ -1,4 +1,8 @@
-"""Opt-in user service definitions for calendar reminders (ADR 0126)."""
+"""Opt-in user service definitions for calendar reminders (ADR 0126), and their migration away (ADR 0169).
+
+With the resident background service the reminders are its task `org:calendar-reminders`; this unit then is only
+classified, retired when unchanged, and reported when it was changed outside Heinzel.
+"""
 
 import hashlib
 import json
@@ -13,6 +17,8 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
+from xml.parsers.expat import ExpatError
 
 from heinzel import Config, HeinzelError, Settings
 from heinzel.kernel import (
@@ -291,16 +297,97 @@ def uninstall() -> str:
         return "Calendar reminder service stopped and removed."
 
 
+def unit_state(profile: Profile | None = None, platform: str | None = None) -> str:
+    """Classify the profile's ADR 0126 unit without changing it (isjn).
+
+    `not installed`; `changed` when its bytes differ from anything Heinzel writes, or it is a symlink; `unverified`
+    when Heinzel wrote it for another `hz` (the shim moved, or the installation can't be verified); `installed`.
+    """
+    platform = platform or sys.platform
+    profile = profile or Profile.selected()
+    try:
+        path = path_for(platform, Path.home(), profile)
+    except HeinzelError:
+        return "not installed"
+    if not path.is_symlink() and not path.exists():
+        return "not installed"
+    recorded = None if path.is_symlink() else _written_for(platform, path, profile)
+    if recorded is None:
+        return "changed"
+    try:
+        current = _shim()
+    except HeinzelError:
+        return "unverified"
+    return "installed" if current == recorded else "unverified"
+
+
+def _written_for(platform: str, path: Path, profile: Profile) -> Path | None:
+    """The `hz` the unit at `path` runs, if its bytes are exactly what Heinzel writes for it; else None."""
+    try:
+        content = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+    recorded = _recorded_executable(platform, content)
+    return recorded if recorded is not None and definition(platform, recorded, profile) == content else None
+
+
+def _recorded_executable(platform: str, content: str) -> Path | None:
+    """The `hz` a unit Heinzel wrote runs, read back so its bytes can be compared; None if it can't be read."""
+    try:
+        if platform == "darwin":
+            arguments = cast("dict[str, object]", plistlib.loads(content.encode())).get("ProgramArguments")
+            return Path(str(cast("list[object]", arguments)[0])) if isinstance(arguments, list) and arguments else None
+        line = next(line for line in content.splitlines() if line.startswith("ExecStart="))
+        return Path(shlex.split(line.removeprefix("ExecStart=").replace("$$", "$").replace("%%", "%"))[0])
+    except (ValueError, StopIteration, IndexError, plistlib.InvalidFileException, ExpatError):
+        return None
+
+
+def home_relative(path: Path) -> str:
+    """`path` with the home directory shown as `~`, for the local owner only."""
+    try:
+        return "~/" + str(path.relative_to(Path.home()))
+    except ValueError:
+        return str(path)
+
+
+def unit_path(profile: Profile | None = None) -> Path | None:
+    """Where this profile's ADR 0126 unit lives on this platform; None where there is none."""
+    try:
+        return path_for(sys.platform, Path.home(), profile or Profile.selected())
+    except HeinzelError:
+        return None
+
+
+def retire(profile: Profile | None = None) -> str:
+    """Remove the profile's ADR 0126 unit once the resident background service runs its reminders (ADR 0169).
+
+    Only an unchanged unit Heinzel wrote is removed (`removed`); a changed or unverified one is kept and its state
+    returned, and `absent` means there was none. Call it only from the resident task, which proves the background
+    service owns this profile.
+    """
+    profile = profile or Profile.selected()
+    state = unit_state(profile)
+    if state == "not installed":
+        return "absent"
+    if state != "installed":
+        return state
+    try:
+        uninstall()
+    except HeinzelError:
+        return "kept"
+    return "removed"
+
+
 def status(profile: Profile | None = None) -> str:
     """Report the service manager's observation without installing or changing anything."""
     try:
         platform = sys.platform
         profile = profile or Profile.selected()
+        state = unit_state(profile, platform)
+        if state != "installed":
+            return state
         path = path_for(platform, Path.home(), profile)
-        if path.is_symlink():
-            return "unknown"
-        if not path.exists():
-            return "not installed"
         _owned(path, definition(platform, _shim(), profile))
         command = (
             ["/bin/launchctl", "print", f"gui/{os.getuid()}/{profile.label}"]

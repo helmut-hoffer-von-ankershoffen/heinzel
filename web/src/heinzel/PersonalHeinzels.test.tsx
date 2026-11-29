@@ -1,5 +1,7 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
+import { Swatches } from "@/heinzel/PersonalHeinzels";
 import { shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -321,7 +323,7 @@ describe("personal identities", () => {
     await waitFor(() => expect(sessionStorage.getItem(key)).toBeNull());
   });
 
-  it("retains a committed but unacknowledged save after reload without sending it again", async () => {
+  it("settles a committed but unacknowledged save after reload without sending it again", async () => {
     let attempts = 0;
     const key = `hz.personal-heinzel.profile-save.${first}`;
     sessionStorage.removeItem(key);
@@ -347,9 +349,65 @@ describe("personal identities", () => {
     renderAt("/heinzel");
     section = await openAlpha();
     await waitFor(() => expect(section.getByLabelText("Name")).toHaveValue("Committed Alpha"));
-    expect(section.getByRole("button", { name: "Retry save" })).toBeEnabled();
+    // The reloaded profile holds exactly this save at a newer revision: settled, not an unresolved save.
+    expect(await section.findByRole("button", { name: "Save name and look" })).toBeInTheDocument();
+    expect(section.queryByRole("button", { name: "Retry save" })).toBeNull();
+    expect(section.queryByText(/unresolved/i)).toBeNull();
     expect(attempts).toBe(1);
-    expect(sessionStorage.getItem(key)).not.toBeNull();
+    await waitFor(() => expect(sessionStorage.getItem(key)).toBeNull());
+  });
+
+  it("shows the saved profile after a reload that came between a save's commit and its handling", async () => {
+    // A phone reloaded as the 200 arrived: the request is still stored, and the profile already holds it.
+    const key = `hz.personal-heinzel.profile-save.${first}`;
+    const blue = { ...look, hat: "blue" };
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({ request_id: "answered-save", name: "Alpha", appearance: blue, expected_revision: 1 }),
+    );
+    let attempts = 0;
+    mockApi({
+      ...shell,
+      "/api/heinzel/sessions": { sessions },
+      "/api/heinzel/session": { ...snapshot(first, "Alpha"), appearance: blue, profile_revision: 2 },
+      "/api/heinzel/profile": () => {
+        attempts += 1;
+        return { status: 503, body: {} };
+      },
+    });
+    renderAt("/heinzel");
+    const section = await openAlpha();
+    expect(await section.findByRole("button", { name: "Save name and look" })).toBeInTheDocument();
+    expect(section.queryByRole("button", { name: "Retry save" })).toBeNull();
+    expect(section.queryByRole("button", { name: "Check saved profile" })).toBeNull();
+    expect(section.queryByText(/unresolved/i)).toBeNull();
+    await waitFor(() => expect(sessionStorage.getItem(key)).toBeNull());
+    expect(attempts).toBe(0);
+  });
+
+  it("reads a settled save as saved when the server spells the same look in its own key order", async () => {
+    // The server answers with every field, nulls included, in its own order; the stored request has only some.
+    const key = `hz.personal-heinzel.profile-save.${first}`;
+    const requested = { hat: "teal", build: "regular", age: "grown" };
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({ request_id: "answered-save", name: "Alpha", appearance: requested, expected_revision: 1 }),
+    );
+    // The edit that save sent is still kept as the unsaved draft from before it.
+    sessionStorage.setItem(
+      `hz.personal-heinzel.profile-draft.${first}`,
+      JSON.stringify({ name: "Alpha", appearance: requested }),
+    );
+    const served = { age: "grown", beard: null, build: "regular", hat: "teal", shirt: null, accessories: [] };
+    mockApi({
+      ...shell,
+      "/api/heinzel/sessions": { sessions },
+      "/api/heinzel/session": { ...snapshot(first, "Alpha"), appearance: served, profile_revision: 2 },
+    });
+    renderAt("/heinzel");
+    const section = await openAlpha();
+    expect(await section.findByRole("button", { name: "Chat with Alpha" })).toBeEnabled();
+    expect(section.queryByRole("button", { name: "Discard unsaved name and look" })).toBeNull();
   });
 
   it("allows an explicit retry when a profile changed while an old save was unresolved", async () => {
@@ -505,5 +563,36 @@ describe("personal identities", () => {
     expect(await section.findByRole("button", { name: "Retry save" })).toBeInTheDocument();
     expect(section.getByLabelText("Name")).toHaveValue("My draft");
     expect(section.getByRole("radio", { name: /^Alpha/ })).toBeDisabled();
+  });
+});
+
+/** A colour choice the test owns, as the profile editor holds one. */
+function Picker() {
+  const [value, setValue] = useState<"teal" | "blue" | null>("teal");
+  return (
+    <Swatches label="Hat colour" palette={{ teal: "#0f766e", blue: "#1d4ed8" }} value={value} onChange={setValue} />
+  );
+}
+
+describe("colour swatches", () => {
+  it("are one radio group: one tab stop, arrow keys, Home and End choose and move the focus", () => {
+    render(<Picker />);
+    const group = screen.getByRole("radiogroup", { name: "Hat colour" });
+    const [theme, teal, blue] = within(group).getAllByRole("radio");
+    expect([theme, teal, blue].map((radio) => radio?.getAttribute("tabindex"))).toEqual(["-1", "0", "-1"]);
+    teal?.focus();
+    fireEvent.keyDown(teal as HTMLElement, { key: "ArrowRight" });
+    expect(blue).toHaveAttribute("aria-checked", "true");
+    expect(blue).toHaveFocus();
+    expect(blue).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(blue as HTMLElement, { key: "ArrowDown" });
+    expect(theme).toHaveAttribute("aria-checked", "true");
+    expect(theme).toHaveFocus();
+    fireEvent.keyDown(theme as HTMLElement, { key: "End" });
+    expect(blue).toHaveFocus();
+    fireEvent.keyDown(blue as HTMLElement, { key: "Home" });
+    expect(theme).toHaveAttribute("aria-checked", "true");
+    fireEvent.keyDown(theme as HTMLElement, { key: "ArrowLeft" });
+    expect(blue).toHaveAttribute("aria-checked", "true");
   });
 });

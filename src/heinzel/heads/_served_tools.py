@@ -1,14 +1,18 @@
 """The tools the stdio MCP server lists, for modules that document them without importing this head."""
 
 import asyncio
+from typing import TYPE_CHECKING
 
-from heinzel.kernel import Kernel, ServedTool, ServedTools
+from heinzel.kernel import ServedTool, ServedTools
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
 
 
 class McpServedTools(ServedTools):
     """What `build(kernel, "stdio")` registers, read once and kept."""
 
-    def __init__(self, kernel: Kernel) -> None:
+    def __init__(self, kernel: "_head_view.HeadKernel") -> None:
         self._kernel = kernel
         self._tools: dict[str, ServedTool] | None = None
 
@@ -30,7 +34,7 @@ class McpServedTools(ServedTools):
         return self._tools
 
 
-def bind_served_tools(kernel: Kernel) -> None:
+def bind_served_tools(kernel: "_head_view.HeadKernel") -> None:
     """Let modules read the served tools through the kernel; every head that builds an app calls it."""
     if not kernel.provides(ServedTools):
         kernel.bind(ServedTools, McpServedTools(kernel))

@@ -58,7 +58,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0046](0046-an-installable-web-app-with-paired-devices.md) An installable web app on a fixed port, with paired devices and notifications from its service worker | proposed · 24 Oct<br>built | [#72](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/72) |
 | [0047](0047-plugins-are-managed-from-the-web-app-after-a-confirmation.md) Plugins are managed from the web app, and adding one shows what it installs before it is confirmed | proposed · 24 Oct<br>built | [#74](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/74) |
 | [0048](0048-a-terminal-in-the-web-head.md) A terminal in the web head | proposed · 24 Oct<br>built | [#68](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/68) |
-| [0049](0049-heinzelmaennchen-are-durable-agents-one-session-each-owned-by-hz.md) Heinzelmännchen are durable agents: one session each, owned by hz | proposed · 24 Oct<br>partial | [#165](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/165), [#167](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/167), [#263](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/263) |
+| [0049](0049-heinzelmaennchen-are-durable-agents-one-session-each-owned-by-hz.md) Heinzelmännchen are durable agents: one session each, owned by hz | proposed · 24 Oct<br>partial | [#165](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/165), [#167](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/167), [#263](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/263), [#831](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/831) |
 | [0050](0050-pydantic-ai-runs-a-turn-a-coding-agent-is-a-handoff.md) Pydantic AI runs a turn; a coding agent is a handoff | proposed · 24 Oct<br>built | [#167](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/167) |
 | [0051](0051-the-workflow-module-becomes-the-heinzel-module.md) The workflow module becomes the heinzel module | accepted · 24 Oct<br>built | [#94](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/94) |
 | [0052](0052-the-graph-emerges-from-recorded-reads-and-writes.md) The graph emerges from recorded reads and writes | proposed · 24 Oct<br>partial | [#80](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/80) |
@@ -118,7 +118,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0118](0118-contribution-declared-footer-retention.md) Contributions declare footer retention priority | proposed · 3 Nov<br>built | [#488](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/488) |
 | [0119](0119-interactive-cli-reads-local-overview-records.md) Interactive CLI reads local overview records | proposed · 3 Nov<br>partial | [#492](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/492) |
 | [0120](0120-channels-carry-notices-and-approval-claims.md) Channels carry notices and approval claims | proposed · 4 Nov<br>partial |  |
-| [0121](0121-confirm-each-captured-write-before-one-attempt.md) Confirm each captured write before one attempt | proposed · 4 Nov<br>partial |  |
+| [0121](0121-confirm-each-captured-write-before-one-attempt.md) Confirm each captured write before one attempt | rejected · 28 Nov<br>planned |  |
 | [0122](0122-preserve-authoritative-chat-history.md) Preserve authoritative chat history independently of model context | proposed · 30 Oct<br>partial |  |
 | [0123](0123-plugin-previews-read-public-inert-metadata.md) Plugin previews read public inert metadata | proposed · 4 Nov<br>built | [#319](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/319) |
 | [0124](0124-native-public-media-links-require-trusted-clicks.md) Native public media links require trusted clicks | proposed · 4 Nov<br>built | [#319](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/319) |
@@ -151,6 +151,18 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0164](0164-discover-external-chat-tools-on-demand.md) Discover external chat tools on demand | proposed · 15 Nov<br>built |  |
 | [0165](0165-electron-workspace-switching-and-remote-isolation.md) Electron workspace switching and remote isolation | accepted · 15 Nov<br>partial |  |
 | [0166](0166-soundscapes-may-play-native-tracks-from-an-allowlisted-media-host.md) Soundscapes may play native tracks from an allowlisted media host | proposed · 22 Nov<br>partial | [#950](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/950) |
+| [0167](0167-sonar-ratings-judge-pr-new-code-main-carries-the-overall-bar.md) Sonar ratings judge a pull request's new code; main carries the overall bar | proposed · 28 Nov<br>built |  |
+| [0168](0168-tagged-plugins-install-their-attested-release-wheel.md) Tagged plugins install their attested release wheel | proposed · 28 Nov<br>planned |  |
+| [0169](0169-the-background-service-is-a-resident-scheduler.md) The background service is a resident scheduler | accepted · 28 Nov<br>partial |  |
+| [0170](0170-native-actions-and-chat-links-contract-v1.md) Native actions and chat links share one versioned contract, and text they carry is sent at once | accepted · 28 Nov<br>partial |  |
+| [0171](0171-hz-installs-itself-into-coding-harnesses.md) hz installs itself into coding harnesses, at user level by default | accepted · 28 Nov<br>partial |  |
+| [0172](0172-releases-run-end-to-end-in-ci.md) Releases run end to end in CI | proposed · 28 Nov<br>partial |  |
+| [0173](0173-the-person-imports-chrome-sign-ins-into-the-built-in-browser.md) The person imports Chrome sign-ins into the built-in browser, one chosen site at a time | accepted · 28 Nov<br>partial |  |
+| [0174](0174-built-in-module-implementations-load-on-first-use.md) Built-in module implementations load on first use | accepted · 28 Nov<br>built |  |
+| [0175](0175-the-native-mcp-controller-is-the-one-owner-cli-and-web-ask-it.md) The native MCP controller is the one owner of the managed MCP server; CLI and web ask it | proposed · 28 Nov<br>partial |  |
+| [0176](0176-push-notices-through-a-heinzel-relay-end-to-end-encrypted.md) Notices also reach your Apple devices as pushes, end-to-end encrypted, through a Heinzel relay | proposed · 28 Nov<br>partial |  |
+| [0177](0177-modules-offer-the-known-values-of-a-setting-looked-up-when-settings-shows-it.md) Modules offer the known values of a setting, looked up when Settings shows it | proposed · 28 Nov<br>built |  |
+| [0178](0178-a-tracker-issue-is-created-with-its-fields-in-one-call.md) A tracker issue is created with its fields in one call | proposed · 29 Nov<br>built |  |
 
 </div>
 <!-- adr-index:end -->

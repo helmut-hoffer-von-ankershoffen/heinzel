@@ -4,6 +4,15 @@ The public entry of the `client` context (`contexts.toml`). The heads import the
 file; the modules here import no web toolkit, so the CLI stays fast.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.client._devices",
+    "heinzel.modules.system.client._mcp_tokens",
+    "heinzel.modules.system.client._recent",
+    "heinzel.modules.system.client._state_directory",
+    "heinzel.modules.system.client._widget_fence",
+    "heinzel.modules.system.client._workspace_version",
+]
+
 from heinzel.modules.system.client._devices import Devices
 from heinzel.modules.system.client._mcp_tokens import (
     READ,
@@ -18,7 +27,7 @@ from heinzel.modules.system.client._recent import RecentClient, RecentUse, recen
 from heinzel.modules.system.client._state_directory import open_updater_file, private_directory
 from heinzel.modules.system.client._widget_fence import FenceConflictError
 from heinzel.modules.system.client._widget_fence import Request as FenceRequest
-from heinzel.modules.system.client._workspace_version import WorkspaceVersion
+from heinzel.modules.system.client._workspace_version import SlowWorkspaceFacts, WorkspaceVersion
 from heinzel.modules.system.client._workspace_version import observe as observe_workspace_version
 
 __all__ = [
@@ -32,6 +41,7 @@ __all__ = [
     "McpTokens",
     "RecentClient",
     "RecentUse",
+    "SlowWorkspaceFacts",
     "WorkspaceVersion",
     "observe_workspace_version",
     "open_updater_file",

@@ -7,6 +7,9 @@ non-zero answers `503`, so `GET /system/doctor` doubles as a health probe.
 The default server has no authentication, so it answers only requests that name a loopback host (or one listed in
 `[hz] api_allowed_hosts`) on its own port, and refuses requests from another origin with `403`: a web page in your
 browser can reach `127.0.0.1` too, directly or through DNS rebinding, and must not be able to call operations.
+Without a credential it runs every operation it exposes, writes and deletes included (owner decision 2026-11-28),
+and `serve` refuses a non-loopback `--host` or any `api_allowed_hosts` name, since a proxy such as Tailscale Serve
+forwards those (bfd7).
 Operations that spend money or act unattended (`hz heinzel wake`, `hz system daemon tick`) aren't exposed here.
 
 The web head (`hz ui serve`) mounts the same endpoints with `head="web"` and a per-session `token`:
@@ -21,215 +24,187 @@ events as it runs
 
 import hmac
 import inspect
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Any, Literal, get_args, get_origin
 
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from fastapi.security import HTTPBearer
+from pydantic import ConfigDict, create_model
+from pydantic.fields import FieldInfo
+from starlette.types import Message
 
-from heinzel import __version__
-from heinzel.heads import _kit
-from heinzel.heads._exposure import API_PRIVATE, exposed
-from heinzel.heads._kit import API_HOST_HELP as API_HOST_HELP
-from heinzel.heads._kit import DEFAULT_PORTS as DEFAULT_PORTS
-from heinzel.heads._kit import FORBIDDEN as FORBIDDEN
-from heinzel.heads._kit import LOOPBACK as LOOPBACK
-from heinzel.heads._kit import WEB_HOST_HELP as WEB_HOST_HELP
-from heinzel.heads._kit import refusal as refusal
-from heinzel.heads._kit import request_refusal as request_refusal
+from heinzel import __version__ as __version__
+from heinzel.heads import _kit as _kit
+from heinzel.heads._error_body import error_body
+from heinzel.heads._exposure import API_PRIVATE, Exposed, exposed
+from heinzel.heads._kit import (
+    API_HOST_HELP,
+    DEFAULT_PORTS,
+    FORBIDDEN,
+    LOOPBACK,
+    WEB_HOST_HELP,
+    refusal,
+    request_refusal,
+)
+from heinzel.heads._presence import mark_authenticated_presence
 from heinzel.heads._served_tools import bind_served_tools
-from heinzel.heads._stream import error_body
-from heinzel.heads.api import _routes
+from heinzel.heads._stream import request_person, streamed
+from heinzel.heads.api import _app, _auth, _routes
 from heinzel.heads.api._auth import ApiBearer
-from heinzel.heads.api._routes import UNAVAILABLE, bounded_body_route, normal_body, parameters
-from heinzel.heads.api._routes import endpoint as endpoint
-from heinzel.heads.api._routes import stream_endpoint as stream_endpoint
+from heinzel.heads.api._routes import UNAVAILABLE, bind_routes, endpoint, stream_endpoint
 from heinzel.kernel import CallIdentity, CurrentUser, HeinzelError, Kernel, boot
-from heinzel.kernel._errors import NotSupportedError as NotSupportedError
-from heinzel.kernel._errors import SubscriptionUsageLimitError as SubscriptionUsageLimitError
+from heinzel.kernel._errors import NotSupportedError, SubscriptionUsageLimitError
 from heinzel.kernel._identity import LOCAL_PERMISSIONS
+from heinzel.kernel.ai._agent_writes import calling
+
+__all__ = [
+    "API_HOST_HELP",
+    "API_PRIVATE",
+    "DEFAULT_PORTS",
+    "FORBIDDEN",
+    "HEAD",
+    "LOCAL_PERMISSIONS",
+    "LOOPBACK",
+    "UNAUTHORIZED",
+    "UNAVAILABLE",
+    "UTC",
+    "WEB_HOST_HELP",
+    "APIRoute",
+    "Annotated",
+    "Any",
+    "ApiBearer",
+    "Awaitable",
+    "Body",
+    "CallIdentity",
+    "Callable",
+    "ConfigDict",
+    "Coroutine",
+    "CurrentUser",
+    "Depends",
+    "Exposed",
+    "FastAPI",
+    "FieldInfo",
+    "HTTPBearer",
+    "HTTPException",
+    "HeinzelError",
+    "Iterable",
+    "JSONResponse",
+    "Kernel",
+    "Literal",
+    "Message",
+    "NotSupportedError",
+    "Path",
+    "Query",
+    "Request",
+    "RequestValidationError",
+    "Response",
+    "SubscriptionUsageLimitError",
+    "bind_routes",
+    "bind_served_tools",
+    "boot",
+    "bounded_body_route",
+    "build",
+    "calling",
+    "create_model",
+    "datetime",
+    "endpoint",
+    "error_body",
+    "exposed",
+    "get_args",
+    "get_origin",
+    "hmac",
+    "inspect",
+    "mark_authenticated_presence",
+    "normal_body",
+    "parameters",
+    "refusal",
+    "request_person",
+    "request_refusal",
+    "serve",
+    "stream_endpoint",
+    "streamed",
+]
+
+_error_response = _app.error_response
+_invalid_request = _app.invalid_request
+_authorized = _auth.authorized
+_arguments = _routes.arguments
+bounded_body_route = _routes.bounded_body_route
+_bounded_body_route = bounded_body_route
+normal_body = _routes.normal_body
+_normal_body = normal_body
+parameters = _routes.parameters
+_parameters = parameters
+_query = _routes.query_parameter
+_bind_auth = _auth.bind_auth
+_validate_auth = _auth.validate_auth
 
 HEAD = "api"
 UNAUTHORIZED = 401
-_arguments = _routes.arguments
-_bounded_body_route = bounded_body_route
-_normal_body = normal_body
-_parameters = parameters
-_query = _routes.query_parameter
 
 
-def _error_response(exc: HeinzelError, *, private: bool) -> JSONResponse:
-    return JSONResponse(status_code=400, content=error_body(exc, private=private))
+build = _app.build
 
 
-def build(  # noqa: PLR0913 - the head, where it listens and its credential, all by keyword
-    kernel: Kernel,
-    *,
-    port: int | None = None,
-    allowed_hosts: Iterable[str] = (),
-    allowed_origins: frozenset[str] | Callable[[], frozenset[str]] = frozenset(),
-    head: str = HEAD,
-    token: str | None = None,
-    docs: bool = True,
-    accept: Callable[[str], str | None] | None = None,
-    credentials: ApiBearer | None = None,
-    audience: str | None = None,
-    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-) -> FastAPI:
-    """A FastAPI app with one endpoint per exposed operation, answering only local, same-origin requests.
-
-    Args:
-        kernel: The kernel whose operations become endpoints.
-        port: The port it listens on; a request naming another port is refused. Any port when None.
-        allowed_hosts: Host names to answer besides localhost, 127.0.0.1 and [::1].
-        allowed_origins: Exact canonical HTTPS reverse-proxy origins, supplied explicitly by the authenticated web head.
-        head: Whose operations to expose: `api`, or `web` for the web head, which sets a `token` too.
-        token: When set, every request must carry it as `Authorization: Bearer <token>`.
-        docs: Serve the interactive docs at `/docs`; they load scripts from a CDN, which the web head's CSP forbids.
-        accept: With a `token`, which other bearer token is accepted too (the web head's device tokens): it returns
-            the device's id, or None. A request records what it carried in `request.state.auth` (`session` or
-            `device`) and, for a device, its id in `request.state.device`.
-        credentials: A dedicated expiring private-API bearer; requires its exact server audience.
-        audience: The identity of this server, independent of caller-supplied headers.
-        clock: The trusted clock for credential expiry checks.
-
-    Raises:
-        HeinzelError: If a private head has no credential or a credential has no server audience.
-    """
+def check_credentials(head: str, token: str | None, credentials: ApiBearer | None, audience: str | None) -> None:
+    """Apply the public head's credential policy before constructing any routes."""
     _validate_auth(head, token, credentials, audience)
-    selected = API_PRIVATE if credentials is not None and head == HEAD else head
-    user = kernel.resolve(CurrentUser)
-    bind_served_tools(kernel)
-    app = FastAPI(
-        title="Heinzelmännchen",
-        version=__version__,
-        description=(
-            "Durable agents accelerating product teams, like the little elves from Cologne. "
-            "Every endpoint is also a `hz` command."
-        ),
-        docs_url="/docs" if docs and credentials is None else None,
-        redoc_url="/redoc" if docs and credentials is None else None,
-        # Middleware verifies the credential; this dependency describes its header in authenticated OpenAPI.
-        dependencies=[Depends(HTTPBearer(auto_error=False, scheme_name="PrivateApiBearer"))]
-        if credentials is not None
-        else [],
+
+
+def bind_authentication(  # noqa: PLR0913 - the build options governing request authorization
+    app: FastAPI,
+    user: CurrentUser,
+    *,
+    port: int | None,
+    allowed_hosts: Iterable[str],
+    allowed_origins: frozenset[str] | Callable[[], frozenset[str]],
+    head: str,
+    token: str | None,
+    accept: Callable[[str], str | None] | None,
+    credentials: ApiBearer | None,
+    audience: str | None,
+    clock: Callable[[], datetime],
+) -> None:
+    """Attach the configured head middleware before exposing routes."""
+    _bind_auth(
+        app,
+        user,
+        port=port,
+        allowed_hosts=allowed_hosts,
+        allowed_origins=allowed_origins,
+        head=head,
+        token=token,
+        accept=accept,
+        credentials=credentials,
+        audience=audience,
+        clock=clock,
     )
-    hosts = _kit.LOOPBACK | {host.strip().lower() for host in allowed_hosts}
-    bearer = f"Bearer {token}".encode() if token is not None else b""
 
-    @app.middleware("http")
-    async def local_only(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-        headers = request.headers
-        active_origins = allowed_origins() if callable(allowed_origins) else allowed_origins
-        if problem := request_refusal(
-            headers,
-            hosts,
-            port,
-            allowed_origins=active_origins,
-            host_help=WEB_HOST_HELP if head == "web" else API_HOST_HELP,
-        ):
-            return JSONResponse(status_code=FORBIDDEN, content={"error": problem})
-        identity: CallIdentity | None = None
-        if credentials is not None:
-            identity = credentials.authenticate(headers.get("authorization", ""), audience or "", now=clock())
-        elif token is not None and _authorized(request, headers.get("authorization", ""), bearer, accept):
-            method: Literal["web-device", "web-session"] = (
-                "web-device" if request.state.auth == "device" else "web-session"
-            )
-            identity = CallIdentity(
-                user.owner(), method, getattr(request.state, "device", "session"), "hz-web", LOCAL_PERMISSIONS
-            )
-        if (token is not None or credentials is not None) and identity is None:
-            problem = "Refused: supply Authorization: Bearer with a valid, unexpired credential for this server"
-            return JSONResponse(
-                status_code=UNAUTHORIZED, content={"error": problem}, headers={"WWW-Authenticate": "Bearer"}
-            )
-        # Explicitly clear inherited identity for public REST, even if its server was started from a local call.
-        with user.using(identity):
-            response = await call_next(request)
-        if token is not None or credentials is not None:
-            response.headers["Cache-Control"] = "no-store"
-        return response
 
+def bind_error_handlers(app: FastAPI, *, private: bool) -> None:
+    """Bind historical response hooks to FastAPI's validation and operation errors."""
     app.exception_handler(RequestValidationError)(_invalid_request)
 
     @app.exception_handler(HeinzelError)
     async def heinzel_error(request: object, exc: HeinzelError) -> JSONResponse:  # noqa: ARG001 - FastAPI signature
-        return _error_response(exc, private=head == "web" or selected == API_PRIVATE)
-
-    for item in exposed(kernel, selected):
-        # The private body model and byte limit apply equally to the normal and streaming routes.
-        limit = item.operation.request_body_limit
-        route_class = bounded_body_route(limit) if limit is not None else None
-        body_parameters = parameters(item, body=True) if normal_body(item) else None
-        returns = item.returns if item.returns is not inspect.Signature.empty else None
-        app.router.add_api_route(
-            "/" + "/".join(item.path),
-            endpoint(kernel, item, body_parameters=body_parameters),
-            methods=[item.operation.http_method],
-            summary=item.operation.summary,
-            description=inspect.getdoc(item.operation.func) or "",
-            response_model=returns,
-            # The same result when its exit code is non-zero (doctor says DOWN), so clients can read it there too.
-            responses={UNAVAILABLE: {"model": returns, "description": "The result, when its exit code is non-zero."}}
-            if item.operation.exit_code is not None and returns is not None
-            else None,
-            tags=[item.record.path[0]],
-            operation_id=item.name,
-            route_class_override=route_class,
-        )
-        if token is not None or credentials is not None:  # Streams retain the authenticated call context.
-            app.router.add_api_route(
-                "/stream/" + "/".join(item.path),
-                stream_endpoint(kernel, item, body_parameters=body_parameters),
-                methods=["POST"],
-                include_in_schema=False,
-                route_class_override=route_class,
-            )
-    return app
+        return _error_response(exc, private=private)
 
 
-async def _invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:  # noqa: ARG001 - FastAPI
-    """FastAPI's 422 without the refused `input` and `ctx`: a refused body may be a secret, e.g. an overlong API key."""
-    detail = [
-        {"type": str(error.get("type", "")), "loc": list(error.get("loc", ())), "msg": str(error.get("msg", ""))}
-        for error in exc.errors()
-    ]
-    return JSONResponse(status_code=422, content={"detail": detail})
+def authorization_allowed(
+    request: Request, header: str, bearer: bytes, accept: Callable[[str], str | None] | None
+) -> bool:
+    """Resolve the historical authorization hook for each request."""
+    return _authorized(request, header, bearer, accept)
 
 
-def _validate_auth(head: str, token: str | None, credentials: ApiBearer | None, audience: str | None) -> None:
-    if head not in {HEAD, "web", API_PRIVATE}:
-        msg = "The API can expose only public, authenticated private or paired web operations"
-        raise HeinzelError(msg)
-    if head == API_PRIVATE and credentials is None:
-        msg = "The private API head requires an expiring server-scoped credential"
-        raise HeinzelError(msg)
-    if head == "web" and token is None and credentials is None:
-        msg = "Private API and web heads require authentication before routes are built"
-        raise HeinzelError(msg)
-    if token == "" or (
-        credentials is not None and (token is not None or not audience or audience != credentials.audience)
-    ):
-        msg = "Private API authentication requires a nonempty credential and matching server audience"
-        raise HeinzelError(msg)
-
-
-def _authorized(request: Request, header: str, bearer: bytes, accept: Callable[[str], str | None] | None) -> bool:
-    """Whether `header` carries the session token or, through `accept`, another one; notes which in the request."""
-    if hmac.compare_digest(header.encode(), bearer):
-        request.state.auth = "session"
-        return True
-    scheme, _, presented = header.partition(" ")
-    if accept is not None and scheme == "Bearer" and presented and (device := accept(presented)) is not None:
-        request.state.auth = "device"
-        request.state.device = device
-        return True
-    return False
+def loopback_hosts() -> frozenset[str]:
+    """Resolve the historical host policy when middleware is built."""
+    return _kit.LOOPBACK
 
 
 def serve(
@@ -245,27 +220,6 @@ def serve(
     Raises:
         HeinzelError: If private identity or credential storage is unsafe.
     """
-    import secrets  # noqa: PLC0415 - only needed when starting a private server
+    from heinzel.heads.api import _serve  # noqa: PLC0415 - serving implementation
 
-    import uvicorn  # noqa: PLC0415 - only needed when serving
-
-    kernel = boot()
-    if not private:
-        uvicorn.run(build(kernel, port=port, allowed_hosts=kernel.settings.api_allowed_hosts), host=host, port=port)
-        return
-    audience = f"hz-private-api:{secrets.token_hex(16)}"
-    credential = ApiBearer.issue(kernel.resolve(CurrentUser).owner(), audience)
-    destination = (
-        credential_file or kernel.resolve(CurrentUser).directory.parent / "api" / f"{credential.credential_id}.json"
-    )
-    credential.write(destination)
-    if announce is not None:
-        announce(f"Private API credential saved to {destination}; expires {credential.expires_at.isoformat()}")
-    app = build(
-        kernel,
-        port=port,
-        allowed_hosts=kernel.settings.api_allowed_hosts,
-        credentials=credential,
-        audience=audience,
-    )
-    uvicorn.run(app, host=host, port=port)
+    _serve.serve(host, port, private=private, credential_file=credential_file, announce=announce)

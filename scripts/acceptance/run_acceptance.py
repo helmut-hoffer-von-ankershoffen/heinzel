@@ -653,6 +653,7 @@ class Case:
             BROWSER="true",
             NO_COLOR="1",
             FORCE_COLOR="0",
+            HZ_DESKTOP_ISOLATED="1",
             HZ_UPDATE_CHECK="false",
             HZ_SYSTEM_CREDENTIAL__BACKEND="environment",
             HZ_SYSTEM_DAEMON__UNIT_DIR=str(self.root / "units"),
@@ -1093,7 +1094,7 @@ def uninstall(case, label):
 
 
 FIXTURE = r"""
-import json, os, plistlib, shutil, stat, subprocess, sys
+import inspect, json, os, plistlib, shutil, stat, subprocess, sys
 from datetime import timedelta
 from pathlib import Path
 from heinzel import Config, Progress, Settings
@@ -1178,7 +1179,9 @@ service = DaemonService(
     quiescence_probe=capture if action == "install" else read_only_probe, profile_config=config,
 )
 if action == "install":
-    service.install(timedelta(minutes=5))
+    # The fixture checks the timer unit; newer releases default to the resident service, so ask for the timer.
+    timer = {"mode": "tick"} if "mode" in inspect.signature(service.install).parameters else {}
+    service.install(timedelta(minutes=5), **timer)
     service.pause()
     print(json.dumps({"calls": capture.calls, "reads": capture.reads}))
 else:

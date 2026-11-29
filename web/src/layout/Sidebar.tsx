@@ -52,25 +52,14 @@ import { SoundButton } from "@/sound/SoundControls";
 import { Branding } from "./Branding";
 import { BellButton } from "./NotificationCenter";
 import { CONTRACTS_SECTION, contractPath, railItems, sections, visibleSections } from "./navigation";
+import { navLink as link, NAV_LIST, RAIL_LIST, railLink } from "./navRows";
 import { useDark, useSelectedTheme } from "./ThemeTokens";
 import { useTheme } from "./theme";
 import { nativeWorkspaces } from "./titlebar";
 
-const link = ({ isActive }: { isActive: boolean }) =>
-  cn(
-    "flex items-center gap-3 truncate rounded-lg px-2.5 h-(--row) text-ui text-foreground/90 transition-colors hover:bg-accent/70 hover:text-foreground [&_svg]:size-(--icon) [&_svg]:shrink-0 [&_svg]:stroke-[1.75] [&_svg]:text-icon",
-    isActive && "bg-accent text-accent-foreground [&_svg]:text-accent-foreground",
-  );
-
 const topButton = ({ isActive }: { isActive: boolean }) =>
   cn(
     "flex size-9 items-center justify-center rounded-lg text-icon transition-colors hover:bg-accent/70 [&_svg]:size-(--icon) [&_svg]:stroke-[1.75]",
-    isActive && "bg-accent text-accent-foreground",
-  );
-
-const railLink = ({ isActive }: { isActive: boolean }) =>
-  cn(
-    "flex size-9 shrink-0 items-center justify-center rounded-lg text-icon transition-colors hover:bg-accent/70 [&_svg]:size-(--icon) [&_svg]:stroke-[1.75]",
     isActive && "bg-accent text-accent-foreground",
   );
 
@@ -195,7 +184,7 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
       {titlebar && brand && <div className={cn(HAIRLINE_BELOW, "h-12")}>{brand}</div>}
       {/* Sized by its links first (basis auto), so the audio stage below takes only the room they leave. */}
       <nav aria-label={t("nav.label")} className="mt-2 min-h-0 flex-[1_1_auto] overflow-y-auto">
-        <ul className="flex flex-col gap-0.5">
+        <ul className={NAV_LIST}>
           {listedSections.map((section) => (
             <li key={section.label}>
               {section.to ? (
@@ -217,7 +206,7 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
                       className={cn("size-3 transition-transform", folded.has(section.label) && "-rotate-90")}
                     />
                   </button>
-                  <ul className={cn("flex flex-col gap-0.5", folded.has(section.label) && "hidden")}>
+                  <ul className={cn(NAV_LIST, folded.has(section.label) && "hidden")}>
                     {section.items.map((item) => (
                       <li key={item.to}>
                         <NavLink to={item.to} end className={link}>
@@ -256,7 +245,7 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
           the column, never over its neighbours. Empty (and invisible) when the player isn't docked. */}
       {!drawer && <VizStageSlot />}
       {!drawer && <div ref={registerSlot} data-sound-dock className="-mx-2 shrink-0" />}
-      <Footer onPopOut={drawer ? onToggle : undefined} />
+      <Footer closeNavigation={drawer ? onToggle : undefined} />
     </div>
   );
 }
@@ -366,7 +355,7 @@ function Rail({ titlebar, onToggle, onSearch, onNotifications }: Omit<Props, "co
           <Search aria-hidden />
         </button>
       </div>
-      <nav aria-label={t("nav.label")} className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2">
+      <nav aria-label={t("nav.label")} className={cn(RAIL_LIST, "min-h-0 flex-1 overflow-y-auto py-2")}>
         {railItems(visibleSections(sections, expert.data)).map((item) => (
           <NavLink key={item.to} to={item.to} end className={railLink} aria-label={t(item.label)} title={t(item.label)}>
             <item.icon aria-hidden />
@@ -390,7 +379,7 @@ function ProviderNavigation({ compact = false }: { compact?: boolean }) {
   if (!entries.length) return null;
   return (
     <>
-      <ul className={cn("mt-5 flex gap-0.5", compact ? "flex-col items-center" : "flex-col")}>
+      <ul className={cn("mt-5", compact ? RAIL_LIST : NAV_LIST)}>
         {entries.map((entry) => {
           const Icon = ICONS[entry.icon];
           const effect = entry.sidebar;
@@ -462,7 +451,7 @@ const ROLE_SHORT: Record<string, string> = {
 };
 
 /** The account at the bottom: the line with name and role, or in the rail just the avatar; both open the same menu. */
-function Footer({ compact = false, onPopOut }: { compact?: boolean; onPopOut?: () => void }) {
+function Footer({ compact = false, closeNavigation }: { compact?: boolean; closeNavigation?: () => void }) {
   const overlayTarget = useOverlayTarget();
   const profile = useProfile();
   const me = profile.data;
@@ -610,7 +599,7 @@ function Footer({ compact = false, onPopOut }: { compact?: boolean; onPopOut?: (
           </>
         )}
       </button>
-      {!compact && <SoundButton onPopOut={onPopOut} />}
+      {!compact && <SoundButton closeNavigation={closeNavigation} />}
       {!compact && <ThemeButton />}
     </div>
   );

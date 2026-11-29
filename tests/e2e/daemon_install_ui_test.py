@@ -15,8 +15,10 @@ import pytest
 from heinzel import Settings
 from heinzel.modules.system.daemon import DaemonService, DaemonSettings
 from heinzel.modules.system.daemon._units import LABEL
+from heinzel.testing import scaled
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
+from tests.e2e._person import known_person
 from tests.e2e.docs_test import GuardedCommand
 from tests.e2e.durable_five_minute_journey_test import BROWSER_CACHE, web_build
 from tests.fixtures.daemon_manager import RecordedManager, record_tool
@@ -41,7 +43,7 @@ class FakeLaunchd(RecordedManager):
         if command[1:2] == ["bootstrap"]:
             deadline = time.monotonic() + 60
             while not self.release.exists() and time.monotonic() < deadline:
-                time.sleep(0.05)
+                time.sleep(scaled(0.05))
         return super().__call__(command)
 
 
@@ -89,6 +91,7 @@ def test_mounted_footer_installs_and_removes_the_daemon(make_kernel, tmp_path, m
     web_build.ensure_built()
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(BROWSER_CACHE))
+    known_person(monkeypatch)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg-state"))

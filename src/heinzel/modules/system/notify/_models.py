@@ -46,8 +46,8 @@ class NotifySettings(ModuleSettings):
     calendar: bool = Field(
         default=False,
         title="Calendar reminders",
-        description="Allow background calendar reads and reminders before meetings start and end; "
-        "set up the worker in Calendar.",
+        description="Remind you before meetings start and end. The background service reads your calendar about "
+        "every 30 seconds, also while the app is closed.",
     )
     sound: bool = Field(
         default=False,
@@ -111,10 +111,68 @@ class NotifySettings(ModuleSettings):
         json_schema_extra={"x-unit": "minutes", "x-hidden": True, "x-live": True},
     )
 
+    push: bool = Field(
+        default=False,
+        title="Push to your devices",
+        description="Also push every notice that pops up to the iPhone, iPad and Mac apps you registered, end-to-end "
+        "encrypted through the Heinzel push relay. Needs the preview feature push_notices.",
+        json_schema_extra={"x-hidden": True, "x-live": True},
+    )
+    push_draft: bool = Field(
+        default=True,
+        title="Push drafts",
+        description="Push drafts to approve to your devices too, when push is on.",
+        json_schema_extra={"x-hidden": True, "x-live": True},
+    )
+    push_heinzel: bool = Field(
+        default=True,
+        title="Push Heinzel notifications",
+        description="Push Heinzel notifications to your devices too, when push is on.",
+        json_schema_extra={"x-hidden": True, "x-live": True},
+    )
+    push_failed: bool = Field(
+        default=True,
+        title="Push failed runs",
+        description="Push failed runs to your devices too, when push is on.",
+        json_schema_extra={"x-hidden": True, "x-live": True},
+    )
+    push_doctor: bool = Field(
+        default=True,
+        title="Push health problems",
+        description="Push health problems to your devices too, when push is on.",
+        json_schema_extra={"x-hidden": True, "x-live": True},
+    )
+    push_release: bool = Field(
+        default=True,
+        title="Push new releases",
+        description="Push new releases to your devices too, when push is on.",
+        json_schema_extra={"x-hidden": True, "x-live": True},
+    )
+    push_plugin: bool = Field(
+        default=True,
+        title="Push plugin notices",
+        description="Push plugin notices to your devices too, when push is on.",
+        json_schema_extra={"x-hidden": True, "x-live": True},
+    )
+    push_calendar: bool = Field(
+        default=True,
+        title="Push calendar reminders",
+        description="Push calendar reminders to your devices too, when push is on.",
+        json_schema_extra={"x-hidden": True, "x-live": True},
+    )
+
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
         {
             "chat_notifications",
             "chat_questions",
+            "push",
+            "push_draft",
+            "push_heinzel",
+            "push_failed",
+            "push_doctor",
+            "push_release",
+            "push_plugin",
+            "push_calendar",
             "chat_wait_minutes",
             "enabled",
             "draft",
@@ -138,6 +196,12 @@ class NotifySettings(ModuleSettings):
         if not self.enabled:
             return False
         return kind is NoticeKind.TEST or bool(getattr(self, kind.value))
+
+    def pushes(self, kind: NoticeKind) -> bool:
+        """Whether notices of `kind` that pop up are also pushed to your devices (ADR 0176)."""
+        if not (self.enabled and self.push) or self.quiet:
+            return False
+        return kind is NoticeKind.TEST or bool(getattr(self, f"push_{kind.value}", False))
 
 
 class NoticeList(BaseModel):

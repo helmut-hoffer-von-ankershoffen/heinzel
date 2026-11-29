@@ -6,6 +6,10 @@ connector in a thread of the serving process, keeps its progress for the web app
 provider reports a consent page and plain words, nothing else, and nothing here writes a log.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.connector._models",
+]
+
 import secrets
 import subprocess
 import sys

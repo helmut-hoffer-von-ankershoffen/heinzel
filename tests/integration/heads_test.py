@@ -1,6 +1,6 @@
 """In-process parity across the CLI, MCP, REST and authenticated web heads."""
 
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import anyio
 import pytest
@@ -10,10 +10,13 @@ from pydantic import BaseModel, Field
 
 from heinzel import Check, HeinzelError, Module, ModuleRecord, Status
 from heinzel.heads import api, mcp
-from heinzel.kernel import Origin
+from heinzel.kernel import Kernel, Origin
 from heinzel.ports import ProcessRunner
 from heinzel.testing import ScriptedProcessRunner, scaled
-from heinzel.testing.heads import HEADS, FakeKernel, OperationNotExposedError, operate
+from heinzel.testing.heads import HEADS, FakeKernel, OperationNotExposedError, RealKernelFixture, operate
+
+if TYPE_CHECKING:
+    from heinzel.kernel._head_view import HeadKernel
 
 pytestmark = pytest.mark.integration
 ORIGIN = Origin("heinzel-test", "9.9.9", builtin=False)
@@ -50,14 +53,32 @@ def kernel(make_kernel):
     return make_kernel(builtins=True, example=example())
 
 
+def test_parity_covers_all_four_heads():
+    assert HEADS == ("cli", "api", "mcp", "web")
+
+
 @pytest.mark.parametrize("head", HEADS)
 @pytest.mark.parametrize("arguments", [{}, {"name": "Ada"}], ids=["default", "explicit"])
-def test_typed_result_across_real_heads(kernel, head, arguments):
+def test_typed_result_across_real_heads(settings, head, arguments, monkeypatch):
+    real = RealKernelFixture(settings=settings, records=[ModuleRecord("example", example(), ORIGIN)])
+    monkeypatch.setattr(Kernel, "__init__", lambda *a, **kw: pytest.fail("Concrete Kernel construction"))
+    kernel = FakeKernel(settings=settings, records=[ModuleRecord("example", example(), ORIGIN)])
     expected = {"text": f"Hello, {arguments.get('name', 'world')}!"}
     result = operate(head, kernel, "example.greet", **arguments)
     assert result.status == (200 if head in {"api", "web"} else 0), result.detail
     assert result.error_kind is None, result.detail
     assert result.payload == expected
+    assert result == operate(head, real, "example.greet", **arguments)
+
+
+def test_web_fake_never_constructs_real_installation(settings, monkeypatch):
+    from heinzel.kernel import Installation
+
+    monkeypatch.setattr(Installation, "__init__", lambda *a, **kw: pytest.fail("Real installation construction"))
+    kernel = FakeKernel(settings=settings, records=[ModuleRecord("example", example(), ORIGIN)])
+    result = operate("web", kernel, "example.greet")
+    assert result.error_kind is None, result.detail
+    assert result.payload == {"text": "Hello, world!"}
 
 
 @pytest.mark.parametrize("head", HEADS)
@@ -121,14 +142,18 @@ def test_mcp_tools(kernel):
     anyio.run(scenario)
 
 
+def test_rest_operation_results_and_errors(kernel):
+    greeted = operate("api", kernel, "example.greet", name="Ada")
+    assert (greeted.status, greeted.error_kind, greeted.payload) == (200, None, {"text": "Hello, Ada!"})
+    invalid = operate("api", kernel, "example.greet", name="")
+    assert (invalid.status, invalid.error_kind) == (400, "api")
+    assert "Invalid arguments for greet" in invalid.payload["error"]
+    failed = operate("api", kernel, "example.fail")
+    assert (failed.status, failed.error_kind, failed.payload) == (400, "api", {"error": "this went wrong"})
+
+
 def test_rest_endpoints(kernel):
     client = TestClient(api.build(kernel), base_url="http://localhost")
-    assert client.get("/example/greet", params={"name": "Ada"}).json() == {"text": "Hello, Ada!"}
-    invalid = client.get("/example/greet", params={"name": ""})
-    assert invalid.status_code == 400  # validated by the kernel, like every head
-    assert "Invalid arguments for greet" in invalid.json()["error"]
-    failed = client.post("/example/fail")
-    assert (failed.status_code, failed.json()) == (400, {"error": "this went wrong"})
     assert client.get("/example/fail").status_code == 405  # state-changing operations are POST
 
     doctor = client.get("/system/doctor")
@@ -138,3 +163,88 @@ def test_rest_endpoints(kernel):
     paths = client.get("/openapi.json").json()["paths"]
     assert "/example/wizard" not in paths
     assert paths["/example/greet"]["get"]["summary"] == "Greet someone."
+
+
+def test_structural_fake_has_no_kernel_inheritance(settings):
+    kernel: HeadKernel = FakeKernel(settings=settings)
+    assert not isinstance(kernel, Kernel)
+    assert not hasattr(kernel, "_inject")
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("example.fail", {}, "this went wrong"),
+        ("example.greet", {"name": ""}, "Invalid arguments"),
+    ],
+)
+@pytest.mark.parametrize("head", HEADS)
+def test_structural_fake_preserves_transport_errors(settings, head, case, monkeypatch):
+    operation, arguments, detail = case
+    real = RealKernelFixture(settings=settings, records=[ModuleRecord("example", example(), ORIGIN)])
+    monkeypatch.setattr(Kernel, "__init__", lambda *a, **kw: pytest.fail("Concrete Kernel construction"))
+    kernel = FakeKernel(settings=settings, records=[ModuleRecord("example", example(), ORIGIN)])
+    # Mandatory parity: every head exposes these operations, so none may skip.
+    result = operate(head, kernel, operation, **arguments)
+    assert result == operate(head, real, operation, **arguments)
+    assert result.error_kind is not None
+    assert result.status != 0
+    if operation == "example.greet" and result.error_kind == "mcp":
+        assert "validation error" in result.detail
+        assert "string_too_short" in result.detail
+    else:
+        assert detail in result.detail
+
+
+@pytest.mark.parametrize("head", HEADS)
+@pytest.mark.parametrize("authorized", [True, False])
+def test_private_transport_outcomes_match(settings, head, authorized):
+    from dataclasses import replace
+
+    from heinzel.kernel import CurrentUser, Principal
+    from heinzel.kernel._identity import LOCAL_PERMISSIONS, CallIdentity
+
+    class FixtureUser(CurrentUser):
+        def owner(self):
+            return Principal("u-" + "0" * 32)
+
+        def context(self):
+            identity = CallIdentity(self.owner(), "cli", "local", "hz-local", LOCAL_PERMISSIONS)
+            return identity if authorized else replace(identity, permissions=frozenset())
+
+    module = Module("private", "Private fixture.")
+    calls = []
+
+    @module.operation(private=True)
+    def secret() -> Greeting:
+        """Read the authenticated fixture secret."""
+        calls.append("secret")
+        return Greeting(text="allowed")
+
+    # The public API deliberately hides private operations. This public fixture
+    # delegates to the same private invocation, exercising its error envelope too.
+    from heinzel.kernel._lets import OperationLet
+
+    private_operation = next(item for item in module.lets if isinstance(item, OperationLet))
+
+    @module.operation
+    def probe() -> Greeting:
+        """Exercise the private invocation through each transport's public envelope."""
+        return kernel.invoke(private_operation)
+
+    outcomes = []
+    for fixture in (FakeKernel, RealKernelFixture):
+        user = FixtureUser(settings.state_dir / "unused-identity")
+        kernel = fixture(
+            settings=settings, records=[ModuleRecord("private", module, ORIGIN)], services={CurrentUser: user}
+        )
+        outcomes.append(operate(head, kernel, "private.probe"))
+    assert outcomes[0] == outcomes[1]
+    if authorized:
+        assert outcomes[0].payload == {"text": "allowed"}
+        assert outcomes[0].error_kind is None
+        assert calls == ["secret", "secret"]
+    else:
+        assert outcomes[0].error_kind is not None
+        assert "does not permit" in outcomes[0].detail
+        assert calls == []

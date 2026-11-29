@@ -324,14 +324,74 @@ def test_a_tampered_cache_file_is_not_served(service, tmp_path):
     assert service.listing().favicons == {}
 
 
+def test_hz_fetches_missing_favicons_itself_caches_them_and_remembers_a_miss(service, tmp_path):
+    service.add("https://example.com/a", None, None, None)
+    service.add("https://example.org/", None, None, None)
+    service.add("https://kept.example/", None, None, None)
+    service.set_favicon("https://kept.example", data_url())
+    asked: list[str] = []
+
+    def fetch(origin: str, limit: int) -> tuple[str, bytes] | None:
+        asked.append(origin)
+        assert limit == MAX_FAVICON_BYTES
+        return ("image/png", PNG) if origin == "https://example.com" else None
+
+    service._fetch = fetch
+    listed = service.fetch_favicons()
+    # Only origins without an icon are asked, each once, and the answer is cached for the next listing.
+    assert sorted(asked) == ["https://example.com", "https://example.org"]
+    assert listed.favicons == {"https://example.com": data_url(), "https://kept.example": data_url()}
+    assert service.listing().favicons == listed.favicons
+    icons = tmp_path / "cache/bookmark/favicons"
+    assert sorted(path.suffix for path in icons.iterdir()) == [".miss", ".png", ".png"]
+    # A site with no icon keeps its globe and is not asked again within the week.
+    asked.clear()
+    assert "https://example.org" not in service.fetch_favicons().favicons
+    assert asked == []
+    old = next(icons.glob("*.miss"))
+    os.utime(old, (0, 0))
+    service.fetch_favicons()
+    assert asked == ["https://example.org"]
+
+
+def test_a_fetched_favicon_that_is_no_small_image_or_fails_is_not_kept(service):
+    service.add("https://a.example/", None, None, None)
+    service.add("https://b.example/", None, None, None)
+    service.add("https://c.example/", None, None, None)
+
+    def fetch(origin: str, limit: int) -> tuple[str, bytes] | None:
+        if origin == "https://a.example":
+            return ("image/png", b"<svg onload=alert(1)>")
+        if origin == "https://b.example":
+            return ("image/png", PNG + b"\x00" * limit)
+        msg = "unreachable"
+        raise OSError(msg)
+
+    service._fetch = fetch
+    assert service.fetch_favicons().favicons == {}
+
+
+def test_fetching_favicons_asks_a_few_sites_per_call(service):
+    for index in range(8):
+        service.add(f"https://s{index}.example/", None, None, None)
+    asked: list[str] = []
+    service._fetch = lambda origin, _limit: asked.append(origin)
+    service.fetch_favicons()
+    assert len(asked) == 6
+    service.fetch_favicons()
+    assert len(asked) == 8
+    assert len(set(asked)) == 8
+
+
 def test_every_operation_is_a_command_and_an_mcp_tool_on_both_transports_and_none_is_unauthenticated():
     heads = {let.name: let.heads for let in bookmark.module.lets if isinstance(let, OperationLet)}
-    assert set(heads) == {"list", "add", "folder", "edit", "move", "remove", "restore", "favicon"}
-    for name in set(heads) - {"favicon"}:
+    assert set(heads) == {"list", "add", "folder", "edit", "move", "remove", "restore", "favicon", "fetch-favicons"}
+    for name in set(heads) - {"favicon", "fetch-favicons"}:
         assert not restricts(heads[name], "cli")
         assert not restricts(heads[name], "mcp")
         assert not restricts(heads[name], "mcp-http")  # at /mcp too, behind a token and its scope
     assert heads["favicon"] == {"web"}
+    assert heads["fetch-favicons"] == {"web"}
     assert all(restricts(found, "api") for found in heads.values())
 
 
@@ -347,6 +407,7 @@ def test_what_an_agent_may_do_with_each_bookmark_operation():
     assert policy("edit", entry="b-1", url="https://example.org/") == "approve"
     assert policy("remove", entry="b-1") == "approve"
     assert policy("favicon") == "never"
+    assert policy("fetch-favicons") == "never"
     assert lets["list"].agents is None  # a read
 
 

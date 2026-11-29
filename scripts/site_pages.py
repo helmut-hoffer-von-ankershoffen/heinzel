@@ -980,6 +980,20 @@ def place_waypoints(markdown: str, guides: list[Object]) -> str:
     return "\n".join(lines) + "".join(f"\n\n{html_block}\n" for html_block in tail)
 
 
+DOCS = ROOT / "docs"
+VENDORED = re.compile(r"https://raw\.githubusercontent\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/[0-9a-f]{40}/[^\s\"'<>?#]+")
+
+
+def vendored(output: str, page_url: str) -> str:
+    """Point every raw.githubusercontent.com asset that scripts/site_vendor.py copied at its local copy."""
+
+    def local(match: re.Match[str]) -> str:
+        target = "assets/external/" + match[0].removeprefix("https://")
+        return href(target, page_url) if (DOCS / target).is_file() else match[0]
+
+    return VENDORED.sub(local, output)
+
+
 def on_post_page(output: str, **_: Any) -> str:  # noqa: ANN401 - MkDocs owns the event objects
     """Drop the marker that kept Markdown out of a waypoint where no Markdown processor consumed it."""
     return output.replace(' markdown="0"', "")
@@ -1013,6 +1027,11 @@ def derive_description(markdown: str) -> str:
 
 
 def on_page_markdown(markdown: str, *, page: Any, config: Any, **_: Any) -> str:  # noqa: ANN401 - MkDocs owns event objects
+    """Render the page's markers, then point vendored screenshots at their copy before the privacy plugin sees them."""
+    return vendored(_page_markdown(markdown, page=page, config=config), page.url)
+
+
+def _page_markdown(markdown: str, *, page: Any, config: Any) -> str:  # noqa: ANN401 - MkDocs owns event objects
     """Fill presentation markers and place the page's characters, keeping the authored Markdown useful on GitHub."""
     path = page.file.src_uri
     heading = re.search(r"^# (.+)$", markdown, re.MULTILINE)

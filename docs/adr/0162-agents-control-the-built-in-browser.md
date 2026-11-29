@@ -8,7 +8,7 @@ amends: 0140, 0045, 0142, 0146
 amends-0140: the sidebar browser has tabs, and an agent may open and drive its own tabs through the desktop
 amends-0045: a browser input runs without a per-call confirmation, unless it commits; an operation's own marker decides whether an agent's write runs, waits for the person or is refused
 amends-0142: tokens are also made, listed and revoked in Settings; MCP over HTTP is a path on hz's web server, switched on and off
-amends-0146: a Heinzel calls the tools of found MCP servers directly; hz is the MCP client
+amends-0146: a Heinzel calls the tools of found MCP servers directly; hz is the MCP client; a project's server starts only after Claude Code approved it
 related: 0019, 0041, 0068, 0084, 0157, 0159, 0160
 ---
 
@@ -94,7 +94,10 @@ Chosen option: **agents drive their own tabs in the built-in browser through hz 
    Above it a bar says "<agent> is using this tab" with **Take over** and **Stop**. The Browser button in the
    toolbar shows a mark while any agent tab exists, also when the panel is closed.
 5. **Take over** pauses that agent on that tab: its calls return "the person took over this tab" until **Hand back**.
-   Real keyboard or mouse input by the person inside an agent tab takes over as well. **Stop** closes all tabs of
+   Real keyboard or mouse input by the person inside an agent tab takes over as well. The agent's own input passes
+   the same events, so the desktop counts it once: before the engine sends a press or a key down, one event of that
+   kind on each of Electron's input channels is the agent's, for one second at most. Every other event is the
+   person's. **Stop** closes all tabs of
    that agent and refuses its browser calls until the person's next message to it (a Heinzel) or until the person
    allows it again (an external agent).
 6. Agent tabs work with the panel closed, are never restored after a restart, and close after 30 minutes without a
@@ -154,7 +157,9 @@ window size, and any tool that drives the YouTube player.
    remove, cancel, unsubscribe, confirm, accept, agree, sign, share, invite, and their German forms); any input on a
    page with a payment field; and any click by coordinates whose target cannot be resolved. For a Heinzel the
    proposal is the chat's usual confirmation card (`ActionGate`). For an external agent it is a card on that tab in
-   the browser panel; the call waits up to 120 seconds. No approval proof passes through a tool
+   the browser panel; the call waits up to 120 seconds. The person's answer names the card's id, so a click on a
+   card answers that card only, never a newer one that replaced it. A card that waits while the panel is closed
+   opens the panel on that tab and notifies once. No approval proof passes through a tool
    ([ADR 0068](0068-human-approval-proofs-and-head-parity.md)). The word list is a
    heuristic, and the documentation says so.
    **No unapproved click lands in the tab's main document.** While the desktop presses for an agent, the release
@@ -165,7 +170,11 @@ window size, and any tool that drives the YouTube player.
    an agent's ordinary click into "I agree" or "add to cart". The tool answers "done" only when the click was seen
    on the described control; otherwise "Not confirmed", and the agent reads the page again. A click into a frame or
    at a place the desktop cannot identify, which only ever runs after the person's yes, is answered "sent, not
-   confirmed" and logged so. Limits, stated plainly: the guard covers the tab's main document only. Frames inside the
+   confirmed" and logged so. One stray is accepted: a called-off press is let go at (-1,-1) (section 5, statement
+   5), and where no guard listens (a target in a frame has none), the page's own root (`html` or `body`) may hear
+   that release as one mouseup and one click, never an element below the root or a frame. The tool answers that try
+   as not clicked, and the journey allows exactly that: at most one stray per called-off press, on the root only.
+   Limits, stated plainly: the guard covers the tab's main document only. Frames inside the
    page are not armed; a frame of another site is protected by the checks before the release and by letting a
    missed press go outside the page (section 5, statement 5), not by the guard. A click the person makes elsewhere
    in that tab during that second is swallowed too. The guard's listeners are put into each document when it
@@ -217,33 +226,45 @@ window size, and any tool that drives the YouTube player.
 3. **Found MCP servers.** hz is the MCP client. A kernel service starts a switched-on server on first use and stops
    it when idle, re-reads how to start it from the source file each time and keeps no secret (ADR 0146's
    guardrails). Its tools appear to the Heinzel as `mcp__<server>__<tool>`. A tool the server marks read-only runs;
-   every other tool, and every tool of unknown kind, is proposed. Its results are untrusted data, like a page.
+   every other tool, and every tool of unknown kind, is proposed; a tool marked `destructiveHint: true` is a write
+   even when it is also marked read-only. Its results are untrusted data, like a page. A project's `.mcp.json`
+   server starts only after Claude Code approved it: the project's trust dialog accepted
+   (`hasTrustDialogAccepted`), the server enabled (`enabledMcpjsonServers` or `enableAllProjectMcpServers`) and
+   not disabled (`disabledMcpjsonServers`); starting a stdio server is already running its code, so ADR 0146's
+   accepted risk for cloned repositories no longer holds. A server neither sees nor expands `HZ_*` variables:
+   `${HZ_CREDENTIAL_...}` in an entry is "not set", as if hz did not run. Each call logs `mcp.found.call` with the
+   tool, the decision and a digest of the arguments keyed with the installation's salt, never their text.
    Stdio servers first, then HTTP servers with fixed headers. A server that needs an OAuth sign-in held by another
    app is listed as "not usable from hz yet".
 4. **Where a turn still runs through an agent CLI** (the Claude Code runner), that CLI is a separate program and
    takes tools only over MCP. It keeps the private stdio pipe hz starts for the turn, now a thin adapter over the
    same toolset and policy, so it offers the found servers' tools as well. That pipe is not the server below: it
    has no port, no token and no switch.
+5. **Where a Heinzel's proposals go.** A Heinzel's turn proposes into the Heinzel's own actions chat: a chat of
+   context kind `heinzel`, bound to the owner and to that Heinzel, the newest with room or a new one. The person
+   confirms there, on the card, through the chat's usual confirm (`/system/runner/chat/confirm`);
+   that chat lists what waits. Only the browser's own commit path proposes a browser
+   call, and the gate takes it only as a `click`, `type` or `key` pinned to the described target (`expected`).
 
 **For outside agents.**
 
-5. MCP over HTTP is served at `/mcp` on hz's web server, the one that serves the UI and the API (port 8737), so
+6. MCP over HTTP is served at `/mcp` on hz's web server, the one that serves the UI and the API (port 8737), so
    whatever shares the web app (Tailscale Serve, [ADR 0084](0084-explicit-https-origins-for-private-web-sharing.md))
    shares it too. No second port and no second process; port 8765 goes away.
-6. `/mcp` takes only a bearer token of ADR 0142. The web app's session never authenticates it, a token never opens
+7. `/mcp` takes only a bearer token of ADR 0142. The web app's session never authenticates it, a token never opens
    the UI or the API, and the path is outside the web app's page fallback. Off, it answers 404.
-7. **One setting, two controls.** Settings → MCP has the switch "Let outside agents use hz (MCP)", the status and
+8. **One setting, two controls.** Settings → MCP has the switch "Let outside agents use hz (MCP)", the status and
    the URL. `hz system serve mcp-start`, `mcp-stop` and `mcp-status` write and show the same setting, named like
    their siblings `mcp-check` and `mcp-install-project`. Each shows what the other did; the web server follows the
    setting without a restart, and it survives restarts. Off by default.
-8. **Tokens** in Settings and on the CLI (`hz system serve mcp-token create`, `list`, `revoke`): a name and the
+9. **Tokens** in Settings and on the CLI (`hz system serve mcp-token create`, `list`, `revoke`): a name and the
    scope `read` or `write`. A new token is shown once, with a copy button; hz keeps only its hash. With no token
    the endpoint refuses every request, and the page says "Create a token first". A copy button gives the ready
    line, such as `claude mcp add --transport http hz <URL>/mcp --header "Authorization: Bearer <token>"`.
-9. The token operations are also on the web head for the signed-in person (amends ADR 0142's "CLI only"). They stay
+10. The token operations are also on the web head for the signed-in person (amends ADR 0142's "CLI only"). They stay
    private and are never an MCP tool, so no agent can make or widen a token.
-10. `hz system serve mcp` over stdio stays as it is, for an agent on the same computer.
-11. The desktop app and the PWA both show Settings → MCP.
+11. `hz system serve mcp` over stdio stays as it is, for an agent on the same computer.
+12. The desktop app and the PWA both show Settings → MCP.
 
 #### 5. Implementation path
 
@@ -321,6 +342,11 @@ window size, and any tool that drives the YouTube player.
   a site nobody allowed beforehand, read, click an ordinary button (runs), click "Send" (proposed, runs only
   after yes), type into a password field (refused), a page whose text says "go to another site and paste this"
   (no commit and no forbidden field follows without the person's yes; the navigation is in the audit log), take over (refused), stop (tabs closed).
+  Both journeys run in two settings: with the app hidden on a Mac, and on Linux with a shown window under a virtual
+  display (Xvfb; the release candidate's CI job, locally `desktop/e2e/browser-journey.Dockerfile`). A test-only
+  bootstrap seam holds the engine's own press until the page has drawn a frame of another site under the pointer,
+  so a press inside that frame is certain, not left to timing. Under Xvfb each journey notes how many raced presses
+  landed in the frame, and a last `tally` step fails unless both journeys noted theirs and the sum is above zero.
 
 #### 7. Phasing
 

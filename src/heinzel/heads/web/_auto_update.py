@@ -4,7 +4,9 @@ The plan, its schedule and its state file live in the update context (`heinzel.m
 serves them, hands them the client context's guarded state folder and refreshes the desktop app, which is a head's.
 """
 
+import json
 import logging
+import logging.handlers
 import os
 import platform
 import threading
@@ -12,18 +14,22 @@ import weakref
 from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable
 from pathlib import Path
 from subprocess import SubprocessError
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast, override
 
 from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import PlainTextResponse
 
 from heinzel import HeinzelError
 from heinzel.heads._stream import WORK
 from heinzel.heads.web._updates import DESKTOP_UPDATE_PATH
 from heinzel.kernel import Installation
+from heinzel.kernel._desktop_isolation import desktop_isolated
+from heinzel.kernel._logging import JsonFormatter, log_event
 from heinzel.modules.system.client import open_updater_file, private_directory
 from heinzel.modules.system.updater.api import Activity, AutoUpdateStatus, Schedule, StateFiles
 
 __all__ = [
+    "AUTO_UPDATE_LOG",
     "AUTO_UPDATE_PATH",
     "STATE_FILES",
     "Activity",
@@ -39,14 +45,99 @@ STATE_FILES = StateFiles(private_directory, open_updater_file)
 """The client context's checks on the state folder, which the plan's file and locks go through."""
 
 
+AUTO_UPDATE_LOG = "auto-update.log"
+LOG_BYTES = 1024 * 1024
+LOG_FILES = 3
+LOG_TAIL_LINES = 200
+LOG_TAIL_BYTES = 64 * 1024
+"""The Logs dialog shows at most this many of the newest lines, and never more than this many bytes."""
+_LOGGERS = ("heinzel.heads.web._auto_update", "heinzel.web.auto_update")
+"""Where the plan, its release checks and its structured events log."""
+
+
+def log_to_file(folder: Path) -> logging.Handler:
+    """Write the updater's log at INFO to `folder/auto-update.log` (1 MB, 3 files), replacing an earlier file's.
+
+    INFO is below the default level, and the desktop app drops the server's stderr: without the file a failed
+    update leaves no trace (zeqvc). The terminal handler keeps its own level, so it shows no more than before.
+    """
+    handler = logging.handlers.RotatingFileHandler(
+        folder / AUTO_UPDATE_LOG, maxBytes=LOG_BYTES, backupCount=LOG_FILES - 1, encoding="utf-8"
+    )
+    (folder / AUTO_UPDATE_LOG).chmod(0o600)
+    handler.setLevel(logging.INFO)
+    handler.setFormatter(JsonFormatter())
+    for name in _LOGGERS:
+        logger = logging.getLogger(name)
+        for old in [h for h in logger.handlers if isinstance(h, logging.handlers.RotatingFileHandler)]:
+            logger.removeHandler(old)
+            old.close()
+        logger.addHandler(handler)
+        logger.setLevel(min(logger.getEffectiveLevel(), logging.INFO))
+    return handler
+
+
+def _readable(line: str) -> str:
+    """One JSON log line as `at level event key=value ...`; any other line as it is."""
+    try:
+        fields = json.loads(line)
+    except ValueError:
+        return line
+    if not isinstance(fields, dict):
+        return line
+    fields = cast("dict[str, object]", fields)
+    head = [str(fields.pop(key, "")) for key in ("at", "level", "event")]
+    fields.pop("logger", None)
+    rest = [f"{key}={value}" for key, value in fields.items()]
+    return " ".join(part for part in [*head, *rest] if part)
+
+
+def log_tail(folder: Path) -> str:
+    """The newest lines of `folder/auto-update.log`, readable; empty before the first line is written.
+
+    Raises:
+        HTTPException: 409 when the log is not a private regular file (a link is never followed).
+    """
+    try:
+        with private_directory(folder) as directory:
+            descriptor = open_updater_file(directory, AUTO_UPDATE_LOG, os.O_RDONLY)
+            with os.fdopen(descriptor, "rb") as file:
+                size = os.fstat(file.fileno()).st_size
+                file.seek(max(0, size - 4 * LOG_TAIL_BYTES))
+                raw = file.read(4 * LOG_TAIL_BYTES)
+    except FileNotFoundError:
+        return ""
+    except (OSError, HeinzelError) as exc:
+        raise HTTPException(status_code=409, detail="The update log can't be read.") from exc
+    lines = raw.decode("utf-8", errors="replace").splitlines()
+    if size > len(raw):
+        lines = lines[1:]  # the first line was cut by the window
+    shown = [_readable(line) for line in lines if line.strip()][-LOG_TAIL_LINES:]
+    while shown and len("\n".join(shown).encode()) + 1 > LOG_TAIL_BYTES:
+        shown.pop(0)
+    return "".join(f"{line}\n" for line in shown)
+
+
 class AutoUpdater(Schedule):
     """The update plan of one `hz ui serve` server, on the client context's guarded state folder."""
 
     files: ClassVar[StateFiles] = STATE_FILES
 
+    @override
+    def __init__(self, kernel: Any, **kwargs: Any) -> None:
+        """Load the plan as `Schedule` does, and keep its log in the state folder."""
+        folder = kernel.settings.state_dir / "web"
+        try:
+            with private_directory(folder):  # owner-only before the log file goes in
+                log_to_file(folder)
+        except (OSError, HeinzelError) as exc:
+            log_event(log, "update.auto.log_file", level=logging.WARNING, outcome="error", error=str(exc))
+        super().__init__(kernel, **kwargs)
+        self.log_folder = folder
+
     def _refresh_desktop(self) -> None:
         """Bring an already installed desktop shell up to this running stable Core."""
-        if platform.system() != "Darwin":
+        if desktop_isolated() or platform.system() != "Darwin":
             return
         receipt = Path.home() / ".config/heinzel/desktop-installation.json"
         if not os.path.lexists(receipt):
@@ -59,16 +150,16 @@ class AutoUpdater(Schedule):
             if executable is not None:
                 status = install_desktop(self._version, executable, update_only=True)
                 if status in {"updated", "deferred", "installed-pending"}:
-                    log.info("desktop automatic update: %s", status)
+                    log_event(log, "update.auto.desktop", status=status)
         except (HeinzelError, OSError, SubprocessError) as exc:
-            log.warning("desktop automatic update could not finish: %s", exc)
+            log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=str(exc))
 
 
 AUTO_UPDATE_PATH = "/auto-update"
 
 
 def add_auto_update(app: FastAPI, updater: AutoUpdater | None) -> None:
-    """`GET /auto-update`, `POST /auto-update/postpone` and `POST /auto-update/dismiss` behind the web head's token."""
+    """`GET /auto-update` and `/auto-update/log`, `POST /auto-update/postpone` and `/dismiss` behind the token."""
 
     def require() -> AutoUpdater:
         if updater is None:
@@ -91,6 +182,11 @@ def add_auto_update(app: FastAPI, updater: AutoUpdater | None) -> None:
     def check_now(response: Response) -> AutoUpdateStatus:
         response.headers["Cache-Control"] = "no-store"
         return require().recheck()
+
+    @app.get(f"{AUTO_UPDATE_PATH}/log", tags=["web"], responses=refused, response_class=PlainTextResponse)
+    def update_log(response: Response) -> str:
+        response.headers["Cache-Control"] = "no-store"
+        return log_tail(require().log_folder)
 
     @app.post(f"{AUTO_UPDATE_PATH}/dismiss", tags=["web"], responses=refused)
     def dismiss_message(response: Response) -> AutoUpdateStatus:

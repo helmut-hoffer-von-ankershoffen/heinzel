@@ -1,0 +1,173 @@
+"""The release side of an automatic update: whether the announced tags still hold, and the operation that installs.
+
+`Schedule` asks these through its own methods (`_tag_moved`, `_plugin_tag_moved`, `_hold_moved_plugins`, `_update`),
+which tests replace.
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._plugin_releases",
+    "heinzel.modules.system.updater._schedule_kernel",
+    "heinzel.modules.system.updater._schedule_plan",
+    "heinzel.modules.system.updater._schedule_policy",
+]
+
+import logging
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from typing import Any, cast
+
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
+from heinzel.kernel import CurrentUser, Installation, OperationLet, PluginRelease, PluginReleases, ReleaseSource
+from heinzel.kernel._logging import log_event
+from heinzel.modules.system.updater._announced import plugin_requires
+from heinzel.modules.system.updater._plugin_releases import closure
+from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
+from heinzel.modules.system.updater._schedule_plan import (
+    TIMEOUT,
+    UPDATE_MODULE,
+    UPDATE_OPERATION,
+    Plan,
+    failure_message,
+)
+from heinzel.modules.system.updater._schedule_policy import error_reason
+
+log = logging.getLogger("heinzel.heads.web._auto_update")
+"""The logger the web head's updater always had, shared with `_schedule`."""
+
+
+def core_tag_moved(
+    kernel: UpdateKernel, news: dict[str, Any], version: str, from_tag: Callable[[], bool]
+) -> str | None:
+    """Why hz's tag can't be trusted now: it names another commit than when announced, or can't be asked."""
+    core, commit = news["core"], news["commit"]
+    if core is None or commit is None or not from_tag():  # from PyPI: no tag, GitHub isn't asked
+        return None
+    try:
+        now = kernel.resolve(ReleaseSource).release_facts(core, TIMEOUT).commit
+    except Exception as exc:  # noqa: BLE001 - offline: not now, and say so
+        log_event(log, "updater.schedule.tag_unknown", package="hz", version=core, error=str(exc))
+        return failure_message(version)
+    if now == commit:
+        return None
+    return (
+        f"The tag of hz {core} names another commit than when it was announced, so nothing was installed and "
+        f"hz {version} keeps running. It will look again in 6 hours."
+    )
+
+
+def plugin_tag_moved(kernel: UpdateKernel, news: dict[str, Any]) -> dict[str, tuple[str, bool]]:
+    """Each tagged plugin that can't be trusted now, with one line why and whether its tag moved (else unasked)."""
+    commits: dict[str, str] = news.get("plugin_commits") or {}
+    untrusted: dict[str, tuple[str, bool]] = {}
+    for name, commit in commits.items():
+        version = news["plugins"][name]
+        try:
+            now = kernel.resolve(PluginReleases).tag_commit(name, version, TIMEOUT)
+        except Exception as exc:  # noqa: BLE001 - offline: not now, and say so
+            log_event(log, "updater.schedule.tag_unknown", package=name, version=version, error=str(exc))
+            untrusted[name] = (f"{name} {version} waits: its tag couldn't be asked ({error_reason(exc)}).", False)
+            continue
+        if now != commit:
+            untrusted[name] = (
+                f"{name} {version} waits: its tag names another commit than when it was announced.",
+                True,
+            )
+    return untrusted
+
+
+def hold_moved_plugins(
+    kernel: UpdateKernel,
+    news: dict[str, Any],
+    version: str,
+    untrusted: dict[str, tuple[str, bool]],
+    editing: Callable[[], AbstractContextManager[Plan]],
+) -> str | None:
+    """Take each untrusted tagged plugin, and every announced plugin that needs it, out of `news` (ADR 0137).
+
+    Only that closure waits; one line each goes to `plugins_held`. A failure message instead, changing nothing,
+    when nothing is left to apply.
+    """
+    if not untrusted:
+        return None
+    plugins: dict[str, str] = news["plugins"]
+    commits: dict[str, str] = news.get("plugin_commits") or {}
+    moving = {name: release for name, release in plugins.items() if name not in untrusted}
+    needs = release_needs(kernel, moving, commits)
+    installed, requires = installed_plugins(kernel)
+    order, waiting = closure(installed, requires, moving, needs, dict(plugins))
+    lines = [line for line, _ in untrusted.values()] + waiting
+    if news["core"] is None and not order:
+        name, (_, moved) = next(iter(untrusted.items()))
+        if not moved:
+            return failure_message(version)
+        return (
+            f"The tag of {name} {plugins[name]} names another commit than when it was announced, so nothing was "
+            f"installed and hz {version} keeps running. It will look again in 6 hours."
+        )
+    for line in lines:
+        log_event(log, "updater.schedule.held_back", requirement=line)
+    news["plugins"] = {name: moving[name] for name in order}
+    if kept := {name: commit for name, commit in commits.items() if name in news["plugins"]}:
+        news["plugin_commits"] = kept
+    else:
+        news.pop("plugin_commits", None)
+    with editing() as plan:
+        plan.held_plugins = [*plan.held_plugins, *(line for line in lines if line not in plan.held_plugins)]
+    return None
+
+
+def release_needs(kernel: UpdateKernel, moving: dict[str, str], commits: dict[str, str]) -> dict[str, list[str]]:
+    """What each announced release needs of other plugins; a release whose needs can't be read needs nothing.
+
+    uv then holds every other plugin at its version, so a release that needed a held one fails the install, and
+    everything is put back.
+    """
+    reader = getattr(kernel.resolve(PluginReleases), "release_requires", None)
+    needs: dict[str, list[str]] = {}
+    for name, version in moving.items():
+        try:
+            release = PluginRelease(version, None, commit=commits.get(name))
+            lines = cast("list[str] | None", reader(name, release, TIMEOUT)) if reader else []
+        except Exception:  # noqa: BLE001 - offline: what it needs is unknown, and uv decides
+            lines = []
+        needs[name] = list(lines or [])
+    return needs
+
+
+def installed_plugins(kernel: UpdateKernel) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """The installed plugins' versions and what each requires, read from metadata; empty if they can't be read."""
+    try:
+        installation = kernel.resolve(Installation)
+        names = [str(canonicalize_name(Requirement(pin.requirement).name)) for pin in installation.plugin_pins()]
+        installed = installation.installed_versions(names)
+    except Exception:  # noqa: BLE001 - unreadable metadata: nothing is known to wait
+        return {}, {}
+    requires: dict[str, list[str]] = {}
+    for name in installed:
+        try:
+            requires[name] = plugin_requires(installation.prefix.resolve(strict=True), name)
+        except Exception:  # noqa: BLE001 - one unreadable plugin requires nothing that is known
+            requires[name] = []
+    return installed, requires
+
+
+def run_update(kernel: UpdateKernel, news: dict[str, Any]) -> object:
+    """Install exactly the announced versions with `system.update`, as the daemon.
+
+    Raises:
+        RuntimeError: If the system module is off.
+    """
+    plugins = [f"{name}=={version}" for name, version in news["plugins"].items()]
+    tagged: dict[str, str] = news.get("plugin_commits") or {}
+    commits = [f"{name}@{commit}" for name, commit in tagged.items()]
+    for record, operation in kernel.lets(OperationLet):
+        if record.qualname == UPDATE_MODULE and operation.name == UPDATE_OPERATION:
+            with kernel.resolve(CurrentUser).local("daemon"):
+                return kernel.invoke(
+                    operation, core=news["core"], plugins=plugins, commit=news["commit"], plugin_commits=commits
+                )
+    msg = "The system module is off, so hz can't update itself."
+    raise RuntimeError(msg)

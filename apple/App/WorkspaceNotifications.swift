@@ -39,13 +39,23 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
     static let opened = Notification.Name("heinzelWorkspaceNoticeOpened")
     static let changed = Notification.Name("heinzelWorkspaceNoticeChanged")
 
-    private let center = UNUserNotificationCenter.current()
+    // On first use: the system center needs an app bundle, and a page event reaches `shared` without one in tests.
+    private lazy var center = UNUserNotificationCenter.current()
     private let preference = "heinzelNativeNotificationWorkspaces"
     private var authorizing: String?
     private var authorizationCancelled = false
     private var openedRoute: (scope: String, path: String)?
 
-    func install() { center.delegate = self }
+    func install() {
+        center.delegate = self
+        PushNotifications.shared.install()
+    }
+
+    /// Open `path` in the workspace of `scope` once it is connected, as a tap on a notice does.
+    func open(scope: String, path: String) {
+        openedRoute = (scope, path)
+        NotificationCenter.default.post(name: Self.opened, object: nil)
+    }
 
     /// Said once, the first time this Mac publishes its sign-in through iCloud Keychain.
     func announceCloudPublish() async {
@@ -57,7 +67,7 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
         try? await center.add(UNNotificationRequest(identifier: "cloud-publish", content: content, trigger: nil))
     }
 
-    private func scope(for endpoint: Endpoint) -> String {
+    func scope(for endpoint: Endpoint) -> String {
         // The locally owned Mac service binds a fresh loopback port at each launch.
         endpoint.origin.scheme == "http" ? "local" : endpoint.origin.absoluteString
     }
@@ -152,6 +162,10 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
+        if let push = PushNotifications.Response(response) {
+            await MainActor.run { PushNotifications.shared.respond(push) }
+            return
+        }
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let scope = response.notification.request.content.userInfo["workspace"] as? String,
               let path = response.notification.request.content.userInfo["path"] as? String else { return }

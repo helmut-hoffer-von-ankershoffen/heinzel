@@ -52,9 +52,9 @@ afterEach(() => {
 describe("desktop player guest", () => {
   it("resizes a floating player when the sidebar has no slot", () => {
     render(<StreamPlayer soundscape={soundscape} stream={stream} level={{ gain: 0.5, seconds: 0, playing: true }} />);
-    const slider = screen.getByRole("slider", { name: "Player width" });
-    fireEvent.change(slider, { target: { value: "371" } });
-    expect(slider.closest("section")).toHaveStyle({ width: "371px" });
+    const corner = screen.getByRole("button", { name: "Resize the player (drag, or arrow keys)" });
+    fireEvent.keyDown(corner, { key: "ArrowLeft", shiftKey: true });
+    expect(corner.closest("section")).toHaveStyle({ width: "418px" });
   });
 
   it.each([false, true])(

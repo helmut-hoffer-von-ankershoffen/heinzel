@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.15"
-# dependencies = ["coverage==7.17.3"]
+# dependencies = ["coverage==7.17.4"]
 # ///
 """Produce and independently check typed, branch-aware focused coverage evidence."""
 
@@ -110,7 +110,7 @@ def config_policy(content: bytes) -> dict[str, Any]:
         and run.get("parallel") is True
         and run.get("relative_files") is True
         and "subprocess" in run.get("patch", [])
-        and run.get("source") == ["heinzel"]
+        and run.get("source_pkgs") == ["heinzel"]
         and report.get("fail_under") == THRESHOLD,
         "coverage configuration does not preserve the reviewed project policy",
     )

@@ -9,7 +9,9 @@ import {
   ChevronRight,
   ExternalLink,
   type LucideIcon,
+  Play,
   Plug,
+  Stethoscope,
   Trash2,
   TriangleAlert,
   Video,
@@ -68,7 +70,10 @@ type Week = {
   adapter?: string | null;
   warnings?: string[];
 };
-type ReminderStatus = { enabled: boolean; service: string };
+/** Who delivers reminders: the background service (owner daemon) or the separate worker of older installs. */
+type ReminderStatus = { enabled: boolean; service: string; owner?: string | null; unit?: string | null };
+/** The separate reminder service was changed outside Heinzel: Heinzel leaves it alone, Doctor says what to do. */
+const changedOutside = (service: string) => service === "changed" || service === "unverified";
 type CalendarSelection = { adapter: string; excluded: string[] };
 
 function savedSelection(adapter?: string): CalendarSelection {
@@ -98,8 +103,14 @@ function useNow(interval: number): number {
 
 /** Brings Today to the top of the list; no smooth scrolling for people who asked for less motion. */
 function showToday(node: HTMLElement | null) {
+  const scroller = node?.closest<HTMLElement>("[data-calendar-scroll]");
+  if (!node || !scroller) return;
   const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  node?.scrollIntoView?.({ block: "start", behavior: calm ? "auto" : "smooth" });
+  scroller.scrollTo?.({
+    top:
+      scroller.scrollTop + node.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientTop,
+    behavior: calm ? "auto" : "smooth",
+  });
 }
 
 export function CalendarPanel({ onClose }: { onClose: () => void }) {
@@ -181,18 +192,31 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
     ? groupWeek({ events: events ?? [], since: data.since, until: data.until, now, tz: data.timezone })
     : [];
   const today = days.find((day) => day.relation === "today");
-  // Missing reminders on this computer are the one thing to do here, so turning them on leads the row in words.
-  // Only while the Calendar reminders setting is on: otherwise the setting is the first step, and the band says so.
-  const setUp = !!reminders.data && reminders.data.enabled && isLocalServer() && reminders.data.service !== "running";
-  const workerAction = (installing: boolean) =>
+  // Reminders run in the background service, so turning it on (or resuming it) is the one thing to do here; it leads
+  // the row in words. Only while the Calendar reminders setting is on: otherwise the setting is the first step.
+  const service = reminders.data?.service ?? "";
+  const setUp =
+    !!reminders.data && reminders.data.enabled && isLocalServer() && service !== "running" && !changedOutside(service);
+  const repair = !!reminders.data && reminders.data.enabled && isLocalServer() && changedOutside(service);
+  const backgroundAction = () =>
     requestOperation({
       method: "POST",
-      path: `/org/calendar-reminders-${installing ? "install" : "uninstall"}`,
+      path: service === "paused" ? "/system/daemon/resume" : "/system/daemon/install",
+      query: {},
+      body: null,
+      read_only: false,
+      command: "",
+      summary: t(service === "paused" ? "calendar.resumeSummary" : "calendar.installSummary"),
+    });
+  const removeWorker = () =>
+    requestOperation({
+      method: "POST",
+      path: "/org/calendar-reminders-uninstall",
       query: { confirm: true },
       body: null,
       read_only: false,
       command: "",
-      summary: t(installing ? "calendar.installSummary" : "calendar.removeSummary"),
+      summary: t("calendar.removeSummary"),
     });
   return (
     <section aria-label={t("calendar.title")} className="flex h-full min-h-0 flex-col">
@@ -267,7 +291,7 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
         </div>
       )}
       {today && data && !chosen && <TodayStatus day={today} now={now} tz={data.timezone} />}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+      <div data-calendar-scroll="" className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {week.isPending ? (
           <p className="pt-3">{t("calendar.loading")}</p>
         ) : week.isError ? (
@@ -313,8 +337,13 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
           </PaneAction>
         )}
         {setUp && (
-          <PaneAction key="worker-setup" icon={BellRing} primary onClick={() => workerAction(true)}>
-            {t("calendar.setUpWorker")}
+          <PaneAction key="background" icon={service === "paused" ? Play : BellRing} onClick={backgroundAction}>
+            {t(service === "paused" ? "calendar.resumeBackground" : "calendar.setUpWorker")}
+          </PaneAction>
+        )}
+        {repair && (
+          <PaneAction key="doctor" icon={Stethoscope} to="/doctor">
+            {t("calendar.openDoctor")}
           </PaneAction>
         )}
         <PaneAction key="today" icon={CalendarDays} disabled={offset === 0} onClick={() => setOffset(0)}>
@@ -326,8 +355,8 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
         <PaneAction key="next" icon={ChevronRight} disabled={offset >= 52} onClick={() => setOffset(offset + 1)}>
           {t("calendar.nextWeek")}
         </PaneAction>
-        {reminders.data && isLocalServer() && reminders.data.service !== "not installed" && (
-          <PaneAction key="remove" icon={Trash2} destructive onClick={() => workerAction(false)}>
+        {reminders.data && isLocalServer() && reminders.data.owner === "worker" && (
+          <PaneAction key="remove" icon={Trash2} destructive onClick={removeWorker}>
             {t("calendar.removeWorker")}
           </PaneAction>
         )}
@@ -336,7 +365,7 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** One line, icon plus sentence, nothing to click: the fix is Turn on reminders, leading the bottom row. */
+/** One line, icon plus sentence, nothing to click: the fix leads the bottom row (background service or Doctor). */
 function ReminderBand({ reminders }: { reminders: { data?: ReminderStatus; isPending: boolean; isError: boolean } }) {
   let line: { icon: LucideIcon; text: string } | null = null;
   if (reminders.isError) line = { icon: TriangleAlert, text: t("calendar.statusUnavailable") };
@@ -344,6 +373,11 @@ function ReminderBand({ reminders }: { reminders: { data?: ReminderStatus; isPen
     const { enabled, service } = reminders.data;
     if (!enabled)
       line = { icon: Bell, text: t(isLocalServer() ? "calendar.turnOnInSettings" : "calendar.remindersOff") };
+    else if (changedOutside(service)) {
+      // The path is for the local owner only; a remote page shows the line without it (isjn).
+      const unit = isLocalServer() && reminders.data.unit ? ` ${reminders.data.unit}` : "";
+      line = { icon: TriangleAlert, text: t("calendar.workerChanged") + unit };
+    } else if (service === "paused") line = { icon: BellOff, text: t("calendar.backgroundPaused") };
     else if (service === "not installed") {
       line = isLocalServer()
         ? { icon: BellOff, text: t("calendar.workerNeeded") }

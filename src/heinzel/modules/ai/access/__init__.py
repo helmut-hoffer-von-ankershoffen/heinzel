@@ -60,6 +60,41 @@ module.service(AiAccessWebSignIn, ChatGptAccess)
 module.service(AiModelOptions, PluginModelOptions)  # the option of each plugin's `ai-models` adapter (ADR 0159)
 module.provides("agent-runner", modes={"read"}, name=ENGINE)(EngineRunner)  # coding and chat on hz's engine (ADR 0159)
 
+
+def _models_of(service: AccessService, name: str | None) -> list[str]:
+    """The models option `name` offers, suggested ones first; none when it can't say."""
+    status = service.status_of(name) if name else None
+    return list(dict.fromkeys([*status.suggested, *status.models])) if isinstance(status, AccessStatus) else []
+
+
+@module.options("ai.access.model")
+def _pydantic_models(service: AccessService) -> list[str]:
+    """The Pydantic AI models to offer: the key's last listing, else current defaults."""
+    return _models_of(service, PYDANTIC_AI)
+
+
+@module.options("ai.access.chatgpt_model")
+def _chatgpt_models(service: AccessService) -> list[str]:
+    """The models your ChatGPT plan offers."""
+    return _models_of(service, CHATGPT)
+
+
+@module.options("ai.access.plugin_model")
+def _plugin_models(service: AccessService) -> list[str]:
+    """The models of the plugin whose models are your AI access; none when it is no plugin's."""
+    selected = service.bindings().ai_access
+    status = service.status_of(selected) if selected else None
+    if not isinstance(status, AccessStatus) or not status.core_engine:
+        return []
+    return list(dict.fromkeys([*status.suggested, *status.models]))
+
+
+@module.options("system.runner.model")
+def _runner_models(service: AccessService) -> list[str]:
+    """The models of the AI access in use, for the agent runner's model."""
+    return _models_of(service, service.bindings().ai_access)
+
+
 STYLES = {"signed in": "green", "tested": "green", "not signed in": "yellow", "test failed": "red", "error": "red"}
 
 

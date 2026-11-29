@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { SchemaAccessList, SchemaAccessOption } from "@/api/client";
-import { shell } from "@/test/fixtures";
+import { config, shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -60,6 +60,7 @@ function listing(selected: string): SchemaAccessList {
         setup: "model",
         detail: "no model is configured",
         fix: "hz system config set ai.access.model",
+        suggested: ["anthropic:claude-opus-5-5", "openai:gpt-5"],
       }),
       option("chatgpt", {
         title: "ChatGPT plan",
@@ -92,10 +93,11 @@ function chatGptListing(signedIn = false): SchemaAccessList {
 }
 
 /** The API with an AI access list that follows `hz ai access use` and answers `hz ai access test`. */
-function accessApi(restartRequired = true) {
+function accessApi(restartRequired = true, extra: Record<string, unknown> = {}) {
   let selected = "claude-code";
   return mockApi({
     ...shell,
+    ...extra,
     get "/api/ai/access/list"() {
       return listing(selected);
     },
@@ -284,6 +286,48 @@ describe("AI access", () => {
     );
     expect(within(picker()).getByRole("radio", { name: /^bridge-slow/ })).toBeEnabled();
     await expectAccessible(container);
+  });
+
+  it("offers the models the server suggests, newest first, and still saves a typed one", async () => {
+    const { calls } = accessApi();
+    const user = userEvent.setup();
+    renderAt("/doctor?settings=ai");
+    await user.click(await screen.findByRole("button", { name: "Set up Model API" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set up Model API" });
+    const field = within(dialog).getByLabelText("Model");
+    expect(field).toHaveAttribute("placeholder", "anthropic:claude-opus-5-5");
+    const list = dialog.querySelector(`datalist#${CSS.escape(field.getAttribute("list") ?? "")}`);
+    expect([...(list?.querySelectorAll("option") ?? [])].map((entry) => entry.value)).toEqual([
+      "anthropic:claude-opus-5-5",
+      "openai:gpt-5",
+    ]);
+    await user.type(field, "openai:my-own-model");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await within(dialog).findByText("Saved. Restart Heinzel before testing these settings.");
+    const set = calls.find((call) => call.url.includes("/system/config/set"));
+    expect(new URL(set?.url ?? "").searchParams.get("value")).toBe("openai:my-own-model");
+  });
+
+  it("starts the model field from the stored model, even one not suggested, and saves nothing unchanged", async () => {
+    const model = {
+      section: "ai.access",
+      key: "model",
+      value: "vendor:not-suggested",
+      default: null,
+      source: "user",
+      env: "HZ_AI_ACCESS__MODEL",
+      description: "The model Pydantic AI uses.",
+    };
+    const { calls } = accessApi(true, {
+      "/api/system/config/show": { ...config, settings: [...config.settings, model] },
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor?settings=ai");
+    await user.click(await screen.findByRole("button", { name: "Set up Model API" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set up Model API" });
+    await waitFor(() => expect(within(dialog).getByLabelText("Model")).toHaveValue("vendor:not-suggested"));
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(calls.some((call) => call.url.includes("/system/config/set"))).toBe(false);
   });
 
   it("saves the Model API setup and waits for a restart before testing", async () => {

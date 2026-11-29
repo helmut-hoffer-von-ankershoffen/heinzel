@@ -1,0 +1,212 @@
+"""Serving the web head: the listening socket and token, the uvicorn run loop, and the restart hand-over.
+
+Every collaborator resolves through the `heinzel.heads.web` facade at call time, so historical patches of
+`web.build`, `web.AutoUpdater` (through the built app), `web.WebPublication`, `web._session`, `web.free_socket`,
+`web.sys` and the other names keep steering a server started through `web.serve`.
+"""
+
+import socket
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from heinzel.heads.web._auto_update import AutoUpdater
+    from heinzel.kernel._head_view import HeadKernel
+else:
+    from heinzel.kernel import _kernel
+
+    HeadKernel = getattr(_kernel, "HeadKernel", _kernel.Kernel)
+
+
+def _head() -> ModuleType:
+    """The web facade, whose current bindings are the historical patch seams."""
+    return sys.modules[__package__ or "heinzel.heads.web"]
+
+
+def listener_on(host: str, port: int) -> bool:
+    """Whether something accepts connections on `host:port` right now."""
+    with _head().socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(1.0)
+        answer: int = probe.connect_ex((host, port))
+        return answer == 0
+
+
+def free_socket(host: str, port: int) -> socket.socket:
+    """A listening socket on `host`; port 0 picks a free one. Bound before the server starts, so no one takes it.
+
+    Raises:
+        OSError: If the port is taken.
+    """
+    web = _head()
+    sock: socket.socket = web.socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        # Never on Windows: there SO_REUSEADDR lets another process bind a port in use (a hijack), so it keeps the
+        # exclusive default. Elsewhere it only frees TIME_WAIT ports, and the probe above guards macOS.
+        if port and web.sys.platform != "win32" and not web._listener_on(host, port):  # noqa: SLF001 - historical hook
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+        sock.listen(128)
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+def session_url(port: int, token: str, base: str | None) -> str:
+    """The URL that opens the app with its token in the fragment, which browsers never send to a server."""
+    return f"{base or f'http://{_head().HOST}:{port}'}/#token={token}"
+
+
+def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
+    kernel: HeadKernel,
+    *,
+    port: int,
+    browser: bool,
+    announce: Callable[[str], None],
+    static: Path | None,
+    base: str | None,
+    restartable: bool,
+    execute: Callable[[str, list[str], dict[str, str]], object],
+    supervised: str | None,
+    waiting: Callable[[str], None],
+) -> None:
+    """Serve the web head on localhost until Ctrl-C stops it; a restart replaces the process instead.
+
+    Raises:
+        HeinzelError: If the app isn't built.
+    """
+    import uvicorn  # noqa: PLC0415 - only needed when serving
+
+    web = _head()
+    os = web.os
+    if static is not None and not (static / "index.html").is_file():
+        raise web.HeinzelError(web.NOT_BUILT)  # before binding a port, so nothing is left open
+    # Read and removed at once, so nothing this process starts inherits the token.
+    sock, token, resumed = web._session(os.environ.pop(web.RESUME, None), port, waiting)  # noqa: SLF001
+    bridge = web._browser_bridge.BridgeSlot(token, os.environ.pop(web.BROWSER_BRIDGE, None))  # noqa: SLF001
+    browser = browser and not resumed
+    bound = int(sock.getsockname()[1])
+    handover: list[int] = []
+
+    def restart() -> None:
+        # A duplicate of the listening socket survives uvicorn closing its own and the exec: connections wait in its
+        # backlog until the new process accepts them, so the tab sees a slow answer, never a refused connection.
+        if not handover:
+            duplicate = os.dup(sock.fileno())
+            os.set_inheritable(duplicate, True)  # noqa: FBT003 - os API
+            handover.append(duplicate)
+        server.should_exit = True
+
+    restart_server = web.restart_when_settled(
+        restart,
+        prefix=Path(web.sys.prefix),
+        state=kernel.settings.state_dir,
+        supervised=supervised is not None,
+    )
+    stopping = web.Stopping()
+    try:
+        app = web.build(
+            kernel,
+            port=bound,
+            token=token,
+            static=static,
+            restart=restart_server if restartable else None,
+            stopping=stopping,
+            bridge_token=bridge.current,
+        )
+    except BaseException:
+        sock.close()
+        raise
+    config = uvicorn.Config(
+        app,
+        log_level="warning",
+        access_log=False,  # a loopback OAuth redirect carries a one-time authorization code
+        lifespan="off",
+        timeout_graceful_shutdown=web.GRACE_SECONDS,
+        timeout_keep_alive=web.KEEP_ALIVE_SECONDS,
+    )
+    server = web.stopping_server(config, stopping)
+    url = web.session_url(bound, token, base)
+    lifecycle = app.state.lifecycle
+    publication = web.WebPublication(
+        web.Config.load(Path.home()).settings(web.Settings, web.KERNEL_SECTION).state_dir / "ui",
+        supervised,
+        bound,
+        lifecycle.instance,
+        lifecycle.version,
+        url,
+        restart_server,
+        lambda: setattr(server, "should_exit", True),
+        register_bridge=bridge.register,
+        check_schedule=lambda: app.state.auto_update.check_schedule(),  # noqa: PLW0108 - read when asked, not here
+        web_origins=lambda: sorted(kernel.resolve(web.LocalWebRuntime).loaded_origins),
+    )
+
+    def when_started() -> None:
+        while not server.started and not server.should_exit:
+            web.threading.Event().wait(0.05)
+        if server.started:
+            publication.publish(announce, browser=browser)
+
+    web.threading.Thread(target=when_started, daemon=True).start()
+    updater: AutoUpdater = app.state.auto_update
+    updater.start()
+    try:
+        server.run(sockets=[sock])
+    finally:
+        updater.stop()
+        publication.close()
+        sock.close()
+    if handover and not stopping.interrupted:  # Ctrl-C while restarting stops it
+        executable = web.sys.executable
+        command = [executable, "-m", "heinzel", *web.sys.argv[1:]]
+        # The desktop app does not start the new process, so its bridge token travels with the socket and the token.
+        resume = {web.RESUME: f"{handover[0]}:{token}"} | (
+            {web.BROWSER_BRIDGE: given} if (given := bridge.current()) else {}
+        )
+        execute(executable, command, {**os.environ, **resume})
+
+
+def listening_on_loopback(sock: socket.socket) -> bool:
+    """Whether a handed-over socket is what `hz ui serve` listens on: TCP on 127.0.0.1, accepting connections."""
+    try:
+        if sock.family != socket.AF_INET or sock.type != socket.SOCK_STREAM or sock.getsockname()[0] != _head().HOST:
+            return False
+    except OSError:
+        return False
+    try:
+        return bool(sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN))
+    except OSError:  # macOS has no SO_ACCEPTCONN; a listening socket is at least not connected to a peer
+        try:
+            sock.getpeername()
+        except OSError:
+            return True
+        return False
+
+
+def session(
+    handed_over: str | None, port: int, waiting: Callable[[str], None] = print
+) -> tuple[socket.socket, str, bool]:
+    """The listening socket and token: those a restarting `hz ui serve` handed over, else new ones; and whether resumed.
+
+    Raises:
+        HeinzelError: If a fixed port stays busy after the bounded wait.
+        OSError: If binding fails for another reason.
+    """
+    web = _head()
+    fd, _, token = (handed_over or "").partition(":")
+    if fd.isdigit() and web.TOKEN_PATTERN.match(token):
+        try:
+            sock: socket.socket = web.socket.socket(fileno=int(fd))
+        except OSError:
+            pass  # not a socket after all: start a fresh session
+        else:
+            if web._listening_on_loopback(sock):  # noqa: SLF001 - historical hook
+                web.os.set_inheritable(sock.fileno(), False)  # noqa: FBT003 - os API; a restart hands it on explicitly
+                return sock, token, True
+            sock.detach()  # not ours to close: whatever handed it over keeps it
+    fresh: socket.socket = web.wait_for_port(lambda: web.free_socket(web.HOST, port), port, waiting)
+    return fresh, web.secrets.token_urlsafe(32), False

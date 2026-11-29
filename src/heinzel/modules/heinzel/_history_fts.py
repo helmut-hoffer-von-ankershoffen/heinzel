@@ -4,6 +4,12 @@ The authoritative journal and immutable bodies stay in SessionStore. This in-mem
 index is rebuilt after restart and never proves completeness against same-user tampering.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._history_search",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._session_models",
+]
+
 import base64
 import hashlib
 import sqlite3

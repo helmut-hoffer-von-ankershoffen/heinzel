@@ -179,11 +179,37 @@ describe("About dialog", () => {
     }
   });
 
+  it("lists the installed desktop app under Application; Workspace shows only the hz side", async () => {
+    current = {
+      ...info,
+      desktop_app: { path: "/Applications/Heinzelmaennchen.app", variant: "native", version: "0.9.53" },
+    };
+    for (const bridge of [undefined, { remoteWorkspace: true, clientFlavor: "electron", clientOS: "Windows" }]) {
+      if (bridge) vi.stubGlobal("heinzelDesktop", bridge);
+      try {
+        const view = show();
+        act(() => requestMenuAction("about"));
+        const dialog = await screen.findByRole("dialog");
+        const application = dialog.querySelector('[data-hz-about-section="application"]') as HTMLElement;
+        const workspace = dialog.querySelector('[data-hz-about-section="workspace"]') as HTMLElement;
+        expect(within(application).getByText("Native app 0.9.53")).toBeInTheDocument();
+        expect(within(application).getByText("Desktop app")).toBeInTheDocument();
+        expect(within(workspace).queryByText("Desktop app")).toBeNull();
+        expect(within(workspace).queryByText("Native app 0.9.53")).toBeNull();
+        expect(within(dialog).getByRole("heading", { name: "Workspace" })).toBeInTheDocument();
+        expect(within(dialog).queryByText(/Backend/)).toBeNull();
+        view.unmount();
+      } finally {
+        Reflect.deleteProperty(window, "heinzelDesktop");
+      }
+    }
+  });
+
   it("gives the hz --version lines plus daemon, and the desktop app when there is one", () => {
     const text = detailsText(info as never, { version: "0.9.29", path: "/Applications/H.app" });
     expect(text).toContain("hz 1.2.3\n");
     expect(text).toContain("installation uv tool (installed 2026-11-08T05:31:00Z)");
-    expect(text).toContain("daemon running 1.2.3");
+    expect(text).toContain("background service running 1.2.3");
     expect(text).toContain("desktop Electron app 0.9.29 /Applications/H.app");
     expect(text).toContain("client Browser");
     expect(text).toContain("plugin heinzel-b 0.4.0 git");
@@ -341,6 +367,18 @@ describe("About dialog", () => {
     expect(within(rows[1] as HTMLElement).getByText(installed)).toBeInTheDocument();
     expect(within(rows[2] as HTMLElement).getByText("first-party")).toBeInTheDocument();
     expect(within(rows[2] as HTMLElement).queryByText(/unknown|Nov/)).toBeNull();
+  });
+
+  it("pins the first-party tag to the right edge of the Source column, after the source on the left", () => {
+    show();
+    act(() => requestMenuAction("about"));
+    const tag = within(screen.getAllByRole("row")[2] as HTMLElement).getByText("first-party");
+    const cell = tag.parentElement as HTMLElement;
+    expect(cell.className).toContain("justify-between");
+    expect(cell.firstElementChild).toHaveTextContent("git");
+    expect(cell.lastElementChild).toBe(tag);
+    expect(tag.className).toContain("shrink-0");
+    expect(tag.className).not.toContain("ml-1");
   });
 
   it("keeps older date-only installation values as calendar days without inventing a time", () => {

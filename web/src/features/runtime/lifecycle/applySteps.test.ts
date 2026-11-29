@@ -128,7 +128,7 @@ describe("The steps of a change that restarts hz", () => {
     expect(subject.list().find((s) => s.id === "write")?.label).toBe("Installing x");
   });
 
-  it("is an error the person decides about when hz has not come back", () => {
+  it("is an error the person decides about when Heinzelmännchen has not come back", () => {
     expect(new NeedsAttention("later").attention).toBe(true);
   });
 });

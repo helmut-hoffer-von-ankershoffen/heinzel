@@ -6,7 +6,7 @@ Heinzelmännchen stands on the shoulders of giants. Every package below is open 
 people who chose to share their work with all of us, and `hz` would not exist without them. **Thank you.**
 
 This is every package `hz` ships to its users, with its license and the license text it comes with:
-62 Python packages that install with `hz` and its first-party plugins on macOS and Linux, and 145
+62 Python packages that install with `hz` and its first-party plugins on macOS and Linux, and 146
 JavaScript packages bundled into its web app. Tools that only build or test `hz` are not distributed, so they are not
 listed, though we are just as grateful for them. Licenses are checked against
 [.license-allowlist](.license-allowlist) by `make audit`.
@@ -25,7 +25,7 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [click](#click-850) | 8.5.0 | BSD-3-Clause |
 | [croniter](#croniter-700) | 7.0.0 | MIT |
 | [cryptography](#cryptography-5002) | 50.0.2 | Apache-2.0 OR BSD-3-Clause |
-| [fastapi](#fastapi-01627) | 0.162.7 | MIT |
+| [fastapi](#fastapi-01650) | 0.165.0 | MIT |
 | [genai-prices](#genai-prices-0113) | 0.1.13 | MIT |
 | [griffelib](#griffelib-241) | 2.4.1 | ISC |
 | [h11](#h11-0160) | 0.16.0 | MIT |
@@ -47,13 +47,13 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [more-itertools](#more-itertools-1121) | 11.2.1 | MIT |
 | [opentelemetry-api](#opentelemetry-api-1452) | 1.45.2 | Apache-2.0 |
 | [packaging](#packaging-263) | 26.3 | Apache-2.0 OR BSD-2-Clause |
-| [platformdirs](#platformdirs-4145) | 4.14.5 | MIT |
+| [platformdirs](#platformdirs-4148) | 4.14.8 | MIT |
 | [pluggy](#pluggy-170) | 1.7.0 | MIT |
 | [psutil](#psutil-722) | 7.2.2 | BSD-3-Clause |
 | [pycparser](#pycparser-312) | 3.12 | BSD-3-Clause |
-| [pydantic](#pydantic-2143) | 2.14.3 | MIT |
+| [pydantic](#pydantic-2144) | 2.14.4 | MIT |
 | [pydantic-ai-slim](#pydantic-ai-slim-2610) | 2.61.0 | MIT |
-| [pydantic-core](#pydantic-core-2504) | 2.50.4 | MIT |
+| [pydantic-core](#pydantic-core-2505) | 2.50.5 | MIT |
 | [pydantic-graph](#pydantic-graph-2610) | 2.61.0 | MIT |
 | [pydantic-settings](#pydantic-settings-2163) | 2.16.3 | MIT |
 | [pygments](#pygments-2210) | 2.21.0 | BSD-2-Clause |
@@ -72,7 +72,7 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [starlette](#starlette-190) | 1.9.0 | BSD-3-Clause |
 | [tomlkit](#tomlkit-0152) | 0.15.2 | MIT |
 | [truststore](#truststore-0105) | 0.10.5 | MIT |
-| [typer](#typer-0291) | 0.29.1 | MIT |
+| [typer](#typer-0292) | 0.29.2 | MIT |
 | [typing-extensions](#typing-extensions-4160) | 4.16.0 | PSF-2.0 |
 | [typing-inspection](#typing-inspection-044) | 0.4.4 | MIT |
 | [tzdata](#tzdata-20265) | 2026.5 | Apache-2.0 |
@@ -566,7 +566,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 </details>
 
-### fastapi 0.162.7
+### fastapi 0.165.0
 
 - License: MIT
 - Homepage: <https://github.com/fastapi/fastapi>
@@ -1699,7 +1699,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 </details>
 
-### platformdirs 4.14.5
+### platformdirs 4.14.8
 
 - License: MIT
 - Homepage: <https://github.com/tox-dev/platformdirs>
@@ -1849,7 +1849,7 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 </details>
 
-### pydantic 2.14.3
+### pydantic 2.14.4
 
 - License: MIT
 - Homepage: <https://github.com/pydantic/pydantic>
@@ -1917,7 +1917,7 @@ SOFTWARE.
 
 </details>
 
-### pydantic-core 2.50.4
+### pydantic-core 2.50.5
 
 - License: MIT
 - Homepage: <https://github.com/pydantic/pydantic/tree/main/pydantic-core>
@@ -2783,7 +2783,7 @@ THE SOFTWARE.
 
 </details>
 
-### typer 0.29.1
+### typer 0.29.2
 
 - License: MIT
 - Homepage: <https://github.com/fastapi/typer>
@@ -3743,7 +3743,7 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [is-hexadecimal](#is-hexadecimal-201) | 2.0.1 | MIT |
 | [is-plain-obj](#is-plain-obj-410) | 4.1.0 | MIT |
 | [longest-streak](#longest-streak-310) | 3.1.0 | MIT |
-| [lucide-react](#lucide-react-1730) | 1.73.0 | ISC |
+| [lucide-react](#lucide-react-1770) | 1.77.0 | ISC |
 | [markdown-table](#markdown-table-304) | 3.0.4 | MIT |
 | [mdast-util-find-and-replace](#mdast-util-find-and-replace-303) | 3.0.3 | MIT |
 | [mdast-util-from-markdown](#mdast-util-from-markdown-210) | 2.1.0 | MIT |
@@ -3797,9 +3797,10 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [@radix-ui/react-compose-refs](#radix-uireact-compose-refs-115) | 1.1.5 | MIT |
 | [@radix-ui/react-slot](#radix-uireact-slot-150) | 1.5.0 | MIT |
 | [react](#react-1931) | 19.3.1 | MIT |
+| [react-compiler-runtime](#react-compiler-runtime-100) | 1.0.0 | MIT |
 | [react-dom](#react-dom-1931) | 19.3.1 | MIT |
 | [react-markdown](#react-markdown-1010) | 10.1.0 | MIT |
-| [react-router](#react-router-851) | 8.5.1 | MIT |
+| [react-router](#react-router-852) | 8.5.2 | MIT |
 | [remark-gfm](#remark-gfm-401) | 4.0.1 | MIT |
 | [remark-parse](#remark-parse-1100) | 11.0.0 | MIT |
 | [remark-rehype](#remark-rehype-1112) | 11.1.2 | MIT |
@@ -3811,9 +3812,9 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [style-to-js](#style-to-js-1121) | 1.1.21 | MIT |
 | [style-to-object](#style-to-object-1014) | 1.0.14 | MIT |
 | [supports-color](#supports-color-1022) | 10.2.2 | MIT |
-| [tailwind-merge](#tailwind-merge-370) | 3.7.0 | MIT |
-| [@tanstack/query-core](#tanstackquery-core-51071) | 5.107.1 | MIT |
-| [@tanstack/react-query](#tanstackreact-query-51071) | 5.107.1 | MIT |
+| [tailwind-merge](#tailwind-merge-371) | 3.7.1 | MIT |
+| [@tanstack/query-core](#tanstackquery-core-51082) | 5.108.2 | MIT |
+| [@tanstack/react-query](#tanstackreact-query-51082) | 5.108.2 | MIT |
 | [trim-lines](#trim-lines-301) | 3.0.1 | MIT |
 | [trough](#trough-220) | 2.2.0 | MIT |
 | [@types/d3-color](#typesd3-color-313) | 3.1.3 | MIT |
@@ -3843,9 +3844,9 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [vfile-message](#vfile-message-403) | 4.0.3 | MIT |
 | [@xterm/addon-fit](#xtermaddon-fit-0110) | 0.11.0 | MIT |
 | [@xterm/xterm](#xtermxterm-600) | 6.0.0 | MIT |
-| [@xyflow/react](#xyflowreact-12121) | 12.12.1 | MIT |
-| [@xyflow/system](#xyflowsystem-0084) | 0.0.84 | MIT |
-| [zustand](#zustand-457) | 4.5.7 | MIT |
+| [@xyflow/react](#xyflowreact-1302) | 13.0.2 | MIT |
+| [@xyflow/system](#xyflowsystem-100) | 1.0.0 | MIT |
+| [zustand](#zustand-510) | 5.1.0 | MIT |
 | [zwitch](#zwitch-204) | 2.0.4 | MIT |
 
 ### bail 2.0.2
@@ -5551,7 +5552,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 </details>
 
-### lucide-react 1.73.0
+### lucide-react 1.77.0
 
 - License: ISC
 - Homepage: <https://lucide.dev>
@@ -7457,6 +7458,13 @@ SOFTWARE.
 
 </details>
 
+### react-compiler-runtime 1.0.0
+
+- License: MIT
+- Homepage: <https://github.com/facebook/react#readme>
+
+No license file ships with this package; its metadata declares the license above.
+
 ### react-dom 19.3.1
 
 - License: MIT
@@ -7525,7 +7533,7 @@ SOFTWARE.
 
 </details>
 
-### react-router 8.5.1
+### react-router 8.5.2
 
 - License: MIT
 - Homepage: <https://github.com/remix-run/react-router#readme>
@@ -7929,7 +7937,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </details>
 
-### tailwind-merge 3.7.0
+### tailwind-merge 3.7.1
 
 - License: MIT
 - Homepage: <https://github.com/dcastil/tailwind-merge>
@@ -7963,7 +7971,7 @@ SOFTWARE.
 
 </details>
 
-### @tanstack/query-core 5.107.1
+### @tanstack/query-core 5.108.2
 
 - License: MIT
 - Homepage: <https://tanstack.com/query>
@@ -7997,7 +8005,7 @@ SOFTWARE.
 
 </details>
 
-### @tanstack/react-query 5.107.1
+### @tanstack/react-query 5.108.2
 
 - License: MIT
 - Homepage: <https://tanstack.com/query>
@@ -9016,7 +9024,7 @@ THE SOFTWARE.
 
 </details>
 
-### @xyflow/react 12.12.1
+### @xyflow/react 13.0.2
 
 - License: MIT
 - Homepage: <https://reactflow.dev>
@@ -9050,7 +9058,7 @@ SOFTWARE.
 
 </details>
 
-### @xyflow/system 0.0.84
+### @xyflow/system 1.0.0
 
 - License: MIT
 - Homepage: <https://github.com/xyflow/xyflow#readme>
@@ -9084,7 +9092,7 @@ SOFTWARE.
 
 </details>
 
-### zustand 4.5.7
+### zustand 5.1.0
 
 - License: MIT
 - Homepage: <https://github.com/pmndrs/zustand>

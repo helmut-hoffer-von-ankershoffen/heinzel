@@ -8,8 +8,8 @@
     "node": "24.19.0"
   },
   "scripts": {
-    "build": "node tools/runtime-code.mjs && tsc --project .",
-    "check": "node tools/runtime-code.mjs --check && biome ci . && tsc --project . && node --test build/test/*.test.js"
+    "build": "node tools/runtime-code.mjs && tsc --project . && node tools/desktop-export.mjs",
+    "check": "node tools/runtime-code.mjs --check && biome ci . && tsc --project . && node tools/desktop-export.mjs --check && node --test build/test/*.test.js"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",

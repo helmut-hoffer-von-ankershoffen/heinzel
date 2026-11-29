@@ -38,11 +38,14 @@ struct WorkspaceView: WebRepresentable {
     var promptComposer: NativePromptComposer?
     var widgetRefreshRevision = 0
     var versionRefreshRevision = 0
+    /// The `heinzelDesktop.appBuild` member (``AppBuildObservation/bridgeMember(_:observation:)``), read at page creation.
+    var appBuildMember = ""
     var ready: () -> Void
     var reportHostName: (String) -> Void = { _ in
         // Hosts without a hostname display do not need this update.
     }
     var reportBackendVersion: (WorkspaceVersionObservation) -> Void = { _ in }
+    var reportWidgetBackendUnsupported: (Bool) -> Void = { _ in }
     var reportError: (WorkspaceProblem) -> Void
     var appearance: @MainActor @Sendable (Color) -> Void = { _ in
         // Hosts without native appearance integration ignore this update.
@@ -50,7 +53,7 @@ struct WorkspaceView: WebRepresentable {
 
     func makeCoordinator() -> Navigation {
         Navigation(endpoint: endpoint, isSelected: isSelected, requiresVerification: requiresVerification, ready: ready, reportHostName: reportHostName, reportBackendVersion: reportBackendVersion,
-                   reportError: reportError,
+                   reportWidgetBackendUnsupported: reportWidgetBackendUnsupported, reportError: reportError,
                    isWidgetWorkspaceCurrent: isWidgetWorkspaceCurrent, isMenuWorkspaceCurrent: isMenuWorkspaceCurrent,
                    selectedWorkspaceName: selectedWorkspaceName, openWorkspaceChooser: openWorkspaceChooser,
                    isEnrollmentViewCurrent: isEnrollmentViewCurrent)
@@ -59,6 +62,8 @@ struct WorkspaceView: WebRepresentable {
     private func makeWebView(_ context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlaybackIfSupported()
+        // The player's Full screen button takes the artwork or video element itself full screen (myc3g).
+        configuration.preferences.isElementFullscreenEnabled = true
         #if os(macOS)
         configuration.applicationNameForUserAgent = [configuration.applicationNameForUserAgent, "HeinzelAlbum/1"].compactMap { $0 }.joined(separator: " ")
         #endif
@@ -80,8 +85,16 @@ struct WorkspaceView: WebRepresentable {
             context.coordinator, contentWorld: .page, name: "heinzelAlbum"
         )
         configuration.userContentController.addScriptMessageHandler(
+            context.coordinator, contentWorld: .page, name: "heinzelShare"
+        )
+        configuration.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .page, name: "heinzelWorkspaces"
         )
+        #if os(iOS) && HEINZEL_APP_INTENTS
+        configuration.userContentController.addScriptMessageHandler(
+            context.coordinator, contentWorld: .page, name: "heinzelNowPlaying"
+        )
+        #endif
         var audioMember = ""
         #if os(macOS) || canImport(ScreenCaptureKit)
         if #available(iOS 27, *), offersSystemAudio {
@@ -110,15 +123,21 @@ struct WorkspaceView: WebRepresentable {
                 """
             : ""
         let chrome = """
-            titlebar: Object.freeze({ height: 44, left: 80, right: 0 }), onFullscreen, browserPlayerCutout: true,
+            titlebar: Object.freeze({ height: \(Int(WindowButtons.rowHeight)), left: \(Int(WindowButtons.insetLeft)), right: 0 }), onFullscreen, browserPlayerCutout: true,
             \(localCommands)
             """
         #else
-        let chrome = "mobileWorkspace: true,"
+        #if HEINZEL_APP_INTENTS
+        // The page reports its own player (YouTube) so iOS shows it in Now Playing and the Dynamic Island.
+        let chrome = "mobileWorkspace: true, albumRelease: true, nowPlaying: state => window.webkit.messageHandlers.heinzelNowPlaying.postMessage(state),"
+        #else
+        let chrome = "mobileWorkspace: true, albumRelease: true,"
+        #endif
         #endif
         configuration.userContentController.addUserScript(WKUserScript(
             source: WorkspaceLegacyProfileMenu.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true
         ))
+        let pushMember = PushNotifications.enabledInBuild ? "push," : ""
         let connection = endpoint.origin.scheme == "https"
             ? "remoteWorkspace: true,"
             : "workspaceLinkStyle: '\(Endpoint.sharesHTTPSLinks ? "https" : "scheme")',"
@@ -161,8 +180,10 @@ struct WorkspaceView: WebRepresentable {
                         options ? { action, geometry: options } : action);
                 const browser = request => window.webkit.messageHandlers.heinzelBrowser.postMessage(request);
                 const notices = request => window.webkit.messageHandlers.heinzelNotices.postMessage(request);
+                const share = request => window.webkit.messageHandlers.heinzelShare.postMessage({ title: String(request?.title ?? ""), url: String(request?.url ?? "") });
+                const push = request => window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action });
                 Object.defineProperty(window, "heinzelDesktop", {
-                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, album, workspaceAudio: false, \(audioMember) })
+                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, \(pushMember) album, share, workspaceAudio: false, \(appBuildMember) \(audioMember) })
                 });
             })();
             """,
@@ -227,6 +248,10 @@ struct WorkspaceView: WebRepresentable {
     addEventListener("pointerdown", activate, true);
     addEventListener("pointerup", event => {
         if (event.target instanceof HTMLInputElement && event.target.hasAttribute("data-album-seek")) activate(event);
+    }, true);
+    // A track chosen from the album's native select menu reaches the page only as a trusted change event.
+    addEventListener("change", event => {
+        if (event.target instanceof HTMLSelectElement && event.target.hasAttribute("data-album-track")) activate(event);
     }, true);
     addEventListener("keydown", activate, true);
     addEventListener("click", activate, true);
@@ -304,9 +329,14 @@ struct WorkspaceView: WebRepresentable {
     #endif
 
     private func updateWidgetActivity(_ coordinator: Navigation) {
+        coordinator.reportWidgetBackendUnsupported = reportWidgetBackendUnsupported
+        coordinator.isWidgetWorkspaceCurrent = isWidgetWorkspaceCurrent
         guard isSelected() else { return }
         coordinator.refreshWorkspaceVersion(revision: versionRefreshRevision)
         promptComposer?.navigation = coordinator
+        #if os(macOS)
+        MenuBarWorkspaceLink.shared.navigation = coordinator
+        #endif
         coordinator.setWidgetActivityEnabled(reportsWidgetActivity, revision: widgetRefreshRevision)
         if let chatRequest { coordinator.openChat(chatRequest) }
     }

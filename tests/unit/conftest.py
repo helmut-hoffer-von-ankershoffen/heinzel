@@ -10,6 +10,7 @@ from importlib import import_module
 import pytest
 from hypothesis import settings
 from hypothesis import strategies as st
+from pydantic_ai import models  # imported at collection: the guard below would import it inside the first test
 
 settings.register_profile("dev", max_examples=40, deadline=None, database=None)
 settings.register_profile("ci", settings.get_profile("dev"), derandomize=True, print_blob=True)
@@ -29,4 +30,4 @@ def pytest_collection_finish() -> None:
 @pytest.fixture(autouse=True)
 def no_paid_model_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     """Unit tests can use FunctionModel/TestModel, never a real paid provider by accident."""
-    monkeypatch.setattr("pydantic_ai.models.ALLOW_MODEL_REQUESTS", False)
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", False)

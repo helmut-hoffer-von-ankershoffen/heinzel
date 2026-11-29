@@ -22,7 +22,8 @@ enum NativeRoute {
     var calls: [NativePromptRequest] = []
     var continuation: CheckedContinuation<NativePromptOutcome, Never>?
     var wasCancelled = false
-    func sendPrompt(_ request: NativePromptRequest) async -> NativePromptOutcome {
+    func sendPrompt(_ request: NativePromptRequest,
+                    onDelivered: (@MainActor () -> Void)? = nil) async -> NativePromptOutcome {
         calls.append(request)
         let outcome: NativePromptOutcome = await withCheckedContinuation { continuation = $0 }
         wasCancelled = Task.isCancelled
@@ -34,6 +35,17 @@ enum NativeRoute {
     @MainActor static func main() async throws {
         let scope = String(repeating: "a", count: 64)
         let roster = [WidgetHeinzel(id: "heinzel", name: "Heinzel")]
+        var link = ChatDeepLink()
+        let first = HeinzelChatRequest(id: "hz-first", workspaceScope: scope)
+        precondition(link.offer(first, ready: false) == nil && link.queued == first)
+        precondition(link.retry(ready: false) == nil && link.queued == first)
+        precondition(link.retry(ready: true) == first && link.queued == nil)
+        precondition(link.offer(first, ready: true) == nil && link.retry(ready: true) == nil)
+        let later = HeinzelChatRequest(id: "hz-later", workspaceScope: scope)
+        precondition(link.offer(HeinzelChatRequest(id: "hz-stale", workspaceScope: scope), ready: false) == nil)
+        precondition(link.offer(later, ready: false) == nil && link.queued == later)
+        precondition(link.retry(ready: true) == later && link.queued == nil)
+        print("PASS: a widget chat link waits for its workspace page and opens once")
         let navigation = Navigation()
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PROMPT_TEST_ROOT"]!)
         let drafts = NativePromptDrafts { NativePromptComposer(storageRoot: root) }

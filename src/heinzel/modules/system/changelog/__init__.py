@@ -1,5 +1,10 @@
 """The changelog submodule of system: release notes of the installed version, and of the releases newer than it."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system._service",
+]
+
 import urllib.error
 from datetime import datetime
 from importlib.resources import files

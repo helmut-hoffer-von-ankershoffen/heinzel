@@ -3,16 +3,14 @@
 No test runs a real agent: the fake CLI is a Python script in the test's directory.
 """
 
-import json
 import sys
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from typer.testing import CliRunner
 
 from heinzel import AgentResult, AgentRunner, Budget, Config, Kernel, Module, ToolProfile
-from heinzel.heads.cli import build
+from heinzel.testing.heads import operate
 
 pytestmark = pytest.mark.integration
 
@@ -40,9 +38,9 @@ def digest() -> Module:
     return module
 
 
-def hz(kernel: Kernel, *args: str) -> tuple[int, object]:
-    result = CliRunner().invoke(build(kernel), [*args, "--json"])
-    return result.exit_code, json.loads(result.output) if result.output.startswith(("{", "[", '"')) else result.output
+def hz(kernel: Kernel, operation: str, **arguments: object) -> tuple[int, object]:
+    result = operate("cli", kernel, operation, **arguments)
+    return result.status, result.detail if result.payload is None else result.payload
 
 
 def command_config(tmp_path: Path, **runner: object) -> Config:
@@ -60,7 +58,7 @@ def command_config(tmp_path: Path, **runner: object) -> Config:
 
 def test_the_command_runner_runs_a_configured_agent_cli(make_kernel, tmp_path):
     kernel = make_kernel(builtins=True, digest=digest(), config=command_config(tmp_path))
-    code, result = hz(kernel, "digest", "draft")
+    code, result = hz(kernel, "digest.draft")
     assert code == 0, result
     assert isinstance(result, dict)
     assert result["runner"] == "command"
@@ -72,7 +70,7 @@ def test_the_command_runner_runs_a_configured_agent_cli(make_kernel, tmp_path):
 
 def test_the_matrix_shows_the_runner_and_its_hosts(make_kernel, tmp_path):
     kernel = make_kernel(builtins=True, digest=digest())
-    code, info = hz(kernel, "system", "info")
+    code, info = hz(kernel, "system.info")
     assert code == 0
     assert isinstance(info, dict)
     assert info["sections"]["system.capability"] == {
@@ -87,7 +85,7 @@ def test_the_matrix_shows_the_runner_and_its_hosts(make_kernel, tmp_path):
         "system.runner.chat send → agent-runner:read": "claude-code → api.anthropic.com",
     }
     kernel = make_kernel(builtins=True, digest=digest(), config=command_config(tmp_path))
-    assert hz(kernel, "system", "info")[1]["sections"]["system.capability"] == {  # type: ignore[index]
+    assert hz(kernel, "system.info")[1]["sections"]["system.capability"] == {  # type: ignore[index]
         "ai.access test → ai-access:read": "claude-code → api.anthropic.com",
         "digest → agent-runner:read": "command → unknown (configured)",
         "document read → documents:read": "optional: not connected: no adapter bound",
@@ -101,7 +99,7 @@ def test_the_matrix_shows_the_runner_and_its_hosts(make_kernel, tmp_path):
 
 
 def runner_checks(kernel: Kernel) -> list[dict[str, str]]:
-    code, report = hz(kernel, "system", "doctor")
+    code, report = hz(kernel, "system.doctor")
     assert code == 0
     assert isinstance(report, dict)
     return report["checks"]["system.runner"]
@@ -115,7 +113,7 @@ def test_doctor_says_when_the_command_runner_refuses_to_run(make_kernel, tmp_pat
     assert (
         check["detail"] == "it refuses to run: nothing records that the command restricts its agent to read-only tools"
     )
-    code, output = hz(kernel, "digest", "draft")
+    code, output = hz(kernel, "digest.draft")
     assert code != 0
     assert "refuses to run" in str(output)
     [check] = runner_checks(make_kernel(builtins=True, digest=digest(), config=command_config(tmp_path)))
@@ -195,6 +193,6 @@ def test_doctor_reports_codex_when_it_is_the_bound_runner_but_not_installed(make
 
 def test_ask_refuses_a_blank_prompt_before_any_runner_work(make_kernel, tmp_path):
     kernel = make_kernel(builtins=True, config=command_config(tmp_path))
-    result = CliRunner().invoke(build(kernel), ["system", "runner", "ask", "   ", "--json"])
-    assert result.exit_code != 0
-    assert "the prompt is empty" in result.output
+    result = operate("cli", kernel, "system.runner.ask", prompt="   ")
+    assert result.status != 0
+    assert "the prompt is empty" in result.detail

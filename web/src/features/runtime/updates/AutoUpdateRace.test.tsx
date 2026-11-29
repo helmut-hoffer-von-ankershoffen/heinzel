@@ -1,7 +1,7 @@
 // The popup follows the server even when the setting is switched off and on while a poll is on its way (ADR 0116).
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { keys } from "@/api/queries";
+import { keys } from "@/api/keys";
 import { Providers, queryClient } from "@/app/providers";
 import { mockApi } from "@/test/render";
 import { AutoUpdate, type AutoUpdateStatus } from "./AutoUpdate";
@@ -40,17 +40,19 @@ it("shows the countdown after the setting went off and on, though a poll saw it 
       <AutoUpdate />
     </Providers>,
   );
-  await vi.waitFor(() => expect(client.getQueryData(keys.config)).toBeDefined());
+  await vi.waitFor(() => expect(client.getQueryData(keys.system.config.show)).toBeDefined());
   // Turned off: the server says so at once; this window's poll sees it before its own copy of the setting changes.
   server = { ...idle, phase: "off", enabled: false, reason: "Automatic updates are off." };
   await new Promise((resolve) => setTimeout(resolve, 2300));
   config = setting(false);
-  await act(() => client.invalidateQueries({ queryKey: keys.config }));
+  await act(() => client.invalidateQueries({ queryKey: keys.system.config.show }));
   // Turned on again, and a release is announced: the countdown must show within a poll or two.
   server = { ...idle, phase: "countdown", core: "9.9.9", seconds_left: 30, apply_at: "2026-11-02T09:00:30Z" };
   config = setting(true);
-  await act(() => client.invalidateQueries({ queryKey: keys.config }));
-  expect(await screen.findByRole("alertdialog", {}, { timeout: 5000 })).toHaveTextContent("hz updates itself in");
+  await act(() => client.invalidateQueries({ queryKey: keys.system.config.show }));
+  expect(await screen.findByRole("alertdialog", {}, { timeout: 5000 })).toHaveTextContent(
+    "Heinzelmännchen updates itself in",
+  );
 }, 15000);
 
 it("shows a countdown enabled in another window while this window still has the off setting cached", async () => {
@@ -64,12 +66,14 @@ it("shows a countdown enabled in another window while this window still has the 
       <AutoUpdate />
     </Providers>,
   );
-  await vi.waitFor(() => expect(client.getQueryData(keys.config)).toEqual(config));
+  await vi.waitFor(() => expect(client.getQueryData(keys.system.config.show)).toEqual(config));
   await vi.waitFor(() => expect(client.getQueryData(KEY)).toEqual(server));
   // Another window or the CLI enables updates. This window gets no config invalidation or focus event.
   server = { ...idle, phase: "countdown", core: "9.9.9", seconds_left: 30, apply_at: "2026-11-02T09:00:30Z" };
-  expect(await screen.findByRole("alertdialog", {}, { timeout: 5000 })).toHaveTextContent("hz updates itself in");
-  expect(client.getQueryData(keys.config)).toEqual(config);
+  expect(await screen.findByRole("alertdialog", {}, { timeout: 5000 })).toHaveTextContent(
+    "Heinzelmännchen updates itself in",
+  );
+  expect(client.getQueryData(keys.system.config.show)).toEqual(config);
 }, 10000);
 
 it("recovers from a status request stalled across restart and reloads the updated server", async () => {

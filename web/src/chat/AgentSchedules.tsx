@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, problem } from "@/api/client";
+import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { AgentScheduleReview } from "@/chat/AgentScheduleReview";
 import { ScheduledNotificationAttempts } from "@/chat/ScheduledNotificationAttempts";
@@ -12,8 +13,10 @@ import {
   validNotificationPolicy,
 } from "@/chat/ScheduledNotificationConsent";
 import { RefreshGlyph } from "@/components/RefreshGlyph";
+import { StableInput } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { TimeZonePicker } from "@/layout/TimeZonePicker";
 import { refreshName } from "@/lib/refreshFeedback";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
@@ -101,7 +104,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
   const [noticeCooldown, setNoticeCooldown] = useState(3600);
   const [noticeMode, setNoticeMode] = useState<NotificationMode>("topic");
   const suggestion = useQuery({
-    queryKey: ["heinzel", "latest-schedule-suggestion", sessionId],
+    queryKey: keys.heinzel.latestScheduleSuggestion(sessionId),
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/latest-schedule-suggestion-view", { params: { query: { session_id: sessionId } } }),
@@ -157,7 +160,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
   });
   const [pending, setPending] = useState(saved.pending);
   const proposal = useQuery({
-    queryKey: ["heinzel", "agent-proposal", sessionId],
+    queryKey: keys.heinzel.agentProposal(sessionId),
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/latest-scheduled-agent-proposal", { params: { query: { session_id: sessionId } } }),
@@ -168,7 +171,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
     retry: false,
   });
   const contract = useQuery({
-    queryKey: ["heinzel", "agent-schedule-contract-review", sessionId, proposal.data?.request_id],
+    queryKey: keys.heinzel.agentScheduleContractReview.show(sessionId, proposal.data?.request_id),
     queryFn: async () => {
       if (!proposal.data) throw new Error("No contract");
       const value = await result(
@@ -188,7 +191,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
     retry: false,
   });
   const connected = useQuery({
-    queryKey: ["heinzel", "connected-read-state", sessionId],
+    queryKey: keys.heinzel.connectedReadState(sessionId),
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/connected-read-state", { params: { query: { session_id: sessionId } } }),
@@ -200,7 +203,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
     retry: false,
   });
   const schedules = useQuery({
-    queryKey: ["heinzel", "agent-schedules", sessionId, cursor],
+    queryKey: keys.heinzel.agentSchedules.page(sessionId, cursor),
     queryFn: async () => {
       const value = await result(
         api.GET("/heinzel/agent-schedules", { params: { query: { session_id: sessionId, cursor, limit: 20 } } }),
@@ -269,7 +272,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
       sessionStorage.removeItem(key);
       setPending(null);
       setCursor(0);
-      await client.invalidateQueries({ queryKey: ["heinzel", "agent-schedules", sessionId] });
+      await client.invalidateQueries({ queryKey: keys.heinzel.agentSchedules.all(sessionId) });
     } catch {
       setError(true);
     } finally {
@@ -289,7 +292,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
     } catch {
       setError(true);
     } finally {
-      await client.invalidateQueries({ queryKey: ["heinzel", "agent-schedules", sessionId] });
+      await client.invalidateQueries({ queryKey: keys.heinzel.agentSchedules.all(sessionId) });
       setBusy(false);
     }
   };
@@ -388,27 +391,29 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
               <div className="flex flex-wrap gap-3">
                 <label>
                   Start{" "}
-                  <input
+                  <StableInput
                     type="time"
                     value={pending?.quiet_hours?.start ?? quietHours.start}
-                    onChange={(event) => setQuietHours({ ...quietHours, start: event.target.value })}
+                    onValue={(start) => setQuietHours({ ...quietHours, start })}
                   />
                 </label>
                 <label>
                   End{" "}
-                  <input
+                  <StableInput
                     type="time"
                     value={pending?.quiet_hours?.end ?? quietHours.end}
-                    onChange={(event) => setQuietHours({ ...quietHours, end: event.target.value })}
+                    onValue={(end) => setQuietHours({ ...quietHours, end })}
                   />
                 </label>
-                <label>
-                  Time zone{" "}
-                  <input
+                <span className="flex min-w-56 items-center gap-1">
+                  <span aria-hidden>Time zone</span>
+                  <TimeZonePicker
+                    label="Time zone"
                     value={pending?.quiet_hours?.timezone ?? quietHours.timezone}
-                    onChange={(event) => setQuietHours({ ...quietHours, timezone: event.target.value })}
+                    disabled={!!pending || busy}
+                    onChange={(timezone) => setQuietHours({ ...quietHours, timezone })}
                   />
-                </label>
+                </span>
               </div>
             )}
             {((includeQuietHours && !pending && !availableTimeZone(quietHours.timezone)) || quietHoursRejected) && (
@@ -431,38 +436,38 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
           <div className="flex flex-wrap items-end gap-2">
             <label>
               Every (minutes)
-              <input
+              <StableInput
                 className="block w-24 rounded border p-1"
                 type="number"
                 min={1}
                 max={1440}
                 value={pending ? pending.cadence_seconds / 60 : minutes}
                 disabled={!!pending || busy}
-                onChange={(e) => setMinutes(Number(e.target.value))}
+                onValue={(value) => setMinutes(Number(value))}
               />
             </label>
             <label>
               Requests per turn
-              <input
+              <StableInput
                 className="block w-24 rounded border p-1"
                 type="number"
                 min={1}
                 max={4}
                 value={pending?.max_requests ?? requests}
                 disabled={!!pending || busy}
-                onChange={(e) => setRequests(Number(e.target.value))}
+                onValue={(value) => setRequests(Number(value))}
               />
             </label>
             <label>
               Seconds per turn
-              <input
+              <StableInput
                 className="block w-24 rounded border p-1"
                 type="number"
                 min={1}
                 max={Math.min(120, proposal.data?.timeout_seconds ?? 120)}
                 value={pending?.timeout_seconds ?? seconds}
                 disabled={!!pending || busy}
-                onChange={(e) => setSeconds(Number(e.target.value))}
+                onValue={(value) => setSeconds(Number(value))}
               />
             </label>
             <Button

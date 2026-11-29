@@ -1,7 +1,14 @@
 """The update service's channels: stable, edge and main, and the hint that names the next release."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system._service",
+    "heinzel.modules.system.updater._update_rules",
+]
+
 import shlex
 
+from packaging.requirements import Requirement
 from packaging.version import Version
 
 from heinzel import HeinzelError, __version__
@@ -11,13 +18,22 @@ from heinzel.kernel import (
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import DEFAULT_REPOSITORY, RELEASE_TIMEOUT
 from heinzel.modules.system.updater._update_install import UpdateInstall
-from heinzel.modules.system.updater._update_rules import DEFAULT_BRANCH, PLACEHOLDER_TAG, UpdateChannel, parse_version
+from heinzel.modules.system.updater._update_rules import (
+    AGREED,
+    DEFAULT_BRANCH,
+    PLACEHOLDER_TAG,
+    UpdateChannel,
+    parse_version,
+)
 
 
 class UpdateChannels(UpdateInstall):
     """Moves the installation within or between the update channels."""
 
     def _asked_latest(self, current: str) -> str | None:
+        """Hz's newest release: the one an agreed plan asked, else asked now; None if it can't be asked."""
+        if (agreed := AGREED.get()).planned and agreed.core is not None:
+            return agreed.core
         try:
             return self._latest(current)
         # Isolation boundary: whatever the package source raises, the plan says it couldn't be asked.
@@ -60,9 +76,28 @@ class UpdateChannels(UpdateInstall):
         if pin.kind in ("default", "index"):
             latest = self._asked_latest(current) if pin.git is None else None
             return self._install(
-                pin.requirement, pin, plugins, current=current, latest=latest, target=None, generation=generation
+                pin.requirement,
+                pin,
+                plugins,
+                current=current,
+                latest=latest,
+                target=None,
+                generation=generation,
+                exact_core=self._exact_core(pin, current, latest),
             )
         return self._with_plugins(self._pinned(pin, current), pin, plugins, generation)
+
+    @staticmethod
+    def _exact_core(pin: CorePin, current: str, latest: str | None) -> str | None:
+        """The hz an agreed update of an index installation ends at: the plan's newest release, or the one it has.
+
+        None when its requirement already names one version, comes from git, or doesn't allow that release.
+        """
+        requirement = Requirement(pin.requirement)
+        if pin.git is not None or requirement.url is not None or any(s.operator == "==" for s in requirement.specifier):
+            return None
+        version = latest if latest is not None and Version(latest) > parse_version(current) else current
+        return version if requirement.specifier.contains(version, prereleases=True) else None
 
     @staticmethod
     def _at(pin: CorePin, ref: str) -> str:
@@ -215,7 +250,8 @@ class UpdateChannels(UpdateInstall):
         self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None
     ) -> UpdateResult:
         try:
-            latest = self._latest(current)
+            agreed = AGREED.get()
+            latest = agreed.core if agreed.planned and agreed.core is not None else self._latest(current)
         # Isolation boundary: whatever the package source raises, the user gets one error with what to do.
         except Exception as exc:
             source = shlex.quote(pin.source_at(PLACEHOLDER_TAG))

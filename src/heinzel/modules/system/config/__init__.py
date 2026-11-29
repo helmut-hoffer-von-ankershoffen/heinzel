@@ -1,5 +1,9 @@
 """The config submodule of system: where configuration comes from, what is in effect, and a starter file."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.config._models",
+]
+
 from pathlib import Path
 from typing import Annotated
 
@@ -33,7 +37,7 @@ module.service(ConfigEditor, ConfigService)  # how setup steps write settings (A
 @module.operation(render=render_report)
 def show(service: ConfigService) -> ConfigReport:
     """Show the configuration files Heinzelmännchen reads and every setting in effect."""
-    return service.report()
+    return service.report(options=True)
 
 
 @module.operation(read_only=False, agents="approve")
@@ -65,6 +69,22 @@ def set_(
 ) -> Path:
     """Change a setting in the user or project configuration file, after validating it."""
     return service.set(key, value, scope)
+
+
+@module.operation(read_only=False, agents="approve")
+def set_many(
+    service: ConfigService,
+    assign: Annotated[
+        list[str] | None,
+        Field(description="A change as KEY=VALUE, the value in TOML syntax as for set; repeat for each."),
+    ] = None,
+    unset: Annotated[
+        list[str] | None, Field(description="A setting to remove so its default applies again; repeat for each.")
+    ] = None,
+    scope: ScopeOption = "user",
+) -> Path:
+    """Change several settings at once: validated together, then written in one save or not at all."""
+    return service.set_many(assign or [], unset or [], scope)
 
 
 @module.operation(read_only=False, agents="approve")

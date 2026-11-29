@@ -4,6 +4,15 @@ An occurrence reservation alone is never authority to start a process. A future 
 recheck the owner, schedule and access fences through launch; existing fixed-notice schedules are unrelated.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._contract_review",
+    "heinzel.modules.heinzel._scheduled_notifications",
+    "heinzel.modules.heinzel._session_bodies",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._session_models",
+    "heinzel.modules.heinzel._turn_activity",
+]
+
 import contextlib
 import hashlib
 import json
@@ -26,7 +35,7 @@ from heinzel.kernel._approval import (
     arguments_hash,
     consume_approval,
 )
-from heinzel.modules.heinzel._connected_grants import ConnectedGrant
+from heinzel.modules.heinzel._connected_grant_models import ConnectedGrant
 from heinzel.modules.heinzel._contract_review import ContractReview
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotificationInventory, ScheduledNotificationPolicy
 from heinzel.modules.heinzel._session_bodies import immutable_body

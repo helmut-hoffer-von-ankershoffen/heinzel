@@ -17,20 +17,25 @@ import hmac
 import json
 from datetime import UTC, datetime
 from socket import gethostname
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from heinzel.heads.web._pairing import add_pairing
 from heinzel.heads.web._widget_fence_routes import add_widget_fence, paired_token
-from heinzel.kernel import CallIdentity, CurrentUser, HeinzelError, Kernel, OperationLet
+from heinzel.kernel import CallIdentity, CurrentUser, HeinzelError, OperationLet
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
 from heinzel.kernel._identity import LOCAL_READ_PERMISSIONS
 from heinzel.modules.system.client import Devices
 
 NO_STORE = {"Cache-Control": "no-store"}
 
 
-def _snapshot_operation(kernel: Kernel) -> OperationLet | None:
+def _snapshot_operation(kernel: "_head_view.HeadKernel") -> OperationLet | None:
     """Select only the built-in, read-only session operation for the widget identity."""
     return next(
         (
@@ -57,7 +62,7 @@ def _conditional_tag(token: str, representation: str) -> str:
 
 
 def _snapshot_response(
-    kernel: Kernel, operation: OperationLet, request: Request, workspace: str, token: str
+    kernel: "_head_view.HeadKernel", operation: OperationLet, request: Request, workspace: str, token: str
 ) -> Response:
     active = [item for item in kernel.invoke(operation).sessions if item.state != "retired"]
     roster: list[dict[str, object]] = [
@@ -107,7 +112,7 @@ def _snapshot_response(
     return JSONResponse({**projection, "generated_at": datetime.now(UTC).isoformat()}, headers=headers)
 
 
-def add_widget(app: FastAPI, endpoints: FastAPI, devices: Devices, kernel: Kernel) -> None:
+def add_widget(app: FastAPI, endpoints: FastAPI, devices: Devices, kernel: "_head_view.HeadKernel") -> None:
     """Install device-only issuance and a separately authenticated snapshot route."""
     add_pairing(endpoints, devices)
     user = kernel.resolve(CurrentUser)

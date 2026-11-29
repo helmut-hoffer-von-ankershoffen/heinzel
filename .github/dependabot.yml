@@ -20,6 +20,12 @@ updates:
     commit-message:
       prefix: build
       prefix-development: build
+    ignore:
+      # uv is ADR 0131's reviewed offline-uninstall pin and the version the plugin locks use: it moves on purpose,
+      # with the reviewed hashes and a plugins relock.
+      - dependency-name: "uv"
+      # typos moves with heinzel-plugin-tools' pin (scripts/plugin-tooling-requirements.txt).
+      - dependency-name: "typos"
     groups:
       dependencies:
         patterns: ["*"]

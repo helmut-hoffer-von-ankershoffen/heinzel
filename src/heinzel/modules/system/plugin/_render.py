@@ -1,10 +1,16 @@
 """How the CLI head presents plugin results."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.plugin._models",
+    "heinzel.modules.system.plugin._setup_models",
+]
+
 from rich.console import Group, RenderableType
 from rich.markup import escape
 from rich.table import Table
 from rich.text import Text
 
+from heinzel.kernel import HeadRefresh
 from heinzel.modules.system.plugin._models import (
     PluginBinding,
     PluginChange,
@@ -128,15 +134,31 @@ def render_change(change: PluginChange) -> RenderableType:
         version = f" {change.candidate.version}" if change.candidate.version else ""
         parts.extend(_need_lines(change.needs))
         parts.append(Text(f"✓ Installed {change.distribution or 'the plugin'}{version}.", style="green"))
-        parts.append(Text("Open hz and click Restart and apply in the footer, or restart hz ui, to load it."))
+        parts.append(
+            _restart_line(change.restart)
+            or Text("Open hz and click Restart and apply in the footer, or restart hz ui, to load it.")
+        )
         parts.extend(Text(line) for line in _brings(change))
         parts.extend(_binding_lines(change.bindings))
     else:
         parts.append(Text(f"✓ {done[change.action]} {change.distribution or 'the plugin'}.", style="green"))
-        if change.restart_required:
-            parts.append(Text(RESTART, style="dim"))
+        if change.restart is not None or change.restart_required:
+            parts.append(_restart_line(change.restart) or Text(RESTART, style="dim"))
     parts.extend(Text(f"Undo with: {command}", style="dim") for command in change.next)
     return Group(*parts)
+
+
+def _restart_line(restart: HeadRefresh | None) -> Text | None:
+    """What restarting hz ui after the change did; None when it was not asked."""
+    if restart is None:
+        return None
+    if restart.status == "verified":
+        return Text("Restarted hz ui; the plugin is loaded.", style="green")
+    if restart.status == "not-installed":
+        return Text(
+            "hz ui is not running as a service; nothing was restarted. Restart a running `hz ui serve` to load it."
+        )
+    return Text(restart.detail or "hz ui did not restart. Run `hz ui restart`.", style="yellow")
 
 
 def render_repair(repair: PluginRepair) -> RenderableType:

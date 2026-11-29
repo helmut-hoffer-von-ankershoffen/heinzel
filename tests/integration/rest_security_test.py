@@ -1,5 +1,7 @@
 """The REST head answers only local, same-origin requests and exposes nothing that spends or acts unattended."""
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -34,7 +36,43 @@ def app(make_kernel):
 def test_local_requests_work(app, base):
     client = TestClient(app, base_url=base)
     assert client.get("/notes/title").json() == "Weekly"
+    assert client.get("/notes/title", headers={"Origin": base}).json() == "Weekly"
     assert client.post("/notes/touch", headers={"Origin": base}).json() == "touched"
+
+
+def test_without_a_credential_writes_run_and_are_in_the_schema(make_kernel):
+    """Owner decision 2026-11-28: a REST server without login runs every operation it exposes, writes included."""
+    ran = []
+    module = Module("notes", "Test-only operations.")
+
+    @module.operation(read_only=False)
+    def touch() -> str:
+        """Change something."""
+        ran.append(True)
+        return "touched"
+
+    client = TestClient(
+        api.build(make_kernel(builtins=True, notes=module), port=8000), base_url="http://localhost:8000"
+    )
+    assert "/notes/touch" in client.get("/openapi.json").json()["paths"]
+    assert client.post("/notes/touch").json() == "touched"
+    assert ran == [True]
+
+
+def test_with_a_private_credential_a_write_runs(make_kernel, tmp_path):
+    from datetime import UTC, datetime
+
+    from heinzel import CurrentUser
+
+    now = datetime(2026, 11, 28, tzinfo=UTC)
+    kernel = make_kernel(builtins=True, notes=notes())
+    kernel.bind(CurrentUser, CurrentUser(tmp_path / "state" / "identity"))
+    credential = api.ApiBearer.issue(kernel.resolve(CurrentUser).owner(), "notes-test", now=now)
+    app = api.build(kernel, port=8000, credentials=credential, audience="notes-test", clock=lambda: now)
+    client = TestClient(app, base_url="http://localhost:8000")
+    assert client.post("/notes/touch").status_code == 401
+    headers = {"Authorization": f"Bearer {credential.secret}"}
+    assert client.post("/notes/touch", headers=headers).json() == "touched"
 
 
 def test_a_configured_host_works(app):
@@ -58,19 +96,35 @@ def test_a_dns_rebinding_host_header_is_refused(app):
     assert response.status_code == 403
 
 
-def test_a_cross_origin_post_is_refused(app):
-    client = TestClient(app, base_url="http://localhost:8000")
-    response = client.post("/notes/touch", headers={"Origin": "https://evil.example.test"})
+@pytest.mark.parametrize(("method", "path"), [("get", "/notes/title"), ("post", "/notes/touch")])
+def test_a_cross_origin_request_is_refused(make_kernel, method, path):
+    """Without login the origin check is what stops a web page writing through REST (owner decision 2026-11-28)."""
+    ran: list[bool] = []
+    module = notes()
+
+    @module.operation(read_only=False)
+    def mark() -> str:
+        """Record that a write ran."""
+        ran.append(True)
+        return "marked"
+
+    client = TestClient(
+        api.build(make_kernel(builtins=True, notes=module), port=8000), base_url="http://localhost:8000"
+    )
+    response = client.request(method, path, headers={"Origin": "https://evil.example.test"})
     assert response.status_code == 403
     assert "another origin" in response.json()["error"]
+    assert client.post("/notes/mark", headers={"Origin": "https://evil.example.test"}).status_code == 403
+    assert ran == []
 
 
 @pytest.mark.parametrize(
     ("site", "status"), [("cross-site", 403), ("same-site", 403), ("same-origin", 200), ("none", 200)]
 )
-def test_without_an_origin_a_request_another_site_made_is_refused(app, site, status):
+@pytest.mark.parametrize(("method", "path"), [("get", "/notes/title"), ("post", "/notes/touch")])
+def test_without_an_origin_a_request_another_site_made_is_refused(app, site, status, method, path):
     client = TestClient(app, base_url="http://localhost:8000")
-    response = client.post("/notes/touch", headers={"Sec-Fetch-Site": site})
+    response = client.request(method, path, headers={"Sec-Fetch-Site": site})
     assert response.status_code == status
     if status == 403:
         assert "Sec-Fetch-Site" in response.json()["error"]
@@ -100,14 +154,57 @@ def test_the_split_of_host_headers():
     assert _kit._split("[::1") == ("[::1", "")
 
 
-def test_serve_passes_its_port_and_your_allowed_hosts(monkeypatch, make_kernel):
+def test_serve_passes_its_port(monkeypatch, make_kernel):
     import uvicorn
 
-    monkeypatch.setenv("HZ_API_ALLOWED_HOSTS", "hz.example.test, other.example.test")
     served = {}
     monkeypatch.setattr(uvicorn, "run", lambda app, host, port: served.update(app=app, host=host, port=port))
-    api.serve("0.0.0.0", 8123)  # noqa: S104 - nothing listens; uvicorn.run is replaced
-    client = TestClient(served["app"], base_url="http://other.example.test:8123")
-    assert client.get("/system/doctor").status_code in {200, 503}
+    api.serve("127.0.0.1", 8123)
+    assert TestClient(served["app"], base_url="http://localhost:8123").get("/system/doctor").status_code in {200, 503}
     assert TestClient(served["app"], base_url="http://localhost:8000").get("/system/doctor").status_code == 403
-    assert (served["host"], served["port"]) == ("0.0.0.0", 8123)  # noqa: S104 - what was passed
+    assert (served["host"], served["port"]) == ("127.0.0.1", 8123)
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.1.20", "::", "hz.example.test"])  # noqa: S104 - never bound
+def test_without_a_credential_a_non_loopback_bind_refuses_to_start(monkeypatch, make_kernel, host):
+    import uvicorn
+
+    from heinzel import HeinzelError
+
+    monkeypatch.setattr(uvicorn, "run", lambda *_args, **_kwargs: pytest.fail("must not listen"))
+    with pytest.raises(HeinzelError, match="--private"):
+        api.serve(host, 8123)
+
+
+def test_without_a_credential_allowed_host_names_refuse_to_start(monkeypatch, make_kernel):
+    import uvicorn
+
+    from heinzel import HeinzelError
+
+    monkeypatch.setenv("HZ_API_ALLOWED_HOSTS", "hz.example.test, other.example.test")
+    monkeypatch.setattr(uvicorn, "run", lambda *_args, **_kwargs: pytest.fail("must not listen"))
+    with pytest.raises(HeinzelError, match=re.escape("api_allowed_hosts names hz.example.test, other.example.test")):
+        api.serve("127.0.0.1", 8123)
+
+
+def test_a_private_server_may_listen_beyond_loopback(monkeypatch, make_kernel, tmp_path):
+    import uvicorn
+
+    monkeypatch.setenv("HZ_API_ALLOWED_HOSTS", "other.example.test")
+    served = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, host, port: served.update(app=app, host=host, port=port))
+    api.serve("0.0.0.0", 8123, private=True, credential_file=tmp_path / "api" / "c.json")  # noqa: S104 - never bound
+    assert served["host"] == "0.0.0.0"  # noqa: S104 - what was passed
+    assert TestClient(served["app"], base_url="http://other.example.test:8123").get("/system/info").status_code == 401
+
+
+def test_the_cli_names_why_an_exposed_public_server_does_not_start(monkeypatch, make_kernel):
+    import uvicorn
+
+    from heinzel.testing.transports import CliHarness
+
+    monkeypatch.setattr(uvicorn, "run", lambda *_args, **_kwargs: pytest.fail("must not listen"))
+    result = CliHarness(make_kernel(builtins=True)).invoke(["system", "serve", "api", "--host", "0.0.0.0"])  # noqa: S104
+    assert result.exit_code == 1
+    assert "Can't serve" in result.output
+    assert "--private" in result.output

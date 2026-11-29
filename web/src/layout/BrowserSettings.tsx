@@ -2,6 +2,7 @@
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { ChromeCookies } from "./ChromeCookies";
 import { linkModeAvailable, readLinkMode, writeLinkMode } from "./linkMode";
 
 export function BrowserSettings() {
@@ -64,6 +65,7 @@ export function BrowserSettings() {
           {clearStatus === "done" && <output>{t("browser.clearDone")}</output>}
         </div>
       )}
+      <ChromeCookies />
     </div>
   );
 }

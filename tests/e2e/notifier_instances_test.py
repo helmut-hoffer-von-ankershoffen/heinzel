@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.modules.system.notify._macos import BUNDLED, REAL_ENV, NotifierApp, tree_digest
+from heinzel.testing import scaled
 
 pytestmark = [
     pytest.mark.e2e,
@@ -50,22 +51,22 @@ def test_no_process_is_left_after_many_launches(app):
     assert all(answer in {"authorized", "denied", "not-determined", "provisional"} for answer in answers), answers
     deadline = time.monotonic() + 15
     while len(app.instances()) > before and time.monotonic() < deadline:
-        time.sleep(0.5)
+        time.sleep(scaled(0.5))
     assert len(app.instances()) == before  # N launches, none still running: the count didn't grow
 
 
 def test_a_process_that_lingers_is_found_by_its_bundle_id_and_ended(app):
-    subprocess.run(["/usr/bin/open", "-n", "-g", str(app.path)], check=True, timeout=10)  # as a click starts it
+    subprocess.run(["/usr/bin/open", "-n", "-g", str(app.path)], check=True, timeout=scaled(10))  # as a click starts it
     deadline = time.monotonic() + 10
     while not app.instances() and time.monotonic() < deadline:
-        time.sleep(0.2)
+        time.sleep(scaled(0.2))
     running = app.instances()
     assert len(running) == 1
     assert running[0].label.startswith("application.dev.heinzel.notifier.")
     assert app.clean() == 0  # seconds old: a notification may be posting, it is left alone
-    time.sleep(1.5)  # old enough for older_than=0
+    time.sleep(scaled(1.5))  # old enough for older_than=0
     assert app.clean(older_than=0) == 1
     deadline = time.monotonic() + 5
     while app.instances() and time.monotonic() < deadline:
-        time.sleep(0.2)
+        time.sleep(scaled(0.2))
     assert app.instances() == []

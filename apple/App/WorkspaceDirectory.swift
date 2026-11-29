@@ -66,6 +66,17 @@ struct AppBuildObservation: Codable, Equatable {
         if let previous, previous.build == build, previous.observedSince <= now { return previous }
         return Self(build: build, observedSince: now)
     }
+
+    /// The `appBuild` member of the page's `heinzelDesktop` bridge, so the web version pane can show this app's
+    /// version, build and when this device first ran that build (its install or update); empty without a build.
+    static func bridgeMember(_ build: Build?, observation: Self?) -> String {
+        guard let build else { return "" }
+        let since = observation.flatMap { $0.build == build ? ISO8601DateFormatter().string(from: $0.observedSince) : nil }
+        let value: [String: Any] = ["version": build.version, "build": build.number, "observedSince": since ?? NSNull()]
+        guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes])
+        else { return "" }
+        return "appBuild: Object.freeze(\(String(decoding: data, as: UTF8.self))),"
+    }
 }
 
 struct WorkspaceVersionObservation: Codable, Equatable {
@@ -86,6 +97,39 @@ struct WorkspaceVersionObservation: Codable, Equatable {
     var daemonLoaded: Bool?
     var daemonOwned: Bool?
     var daemonStatusObservedAt: Date?
+    var installedSource: String?
+    var installedChannel: String?
+
+    /// The receipt kind the backend reported, in words; an unknown kind stays unknown.
+    var installSourceLabel: String? {
+        switch installedSource {
+        case "pypi": "PyPI"
+        case "release": "GitHub release"
+        case "edge": "Edge build"
+        case "url": "Wheel URL"
+        case "git": "Git"
+        case "local": "Local checkout"
+        default: nil
+        }
+    }
+
+    var channelLabel: String? {
+        switch installedChannel {
+        case "stable": "Stable"
+        case "edge": "Edge"
+        case "main": "Main"
+        default: nil
+        }
+    }
+
+    /// One line for the background service, from the last report only; never "running" without that evidence.
+    var backgroundServiceStatus: String {
+        if daemonObservationStale == true { return "Last tick overdue" }
+        if daemonLoaded == true && daemonObservationStale == false { return "Active" }
+        if daemonLoaded == true { return "Loaded" }
+        if daemonLastVersion != nil { return "Seen, status unknown" }
+        return "Unknown"
+    }
 
     var differentInstalledVersion: String? {
         guard let installed = installedVersion?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -131,6 +175,8 @@ struct WorkspaceVersionObservation: Codable, Equatable {
         observation.webRunningSince = date(data["webRunningSince"])
         observation.installedVersion = text(data["installedVersion"])
         observation.installedUpdatedAt = observation.installedVersion == nil ? nil : date(data["installedUpdatedAt"])
+        observation.installedSource = text(data["installedSource"])
+        observation.installedChannel = text(data["installedChannel"])
         observation.daemonLastVersion = text(data["daemonLastVersion"])
         observation.daemonLastObservedAt = date(data["daemonLastObservedAt"])
         observation.daemonObservationStale = flag("daemonObservationStale")
@@ -158,6 +204,17 @@ struct WorkspaceVersionObservation: Codable, Equatable {
         // The socket address describes this request, and the directory only needs historical versions.
         cached.backendIP = nil
         values[origin] = cached
+        return true
+    }
+}
+
+extension WorkspaceVersionObservation {
+    /// Record a version read live from a listed workspace as its newest sighting. A repeat of the same version
+    /// within a minute is not written again, so the list's minute-by-minute reads do not rewrite storage each time.
+    static func seen(_ version: String, origin: String, at now: Date, into values: inout [String: Self]) -> Bool {
+        if let previous = values[origin], previous.version == version, now.timeIntervalSince(previous.observedAt) < 60,
+           previous.observedAt <= now { return false }
+        values[origin] = Self(version: version, observedAt: now)
         return true
     }
 }
@@ -260,6 +317,37 @@ struct WorkspaceCloudDirectory {
         workspaces.append(workspace)
         // Reading one credential doesn't establish that the full directory is readable.
         if access == .empty { access = .available }
+    }
+}
+
+/// Whether this Mac build may use iCloud Keychain at all. A Mac app reads and writes synced sign-ins only when it was
+/// signed with a provisioning profile that grants its Keychain group; the build records that as `HeinzelCloudSignIn`.
+enum CloudSignInCapability {
+    static let infoKey = "HeinzelCloudSignIn"
+
+    enum Summary: Equatable { case checking, notInBuild, unavailable, empty, available }
+
+    static func enabled(_ info: [String: Any]?) -> Bool { info?[infoKey] as? String == "YES" }
+
+    /// An unentitled Mac app sees an empty Keychain, which must not read as "no sign-ins were shared".
+    static func summary(buildEnabled: Bool, access: WorkspaceCloudDirectory.Access) -> Summary {
+        guard buildEnabled else { return .notInBuild }
+        switch access {
+        case .checking: return .checking
+        case .unavailable: return .unavailable
+        case .empty: return .empty
+        case .available: return .available
+        }
+    }
+
+    static func detail(_ summary: Summary) -> String {
+        switch summary {
+        case .checking: "Checking iCloud Keychain"
+        case .notInBuild: "Off: this app build is not signed for iCloud Keychain."
+        case .unavailable: "iCloud Keychain could not be read"
+        case .empty: "Keychain is readable. No synced sign-ins on this device."
+        case .available: "Synced workspace sign-ins are readable"
+        }
     }
 }
 
@@ -370,5 +458,205 @@ enum WorkspaceKeychain {
     static func remove(address: String) -> Bool {
         let result = SecItemDelete(query(address: address) as CFDictionary)
         return result == errSecSuccess || result == errSecItemNotFound
+    }
+}
+
+/// One stable order for the directory: by display name, case- and locale-aware, then by address.
+/// Reachability never reorders rows, so the list does not jump while probes arrive.
+enum WorkspaceDirectoryOrder {
+    static func sorted(_ rows: [RecentWorkspace]) -> [RecentWorkspace] {
+        rows.sorted { lhs, rhs in
+            switch lhs.name.localizedStandardCompare(rhs.name) {
+            case .orderedAscending: true
+            case .orderedDescending: false
+            case .orderedSame: lhs.address < rhs.address
+            }
+        }
+    }
+}
+
+/// Live reachability per workspace. A result counts only while it is younger than `freshness`; an iCloud record,
+/// a saved workspace or an old success never reads as Online.
+struct WorkspaceReachabilityLedger {
+    static let freshness: TimeInterval = 30
+    static let interval: TimeInterval = 15
+
+    struct Entry {
+        let probe: WorkspaceHostProbe
+        let at: Date
+    }
+
+    private(set) var entries: [URL: Entry] = [:]
+    private(set) var probing: Set<URL> = []
+    private(set) var liveVersions: [URL: (version: String, at: Date)] = [:]
+
+    mutating func begin(_ origins: [URL]) { probing.formUnion(origins) }
+
+    mutating func record(_ probe: WorkspaceHostProbe, for origin: URL, at now: Date) {
+        probing.remove(origin)
+        entries[origin] = Entry(probe: probe, at: now)
+        if probe.reachability != .online || probe.issue != nil { liveVersions.removeValue(forKey: origin) }
+    }
+
+    mutating func recordVersion(_ version: String, for origin: URL, at now: Date) {
+        liveVersions[origin] = (version, now)
+    }
+
+    mutating func forget(_ origin: URL) {
+        entries.removeValue(forKey: origin)
+        probing.remove(origin)
+    }
+
+    mutating func reset() {
+        entries.removeAll()
+        probing.removeAll()
+    }
+
+    func fresh(_ origin: URL, now: Date) -> WorkspaceHostProbe? {
+        guard let entry = entries[origin], now.timeIntervalSince(entry.at) <= Self.freshness,
+              entry.at <= now.addingTimeInterval(1) else { return nil }
+        return entry.probe
+    }
+
+    func freshResults(now: Date) -> [URL: WorkspaceHostProbe] {
+        entries.compactMapValues { entry in
+            now.timeIntervalSince(entry.at) <= Self.freshness ? entry.probe : nil
+        }
+    }
+
+    func isReachable(_ origin: URL, now: Date) -> Bool {
+        guard let probe = fresh(origin, now: now) else { return false }
+        return probe.reachability == .online && probe.issue == nil
+    }
+
+    /// A version read live from the backend while it is reachable; `nil` means only a recorded one may be shown.
+    func liveVersion(_ origin: URL, now: Date) -> String? {
+        guard isReachable(origin, now: now), let live = liveVersions[origin],
+              now.timeIntervalSince(live.at) <= 10 * 60 else { return nil }
+        return live.version
+    }
+
+    /// How often a listed, reachable workspace is asked for its version while the list stays visible.
+    static let versionInterval: TimeInterval = 60
+
+    /// `force` is set when the list appears or is pulled to refresh: every reachable row reads its version again.
+    func needsVersionRead(_ origin: URL, now: Date, force: Bool = false) -> Bool {
+        guard !force, let live = liveVersions[origin] else { return true }
+        return now.timeIntervalSince(live.at) >= Self.versionInterval
+    }
+
+    /// Probe every listed workspace, at most `width` at a time, through `prober`.
+    @MainActor
+    static func probeAll(_ origins: [URL], width: Int = 3, now: @escaping () -> Date = Date.init,
+                         prober: @escaping @Sendable (URL) async -> WorkspaceHostProbe,
+                         isCurrent: () -> Bool,
+                         record: (URL, WorkspaceHostProbe, Date) -> Void) async {
+        var pending = origins.makeIterator()
+        await withTaskGroup(of: (URL, WorkspaceHostProbe).self) { group in
+            func enqueue(_ origin: URL) {
+                group.addTask { (origin, await prober(origin)) }
+            }
+            for _ in 0..<max(1, width) { if let origin = pending.next() { enqueue(origin) } }
+            for await (origin, result) in group {
+                guard !Task.isCancelled, isCurrent() else { group.cancelAll(); return }
+                record(origin, result, now())
+                if let origin = pending.next() { enqueue(origin) }
+            }
+        }
+    }
+}
+
+/// The status line of a directory row: live reachability first, then the one problem to act on.
+enum WorkspaceRowStatus {
+    static func text(network: Bool?, fresh: WorkspaceHostProbe?, probing: Bool, needsSignIn: Bool) -> String {
+        if network == false { return "No network on this device" }
+        guard let fresh else { return probing || network == true ? "Checking…" : "Unknown" }
+        if fresh.reachability == .online && fresh.issue == nil {
+            return needsSignIn ? "Online · Sign in" : "Online"
+        }
+        return ["Not reachable", fresh.issue.flatMap(problem)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// A short instruction for the problem; reachability itself is already in the first part.
+    static func problem(_ issue: WorkspaceProblem) -> String? {
+        switch issue {
+        case .offline, .unavailable, .slow, .interrupted: nil
+        case .serviceUnavailable: "Service unavailable"
+        case .signIn: "Sign in"
+        case .denied: "Access denied"
+        case .wrongAddress: "Check the address"
+        case .insecure: "Certificate problem"
+        }
+    }
+}
+
+/// The version beside a workspace name. Only a live read is shown plainly; a recorded one says when it was seen.
+enum WorkspaceVersionLabel {
+    static func text(live: String?, recorded: WorkspaceVersionObservation?) -> String {
+        text(live: live, recorded: recorded, now: .now)
+    }
+
+    static func text(live: String?, recorded: WorkspaceVersionObservation?, now: Date) -> String {
+        if let live { return "v" + live }
+        guard let recorded else { return "Version unknown" }
+        return "v" + recorded.version + " · " + note(recorded, now: now)
+    }
+
+    /// The suffix of a recorded version, shown after it: how long ago this device last saw that version.
+    static func note(_ recorded: WorkspaceVersionObservation) -> String { note(recorded, now: .now) }
+
+    static func note(_ recorded: WorkspaceVersionObservation, now: Date) -> String {
+        "last seen " + ago(recorded.observedAt, now: now)
+    }
+
+    static func accessibility(live: String?, recorded: WorkspaceVersionObservation?, now: Date = .now) -> String {
+        if let live { return "Server version " + live }
+        guard let recorded else { return "Server version unknown" }
+        return "Server version " + recorded.version + ", " + note(recorded, now: now)
+    }
+
+    /// "3 days ago", "2 hours ago"; a moment in the future (a changed clock) reads as "just now".
+    private static func ago(_ date: Date, now: Date) -> String {
+        guard now.timeIntervalSince(date) >= 60 else { return "just now" }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        formatter.dateTimeStyle = .numeric
+        return formatter.localizedString(for: date, relativeTo: now)
+    }
+}
+
+/// When the live probe sees the recovering workspace reachable again, start it over once: drop the stale recovery,
+/// reload the page, and let the monitor confirm it. A reachable host that still fails is retried at most every minute.
+struct WorkspaceRecoveryRestart {
+    static let retryAfter: TimeInterval = 60
+    private var wasReachable: Bool?
+    private var lastRestart: Date?
+
+    mutating func observe(reachable: Bool, recovering: Bool, now: Date) -> Bool {
+        defer { wasReachable = reachable }
+        guard recovering, reachable else { return false }
+        if wasReachable != true || lastRestart.map({ now.timeIntervalSince($0) >= Self.retryAfter }) ?? true {
+            lastRestart = now
+            return true
+        }
+        return false
+    }
+
+    mutating func reset() {
+        wasReachable = nil
+        lastRestart = nil
+    }
+}
+
+/// Which WebKit data records belong to a removed workspace. WebKit groups data by registrable domain, so a record
+/// shared with another known workspace (two Macs on one tailnet) is kept rather than signing that one out.
+enum WorkspaceSiteData {
+    static func recordsToRemove(host: String, keeping others: [String], records: [String]) -> Set<String> {
+        func covers(_ name: String, _ host: String) -> Bool {
+            let name = name.lowercased(), host = host.lowercased()
+            return host == name || host.hasSuffix("." + name)
+        }
+        let kept = others.filter { $0.lowercased() != host.lowercased() }
+        return Set(records.filter { name in covers(name, host) && !kept.contains { covers(name, $0) } })
     }
 }

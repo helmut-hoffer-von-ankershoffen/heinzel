@@ -1,0 +1,3250 @@
+{
+  "total_count": 67,
+  "jobs": [
+    {
+      "id": 139328105391,
+      "name": "Main batch admission",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144428,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Resolve the aggregate base and any explicit batch delegation",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328107547,
+      "name": "Conventional commits",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328107747,
+      "name": "Stop after dependency-review failure",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328107881,
+      "name": "Dependency review",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328107955,
+      "name": "Stop after commits failure",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328191898,
+      "name": "Secret scan",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144429,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Scan the history for credentials (gitleaks pinned in scripts/tools.toml, checksum verified)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328191974,
+      "name": "Quarantine registry",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144430,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make quarantine-check",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328192022,
+      "name": "Changed paths",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144431,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Select the lane, Linux for a push to main and macOS for its coalesced dispatch",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Select bounded scheduled main maintenance",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Recognize the canonical open release candidate",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run the complete CI workload without an external admission plan",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Heinzel Notifier is built always, except on a pull request that leaves its sources alone",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328194112,
+      "name": "Main batch delegated to ${{ needs.admission.outputs.run }}",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328395072,
+      "name": "Dependency audit",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144432,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make audit",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395090,
+      "name": "Test (macos-latest, Python 3.15, unit)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144480,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Select the locked wheel Node without executing it",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Inspect the Linux user manager without starting services",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Unit and integration tests (unit first, 4 workers, stop at the first failure)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395109,
+      "name": "make setup (ubuntu-24.04-arm)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144441,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make setup",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make doctor",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Every pinned tool, for every platform, still downloads and matches its checksum",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395115,
+      "name": "Coverage",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144435,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install dependencies with the verified PyYAML compatibility build (no 3.15 wheel)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Select the locked wheel Node without executing it",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make test",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Enforce coverage and record the measured total",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Name the least covered files for the Coverage floor verdict",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395133,
+      "name": "make setup (macos-latest)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144513,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make setup",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make doctor",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Every pinned tool, for every platform, still downloads and matches its checksum",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395172,
+      "name": "Test (ubuntu-24.04, Python 3.15, integration)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144438,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Select the locked wheel Node without executing it",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Inspect the Linux user manager without starting services",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Unit and integration tests (unit first, 4 workers, stop at the first failure)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395182,
+      "name": "make setup (ubuntu-24.04)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144437,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make setup",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make doctor",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Every pinned tool, for every platform, still downloads and matches its checksum",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395236,
+      "name": "Test (ubuntu-24.04, Python 3.15, unit)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144433,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Select the locked wheel Node without executing it",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Inspect the Linux user manager without starting services",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Unit and integration tests (unit first, 4 workers, stop at the first failure)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395247,
+      "name": "Test (macos-latest, Python 3.15, integration)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144467,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Select the locked wheel Node without executing it",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Inspect the Linux user manager without starting services",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Unit and integration tests (unit first, 4 workers, stop at the first failure)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395328,
+      "name": "Performance tests",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144436,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install dependencies with the verified PyYAML compatibility build (no 3.15 wheel)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make test-perf",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395479,
+      "name": "macOS-specific tests",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144463,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install what the tests need, and no more",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run uv run --frozen --no-sync --no-build python scripts/ci_node.py",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Select Xcode with the macOS 15 SDK or newer",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make notifier",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Tests that only exercise macOS behaviour (marker macos_specific)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run Apple fixtures without skips",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Compile the unsigned Swift Mac Release target",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395481,
+      "name": "Electron (ubuntu-24.04)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144439,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Require Apple silicon for macOS CI",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install the locked Electron package and native runtime",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Build and verify unsigned native package",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Archive the release candidate's desktop apps and bind their manifests",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Configure Linux Electron sandbox helper",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Linux Electron native window smoke test",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "macOS Electron native window smoke test",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395494,
+      "name": "Optional source plugins",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144442,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make --no-print-directory -C .plugin-tooling plan BASE=\"$BASE\" CONTRACT=\"$CONTRACT\" > plan.json",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395518,
+      "name": "Electron (macos-latest)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144455,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Require Apple silicon for macOS CI",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install the locked Electron package and native runtime",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Build and verify unsigned native package",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Archive the release candidate's desktop apps and bind their manifests",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Configure Linux Electron sandbox helper",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Linux Electron native window smoke test",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "macOS Electron native window smoke test",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395529,
+      "name": "Plugin SDK candidate",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144445,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Build core artifacts for isolated consumer checks",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395554,
+      "name": "Plugin template",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144444,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make template-test AUDIT=1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395574,
+      "name": "Quarantine plan",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144448,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make --no-print-directory quarantine-plan >> \"$GITHUB_OUTPUT\"",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395587,
+      "name": "Lint, contracts and types",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144451,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Require the confidential terms",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make lint",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make managed-backend-setup",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make managed-backend-static",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run make managed-backend-check",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make typecheck",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make test-web",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395616,
+      "name": "Heinzel Notifier (macOS app)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144477,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make notifier",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Real launches leave no process behind (ADR 0043)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Pack the app, keeping its executable bit and signature",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395662,
+      "name": "End-to-end web-1 (ubuntu-24.04)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144443,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Use Ubuntu's primary archive for browser dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Select the verified alternate mirror for Ubuntu browser dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install browser runtimes and host dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make test-e2e SUITE=web-1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395680,
+      "name": "End-to-end cli (ubuntu-24.04)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144447,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Use Ubuntu's primary archive for browser dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Select the verified alternate mirror for Ubuntu browser dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Install browser runtimes and host dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run make test-e2e SUITE=cli",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395695,
+      "name": "End-to-end supervised (ubuntu-24.04)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144446,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Use Ubuntu's primary archive for browser dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Select the verified alternate mirror for Ubuntu browser dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install browser runtimes and host dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make test-e2e SUITE=supervised",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395785,
+      "name": "End-to-end web-1 (macos-latest)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144507,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Use Ubuntu's primary archive for browser dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Select the verified alternate mirror for Ubuntu browser dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Install browser runtimes and host dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make test-e2e SUITE=web-1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395842,
+      "name": "End-to-end supervised (macos-latest)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144514,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Use Ubuntu's primary archive for browser dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Select the verified alternate mirror for Ubuntu browser dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Install browser runtimes and host dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make test-e2e SUITE=supervised",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395876,
+      "name": "End-to-end web-2 (macos-latest)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144476,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Use Ubuntu's primary archive for browser dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Select the verified alternate mirror for Ubuntu browser dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Install browser runtimes and host dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make test-e2e SUITE=web-2",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395911,
+      "name": "End-to-end web-3 (macos-latest)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144468,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Use Ubuntu's primary archive for browser dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Select the verified alternate mirror for Ubuntu browser dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Install browser runtimes and host dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make test-e2e SUITE=web-3",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395963,
+      "name": "End-to-end web-2 (ubuntu-24.04)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144449,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Use Ubuntu's primary archive for browser dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Select the verified alternate mirror for Ubuntu browser dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install browser runtimes and host dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make test-e2e SUITE=web-2",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328395976,
+      "name": "End-to-end web-3 (ubuntu-24.04)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144450,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Use Ubuntu's primary archive for browser dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Select the verified alternate mirror for Ubuntu browser dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install browser runtimes and host dependencies",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make test-e2e SUITE=web-3",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328396061,
+      "name": "End-to-end cli (macos-latest)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144508,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reuse the browsers this lockfile's Playwright installs",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Use Ubuntu's primary archive for browser dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Select the verified alternate mirror for Ubuntu browser dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Install browser runtimes and host dependencies",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run make test-e2e SUITE=cli",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328397031,
+      "name": "Sonar ratings",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328397161,
+      "name": "Main batch focused scope (${{ needs.admission.outputs.base }})",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328397593,
+      "name": "Focused tests (${{ matrix.lane }})",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328397852,
+      "name": "Dispatch the coalesced macOS main run",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328398069,
+      "name": "Release candidate source",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328398454,
+      "name": "macOS smoke",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328398488,
+      "name": "Site tests",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328543624,
+      "name": "Stop after audit failure",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328570741,
+      "name": "Public contract consumers",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144452,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make plan CONTRACT=core:plugin-api@1 CORE=\"$(realpath candidate/*.whl)\" > plan.json",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328679246,
+      "name": "Source plugin (${{ matrix.name }})",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328696842,
+      "name": "Quarantine (${{ matrix.os }})",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139328890803,
+      "name": "Consumer (heinzel-google)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144473,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test one consumer against the built public contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328890806,
+      "name": "Consumer (heinzel-example)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144472,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test one consumer against the built public contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328890853,
+      "name": "Consumer (heinzel-github)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144464,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test one consumer against the built public contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328890862,
+      "name": "Consumer (heinzel-resource)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144453,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test one consumer against the built public contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328890871,
+      "name": "Consumer (heinzel-atlassian)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144459,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test one consumer against the built public contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328890882,
+      "name": "Consumer (heinzel-issues)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144465,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test one consumer against the built public contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328890883,
+      "name": "Consumer (heinzel-slack)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144471,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test one consumer against the built public contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328890899,
+      "name": "Consumer (heinzel-weather)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144460,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test one consumer against the built public contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328890902,
+      "name": "Consumer (heinzel-tailscale)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144461,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test one consumer against the built public contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328890922,
+      "name": "Consumer (heinzel-zoom)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144469,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test one consumer against the built public contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328890929,
+      "name": "Consumer (heinzel-clock)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144458,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test one consumer against the built public contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139328890943,
+      "name": "Consumer (heinzel-theme)",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144454,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test one consumer against the built public contract",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.core-bootstrap/.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Check out this exact core revision's bootstrap action",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139329088460,
+      "name": "Stop after secrets failure",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139330370052,
+      "name": "Stop after lint failure",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139331799962,
+      "name": "Coverage floor",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139332355476,
+      "name": "Build",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144479,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Unpack Heinzel Notifier into the package",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run make build",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check the wheel ships the changelog",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check the wheel ships the attributions",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check the wheel ships the web app",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check the wheel ships Heinzel Notifier",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-uv",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 139336991819,
+      "name": "Stop after setup failure",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 139339450442,
+      "name": "CI OK",
+      "run_id": 45649037679,
+      "head_sha": "c51a98c649fae65516ac0b26bef8fc3c11476419",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "runner_id": 1000144516,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Fail if any required job failed, naming each with its verdict",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Require successful focused workload and all owning checks",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Require the complete direct CI workload",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ]
+}

@@ -15,7 +15,18 @@ A line can wrap (GitHub and editors wrap long bodies): the lines that follow, up
 its own conventional type, linking the member pull request and the combine as `(#659 as a link, via #679 as a link)`.
 An introduction that only says "combine of" is rewritten from the members' feature and fix titles.
 
-Usage: uv run --script scripts/changelog_combines.py CHANGELOG.md --version X.Y.Z [--repo DIR]
+An integration pull request (a release assembled on an `integrate/*` branch) lands the same way. Its squash body
+lists each change as `scripts/integration_changelog.py` writes it, optionally as a list item, with the change's own
+pull request number when it had one:
+
+    - Integrates fix(web): keep closed browser tabs closed (#1003)
+
+Its entries link the change's pull request if any and the integration as `via #997`. A written introduction is kept.
+The block's closing `Maintenance: N changes ...` line becomes one entry under "Maintenance".
+`--body SHA=FILE` reads a commit's message from FILE instead of git: that corrects a published section whose squash
+body predates the list.
+
+Usage: uv run --script scripts/changelog_combines.py CHANGELOG.md --version X.Y.Z [--repo DIR] [--body SHA=FILE]
 """
 
 import argparse
@@ -27,7 +38,13 @@ from pathlib import Path
 from typing import Protocol
 
 MEMBER = re.compile(r"^Combines #(?P<number>\d+) (?P<subject>\S.*)$")
-SUBJECT = re.compile(r"^(?P<type>[a-z]+)(?:\((?P<scope>[^)]+)\))?(?P<breaking>!)?: (?P<title>\S.*?)(?: \(#\d+\))?$")
+# Only a conventional subject starts an integrated change, so a wrapped title that begins with "Integrates" continues.
+INTEGRATED = re.compile(r"^(?:[-*] )?Integrates (?P<subject>[a-z]+(?:\([^)]+\))?!?: \S.*)$")
+SUBJECT = re.compile(
+    r"^(?P<type>[a-z]+)(?:\((?P<scope>[^)]+)\))?(?P<breaking>!)?: (?P<title>\S.*?)(?: \(#(?P<number>\d+)\))?$"
+)
+# What `integration_changelog.py` appends for the record and the changelog leaves out: `[bead abc12]`.
+REFS = re.compile(r"(?: \[bead [^\]]+\])+$")
 
 
 class BodyOf(Protocol):
@@ -60,15 +77,21 @@ GROUPS = {
     "chore": "🧹 Miscellaneous",
     "style": "🧹 Miscellaneous",
 }
-ORDER = list(dict.fromkeys(GROUPS.values()))
+MAINTENANCE_GROUP = "🧹 Maintenance"
+ORDER = [*dict.fromkeys(GROUPS.values()), MAINTENANCE_GROUP]
+# The count `integration_changelog.py` ends its block with: build, CI and test changes are counted, not listed.
+MAINTENANCE = re.compile(r"(?m)^Maintenance: (?P<count>\d+) changes?\b")
 INTRO_ITEMS = 4
 
 
 @dataclass(frozen=True)
 class Member:
-    """One member pull request of a combine, from its `Combines #N type(scope): title` line."""
+    """One member of a combine (`Combines #N type(scope): title`) or of an integration (`Integrates type: title`).
 
-    number: int
+    An integrated change has a number only when it landed through a pull request of its own.
+    """
+
+    number: int | None
     type: str
     scope: str | None
     breaking: bool
@@ -85,17 +108,24 @@ class Member:
 
 
 def members(body: str) -> list[Member]:
-    """The members a combine commit's body lists; lines that are no conventional subject are skipped."""
+    """The members a combine or integration commit's body lists; lines that are no conventional subject are skipped."""
     found: list[Member] = []
     pending: list[str] | None = None
 
     def flush() -> None:
         if pending is None:
             return
-        number, subject = pending[0], " ".join(pending[1:])
+        number, subject = pending[0], REFS.sub("", " ".join(pending[1:]))
         if match := SUBJECT.match(subject):
+            own = number or match["number"]
             found.append(
-                Member(int(number), match["type"], match["scope"], bool(match["breaking"]), match["title"].strip())
+                Member(
+                    int(own) if own else None,
+                    match["type"],
+                    match["scope"],
+                    bool(match["breaking"]),
+                    match["title"].strip(),
+                )
             )
 
     for raw in body.splitlines():
@@ -103,7 +133,10 @@ def members(body: str) -> list[Member]:
         if match := MEMBER.match(line):
             flush()
             pending = [match["number"], match["subject"].strip()]
-        elif pending is not None and line and not line.startswith(("<!--", "Combines")):
+        elif match := INTEGRATED.match(line):
+            flush()
+            pending = ["", match["subject"].strip()]
+        elif pending is not None and line and not line.startswith(("<!--", "Combines", "- ", "* ")):
             pending.append(line)
         else:
             flush()
@@ -116,9 +149,21 @@ def entry(member: Member, combine: str | None, commit_url: str, sha: str) -> str
     """One changelog entry for a member, linking its pull request and the combine that landed it."""
     pull = commit_url.rsplit("/commit/", 1)[0] + "/pull/"
     scope = f"**{member.scope}:** " if member.scope else ""
-    via = f", via [\x23{combine}]({pull}{combine})" if combine else ""
+    links = [f"[\x23{member.number}]({pull}{member.number})"] if member.number is not None else []
+    if combine:
+        links.append(f"via [\x23{combine}]({pull}{combine})")
     title = member.title[:1].upper() + member.title[1:]
-    return f"- {scope}{title} ([\x23{member.number}]({pull}{member.number}){via}) ([{sha[:7]}]({commit_url}))"
+    refs = f" ({', '.join(links)})" if links else ""
+    return f"- {scope}{title}{refs} ([{sha[:7]}]({commit_url}))"
+
+
+def maintenance_entry(count: int, combine: str | None, commit_url: str) -> str:
+    """The one entry that counts an integration's build, CI, test and tooling changes."""
+    pull = commit_url.rsplit("/commit/", 1)[0] + "/pull/"
+    sha = commit_url.rsplit("/", 1)[1]
+    via = f" (via [\x23{combine}]({pull}{combine}))" if combine else ""
+    noun = "change" if count == 1 else "changes"
+    return f"- {count} {noun} to build, CI, tests and tooling{via} ([{sha[:7]}]({commit_url}))"
 
 
 def intro(combines: list[list[Member]]) -> str:
@@ -172,8 +217,10 @@ def expand(changelog: str, version: str, body_of: BodyOf) -> str:
         if not line.strip() or current is None:
             continue
         match = ENTRY.match(line)
-        found = members(body_of(match["sha"])) if match else []
-        if not found:
+        body = body_of(match["sha"]) if match else ""
+        found = members(body)
+        counted = MAINTENANCE.search(body)
+        if match is None or not (found or counted):
             groups[current].append(line)
             continue
         # git-cliff turned the squash suffix "(#679)" into a linked number: the combine's own.
@@ -181,6 +228,8 @@ def expand(changelog: str, version: str, body_of: BodyOf) -> str:
         pr = combine.group(1) if combine else None
         for member in found:
             groups.setdefault(member.group, []).append(entry(member, pr, match["url"], match["sha"]))
+        if counted:
+            groups.setdefault(MAINTENANCE_GROUP, []).append(maintenance_entry(int(counted["count"]), pr, match["url"]))
         expanded.append(found)
     if not expanded:
         return changelog
@@ -209,16 +258,41 @@ def git_body(repo: Path) -> BodyOf:
     return body
 
 
+def with_bodies(files: list[str], fallback: BodyOf) -> BodyOf:
+    """Read the messages of the commits named by `SHA=FILE` from their files and every other one from `fallback`.
+
+    A SHA may be abbreviated; it names every commit whose full SHA starts with it.
+
+    Raises:
+        ValueError: If an item is not `SHA=FILE`.
+    """
+    given: dict[str, str] = {}
+    for item in files:
+        sha, sep, path = item.partition("=")
+        if not sep or not re.fullmatch(r"[0-9a-f]{7,40}", sha):
+            msg = f"--body takes SHA=FILE, not {item!r}"
+            raise ValueError(msg)
+        given[sha] = Path(path).read_text(encoding="utf-8")
+
+    def body(sha: str) -> str:
+        found = [text for prefix, text in given.items() if sha.startswith(prefix) or prefix.startswith(sha)]
+        return found[0] if found else fallback(sha)
+
+    return body
+
+
 def main(argv: list[str] | None = None) -> int:
     """Rewrite the changelog in place."""
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("changelog", type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--repo", type=Path, default=Path())
+    parser.add_argument("--body", action="append", default=[], metavar="SHA=FILE")
     args = parser.parse_args(argv)
     try:
-        text = expand(args.changelog.read_text(encoding="utf-8"), args.version, git_body(args.repo))
-    except (ValueError, subprocess.CalledProcessError) as exc:
+        body_of = with_bodies(args.body, git_body(args.repo))
+        text = expand(args.changelog.read_text(encoding="utf-8"), args.version, body_of)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(exc, file=sys.stderr)
         return 1
     args.changelog.write_text(text, encoding="utf-8")

@@ -2,7 +2,7 @@
 // whole app, so the sidebar's button, the settings and the engine that plays agree without a provider.
 // Play needs a gesture: browsers allow audio only after one, and the person decides when a stream's host is contacted.
 import { useSyncExternalStore } from "react";
-import { albumAction, albumState, dismissAlbum, leaveAlbum, nativeAlbum } from "./album";
+import { albumState, dismissAlbum, leaveAlbum, nativeAlbum, releaseAlbumPlayback } from "./album";
 import { Ducker } from "./machine";
 
 export type SoundState = {
@@ -65,9 +65,9 @@ function gesture(): boolean {
  */
 export function play(soundscape?: string): boolean {
   if (!gesture()) return false;
-  if (nativeAlbum() && (state.albumSelected || albumState()?.playing)) {
+  if (nativeAlbum() && (state.albumSelected || albumState()?.playing || albumState()?.active)) {
     const request = ++playbackRequest;
-    void albumAction("pausePlayback").then((answer) => {
+    void releaseAlbumPlayback().then((answer) => {
       if (request === playbackRequest && answer && !answer.playing) {
         set({ albumSelected: false, playing: true, started: true, soundscape: soundscape ?? null, problem: null });
       }
@@ -84,7 +84,7 @@ export function play(soundscape?: string): boolean {
  */
 export function resume(soundscape: string): void {
   // Media callbacks and reload receipts have no fresh native activation grant.
-  if (state.albumSelected || albumState()?.playing) return;
+  if (state.albumSelected || albumState()?.playing || albumState()?.active) return;
   set({ playing: true, started: true, soundscape, problem: null });
 }
 
@@ -98,7 +98,7 @@ export function stop(): void {
   ducker.stop();
   if (state.albumSelected) {
     dismissAlbum();
-    void albumAction("pausePlayback");
+    void releaseAlbumPlayback();
   }
   set({ albumSelected: false, playing: false, started: false, soundscape: null });
 }
@@ -145,10 +145,20 @@ export function selectAlbum(cover = true): void {
   set({ albumSelected: true, albumCover: cover, playing: false, started: false, soundscape: null });
 }
 
+/** The album cover or the current track's art, as the host shows it now; nothing else about the session changes. */
+export function showAlbumCover(cover: boolean): void {
+  if (state.albumSelected && state.albumCover !== cover) set({ albumCover: cover });
+}
+
+/** The host has already stopped. A passive update cannot issue a new transport command. */
+export function finishAlbumSession(): void {
+  if (state.albumSelected) set({ albumSelected: false });
+}
+
 /** Close immediately; native completion cannot reopen a dismissed player. */
 export async function closeAlbum(): Promise<void> {
   dismissAlbum();
   set({ albumSelected: false });
   stop();
-  await albumAction("pausePlayback");
+  await releaseAlbumPlayback();
 }

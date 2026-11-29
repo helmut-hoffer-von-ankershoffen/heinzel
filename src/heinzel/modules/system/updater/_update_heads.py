@@ -1,5 +1,10 @@
 """The update service's heads: the daemon, the web server and the desktop app after an install."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system.updater._update_rules",
+]
+
 import json
 import logging
 import platform
@@ -15,6 +20,7 @@ from heinzel.kernel import (
     HeadRefresh,
 )
 from heinzel.kernel._desktop_app import DesktopApp
+from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._desktop_update_promise import promise_update_on_quit
 from heinzel.kernel._logging import log_event, step
 from heinzel.modules.system._models import UpdateResult
@@ -51,6 +57,8 @@ class UpdateHeads(UpdateCore):
     """Refreshes the daemon, the web server and the desktop app after an install."""
 
     def _receipt(self) -> dict[str, object]:
+        if desktop_isolated():
+            return {}
         with suppress(OSError, ValueError, RuntimeError):
             text = self._home_file(DESKTOP_RECEIPT)
             found: object = json.loads(text) if text is not None else {}
@@ -274,7 +282,7 @@ class UpdateHeads(UpdateCore):
     def _desktop_installed(self) -> bool:
         """Whether a desktop app is here: one hz recorded, or one in Applications that hz did not install."""
         try:
-            if platform.system() != "Darwin":
+            if desktop_isolated() or platform.system() != "Darwin":
                 return False
             return self._home_file(DESKTOP_RECEIPT) is not None or self._found() is not None
         except (OSError, RuntimeError):  # no home to look in: nothing is claimed about a desktop app

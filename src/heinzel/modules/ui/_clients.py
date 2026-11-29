@@ -10,14 +10,16 @@ from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter
 from rich.text import Text
 
 from heinzel import HeinzelError
-from heinzel.modules.system.lifecycle._service import WebService, WebStatus
+from heinzel.modules.system.lifecycle._service import WebService
+from heinzel.modules.system.lifecycle._web_models import WebStatus
 
 
 class ClientLabels(BaseModel):
     """Labels are claims even when a device credential was validated."""
 
-    flavor: Literal["native", "electron", "unknown"] = Field(
-        default="unknown", description="Desktop client type reported by the client, or unknown if omitted."
+    flavor: Literal["native", "electron", "ios", "unknown"] = Field(
+        default="unknown",
+        description="App kind reported by the client: native (Mac), ios, electron, or unknown if omitted.",
     )
     machine: str = Field(default="unknown", max_length=64, description="Machine label supplied by the client.")
     app_version: str = Field(
@@ -25,6 +27,9 @@ class ClientLabels(BaseModel):
     )
     backend_version: str = Field(
         default="unknown", max_length=64, description="Backend version reported by the client, or unknown if omitted."
+    )
+    platform: Literal["mac", "iphone", "ipad", "unknown"] = Field(
+        default="unknown", description="Platform the client reported (mac, iphone, ipad), or unknown if omitted."
     )
 
 
@@ -44,8 +49,9 @@ class ClientObservation(BaseModel):
     device_id: str | None = Field(
         default=None, description="Validated device credential ID, or null for observations grouped by session labels."
     )
-    platform: Literal["unknown"] = Field(
-        default="unknown", description="Platform of the observed client. The server currently reports unknown."
+    platform: Literal["mac", "iphone", "ipad", "electron", "unknown"] = Field(
+        default="unknown",
+        description="Platform the client's kind and self-reported label agree on, or unknown.",
     )
     last_seen: AwareDatetime | None = Field(
         default=None, description="Latest observed successful authenticated API use, or null when not supplied."
@@ -121,16 +127,15 @@ def render_status(result: UiStatus) -> Text:
     """Plain text preserves the service fields and labels the limits of request evidence."""
     fields = result.model_dump(exclude={"client_observations", "client_observations_status"})
     lines = [f"{key}: {value}" for key, value in fields.items()]
-    lines.append(f"Desktop observations: {result.client_observations_status}")
+    lines.append(f"App observations: {result.client_observations_status}")
     lines.append("Self-reported labels; successful API requests, not open/live connections.")
     lines.append("Fresh: within two hours; stale: within 30 days. History clears on restart.")
-    lines.append(" Platform, transport and capabilities are unknown.")
     if result.client_observations_status == "available" and not result.client_observations:
-        lines.append("No retained desktop observations; older or unlabelled clients may be absent.")
+        lines.append("No retained app observations; older or unlabelled clients may be absent.")
     for row in result.client_observations:
         labels = row.labels
         lines.append(
-            f"{labels.flavor} | {labels.machine} | app {labels.app_version} | {row.presence} | "
+            f"{row.platform} | {labels.flavor} | {labels.machine} | app {labels.app_version} | {row.presence} | "
             f"last observed use: {row.last_seen.isoformat() if row.last_seen else 'unknown'} | "
             f"identity: {row.identity_provenance}"
         )

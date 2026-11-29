@@ -1,13 +1,22 @@
 """The system module: what is installed and how it is configured."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._models",
+    "heinzel.modules.system._tools",
+    "heinzel.modules.system.config._service",
+    "heinzel.modules.system.updater._adapter_state",
+    "heinzel.modules.system.updater._announced",
+]
+
 import os
 from datetime import UTC, datetime, timedelta
+from subprocess import SubprocessError
 from typing import Annotated, Literal
 
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import Homebrew, Kernel, ManualInstall, Module, Progress, __version__
+from heinzel import HeinzelError, Homebrew, Kernel, ManualInstall, Module, Progress, __version__
 from heinzel.kernel import (
     KERNEL_SECTION,
     CoreMetadataVerifier,
@@ -294,7 +303,8 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
     prerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:
-    `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait.
+    `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. The output
+    names the web server's next automatic check and each release it holds back, as the running server says them.
 
     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
     stdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are
@@ -327,7 +337,29 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
         from_app=os.environ.get("HZ_CALLER") == APP_CALLER,
         daemon=daemon,
     )
-    return result.model_copy(update={"automatic": automatic, "plan": shown})
+    return result.model_copy(update={"automatic": _with_schedule(kernel, automatic), "plan": shown})
+
+
+def _with_schedule(kernel: Kernel, automatic: AutomaticUpdates) -> AutomaticUpdates:
+    """`automatic` with what the owned running web server says of its next check and of what it holds back.
+
+    Only the web server knows its next check (it adds a random delay); a time worked out from the interval would be
+    a guess. It is asked over its private control socket, after the same checks as `hz ui status`.
+    """
+    if not automatic.enabled:
+        return automatic
+    from heinzel.modules.system.lifecycle._service import WebService  # noqa: PLC0415 - asked only after an update
+    from heinzel.modules.system.lifecycle._web_models import SCHEDULE_UNAVAILABLE  # noqa: PLC0415 - the same
+
+    try:
+        schedule = kernel.resolve(WebService).update_schedule() if kernel.provides(WebService) else None
+    except (OSError, ValueError, HeinzelError, SubprocessError):
+        schedule = None
+    if schedule is None:
+        return automatic.model_copy(update={"check_hold": SCHEDULE_UNAVAILABLE})
+    return automatic.model_copy(
+        update={"next_check_at": schedule.next_check_at, "check_hold": schedule.hold, "not_accepted": schedule.held}
+    )
 
 
 PLAN_CHANGED = "The plan changed since it was shown, so nothing was changed. This is the plan now."

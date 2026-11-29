@@ -16,6 +16,7 @@ import { api, authorityMiddleware, unwrap } from "@/api/client";
 import {
   useAiAccess,
   useAiKey,
+  useConfig,
   useRemoveAiKey,
   useSetAiAccess,
   useSetAiKey,
@@ -61,8 +62,6 @@ const WORD: Record<SchemaAccessOption["status"], MessageKey> = {
   "needs setup": "aiAccess.state.needsSetup",
   error: "aiAccess.state.error",
 };
-/** A few models Pydantic AI names, offered in the Model API's set-up dialog; any other one can be typed. */
-export const SUGGESTED_MODELS = ["anthropic:claude-sonnet-4-5", "anthropic:claude-haiku-4-5", "openai:gpt-5"];
 
 export function AiAccessSetting() {
   const client = useQueryClient();
@@ -222,11 +221,12 @@ function AllModelsResult({ result }: { result: SchemaAccessTestReport }) {
   );
 }
 
-/** The fields one option's set-up writes, as configuration keys; credentials never go here. */
+/**
+ * The fields one option's set-up writes, as configuration keys; credentials never go here. The model field's
+ * placeholder and list are the server's `suggested` models (the key's listing, else current defaults).
+ */
 const FIELDS: Record<"model" | "gateway", { key: string; label: MessageKey; placeholder: string; list?: string }[]> = {
-  model: [
-    { key: "ai.access.model", label: "aiAccess.setup.model", placeholder: SUGGESTED_MODELS[0] ?? "", list: "models" },
-  ],
+  model: [{ key: "ai.access.model", label: "aiAccess.setup.model", placeholder: "", list: "models" }],
   gateway: [
     {
       key: "ai.access.gateway_status_command",
@@ -420,14 +420,27 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
   const check = useTestAiAccess();
   const kind = option.setup === "gateway" ? "gateway" : "model";
   const fields = FIELDS[kind];
+  const suggested = option.suggested ?? [];
   const [values, setValues] = useState<Record<string, string>>({});
+  // What is stored now: a field starts from it, listed or not, and is saved only when it is changed.
+  const config = useConfig();
+  const stored = Object.fromEntries(
+    fields.map((field) => {
+      const found = config.data?.settings.find((setting) => `${setting.section}.${setting.key}` === field.key);
+      return [field.key, typeof found?.value === "string" ? found.value : ""];
+    }),
+  );
   const [saved, setSaved] = useState(false);
   const [secret, setSecret] = useState("");
   const keyState = useAiKey();
   const storeKey = useSetAiKey();
   const removeKey = useRemoveAiKey();
   const busy = save.isPending || storeKey.isPending;
-  const changesSettings = fields.some((field) => values[field.key]?.trim());
+  const edited = (key: string) => {
+    const value = values[key]?.trim();
+    return value !== undefined && value !== "" && value !== stored[key];
+  };
+  const changesSettings = fields.some((field) => edited(field.key));
   const hasEdits = changesSettings || (kind === "model" && !!secret.trim());
   const changed = () => {
     setSaved(false);
@@ -437,7 +450,7 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
     if (!hasEdits || busy) return;
     for (const field of fields) {
       const value = values[field.key]?.trim();
-      if (value) await save.mutateAsync({ key: field.key, value });
+      if (value && edited(field.key)) await save.mutateAsync({ key: field.key, value });
     }
     if (kind === "model" && secret.trim()) {
       await storeKey.mutateAsync(secret.trim());
@@ -461,8 +474,8 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
             // biome-ignore lint/a11y/noAutofocus: the dialog opens to type its first field
             autoFocus={index === 0}
             list={field.list ? listId : undefined}
-            value={values[field.key] ?? ""}
-            placeholder={field.placeholder}
+            value={values[field.key] ?? stored[field.key] ?? ""}
+            placeholder={field.list ? (suggested[0] ?? "") : field.placeholder}
             disabled={busy}
             onChange={(event) => {
               changed();
@@ -482,7 +495,7 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
       {kind === "model" && (
         <>
           <datalist id={listId}>
-            {SUGGESTED_MODELS.map((model) => (
+            {suggested.map((model) => (
               <option key={model} value={model} />
             ))}
           </datalist>

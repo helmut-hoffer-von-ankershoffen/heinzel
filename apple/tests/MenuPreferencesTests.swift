@@ -25,7 +25,7 @@ struct MenuPreferencesTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let adapter = FakeMenuSystem()
         let model = MenuPreferences(defaults: defaults, system: adapter)
-        precondition(model.shortcut == .standard)
+        precondition(model.shortcut == .standard, "The shipped ⌥Space shortcut stays on by default")
         model.start {}
         model.start {}
         precondition(adapter.calls == ["unregister", "register"])

@@ -6,6 +6,20 @@ Host tools are denied by default, except for bounded private proposal operations
 usage remains unpriced: tokens are recorded, with no dollar cost.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._connected_grants",
+    "heinzel.modules.heinzel._connected_read_set_approvals",
+    "heinzel.modules.heinzel._connected_read_set_reviews",
+    "heinzel.modules.heinzel._connected_read_sets",
+    "heinzel.modules.heinzel._levels",
+    "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._scheduled_notifications",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._session_models",
+    "heinzel.modules.heinzel._subscription_slots",
+    "heinzel.modules.heinzel._turn_activity",
+]
+
 import asyncio
 import shutil
 import time
@@ -14,9 +28,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from pydantic import BaseModel, Field
-
-from heinzel import Config, CurrentUser, HeinzelError, Kernel, Notifications, SessionEvent, SessionWriter, UsageEntry
+from heinzel import Config, CurrentUser, HeinzelError, Kernel, Notifications, SessionEvent, UsageEntry
 from heinzel.kernel import (
     PRIVATE_WRITE,
     AiModelsSource,
@@ -32,8 +44,6 @@ from heinzel.kernel import ProcessOutcome as Outcome
 from heinzel.kernel import run_bounded_process as run_bounded
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.kernel.ai._ai_models import PluginModelChoice, PluginModelError, build_model, choose, list_offers
-from heinzel.modules.heinzel._captured_write_binding import SelectedWriteService
-from heinzel.modules.heinzel._captured_write_tools import DocumentDraftTools
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSetReviews
@@ -45,12 +55,15 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import (
     QUESTION_ASKED,
     BackendBinding,
-    RequestId,
-    SessionId,
-    SessionMessage,
 )
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
-from heinzel.modules.heinzel._turn_activity import ToolActivity, TurnActivityProjection, interactive_turn_id
+from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
+from heinzel.modules.heinzel._user_chat_models import (
+    UserChatAnswer,
+    UserToolActivity,
+    UserTurnResolution,
+    UserTurnState,
+)
 
 if TYPE_CHECKING:
     from pydantic_ai.capabilities import AbstractCapability
@@ -128,43 +141,6 @@ class PluginTurnChoice:
             "effort": self.effort,
             "budget_mode": self.limits.subscription_budget_mode,
         }
-
-
-class UserChatAnswer(BaseModel):
-    """A persisted answer for exactly the accepted request; not a schedule or approval."""
-
-    session_id: SessionId = Field(description="The authenticated owner's durable agent session.")
-    request_id: RequestId = Field(description="The accepted message request answered by this turn.")
-    message: SessionMessage = Field(description="The persisted assistant reply for this exact request.")
-
-
-class UserTurnResolution(BaseModel):
-    """The exact stopped turn was explicitly set aside, not replayed or undone."""
-
-    session_id: SessionId = Field(description="The authenticated owner's durable agent session.")
-    request_id: RequestId = Field(description="The stopped request explicitly set aside by its owner.")
-    status: Literal["abandoned"] = Field(
-        default="abandoned", description="The turn was set aside without replaying or undoing possible effects."
-    )
-
-
-class UserTurnState(BaseModel):
-    """The recorded state of one owner-bound turn; unresolved may still be running."""
-
-    session_id: SessionId = Field(description="The authenticated owner's durable agent session.")
-    request_id: RequestId = Field(description="The accepted request whose journal state was inspected.")
-    status: Literal["pending", "unresolved", "abandoned", "completed"] = Field(
-        description="Recorded request state; an unresolved turn may still be running."
-    )
-
-
-class UserToolActivity(BaseModel):
-    """Owner-private, host-observed tool decisions without arguments or secrets."""
-
-    session_id: SessionId = Field(description="The authenticated owner's durable agent session.")
-    items: list[ToolActivity] = Field(
-        max_length=100, description="Recent host-recorded tool events, with no arguments or credentials."
-    )
 
 
 class _ClaudeVerifier:
@@ -548,7 +524,6 @@ class UserChatService:
             prepare=prepare,
             connected=connected,
             connected_set=connected_set,
-            draft_tools=lambda writer: self._document_drafts(session, turn, connected, writer),
             scheduled_notifications=scheduled_notice,
             backend_binding=binding,
             capabilities=hooks,
@@ -721,46 +696,6 @@ class UserChatService:
             level=plugin.level,
         )
         return model, unchanged, binding, hook
-
-    def _document_drafts(
-        self, session: str, turn: str, connected: ConnectedReadGrants | None, writer: SessionWriter
-    ) -> DocumentDraftTools | None:
-        """Offer inert proposals only through the source-bound default-off write service."""
-        kernel = self._playbook_kernel
-        if connected is None or kernel is None:
-            return None
-        try:
-            selected = kernel.resolve(SelectedWriteService)
-            selected.check_available()
-        except HeinzelError:
-            return None
-
-        def approved_reference() -> str | None:
-            try:
-                grant = connected.approved(session)
-                connected.verify_approved(session, grant)
-            except HeinzelError:
-                return None
-            ref = grant.review.fixed_arguments.get("ref")
-            if grant.capability != "documents" or grant.method != "read" or not isinstance(ref, str):
-                return None
-            # The connector that holds the document takes its drafts, routed as the approved read was; none is
-            # offered for an ambiguous reference or one whose connector can't write (ADR 0161).
-            try:
-                selected.owning(ref)
-            except HeinzelError:
-                return None
-            return ref
-
-        return DocumentDraftTools(
-            self._crud,
-            self.current,
-            selected,
-            session=session,
-            turn=turn,
-            writer=writer,
-            approved_reference=approved_reference,
-        )
 
     def turn_state(self, session: str, request: str) -> UserTurnState:
         """Read the exact turn state without retrying or claiming an unresolved process has stopped.

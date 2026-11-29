@@ -11,10 +11,10 @@ running these stages in order. Whether a change is small is decided here, by pat
     start SLUG        new worktree and branch from origin/main
     classify          lane of the current change: low (go on) or escalate (stop); --files PATH... asks before editing
     check             scoped checks for the changed files only
-    pr "TITLE"        commit, push through hz-gate, open the pull request labelled `risk: low`, auto-merge off
+    pr "TITLE"        commit, push through `sm gate run`, open the pull request labelled `risk: low`, auto-merge off
     wait              wait for the pull request's checks; update the branch when behind
     verify            after the orchestrator merged: the Docs run succeeded and the page shows the new text
-    merge PR          orchestrator only (SHIP_ORCHESTRATOR=1): re-classify the pull request, then hz-merge-train
+    merge PR          orchestrator only (SHIP_ORCHESTRATOR=1): re-classify the pull request, then `sm head ship`
     status            where this change is, and the next command
     escalate "WHY"    stop and hand over
 
@@ -118,6 +118,14 @@ DANGEROUS = re.compile(
 # alternatives are disjoint, so matching is linear.
 I18N_ENTRY = re.compile(r'(?:"[\w.-]+":)? ?(?:"(?:[^"\\]|\\.)*",?)?')
 IMPORT = re.compile(r"(?:^\s*(?:import\b|export\b[^\n]{0,200}\bfrom\b))|(?:\brequire\()")
+# The one kind of import a small change may add: a static `import ... from` (or re-export) of a module inside the app,
+# by a relative or `@/` path. No package, no side-effect-only import, no `require`, no dynamic `import()`.
+# One greedy class and single separators, so a hostile line costs linear time.
+STATIC_IMPORT = re.compile(r"""^\s*(?:import|export)\s[\w$*{},\s]*\bfrom\s*(["'])((?:\.{1,2}/|@/)[\w@./-]*)\1;?\s*$""")
+DYNAMIC_IMPORT = re.compile(r"\bimport\s*\(")
+MODULE_SUFFIXES = ("", ".ts", ".tsx", ".js", ".jsx", ".css", ".json", "/index.ts", "/index.tsx")
+# A colocated web test may change only next to its component, in the same diff.
+COLOCATED_TEST = re.compile(r"^(web/src/(?:components|pages|layout|splash)/.+)\.test(\.tsx?)$")
 FENCE = re.compile(r"^\s*(```|~~~)")
 SPAN = re.compile(r"(`[^`\n]+`)|\]\((https?://[^)\s]+)\)|(?<![\w/])(https?://[^\s)>\]]+)")
 LINK = re.compile(r"\]\(([^)\s#]+)(#[^)\s]*)?\)")
@@ -180,9 +188,25 @@ def root() -> Path:
     return _ROOT[0]
 
 
-def gate(argv: list[str]) -> list[str]:
-    """Heavy commands queue host-wide behind hz-gate."""
-    return ["hz-gate", *argv] if shutil.which("hz-gate") else argv
+def gate(argv: list[str], *, timeout: int, max_wait: int) -> list[str]:
+    """Heavy commands queue host-wide through `sm gate run`; run them directly only where the host has no sm."""
+    sm = shutil.which("sm")
+    if sm:
+        return [sm, "gate", "run", "--timeout", str(timeout), "--max-wait", str(max_wait), "--", *argv]
+    if os.environ.get("HZ_REQUIRE_GATE") == "1":
+        msg = "HZ_REQUIRE_GATE=1 but `sm` is not on PATH, so heavy commands would run unqueued."
+        emit(ok=False, stage="gate", stop=True, msg=msg, next="stop")
+        sys.exit(3)
+    return argv
+
+
+def gate_queue() -> str:
+    """One line on the host's run queue from `sm gate status`, or nothing where the host has no sm."""
+    sm = shutil.which("sm")
+    if not sm:
+        return ""
+    code, out = run([sm, "gate", "status"], timeout=30)
+    return out.splitlines()[0][:100] if code == 0 and out else ""
 
 
 def state_dir() -> Path:
@@ -304,6 +328,7 @@ class Change:
     binary: bool = False
     old_text: str = ""
     new_text: str = ""
+    base: str = ""  # the merge base the change was read against
 
     @property
     def lines(self) -> int:
@@ -359,6 +384,7 @@ def collect(head: str | None = None) -> dict[str, Change]:
             if not change.binary:
                 change.added = list(enumerate(data.decode("utf-8", "replace").splitlines(), 1))
     for change in changes.values():
+        change.base = base
         if change.binary:
             continue
         if change.status != "A":
@@ -401,6 +427,44 @@ def path_reason(path: str) -> str | None:
     return None
 
 
+def file_at_base(base: str, path: str) -> bool:
+    """Whether `path` exists in the commit `base`."""
+    code, _ = run(["git", "cat-file", "-e", f"{base or MAIN}:{path}"], timeout=30)
+    return code == 0
+
+
+def app_module(importer: str, spec: str) -> str | None:
+    """The path inside web/src that a relative or `@/` import specifier names, or None when it leaves the app."""
+    joined = "web/src/" + spec[2:] if spec.startswith("@/") else f"{Path(importer).parent}/{spec}"
+    parts: list[str] = []
+    for part in joined.split("/"):
+        if part == "..":
+            if not parts:
+                return None
+            parts.pop()
+        elif part not in ("", "."):
+            parts.append(part)
+    target = "/".join(parts)
+    return target if target.startswith("web/src/") else None
+
+
+def import_reason(change: Change, line: str) -> str | None:
+    """Why an added import line is not small, or None for a static import of an app file that exists at the base."""
+    if DYNAMIC_IMPORT.search(line):
+        return "dynamic import"
+    if not IMPORT.search(line):
+        return None
+    match = STATIC_IMPORT.match(line)
+    if not match:
+        return "new import"
+    target = app_module(change.path, match[2])
+    if target is None:
+        return "import outside the app"
+    if not any(file_at_base(change.base, target + suffix) for suffix in MODULE_SUFFIXES):
+        return f"import of {match[2]}, which does not exist on main"
+    return None
+
+
 def diff_reasons(change: Change) -> list[str]:
     """Why the content of a change is not small."""
     if change.binary:
@@ -425,8 +489,8 @@ def diff_reasons(change: Change) -> list[str]:
                 reasons.append(f"line {number}: not a plain string entry")
             elif DANGEROUS.search(line):
                 reasons.append(f"line {number}: security-sensitive or network code")
-            elif IMPORT.search(line):
-                reasons.append(f"line {number}: new import")
+            elif why := import_reason(change, line):
+                reasons.append(f"line {number}: {why}")
     return reasons[:3]
 
 
@@ -439,6 +503,9 @@ def classify_changes(changes: dict[str, Change]) -> list[str]:
         return ["nothing changed yet"]
     for name in names:
         reason = path_reason(name)
+        colocated = COLOCATED_TEST.match(name)
+        if not reason and colocated and colocated[1] + colocated[2] not in changes:
+            reason = "a colocated test without its component in the same diff"
         if reason:
             reasons.append(f"{name}: {reason}")
         else:
@@ -545,6 +612,7 @@ def cmd_classify(args: argparse.Namespace) -> None:
     if reasons:
         stop("classify", NOT_SMALL + "; ".join(reasons[:4]) + ".", state, not_small=True)
     state["lane"] = "low"
+    state["tested"] = signature(changes)  # merge accepts exactly this content, plus main's own commits
     save(state)
     total = sum(c.lines for c in changes.values())
     ok("classify", f"lane low: {len(changes)} files, {total} lines.", f"{RUN} check", lane="low", files=sorted(changes))
@@ -654,15 +722,16 @@ def stage_check() -> None:
             fail_step(name, out)
         done.append(name)
     heavy = web_steps(changes)
-    if heavy:  # one place in the hz-gate queue for all of them
-        code, out = run(gate(["uv", "run", "--quiet", "--script", "scripts/steps.py", *heavy]), cwd=top, timeout=3000)
+    if heavy:  # one place in the host's run queue for all of them
+        steps = ["uv", "run", "--quiet", "--script", "scripts/steps.py", *heavy]
+        code, out = run(gate(steps, timeout=1800, max_wait=1170), cwd=top, timeout=3000)
         if code != 0:
             failed = next((ln.split()[1] for ln in out.splitlines() if ln.startswith("✗")), "web")
             fail_step(failed, out)
         done += ["biome", "types", "tests"]
     changes = collect()  # biome --write may have formatted files
     state = load()
-    state["checked"] = signature(changes)
+    state["checked"] = state["tested"] = signature(changes)
     save(state)
     example = suggest(changes)
     ok(
@@ -766,7 +835,7 @@ def label_and_unarm(number: int, url: str, state: dict[str, object]) -> None:
 
 
 def stage_pr(args: argparse.Namespace) -> None:
-    """Commit, push through hz-gate, open the pull request and make sure auto-merge is off."""
+    """Commit, push through `sm gate run`, open the pull request and make sure auto-merge is off."""
     refuse_if_stopped("pr")
     problem = title_problem(args.title)
     if problem:
@@ -798,7 +867,8 @@ def stage_pr(args: argparse.Namespace) -> None:
     path = write_body(args.body or args.title)
     command = ["make", "--no-print-directory", "pr", f"TITLE={args.title}", f"BODY_FILE={path}"]
     env = {"NO_PREFLIGHT": "1", "DRAFT": "1"}
-    code, out = run(gate(command), cwd=root(), timeout=4 * 3600, env=env)  # the hz-gate queue may be long
+    queued = gate(command, timeout=2 * 3600, max_wait=2 * 3600 - 60)  # the host's run queue may be long
+    code, out = run(queued, cwd=root(), timeout=4 * 3600, env=env)
     url = next((m[0] for m in re.finditer(r"https://github\.com/\S+/pull/\d+", out)), None)
     if code != 0 or not url:
         hint = "Read detail. A hook or test you did not cause, or a refused push: escalate. Else fix what it names"
@@ -1088,22 +1158,34 @@ def merge_blocker(data: dict[str, Any]) -> str:
     return ""
 
 
-def train_merge(repo: str, number: int) -> None:
-    """Orchestrator: hand a pull request that is not ready yet to the merge train, which waits and updates it."""
-    train = shutil.which("hz-merge-train") or str(Path.home() / ".local/bin/hz-merge-train")
-    _, out = run([train, repo, str(number)], timeout=3000)
-    merged = "merged at" in out
-    last = out.splitlines()[-1] if out else "hz-merge-train printed nothing."
-    nxt = f"{RUN} verify --pr {number}" if merged else "Read the message; the train never forces a merge."
-    emit(ok=merged, stage="merge", msg=last, next=nxt)
-    sys.exit(0 if merged else 1)
+NEEDS_REVIEW = 2  # `sm head ship`: the guard wants an independent review first
+
+
+def queue_merge(number: int) -> NoReturn:
+    """Orchestrator: queue a not-yet-ready pull request with `sm head ship`; the queue updates, waits, merges."""
+    sm = shutil.which("sm")
+    if not sm:
+        msg = f"`sm` is not on PATH, so #{number} cannot be queued for merge."
+        emit(ok=False, stage="merge", stop=True, msg=msg, next="stop")
+        sys.exit(3)
+    code, out = run([sm, "head", "ship", str(number)], timeout=600)
+    last = out.splitlines()[-1] if out else "sm head ship printed nothing."
+    if code == 0:
+        msg = f"Queued #{number} for merge: {last}"
+        emit(ok=True, stage="merge", pending=True, msg=msg, next=f"{RUN} verify --pr {number} once it merged")
+        sys.exit(4)
+    if code == NEEDS_REVIEW:
+        emit(ok=False, stage="merge", stop=True, msg=f"Needs an independent review: {last}", next="stop")
+        sys.exit(3)
+    emit(ok=False, stage="merge", msg=f"The merge queue refused #{number}: {last}", next="Read the message.")
+    sys.exit(1)
 
 
 def stage_merge(args: argparse.Namespace) -> None:
     """Merge a low-lane pull request, without the orchestrator, once it is green at its exact head.
 
     The labelled pull request is re-classified from GitHub's own data at that head, so the label alone never merges
-    anything. Anything not low, or not ready, is not merged here: the orchestrator uses `hz-merge-train`.
+    anything. Anything not low, or not ready, is not merged here: the orchestrator queues it with `sm head ship`.
     """
     repo, number = slug_repo(), args.pr
     data = read_pull(repo, number)
@@ -1119,14 +1201,24 @@ def stage_merge(args: argparse.Namespace) -> None:
             ok=False, stage="merge", msg="The pull request head moved while it was read.", next=f"{RUN} merge {number}"
         )
         sys.exit(2)
-    reasons = classify_changes(collect(head))
+    changes = collect(head)
+    reasons = classify_changes(changes)
     if reasons:
         msg = "The label says low but the diff is not. The orchestrator reviews and merges it by hand."
         emit(ok=False, stage="merge", stop=True, lane="escalate", reasons=reasons, msg=msg, next="stop")
         sys.exit(3)
+    tested = load().get("tested")
+    if not tested:  # a state from before the tested key: it never recorded what it classified
+        msg = "No classified head is on record for this change."
+        emit(ok=False, stage="merge", msg=msg, next=f"{RUN} classify, then {RUN} check, then {RUN} merge {number}")
+        sys.exit(2)
+    if signature(changes) != tested:  # an update from main keeps the signature; any other commit changes it
+        msg = "The head changed after it was classified. The orchestrator reviews and merges it by hand."
+        emit(ok=False, stage="merge", stop=True, lane="escalate", msg=msg, next="stop")
+        sys.exit(3)
     blocker = merge_blocker(data)
     if blocker and ORCHESTRATOR:
-        train_merge(repo, number)
+        queue_merge(number)
     if blocker:
         emit(ok=True, stage="merge", pending=True, msg=f"Not ready: {blocker}.", next=f"{RUN} wait --pr {number}")
         sys.exit(4)
@@ -1224,13 +1316,12 @@ def relay(name: str, argv: list[str], budget: int, *, gated: bool = True) -> Non
     while not result.exists() and time.monotonic() < deadline:
         time.sleep(1)
     if not result.exists():
-        holder = Path.home().joinpath(".cache", "hz-gate.lock")
-        queue = holder.read_text("utf-8").strip()[:100] if gated and holder.exists() else ""
+        queue = gate_queue() if gated else ""
         emit(
             ok=True,
             stage=name,
             pending=True,
-            msg=f"{name} is still running." + (f" Queued behind hz-gate: {queue}" if queue else ""),
+            msg=f"{name} is still running." + (f" Run queue: {queue}" if queue else ""),
             next=f"Run the same command again: {RUN} {shlex.join(sys.argv[1:])}",
         )
         sys.exit(4)
@@ -1270,13 +1361,13 @@ STAGES = {
     ),
     "check": ("Scoped checks for exactly the files you changed. Fixes whitespace and formatting itself.", "check"),
     "pr": (
-        "Commit, push through hz-gate and open the pull request (risk: low, auto-merge off).",
+        "Commit, push through `sm gate run` and open the pull request (risk: low, auto-merge off).",
         'pr "docs(docs): fix a typo" --body "why"',
     ),
     "wait": ("Wait for the pull request's checks; merges main in when behind.", "wait"),
     "verify": ("After the orchestrator merged: the Docs run is green and the live page shows your text.", "verify"),
     "merge": (
-        "Orchestrator only (SHIP_ORCHESTRATOR=1): re-classify the pull request, then hz-merge-train.",
+        "Orchestrator only (SHIP_ORCHESTRATOR=1): re-classify the pull request, then `sm head ship`.",
         "merge 123",
     ),
     "status": ("Where this change is, and the next command.", "status"),

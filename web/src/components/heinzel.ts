@@ -702,9 +702,16 @@ export const SWARM: { look: HeinzelLook; x: number; y: number; scale: number }[]
   { look: { age: "grown", hat: "red", shirt: "green" }, x: 140, y: 120, scale: 0.46 },
 ];
 
-/** The swarm as an SVG file (heinzel-swarm.svg). */
-export function heinzelSwarmSvg(): string {
-  const body = SWARM.flatMap(({ look, x, y, scale }) => [
+/** The desktop app's icon: three of them, the grown one in front of an old and a young one (owner decision). */
+export const TRIO: { look: HeinzelLook; x: number; y: number; scale: number }[] = [
+  { look: { age: "old", hat: "purple", shirt: "slate", build: "slim" }, x: -10, y: 10, scale: 0.5 },
+  { look: { age: "young", hat: "teal", shirt: "rose", build: "slim" }, x: 266, y: 10, scale: 0.5 },
+  { look: { age: "grown", hat: "red", shirt: "green" }, x: 114, y: 50, scale: 0.54 },
+];
+
+/** A group of them, back to front, as a 512 by 512 SVG file. */
+function groupSvg(members: typeof SWARM): string {
+  const body = members.flatMap(({ look, x, y, scale }) => [
     `  <g transform="translate(${x} ${y}) scale(${scale})">`,
     ...heinzelShapes(look)
       .filter((shape) => shape.part !== "badge")
@@ -713,6 +720,12 @@ export function heinzelSwarmSvg(): string {
   ]);
   return svg("0 0 512 512", body);
 }
+
+/** The swarm as an SVG file (heinzel-swarm.svg). */
+export const heinzelSwarmSvg = (): string => groupSvg(SWARM);
+
+/** The trio as an SVG file (desktop/assets/heinzel-trio.svg), drawn into the desktop app's heinzel.icns. */
+export const heinzelTrioSvg = (): string => groupSvg(TRIO);
 
 /** Four of them dancing in a ring while hz starts (loading-dance.svg): each bobs and sways a beat after the last. */
 export const DANCERS: { look: HeinzelLook; angle: number }[] = [

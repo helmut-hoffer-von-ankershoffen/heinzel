@@ -1,22 +1,48 @@
 """Exercise the native prompt JavaScript against the real owner chat operations."""
 
+import http.client
 import json
+import socket
 import subprocess
 import threading
+import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
+import uvicorn
+from fastapi.testclient import TestClient
 
 from heinzel import CurrentUser
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from heinzel.testing import scaled
+from heinzel.testing.transports import WebHarness
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
-from tests.integration.chat_test import AUTH, web_client
+from tests.integration.chat_test import AUTH, TOKEN, web_client
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude
 
 pytestmark = pytest.mark.integration
+
+
+def inbox_script(source: str) -> str:
+    """The page script that writes the prompt to the Heinzel's inbox (Navigation.sendPrompt)."""
+    body = source.split('let inbox = try await inspectWorkspace(in: workspace, arguments: arguments, body: """', 1)[1]
+    return body.split('""") as? String', 1)[0]
+
+
+def native_outcome(status: int, answer: dict, session: str, request_id: str) -> str:
+    """NativeChatAnswer's reading of an answer-chat response."""
+    if status in {401, 403}:
+        return "sign-in"
+    confirmed = (
+        200 <= status < 300
+        and answer.get("session_id") == session
+        and answer.get("request_id") == request_id
+        and (answer.get("message") or {}).get("role") == "assistant"
+    )
+    return "accepted" if confirmed else "unconfirmed"
 
 
 def test_native_prompt_dispatch_and_lost_answer_recovery(make_kernel, tmp_path):
@@ -37,8 +63,7 @@ def test_native_prompt_dispatch_and_lost_answer_recovery(make_kernel, tmp_path):
         Path(f"apple/App/{n}.swift").read_text(encoding="utf-8")
         for n in ["WorkspaceView", "NativePrompt", "TitleBarDragLayout", "Navigation"]
     )
-    body = source.split("let result = try await inspectWorkspace(in: workspace, arguments: [", 1)[1]
-    body = body.split('], body: """', 1)[1].split('""") as? String', 1)[0]
+    body = inbox_script(source)
     calls = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -73,9 +98,20 @@ run(sessionID, requestID, 'Hello', {headers: {}}, fetch)
 
     def run(request_id, lose_reply=""):
         args = [body, f"http://127.0.0.1:{server.server_port}", session, request_id, lose_reply]
-        return subprocess.run(
-            ["node", "-e", script, json.dumps(args)], check=True, capture_output=True, text=True, timeout=30
+        inbox = subprocess.run(
+            ["node", "-e", script, json.dumps(args)], check=True, capture_output=True, text=True, timeout=scaled(30)
         ).stdout.strip()
+        if inbox != "delivered":
+            return inbox
+        # The app, not the page, waits for the reply (NativeChatAnswer): the same call, made the same way.
+        payload = json.dumps({"session_id": session, "request_id": request_id}).encode()
+        calls.append(("/api/heinzel/answer-chat", json.loads(payload)))
+        answer = client.post(
+            "/api/heinzel/answer-chat", headers={**AUTH, "Content-Type": "application/json"}, content=payload
+        )
+        if lose_reply == "/answer-chat":
+            return "unconfirmed"
+        return native_outcome(answer.status_code, answer.json(), session, request_id)
 
     try:
         assert run("first") == "accepted"
@@ -90,3 +126,64 @@ run(sessionID, requestID, 'Hello', {headers: {}}, fetch)
         server.shutdown()
         thread.join()
         server.server_close()
+
+
+def test_a_reply_completes_after_the_client_goes_away(make_kernel, tmp_path):
+    """Open chat reloads the page; the menu bar panel closes: the host still finishes the turn and the chat shows it."""
+    kernel = make_kernel(builtins=True)
+    crud = kernel.resolve(SessionCrud)
+    executable = fake_claude(tmp_path, pause=scaled(1.5))
+    kernel.bind(
+        UserChatService,
+        UserChatService(
+            crud, kernel.resolve(CurrentUser), RunnerSnapshotService(), load=lambda: FixtureConfig(executable)
+        ),
+    )
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    (tmp_path / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    app = WebHarness(kernel, port=port, token=TOKEN, static=tmp_path).app
+    client = TestClient(app, base_url=f"http://127.0.0.1:{port}")
+    server = uvicorn.Server(uvicorn.Config(app, lifespan="off", log_level="warning"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + scaled(10)
+        while not server.started:
+            assert time.monotonic() < deadline, "the server did not start"
+            time.sleep(scaled(0.05))
+        session = client.post("/api/heinzel/new-chat", headers=AUTH, json={"request_id": "new"}).json()["session_id"]
+        accepted = client.post(
+            "/api/heinzel/chat",
+            headers=AUTH,
+            json={"session_id": session, "request_id": "gone", "message": "Hello", "when_busy": "follow_up"},
+        )
+        assert accepted.status_code == 200
+        # The app's answer request, cut off while the model still works: the connection simply closes.
+        body = json.dumps({"session_id": session, "request_id": "gone"})
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=scaled(5))
+        connection.request("POST", "/api/heinzel/answer-chat", body, {**AUTH, "Content-Type": "application/json"})
+        while not (tmp_path / "model-calls").exists():
+            assert time.monotonic() < deadline + scaled(10), "the turn never reached the model"
+            time.sleep(scaled(0.05))
+        connection.close()
+        # The chat page polls the session while a message waits for its answer; the reply lands there.
+        snapshot: dict = {}
+        deadline = time.monotonic() + scaled(30)
+        while time.monotonic() < deadline:
+            snapshot = client.get("/api/heinzel/session", headers=AUTH, params={"session_id": session}).json()
+            if snapshot.get("queue_head") is None and snapshot["messages"][-1]["role"] == "assistant":
+                break
+            time.sleep(scaled(0.1))
+        assert snapshot["queue_head"] is None
+        assert snapshot["messages"][-1]["role"] == "assistant"
+        # Asking again returns the recorded reply; the turn never runs twice.
+        again = client.post(
+            "/api/heinzel/answer-chat", headers=AUTH, json={"session_id": session, "request_id": "gone"}
+        )
+        assert native_outcome(again.status_code, again.json(), session, "gone") == "accepted"
+        assert (tmp_path / "model-calls").read_text() == "xx"
+    finally:
+        server.should_exit = True
+        thread.join(scaled(10))

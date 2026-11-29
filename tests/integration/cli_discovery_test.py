@@ -8,15 +8,13 @@ from typing import Annotated
 
 import pytest
 from pydantic import BaseModel, Field
-from typer.testing import CliRunner
 
 from heinzel import Config, Module, Settings
 from heinzel.heads._exposure import exposed, input_schema, restricts
-from heinzel.heads.cli import build
 from heinzel.kernel import Kernel, command_words, discover
+from heinzel.testing.transports import CliHarness
 
 pytestmark = pytest.mark.integration
-runner = CliRunner()
 
 
 def flatten(node):
@@ -26,7 +24,7 @@ def flatten(node):
 
 
 def command_catalog(app):
-    result = runner.invoke(app, ["--command-tree"])
+    result = app.invoke(["--command-tree"])
     assert result.exit_code == 0, result.output
     assert result.stderr == ""
     document = json.loads(result.stdout)
@@ -49,9 +47,9 @@ def test_discovery_includes_hidden_commands_syntax_and_schemas_without_invoking(
         pytest.fail("Discovery must not invoke operations")
 
     hz = make_kernel(notes=notes)
-    commands = command_catalog(build(hz))
+    commands = command_catalog(CliHarness(hz))
     entry = commands["hz notes save"]
-    assert "notes" not in runner.invoke(build(hz), ["--help"]).output.split("Commands")[-1]
+    assert "notes" not in CliHarness(hz).invoke(["--help"]).output.split("Commands")[-1]
     assert entry["operation"]["read_only"] is False
     assert entry["operation"]["audience"] == "expert"
     schema = entry["operation"]["input_schema"]
@@ -75,7 +73,7 @@ def test_discovery_includes_hidden_commands_syntax_and_schemas_without_invoking(
 
 def test_every_ui_operation_has_a_discoverable_cli_command_and_matching_input_schema():
     hz = Kernel(Settings(), discover()[0], config=Config.empty())
-    commands = command_catalog(build(hz))
+    commands = command_catalog(CliHarness(hz))
     cli = {id(item.operation): item for item in exposed(hz, "cli")}
     for item in exposed(hz, "web"):
         if restricts(item.operation.heads, "cli"):
@@ -92,7 +90,7 @@ def test_every_ui_operation_has_a_discoverable_cli_command_and_matching_input_sc
 
 
 def test_schema_v1_keeps_builtin_parameter_types_and_choices(make_kernel):
-    commands = command_catalog(build(make_kernel(builtins=True)))
+    commands = command_catalog(CliHarness(make_kernel(builtins=True)))
     expected = {
         ("hz setup", "answers"): ("file", None),
         ("hz ai usage", "period"): ("choice", ["today", "week"]),
@@ -111,7 +109,7 @@ def test_project_version_maps_to_the_registered_foreground_ui(make_kernel, ui_on
     policy = runpy.run_path(str(root / "scripts/acceptance/run_acceptance.py"))
     command = policy["FOREGROUND_UI"].get(version)
     assert command == ("ui", "serve"), f"Review the exact foreground UI entry for Core {version}"
-    commands = command_catalog(build(make_kernel(builtins=True), ui_only=ui_only))
+    commands = command_catalog(CliHarness(make_kernel(builtins=True), ui_only=ui_only))
     foreground = commands[" ".join(("hz", *command))]
     assert foreground["hidden"] is False
     assert foreground["deprecated"] is False
@@ -134,13 +132,13 @@ def test_cli_respects_head_restrictions(make_kernel):
         """Terminal only."""
         return "cli"
 
-    app = build(make_kernel(example=example))
+    app = CliHarness(make_kernel(example=example))
     commands = command_catalog(app)
     assert "hz example terminal" in commands
     assert "hz example browser" not in commands
     assert "hz old-browser" not in commands
-    assert runner.invoke(app, ["example", "browser"]).exit_code == 2
-    assert runner.invoke(app, ["example", "terminal", "--json"]).stdout.strip() == '"cli"'
+    assert app.invoke(["example", "browser"]).exit_code == 2
+    assert app.invoke(["example", "terminal", "--json"]).stdout.strip() == '"cli"'
 
 
 def test_discovery_describes_aliases_and_omits_disabled_modules(make_kernel):
@@ -151,12 +149,12 @@ def test_discovery_describes_aliases_and_omits_disabled_modules(make_kernel):
         """The current command."""
         return "current"
 
-    commands = command_catalog(build(make_kernel(example=example)))
+    commands = command_catalog(CliHarness(make_kernel(example=example)))
     assert commands["hz old-command"]["deprecated"] is True
     assert "hz example current" in commands["hz old-command"]["help"]
     disabled = make_kernel(example=example, settings_=Settings(disabled_modules=frozenset({"example"})))
-    assert "hz example current" not in command_catalog(build(disabled))
-    assert "hz old-command" not in command_catalog(build(disabled))
+    assert "hz example current" not in command_catalog(CliHarness(disabled))
+    assert "hz old-command" not in command_catalog(CliHarness(disabled))
 
 
 def test_discovery_entrypoint_does_not_start_update_check(make_kernel, monkeypatch, capsys):

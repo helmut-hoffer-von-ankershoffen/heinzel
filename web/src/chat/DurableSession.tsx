@@ -2,7 +2,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Settings } from "lucide-react";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { chatKey, sendChat } from "@/api/chat";
 import {
   ApiError,
@@ -14,7 +14,6 @@ import {
   type SchemaUserChatAnswer,
 } from "@/api/client";
 import { useDaemonStatus } from "@/api/daemon";
-import { useConfig } from "@/api/queries";
 import { type StreamEvent, stream } from "@/api/stream";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { ActionCard } from "@/chat/ActionCard";
@@ -22,7 +21,7 @@ import { ChatDiagnostics, type Diagnostics, diagnosticsEvent } from "@/chat/Chat
 import { ChatSearch } from "@/chat/ChatSearch";
 import { setConversationBusy } from "@/chat/conversationBusy";
 import { rememberHeinzel } from "@/chat/defaultHeinzel";
-import { useDurableDraft } from "@/chat/durableDraft";
+import { SEND_REQUESTED, takeDurableSend, useDurableDraft } from "@/chat/durableDraft";
 import { HeinzelActions } from "@/chat/HeinzelActions";
 import { HeinzelHeader } from "@/chat/HeinzelHeader";
 import { MessageState } from "@/chat/MessageState";
@@ -37,6 +36,7 @@ import { Prose } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
+import { useCalendarZone } from "@/layout/agenda";
 import { isDurableSession, useComposerFocus } from "@/lib/chatIntent";
 import { dayStarts } from "@/lib/dayTime";
 import { cn } from "@/lib/utils";
@@ -173,6 +173,20 @@ function revealNewest(box: HTMLElement | null, marker: HTMLElement | null) {
 const PAGE_REVIEWS = ["contract-chat", "schedule-chat", "notification-chat", "connected-chat"] as const;
 
 /** One Heinzel's chat (ADR 0157): every chat is with a Heinzel, and Close collapses the panel. */
+/** How long after a message was accepted the chat keeps polling for a reply written elsewhere. */
+export const ANSWERING_WINDOW_MS = 5 * 60_000;
+
+/** The poll interval while a queue head this tab did not send is recent enough to still be answering. */
+export function answeringElsewhere(
+  head: { id: string; at: string } | null | undefined,
+  ownRequest: string | undefined,
+  now = Date.now(),
+): number | false {
+  if (!head || head.id === ownRequest) return false;
+  const at = Date.parse(head.at);
+  return Number.isFinite(at) && now - at < ANSWERING_WINDOW_MS ? 2000 : false;
+}
+
 export function DurableSession({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
   const authority = useSyncExternalStore(subscribeAuthority, authorityEpoch);
   return <DurableSessionView key={authority} authority={authority} sessionId={sessionId} onClose={onClose} />;
@@ -192,11 +206,9 @@ function DurableSessionView({
   useEffect(() => () => shareDecision.current?.abort(), []);
   const [params, setParams] = useSearchParams();
   const { state: routeState } = useLocation();
-  const config = useConfig();
-  const features = config.data?.settings.find(({ section, key }) => section === "hz" && key === "features")?.value;
-  const capturedWrites = Array.isArray(features) && features.includes("captured_writes");
   const [searchOpen, setSearchOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const diagnosticsTrigger = useRef<HTMLButtonElement>(null);
   const [diagnostics, setDiagnostics] = useState<{ id: string; snapshot: Diagnostics }[]>([]);
   const pendingSearchJump = conversationJump(routeState, sessionId);
   const {
@@ -205,6 +217,7 @@ function DurableSessionView({
     storageError,
     recoveryBlocked,
     resolveRecovery,
+    setLocked: lockDraft,
   } = useDurableDraft(sessionId);
   const { text, pending, agentPending, checkInRequest } = composer;
   const [error, setError] = useState(false);
@@ -257,6 +270,10 @@ function DurableSessionView({
     setSearchOpen(false);
     document.querySelector<HTMLElement>(`button[aria-label="${t("oneChat.moreLabel")}"]`)?.focus();
   };
+  const closeDiagnostics = () => {
+    setDiagnosticsOpen(false);
+    diagnosticsTrigger.current?.focus({ preventScroll: true });
+  };
   // A result opens its message here, or that Heinzel's chat at the message; the review links of this chat are dropped.
   const jumpTo = (target: string, cursor: string) => {
     if (!isDurableSession(target)) return;
@@ -281,7 +298,7 @@ function DurableSessionView({
   };
   const visibleScheduleError = (reason: unknown): string | null => {
     const message = reason instanceof Error ? reason.message : "";
-    return message.startsWith("Check-ins are blocked because the daemon unit version") ? message : null;
+    return message.startsWith("Check-ins are blocked because the background service version") ? message : null;
   };
   const controlRequest = useRef<string | null>(params.get("approval-request"));
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -300,6 +317,9 @@ function DurableSessionView({
     },
     retry: false,
     placeholderData: (previous) => previous,
+    // A message another surface sent (the Mac menu bar's quick entry) may still be answering: keep the page fresh
+    // until its reply lands, so opening the chat mid-turn shows it without a manual check.
+    refetchInterval: (current) => answeringElsewhere(current.state.data?.queue_head, pending?.request_id),
   });
   useEffect(() => {
     if (
@@ -315,7 +335,14 @@ function DurableSessionView({
       searchTarget.current?.focus({ preventScroll: true });
     }
   }, [searchJump, jumpRequest, query.data, query.isFetching, query.isPlaceholderData, query.isError]);
-  const dayStartAt = dayStarts((query.data?.messages ?? []).map((message) => message.at));
+  // Days and times in the calendar's zone, so a conversation and the calendar agree on what "Today" is.
+  const zone = useCalendarZone();
+  const dayStartAt = dayStarts(
+    (query.data?.messages ?? []).map((message) => message.at),
+    zone,
+  );
+  // The one tab stop is the newest message that has a time row; a newest message without a time has none.
+  const newestTimed = (query.data?.messages ?? []).findLastIndex((message) => Boolean(message.at));
   const lastMessage = query.data?.messages?.at(-1);
   const newestKey = lastMessage ? `${lastMessage.seq}-${lastMessage.id}-${lastMessage.status}` : "";
   // Opening a conversation or getting a new message shows the newest one, unless the person is paging or jumping.
@@ -443,9 +470,7 @@ function DurableSessionView({
   const agentActions = (agentChat?.actions ?? []).filter(
     (action) =>
       action.module === "heinzel" &&
-      (action.operation === "propose-check-in" ||
-        action.operation === "share-draft-link" ||
-        (capturedWrites && action.operation === "execute-captured-write")) &&
+      (action.operation === "propose-check-in" || action.operation === "share-draft-link") &&
       action.arguments?.session_id === sessionId,
   );
   const pendingAgentActions = agentActions.filter((action) => action.status === "pending");
@@ -940,6 +965,19 @@ function DurableSessionView({
   const composerDisabled =
     busy || pending !== null || agentPending !== null || !query.data || recoveryBlocked || !!query.data.queue_head;
   useComposerFocus(composerInput, !composerDisabled);
+  // A Shortcut or chat link asked to send this text at once (ADR 0170): sent once the composer shows it and can send.
+  useEffect(() => {
+    if (composerDisabled) return;
+    const take = () => {
+      if (takeDurableSend(sessionId, text)) void send();
+    };
+    take();
+    window.addEventListener(SEND_REQUESTED, take);
+    return () => window.removeEventListener(SEND_REQUESTED, take);
+  });
+  // A retired Heinzel or a chat that didn't load: its leftover text can't be edited, so it doesn't hold an update.
+  const draftLocked = query.data?.state === "retired" || (query.isError && !query.data);
+  useEffect(() => lockDraft(draftLocked), [draftLocked, lockDraft]);
 
   return (
     <div className="relative flex h-full flex-col">
@@ -952,10 +990,11 @@ function DurableSessionView({
         searchOpen={searchOpen}
         onSearch={() => setSearchOpen((open) => !open)}
         diagnosticsOpen={diagnosticsOpen}
+        diagnosticsTrigger={diagnosticsTrigger}
         onDiagnostics={() => setDiagnosticsOpen((open) => !open)}
         onClose={onClose}
       />
-      {diagnosticsOpen && <ChatDiagnostics turns={diagnostics} onClose={() => setDiagnosticsOpen(false)} />}
+      {diagnosticsOpen && <ChatDiagnostics turns={diagnostics} onClose={closeDiagnostics} />}
       <div ref={list} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {query.isPending && <p role="status">{t("state.loading")}</p>}
         {query.isError && <p role="alert">{t("durable.unavailable")}</p>}
@@ -1073,7 +1112,7 @@ function DurableSessionView({
               <div className={cn("min-w-0 space-y-1", own ? "ml-auto max-w-[85%]" : "flex-1")}>
                 {found && <span className="block text-xs font-medium">{t("chatSearch.opened")}</span>}
                 {message.at ? (
-                  <MessageTime at={message.at} own={own} tabbable={index === (query.data?.messages?.length ?? 0) - 1}>
+                  <MessageTime at={message.at} own={own} tabbable={index === newestTimed} zone={zone}>
                     {bubble}
                   </MessageTime>
                 ) : (
@@ -1119,7 +1158,7 @@ function DurableSessionView({
           if (!message.at || !dayStartAt.has(index)) return row;
           return (
             <Fragment key={`${message.seq}-${message.id}`}>
-              <DayHeading at={message.at} />
+              <DayHeading at={message.at} zone={zone} />
               {row}
             </Fragment>
           );
@@ -1317,7 +1356,6 @@ function DurableSessionView({
         {pendingAgentActions.length > 0 && (
           <ol className="space-y-2">
             {pendingAgentActions.map((action) => {
-              const isWrite = action.operation === "execute-captured-write";
               const isShare = action.operation === "share-draft-link";
               const shareReview = isShare ? releaseDraftReview(action, sessionId) : undefined;
               if (isShare && !shareReview) {
@@ -1327,17 +1365,11 @@ function DurableSessionView({
                   </li>
                 );
               }
-              const decisionKind = isWrite ? "write" : isShare ? "draft-share" : null;
-              const decisionKey = decisionKind
-                ? `hz.${decisionKind}-decision:${sessionId}:${agentChat?.id}:${action.id}`
-                : null;
+              const decisionKey = isShare ? `hz.draft-share-decision:${sessionId}:${agentChat?.id}:${action.id}` : null;
               if (decisionKey && savedWriteDecision(decisionKey)) {
                 return (
                   <li key={action.id} className="space-y-2" role="status">
-                    <p>
-                      {isShare ? "Draft share" : "Write"} decision submitted. Check the recorded outcome before taking
-                      another action.
-                    </p>
+                    <p>Draft share decision submitted. Check the recorded outcome before taking another action.</p>
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => void agentChatQuery.refetch()}>
                       Check outcome
                     </Button>
@@ -1349,23 +1381,13 @@ function DurableSessionView({
                   key={`${agentChat?.id}-${action.id}`}
                   action={action}
                   busy={busy}
-                  proposalTitle={
-                    isShare
-                      ? "Review release draft share"
-                      : isWrite
-                        ? "Review document write"
-                        : t("durable.scheduleActionTitle")
-                  }
+                  proposalTitle={isShare ? "Review release draft share" : t("durable.scheduleActionTitle")}
                   reviewDetails={shareReview && <ReleaseDraftReviewDetails review={shareReview} />}
                   onDecide={(confirm) => {
                     if (!agentChat || busy || (isShare && (!authorityCurrent() || shareDecision.current))) return;
                     if (decisionKey && !recordWriteDecision(decisionKey)) {
                       setScheduleError(true);
-                      setScheduleErrorMessage(
-                        isShare
-                          ? "Couldn’t safely record the draft share decision. No request was sent."
-                          : "Couldn’t safely record the write decision. No request was sent.",
-                      );
+                      setScheduleErrorMessage("Couldn’t safely record the draft share decision. No request was sent.");
                       return;
                     }
                     const controller = isShare ? new AbortController() : undefined;
@@ -1389,24 +1411,16 @@ function DurableSessionView({
                               }),
                         );
                         if (!decisionCurrent()) return;
-                        if (isWrite || isShare) {
+                        if (isShare) {
                           const recorded = updated.actions?.find((item) => item.id === action.id);
                           if (
                             recorded?.module !== action.module ||
                             recorded.operation !== action.operation ||
-                            (isShare
-                              ? canonical(recorded.arguments) !== canonical(action.arguments)
-                              : JSON.stringify(recorded.arguments) !== JSON.stringify(action.arguments))
+                            canonical(recorded.arguments) !== canonical(action.arguments)
                           ) {
-                            throw new Error(
-                              isShare
-                                ? "The response did not match the reviewed draft share."
-                                : "The response did not match the reviewed write.",
-                            );
+                            throw new Error("The response did not match the reviewed draft share.");
                           }
-                          await client.invalidateQueries({
-                            queryKey: ["heinzel", isShare ? "release-draft-activity" : "captured-write-activity"],
-                          });
+                          await client.invalidateQueries({ queryKey: ["heinzel", "release-draft-activity"] });
                         }
                         if (!decisionCurrent()) return;
                         rememberChat(updated, agentChat.id);
@@ -1477,17 +1491,17 @@ function DurableSessionView({
             {daemonReadinessMessage && (
               <p className="text-sm text-warn" role="status">
                 {daemonReadinessMessage}{" "}
-                <Button asChild variant="outline" size="sm" className="align-middle">
-                  <Link to="/?settings=daemon">{t("durable.daemonSettings")}</Link>
-                </Button>
+                <PaneAction to="/?settings=daemon" icon={Settings} className="align-middle">
+                  {t("durable.daemonSettings")}
+                </PaneAction>
               </p>
             )}
             {query.data.schedule?.status === "active" && daemonStatus.isError && (
               <p className="text-sm text-warn" role="status">
                 {t("durable.daemonStatusUnavailable")}{" "}
-                <Button asChild variant="outline" size="sm" className="align-middle">
-                  <Link to="/?settings=daemon">{t("durable.daemonSettings")}</Link>
-                </Button>
+                <PaneAction to="/?settings=daemon" icon={Settings} className="align-middle">
+                  {t("durable.daemonSettings")}
+                </PaneAction>
               </p>
             )}
             {/* Pause and resume are on the Heinzel's page (Pause or retire); only a proposal is reviewed here. */}
@@ -1854,7 +1868,7 @@ function DaemonTurnInspection({
   return (
     <div>
       <Button type="button" size="sm" variant="outline" onClick={() => setOpen(!open)}>
-        {open ? "Hide turn state" : "Inspect daemon turn"}
+        {open ? "Hide turn state" : "Inspect background turn"}
       </Button>
       {open && (
         <UncertainTurnRecovery sessionId={sessionId} requestId={requestId} allowPendingDaemon onResolved={onResolved} />

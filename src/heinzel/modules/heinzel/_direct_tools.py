@@ -7,6 +7,10 @@ for the person). What waits lands in the Heinzel's actions chat, an owner-bound 
 the person confirms it there with the chat's card.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._lazy_mcp",
+]
+
 import contextlib
 import re
 import threading

@@ -11,12 +11,20 @@ import uvicorn
 
 from heinzel import Notifications
 from heinzel.heads import web
+from heinzel.testing import scaled
 from tests._fake_claude import CLAUDE_PRELUDE
 from tests.e2e._browser_result import require_browser, run_browser
+from tests.e2e._person import known_person
 from tests.e2e.durable_five_minute_journey_test import BROWSER_CACHE, REPO, web_build
 from tests.e2e.scheduled_connected_test import _setup_kernel
 
 pytestmark = pytest.mark.e2e
+
+
+@pytest.fixture(autouse=True)
+def _known_person(monkeypatch):
+    """The required first setup step answered: the journey's page is the app, not a wizard that can't be closed."""
+    known_person(monkeypatch)
 
 
 class FakeQueue(Notifications):
@@ -108,7 +116,7 @@ print(json.dumps({{'type':'result','subtype':'success','is_error':False,'permiss
 
     probe = start_daemon_probe(kernel, tmp_path, cadence_seconds=3600)
     try:
-        assert ready.wait(15)
+        assert ready.wait(scaled(15))
         token = parse_qs(urlsplit(urls[0]).fragment).get("token", [""])[0]
         assert token
         run = require_browser(
@@ -127,7 +135,7 @@ print(json.dumps({{'type':'result','subtype':'success','is_error':False,'permiss
                 cwd=REPO,
                 capture_output=True,
                 text=True,
-                timeout=240,
+                timeout=scaled(240),
             )
         )
         if run.returncode:
@@ -141,6 +149,6 @@ print(json.dumps({{'type':'result','subtype':'success','is_error':False,'permiss
     finally:
         if RecordedServer.instances:
             RecordedServer.instances[0].should_exit = True
-        thread.join(15)
-        probe["thread"].join(15)
+        thread.join(scaled(15))
+        probe["thread"].join(scaled(15))
         assert not thread.is_alive()

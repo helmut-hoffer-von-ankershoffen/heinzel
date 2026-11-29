@@ -4,13 +4,12 @@
 import { useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
 import type { SchemaChatSession } from "@/api/client";
-import { usePreviewFeature } from "@/api/queries";
+import { useSetting } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { AgentProposal } from "@/chat/AgentProposal";
 import { AgentProposalSummary } from "@/chat/AgentProposalSummary";
 import { AgentSchedules } from "@/chat/AgentSchedules";
-import { CapturedWriteActivity } from "@/chat/CapturedWriteActivity";
 import { ConnectedReadReview } from "@/chat/ConnectedReadReview";
 import { ConnectedReadSetReview } from "@/chat/ConnectedReadSetReview";
 import { ContractHistory } from "@/chat/ContractHistory";
@@ -41,9 +40,9 @@ function Records({ snapshot }: { snapshot: Snapshot }) {
 }
 
 function Reviews({ snapshot, busy }: { snapshot: Snapshot; busy: boolean }) {
+  const team = useSetting("team", "name");
   const sessionId = snapshot.session_id;
   const authority = useSyncExternalStore(subscribeAuthority, authorityEpoch);
-  const capturedWrites = usePreviewFeature("captured_writes");
   const [, setParams] = useSearchParams();
   const [showProposal, setShowProposal] = useState(false);
   // The chat opens beside the page with this Heinzel (on a phone its tab), holding the review or the composer.
@@ -89,11 +88,8 @@ function Reviews({ snapshot, busy }: { snapshot: Snapshot; busy: boolean }) {
       <NotificationPanel key={`notification:${sessionId}`} sessionId={sessionId} />
       {sourceReview}
       <ContractHistory contracts={snapshot.contracts ?? []} />
-      <SkillDraftPanel key={`skills:${sessionId}`} sessionId={sessionId} />
+      <SkillDraftPanel key={`skills:${sessionId}`} sessionId={sessionId} team={team} />
       {schedules}
-      {capturedWrites && (
-        <CapturedWriteActivity key={sessionId} sessionId={sessionId} conversationBusy={busy} onReview={openChat} />
-      )}
       <ReleaseDraftActivity
         key={`release-draft-${sessionId}`}
         authority={authority}

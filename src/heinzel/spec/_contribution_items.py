@@ -1,0 +1,286 @@
+"""Contributions: the items, details and widgets a contribution view returns, as data (ADR 0056).
+
+`heinzel.kernel.look._contributions` stays the published path: every class and function here keeps it as its
+`__module__`, and a process that holds a class there keeps
+its own after a wheel swap.
+"""
+
+from collections.abc import Callable
+from typing import Annotated, Any, Literal, Self
+
+from pydantic import AfterValidator, AwareDatetime, BeforeValidator, Field, StrictBool, StrictInt, model_validator
+
+from heinzel.spec._contributions import (
+    MAX_ACTIONS,
+    MAX_BADGE,
+    MAX_ITEM_ACTIONS,
+    MAX_ITEMS,
+    ORDER_DEFAULT,
+    ORDER_MAX,
+    ORDER_MIN,
+    Body,
+    ChartWidget,
+    Effect,
+    GraphicWidget,
+    Icon,
+    JsonArgument,
+    Link,
+    MetricWidget,
+    PaneLine,
+    ProgressWidget,
+    RunOperation,
+    Size,
+    StatusMeter,
+    Text,
+    Tone,
+    _Data,
+    _one_line,
+    _published_data,
+    _zone,
+)
+from heinzel.spec._lets import NAME_PATTERN
+
+
+@_published_data
+class NavSettings(_Data):
+    """The module-owned Settings sections a navigation entry groups under an existing heading."""
+
+    sections: tuple[Annotated[str, Field(pattern=r"^[a-z](?:-?[a-z0-9])*(?:\.[a-z](?:-?[a-z0-9])*)*$")], ...] = Field(
+        min_length=1, max_length=8, description="Qualified module prefixes owned by this provider."
+    )
+    group: Literal["preferences", "customize", "organisation", "computer"] = Field(
+        default="preferences", description="The existing Settings heading under which the entry appears."
+    )
+
+    @model_validator(mode="after")
+    def _unique(self) -> Self:
+        if len(set(self.sections)) != len(self.sections):
+            msg = "Navigation settings sections must be unique"
+            raise ValueError(msg)
+        return self
+
+
+@_published_data
+class _NavData(_Data):
+    name: Annotated[str, Field(pattern=NAME_PATTERN.pattern, max_length=64)]
+    title: Text
+    icon: Icon
+    order: Annotated[int, Field(ge=ORDER_MIN, le=ORDER_MAX, strict=True)] = ORDER_DEFAULT
+    settings: NavSettings | None = None
+    sidebar: Effect | None = None
+
+    @model_validator(mode="after")
+    def _target(self) -> Self:
+        if self.settings is None and self.sidebar is None:
+            msg = "A navigation entry needs Settings sections or a sidebar effect"
+            raise ValueError(msg)
+        return self
+
+
+@_published_data
+class WidgetAction(_Data):
+    """A button of a widget."""
+
+    label: Text = Field(description="What the button says.")
+    icon: Icon | None = Field(default=None, description="An icon before the label.")
+    effect: Effect = Field(description="What a click does.")
+
+
+@_published_data
+class LiveClock(_Data):
+    """The time now in a zone, ticking in the app."""
+
+    kind: Literal["clock"] = Field(default="clock", description="The time now in `zone`.")
+    zone: Annotated[str, AfterValidator(_zone)] = Field(description="An IANA time zone, e.g. Europe/Berlin.")
+
+
+@_published_data
+class LiveTime(_Data):
+    """A moment, shown as a local time in the person's locale."""
+
+    kind: Literal["time"] = Field(default="time", description="`at` as a local time.")
+    at: AwareDatetime = Field(description="The moment, with its offset.")
+
+
+@_published_data
+class LiveUntil(_Data):
+    """A moment, shown relative to now: "in 12 min", "now", or its time when it isn't today."""
+
+    kind: Literal["until"] = Field(default="until", description="`at` relative to now.")
+    at: AwareDatetime = Field(description="The moment, with its offset.")
+
+
+Live = Annotated[LiveClock | LiveTime | LiveUntil, Field(discriminator="kind")]
+
+
+@_published_data
+class DetailLine(_Data):
+    """A line of an item's detail, shown on hover or focus."""
+
+    text: Text = Field(description="One line, e.g. `New York 08:00, at work`.")
+    tone: Tone = Field(default="neutral", description="`ok` shows it as good, `warn` and `bad` as needing attention.")
+    live: Live | None = Field(default=None, description="Optional live value rendered after the text.")
+    secondary: Text | None = Field(default=None, description="Optional supporting text.")
+    badge: Text | None = Field(default=None, description="Optional short designation shown beside the label.")
+    tooltip: Body | None = Field(default=None, description="Optional accessible explanation.")
+    icon: Icon | None = Field(default=None, description="Optional semantic state icon.")
+
+
+@_published_data
+class ToggleControl(_Data):
+    """A provider-owned toggle whose deliberate change authorizes exactly one server-resolved operation."""
+
+    label: Text = Field(description="The action the person enables or disables.")
+    checked: StrictBool = Field(description="Actual verified state, never an optimistic requested value.")
+    requested: StrictBool | None = Field(
+        default=None,
+        description="The person's choice, which the switch shows; `checked` alone says whether it is live.",
+    )
+    enable: RunOperation = Field(description="The declaring module's operation that enables the feature.")
+    disable: RunOperation = Field(description="The declaring module's operation that disables the feature.")
+    url: Link | None = Field(default=None, description="Optional nonsecret link shown alongside the toggle.")
+    apply_settings: dict[
+        Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+$", max_length=200)], JsonArgument
+    ] = Field(
+        default_factory=dict,
+        max_length=16,
+        description="Loaded settings that must match after the existing restart/apply flow, keyed as section.key. "
+        "These are verification expectations, never permission to edit arbitrary settings.",
+    )
+    status: PaneLine | None = Field(
+        default=None,
+        description="The provider's one short status line, e.g. `Turning on…`; the host shows its own when absent.",
+    )
+    problem: PaneLine | None = Field(
+        default=None,
+        description="One short cause the person can fix, e.g. `Sign in to Tailscale, then try again.`; "
+        "its presence offers Try again.",
+    )
+    explanation: Body | None = Field(
+        default=None, description="The longer explanation, shown only on demand under Details."
+    )
+    sign_in_url: Link | None = Field(
+        default=None,
+        description="Computed by the host only: a ready URL whose exact origin is explicitly allowed. "
+        "Copying a sign-in fragment still requires a separate owner gesture and an active session or device "
+        "credential.",
+    )
+
+
+@_published_data
+class StatusItem(_Data):
+    """A short item of the status bar: text, an optional live time after it, detail on hover, a click."""
+
+    text: Text = Field(description="What it says, one line, e.g. `Standup until`.")
+    meters: list[StatusMeter] = Field(
+        default_factory=list[StatusMeter], max_length=8, description="Up to eight compact, labelled percentage meters."
+    )
+    presentation: Literal["icon", "text", "value", "ticker"] = Field(
+        default="icon", description="Generic rendering style."
+    )
+    footer_priority: Annotated[StrictInt, Field(ge=0, le=1000)] = Field(
+        default=40,
+        description="Retention priority in a crowded footer, from 0 to 1000; higher values move to overflow later.",
+    )
+    segments: list[DetailLine] = Field(
+        default_factory=list[DetailLine], max_length=64, description="Ordered live ticker segments."
+    )
+    tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
+    icon: Icon | None = Field(default=None, description="An icon before the text.")
+    live: Live | None = Field(default=None, description="A time the app renders after `text` and keeps current.")
+    detail: list[DetailLine] = Field(
+        default_factory=list[DetailLine], max_length=64, description="Up to 64 detail lines shown on hover."
+    )
+    effect: Effect | None = Field(default=None, description="What a click does.")
+    toggle: ToggleControl | None = Field(
+        default=None, description="Optional explicit service control inside its popover."
+    )
+    actions: list[WidgetAction] = Field(
+        default_factory=list[WidgetAction],
+        max_length=MAX_ITEM_ACTIONS,
+        description="Up to four buttons shown with the detail, e.g. Install and Logs.",
+    )
+
+
+def _badge(value: object) -> object:
+    if isinstance(value, bool):
+        msg = "a badge is a count or a short text, not a boolean"
+        raise ValueError(msg)  # noqa: TRY004 - pydantic reports ValueError
+    if isinstance(value, int):
+        if value < 0:
+            msg = f"a badge counts from 0, not {value}"
+            raise ValueError(msg)
+        return value
+    return _one_line(value)
+
+
+Badge = Annotated[StrictInt | Annotated[str, Field(min_length=1, max_length=MAX_BADGE)], BeforeValidator(_badge)]
+"""A count (0 shows none) or at most 4 characters."""
+
+
+@_published_data
+class CardWidget(_Data):
+    """A card: a title, a short body and up to three buttons."""
+
+    kind: Literal["card"] = Field(default="card", description="A card.")
+    title: Text = Field(description="Its title, one line.")
+    body: Body | None = Field(default=None, description="Up to 280 characters under the title.")
+    tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
+    icon: Icon | None = Field(default=None, description="An icon beside the title.")
+    actions: list[WidgetAction] = Field(
+        default_factory=list[WidgetAction], max_length=MAX_ACTIONS, description="Up to three buttons."
+    )
+
+    size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+
+
+@_published_data
+class ListEntry(_Data):
+    """A line of a list widget."""
+
+    text: Text = Field(description="The line, e.g. `Review the Acme roadmap`.")
+    detail: Text | None = Field(default=None, description="A second, quieter line.")
+    tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
+    effect: Effect | None = Field(default=None, description="What a click does.")
+
+
+@_published_data
+class ListWidget(_Data):
+    """A titled list of up to eight lines."""
+
+    kind: Literal["list"] = Field(default="list", description="A list.")
+    title: Text = Field(description="Its title, one line.")
+    items: list[ListEntry] = Field(max_length=MAX_ITEMS, description="Up to eight lines.")
+
+    size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
+
+
+Widget = Annotated[
+    CardWidget | ListWidget | MetricWidget | ProgressWidget | GraphicWidget | ChartWidget, Field(discriminator="kind")
+]
+"""What a widget shows: a card, a list, a metric, progress, a graphic or a chart."""
+View = Callable[[Any], Any]
+"""A pure function of the source operation's result."""
+
+
+_badge.__module__ = "heinzel.kernel.look._contributions"
+
+__all__ = [
+    "Badge",
+    "CardWidget",
+    "DetailLine",
+    "ListEntry",
+    "ListWidget",
+    "Live",
+    "LiveClock",
+    "LiveTime",
+    "LiveUntil",
+    "NavSettings",
+    "StatusItem",
+    "ToggleControl",
+    "View",
+    "Widget",
+    "WidgetAction",
+    "_NavData",
+    "_badge",
+]

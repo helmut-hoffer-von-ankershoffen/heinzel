@@ -1,13 +1,23 @@
 """Authenticated, explicitly observed workspace versions; never infer a running daemon from its registration."""
 
+import threading
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from math import isfinite
-from typing import Any
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
 from heinzel import __version__
-from heinzel.kernel import HeinzelError, Installation, Kernel, OperationLet
+from heinzel.kernel import HeinzelError, Installation, OperationLet
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
+
+if TYPE_CHECKING:
+    from heinzel.spec import _kernel_view
+
 
 MAX_INTERVAL_MINUTES = 1440
 
@@ -30,6 +40,12 @@ class WorkspaceInstalledVersion(BaseModel):
 
     version: str | None = Field(default=None, description="Verified installed Core version, or null if unavailable.")
     updated_at: datetime | None = Field(default=None, description="Unknown unless an installation event is verified.")
+    source: Literal["pypi", "release", "edge", "url", "git", "local"] | None = Field(
+        default=None, description="Where the uv tool receipt installs Core from, without its ref; null if unknown."
+    )
+    channel: Literal["stable", "edge", "main"] | None = Field(
+        default=None, description="The update channel this installation follows; null if unknown."
+    )
 
 
 class WorkspaceDaemonVersion(BaseModel):
@@ -66,11 +82,47 @@ class WorkspaceVersion(BaseModel):
     daemon: WorkspaceDaemonVersion
 
 
-def _installed(kernel: Kernel) -> WorkspaceInstalledVersion:
+_SOURCES: dict[str, Literal["pypi", "release", "url", "git", "local"]] = {
+    "index": "pypi",
+    "release": "release",
+    "url": "url",
+    "ref": "git",
+    "commit": "git",
+    "default": "git",
+    "local": "local",
+}
+
+
+def _source(installation: Installation) -> Literal["pypi", "release", "edge", "url", "git", "local"] | None:
+    """The receipt's kind only: a local path or private URL never leaves the host."""
+    try:
+        pin = installation.core_pin()
+    except (AttributeError, HeinzelError, OSError, ValueError, KeyError, TypeError):
+        return None
+    if pin is None:
+        return None
+    return "edge" if pin.is_edge else _SOURCES.get(pin.kind)
+
+
+_CHANNELS: dict[str, Literal["stable", "edge", "main"]] = {"stable": "stable", "edge": "edge", "main": "main"}
+
+
+def _channel(kernel: object) -> Literal["stable", "edge", "main"] | None:
+    try:
+        channel: object = getattr(
+            getattr(kernel, "settings", None), "update_channel", None
+        )  # every head kernel has settings
+    except (AttributeError, HeinzelError, OSError, ValueError):
+        return None
+    return _CHANNELS.get(channel) if isinstance(channel, str) else None
+
+
+def _installed(kernel: "_kernel_view.KernelView") -> WorkspaceInstalledVersion:
     try:
         installation = kernel.resolve(Installation)
         if installation.is_tool:
-            return WorkspaceInstalledVersion(version=installation.installed_core_version())
+            version = installation.installed_core_version()
+            return WorkspaceInstalledVersion(version=version, source=_source(installation), channel=_channel(kernel))
     except (HeinzelError, OSError, ValueError):
         pass
     return WorkspaceInstalledVersion()
@@ -95,7 +147,7 @@ def _process_started(now: datetime) -> datetime | None:
         return None
 
 
-def _daemon(kernel: Kernel, now: datetime) -> WorkspaceDaemonVersion:
+def _daemon(kernel: "_head_view.OperationKernel", now: datetime) -> WorkspaceDaemonVersion:
     try:
         operation = next(
             (
@@ -113,7 +165,7 @@ def _daemon(kernel: Kernel, now: datetime) -> WorkspaceDaemonVersion:
             or not kernel.available(operation.func)
         ):
             return WorkspaceDaemonVersion()
-        status: Any = kernel.invoke(operation)
+        status = kernel.invoke(operation)
         if status is None:
             return WorkspaceDaemonVersion()
         observed = _past(getattr(status, "last_tick", None), now)
@@ -143,12 +195,72 @@ def _daemon(kernel: Kernel, now: datetime) -> WorkspaceDaemonVersion:
         return WorkspaceDaemonVersion()
 
 
-def observe(kernel: Kernel, initialized: datetime) -> WorkspaceVersion:
-    """The version facts of this server, read now: what it runs, what is installed, what the daemon last said."""
+type _SlowPair = tuple[WorkspaceInstalledVersion, WorkspaceDaemonVersion]
+
+
+class SlowWorkspaceFacts:
+    """The installed-version and daemon-status checks, kept off the request path.
+
+    Both can run subprocesses (the tool receipt, the service manager) that take seconds on a busy or just-woken
+    host, longer than a client waits. A request answers from the last result and starts at most one background
+    refresh once it is older than `ttl`; only the very first request waits, and for `first_wait` at most. Until a
+    result exists the facts stay unknown, never guessed. The daemon part carries its own `status_observed_at`.
+    """
+
+    def __init__(
+        self,
+        kernel: "_head_view.OperationKernel",
+        *,
+        ttl: float = 10.0,
+        first_wait: float = 1.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._kernel = kernel
+        self._ttl = ttl
+        self._first_wait = first_wait
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._value: _SlowPair | None = None
+        self._at = 0.0
+        self._refresh: threading.Event | None = None
+
+    def read(self) -> _SlowPair:
+        with self._lock:
+            value = self._value
+            pending = None
+            if self._refresh is None and (value is None or self._clock() - self._at >= self._ttl):
+                pending = self._refresh = threading.Event()
+                threading.Thread(target=self._run, args=(pending,), name="hz-workspace-facts", daemon=True).start()
+        if value is None and pending is not None:
+            pending.wait(self._first_wait)
+            with self._lock:
+                value = self._value
+        return value or (WorkspaceInstalledVersion(), WorkspaceDaemonVersion())
+
+    def _run(self, done: threading.Event) -> None:
+        try:
+            value = (_installed(self._kernel), _daemon(self._kernel, datetime.now(UTC)))
+        except Exception:  # noqa: BLE001 - a failed check keeps the last result; the next request tries again
+            value = None
+        with self._lock:
+            if value is not None:
+                self._value, self._at = value, self._clock()
+            self._refresh = None
+        done.set()
+
+
+def observe(
+    kernel: "_head_view.OperationKernel", initialized: datetime, facts: SlowWorkspaceFacts | None = None
+) -> WorkspaceVersion:
+    """The version facts of this server: what it runs is read now.
+
+    What is installed and what the daemon last said are read now too, or with `facts` from its background result.
+    """
     now = datetime.now(UTC)
+    installed, daemon = facts.read() if facts is not None else (_installed(kernel), _daemon(kernel, now))
     return WorkspaceVersion(
         observed_at=now,
         web=WorkspaceWebVersion(version=__version__, observed_since=initialized, running_since=_process_started(now)),
-        installed=_installed(kernel),
-        daemon=_daemon(kernel, now),
+        installed=installed,
+        daemon=daemon,
     )

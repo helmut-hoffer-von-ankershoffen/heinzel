@@ -5,6 +5,10 @@ too), so every change holds an exclusive lock and replaces the file at once; a c
 Notices name contracts and what failed, so the directory is 0700 and the files 0600.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.notify._models",
+]
+
 import fcntl
 import hashlib
 import json
@@ -745,4 +749,19 @@ def _apply(store: Store, now: datetime) -> Recovered:
         notices=len(kept),
         keys=len(keys),
         receipt=str(target),
+    )
+
+
+def integrity_fix(problem: str) -> str:
+    """What to do about a store whose integrity check failed: never delete its marker or rebuild replay keys."""
+    if problem == INTEGRITY_LEGACY:
+        return (
+            "Restore a coherent trusted backup if you have one; otherwise run "
+            "`hz system notify recover --apply` in your own terminal, which archives the store with a receipt "
+            "and starts a new replay-key set. Do not delete its marker or rebuild replay keys by hand."
+        )
+    return (
+        "Preserve the store for recovery review; "
+        "use a coherent trusted backup if replay evidence is damaged. "
+        "Do not delete its marker or rebuild replay keys."
     )

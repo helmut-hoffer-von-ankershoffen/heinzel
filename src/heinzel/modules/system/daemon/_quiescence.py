@@ -1,5 +1,14 @@
 """The daemon's quiescence: proof that no unit runs or is queued before an install or removal touches it."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._abandoned_mutation",
+    "heinzel.modules.system.daemon._handover_files",
+    "heinzel.modules.system.daemon._manager_commands",
+    "heinzel.modules.system.daemon._ownership",
+    "heinzel.modules.system.daemon._runtime",
+    "heinzel.modules.system.daemon._units",
+]
+
 import json
 import os
 import re
@@ -38,7 +47,15 @@ from heinzel.modules.system.daemon._ownership import (
     tick_environment,
 )
 from heinzel.modules.system.daemon._runtime import held, lock
-from heinzel.modules.system.daemon._units import LABEL, PLATFORMS, SYSTEMD_NAME, plist_path, systemd_paths
+from heinzel.modules.system.daemon._units import (
+    LABEL,
+    PLATFORMS,
+    SERVE,
+    SYSTEMD_NAME,
+    TICK,
+    plist_path,
+    systemd_paths,
+)
 
 
 class QuiescenceChecks:
@@ -62,7 +79,8 @@ class QuiescenceChecks:
         @contextmanager
         def _lifecycle_writer(self) -> Generator[None]: ...
         def _read_state(self, name: str) -> dict[str, str | int]: ...
-        def _unit_files(self, executable: Path, minutes: int) -> dict[Path, str]: ...
+        def _unit_files(self, executable: Path, minutes: int, mode: str | None = None) -> dict[Path, str]: ...
+        def _released_unit_files(self, executable: Path) -> dict[Path, set[str]]: ...
         def _unit_paths(self) -> list[Path]: ...
         def _write_state(self, name: str, data: dict[str, str | int]) -> None: ...
 
@@ -199,7 +217,9 @@ class QuiescenceChecks:
                     msg = "The daemon's manager registration is unknown; nothing was changed."
                     raise HeinzelError(msg)
                 return ManagerState(registered=False, active=False, enabled=False)
-            state = launchd_owned(result.stdout, plist_path(self.unit_dir), executable, environment)
+            state = launchd_owned(
+                result.stdout, plist_path(self.unit_dir), executable, environment, self._loaded_arguments()
+            )
         else:
             outputs: list[str] = []
             for unit in (f"{SYSTEMD_NAME}.service", f"{SYSTEMD_NAME}.timer"):
@@ -216,11 +236,26 @@ class QuiescenceChecks:
                     msg = "The daemon's user manager unit cannot be inspected; nothing was changed."
                     raise HeinzelError(msg)
                 outputs.append(result.stdout)
-            state = systemd_owned(outputs[0], outputs[1], systemd_paths(self.unit_dir), executable, environment)
+            state = systemd_owned(
+                outputs[0], outputs[1], systemd_paths(self.unit_dir), executable, environment, self._loaded_arguments()
+            )
         if state.registered and not self.owned_unit_state(binary):
             msg = "A daemon label is loaded without this profile's exact owned files; nothing was changed."
             raise HeinzelError(msg)
         return state
+
+    def _arguments(self) -> tuple[str, ...]:
+        """What the installed unit runs: the resident supervisor or the tick (ADR 0169)."""
+        return SERVE if self._read_state("install.json").get("mode") == "resident" else TICK
+
+    def _loaded_arguments(self) -> tuple[tuple[str, ...], ...]:
+        """What a loaded job of this label and profile may run: either mode's command (ADR 0169).
+
+        A switch between the tick and the resident service replaces the files before the manager reloads them, so the
+        loaded job still runs the other mode's command meanwhile. Path, program, profile and the owned files decide.
+        """
+        installed = self._arguments()
+        return (installed, TICK if installed == SERVE else SERVE)
 
     def _quiescence_unit_state(self, binary: Path) -> bool:
         paths = self._unit_paths()
@@ -250,7 +285,11 @@ class QuiescenceChecks:
                 self._quiescence_installation.verify_tool_destination(
                     self._quiescence_installation.prefix.parent, binary
                 )
-            return all(path.read_text() == content for path, content in self._unit_files(executable, minutes).items())
+            accepted = self._released_unit_files(executable)
+            return all(
+                (text := path.read_text()) == content or text in accepted.get(path, set())
+                for path, content in self._unit_files(executable, minutes).items()
+            )
         except (OSError, ValueError, HeinzelError):  # UnicodeError and a marker's impossible interval are ValueErrors
             return False
 

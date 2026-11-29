@@ -286,3 +286,33 @@ def test_one_capability_cannot_be_pinned_to_two_adapters():
 def test_documents_write_method_is_marked_write():
     assert CAPABILITIES["documents"].methods == {"read": "read", "replace_section": "write", "search": "read"}
     assert CAPABILITIES["documents"].protocol is Documents
+
+
+def test_the_tracker_create_grew_by_fields_and_nothing_else_grew():
+    from heinzel.spec._capability_types import grown_keywords
+
+    assert grown_keywords(CAPABILITIES["tracker"], "create") == {"fields"}
+    assert all(
+        grown_keywords(capability, method) == frozenset()
+        for capability in CAPABILITIES.values()
+        for method in capability.methods
+        if (capability.name, method) != ("tracker", "create")
+    )
+
+
+@pytest.mark.parametrize(
+    "grown",
+    [
+        {"create": frozenset()},
+        {"create": frozenset({"labels"})},
+        {"create": frozenset({"nope"})},
+        {"claim": frozenset({"fields"})},
+        {"delete": frozenset({"fields"})},
+    ],
+)
+def test_a_method_grows_only_by_keyword_only_parameters_with_a_default(grown):
+    from heinzel.kernel.ai._capabilities import Capability
+
+    methods = {"create": "write", "claim": "write"}
+    with pytest.raises(ValueError, match="grew by keyword-only parameters with a default only"):
+        Capability(name="x", protocol=Tracker, summary="", methods=methods, grown=grown)  # type: ignore[arg-type]

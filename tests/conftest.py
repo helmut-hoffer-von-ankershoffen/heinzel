@@ -6,7 +6,9 @@ import importlib.util
 import math
 import os
 import re
+import shutil
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -17,10 +19,81 @@ from heinzel import Config, Kernel, Module, ModuleRecord, Settings
 from heinzel.kernel import Origin, _desktop_app, discover
 from heinzel.modules.org import _discovery as discovery
 from heinzel.modules.system import _github
+from heinzel.modules.system.plugin import _feed
 from heinzel.modules.system.prerequisite._host import ToolHost
-from heinzel.testing import CATEGORIES
+from heinzel.testing import CATEGORIES, OWN_DIRECTORIES, account_home, isolate_home, reaching_home
 
 TEST_ORIGIN = Origin(distribution="heinzel-test", version="9.9.9", builtin=False)
+
+
+def _strip_git_environment() -> None:
+    """Drop GIT_* (GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE, ...) that a git hook exported for the pushing repository."""
+    for key in [key for key in os.environ if key.startswith("GIT_")]:
+        del os.environ[key]
+
+
+@pytest.hookimpl(specname="pytest_configure")
+def pytest_configure_git_environment(config: pytest.Config) -> None:
+    """Already during collection no child git can reach the repository a hook runs for (see tests/_git.py)."""
+    del config
+    _strip_git_environment()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_hook_git_environment() -> None:
+    """For the whole session no test or child git inherits the GIT_* of a hook that started pytest."""
+    _strip_git_environment()
+
+
+_ACCOUNT_HOME = account_home()
+
+
+_OWN_HOME = pytest.StashKey[tuple[pytest.MonkeyPatch, Path]]()
+
+
+def _home_variables(item: pytest.Item) -> tuple[str, ...]:
+    """What the guard checks: HOME and the HZ directories; e2e lanes keep their HOME, so only the HZ ones there."""
+    return OWN_DIRECTORIES if item.get_closest_marker("e2e") is not None else ("HOME", *OWN_DIRECTORIES)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> Iterator[None]:
+    """Each test but e2e gets an empty HOME of its own before any fixture runs (szpt2: a test once ran `hz app
+    install` against the Mini's own desktop app). It is set through a MonkeyPatch of its own, never the test's, so a
+    test that calls `monkeypatch.undo()` can't bring the real HOME back; it is undone after the last teardown."""
+    if item.get_closest_marker("e2e") is None:
+        patch = pytest.MonkeyPatch()
+        directory = Path(tempfile.mkdtemp(prefix="hz-home-"))
+        item.stash[_OWN_HOME] = (patch, directory)
+        isolate_home(patch, directory, _ACCOUNT_HOME)
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
+    """A test fails when HOME or an HZ directory leads into the real home as it starts or as it ends."""
+    names = _home_variables(item)
+    if found := reaching_home(os.environ, _ACCOUNT_HOME, names):
+        pytest.fail(f"{', '.join(found)} lead into the real home {_ACCOUNT_HOME}; give the test its own directory")
+    result = yield
+    if found := reaching_home(os.environ, _ACCOUNT_HOME, names):
+        pytest.fail(
+            f"the test pointed {', '.join(found)} into the real home {_ACCOUNT_HOME}; use a directory of its own"
+        )
+    return result
+
+
+@pytest.hookimpl(wrapper=True, trylast=True)
+def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> Iterator[None]:
+    """After every fixture is torn down (the test's monkeypatch too), the test's own HOME goes and HOME is as before."""
+    del nextitem
+    try:
+        return (yield)
+    finally:
+        if (own := item.stash.get(_OWN_HOME, None)) is not None:
+            patch, directory = own
+            patch.undo()
+            shutil.rmtree(directory, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)
@@ -71,7 +144,7 @@ def no_catalog_feed_requests(monkeypatch: pytest.MonkeyPatch) -> None:
         message = "no network in tests"
         raise OSError(message)
 
-    monkeypatch.setattr("heinzel.modules.system.plugin._feed._fetch", refuse)
+    monkeypatch.setattr(_feed, "_fetch", refuse)
 
 
 @pytest.fixture

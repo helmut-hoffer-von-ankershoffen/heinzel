@@ -1,0 +1,146 @@
+"""The theme let: a theme a module offers, checked with its font, logo and avatar files (ADR 0044).
+
+`heinzel.kernel.look._themes` stays its published path: `ThemeLet` keeps it as its `__module__`, a process that holds
+the class there keeps its own after a wheel swap, and the checks read
+the helpers here at call time, which the published facade forwards a patch to.
+"""
+
+import hashlib
+from dataclasses import dataclass
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from heinzel.services.look._themes import (
+    FONT_ROUTE,
+    LOGO_ROUTE,
+    ThemeLogoFiles,
+    _read_avatar,
+    font_file,
+    logo_file,
+    problems_of,
+    read_font,
+)
+from heinzel.spec._basic_lets import Let
+from heinzel.spec._look_lets import published_at
+from heinzel.spec._themes import DEFAULT, Theme, ThemeFont
+
+_published = published_at("heinzel.kernel.look._themes")
+
+
+@_published
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ThemeLet(Let):
+    """A theme a module offers (`module.theme`), named after it; consumed by `system.theme`."""
+
+    theme: Theme
+    directory: Path | None = None
+    """The directory of the theme's file, which its font files are relative to; None for a theme built in Python."""
+
+    def __post_init__(self) -> None:
+        """Check the theme again, so one built with `model_construct` can't skip the grammar, and its font files.
+
+        Raises:
+            ValueError: If the theme isn't valid, is called `default`, the let isn't named after it, a font file
+                is missing, leaves the theme's directory, isn't a woff2 file or is larger than 2 MB, or a logo file
+                doesn't pass the checks of `logo_file`.
+        """
+        try:
+            theme = Theme.model_validate(self.theme.model_dump())
+        except ValidationError as exc:
+            msg = f"Theme {self.theme.name!r} isn't valid: {problems_of(exc)}"
+            raise ValueError(msg) from exc
+        if theme.name == DEFAULT:
+            msg = f"No plugin can offer a theme named {DEFAULT!r}: that is the built-in one"
+            raise ValueError(msg)
+        if self.name != theme.name:
+            msg = f"A theme let is named after its theme: {theme.name!r}, not {self.name!r}"
+            raise ValueError(msg)
+        if theme.fonts and self.directory is None:
+            msg = f"Theme {theme.name!r} ships fonts, so it comes from a theme file: font files are relative to it"
+            raise ValueError(msg)
+        if theme.logo and self.directory is None:
+            msg = f"Theme {theme.name!r} ships a logo, so it comes from a theme file: logo files are relative to it"
+            raise ValueError(msg)
+        for font in theme.fonts:
+            font_file(self._directory(), font)
+        if theme.logo:
+            for file in theme.logo.files():
+                logo_file(self._directory(), file)
+        self._check_avatar_assets(theme)
+        object.__setattr__(self, "theme", theme)
+
+    def _check_avatar_assets(self, theme: Theme) -> None:
+        if not theme.heinzel or not theme.heinzel.assets:
+            return
+        if self.directory is None:
+            msg = f"Theme {theme.name!r} ships avatar layers, so it must come from a theme file"
+            raise ValueError(msg)
+        for file in theme.heinzel.assets.values():
+            _read_avatar(self._directory(), file)
+
+    def avatar(self, name: str) -> bytes:
+        """The checked original SVG layer in a closed avatar slot.
+
+        Raises:
+            ValueError: If the slot is missing or its SVG no longer passes the logo-file checks.
+        """
+        assets = self.theme.heinzel.assets if self.theme.heinzel else {}
+        file = next((file for slot, file in assets.items() if slot == name), None)
+        if file is None:
+            msg = f"Theme {self.theme.name!r} has no avatar layer {name!r}"
+            raise ValueError(msg)
+        try:
+            return _read_avatar(self._directory(), file)
+        except OSError as exc:
+            msg = f"Theme {self.theme.name!r} avatar layer {name!r} changed while being read"
+            raise ValueError(msg) from exc
+
+    def avatar_urls(self) -> dict[str, str]:
+        """Safe content-versioned URLs for available avatar layers; absent or changed files use the core drawing."""
+        urls: dict[str, str] = {}
+        for slot in self.theme.heinzel.assets if self.theme.heinzel else ():
+            try:
+                version = hashlib.sha256(self.avatar(slot)).hexdigest()[:16]
+            except ValueError:
+                continue
+            urls[slot] = f"{LOGO_ROUTE}/{self.theme.name}/heinzel-{slot}.svg?v={version}"
+        return urls
+
+    def logos(self) -> "ThemeLogoFiles | None":
+        """The theme's logo files, to read and serve; None if it ships no logo."""
+        if self.theme.logo is None or self.directory is None:
+            return None
+        return ThemeLogoFiles(theme=self.theme.name, logo=self.theme.logo, directory=self.directory)
+
+    def _directory(self) -> Path:
+        if self.directory is None:
+            msg = f"Theme {self.theme.name!r} ships no fonts"
+            raise ValueError(msg)
+        return self.directory
+
+    def _font(self, index: int) -> ThemeFont:
+        if not 0 <= index < len(self.theme.fonts):
+            msg = f"Theme {self.theme.name!r} has no font {index}"
+            raise ValueError(msg)
+        return self.theme.fonts[index]
+
+    def font(self, index: int) -> bytes:
+        """The content of font `index`, checked again as it is read.
+
+        Raises:
+            ValueError: If there is no such font, or its file no longer passes the checks of `font_file`.
+        """
+        return read_font(self._directory(), self._font(index))
+
+    def font_url(self, index: int) -> str:
+        """Where the web head serves font `index`, with a version of its content, so a changed font is a new URL.
+
+        Raises:
+            ValueError: If there is no such font, or its file no longer passes the checks of `read_font`.
+        """
+        version = hashlib.sha256(self.font(index)).hexdigest()[:16]
+        return f"{FONT_ROUTE}/{self.theme.name}/{index}.woff2?v={version}"
+
+
+__all__ = ["ThemeLet", "_published", "_read_avatar"]

@@ -4,11 +4,11 @@ import { assert, beforeEach, expect, it, vi } from "vitest";
 import { requestMenuAction } from "@/about/menu";
 import { Providers, queryClient } from "@/app/providers";
 import { KEY } from "@/features/runtime/updates/autoUpdateApi";
-import { readUpdatePlan, startUpdate, updateDesktopApp } from "@/features/runtime/updates/controller";
+import { PlanChanged, readUpdatePlan, startUpdate, updateDesktopApp } from "@/features/runtime/updates/controller";
 import { type Phase, type PhaseState, resetOperationRun } from "@/lib/operationRun";
 import { zoneDateTime } from "@/lib/zoneTime";
 import { shell } from "@/test/fixtures";
-import { expectPane } from "@/test/pane";
+import { expectPane, expectReadmeRow } from "@/test/pane";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { UpdateStatus } from "./UpdateStatus";
@@ -55,7 +55,7 @@ it("opens the update details without installing until the button is chosen", asy
   await user.click(icon);
   expect(startUpdate).not.toHaveBeenCalled();
   expect(await screen.findByText(/^Last installed:/)).toBeInTheDocument();
-  expect(screen.getByText("Heinzel 0.2.0 is available")).toBeInTheDocument();
+  expect(screen.getByText("Heinzelmännchen 0.2.0 is available")).toBeInTheDocument();
   await expectPane(screen.getByRole("region", { name: "Updates available" }));
   await user.click(screen.getByRole("button", { name: "Update now" }));
   await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(1));
@@ -258,7 +258,7 @@ it("names the plugins from git or a folder that are updated by hand", async () =
   const user = userEvent.setup();
   renderAt("/");
   await user.click(await screen.findByRole("button", { name: "Updates available, warning" }));
-  expect(await screen.findByText("heinzel-crm from git isn't updated by Heinzel")).toBeInTheDocument();
+  expect(await screen.findByText("heinzel-crm from git isn't updated by Heinzelmännchen")).toBeInTheDocument();
 });
 
 const plan = {
@@ -277,7 +277,7 @@ const plan = {
 
 it.each([
   ["plugin only", false, { "heinzel-example": "2.0.0" }, "heinzel-example 2.0.0 is available"],
-  ["core only", true, {}, "Heinzel 0.2.0 is available"],
+  ["core only", true, {}, "Heinzelmännchen 0.2.0 is available"],
   ["core and plugin", true, { "heinzel-example": "2.0.0" }, "heinzel-example 2.0.0 is available"],
 ] as const)("shows %s cached news without mutating on inspection", async (_name, core, plugins, line) => {
   const { calls } = mockApi({
@@ -409,7 +409,9 @@ it("stops the check icon and shows the error when the check fails", async () => 
   await user.click(await screen.findByRole("button", { name: "Updates available, warning" }));
   const button = await screen.findByRole("button", { name: "Check for updates" });
   await user.click(button);
-  expect(await screen.findByRole("alert")).toHaveTextContent("The check for updates did not finish.");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The check for updates did not finish. Automatic updates answered 503.",
+  );
   expect(button.querySelector("svg")).not.toHaveAttribute("data-spinning");
 });
 
@@ -417,13 +419,15 @@ it("shows why the check could not ask", async () => {
   mockApi({
     ...shell,
     "/api/update-status": status,
-    "/api/auto-update/check": { status: 503, body: {} },
+    "/api/auto-update/check": { status: 503, body: { error: "GitHub didn't answer in time." } },
   });
   const user = userEvent.setup();
   renderAt("/");
   await user.click(await screen.findByRole("button", { name: "Updates available, warning" }));
   await user.click(await screen.findByRole("button", { name: "Check for updates" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("The check for updates did not finish.");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The check for updates did not finish. GitHub didn't answer in time.",
+  );
 });
 
 const planWith = {
@@ -448,7 +452,7 @@ async function openWhileUpdating(run: (report: Report) => Promise<string>) {
   const user = userEvent.setup();
   const view = renderAt("/");
   await user.click(await screen.findByRole("button", { name: /Updates available/ }));
-  await screen.findByText("Heinzel 0.2.0 is available");
+  await screen.findByText("Heinzelmännchen 0.2.0 is available");
   await user.click(screen.getByRole("button", { name: /Update all/ }));
   return view;
 }
@@ -481,7 +485,7 @@ it("shows no bar before an update runs", async () => {
   const user = userEvent.setup();
   renderAt("/");
   await user.click(await screen.findByRole("button", { name: /Updates available/ }));
-  await screen.findByText("Heinzel 0.2.0 is available");
+  await screen.findByText("Heinzelmännchen 0.2.0 is available");
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 });
 
@@ -545,7 +549,7 @@ it("starts from one click and keeps the same dialog when the plan is ready", asy
 it("shows the optional preview and honors the desktop preference on a single install click", async () => {
   const user = await openUpdates();
   await user.click(screen.getByText("Review update details"));
-  expect(await screen.findByText("Heinzel: 0.1.0 → 0.2.0")).toBeInTheDocument();
+  expect(await screen.findByText("Heinzelmännchen: 0.1.0 → 0.2.0")).toBeInTheDocument();
   const plugins = screen.getByRole("list", { name: "Plugins" });
   const [weather, clock, kept] = within(plugins).getAllByRole("listitem");
   expect(weather).toHaveTextContent("heinzel-weather: 0.5.3 → 0.5.4");
@@ -577,7 +581,7 @@ it("reads the optional preview again after a failed request without installing",
   await user.click(summary);
   await waitFor(() => expect(details).not.toHaveAttribute("open"));
   await user.click(summary);
-  expect(await within(details).findByText("Heinzel: 0.1.0 → 0.2.0")).toBeVisible();
+  expect(await within(details).findByText("Heinzelmännchen: 0.1.0 → 0.2.0")).toBeVisible();
   expect(within(details).queryByRole("alert")).not.toBeInTheDocument();
   expect(readUpdatePlan).toHaveBeenCalledTimes(2);
   expect(startUpdate).not.toHaveBeenCalled();
@@ -588,9 +592,17 @@ it("shows a changed preview and waits for a fresh install click", async () => {
   const changed = { ...updatePlan, latest: "0.3.0", core: "hz 0.1.0 → 0.3.0.", token: "new-plan" };
   vi.mocked(readUpdatePlan).mockResolvedValueOnce(updatePlan).mockResolvedValue(changed);
   await user.click(screen.getByText("Review update details"));
-  await screen.findByText("Heinzel: 0.1.0 → 0.2.0");
+  await screen.findByText("Heinzelmännchen: 0.1.0 → 0.2.0");
   await user.click(screen.getByRole("button", { name: "Update now" }));
-  expect(await screen.findByText("Heinzel: 0.1.0 → 0.3.0")).toBeVisible();
+  expect(await screen.findByText("Heinzelmännchen: 0.1.0 → 0.3.0")).toBeVisible();
+  const plugins = screen.getByRole("list", { name: "Plugins" });
+  const [weather, , kept] = within(plugins).getAllByRole("listitem");
+  expect(weather).toHaveTextContent("Pinned to d71fdfd90152; moves to release 0.5.4");
+  expect(kept).toHaveTextContent("Pinned to e6315377ced6, which names no release to follow");
+  expect(screen.getByRole("switch", { name: "Also update the desktop app" })).toBeChecked();
+  const details = plugins.closest("details");
+  assert(details);
+  await expectAccessible(details);
   expect(startUpdate).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Update now" }));
   await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(1));
@@ -620,7 +632,21 @@ it("says that the plan changed when the server installs nothing because a releas
   expect(startUpdate).toHaveBeenCalledTimes(1);
 });
 
-it("says when the desktop app is older than Heinzel and updates it with one button", async () => {
+it("shows the server's new plan when a release appeared after the plan was read", async () => {
+  const user = await openUpdates();
+  const changed = { ...updatePlan, latest: "0.3.0", core: "hz 0.1.0 → 0.3.0.", token: "server-plan" };
+  vi.mocked(readUpdatePlan).mockResolvedValueOnce(updatePlan).mockResolvedValue(changed);
+  vi.mocked(startUpdate).mockRejectedValueOnce(
+    new PlanChanged("The plan changed since it was shown, so nothing was changed. This is the plan now.", changed),
+  );
+  await user.click(screen.getByRole("button", { name: "Update now" }));
+  expect(await screen.findByText("Heinzelmännchen: 0.1.0 → 0.3.0")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Update now" }));
+  await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(startUpdate).mock.calls[1]?.[4]).toEqual({ plan: "server-plan", desktop: true });
+});
+
+it("says when the desktop app is older than the server and updates it with one button", async () => {
   vi.mocked(updateDesktopApp).mockClear();
   const current = { ...status, latest: status.current, available: false };
   mockApi({
@@ -632,7 +658,7 @@ it("says when the desktop app is older than Heinzel and updates it with one butt
   const icon = await screen.findByRole("button", { name: /Updates available/ });
   expect(icon).toHaveClass("animate-pulse", "text-bad");
   await user.click(icon);
-  expect(await screen.findByText("Desktop app 0.0.9 is older than Heinzel 0.1.0")).toBeInTheDocument();
+  expect(await screen.findByText("Desktop app 0.0.9 is older than 0.1.0")).toBeInTheDocument();
   expect(updateDesktopApp).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Update desktop app" }));
   expect(updateDesktopApp).toHaveBeenCalledTimes(1);
@@ -650,7 +676,7 @@ it("offers no desktop update when the desktop app is current", async () => {
   renderAt("/");
   await userEvent.setup().click(await screen.findByRole("button", { name: "Updates, off" }));
   expect(screen.queryByRole("button", { name: "Update desktop app" })).not.toBeInTheDocument();
-  expect(screen.queryByText(/is older than Heinzel/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Desktop app .* is older than/)).not.toBeInTheDocument();
 });
 
 it.each(["native", "electron"])(
@@ -669,7 +695,7 @@ it.each(["native", "electron"])(
       renderAt("/");
       await user.click(await screen.findByRole("button", { name: /Updates available/ }));
       await user.click(screen.getByRole("button", { name: "Update now" }));
-      const result = await screen.findByRole("dialog", { name: "Updated Heinzel and its plugins" });
+      const result = await screen.findByRole("dialog", { name: "Updated Heinzelmännchen and its plugins" });
       expect(screen.queryByRole("timer")).not.toBeInTheDocument();
       await user.click(within(result).getByRole("button", { name: "Done" }));
       expect(await screen.findByRole("timer")).toBeInTheDocument();
@@ -744,4 +770,24 @@ it.each(["native", "electron"])("offers a manual restart in the %s footer after 
     platform.mockRestore();
     vi.unstubAllGlobals();
   }
+});
+
+it("announces a check result through one live region for the whole pane", async () => {
+  mockApi({ ...shell, "/api/update-status": status });
+  renderAt("/");
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Updates available, warning" }));
+  const pane = await screen.findByRole("region", { name: "Updates available" });
+  await within(pane).findByText("Heinzelmännchen 0.2.0 is available");
+  const regions = within(pane).getAllByRole("status");
+  expect(regions).toHaveLength(1);
+  expect(regions[0]).toHaveTextContent("Heinzelmännchen 0.2.0 is available");
+});
+
+it("matches its README row: status lines, switch; divider; [Update now] [check again] (43q.2)", async () => {
+  mockApi({ ...shell, "/api/update-status": status });
+  renderAt("/");
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Updates available, warning" }));
+  const pane = await screen.findByRole("region", { name: "Updates available" });
+  await within(pane).findByText("Heinzelmännchen 0.2.0 is available");
+  expectReadmeRow(pane, "Update now", ["Check for updates"]);
 });

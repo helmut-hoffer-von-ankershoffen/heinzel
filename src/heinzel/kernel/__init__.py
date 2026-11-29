@@ -144,6 +144,7 @@ from heinzel.kernel._lets import (
     Let,
     Login,
     OperationLet,
+    OptionsLet,
     ProviderLet,
     RequirementLet,
     ServiceLet,
@@ -154,7 +155,7 @@ from heinzel.kernel._lets import (
     schedule_problem,
 )
 from heinzel.kernel._local_overview import CachedOverviewLet, DaemonOverview, LocalObservation, WebOverview
-from heinzel.kernel._local_web import LocalWebRuntime, PersistentWeb
+from heinzel.kernel._local_web import LocalWebRuntime, OwnedWebFacts, PersistentWeb
 from heinzel.kernel._module import Module
 from heinzel.kernel._notifications import (
     CapabilityState,
@@ -257,17 +258,10 @@ from heinzel.kernel._sign_in import (
     SignInStatus,
 )
 from heinzel.kernel._signals import SIGNALS, Signal
+from heinzel.kernel._skill_exports import *  # noqa: F403
 from heinzel.kernel._soundscape_exports import *  # noqa: F403
 from heinzel.kernel._source_loading import SourceGuardedConnectedService
-from heinzel.kernel._telemetry import (
-    HEINZEL_ID,
-    VERBS,
-    TelemetryEntry,
-    TelemetryLog,
-    TelemetryRead,
-    Verb,
-    check_target,
-)
+from heinzel.kernel._telemetry import HEINZEL_ID, VERBS, TelemetryEntry, TelemetryLog, TelemetryRead, Verb, check_target
 from heinzel.kernel._text import clean_text, redact_emails
 from heinzel.kernel.ai._agent_writes import (
     AgentWriteLog,
@@ -333,28 +327,6 @@ from heinzel.kernel.ai._playbooks import (
     PlaybookLet,
     PlaybookSetup,
 )
-from heinzel.kernel.ai._skills import (
-    MAX_LOAD as MAX_SKILL_LOAD,
-)
-from heinzel.kernel.ai._skills import (
-    LoadedSkill,
-    Skill,
-    SkillEntry,
-    SkillFile,
-    SkillLet,
-    Skills,
-    SkillSource,
-    read_skill,
-    read_skill_file,
-    skill_frame,
-    skill_instructions,
-    skill_text,
-    skill_tools,
-    skills_in,
-)
-from heinzel.kernel.ai._skills import (
-    name_problem as skill_name_problem,
-)
 from heinzel.kernel.install._host_maintenance import (
     HostIntegration,
     HostIntegrationScope,
@@ -386,18 +358,10 @@ from heinzel.kernel.install._release import (
     ReleaseFacts,
     ReleaseSource,
 )
-from heinzel.kernel.install._tool_uninstall import (
-    OwnedFile as OwnedIntegrationFile,
-)
-from heinzel.kernel.install._tool_uninstall import (
-    owned_file as capture_owned_integration_file,
-)
-from heinzel.kernel.install._tool_uninstall import (
-    physical_directory as verify_integration_directory,
-)
-from heinzel.kernel.install._tool_uninstall import (
-    remove_owned_file as remove_owned_integration_file,
-)
+from heinzel.kernel.install._tool_uninstall import OwnedFile as OwnedIntegrationFile
+from heinzel.kernel.install._tool_uninstall import owned_file as capture_owned_integration_file
+from heinzel.kernel.install._tool_uninstall import physical_directory as verify_integration_directory
+from heinzel.kernel.install._tool_uninstall import remove_owned_file as remove_owned_integration_file
 from heinzel.kernel.look._contributions import (
     ICONS,
     ActionLet,
@@ -410,6 +374,7 @@ from heinzel.kernel.look._contributions import (
     ContributionLet,
     DetailLine,
     Effect,
+    GraphicRow,
     GraphicWidget,
     Icon,
     ListEntry,
@@ -431,6 +396,8 @@ from heinzel.kernel.look._contributions import (
     StatusItem,
     StatusLet,
     StatusMeter,
+    Timeline,
+    TimelineSegment,
     ToggleControl,
     Tone,
     Widget,
@@ -670,6 +637,7 @@ __all__ = [
     "Grant",
     "GrantState",
     "GrantStatus",
+    "GraphicRow",
     "GraphicWidget",
     "HeadRefresh",
     "HealthLet",
@@ -744,9 +712,11 @@ __all__ = [
     "OpenUrl",
     "OperationCall",
     "OperationLet",
+    "OptionsLet",
     "OrgContext",
     "Origin",
     "OwnedIntegrationFile",
+    "OwnedWebFacts",
     "OwnerNoticeChannel",
     "OwnerNoticeTarget",
     "Participant",
@@ -869,6 +839,8 @@ __all__ = [
     "ThemeSignals",
     "ThemeVariant",
     "TimeSpan",
+    "Timeline",
+    "TimelineSegment",
     "ToggleControl",
     "TokenUsage",
     "Tone",

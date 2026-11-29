@@ -8,6 +8,8 @@ refused, and so are credentials inside a URL, which would end up in the uv recei
 A local path comes only from what the person typed, never from a catalog or a remote.
 """
 
+__lazy_modules__ = ["heinzel.modules.system._github", "heinzel.modules.system.plugin._github_errors"]
+
 import base64
 import json
 import os
@@ -31,6 +33,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 from pydantic import SecretStr
 
+import heinzel.modules.system.plugin._github_errors as gh_errors
 from heinzel import HeinzelError, __version__
 from heinzel.kernel import CORE_DISTRIBUTION, subprocess_environment
 from heinzel.modules.system._github import GITHUB_API, RateLimitedError, get_json, rate_limit_in
@@ -487,10 +490,9 @@ def from_github(source: PluginSource, get: JsonGetter) -> Metadata:
         revision = str(cast("dict[str, Any]", get(f"{base}/commits/{quote(ref, safe='')}"))["sha"])
         project, directory = _github_project(source, get, base, revision)
     except LookupError as exc:  # a missing repository, ref or file: gh and urllib both end up here
-        msg = (
-            f"Can't read {source.url}{'@' + source.ref if source.ref else ''} on GitHub ({exc}). Check the URL; for a "
-            "private repository, sign in with `gh auth login`."
-        )
+        hint = exc.hint if isinstance(exc, gh_errors.GitHubNotFoundError) else gh_errors.UNKNOWN_HINT
+        where = f"{source.url}{'@' + source.ref if source.ref else ''}"
+        msg = f"Can't read {where} on GitHub ({exc}). Check the URL; {hint}"
         raise HeinzelError(msg) from exc
     authors = cast("list[dict[str, Any]]", project.get("authors") or [])
     owner_info = cast("dict[str, Any]", repo.get("owner") or {})
@@ -715,22 +717,22 @@ def github_getter(token: SecretStr | None) -> JsonGetter:
         if result.returncode != 0:
             problem = result.stderr.strip() or f"gh api {path} failed"
             if "gh auth login" in problem or "not logged" in problem.lower():
-                return through_https(path)
+                return through_https(path, gh_errors.GH_SIGNED_OUT_HINT)
             if rate_limit_in(problem):
                 raise RateLimitedError(None, authenticated=True)
             if "404" in problem or "Not Found" in problem:
-                raise LookupError(problem)
+                raise gh_errors.GitHubNotFoundError(problem, gh_errors.GH_NO_ACCESS_HINT)
             raise OSError(problem)
         return json.loads(result.stdout)
 
-    def through_https(path: str) -> Any:  # noqa: ANN401 - free-form JSON
+    def through_https(path: str, hint: str = gh_errors.GH_MISSING_HINT) -> Any:  # noqa: ANN401 - free-form JSON
         try:
             return get_json(f"{GITHUB_API}/{path}", token, TIMEOUT)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:  # noqa: PLR2004 - not found
                 exc.close()
                 msg = f"not found: {path}"
-                raise LookupError(msg) from None
+                raise gh_errors.GitHubNotFoundError(msg, hint) from None
             raise
 
     return through_gh if gh else through_https
@@ -798,10 +800,7 @@ def checked_name(name: str, where: str) -> str:
 
 
 def browser_url(url: str | None, ref: str | None = None, subdirectory: str | None = None) -> str | None:
-    """A repository URL a browser opens: https only, without credentials or `.git`; None for anything else.
-
-    A plugin in a subdirectory gets `/tree/<ref>/<dir>`, the form GitHub and GitLab use.
-    """
+    """A browser's repository URL: https, no credentials or `.git`, `/tree/<ref>/<dir>` for a subdirectory, or None."""
     if not url:
         return None
     parts = urlsplit(url.removeprefix("git+"))

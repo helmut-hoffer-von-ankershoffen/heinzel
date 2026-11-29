@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { daemonStatusKey } from "@/api/daemon";
 import { NeedsAttention } from "@/features/runtime/lifecycle/applySteps";
-import { DAEMON_INSTALL, DAEMON_PAUSE, DAEMON_RESTART, DAEMON_UNINSTALL } from "@/lib/operationCalls";
+import { DAEMON_INSTALL, DAEMON_PAUSE, DAEMON_RESTART, DAEMON_RESUME, DAEMON_UNINSTALL } from "@/lib/operationCalls";
 import {
   dismissOperation,
   getRun,
@@ -64,9 +64,11 @@ const LABELS: Record<string, string> = {
   verify: "Checking that it is loaded",
 };
 
-function mount() {
+function mount({ expert = false }: { expert?: boolean } = {}) {
   sessionStorage.setItem("hz.token", "test-token");
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Expert mode as another view already loaded it: the dialog reads only the cache.
+  if (expert) client.setQueryData(["system", "expert"], { expert: true });
   const invalidate = vi.spyOn(client, "invalidateQueries");
   const view = render(
     <QueryClientProvider client={client}>
@@ -94,6 +96,33 @@ const plan = async (phase: ReturnType<typeof liveStream>["phase"]) => {
 };
 
 describe("OperationDialog", () => {
+  it.each([
+    [DAEMON_UNINSTALL, "Uninstall", true],
+    [{ ...DAEMON_UNINSTALL, path: "/org/calendar-reminders-uninstall" }, "Turn off reminders", true],
+    [DAEMON_INSTALL, "Install background service", false],
+  ])("marks destructive confirmations for $path", async (call, label, destructive) => {
+    const { fetchMock } = liveStream();
+    mount();
+    act(() => requestOperation(call));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: label }).classList.contains("bg-bad")).toBe(destructive);
+    expect(fetchMock).not.toHaveBeenCalled();
+    act(() => dismissOperation());
+  });
+
+  it.each([
+    [DAEMON_PAUSE, "Pause", "lucide-pause"],
+    [DAEMON_RESUME, "Resume", "lucide-undo-2"],
+    [DAEMON_INSTALL, "Install background service", "lucide-play"],
+  ])("shows the action icon on the confirmation for $path", async (call, label, icon) => {
+    liveStream();
+    mount();
+    act(() => requestOperation(call));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: label }).querySelector(`svg.${icon}`)).toBeInTheDocument();
+    act(() => dismissOperation());
+  });
+
   it("asks first, names the service it registers and runs nothing until the person confirms", async () => {
     const { fetchMock } = liveStream();
     const { container } = mount();
@@ -101,7 +130,7 @@ describe("OperationDialog", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "Keep my Heinzelmännchen working while the app is closed.",
     });
-    expect(dialog).toHaveTextContent("Starts at sign-in and checks for due work every 5 minutes.");
+    expect(dialog).toHaveTextContent("Starts at sign-in and runs each task on time, reminders too.");
     // The raw command is for Expert mode only.
     expect(dialog).not.toHaveTextContent("hz system daemon install");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
@@ -109,6 +138,19 @@ describe("OperationDialog", () => {
     await expectAccessible(container);
     await userEvent.setup().click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the exact daemon call in Expert mode, and still runs nothing until the person confirms", async () => {
+    const { fetchMock } = liveStream();
+    mount({ expert: true });
+    act(() => requestOperation(DAEMON_INSTALL));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Keep my Heinzelmännchen working while the app is closed.",
+    });
+    expect(dialog).toHaveTextContent("hz system daemon install");
+    expect(fetchMock).not.toHaveBeenCalled();
+    await userEvent.setup().click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -129,7 +171,7 @@ describe("OperationDialog", () => {
     const live = liveStream();
     mount();
     act(() => requestOperation(DAEMON_RESTART));
-    expect(await screen.findByText("Restarting the daemon…", { selector: "output" })).toBeInTheDocument();
+    expect(await screen.findByText("Restarting the background service…", { selector: "output" })).toBeInTheDocument();
     expect(live.fetchMock).toHaveBeenCalledOnce();
     expect(screen.queryByText(/This changes something/)).not.toBeInTheDocument();
     expect(screen.queryByText("hz system daemon restart")).not.toBeInTheDocument();
@@ -138,7 +180,7 @@ describe("OperationDialog", () => {
     await live.phase("unit", "failed");
     await live.end("error", { error: "previous handover cannot be verified" });
     const failed = await screen.findByRole("alert");
-    expect(failed).toHaveTextContent("The daemon could not restart. Try again in a moment.");
+    expect(failed).toHaveTextContent("Background service could not restart. Try again soon.");
     expect(failed).not.toHaveTextContent("handover");
     const steps = within(screen.getByRole("list", { name: "Steps" }));
     expect(steps.getByText(/Checking this is your Mac.s desktop session/)).toHaveTextContent("done");
@@ -146,14 +188,14 @@ describe("OperationDialog", () => {
   });
 
   it.each([
-    [true, "Restart sent. Waiting for the daemon's next check-in."],
-    [false, "The daemon was not restarted. Install it and try again."],
-    [null, "The restart result is unavailable. Check the daemon status."],
+    [true, "Restart sent. Waiting for its next check-in."],
+    [false, "Not restarted. Install the service and try again."],
+    [null, "Restart result unavailable. Check the service status."],
   ])("reports the streamed restart outcome %s accurately", async (restarted, message) => {
     const live = liveStream();
     mount();
     act(() => requestOperation(DAEMON_RESTART));
-    expect(await screen.findByText("Restarting the daemon…", { selector: "output" })).toBeInTheDocument();
+    expect(await screen.findByText("Restarting the background service…", { selector: "output" })).toBeInTheDocument();
     await live.end("result", { data: restarted === null ? {} : { restarted } });
     expect(await screen.findByRole("status")).toHaveTextContent(message);
     expect(screen.queryByText("The daemon restarted.")).not.toBeInTheDocument();
@@ -205,7 +247,7 @@ describe("OperationDialog", () => {
       await live.phase(id, "done");
     }
     await live.end("result", { data: { dry_run: false } });
-    expect(await screen.findByText("Installed. Its first check comes within 5 minutes.")).toBeInTheDocument();
+    expect(await screen.findByText("Installed. It starts within a few seconds.")).toBeInTheDocument();
     expect(within(dialog).getByRole("progressbar")).toHaveAttribute("value", "4");
     // The footer and the daemon controls ask again for the state, which is what they show.
     await waitFor(() => {
@@ -282,7 +324,7 @@ describe("OperationDialog", () => {
       );
       const user = userEvent.setup();
       await user.click(screen.getByRole("button", { name: "Footer restart" }));
-      expect(await screen.findByText("Restarting the daemon…", { selector: "output" })).toBeInTheDocument();
+      expect(await screen.findByText("Restarting the background service…", { selector: "output" })).toBeInTheDocument();
       if (failure === "disconnect") await live.close();
       else await act(async () => timeout.abort(new DOMException("Timed out", "TimeoutError")));
       expect(await screen.findByRole("alert")).toHaveTextContent("Restart unconfirmed");
@@ -306,7 +348,7 @@ describe("OperationDialog", () => {
       timer.mockRestore();
       const next = liveStream();
       await user.click(screen.getByRole("button", { name: "Footer restart" }));
-      await screen.findByText("Restarting the daemon…", { selector: "output" });
+      await screen.findByText("Restarting the background service…", { selector: "output" });
       expect(next.fetchMock).toHaveBeenCalledOnce();
       await next.end("result", { data: { restarted: true } });
       await user.click(await screen.findByRole("button", { name: "Done" }));
@@ -326,7 +368,7 @@ describe("OperationDialog", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Footer restart" }));
     await live.end("result", { data: result });
-    expect(await screen.findByText("The restart result is unavailable. Check the daemon status.")).toBeInTheDocument();
+    expect(await screen.findByText("Restart result unavailable. Check the service status.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Footer restart" }));
     expect(live.fetchMock).toHaveBeenCalledOnce();
     await user.click(screen.getByRole("button", { name: "Done" }));
