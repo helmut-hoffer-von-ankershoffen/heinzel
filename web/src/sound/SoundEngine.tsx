@@ -163,7 +163,7 @@ export function SoundEngine() {
       <PlayerCard
         title={ALBUM_TITLE}
         host="Latent Heinzels"
-        sourceUrl="https://latentheinzels.heinzel.team/"
+        sourceUrl="https://latent-heinzels.heinzel.team/"
         artwork={<AlbumVisual album={sound.albumCover ? null : album} />}
         share={albumShareTarget(album?.media?.selectedTrackID, album?.title ?? ALBUM_TITLE)}
         onClose={() => {

@@ -30,11 +30,18 @@ export function verified(bytes, media) {
 
 export const filmDigest = "306c4b7f00c9f89aa80b624f7dcaeace22c52a14ece3b3f7a1e9b107d6c0f126";
 export const filmURL = `heinzel-album://film/${filmDigest}.mp4`;
-export function remoteURL(media) {
+// The band site moved to its new address; the old one still serves the media while installed versions catch up.
+const BAND_ORIGIN = "https://latent-heinzels.heinzel.team";
+const LEGACY_BAND_ORIGIN = "https://latentheinzels.heinzel.team";
+function objectKey(media) {
   if (!/^[a-f0-9]{64}$/.test(media.sha256) || media.key !== `/media/sha256/${media.sha256}.mp4`)
     throw new Error("Invalid catalog object.");
-  return "https://latentheinzels.heinzel.team" + media.key;
+  return media.key;
 }
+export function remoteURL(media) {
+  return BAND_ORIGIN + objectKey(media);
+}
+const legacyRemoteURL = media => LEGACY_BAND_ORIGIN + objectKey(media);
 const verifiedFiles = new Map();
 const localURL = media => `heinzel-album://film/${media.sha256}.mp4`;
 async function verifiedFile(root, media) {
@@ -117,7 +124,8 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
       tracks: album.tracks.map(({ id, title }) => ({ id, title })),
       standardMediaID: selected ? album.tracks[index].media.sha256 : null, extendedMediaID: album.tracks[index].media.sha256 === filmDigest ? filmDigest : null,
       cover: null, still: null, extendedVideo: selected && album.tracks[index].media.sha256 === filmDigest ? {
-        url: admission === "local" ? filmURL : remoteURL(album.tracks[index].media),
+        // The page's CSP comes from the host's own version: until every `hz` admits the new address, stream from the old.
+        url: admission === "local" ? filmURL : legacyRemoteURL(album.tracks[index].media),
         sha256: filmDigest, trackID: album.tracks[index].id, admission,
       } : null, visualApproval: "approved" },
   });
@@ -129,7 +137,7 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
         sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
         partition: `album-audio-${randomUUID()}`,
       } });
-      const allowed = new Set(album.tracks.flatMap(track => [remoteURL(track.media), localURL(track.media)]));
+      const allowed = new Set(album.tracks.flatMap(track => [remoteURL(track.media), legacyRemoteURL(track.media), localURL(track.media)]));
       const contents = window.webContents;
       const documentURL = new URL("./album-audio.html", import.meta.url).href;
       const scriptURL = new URL("./album-audio.js", import.meta.url).href;

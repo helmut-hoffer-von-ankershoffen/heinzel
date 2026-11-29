@@ -185,7 +185,7 @@ it("restores native status in the dock and keeps the reopened picker for sources
   const dock = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
   expect(dock).toHaveAttribute("data-dock", "docked");
   const credit = within(dock).getByRole("link", { name: "Latent Heinzels" });
-  expect(credit).toHaveAttribute("href", "https://latentheinzels.heinzel.team/");
+  expect(credit).toHaveAttribute("href", "https://latent-heinzels.heinzel.team/");
   expect(credit).toHaveAttribute("rel", "noreferrer noopener");
   expect(within(dock).getByText("Playing · Berlin Morning")).toBeInTheDocument();
   expect(within(dock).getByRole("combobox", { name: "Choose album track" })).toBeInTheDocument();

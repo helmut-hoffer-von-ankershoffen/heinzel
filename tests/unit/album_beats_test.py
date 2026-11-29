@@ -100,6 +100,6 @@ def test_the_web_copy_is_the_catalog_s_beat_grid():
 
 def test_media_url_only_for_content_addressed_keys():
     media = {"key": "/media/sha256/" + "a" * 64 + ".mp4", "sha256": "a" * 64}
-    assert beats.media_url(media) == "https://latentheinzels.heinzel.team/media/sha256/" + "a" * 64 + ".mp4"
+    assert beats.media_url(media) == "https://latent-heinzels.heinzel.team/media/sha256/" + "a" * 64 + ".mp4"
     with pytest.raises(ValueError, match="content-addressed"):
         beats.media_url({"key": "/elsewhere.mp4", "sha256": "a" * 64})

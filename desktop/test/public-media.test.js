@@ -6,7 +6,8 @@ import { createPublicMediaHandler, publicMediaUrl } from "../src/public-media.js
 
 const screenshot = `https://raw.githubusercontent.com/fictional-lab/harbor/${"a".repeat(40)}/docs/ui.png`;
 const sound = "https://www.youtube.com/watch?v=abcdefghijk";
-const artist = "https://latentheinzels.heinzel.team/";
+const artist = "https://latent-heinzels.heinzel.team/";
+const legacyArtist = "https://latentheinzels.heinzel.team/";
 const connection = { origin: "http://127.0.0.1:30123", token: "synthetic_native_ui_test_token_1234567890" };
 
 test("only bounded canonical immutable rasters and exact soundscape links may reach the browser", () => {
@@ -14,6 +15,7 @@ test("only bounded canonical immutable rasters and exact soundscape links may re
     screenshot.replace("docs/ui.png", `${"d".repeat(200)}/${"f".repeat(200)}.png`), sound])
     assert.equal(publicMediaUrl(url), url);
   assert.equal(publicMediaUrl(artist), artist);
+  assert.equal(publicMediaUrl(legacyArtist), legacyArtist);
   for (const url of [artist + "other", artist + "?other", null, {}, "x".repeat(1025), "file:///tmp/a.png", "javascript:alert(1)",
     "http://127.0.0.1/image.png", sound.replace("https:", "http:"), sound.replace("www.youtube.com", "www.youtube.com.evil.example"),
     sound + "&token=secret", sound + "#token=secret", sound.replace("www.youtube.com", "user:secret@www.youtube.com"),
