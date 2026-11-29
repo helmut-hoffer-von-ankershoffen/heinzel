@@ -50,7 +50,7 @@ def test_simultaneous_builds_construct_route_fields_one_at_a_time(make_kernel, m
             active[0] += 1
             most[0] = max(most[0], active[0])
         try:
-            time.sleep(0.0002)  # widen the window an unserialized build would overlap in
+            time.sleep(scaled(0.0002))  # widen the window an unserialized build would overlap in
             construct(self)
         finally:
             with guard:
