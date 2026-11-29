@@ -101,6 +101,7 @@ _HISTORICAL = (
     "_options",
     "_reason",
     "_refs",
+    "_taken",
     "_wrap",
     "cast",
     "clean_text",
@@ -124,7 +125,7 @@ _HISTORICAL = (
     "threading",
     "time",
 )
-"""Every name this module held before the split (0.9.52 to 0.9.58)."""
+"""Every name this module held before the split (0.9.52 to 0.9.58), and the moved helpers added since (ADR 0178)."""
 
 # Where setting a historical name must land: every leaf that holds and reads it.
 _PATCH_POINTS: dict[str, tuple[tuple[_ModuleType, str], ...]] = {
@@ -179,6 +180,7 @@ _opaque = _export("_opaque")
 _options = _export("_options")
 _reason = _export("_reason")
 _refs = _export("_refs")
+_taken = _export("_taken")
 _wrap = _export("_wrap")
 cast = _export("cast")
 clean_text = _export("clean_text")

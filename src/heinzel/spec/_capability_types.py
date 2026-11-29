@@ -11,6 +11,7 @@ test's `monkeypatch`, a resident generation) still applies. The protocols come f
 are loaded, so a registration made after a swap names the protocols the process already holds.
 """
 
+import inspect
 import re
 import sys
 from collections.abc import Callable, Iterable, Mapping
@@ -97,6 +98,9 @@ class Capability:
     adapter whose links match the item's URL, that returned the item before, or that the `adapter:id` form names."""
     fan_out: frozenset[str] = frozenset()
     """With several adapters: read methods that return a list, asked of every adapter at once and merged."""
+    grown: Mapping[str, frozenset[str]] = field(default_factory=lambda: MappingProxyType({}))
+    """Keyword-only parameters, with a default, that a method gained after adapters shipped (ADR 0178). An adapter
+    that doesn't take one still conforms; a call that gives it another value than the default is refused for it."""
 
     def __post_init__(self) -> None:
         if not self.methods.keys().isdisjoint(self.optional_reads):
@@ -114,6 +118,18 @@ class Capability:
         if not set(self.routes).isdisjoint(self.fan_out) or not set(self.routes) <= set(self.methods):
             msg = f"Capability {self.name!r}: routed and fan-out methods must be distinct declared methods"
             raise ValueError(msg)
+        for method, keywords in self.grown.items():
+            parameters: Mapping[str, inspect.Parameter] = (
+                inspect.signature(getattr(self.protocol, method)).parameters if method in self.methods else {}
+            )
+            if not keywords or any(
+                name not in parameters
+                or parameters[name].kind is not inspect.Parameter.KEYWORD_ONLY
+                or parameters[name].default is inspect.Parameter.empty
+                for name in keywords
+            ):
+                msg = f"Capability {self.name!r}: {method} grew by keyword-only parameters with a default only"
+                raise ValueError(msg)
 
     @property
     def handle_methods(self) -> Mapping[str, Mode]:
@@ -155,6 +171,29 @@ def _held() -> dict[str, Any]:
         module = sys.modules.get(path)
         found[name] = default if module is None else vars(module).get(name, default)
     return found
+
+
+def _held_growth(protocol: object, grown: Mapping[str, frozenset[str]]) -> Mapping[str, frozenset[str]]:
+    """`grown`, limited to the keywords `protocol` declares (ADR 0178).
+
+    A process still holding an older protocol after a wheel swap registers the capability as that protocol has it.
+    """
+    held: dict[str, frozenset[str]] = {}
+    for method, keywords in grown.items():
+        function = getattr(protocol, method, None)
+        parameters: Mapping[str, inspect.Parameter] = (
+            inspect.signature(function).parameters if callable(function) else {}
+        )
+        present = frozenset(
+            name
+            for name in keywords
+            if name in parameters
+            and parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+            and parameters[name].default is not inspect.Parameter.empty
+        )
+        if present:
+            held[method] = present
+    return MappingProxyType(held)
 
 
 def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
@@ -313,6 +352,7 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                             "close": "write",
                         }
                     ),
+                    grown=_held_growth(held["Tracker"], {"create": frozenset({"fields"})}),
                 ),
             )
         }
@@ -347,6 +387,18 @@ def declared_unsupported(adapter: object, capability: Capability) -> frozenset[s
     if isinstance(declared, str | bytes) or not isinstance(declared, Iterable):
         return absent
     return absent | frozenset(name for name in cast("Iterable[object]", declared) if name in capability.handle_methods)  # type: ignore[misc]
+
+
+def grown_keywords(capability: Capability, method: str) -> frozenset[str]:
+    """The keywords `method` of `capability` grew by (ADR 0178); none for a capability declared before there were."""
+    grown: Mapping[str, frozenset[str]] = getattr(capability, "grown", {})
+    return grown.get(method, frozenset())
+
+
+def older(expected: list[str], actual: list[str], grown: frozenset[str]) -> list[str]:
+    """`expected`, parameters as `name` or `name=default`, without the `grown` ones `actual` leaves out (ADR 0178)."""
+    names = {entry.partition("=")[0] for entry in actual}
+    return [entry for entry in expected if (name := entry.partition("=")[0]) not in grown or name in names]
 
 
 def capability_of(protocol: Any) -> Capability | None:  # noqa: ANN401 - any annotation
@@ -434,6 +486,8 @@ __all__ = [
     "Requirement",
     "capability_of",
     "declared_unsupported",
+    "grown_keywords",
+    "older",
     "parse_requirements",
     "registered_capabilities",
 ]

@@ -21,7 +21,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from heinzel.services.core._logging import log_event
 from heinzel.spec._capability_bindings import Adapter, CapabilityUse, Requester
-from heinzel.spec._capability_types import Capability, Mode, declared_unsupported
+from heinzel.spec._capability_types import Capability, Mode, declared_unsupported, grown_keywords
 from heinzel.spec._documents import Gathered, SourceFailure
 from heinzel.spec._errors import HeinzelError, NotSupportedError
 from heinzel.spec._lets import host_of
@@ -329,6 +329,28 @@ def _refs(value: object) -> tuple[str, ...]:
     return tuple(ref for field in ("ref", "url") if isinstance(ref := getattr(value, field, None), str))
 
 
+def _taken(capability: Capability, name: str, method: Callable[..., Any], kwargs: dict[str, Any]) -> dict[str, Any]:
+    """`kwargs` as `method` takes them: a keyword the contract grew by that it doesn't take is left out (ADR 0178).
+
+    Only when the call passes the protocol's default for it; any other value would be lost, so the call is refused.
+
+    Raises:
+        NotSupportedError: If such a keyword carries a value of its own.
+    """
+    grown = grown_keywords(capability, name) & kwargs.keys()
+    if not grown:
+        return kwargs
+    taken = inspect.signature(method).parameters
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in taken.values()):
+        return kwargs
+    defaults = inspect.signature(getattr(capability.protocol, name)).parameters
+    missing = sorted(grown - taken.keys())
+    for keyword in missing:
+        if kwargs[keyword] != defaults[keyword].default:
+            raise NotSupportedError(capability.name, name, f"it takes no {keyword}")
+    return {key: value for key, value in kwargs.items() if key not in missing}
+
+
 def _wrap(
     instance: Callable[[], object], capability: Capability, name: str, source: str | None = None
 ) -> Callable[..., Any]:
@@ -338,7 +360,7 @@ def _wrap(
         if name in declared_unsupported(adapter, capability) or not callable(method):
             # Declared unsupported (ADR 0159), or an optional method it leaves out (ADR 0161).
             raise NotSupportedError(capability.name, name)
-        result = method(*args, **kwargs)
+        result = method(*args, **_taken(capability, name, method, kwargs))
         if source is None or not capability.multiple:
             return result
         # The core says where a result came from, never the adapter (ADR 0161): one serving alone is labelled too.

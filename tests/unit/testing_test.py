@@ -173,6 +173,42 @@ def test_assert_adapter_names_missing_methods_and_other_parameters():
         assert_adapter(Partial, "chat", modes={"write"})
 
 
+class OlderBoard:
+    """A tracker adapter written before `create` took `fields` (ADR 0178)."""
+
+    def create(self, project: str, title: str, body: str, reporter: str, labels: list[str]) -> object:
+        return None
+
+    def claim(self, key: str, actor: str) -> object:
+        return None
+
+    def transition(self, key: str, state: str, actor: str, note: str | None = None) -> object:
+        return None
+
+    def note(self, key: str, text: str, actor: str) -> object:
+        return None
+
+    def attach(self, key: str, name: str, data: bytes, media_type: str, actor: str) -> object:
+        return None
+
+    def close(self, key: str, actor: str, reason: str) -> object:
+        return None
+
+
+def test_assert_adapter_accepts_an_adapter_written_before_a_keyword_the_contract_grew_by():
+    from heinzel.testing import assert_adapter
+
+    class Odd(OlderBoard):
+        def create(  # noqa: PLR0913 - the protocol's shape
+            self, project: str, title: str, body: str, reporter: str, labels: list[str], *, fields: object = ()
+        ) -> object:
+            return None
+
+    assert_adapter(OlderBoard, "tracker", modes={"write"})
+    with pytest.raises(AssertionError, match=r"create takes \(.*fields=\(\)\), the protocol \(.*fields=None\)"):
+        assert_adapter(Odd, "tracker", modes={"write"})
+
+
 def test_assert_adapter_compares_parameter_defaults_too():
     from heinzel.testing import assert_adapter
 

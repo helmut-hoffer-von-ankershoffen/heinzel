@@ -3,7 +3,7 @@
 Reuse declarations already loaded before a wheel replacement, before constructing their dependents.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Protocol
 
@@ -139,8 +139,23 @@ class Tracker(Protocol):
         """Issues of `project` updated within `window`, oldest first. Mode: read."""
         ...
 
-    def create(self, project: str, title: str, body: str, reporter: str, labels: list[str]) -> Issue:
-        """Open a new issue in `project`, asked for by `reporter`, who is also its actor. Mode: write."""
+    def create(  # noqa: PLR0913 - the issue's parts, then the fields it grew by
+        self,
+        project: str,
+        title: str,
+        body: str,
+        reporter: str,
+        labels: list[str],
+        *,
+        fields: Mapping[str, str] | None = None,
+    ) -> Issue:
+        """Open a new issue in `project`, asked for by `reporter`, who is also its actor. Mode: write.
+
+        `fields` are more of the issue's own fields, by the tracker's own names (a Beads tracker: `type`, `priority`,
+        `acceptance`, `metadata`), written in the same create, so the issue never exists without them (ADR 0178). An
+        adapter refuses a field it can't write; one written before `fields` existed takes none, and hz refuses the call
+        with `NotSupportedError` rather than drop them.
+        """
         ...
 
     def claim(self, key: str, actor: str) -> Issue:

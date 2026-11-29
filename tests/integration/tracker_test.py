@@ -4,12 +4,13 @@ The adapter is test-only and in memory, as the acme fixture tracker: core ships 
 """
 
 import inspect
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
 import pytest
 
-from heinzel import Attachment, Config, HeinzelError, Issue, Kernel, Module, Tracker, Window
+from heinzel import Attachment, Config, HeinzelError, Issue, Kernel, Module, NotSupportedError, Tracker, Window
 from heinzel.kernel import CAPABILITIES
 from heinzel.testing.heads import operate
 
@@ -56,7 +57,16 @@ class AcmeTracker:
             key=lambda i: i.updated_at,
         )
 
-    def create(self, project: str, title: str, body: str, reporter: str, labels: list[str]) -> Issue:
+    def create(  # noqa: PLR0913 - the protocol's shape
+        self,
+        project: str,
+        title: str,
+        body: str,
+        reporter: str,
+        labels: list[str],
+        *,
+        fields: Mapping[str, str] | None = None,
+    ) -> Issue:
         key = f"{project}-{len(self.issues) + 1}"
         now = self._now()
         self.issues[key] = Issue(
@@ -69,7 +79,8 @@ class AcmeTracker:
             reporter=reporter,
             labels=labels,
         )
-        self.events.append((key, reporter, f"create: {body}"))
+        given = "".join(f" {name}={value}" for name, value in sorted((fields or {}).items()))
+        self.events.append((key, reporter, f"create: {body}{given}"))
         return self.issues[key]
 
     def claim(self, key: str, actor: str) -> Issue:
@@ -97,9 +108,16 @@ class AcmeTracker:
         return self._write(key, actor, f"close: {reason}", state="closed", closed_at=now)
 
 
-def acme() -> Module:
+class OlderTracker(AcmeTracker):
+    """The acme tracker as written before `create` took `fields` (ADR 0178)."""
+
+    def create(self, project: str, title: str, body: str, reporter: str, labels: list[str]) -> Issue:  # type: ignore[override]
+        return super().create(project, title, body, reporter, labels)
+
+
+def acme(adapter: type[AcmeTracker] = AcmeTracker) -> Module:
     module = Module("acme", "Test-only tracker adapter.")
-    module.provides("tracker", modes={"read", "write"}, hosts=["acme.invalid"])(AcmeTracker)
+    module.provides("tracker", modes={"read", "write"}, hosts=["acme.invalid"])(adapter)
     return module
 
 
@@ -121,6 +139,12 @@ def board() -> Module:
     def report(tracker: Tracker, title: str) -> str:
         """Report an issue for Mira."""
         return tracker.create("ACME", title, "From the report button.", "mira", ["owner-ask"]).key
+
+    @module.operation(read_only=False, requires=["tracker:write"])
+    def file(tracker: Tracker, title: str, typed: bool = True) -> str:
+        """Report an issue with its type and priority in the same create, or with no fields given."""
+        fields = {"type": "bug", "priority": "1"} if typed else None
+        return tracker.create("ACME", title, "From an agent.", "heinzel", [], fields=fields).key
 
     @module.operation(read_only=False, requires=["tracker:write"])
     def take(tracker: Tracker, key: str, actor: str) -> str:
@@ -147,6 +171,13 @@ def kernel(make_kernel) -> Kernel:
     AcmeTracker.reset()
     config = Config(files=(), data={"capabilities": {"tracker": "acme"}})
     return make_kernel(builtins=True, acme=acme(), board=board(), config=config)
+
+
+@pytest.fixture
+def older(make_kernel) -> Kernel:
+    AcmeTracker.reset()
+    config = Config(files=(), data={"capabilities": {"tracker": "acme"}})
+    return make_kernel(builtins=True, acme=acme(OlderTracker), board=board(), config=config)
 
 
 def hz(kernel: Kernel, operation: str, **arguments: object) -> tuple[int, object]:
@@ -228,8 +259,30 @@ def test_capability_list_shows_the_tracker_can_read_and_write_and_who_writes(ker
     ]
     assert sorted((u["requester"], u["requirement"]) for u in report["uses"] if u["requester"].startswith("board")) == [
         ("board", "tracker:read"),
+        ("board file", "tracker:write"),
         ("board finish", "tracker:write"),
         ("board report", "tracker:write"),
         ("board take", "tracker:write"),
         ("board work", "tracker:write"),
     ]
+
+
+def test_fields_reach_the_adapter_in_the_same_create(kernel):
+    assert hz(kernel, "board.file", title="Crash on save") == (0, "ACME-1")
+    assert AcmeTracker.events == [("ACME-1", "heinzel", "create: From an agent. priority=1 type=bug")]
+
+
+def test_an_adapter_written_before_fields_still_creates_when_none_are_given(older):
+    assert hz(older, "board.file", title="Crash on save", typed=False) == (0, "ACME-1")
+    assert hz(older, "board.report", title="Crash on load") == (0, "ACME-2")
+    assert [event for _, _, event in AcmeTracker.events] == [
+        "create: From an agent.",
+        "create: From the report button.",
+    ]
+
+
+def test_an_adapter_written_before_fields_refuses_them_rather_than_drop_them(older):
+    code, output = hz(older, "board.file", title="Crash on save")
+    assert code != 0
+    assert str(NotSupportedError("tracker", "create", "it takes no fields")) in str(output)
+    assert AcmeTracker.issues == {}
