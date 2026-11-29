@@ -248,7 +248,7 @@ desktop-browser-journey: ## Linux CI: the browser journeys with a shown window u
 	pnpm --dir desktop install --frozen-lockfile
 	pnpm --dir desktop exec node node_modules/electron/install.js
 	sudo python3 desktop/ci/restore_linux_sandbox.py --configure "$$(realpath desktop/node_modules/electron)"
-	HZ_JOURNEY_VISIBLE=1 HZ_JOURNEY_PYTHON="$$PWD/.venv/bin/python" xvfb-run -a -s "-screen 0 1440x900x24" pnpm --dir desktop test:browser-journey
+	HZ_JOURNEY_VISIBLE=1 HZ_JOURNEY_PYTHON="$$PWD/.venv/bin/python" xvfb-run -a pnpm --dir desktop test:browser-journey
 
 desktop-electron-native: ## Launch the Electron window against a temporary authenticated local service
 	pnpm --dir web install --frozen-lockfile
