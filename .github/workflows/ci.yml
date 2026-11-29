@@ -236,8 +236,8 @@ jobs:
           surface_only=false
           # RELEASE_FULL is the real release-candidate flag, the same as FULL_RELEASE above. Fail closed: a release branch, a candidate, a batch, a push, a refactor-sized change, a path no context
           # owns or a selector that does not answer keep the complete run.
-          if [ "$EVENT" = pull_request ] && [ "${RELEASE_FULL:-false}" != true ] && [ "${FULL_MATRIX:-false}" != true ] \
-            && [ -z "${BATCH_BASE:-}" ] && [[ "${HEAD_REF:-}" != release/* ]] && [ -n "$changed" ] && [ "$(printf '%s\n' "$changed" | wc -l)" -lt 200 ] \
+          if [ "$EVENT" = pull_request ] && [ "${RELEASE_FULL:-false}" != true ] && [ -z "${BATCH_BASE:-}" ] \
+            && [ "${FULL_MATRIX:-false}" != true ] && [[ "${HEAD_REF:-}" != release/* ]] && [ -n "$changed" ] && [ "$(printf '%s\n' "$changed" | wc -l)" -lt 200 ] \
             && [ "$(printf '%s\n' "$changed" | python3 -I scripts/contexts.py select 2>/dev/null)" = python=false ]; then
             surface_only=true
           fi
