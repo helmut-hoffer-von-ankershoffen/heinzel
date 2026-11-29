@@ -1092,23 +1092,26 @@ private struct SoundscapeWidgetView: View {
     // The art sits on the card's own background (no panel fill) and keeps its colours when the desktop widget is
     // inactive or accented, where an opaque image was otherwise flattened into a grey square (8n26m). Its corners are
     // concentric with the widget's.
+    // A square that the art fills edge to edge: a poster of another shape is cropped to its centre, never
+    // letterboxed with bars (e42gs).
     @ViewBuilder private var artwork: some View {
-        ZStack {
-            if let url = state?.artworkURL {
-                #if os(macOS)
-                if let image = NSImage(contentsOf: url) {
-                    Image(nsImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFit()
-                        .clipShape(ContainerRelativeShape())
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let url = state?.artworkURL {
+                    #if os(macOS)
+                    if let image = NSImage(contentsOf: url) {
+                        Image(nsImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
+                    } else { Image(systemName: "music.note") }
+                    #else
+                    if let image = UIImage(contentsOfFile: url.path) {
+                        Image(uiImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
+                    } else { Image(systemName: "music.note") }
+                    #endif
                 } else { Image(systemName: "music.note") }
-                #else
-                if let image = UIImage(contentsOfFile: url.path) {
-                    Image(uiImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFit()
-                        .clipShape(ContainerRelativeShape())
-                } else { Image(systemName: "music.note") }
-                #endif
-            } else { Image(systemName: "music.note") }
-        }
-        .accessibilityHidden(true)
+            }
+            .clipShape(ContainerRelativeShape())
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder private var artworkControl: some View {
