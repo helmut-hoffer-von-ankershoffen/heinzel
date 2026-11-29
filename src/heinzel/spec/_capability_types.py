@@ -119,7 +119,9 @@ class Capability:
             msg = f"Capability {self.name!r}: routed and fan-out methods must be distinct declared methods"
             raise ValueError(msg)
         for method, keywords in self.grown.items():
-            parameters = inspect.signature(getattr(self.protocol, method)).parameters if method in self.methods else {}
+            parameters: Mapping[str, inspect.Parameter] = (
+                inspect.signature(getattr(self.protocol, method)).parameters if method in self.methods else {}
+            )
             if not keywords or any(
                 name not in parameters
                 or parameters[name].kind is not inspect.Parameter.KEYWORD_ONLY
