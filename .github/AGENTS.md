@@ -72,8 +72,9 @@ Constraints per workflow:
 - `release.yml`: manual dispatch for one optional plugin; never builds or tests core.
 - `source-review.yml`: dispatch on the protected ref `trusted/source-review` only (`make review PR=<n>`); paid, tool-free
   review of one PR's source; fails closed unless live head, base and protected ref equal the dispatch; core only.
-- `focused-job.yml`: core only; manual dispatch of one e2e lane or test ids, pytest ids or vitest files on one hosted
-  runner, testing only the dispatched branch (input `ref` must equal it); `os`, `kind` and `selector` are validated by
+- `focused-job.yml`: core only; manual dispatch of one e2e lane or test ids, pytest ids, vitest files or the
+  candidate's Browser journey (`browser-journey`, selector `journey`, Ubuntu only) on one hosted runner, testing only
+  the dispatched branch (input `ref` must equal it); `os`, `kind` and `selector` are validated by
   `scripts/focused_job.py` and never pass through a shell. `contents: read`, no repository secrets (the read-only job
   token only, as in ci.yml's e2e), never writes the cache, 20 min; a diagnostic that gates nothing.
 - `fuzz.yml`: core only. `claude-review.yml`: the "Gate review" check on every PR; passes without a model call unless gate paths change. Gate changes require an Opus `VERDICT: APPROVE`, except that a confirmed Anthropic spending limit records a skip only when same-head review history has no rejection. Bots, forks and drafts require a human or agent review when automated review is enabled. The repository variable `CLAUDE_REVIEW=false` pauses model calls and records the operator skip in the run summary only when same-head review history is readable and has no rejection; restore `true` to resume.

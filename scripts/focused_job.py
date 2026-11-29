@@ -8,10 +8,12 @@ A failure that only shows on a hosted runner (macOS end-to-end, say) used to nee
 focused-job workflow runs one selection on the requested runner instead. Its inputs reach this script through the
 environment only, are validated here, and become argument lists: nothing is passed through a shell.
 
-    FOCUSED_KIND      e2e | pytest | vitest
+    FOCUSED_KIND      e2e | pytest | vitest | browser-journey
     FOCUSED_SELECTOR  e2e: a lane (cli, supervised, web-1, web-2, web-3) or test ids under tests/e2e/;
                       pytest: test ids under tests/; vitest: test files under web/ (with or without the `web/` prefix),
-                      or exactly `web/ALL` for the whole Vitest suite.
+                      or exactly `web/ALL` for the whole Vitest suite; browser-journey: exactly `journey`, the
+                      candidate's `make desktop-browser-journey` under Xvfb (FOCUSED_OS ubuntu-24.04 only).
+    FOCUSED_OS        the hosted runner the workflow was dispatched on
                       Up to 10 space-separated ids; an id is a path with an optional `::name[param]`.
     FOCUSED_REPEAT    1-60: run the selection that many times in this one job (default 1). pytest and e2e ids repeat
                       inside ONE pytest process, the whole selection per round in its own order, so a test that only
@@ -36,7 +38,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-KINDS = ("e2e", "pytest", "vitest")
+KINDS = ("e2e", "pytest", "vitest", "browser-journey")
+JOURNEY = "journey"  # the browser-journey kind's one selector: the whole journey, as the candidate's job runs it
+JOURNEY_OS = "ubuntu-24.04"  # the runner of ci.yml's Browser journey (Xvfb) job; the recipe refuses any other host
 LANES = ("cli", "supervised", "web-1", "web-2", "web-3")
 MAX_IDS = 4096
 """The limit on ids in a non-Python lane: above any number of test files, so it never binds (owner rule, 2026-11-14:
@@ -98,7 +102,24 @@ def repeat_count(kind: str, value: str) -> int:
     return int(value)
 
 
-def plan(kind: str, selector: str, out: Path, repeat: int = 1, *, max_ids: int = MAX_IDS) -> list[list[str]]:
+def _journey(selector: str, runner: str, kind: str = "browser-journey") -> list[list[str]]:
+    """The Browser journey (Xvfb) job of ci.yml: this checkout's environment, its web app, then the journey.
+
+    Raises:
+        SelectorError: the selector is not the whole journey, or the runner is not the journey's.
+    """
+    if selector != JOURNEY:
+        problem = f"the selector is exactly {JOURNEY!r} (the whole journey, as the candidate runs it)"
+        raise SelectorError(kind, problem)
+    if runner != JOURNEY_OS:
+        problem = f"runs on {JOURNEY_OS} only (Xvfb), got {runner or '(none)'}"
+        raise SelectorError(kind, problem)
+    return [["make", "install"], ["make", "web-build"], ["make", "desktop-browser-journey"]]
+
+
+def plan(  # noqa: PLR0913 - the validated workflow inputs, each its own keyword
+    kind: str, selector: str, out: Path, repeat: int = 1, *, max_ids: int = MAX_IDS, runner: str = ""
+) -> list[list[str]]:
     """The commands that run the selection, in order (the last one is the selection itself).
 
     Raises:
@@ -107,6 +128,8 @@ def plan(kind: str, selector: str, out: Path, repeat: int = 1, *, max_ids: int =
     if max_ids != MAX_IDS and (kind != "pytest" or max_ids != PYTHON_CI_MAX_IDS):
         raise SelectorError(kind, "unsupported selection limit")
     selector = selector.strip()
+    if kind == "browser-journey":
+        return _journey(selector, runner)
     junit = f"--junitxml={out / 'junit.xml'}"
     plugin = ["-p", "focused_job"] if repeat > 1 else []
     if kind in ("e2e", "pytest") and repeat > 1 and ("[" in selector or selector in LANES):
@@ -214,7 +237,7 @@ def _burners(on: bool) -> list[subprocess.Popen[bytes]]:
 def _tally(out: Path, kind: str, repeat: int, counted: tuple[int, int], code: int) -> tuple[int, int]:
     """(rounds, green): vitest counted here, repeated pytest by the plugin, a single pytest run by its exit code."""
     tally = out / "tally.json"
-    if kind == "vitest":
+    if kind in {"vitest", "browser-journey"}:
         return counted
     if repeat > 1 and tally.exists():
         written = json.loads(tally.read_text())
@@ -230,7 +253,7 @@ def main(argv: list[str]) -> int:
     out = Path(os.environ.get("FOCUSED_OUT") or "focused-artifacts")
     try:
         repeat = repeat_count(kind, os.environ.get("FOCUSED_REPEAT", "1"))
-        commands = plan(kind, selector, out, repeat)
+        commands = plan(kind, selector, out, repeat, runner=os.environ.get("FOCUSED_OS", ""))
     except SelectorError as error:
         print(f"::error::{error}")
         return 2
@@ -242,6 +265,8 @@ def main(argv: list[str]) -> int:
     out.mkdir(parents=True, exist_ok=True)
     (out / "tally.json").unlink(missing_ok=True)
     env = dict(os.environ, HZ_SCREENSHOTS=str((out / "screenshots").resolve()), VERBOSE="1", FOCUSED_REPEAT=str(repeat))
+    if kind == "browser-journey":  # as ci.yml's Browser journey job: a disposable runner, the in-frame tally kept
+        env |= {"HZ_DISPOSABLE_NATIVE_CI": "1", "HZ_JOURNEY_TALLY": str((out / "journey-in-frame").resolve())}
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(ROOT / "scripts"), env.get("PYTHONPATH")]))
     start = time.monotonic()
     code = 0
@@ -252,7 +277,7 @@ def main(argv: list[str]) -> int:
     burners = _burners(stress) if not code else []
     try:
         # pytest repeats inside its one process (the plugin); vitest files repeat as separate runs in this job
-        loops = 0 if code else repeat if kind == "vitest" else 1
+        loops = 0 if code else repeat if kind in {"vitest", "browser-journey"} else 1
         while rounds < loops and time.monotonic() - start < DEADLINE:
             rounds += 1
             result = _run(commands[-1], env, TIMEOUT - (time.monotonic() - start))

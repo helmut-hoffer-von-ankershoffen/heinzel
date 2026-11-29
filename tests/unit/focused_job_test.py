@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 pytestmark = pytest.mark.unit
 
@@ -262,3 +263,62 @@ def test_the_nested_session_never_cleans_the_shared_pytest_temp_root(tmp_path, m
 )
 def test_a_failure_is_booked_to_its_round(nodeid, booked):
     assert focused_job._round_of(SimpleNamespace(nodeid=nodeid)) == booked
+
+
+def test_the_browser_journey_runs_the_candidate_jobs_commands_on_ubuntu():
+    """L10: the candidate-only Browser journey (Xvfb) is reproducible in one focused job, as ci.yml runs it."""
+    commands = focused_job.plan("browser-journey", "journey", OUT, runner="ubuntu-24.04")
+    assert commands == [["make", "install"], ["make", "web-build"], ["make", "desktop-browser-journey"]]
+    ci = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]["browser-journey"]
+    assert ci["runs-on"] == focused_job.JOURNEY_OS
+    runs = "\n".join(step["run"] for step in ci["steps"] if "run" in step).split()
+    assert [word for word in runs if word.startswith(("install", "web-build", "desktop-browser-journey"))] == [
+        "install",
+        "web-build",
+        "desktop-browser-journey",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("selector", "runner", "problem"),
+    [
+        ("journey", "macos-latest", "ubuntu-24.04 only"),
+        ("journey", "", "ubuntu-24.04 only"),
+        ("tests/e2e/web_ui_test.py", "ubuntu-24.04", "exactly 'journey'"),
+        ("", "ubuntu-24.04", "exactly 'journey'"),
+    ],
+)
+def test_the_browser_journey_refuses_another_runner_or_selector(selector, runner, problem):
+    with pytest.raises(focused_job.SelectorError, match=problem):
+        focused_job.plan("browser-journey", selector, OUT, runner=runner)
+
+
+def test_the_focused_workflow_offers_the_journey_with_node_and_the_runner_input():
+    workflow = yaml.safe_load((REPO / ".github/workflows/focused-job.yml").read_text(encoding="utf-8"))
+    options = workflow[True]["workflow_dispatch"]["inputs"]["kind"]["options"]
+    assert options == list(focused_job.KINDS)
+    job = workflow["jobs"]["focused"]
+    assert job["env"]["FOCUSED_OS"] == "${{ inputs.os }}"
+    gated = [step for step in job["steps"] if step.get("if") == "inputs.kind == 'browser-journey'"]
+    assert [step["uses"].split("@")[0] for step in gated] == ["actions/setup-node", "pnpm/action-setup"]
+
+
+def test_the_browser_journey_main_sets_the_disposable_runner_and_tally(tmp_path, monkeypatch):
+    seen = []
+
+    def run(command, env, timeout):
+        seen.append((command, env))
+        return 0
+
+    monkeypatch.setattr(focused_job, "_run", run)
+    monkeypatch.setenv("FOCUSED_KIND", "browser-journey")
+    monkeypatch.setenv("FOCUSED_SELECTOR", "journey")
+    monkeypatch.setenv("FOCUSED_OS", "ubuntu-24.04")
+    monkeypatch.setenv("FOCUSED_OUT", str(tmp_path))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    assert focused_job.main(["focused_job.py"]) == 0
+    assert [command for command, _ in seen][-1] == ["make", "desktop-browser-journey"]
+    env = seen[-1][1]
+    assert env["HZ_DISPOSABLE_NATIVE_CI"] == "1"
+    assert env["HZ_JOURNEY_TALLY"] == str((tmp_path / "journey-in-frame").resolve())
+    assert json.loads((tmp_path / "tally.json").read_text())["green"] == 1
