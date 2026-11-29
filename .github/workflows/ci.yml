@@ -1180,6 +1180,7 @@ jobs:
       - name: Test one consumer against the built public contract
         env:
           PLUGIN: ${{ matrix.name }}
+          CONFIDENTIAL_TERMS: ${{ secrets.CONFIDENTIAL_TERMS }} # the plugins' screenshot guard scans for these
         run: make check NAME="$PLUGIN" CORE="$(realpath candidate/*.whl)"
 
   stop-after-dependency-review:

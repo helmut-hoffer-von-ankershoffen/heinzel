@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
-import type { AlbumSnapshot } from "./album";
+import { renderHook, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type AlbumSnapshot, albumStateAt, leaveAlbum } from "./album";
 import { gridFor } from "./beat";
-import { playheadReport } from "./playhead";
+import { playheadReport, usePlayhead } from "./playhead";
+import { selectAlbum } from "./store";
 
 const album = (change: Partial<AlbumSnapshot> = {}): AlbumSnapshot => ({
   active: true,
@@ -64,5 +66,28 @@ describe("playheadReport", () => {
       key: "frame:Lofi",
       grid: null,
     });
+  });
+});
+
+describe("usePlayhead", () => {
+  afterEach(() => {
+    leaveAlbum();
+    vi.restoreAllMocks();
+    delete (window as { heinzelDesktop?: unknown }).heinzelDesktop;
+  });
+
+  it("anchors the album's position when its answer arrived, not when a busy page got to render it", async () => {
+    let clock = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    // The host answers at 1000 ms with the position it read then; the page renders it only 120 ms later.
+    Object.assign(window, { heinzelDesktop: { album: async () => album(), clientFlavor: "electron" } });
+    selectAlbum();
+    const { result } = renderHook(() => {
+      clock = Math.max(clock, albumStateAt() ? albumStateAt() + 120 : clock);
+      return usePlayhead();
+    });
+    await waitFor(() => expect(result.current.ref.current).not.toBeNull());
+    expect(albumStateAt()).toBe(1000);
+    expect(result.current.ref.current).toMatchObject({ position: 12.5, at: 1000 });
   });
 });

@@ -4,7 +4,7 @@
 // soundscapes are analysed live in the page, so they have no playhead here. Read-only: it never acts on the player.
 import { type RefObject, useEffect, useRef } from "react";
 import { useOwnAudio } from "@/audio/own";
-import { type AlbumSnapshot, nativeAlbum, useAlbum } from "./album";
+import { type AlbumSnapshot, albumStateAt, nativeAlbum, useAlbum } from "./album";
 import { gridFor, type Playhead, type PlayheadReport, playheadAt } from "./beat";
 import { type SoundState, useSound } from "./store";
 
@@ -43,9 +43,12 @@ export function usePlayhead(): PlayheadSource {
   const own = useOwnAudio();
   const ref = useRef<Playhead | null>(null);
   const report = playheadReport(album, sound, nativeAlbum(), own.mode === "frame" ? own.label : null);
+  // An album position is anchored when its answer arrived, not when React got to render it: a render that lags on a
+  // busy page would otherwise put every hop that much behind the music. A frame's stream has no position to lag.
+  const at = report && !report.key.startsWith("frame:") ? albumStateAt() : null;
   // Every render may carry a new report; `playheadAt` keeps the anchor when it only repeats the last one.
   useEffect(() => {
-    ref.current = report ? playheadAt(ref.current, report, performance.now()) : null;
+    ref.current = report ? playheadAt(ref.current, report, at ?? performance.now()) : null;
   });
   return { ref, present: report !== null, playing: report?.playing ?? false };
 }

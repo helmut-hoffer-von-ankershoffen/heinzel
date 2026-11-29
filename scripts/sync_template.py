@@ -584,6 +584,13 @@ def pyproject() -> str:
     tools = re.sub(r'\n\[\[tool\.mypy\.overrides\]\]\nmodule = \["atheris"\][^\n]*\n[^\n]*\n', "", tools)
     tools = re.sub(r"\n\[tool\.importlinter\].*?(?=\n\[tool\.(?!importlinter)|\Z)", "\n", tools, flags=re.DOTALL)
     tools = re.sub(r'source = \["heinzel"(, "heinzel_\w+")*\]', 'source = ["[[ package_name ]]"]', tools)
+    # Core's coverage reads its package by name and leaves out its tests' fixtures; a plugin keeps its plain source.
+    tools = re.sub(
+        r'(?<=\[tool\.coverage\.run\]\n)(?:#[^\n]*\n)*source_pkgs = \["heinzel"\]\n'
+        r'(?:#[^\n]*\n)*omit = \["tests/\*"\]\n',
+        'source = ["[[ package_name ]]"]\n',
+        tools,
+    )
     # The workspace (plugins/) exists only here.
     tools = re.sub(r"\nmypy_path = [^\n]*", "", tools)
     tools = tools.replace('files = ["src", "plugins/*/src"]', 'files = ["src"]')
