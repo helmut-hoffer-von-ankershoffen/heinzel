@@ -139,7 +139,7 @@ private final class FakeProber: @unchecked Sendable {
         precondition(!WorkspaceVersionObservation.seen("0.9.58", origin: "https://mini.tailnet.ts.net", at: clock + 5, into: &records))
         precondition(WorkspaceVersionLabel.text(live: ledger.liveVersion(origin, now: clock),
                                                 recorded: records["https://mini.tailnet.ts.net"], now: clock + 3_600)
-                     == "v0.9.58 · last seen 1 hr ago")
+                     == "v0.9.58 · last seen 1 hour ago")
         print("PASS: an online row shows the version read live without a sign-in, a record only as last seen")
     }
 

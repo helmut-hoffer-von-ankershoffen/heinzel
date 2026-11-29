@@ -8,7 +8,7 @@ refused, and so are credentials inside a URL, which would end up in the uv recei
 A local path comes only from what the person typed, never from a catalog or a remote.
 """
 
-__lazy_modules__ = ["heinzel.modules.system._github"]
+__lazy_modules__ = ["heinzel.modules.system._github", "heinzel.modules.system.plugin._github_errors"]
 
 import base64
 import json
@@ -33,10 +33,10 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 from pydantic import SecretStr
 
+import heinzel.modules.system.plugin._github_errors as gh_errors
 from heinzel import HeinzelError, __version__
 from heinzel.kernel import CORE_DISTRIBUTION, subprocess_environment
 from heinzel.modules.system._github import GITHUB_API, RateLimitedError, get_json, rate_limit_in
-from heinzel.modules.system.plugin import _github_errors as gh_errors
 
 PREFIX = "heinzel-"
 PYPI = "https://pypi.org"

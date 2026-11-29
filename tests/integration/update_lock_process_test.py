@@ -25,7 +25,7 @@ from tests.unit.runtime.updater.system_update_test import (
     isolated_python,  # noqa: F401 - the autouse fixture that isolates the fake interpreter
 )
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 
 _HOLD_UPDATE = """\
 import os
