@@ -1097,7 +1097,20 @@ struct ConnectionView: View {
                 } else { version = nil }
             }
             guard !Task.isCancelled else { return }
-            if let version { directoryLedger.recordVersion(version, for: origin, at: .now) }
+            if let version {
+                directoryLedger.recordVersion(version, for: origin, at: .now)
+                rememberSeenVersion(version, for: origin.absoluteString)
+            }
+        }
+    }
+
+    /// A live read is the newest sighting: an unreachable row later says "last seen" with this version and time.
+    private func rememberSeenVersion(_ version: String, for address: String) {
+        var versions = recordedVersions
+        guard WorkspaceVersionObservation.seen(version, origin: address, at: .now, into: &versions) else { return }
+        let newest = versions.sorted { $0.value.observedAt > $1.value.observedAt }.prefix(12)
+        if let encoded = try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })) {
+            workspaceBackendVersions = encoded
         }
     }
 

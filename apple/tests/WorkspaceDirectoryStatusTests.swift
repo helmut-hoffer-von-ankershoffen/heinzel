@@ -132,6 +132,14 @@ private final class FakeProber: @unchecked Sendable {
         for bad in [#"{"version":""}"#, #"{"version":7}"#, "<html>", #"{"other":"0.9.58"}"#] {
             precondition(Endpoint.publicVersion(from: Data(bad.utf8)) == nil, bad)
         }
+        // A live read becomes the newest sighting, so an unreachable row later says the version it last answered.
+        var records = ["https://mini.tailnet.ts.net": recorded]
+        precondition(WorkspaceVersionObservation.seen("0.9.58", origin: "https://mini.tailnet.ts.net", at: clock, into: &records))
+        precondition(records["https://mini.tailnet.ts.net"]?.version == "0.9.58")
+        precondition(!WorkspaceVersionObservation.seen("0.9.58", origin: "https://mini.tailnet.ts.net", at: clock + 5, into: &records))
+        precondition(WorkspaceVersionLabel.text(live: ledger.liveVersion(origin, now: clock),
+                                                recorded: records["https://mini.tailnet.ts.net"], now: clock + 3_600)
+                     == "v0.9.58 · last seen 1 hr ago")
         print("PASS: an online row shows the version read live without a sign-in, a record only as last seen")
     }
 

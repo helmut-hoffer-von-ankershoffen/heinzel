@@ -208,6 +208,17 @@ struct WorkspaceVersionObservation: Codable, Equatable {
     }
 }
 
+extension WorkspaceVersionObservation {
+    /// Record a version read live from a listed workspace as its newest sighting. A repeat of the same version
+    /// within a minute is not written again, so the list's minute-by-minute reads do not rewrite storage each time.
+    static func seen(_ version: String, origin: String, at now: Date, into values: inout [String: Self]) -> Bool {
+        if let previous = values[origin], previous.version == version, now.timeIntervalSince(previous.observedAt) < 60,
+           previous.observedAt <= now { return false }
+        values[origin] = Self(version: version, observedAt: now)
+        return true
+    }
+}
+
 /// One bounded metadata lookup at a time; failed or superseded requests never relabel cached observations.
 @MainActor
 final class WorkspaceVersionRefresh {
