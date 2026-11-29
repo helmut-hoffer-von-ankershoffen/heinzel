@@ -110,9 +110,14 @@ HEAD = "c" * 40
 NEW_A = {"new_reliability_rating": "1.0", "new_security_rating": "1.0", "new_maintainability_rating": "1.0"}
 
 
-def _pull_request_reader(sonar, *, new=None, main=None, analysed=HEAD, seen=None):
+OWN_A = {"security_rating": "1.0", "reliability_rating": "1.0"}
+
+
+def _pull_request_reader(sonar, *, new=None, main=None, analysed=HEAD, seen=None, own=None, issues=None):  # noqa: PLR0913
     new = NEW_A if new is None else new
     main = ALL_A if main is None else main
+    own = OWN_A if own is None else own
+    issues = [] if issues is None else issues
 
     def read(url: str) -> dict:
         if seen is not None:
@@ -120,6 +125,11 @@ def _pull_request_reader(sonar, *, new=None, main=None, analysed=HEAD, seen=None
         if url.startswith(sonar.PULL_REQUESTS_API):
             listed = [] if analysed is None else [{"key": "7", "commit": {"sha": analysed}}, {"key": "8"}]
             return {"pullRequests": listed}
+        if url.startswith(sonar.ISSUES_API + "?"):
+            assert "pullRequest=7" in url
+            return {"issues": issues[: sonar.ISSUE_PAGE], "paging": {"total": len(issues)}}
+        if "pullRequest=7" in url and "new_" not in url:
+            return _answer(**own)
         if "pullRequest=7" in url:
             measures = [{"metric": metric, "period": {"index": 0, "value": value}} for metric, value in new.items()]
             return {"component": {"key": PROJECT, "measures": measures}}
@@ -228,3 +238,71 @@ def test_the_pull_request_list_may_be_long_while_one_answer_stays_bounded(sonar,
     assert sonar.analysed_head(PROJECT, "1009", sonar.fetch) == f"{1009:040x}"
     with pytest.raises(sonar.ToolError, match="oversized"):
         sonar.fetch("https://sonarcloud.io/api/measures/component?component=x")
+
+
+# --- L11: a pull request that adds a vulnerability or bug, or would drop main's overall A, fails ---------------------
+
+VULNERABILITY = {
+    "type": "VULNERABILITY",
+    "severity": "MAJOR",
+    "component": f"{PROJECT}:scripts/x.py",
+    "line": 12,
+    "rule": "pythonsecurity:S8707",
+}
+
+
+def test_a_pull_request_that_adds_a_vulnerability_fails_and_names_it(sonar, tmp_path):
+    seen: list[str] = []
+    read = _pull_request_reader(sonar, issues=[VULNERABILITY], seen=seen)
+    code, output, _ = _run_pull_request(sonar, tmp_path, read)
+    assert code == 1
+    assert "adds 1 vulnerabilities or bugs: VULNERABILITY MAJOR scripts/x.py:12 (pythonsecurity:S8707)" in output
+    issues = next(url for url in seen if url.startswith(sonar.ISSUES_API))
+    assert "types=VULNERABILITY%2CBUG" in issues
+    assert "issueStatuses=OPEN%2CCONFIRMED" in issues
+
+
+def test_many_added_issues_name_the_first_and_count_the_rest(sonar, tmp_path):
+    bugs = [{**VULNERABILITY, "type": "BUG", "line": n} for n in range(1, 14)]
+    code, output, _ = _run_pull_request(sonar, tmp_path, _pull_request_reader(sonar, issues=bugs))
+    assert code == 1
+    assert "adds 13 vulnerabilities or bugs" in output
+    assert "and 3 more" in output
+
+
+@pytest.mark.parametrize(
+    ("own", "reason"),
+    [
+        ({**OWN_A, "security_rating": "3.0"}, "own security is C, needs A: merged, it drops main's overall rating"),
+        ({"security_rating": "1.0"}, "own reliability is not reported, needs A"),
+    ],
+)
+def test_a_pull_request_whose_own_rating_is_below_a_fails_even_with_new_code_a(sonar, tmp_path, own, reason):
+    code, output, _ = _run_pull_request(sonar, tmp_path, _pull_request_reader(sonar, own=own))
+    assert code == 1
+    assert reason in output
+
+
+def test_an_added_vulnerability_fails_even_while_main_is_already_below_a(sonar, tmp_path):
+    read = _pull_request_reader(sonar, main={**ALL_A, "security_rating": "3.0"}, issues=[VULNERABILITY])
+    assert _run_pull_request(sonar, tmp_path, read)[0] == 1
+
+
+@pytest.mark.parametrize("answer", [{}, {"issues": "x", "paging": {"total": 0}}, {"issues": [], "paging": {}}])
+def test_an_unreadable_issue_list_is_a_tool_error_after_retries(sonar, tmp_path, answer):
+    base = _pull_request_reader(sonar)
+
+    def read(url: str) -> dict:
+        return answer if url.startswith(sonar.ISSUES_API) else base(url)
+
+    code, output, slept = _run_pull_request(sonar, tmp_path, read)
+    assert code == 2
+    assert "TOOL ERROR" in output
+    assert slept == [sonar.PAUSE] * (sonar.TRIES - 1)
+
+
+def test_the_issue_check_reads_only(sonar):
+    assert sonar.ISSUES_API.startswith("https://sonarcloud.io/api/")
+    source = (__import__("pathlib").Path(sonar.__file__)).read_text(encoding="utf-8")
+    assert "method=" not in source
+    assert "Authorization" not in source

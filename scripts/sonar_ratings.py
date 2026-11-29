@@ -5,11 +5,14 @@
 """Sonar's ratings, judged inside CI: `python3 -I scripts/sonar_ratings.py` (ADR 0167).
 
 The `Sonar ratings` job of .github/workflows/ci.yml runs this; `CI OK` requires it on pull requests. On a pull request
-the verdict has two parts. First the pull request's own code: its new reliability, security and maintainability
-ratings, read with `pullRequest=N` once SonarCloud has analysed this head, must all be A. Then main's overall ratings:
-all A passes, anything below A still passes with a warning, so a sub-A main never blocks the pull request that fixes
-it. On a push to main the overall ratings must all be A or the job fails red, so a sub-A main stays loud. No answer is
-never a pass: an unreachable or unreadable API, or no analysis of this head in time, fails as TOOL ERROR.
+the verdict has three parts, all read with `pullRequest=N` once SonarCloud has analysed this head. First the pull
+request's own code: its new reliability, security and maintainability ratings must all be A. Second, it adds no open
+vulnerability or bug (`api/issues/search`, each one named), and its own security and reliability ratings are A, so
+merging it cannot drop main's overall A (learning L11 of 0.9.59: main went to security C while the gate passed).
+Third main's overall ratings: all A passes, anything below A still passes with a warning, so a sub-A main never blocks
+the pull request that fixes it. On a push to main the overall ratings must all be A or the job fails red, so a sub-A
+main stays loud. No answer is never a pass: an unreachable or unreadable API, or no analysis of this head in time,
+fails as TOOL ERROR. Read-only: anonymous GET requests to SonarCloud's public API, no token.
 
 Environment: GITHUB_REPOSITORY (the Sonar project is the repository with an underscore), GITHUB_EVENT_NAME, on a pull
 request PR_NUMBER and HEAD_SHA, GITHUB_OUTPUT and GITHUB_STEP_SUMMARY. Standard library only.
@@ -33,12 +36,17 @@ if TYPE_CHECKING:
 NAME = "Sonar ratings"
 API = "https://sonarcloud.io/api/measures/component"
 PULL_REQUESTS_API = "https://sonarcloud.io/api/project_pull_requests/list"
+ISSUES_API = "https://sonarcloud.io/api/issues/search"
+ISSUE_TYPES = "VULNERABILITY,BUG"
+ISSUE_PAGE = 10  # issues named in the verdict; the total counts them all
 RATINGS = {"reliability_rating": "reliability", "security_rating": "security", "sqale_rating": "maintainability"}
 NEW_RATINGS = {
     "new_reliability_rating": "new code reliability",
     "new_security_rating": "new code security",
     "new_maintainability_rating": "new code maintainability",
 }
+PR_RATINGS = {"security_rating": "security", "reliability_rating": "reliability"}
+"""The pull request's own ratings: merged, any of them below A is main's overall rating below A."""
 LETTERS = {"1.0": "A", "2.0": "B", "3.0": "C", "4.0": "D", "5.0": "E"}
 TRIES = 4
 PAUSE = 15  # seconds between tries
@@ -136,6 +144,39 @@ def analysed_head(project: str, number: str, read: Callable[[str], Any]) -> str:
     return ""
 
 
+def pr_issues(project: str, number: str, read: Callable[[str], Any]) -> tuple[int, list[str]]:
+    """The open vulnerabilities and bugs SonarCloud reports on pull request `number`: their total and the first ones.
+
+    Raises:
+        ToolError: The answer has no issue list or total.
+    """
+    fields = {
+        "componentKeys": project,
+        "pullRequest": number,
+        "types": ISSUE_TYPES,
+        "issueStatuses": "OPEN,CONFIRMED",
+        "ps": str(ISSUE_PAGE),
+    }
+    answer = read(f"{ISSUES_API}?{urllib.parse.urlencode(fields)}")
+    issues = answer.get("issues") if isinstance(answer, dict) else None
+    paging = answer.get("paging") if isinstance(answer, dict) else None
+    total = (
+        paging.get("total") if isinstance(paging, dict) else answer.get("total") if isinstance(answer, dict) else None
+    )
+    if not isinstance(issues, list) or type(total) is not int or total < len(issues):
+        message = f"SonarCloud lists no issues for pull request {number} of {project}"
+        raise ToolError(message)
+    named = []
+    for issue in issues:
+        if not isinstance(issue, dict):
+            message = "SonarCloud returned an unreadable issue"
+            raise ToolError(message)
+        where = str(issue.get("component", "?")).removeprefix(f"{project}:")
+        line = f":{issue['line']}" if isinstance(issue.get("line"), int) else ""
+        named.append(f"{issue.get('type', '?')} {issue.get('severity', '?')} {where}{line} ({issue.get('rule', '?')})")
+    return total, named
+
+
 def wait_for_analysis(
     project: str, number: str, head: str, read: Callable[[str], Any], sleep: Callable[[float], None]
 ) -> None:
@@ -168,11 +209,42 @@ def below_a(values: Mapping[str, str], metrics: Mapping[str, str]) -> tuple[dict
     return letters, [f"{label} is {letter}" for label, letter in letters.items() if letter != "A"]
 
 
-def judge_pull_request(project: str, new: Mapping[str, str], overall: Mapping[str, str], notes: list[str]) -> str:
-    """The passing verdict of a pull request: its new code is A; main below A only warns.
+def judge_added(own: Mapping[str, str], issues: tuple[int, list[str]], notes: list[str]) -> None:
+    """Refuse a pull request that adds a vulnerability or bug, or whose own security or reliability is below A.
 
     Raises:
-        RatingError: A new-code rating is below A or not reported.
+        RatingError: SonarCloud reports an open vulnerability or bug on it, or one of its own ratings is not A.
+    """
+    total, named = issues
+    letters, low = below_a(own, PR_RATINGS)
+    notes.append(
+        f"Added: {total} open vulnerabilities and bugs; this pull request's own "
+        + ", ".join(f"{label} {letter}" for label, letter in letters.items())
+        + "; required none and A."
+    )
+    notes.extend(f"Adds {issue}" for issue in named)
+    if total:
+        more = f" and {total - len(named)} more" if total > len(named) else ""
+        message = f"this pull request adds {total} vulnerabilities or bugs: {'; '.join(named)}{more}"
+        raise RatingError(message)
+    if low:
+        message = "this pull request's own " + ", ".join(low) + ", needs A: merged, it drops main's overall rating"
+        raise RatingError(message)
+
+
+def judge_pull_request(  # noqa: PLR0913 - the three reads of one pull request and main, then the notes
+    project: str,
+    new: Mapping[str, str],
+    overall: Mapping[str, str],
+    notes: list[str],
+    *,
+    own: Mapping[str, str] | None = None,
+    issues: tuple[int, list[str]] = (0, []),
+) -> str:
+    """The passing verdict of a pull request: its new code is A, it adds no vulnerability or bug; main below A warns.
+
+    Raises:
+        RatingError: A new-code or own rating is below A or not reported, or the pull request adds an issue.
     """
     letters, low = below_a(new, NEW_RATINGS)
     notes.append(f"Scope: this pull request's new code in the SonarCloud project {project}.")
@@ -180,6 +252,7 @@ def judge_pull_request(project: str, new: Mapping[str, str], overall: Mapping[st
     if low:
         message = ", ".join(low) + ", needs A (see the pull request's issues on SonarCloud)"
         raise RatingError(message)
+    judge_added({} if own is None else own, issues, notes)
     main_letters, main_low = below_a(overall, RATINGS)
     notes.append("Main overall: " + ", ".join(f"{label} {letter}" for label, letter in main_letters.items()) + ".")
     if main_low:
@@ -243,6 +316,23 @@ def read_ratings(
     return ratings(project, read, metrics=metrics, pull_request=pull_request)
 
 
+def read_issues(
+    project: str, number: str, read: Callable[[str], Any], sleep: Callable[[float], None]
+) -> tuple[int, list[str]]:
+    """The pull request's open vulnerabilities and bugs, tried TRIES times before giving up.
+
+    Raises:
+        ToolError: The last try had no usable answer.
+    """
+    for attempt in range(1, TRIES):
+        try:
+            return pr_issues(project, number, read)
+        except ToolError as error:
+            print(f"try {attempt}/{TRIES}: {error}; again in {PAUSE}s", flush=True)
+            sleep(PAUSE)
+    return pr_issues(project, number, read)
+
+
 def verdict_of(
     env: Mapping[str, str], read: Callable[[str], Any], sleep: Callable[[float], None], notes: list[str]
 ) -> str:
@@ -260,7 +350,9 @@ def verdict_of(
     number, head = env.get("PR_NUMBER", ""), env.get("HEAD_SHA", "")
     wait_for_analysis(project, number, head, read, sleep)
     new = read_ratings(project, read, sleep, metrics=NEW_RATINGS, pull_request=number)
-    return judge_pull_request(project, new, read_ratings(project, read, sleep), notes)
+    own = read_ratings(project, read, sleep, metrics=PR_RATINGS, pull_request=number)
+    issues = read_issues(project, number, read, sleep)
+    return judge_pull_request(project, new, read_ratings(project, read, sleep), notes, own=own, issues=issues)
 
 
 def main(
