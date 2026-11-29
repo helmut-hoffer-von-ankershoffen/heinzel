@@ -337,7 +337,8 @@ def assert_adapter(adapter: object, capability: str, modes: Iterable[str] = ("re
 
     The kernel checks the same when it registers an adapter; this runs it in a plugin's own unit tests, and also
     compares each method's parameters and their defaults with the protocol's, which the kernel does not. Methods the
-    adapter declares unsupported (ADR 0159), and optional ones it doesn't define (ADR 0160), are skipped.
+    adapter declares unsupported (ADR 0159), and optional ones it doesn't define (ADR 0160), are skipped; a keyword a
+    method grew by (ADR 0178) may be left out.
 
     Raises:
         AssertionError: Naming every method of those modes the adapter lacks or declares with other parameters.
@@ -345,6 +346,7 @@ def assert_adapter(adapter: object, capability: str, modes: Iterable[str] = ("re
     """
     from heinzel.kernel import CAPABILITIES  # noqa: PLC0415 - see the module comment
     from heinzel.kernel.ai._capabilities import declared_unsupported  # noqa: PLC0415 - see the module comment
+    from heinzel.spec._capability_types import grown_keywords, older  # noqa: PLC0415 - see the module comment
 
     spec = CAPABILITIES.get(capability)
     if spec is None:
@@ -362,7 +364,7 @@ def assert_adapter(adapter: object, capability: str, modes: Iterable[str] = ("re
             continue
         expected = _parameters(getattr(spec.protocol, name))
         found = _parameters(method)
-        if found != expected:
+        if found != older(expected, found, grown_keywords(spec, name)):
             problems.append(f"{name} takes ({', '.join(found)}), the protocol ({', '.join(expected)})")
     if problems:
         label = adapter.__name__ if isinstance(adapter, type) else type(adapter).__name__
