@@ -406,6 +406,14 @@ def test_a_changed_test_file_runs_itself_and_a_changed_script_runs_the_tests_tha
 
 
 @pytest.mark.parametrize(
+    "changed", ["src/heinzel/__init__.py", "src/heinzel/kernel/__init__.py", "src/heinzel/ports.py"]
+)
+def test_a_change_to_the_public_api_selects_its_snapshot_test(changed):
+    """Bead ashf: a head that changed a public package passed review with public_api_test.py failing on it."""
+    assert "tests/unit/public_api_test.py" in (scoped_related.related_tests([changed]) or [])
+
+
+@pytest.mark.parametrize(
     "changed",
     [
         ["pyproject.toml"],
