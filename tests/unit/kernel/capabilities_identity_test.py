@@ -115,3 +115,14 @@ def test_a_fresh_registration_names_the_protocols_a_swap_left_the_process(monkey
     assert registered is not types.CAPABILITIES
     assert registered["tracker"].protocol is tracker
     assert registered["documents"].protocol is types.CAPABILITIES["documents"].protocol
+
+
+def test_a_swap_that_left_an_older_tracker_registers_it_without_the_fields_it_lacks(monkeypatch):
+    class Tracker:
+        def create(self, project: str, title: str, body: str, reporter: str, labels: list[str]) -> object: ...
+
+    protocols = sys.modules["heinzel.kernel._protocols"]
+    monkeypatch.setitem(sys.modules, protocols.__name__, SimpleNamespace(**{**vars(protocols), "Tracker": Tracker}))
+    registered = runpy.run_path(facade.__file__)["CAPABILITIES"]
+    assert registered["tracker"].grown == {}
+    assert types.CAPABILITIES["tracker"].grown == {"create": frozenset({"fields"})}

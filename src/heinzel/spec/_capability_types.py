@@ -173,6 +173,29 @@ def _held() -> dict[str, Any]:
     return found
 
 
+def _held_growth(protocol: object, grown: Mapping[str, frozenset[str]]) -> Mapping[str, frozenset[str]]:
+    """`grown`, limited to the keywords `protocol` declares (ADR 0178).
+
+    A process still holding an older protocol after a wheel swap registers the capability as that protocol has it.
+    """
+    held: dict[str, frozenset[str]] = {}
+    for method, keywords in grown.items():
+        function = getattr(protocol, method, None)
+        parameters: Mapping[str, inspect.Parameter] = (
+            inspect.signature(function).parameters if callable(function) else {}
+        )
+        present = frozenset(
+            name
+            for name in keywords
+            if name in parameters
+            and parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+            and parameters[name].default is not inspect.Parameter.empty
+        )
+        if present:
+            held[method] = present
+    return MappingProxyType(held)
+
+
 def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
     """Every capability the core defines, by name, over the protocols in `held`."""
     return MappingProxyType(
@@ -329,7 +352,7 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                             "close": "write",
                         }
                     ),
-                    grown=MappingProxyType({"create": frozenset({"fields"})}),
+                    grown=_held_growth(held["Tracker"], {"create": frozenset({"fields"})}),
                 ),
             )
         }

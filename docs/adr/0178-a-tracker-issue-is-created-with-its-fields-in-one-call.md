@@ -44,6 +44,8 @@ that predates it needs no change.
   through a handle that passes the default (`None`) reaches it without the keyword. A call that passes a value is
   refused with `NotSupportedError` ("it takes no fields"), never dropped.
 - A caller that must work with an older Core checks the parameter in `inspect.signature(Tracker.create)`.
+- A process that still holds an older `Tracker` after a wheel swap registers the capability without the growth its
+  protocol lacks.
 
 ### Consequences
 
