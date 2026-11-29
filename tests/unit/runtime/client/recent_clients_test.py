@@ -129,12 +129,13 @@ def test_missing_fresh_stale_future_and_expired():
     ]
 
 
-@pytest.mark.timeout(12)  # Builds an OpenAPI schema for each of two independent app instances.
 def test_route_requires_use_not_pairing_and_is_scoped_to_server(make_kernel, tmp_path):
     devices = Devices(tmp_path / "web")
     _, device_token = devices.pair("Fictional workstation")
     token = "t" * 43
-    kernel = make_kernel(builtins=True)
+    # No built-in modules: the route is the web head's own, and an OpenAPI document of every built-in operation (two
+    # app instances here) cost seconds to build on a loaded machine.
+    kernel = make_kernel()
     app = web.build(kernel, port=8000, token=token, static=None, devices=devices)
     client = TestClient(app, base_url="http://127.0.0.1:8000")
     headers = {"Authorization": f"Bearer {token}"}
