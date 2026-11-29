@@ -1,6 +1,7 @@
 // Fresh first-run setup: enter a full team name and a short label, reload, and see both again.
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright-core";
+import { until } from "./until.mjs";
 
 const url = new URL(process.argv[2]);
 url.pathname = "/doctor";
@@ -30,14 +31,16 @@ try {
   await setup.getByRole("button", { name: /Use this browser's/ }).click();
   await setup.getByRole("button", { name: "Next", exact: true }).waitFor();
   // Read the genuine backend after the UI's writes; never report the session credential.
-  await page.waitForFunction(
-    async (token) => {
-      const response = await fetch("/api/org/show", { headers: { Authorization: `Bearer ${token}` } });
-      if (!response.ok) return false;
-      const profile = await response.json();
-      return profile.handle === "mira" && profile.role === "engineer" && !!profile.timezone && profile.complete;
-    },
-    new URLSearchParams(url.hash.slice(1)).get("token"),
+  const token = new URLSearchParams(url.hash.slice(1)).get("token");
+  await until(
+    () =>
+      page.evaluate(async (token) => {
+        const response = await fetch("/api/org/show", { headers: { Authorization: `Bearer ${token}` } });
+        if (!response.ok) return false;
+        const profile = await response.json();
+        return profile.handle === "mira" && profile.role === "engineer" && !!profile.timezone && profile.complete;
+      }, token),
+    { message: "the backend never recorded the profile the wizard saved" },
   );
   let wizard = await toTeamStep();
   const field = wizard.getByLabel("Team name");
