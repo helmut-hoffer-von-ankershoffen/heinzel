@@ -204,8 +204,10 @@ Checkable statements:
     6. `ANTHROPIC_CUSTOM_HEADERS` in hz's environment is not sent to an `api = "anthropic"` endpoint, although
        Anthropic's client reads it: hz's own HTTP client drops every header it names, with the value it gives,
        before a request leaves (a gateway setup meant for Claude Code would otherwise send its token there), and
-       puts hz's own `Authorization: Bearer <key>` back should the variable have replaced it. The Claude Code
-       runner is unchanged.
+       puts hz's own `Authorization: Bearer <key>` back should the variable have replaced it. The engine runner's
+       Model API model is built the same way. The variable is otherwise passed through unchanged: the Claude Code
+       runner and the MCP servers an engine runner session starts get it with the rest of hz's environment (only
+       `HZ_CREDENTIAL_*` is removed), as Claude Code honours it too.
 20. **The built-in Model API option at an Anthropic endpoint.** With `[ai.access] api = "anthropic"` it speaks the
     Messages API at `base_url`, with the stored key as a bearer token, and lists no models. There is no token
     command (owner decision). `run_granted` refuses any binding that no pricing policy covers (any plugin, any
