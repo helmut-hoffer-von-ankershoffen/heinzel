@@ -7,6 +7,8 @@ import json
 import re
 import sys
 
+# Where sm runs, its run lock refuses make pr, so a head ships with sm ship there.
+SHIP = "Ship with sm ship WORKTREE where sm runs, else make pr TITLE=..."
 RULES = [
     (
         re.compile(r"git\b.*\bcommit\b.*(--no-verify|\s-n\b)|core\.hooksPath"),
@@ -14,11 +16,11 @@ RULES = [
     ),
     (
         re.compile(r"gh\s+pr\s+create\b.*--base\s+(?!main\b)\S+"),
-        "Pull requests target main; stacked ones merge into their base branch. Use make pr TITLE=...",
+        "Pull requests target main; stacked ones merge into their base branch. " + SHIP,
     ),
     (
         re.compile(r"\|\s*(tail|head|grep)\b[^;&|]*&&\s*(git\s+push|gh\s+pr)"),
-        "A pipe hides the exit code of the check before it; make targets are already quiet. Use make pr TITLE=...",
+        "A pipe hides the exit code of the check before it; make targets are already quiet. " + SHIP,
     ),
     (
         re.compile(r"git\s+push\b.*(--force\b|\s-f\b)(?!-with-lease)"),
