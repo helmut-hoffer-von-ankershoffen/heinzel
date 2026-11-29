@@ -124,6 +124,31 @@ CASES: list[tuple[str, list[str], dict[str, Any]]] = [
         },
     ),
     ("empty", [], {"full": False, "jobs": list(affected.JOBS_ALWAYS)}),
+    *[
+        (
+            f"setup gate {path}",  # L12: every driver opens the app through the setup dialog these files gate
+            [path],
+            {
+                "full": False,
+                "e2e_lanes_has": ["supervised", "web-1", "web-2", "web-3"],
+                "jobs_has": ["macos-e2e", "e2e-web-1", "e2e-web-2", "e2e-web-3", "e2e-supervised"],
+                "jobs_not": ["test-linux"],
+            },
+        )
+        for path in (
+            "web/src/onboarding/OnboardingWizard.tsx",
+            "web/src/layout/Shell.tsx",
+            "web/src/layout/navigation.ts",
+            "web/src/lib/navigation.ts",
+            "web/src/messages/onboarding.ts",
+            "web/e2e/chat-ready.mjs",
+        )
+    ],
+    (
+        "a page outside setup keeps the narrow web lanes",
+        ["web/src/pages/Home.tsx"],
+        {"full": False, "jobs_has": ["e2e-web-1"], "jobs_not": ["macos-e2e", "e2e-supervised"]},
+    ),
 ]
 
 
