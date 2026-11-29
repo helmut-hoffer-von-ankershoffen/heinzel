@@ -109,8 +109,9 @@ typecheck: ## Type-check with mypy and pyright (both strict)
 
 test: ## Run unit and integration tests with coverage on 4 workers (offline; what the CI Coverage job runs)
 	$(STEPS) \
-		"tests=$(COVERED) --junitxml=reports/junit.xml && uv run coverage combine --quiet" \
-		"coverage=uv run coverage report --skip-covered --skip-empty" \
+		"tests=$(COVERED) --junitxml=reports/junit.xml" \
+		"coverage-sources=uv run --no-build --frozen --script scripts/coverage_strays.py" \
+		"coverage=uv run coverage combine --quiet && uv run coverage report --skip-covered --skip-empty" \
 		"coverage-xml=uv run coverage xml -q"
 	@uv run --quiet coverage report --format=total | xargs printf '  coverage %s%%\n'
 
