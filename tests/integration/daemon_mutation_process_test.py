@@ -17,7 +17,7 @@ from heinzel.testing import scaled
 from tests.fixtures.daemon_manager import RecordedManager as Runner
 from tests.unit.modules.daemon_service_test import bin_dir, make
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 
 __all__ = ["bin_dir", "make"]  # the daemon service factory the unit tests use, as fixtures here
 

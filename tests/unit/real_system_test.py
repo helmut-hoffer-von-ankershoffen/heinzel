@@ -34,6 +34,7 @@ REAL_SYSTEM_FILES = {
     "tests/e2e/web_ui_test.py",
     "tests/integration/apple_prompt_lifecycle_test.py",
     "tests/integration/auto_update_real_uv_test.py",
+    "tests/integration/daemon_mutation_process_test.py",
     "tests/integration/lifecycle_commands_test.py",
     "tests/integration/lifecycle_prepare_test.py",
     "tests/integration/lifecycle_uninstall_test.py",
@@ -41,6 +42,7 @@ REAL_SYSTEM_FILES = {
     "tests/integration/ui_service_test.py",
     "tests/integration/ui_stop_test.py",
     "tests/integration/update_heads_real_uv_test.py",
+    "tests/integration/update_lock_process_test.py",
     "tests/integration/update_test.py",
     "tests/integration/web_update_test.py",
 }

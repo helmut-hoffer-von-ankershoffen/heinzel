@@ -615,11 +615,11 @@ enum WorkspaceVersionLabel {
         return "Server version " + recorded.version + ", " + note(recorded, now: now)
     }
 
-    /// "3 days ago", "2 hr ago"; a moment in the future (a changed clock) reads as "just now".
+    /// "3 days ago", "2 hours ago"; a moment in the future (a changed clock) reads as "just now".
     private static func ago(_ date: Date, now: Date) -> String {
         guard now.timeIntervalSince(date) >= 60 else { return "just now" }
         let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
+        formatter.unitsStyle = .full
         formatter.dateTimeStyle = .numeric
         return formatter.localizedString(for: date, relativeTo: now)
     }
