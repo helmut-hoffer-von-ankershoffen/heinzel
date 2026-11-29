@@ -77,7 +77,9 @@ def _setup_kernel(make_kernel, tmp_path, monkeypatch):
     fixture = Module("fixture", "Offline fixture")
     fixture.service(Provider)
     fixture.provides("calendar", modes={"read"}, name="fixture", hosts=["fixture.invalid"])(Calendar)
-    config = Config(files=(), data={"capabilities": {"calendar": "fixture"}})
+    # A known person: the required first setup step is answered, so the page is the app, not the setup wizard.
+    person = {"handle": "mira", "role": "engineer", "timezone": "Europe/Berlin"}
+    config = Config(files=(), data={"capabilities": {"calendar": "fixture"}, "org": person})
     monkeypatch.setattr(Config, "load", classmethod(lambda _cls, _cwd=None: config))
     kernel = make_kernel(builtins=True, settings_=settings, config=config, fixture=fixture)
     holder["kernel"] = kernel

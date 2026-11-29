@@ -200,7 +200,17 @@ try {
     assert.equal(await rollingChoice.isChecked(), true, "the rolling window choice must stay on after a render");
     await entered("Lookback seconds", "60");
     await entered("Lookahead seconds", "600");
-    await entered("Display timezone (IANA)", "Europe/Berlin");
+    // The display time zone is a picker now: open it, search, take the match, as a person does.
+    await panel.getByRole("button", { name: /^Display time zone:/ }).click();
+    await page.getByRole("combobox", { name: "Search time zones" }).fill("Europe/Berlin");
+    await page.getByRole("combobox", { name: "Search time zones" }).press("Enter");
+    await panel.getByRole("button", { name: /^Display time zone: Berlin · Europe\/Berlin/ }).waitFor();
+    await rendered();
+    assert.equal(
+      await panel.getByRole("button", { name: /^Display time zone: Berlin · Europe\/Berlin/ }).count(),
+      1,
+      "the display time zone must stay picked after a render",
+    );
     await entered("Fixed arguments (JSON)", "{}");
   } else {
     await entered(
