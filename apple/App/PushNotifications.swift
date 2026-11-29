@@ -23,7 +23,8 @@ final class PushNotifications {
     static let shared = PushNotifications()
     static let tokenChanged = Notification.Name("heinzelPushTokenChanged")
 
-    private let center = UNUserNotificationCenter.current()
+    // On first use: the system center needs an app bundle, and a page event reaches `shared` without one in tests.
+    private lazy var center = UNUserNotificationCenter.current()
     private let defaults = UserDefaults.standard
     private let scopesKey = "heinzelPushWorkspaces"
     private let tokenKey = "heinzelPushToken"

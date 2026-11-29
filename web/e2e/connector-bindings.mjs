@@ -69,12 +69,18 @@ async function bind(capability, adapter) {
     assert.equal(await choice(capability).inputValue(), adapter);
     row = page.locator("li").filter({ has: choice(capability) });
   }
-  await row.getByRole("button", { name: "Restart and apply", exact: true }).click();
-  await page.getByRole("button", { name: "Restart and apply hz ui" }).click();
-  await row
-    .getByRole("status")
-    .filter({ hasText: `Saved ${title}.` })
-    .waitFor({ timeout: 15000 });
+  assert.equal(await row.count(), 1, title);
+  // Settings collects changes that wait for a restart in one bar; it saves them all and restarts once.
+  const bar = page.getByRole("region", { name: /needs? a restart$/ });
+  await bar.getByRole("button", { name: "Restart and apply", exact: true }).click();
+  // This server can't restart itself: the bar saves every waiting change in one write and says when they apply.
+  const saved = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/system/config/set-many" && response.ok(),
+    { timeout: 15000 },
+  );
+  await bar.getByRole("alertdialog").getByRole("button", { name: "Restart and apply hz ui" }).click();
+  await saved;
+  await page.getByText("Saved. They take effect the next time this server starts.").first().waitFor({ timeout: 15000 });
 }
 
 async function expectBound(expected) {

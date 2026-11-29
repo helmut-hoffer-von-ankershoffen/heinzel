@@ -24,6 +24,7 @@ from heinzel.modules.system.notify._macos import (
     source_version,
     tree_digest,
 )
+from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.unit, pytest.mark.macos_specific]
 
@@ -170,7 +171,7 @@ def test_make_notifier_compiles_the_face_proof_and_the_timed_test_only_runs_it(a
     proof.test_bundled_face_renders_in_an_owned_private_directory_without_posting(tmp_path)
     assert len(commands) == 1  # the timed test compiles nothing
     assert commands[0][0][0].endswith("RenderingProof.app/Contents/MacOS/render")
-    assert commands[0][1]["timeout"] == 3
+    assert commands[0][1]["timeout"] == scaled(3)  # the proof's own limit, scaled on slow runners
 
 
 def test_a_stale_face_proof_is_refused(monkeypatch, tmp_path):

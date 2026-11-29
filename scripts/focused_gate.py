@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.15"
-# dependencies = ["coverage==7.17.3"]
+# dependencies = ["coverage==7.17.4"]
 # ///
 """Judge exact focused CI evidence from the protected default-branch workflow."""
 

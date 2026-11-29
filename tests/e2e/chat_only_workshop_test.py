@@ -48,11 +48,19 @@ def _assert_inert_workshop(kernel, result, digest):
         assert not any("observed" in event.kind or "notification" in event.kind for event in events)
 
 
+def _known_person(monkeypatch):
+    """A known person: the required first setup step is answered, so the page is the app, not the setup wizard."""
+    monkeypatch.setenv("HZ_ORG__HANDLE", "mira")
+    monkeypatch.setenv("HZ_ORG__ROLE", "engineer")
+    monkeypatch.setenv("HZ_ORG__TIMEZONE", "Europe/Berlin")
+
+
 @pytest.mark.timeout(600)
 @pytest.mark.parametrize("engine", ["chromium", "webkit"])
 def test_mounted_workshop_discovers_chat_draft_without_grant(make_kernel, tmp_path, monkeypatch, engine):
     web_build.ensure_built()
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(BROWSER_CACHE))
+    _known_person(monkeypatch)
     source = "Ask what information and output the person wants before proposing an inert draft."
     digest = hashlib.sha256(source.encode()).hexdigest()
     module = Module("fixture", "Fixture")

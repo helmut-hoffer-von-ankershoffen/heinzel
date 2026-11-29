@@ -39,7 +39,8 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
     static let opened = Notification.Name("heinzelWorkspaceNoticeOpened")
     static let changed = Notification.Name("heinzelWorkspaceNoticeChanged")
 
-    private let center = UNUserNotificationCenter.current()
+    // On first use: the system center needs an app bundle, and a page event reaches `shared` without one in tests.
+    private lazy var center = UNUserNotificationCenter.current()
     private let preference = "heinzelNativeNotificationWorkspaces"
     private var authorizing: String?
     private var authorizationCancelled = false

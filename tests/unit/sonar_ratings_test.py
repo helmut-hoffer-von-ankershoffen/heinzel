@@ -1,5 +1,7 @@
 """Sonar's overall-code ratings are judged inside CI, and anything below A, or no answer, fails."""
 
+import json
+
 import pytest
 
 pytestmark = pytest.mark.unit
@@ -201,3 +203,28 @@ def test_the_main_run_fails_red_when_main_is_below_a(sonar, tmp_path):
     code = sonar.main(env, lambda _url: _answer(**{**ALL_A, "security_rating": "3.0"}), lambda _s: None)
     assert code == 1
     assert "security is C, needs A" in (tmp_path / "out").read_text(encoding="utf-8")
+
+
+class _Reply:
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+    def read(self, limit: int) -> bytes:
+        return self.body[:limit]
+
+
+def test_the_pull_request_list_may_be_long_while_one_answer_stays_bounded(sonar, monkeypatch):
+    """SonarCloud lists every pull request it keeps; at #1009 that was 640 KiB, so one answer's bound refused it."""
+    listed = {"pullRequests": [{"key": str(n), "commit": {"sha": f"{n:040x}"}} for n in range(4000)]}
+    big = json.dumps(listed).encode()
+    assert sonar.MAX_BODY < len(big) < sonar.MAX_LIST_BODY
+    monkeypatch.setattr(sonar.urllib.request, "urlopen", lambda url, timeout: _Reply(big))
+    assert sonar.analysed_head(PROJECT, "1009", sonar.fetch) == f"{1009:040x}"
+    with pytest.raises(sonar.ToolError, match="oversized"):
+        sonar.fetch("https://sonarcloud.io/api/measures/component?component=x")
