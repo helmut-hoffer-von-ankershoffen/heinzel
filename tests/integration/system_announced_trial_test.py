@@ -1,7 +1,10 @@
 """The trial start of an announced update runs a real server process: an integration test (ADR 0116)."""
 
 import json
+import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -76,3 +79,45 @@ def test_a_trial_start_that_answers_another_version_fails(tmp_path):
         announced.trial_start("1.0.0", timeout=scaled(30), command=[sys.executable, "-I", "-S", str(script), str(seen)])
         is False
     )
+
+
+@pytest.mark.timeout(40)
+def test_a_trial_start_stops_its_server_at_once_when_this_process_ignores_sigint(tmp_path, monkeypatch):
+    """Bead lb7p: under `nohup sh -c ... &` the tests ran with SIGINT ignored and the trial's server inherited that.
+
+    The stand-in ends on SIGINT only; with SIGINT ignored it would run until the kill after the 15 second wait.
+    """
+    waits: list[float | None] = []
+    wait = subprocess.Popen.wait
+
+    def recorded(self, timeout=None):
+        waits.append(timeout)
+        return wait(self, timeout)
+
+    monkeypatch.setattr(subprocess.Popen, "wait", recorded)
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "hz.toml").write_text("[hz]\n")
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(config))
+    seen, script = tmp_path / "seen.json", tmp_path / "trial.py"
+    script.write_text(TRIAL_SERVER)
+    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        started = time.monotonic()
+        answered = announced.trial_start(
+            "9.9.9", timeout=scaled(30), command=[sys.executable, "-I", "-S", str(script), str(seen)]
+        )
+        took = time.monotonic() - started
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    assert answered is True
+    assert waits == [15]  # one wait: the server ended on SIGINT, no kill and no second wait
+    assert took < 15
+
+
+def test_the_trial_command_resets_sigint_and_keeps_the_command_and_its_arguments():
+    command = announced.interruptible(["hz", "ui", "serve", "--port", "0"])
+    assert command[:4] == [sys.executable, "-I", "-S", "-c"]
+    assert "signal.signal(signal.SIGINT, signal.SIG_DFL)" in command[4]
+    assert "os.execvp(sys.argv[1], sys.argv[1:])" in command[4]
+    assert command[5:] == ["hz", "ui", "serve", "--port", "0"]
