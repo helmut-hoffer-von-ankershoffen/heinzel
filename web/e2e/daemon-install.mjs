@@ -39,7 +39,7 @@ async function openFooter(name) {
   await direct.or(more).first().waitFor();
   if (!(await direct.isVisible())) await more.click();
   await trigger.click();
-  return page.getByRole("region", { name: /^Daemon/ });
+  return page.getByRole("region", { name }); // the pane is named for what the footer item says
 }
 try {
   await page.goto(url.href);
@@ -56,7 +56,7 @@ try {
   await pane.getByRole("button", { name: "Install" }).click();
   const dialog = page.getByRole("dialog", { name: "Keep my Heinzelmännchen working while the app is closed." });
   await dialog.waitFor();
-  assert.match((await dialog.textContent()) ?? "", /checks for due work/);
+  assert.match((await dialog.textContent()) ?? "", /runs each task on time/);
   await accessible(dialog);
   await noHorizontalScroll();
   const box = await dialog.boundingBox();
@@ -86,7 +86,7 @@ try {
     await noHorizontalScroll();
     await page.screenshot({ path: join(shots, `install-running-${engine}.png`) });
     writeFileSync(join(directory, "release"), "");
-    await dialog.getByText("Installed. Its first check comes within 5 minutes.").waitFor();
+    await dialog.getByText("Installed. It starts within a few seconds.").waitFor(); // the resident service is the default
     assert.equal(await steps.getByText("Setting up desktop notifications: done").count(), 0);
     await accessible(dialog);
     await page.screenshot({ path: join(shots, `install-done-${engine}.png`) });

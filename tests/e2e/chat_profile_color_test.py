@@ -17,6 +17,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from heinzel.testing import scaled
+from tests.e2e._person import known_person
 from tests.e2e.template_scheduled_test import MountedNotices
 from tests.integration.chat_profile_color_test import _model
 from tests.integration.chat_test import AUTH, web_client
@@ -28,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.mark.timeout(600)
 def test_mounted_chat_profile_color_save_and_reload(make_kernel, tmp_path, monkeypatch):
+    known_person(monkeypatch)
     kernel = make_kernel(builtins=True)
     current = kernel.resolve(CurrentUser)
     crud = kernel.resolve(SessionCrud)
