@@ -423,7 +423,10 @@ def ci_workflow() -> str:
     )
     text = re.sub(r"\n      - name: Check the wheel ships the attributions\n[^\n]*", "", text)
     text = re.sub(r"\n      - name: Check the wheel ships the web app\n[^\n]*", "", text)
-    text = text.replace("      - run: uv build --all-packages\n", "      - run: uv build\n")
+    # Plugins run one e2e suite per OS, so their screenshot artifact is named by the OS alone.
+    text = text.replace("      - run: uv build --all-packages\n", "      - run: uv build\n").replace(
+        "e2e-screenshots-${{ matrix.suite }}-${{ matrix.os }}", "e2e-screenshots-${{ matrix.os }}"
+    )
     # Heinzel Notifier (ADR 0043): only the core builds and ships it.
     text = re.sub(r"\n  notifier:\n.*?(?=\n  build:)", "\n", text, flags=re.DOTALL)
     # The Electron window and its native runtime are core-only; plugins carry no desktop app.
