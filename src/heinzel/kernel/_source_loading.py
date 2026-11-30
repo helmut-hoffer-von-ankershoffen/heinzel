@@ -10,11 +10,13 @@ import json
 import os
 import stat
 import sys
+import sysconfig
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from importlib import machinery
 from importlib.machinery import ModuleSpec
-from importlib.metadata import EntryPoint
+from importlib.metadata import EntryPoint, distribution
 from importlib.resources.abc import Traversable, TraversableResources
 from pathlib import Path
 from types import MappingProxyType, ModuleType
@@ -32,7 +34,6 @@ from heinzel.kernel._connected_read import (
 from heinzel.kernel._discovery import walk
 from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._kernel import Kernel, ModuleRecord, Origin
-from heinzel.services.core._host_runtime_origin import HostRuntimeOrigins, is_submodule
 
 _MAX_FILES = 256
 _MAX_BYTES = 2_000_000
@@ -170,22 +171,69 @@ class SealedRuntime:
         self.attributes: dict[tuple[str, str], object] = {}
         self.specs: dict[str, tuple[object, object, object, object]] = {}
         self.paths: dict[str, tuple[str, ...] | None] = {}
-        self.origins = HostRuntimeOrigins.current()
+        self.stdlib = Path(sysconfig.get_path("stdlib")).resolve()
+        self.site_roots = tuple(Path(sysconfig.get_path(key)).resolve() for key in ("purelib", "platlib"))
+        core = sys.modules["heinzel"]
+        core_file = vars(core).get("__file__")
+        if not isinstance(core_file, str):
+            msg = "The host core runtime has no verifiable origin"
+            raise HeinzelError(msg)
+        self.core_root = Path(core_file).resolve().parent
+        dist = distribution("pydantic")
+        if dist.files is None:
+            msg = "The host pydantic manifest is unavailable"
+            raise HeinzelError(msg)
+        locations = [dist.locate_file(item) for item in dist.files]
+        if any(not isinstance(location, Path) for location in locations):
+            msg = "The host pydantic manifest has unsupported locations"
+            raise HeinzelError(msg)
+        self.pydantic_files = {location.resolve() for location in locations if isinstance(location, Path)}
         self.approved = approved
         self._scan(snapshot)
 
     def _seal(self, name: str) -> ModuleType:
         module = sys.modules.get(name)
         if not isinstance(module, ModuleType):
-            module = self.origins.load(name)
+            msg = f"A declared host runtime module is not already loaded: {name}"
+            raise HeinzelError(msg)
         spec = vars(module).get("__spec__")
         if not isinstance(spec, ModuleSpec) or sys.modules.get(spec.name) is not module:
             msg = f"A declared host runtime module has an invalid spec: {name}"
             raise HeinzelError(msg)
         origin = spec.origin
-        if not self.origins.trusted(spec, vars(module).get("__file__")):
-            msg = f"A declared host runtime origin is unverified: {name}"
-            raise HeinzelError(msg)
+        if origin in {"built-in", "frozen"}:
+            expected = machinery.BuiltinImporter if origin == "built-in" else machinery.FrozenImporter
+            canonical = expected.find_spec(spec.name)
+            if cast("object", spec.loader) is not expected or canonical is None or canonical.origin != origin:
+                msg = "A host runtime loader changed"
+                raise HeinzelError(msg)
+        else:
+            if not isinstance(origin, str) or vars(module).get("__file__") != origin:
+                msg = "A host runtime origin changed"
+                raise HeinzelError(msg)
+            path = Path(origin).resolve()
+            top = spec.name.split(".")[0]
+            valid = (
+                (top == "heinzel" and path.is_relative_to(self.core_root))
+                or (top == "pydantic" and path in self.pydantic_files)
+                or (
+                    top in sys.stdlib_module_names
+                    and path.is_relative_to(self.stdlib)
+                    and not any(path.is_relative_to(site) for site in self.site_roots)
+                    and "site-packages" not in path.relative_to(self.stdlib).parts
+                    and "dist-packages" not in path.relative_to(self.stdlib).parts
+                )
+            )
+            if not valid or not isinstance(
+                spec.loader,
+                (
+                    machinery.SourceFileLoader,
+                    machinery.SourcelessFileLoader,
+                    machinery.ExtensionFileLoader,
+                ),
+            ):
+                msg = f"A declared host runtime origin is unverified: {name}"
+                raise HeinzelError(msg)
         self.modules[name] = module
         self.specs[name] = (spec, spec.loader, spec.origin, vars(module).get("__file__"))
         search = vars(module).get("__path__")
@@ -197,7 +245,6 @@ class SealedRuntime:
             if (
                 len(paths) != 1
                 or not isinstance(paths[0], str)
-                or not isinstance(origin, str)
                 or Path(paths[0]).resolve() != Path(origin).resolve().parent
             ):
                 msg = "A host runtime package path changed"
@@ -240,23 +287,18 @@ class SealedRuntime:
                     msg = "A host runtime submodule binding changed"
                     raise HeinzelError(msg)
                 self.attributes[(parent_name, child)] = self.modules[".".join(parts[:end])]
-        for attr in attrs:
-            self._seal_attribute(name, attr)
-
-    def _seal_attribute(self, name: str, attr: str) -> None:
         module = self.modules[name]
-        if attr != "*" and attr not in vars(module) and is_submodule(module, f"{name}.{attr}"):
-            self._seal_import(f"{name}.{attr}", [])
-        if attr == "*" or attr not in vars(module):
-            msg = f"A declared host runtime attribute is not already loaded: {name}.{attr}"
-            raise HeinzelError(msg)
-        value = vars(module)[attr]
-        if isinstance(value, ModuleType):
-            child_spec = vars(value).get("__spec__")
-            if not isinstance(child_spec, ModuleSpec) or self._seal(child_spec.name) is not value:
-                msg = "A host runtime attribute module is unverified"
+        for attr in attrs:
+            if attr == "*" or attr not in vars(module):
+                msg = f"A declared host runtime attribute is not already loaded: {name}.{attr}"
                 raise HeinzelError(msg)
-        self.attributes[(name, attr)] = value
+            value = vars(module)[attr]
+            if isinstance(value, ModuleType):
+                child_spec = vars(value).get("__spec__")
+                if not isinstance(child_spec, ModuleSpec) or self._seal(child_spec.name) is not value:
+                    msg = "A host runtime attribute module is unverified"
+                    raise HeinzelError(msg)
+            self.attributes[(name, attr)] = value
 
     def verify(self) -> None:
         """Refuse changes to the already-loaded modules and attributes used by the plugin.

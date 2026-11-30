@@ -95,39 +95,9 @@ def test_unloaded_shadowed_stdlib_is_refused_before_plugin_initializer(tmp_path,
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.delitem(sys.modules, "mailbox", raising=False)
     entry = EntryPoint(name="shadow", value=root.name, group="heinzel.modules")
-    with pytest.raises(HeinzelError, match="origin is unverified"):
+    with pytest.raises(HeinzelError, match="not already loaded"):
         CaptureCatalog().capture(entry, root, Origin(distribution="fixture", version="1", builtin=False), frozenset())
     assert not marker.exists()
-
-
-def test_unloaded_stdlib_modules_are_loaded_and_sealed_for_captured_source(tmp_path, monkeypatch):
-    """Regression heinzel-management-tkvaq: stdlib modules the host loads on first use still seal."""
-    root = tmp_path / "lazy_stdlib_fixture"
-    root.mkdir()
-    (root / "__init__.py").write_text("import webbrowser\nfrom wsgiref import simple_server\n")
-    import wsgiref
-
-    for name in ("webbrowser", "wsgiref.simple_server"):
-        monkeypatch.delitem(sys.modules, name, raising=False)
-    monkeypatch.delattr(wsgiref, "simple_server", raising=False)
-    runtime = SealedRuntime(SourceSnapshot.capture(root), root.name, frozenset())
-    assert runtime.modules["webbrowser"] is sys.modules["webbrowser"]
-    assert runtime.attributes[("wsgiref", "simple_server")] is sys.modules["wsgiref.simple_server"]
-    entry = EntryPoint(name="lazy", value=root.name, group="heinzel.modules")
-    monkeypatch.syspath_prepend(str(tmp_path))
-    for name in ("webbrowser", "wsgiref.simple_server"):
-        monkeypatch.delitem(sys.modules, name)
-    monkeypatch.delattr(wsgiref, "simple_server")
-    captured = CaptureCatalog().capture(
-        entry, root, Origin(distribution="fixture", version="1", builtin=False), frozenset()
-    )
-    try:
-        plugin = sys.modules[root.name]
-        assert plugin.webbrowser is sys.modules["webbrowser"]
-        assert plugin.simple_server is sys.modules["wsgiref.simple_server"]
-    finally:
-        sys.meta_path.remove(captured.finder)
-        sys.modules.pop(root.name, None)
 
 
 def test_shadowed_external_runtime_is_refused_before_plugin_initializer(tmp_path, monkeypatch):
