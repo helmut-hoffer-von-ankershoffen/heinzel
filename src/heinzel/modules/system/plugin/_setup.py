@@ -501,7 +501,7 @@ class SetupService:
         return cast("dict[str, Any]", loaded) if isinstance(loaded, dict) else {}
 
     def _save(self, state: Mapping[str, Any]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         handle, name = tempfile.mkstemp(dir=self._path.parent, prefix=f".{STATE_FILE}.")
         try:
             with os.fdopen(handle, "w", encoding="utf-8") as out:

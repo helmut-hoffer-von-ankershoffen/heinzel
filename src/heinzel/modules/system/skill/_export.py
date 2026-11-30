@@ -80,7 +80,7 @@ class Exporter:
         return manifest
 
     def _save(self, manifest: Mapping[str, Mapping[str, str]]) -> None:
-        self._manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        self._manifest_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         kept = dict(self._stored()) | {base: dict(entries) for base, entries in manifest.items()}
         kept = {base: entries for base, entries in kept.items() if entries}
         handle, temporary = tempfile.mkstemp(prefix=".skill-exports-", dir=self._manifest_path.parent)
