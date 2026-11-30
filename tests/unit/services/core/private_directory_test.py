@@ -47,6 +47,16 @@ def test_a_private_folder_is_left_alone_without_a_repair_event(root, caplog):
     assert not [record for record in caplog.records if "tightened" in record.getMessage()]
 
 
+def test_a_check_without_create_refuses_a_0755_folder_by_name_and_leaves_it_unchanged(root):
+    folder = root / "hz"
+    folder.mkdir()
+    folder.chmod(0o755)
+    with pytest.raises(HeinzelError, match="must be owned by you with mode 0700") as refused:
+        control.private_directory(folder, create=False)
+    assert str(folder) in str(refused.value)
+    assert _mode(folder) == 0o755
+
+
 def test_a_missing_folder_and_its_missing_parents_are_created_owner_only(root):
     folder = root / "state" / "auto-update"
     control.private_directory(folder)
@@ -114,7 +124,7 @@ def test_a_foreign_owned_folder_is_refused_and_named_without_a_repair(root, monk
     assert str(folder) in str(refused.value)
     monkeypatch.setattr(Path, "lstat", real_lstat)
     with pytest.raises(HeinzelError, match="must be owned by you with mode 0700") as refused:
-        control._tighten(folder)
+        control._tighten(folder, repair=True)
     assert str(folder) in str(refused.value)
     assert _mode(folder) == 0o755
 

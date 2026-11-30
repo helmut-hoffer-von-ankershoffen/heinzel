@@ -27,8 +27,9 @@ LIMIT = 16 * 1024
 def private_directory(path: Path, *, create: bool = True) -> None:
     """Create an owner-only physical directory, refusing links and foreign or writable parents.
 
-    An existing own folder that others may only read (an older install or a `mkdir` default of 0755) is tightened
-    to 0700 through its opened descriptor; anything others could write to, or that is foreign or a link, is refused.
+    With `create`, an existing own folder that others may only read (an older install or a `mkdir` default of 0755)
+    is tightened to 0700 through its opened descriptor; a check without `create` never changes permissions. Anything
+    others could write to, or that is foreign or a link, is refused.
 
     Raises:
         HeinzelError: If the physical path is unsafe.
@@ -48,10 +49,10 @@ def private_directory(path: Path, *, create: bool = True) -> None:
         ):
             msg = f"The local service path {parent} is not physically owned and private."
             raise HeinzelError(msg)
-    _tighten(path)
+    _tighten(path, repair=create)
 
 
-def _tighten(path: Path) -> None:
+def _tighten(path: Path, *, repair: bool) -> None:
     """Require the final folder to be ours and 0700, removing legacy read bits through the checked descriptor.
 
     Raises:
@@ -67,7 +68,7 @@ def _tighten(path: Path) -> None:
         mode = stat.S_IMODE(info.st_mode)
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or mode & 0o022:
             raise HeinzelError(msg)
-        if mode & 0o077:
+        if mode & 0o077 and repair:
             os.fchmod(descriptor, 0o700)
             log_event(_log, "kernel.private_directory.tightened", path=str(path), mode=f"{mode:04o}")
         if stat.S_IMODE(os.fstat(descriptor).st_mode) & 0o077:

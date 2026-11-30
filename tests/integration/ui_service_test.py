@@ -8,7 +8,6 @@ import os
 import plistlib
 import shlex
 import socket
-import stat
 import subprocess
 import sys
 import tempfile
@@ -647,15 +646,9 @@ def test_control_socket_rejects_symlinks_and_permissive_directories_without_expo
         with pytest.raises(HeinzelError, match="owned and private"):
             PrivateControl.request(link, "open")
         link.unlink()
-        folder = control.control.path.parent
-        folder.chmod(0o775)  # writable by others: refused untouched, naming the folder
-        with pytest.raises(HeinzelError, match="not physically owned and private") as refused:
+        control.control.path.parent.chmod(0o755)
+        with pytest.raises(HeinzelError, match="mode 0700"):
             service.open_local()
-        assert str(folder) in str(refused.value)
-        assert stat.S_IMODE(folder.lstat().st_mode) == 0o775
-        folder.chmod(0o755)  # only readable by others (an older install): tightened, never served open
-        PrivateControl.request(control.control.path, "status")
-        assert stat.S_IMODE(folder.lstat().st_mode) == 0o700
     finally:
         control.control.path.parent.chmod(0o700)
         control.close()
