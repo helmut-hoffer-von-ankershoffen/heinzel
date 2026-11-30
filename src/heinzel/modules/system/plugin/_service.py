@@ -2116,7 +2116,7 @@ class PluginService:
             private_repository=private_repository,
         )
         path = self._history_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with path.open("a", encoding="utf-8") as history:
             history.write(event.model_dump_json() + "\n")
 

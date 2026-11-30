@@ -31,7 +31,7 @@ from typing import cast
 from packaging.requirements import InvalidRequirement, Requirement
 
 from heinzel._adapter_system import SYSTEM_RUNNER
-from heinzel.kernel import HeinzelError, Installation, private_read, private_write, user_config_dir
+from heinzel.kernel import HeinzelError, Installation, private_directory, private_read, private_write, user_config_dir
 from heinzel.ports import ProcessRunner
 
 MOVED_ASIDE = ".everything-the-update-left-is-here"
@@ -180,12 +180,12 @@ class ToolSnapshot:
         snapshot.recover()  # a copy left by a process that died during its update is the truth: put it back first
         snapshot._clean_discarded()
         partial = snapshot._partial
-        folder.mkdir(parents=True, exist_ok=True)
+        private_directory(folder)  # owner-only, tightening a legacy 0755 folder
         sync_directory(folder.parent)
         if folder.stat().st_dev != prefix.stat().st_dev:
             msg = "The state folder is on another disk than hz, so an update couldn't be put back; nothing installed."
             raise HeinzelError(msg)
-        partial.mkdir()
+        partial.mkdir(mode=0o700)
         for source in sorted(prefix.iterdir()):
             if source.name in KEPT:
                 continue
@@ -231,7 +231,7 @@ class ToolSnapshot:
         if discard and os.path.lexists(self._proof):
             msg = "An unfinished automatic update needs verified recovery."
             raise HeinzelError(msg)
-        self.aside.mkdir(exist_ok=True)
+        self.aside.mkdir(mode=0o700, exist_ok=True)
         sync_directory(self.aside.parent)
         moved_in = self.aside / MOVED_ASIDE
         if not moved_in.exists():
