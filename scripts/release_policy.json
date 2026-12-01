@@ -182,6 +182,13 @@
       "runner": "ubuntu-24.04"
     }
   },
+  "nonblocking_jobs": [
+    "Browser journey (Xvfb)",
+    "Quarantine (${{ matrix.os }})",
+    "Quarantine (macos-latest)",
+    "Quarantine (ubuntu-24.04)",
+    "Quarantine plan"
+  ],
   "not_ci": {
     "except": [
       "tests/unit/kernel/session_store_test.py",

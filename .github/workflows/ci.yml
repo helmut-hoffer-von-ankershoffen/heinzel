@@ -113,6 +113,8 @@ jobs:
       macos_full: ${{ steps.paths.outputs.macos_full }}
       scheduled_maintenance: ${{ steps.maintenance.outputs.selected }}
       full_release: ${{ steps.release.outputs.full_release }}
+      # The full candidate matrix: a release candidate, or an integration PR (`integrate/*`) that predicts it (L10).
+      full_matrix: ${{ steps.release.outputs.full_matrix }}
       # Select the normal app workload once; site and policy jobs have their own gates.
       full_ci: ${{ steps.full.outputs.selected == 'true' && steps.paths.outputs.homepage_only != 'true' }}
       # Keep the legacy skipped job names for existing candidate inventory readers.
@@ -168,6 +170,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           FULL_RELEASE: ${{ steps.release.outputs.full_release }}
+          FULL_MATRIX: ${{ steps.release.outputs.full_matrix }}
           BASE: ${{ needs.admission.outputs.base || github.event.pull_request.base.sha || github.event.before }}
           BATCH_BASE: ${{ needs.admission.outputs.base }}
           RELEASE_FULL: ${{ steps.release.outputs.full_release }}
@@ -177,6 +180,8 @@ jobs:
           full_release="${FULL_RELEASE:-false}"
           # Any release/* branch gets the complete run, the canonical candidate or not.
           [[ "${HEAD_REF:-}" != release/* ]] || full_release=true
+          # An integration PR (integrate/* into main) selects the candidate's complete run too, so green predicts green.
+          [ "${FULL_MATRIX:-false}" != true ] || full_release=true
           # A push to main of prose alone: the pull request already ran everything on the same content. docs/ also
           # holds the install scripts, and release commits change CHANGELOG.md, so neither counts.
           prose_push=false
@@ -220,7 +225,7 @@ jobs:
           # Core upgrade lane: [select] upgrade). Every other run, a release PR and a selector that does not answer keep them.
           selected="$(printf '%s\n' "$changed" | python3 -I scripts/contexts.py upgrade 2>/dev/null)" || selected="" # Core upgrade lane
           upgrade=true # Core upgrade lane
-          [ "$EVENT" != pull_request ] || [ "${RELEASE_FULL:-false}" = true ] || [[ "${HEAD_REF:-}" == release/* ]] || [ "$selected" != upgrade=false ] || upgrade=false # Core upgrade lane
+          [ "$EVENT" != pull_request ] || [ "${RELEASE_FULL:-false}" = true ] || [ "${FULL_MATRIX:-false}" = true ] || [[ "${HEAD_REF:-}" == release/* ]] || [ "$selected" != upgrade=false ] || upgrade=false # Core upgrade lane
           echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT" # Core upgrade lane
           echo "macos_full=$macos_full" >> "$GITHUB_OUTPUT"
           if [ "$full_release" = true ] || [ -n "${BATCH_BASE:-}" ]; then
@@ -232,7 +237,7 @@ jobs:
           # RELEASE_FULL is the real release-candidate flag, the same as FULL_RELEASE above. Fail closed: a release branch, a candidate, a batch, a push, a refactor-sized change, a path no context
           # owns or a selector that does not answer keep the complete run.
           if [ "$EVENT" = pull_request ] && [ "${RELEASE_FULL:-false}" != true ] && [ -z "${BATCH_BASE:-}" ] \
-            && [[ "${HEAD_REF:-}" != release/* ]] && [ -n "$changed" ] && [ "$(printf '%s\n' "$changed" | wc -l)" -lt 200 ] \
+            && [ "${FULL_MATRIX:-false}" != true ] && [[ "${HEAD_REF:-}" != release/* ]] && [ -n "$changed" ] && [ "$(printf '%s\n' "$changed" | wc -l)" -lt 200 ] \
             && [ "$(printf '%s\n' "$changed" | python3 -I scripts/contexts.py select 2>/dev/null)" = python=false ]; then
             surface_only=true
           fi
@@ -292,6 +297,7 @@ jobs:
           # Keep ordinary full-workload evidence compatible with the verifier on the current protected base.
           if [ "$upgrade" = false ]; then echo "selector-output: upgrade=false"; fi
           if [ "$homepage_only" = true ]; then echo "selector-output: homepage_only=true"; fi
+          if [ "${FULL_MATRIX:-false}" = true ]; then echo "selector-output: full_matrix=true"; fi
           if [ "$apple_only" = true ]; then echo "selector-output: apple_only=true"; fi
 
   macos-main: # main lanes
@@ -432,7 +438,7 @@ jobs:
       fail-fast: false # every red cell shows in one run, so one fix covers them all
       matrix:
         exclude: ${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }} # main lanes
-        os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.full_release != 'true' && '["ubuntu-24.04","ubuntu-24.04-arm"]' || '["ubuntu-24.04","ubuntu-24.04-arm","macos-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.full_matrix != 'true' && '["ubuntu-24.04","ubuntu-24.04-arm"]' || '["ubuntu-24.04","ubuntu-24.04-arm","macos-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -652,7 +658,7 @@ jobs:
       fail-fast: false
       matrix:
         exclude: ${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }} # main lanes
-        os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.full_release != 'true' && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.full_matrix != 'true' && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-latest"]') }}
         # Core E2E lanes: supervised cold starts, tool-install/CLI, and three browser shards; every lane blocks CI OK.
         suite: [cli, supervised, web-1, web-2, web-3]
     steps:
@@ -710,7 +716,7 @@ jobs:
     name: Plugin template
     needs: changes # starts with the Linux jobs; lint gates the merge through CI OK
     # Apple-only PRs affect neither the generated plugin nor its Linux Core wheel.
-    if: needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_release != 'false' || needs.changes.outputs.apple_only != 'true') && needs.changes.outputs.lane != 'macos'
+    if: needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.apple_only != 'true') && needs.changes.outputs.lane != 'macos'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -753,7 +759,7 @@ jobs:
       contents: read
     name: macOS-specific tests
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_release == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: macos-latest
     timeout-minutes: 10
     env:
@@ -839,7 +845,7 @@ jobs:
       fail-fast: false
       matrix:
         exclude: ${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }} # main lanes
-        os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.full_release != 'true' && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.full_matrix != 'true' && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -861,7 +867,7 @@ jobs:
       # Build once: a release candidate's macOS apps are built here, before any smoke test runs the bundle, and Publish
       # promotes them by sha256 when the tag's tree is this run's (scripts/release_apps.py); else it builds them again.
       - name: Archive the release candidate's desktop apps and bind their manifests
-        if: runner.os == 'macOS' && needs.changes.outputs.full_release == 'true'
+        if: runner.os == 'macOS' && needs.changes.outputs.full_matrix == 'true'
         env:
           APPLE_APPLICATION_IDENTIFIER_PREFIX: ${{ vars.APPLE_APPLICATION_IDENTIFIER_PREFIX }}
         run: |
@@ -870,7 +876,7 @@ jobs:
           node desktop/ci/release-macos.mjs "$TAG" "$GITHUB_SHA" desktop-release
           make desktop-swift-package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'macOS' && needs.changes.outputs.full_release == 'true'
+        if: runner.os == 'macOS' && needs.changes.outputs.full_matrix == 'true'
         with:
           name: release-desktop-macos-arm64
           path: desktop-release/
@@ -892,14 +898,15 @@ jobs:
 
 
   # ADR 0162: a press raced inside another site's frame is provable only with a really shown window. Xvfb on the hosted
-  # runner replaces the local Docker run. Candidate lane only and not in ci-ok for one release (9h8l), then required.
+  # runner replaces the local Docker run. Candidate and integration PR lane only (L10) and not in ci-ok for one release
+  # (9h8l), then required.
   # Core-only: the template drops it with the electron job (scripts/sync_template.py).
   browser-journey:
     permissions:
       contents: read
     name: Browser journey (Xvfb)
     needs: changes
-    if: needs.changes.outputs.full_release == 'true' && needs.changes.outputs.electron == 'true' # candidate-only
+    if: needs.changes.outputs.full_matrix == 'true' && needs.changes.outputs.electron == 'true' # candidate-only
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -1546,6 +1553,7 @@ jobs:
           SURFACE_ONLY: ${{ needs.changes.outputs.surface_only }}
           PLUGINS: ${{ needs.local-plugin-plan.outputs.selected }}
           FULL_RELEASE: ${{ needs.changes.outputs.full_release }}
+          FULL_MATRIX: ${{ needs.changes.outputs.full_matrix }}
           HEAD_REF: ${{ github.head_ref }}
           SITE_ONLY: ${{ needs.changes.outputs.site_only }}
           HOMEPAGE_ONLY: ${{ needs.changes.outputs.homepage_only }}
@@ -1581,9 +1589,9 @@ jobs:
             [ "$EVENT" != pull_request ] || required+=(commits dependency-review)
             [ "${PLUGIN_PATHS:-false}" != true ] || required+=(local-plugin-plan)
             [ "${PLUGINS:-False}" != True ] || required+=(local-plugin-check)
-          elif [ "$EVENT" = pull_request ] && [ "${FULL_RELEASE:-true}" != true ] \
+          elif [ "$EVENT" = pull_request ] && [ "${FULL_RELEASE:-true}" != true ] && [ "${FULL_MATRIX:-true}" != true ] \
             && [[ "${HEAD_REF:-}" != release/* ]] && [ "${LANE:-all}" = all ]; then
-            # An ordinary pull request (not a release candidate) requires what its changed paths select, no more.
+            # An ordinary pull request (not a release candidate or integration PR) requires what its paths select.
             if [ "${SITE_ONLY:-false}" = true ]; then drop test coverage perf e2e template; required+=(site-tests); fi
             [ "${NOTIFIER:-true}" = true ] || drop notifier
             [ "${ELECTRON:-true}" = true ] || drop electron

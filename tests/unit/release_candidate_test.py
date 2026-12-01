@@ -165,6 +165,64 @@ def test_unvalidated_or_forked_release_selectors_grant_no_full_candidate_contrac
     assert candidate.release_version("pull_request", candidate.REPOSITORY, "", {"pull_request": release}) is None
 
 
+def _integration(ref="integrate/059", head_repo=None, base_repo=None, base_ref="main"):
+    pull = pr()
+    pull["head"]["ref"] = ref
+    pull["title"] = "chore: integrate 0.9.59"
+    pull["head"]["repo"]["full_name"] = head_repo or candidate.REPOSITORY
+    pull["base"]["repo"]["full_name"] = base_repo or candidate.REPOSITORY
+    pull["base"]["ref"] = base_ref
+    return {"pull_request": pull}
+
+
+def test_an_integration_pr_selects_the_full_matrix_but_is_no_release_candidate():
+    payload = _integration()
+    assert candidate.integration_pull("pull_request", candidate.REPOSITORY, payload)
+    assert candidate.release_version("pull_request", candidate.REPOSITORY, "", payload) is None
+
+
+@pytest.mark.parametrize(
+    ("event", "repository", "payload"),
+    [
+        ("push", candidate.REPOSITORY, _integration()),
+        ("workflow_dispatch", candidate.REPOSITORY, _integration()),
+        ("pull_request", "other/heinzel", _integration()),
+        ("pull_request", candidate.REPOSITORY, _integration(ref="integrate/")),
+        ("pull_request", candidate.REPOSITORY, _integration(ref="feature/integrate/059")),
+        ("pull_request", candidate.REPOSITORY, _integration(head_repo="other/fork")),
+        ("pull_request", candidate.REPOSITORY, _integration(base_repo="other/fork")),
+        ("pull_request", candidate.REPOSITORY, _integration(base_ref="release")),
+        ("pull_request", candidate.REPOSITORY, {"pull_request": {}}),
+    ],
+)
+def test_only_a_canonical_integration_pr_into_main_selects_the_full_matrix(event, repository, payload):
+    assert not candidate.integration_pull(event, repository, payload)
+
+
+def test_select_writes_the_full_matrix_for_an_integration_pr(tmp_path, monkeypatch):
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps(_integration()))
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("GITHUB_REPOSITORY", candidate.REPOSITORY)
+    monkeypatch.setenv("GITHUB_REF_NAME", "1011/merge")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setattr(sys, "argv", ["release_candidate.py", "select", "--output", str(output)])
+    assert candidate.main() == 0
+    assert output.read_text() == "full_release=false\nfull_matrix=true\n"
+
+
+def test_nonblocking_jobs_are_the_browser_journey_and_the_quarantine_lane_without_its_registry():
+    assert candidate.BROWSER_JOURNEY in candidate.NONBLOCKING_JOBS
+    assert candidate.QUARANTINE_REGISTRY not in candidate.NONBLOCKING_JOBS
+    assert {
+        candidate.QUARANTINE_PLAN,
+        candidate.QUARANTINE_IDLE,
+        *candidate.QUARANTINE_RUNS,
+    } < candidate.NONBLOCKING_JOBS
+    assert not candidate.NONBLOCKING_JOBS & set(candidate.expected_jobs("pull_request"))
+
+
 @pytest.mark.parametrize("event", ["push", "schedule", "pull_request_target"])
 def test_non_candidate_events_never_authorize_candidate_proofs(event):
     assert candidate.release_version(event, candidate.REPOSITORY, "release/v0.9.18", {"pull_request": pr()}) is None
@@ -441,7 +499,7 @@ def test_recorder_binds_real_git_tree_and_exact_project_version(tmp_path, monkey
         argv = shlex.split(line.replace('"$GITHUB_OUTPUT"', str(output)))
         assert argv[:2] == ["python3", "-I"]
         subprocess.run(argv, cwd=tmp_path, env=env, check=True, capture_output=True, text=True, timeout=scaled(3))
-    assert output.read_text() == "full_release=true\n"
+    assert output.read_text() == "full_release=true\nfull_matrix=true\n"
     assert json.loads((tmp_path / "reports/release-candidate.json").read_text())["tree"] == tree
     assert not (cold / "uv").exists()
     result = candidate.record(tmp_path)

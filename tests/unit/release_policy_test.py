@@ -107,6 +107,7 @@ def test_manifest_has_exactly_the_keys_the_release_tooling_parses(manifest):
         "expected_jobs",
         "focused_job",
         "lanes",
+        "nonblocking_jobs",
         "not_ci",
         "policy",
         "quarantine",
@@ -158,6 +159,21 @@ def test_quarantine_jobs_come_from_the_recorder_and_stay_out_of_the_inventory(re
     names = {quarantine["idle"], quarantine["plan"], quarantine["registry"], *quarantine["runs"]}
     for split in manifest["expected_jobs"].values():
         assert not names & {*split["success"], *split["skipped"]}
+
+
+def test_nonblocking_jobs_are_the_browser_journey_and_the_quarantine_lane_but_never_its_registry(manifest):
+    from scripts.release_candidate import BROWSER_JOURNEY
+
+    quarantine = manifest["quarantine"]
+    assert manifest["nonblocking_jobs"] == sorted(
+        {BROWSER_JOURNEY, quarantine["plan"], quarantine["idle"], *quarantine["runs"]}
+    )
+    assert quarantine["registry"] not in manifest["nonblocking_jobs"]
+    for split in manifest["expected_jobs"].values():
+        assert not set(manifest["nonblocking_jobs"]) & {*split["success"], *split["skipped"]}
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    assert jobs["browser-journey"]["name"] == BROWSER_JOURNEY
+    assert "browser-journey" not in jobs["ci-ok"]["needs"]
 
 
 def test_test_jobs_and_lanes_are_derived(release_policy, manifest):

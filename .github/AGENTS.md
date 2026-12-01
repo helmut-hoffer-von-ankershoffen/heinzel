@@ -15,7 +15,9 @@ Intel large runners, or Intel self-hosted runners. Keep the shared bootstrap arc
 native, browser, Electron and release-acceptance coverage and its limits. Linux coverage is unchanged.
 
 macOS e2e, Electron and setup lanes run on push to main, schedule and dispatch, and on a release PR
-(`full_release`). An ordinary PR runs the Linux in-place upgrade and both macOS unit and integration cells only when the
+(`full_release`). An integration PR (`integrate/*` into main) runs the release PR's complete matrix too, including the
+non-blocking Browser journey, but records no candidate source (`full_matrix`), so a green integration PR predicts a
+green candidate. An ordinary PR runs the Linux in-place upgrade and both macOS unit and integration cells only when the
 upgrade selector picks update, lifecycle, kernel/spec or upgrade paths. Main and release commits retain them.
 The existing path rules select macOS-specific and notifier jobs.
 Narrow by matrix, never by a job-level `if` on a required job. The nightly requires the full matrix (`CI OK`
@@ -70,8 +72,9 @@ Constraints per workflow:
 - `release.yml`: manual dispatch for one optional plugin; never builds or tests core.
 - `source-review.yml`: dispatch on the protected ref `trusted/source-review` only (`make review PR=<n>`); paid, tool-free
   review of one PR's source; fails closed unless live head, base and protected ref equal the dispatch; core only.
-- `focused-job.yml`: core only; manual dispatch of one e2e lane or test ids, pytest ids or vitest files on one hosted
-  runner, testing only the dispatched branch (input `ref` must equal it); `os`, `kind` and `selector` are validated by
+- `focused-job.yml`: core only; manual dispatch of one e2e lane or test ids, pytest ids, vitest files or the
+  candidate's Browser journey (`browser-journey`, selector `journey`, Ubuntu only) on one hosted runner, testing only
+  the dispatched branch (input `ref` must equal it); `os`, `kind` and `selector` are validated by
   `scripts/focused_job.py` and never pass through a shell. `contents: read`, no repository secrets (the read-only job
   token only, as in ci.yml's e2e), never writes the cache, 20 min; a diagnostic that gates nothing.
 - `fuzz.yml`: core only. `claude-review.yml`: the "Gate review" check on every PR; passes without a model call unless gate paths change. Gate changes require an Opus `VERDICT: APPROVE`, except that a confirmed Anthropic spending limit records a skip only when same-head review history has no rejection. Bots, forks and drafts require a human or agent review when automated review is enabled. The repository variable `CLAUDE_REVIEW=false` pauses model calls and records the operator skip in the run summary only when same-head review history is readable and has no rejection; restore `true` to resume.

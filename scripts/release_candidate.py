@@ -131,6 +131,29 @@ def release_version(event: str, repository: str, ref: str, payload: dict[str, An
     return version
 
 
+INTEGRATION_PREFIX = "integrate/"
+
+
+def integration_pull(event: str, repository: str, payload: dict[str, Any]) -> bool:
+    """Recognize an integration PR (`integrate/*` into main, in the owner repository): it runs the full matrix.
+
+    A green integration PR then predicts a green candidate (learning L10 of 0.9.59). This selects jobs only: it is no
+    release candidate, records no candidate source and grants no merge authority.
+    """
+    if event != "pull_request" or repository != REPOSITORY:
+        return False
+    pr = payload.get("pull_request", {})
+    ref = pr.get("head", {}).get("ref", "")
+    return (
+        pr.get("head", {}).get("repo", {}).get("full_name") == REPOSITORY
+        and pr.get("base", {}).get("repo", {}).get("full_name") == REPOSITORY
+        and pr.get("base", {}).get("ref") == "main"
+        and isinstance(ref, str)
+        and ref.startswith(INTEGRATION_PREFIX)
+        and len(ref) > len(INTEGRATION_PREFIX)
+    )
+
+
 def dispatch_pull(
     head: str,
     ref: str,
@@ -301,6 +324,12 @@ QUARANTINE_IDLE = "Quarantine (${{ matrix.os }})"
 
 BROWSER_JOURNEY = "Browser journey (Xvfb)"
 """The hosted Xvfb browser journey (9h8l): non-blocking for its first release, then a required candidate job."""
+
+
+NONBLOCKING_JOBS = frozenset({BROWSER_JOURNEY, QUARANTINE_PLAN, QUARANTINE_IDLE, *QUARANTINE_RUNS})
+"""Candidate jobs whose conclusion never refuses a candidate (scripts/release_policy.json `nonblocking_jobs`).
+
+The quarantine registry is not among them: it must pass."""
 
 
 def browser_journey_lane(
@@ -815,8 +844,12 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "select":
         selected = select_release()
+        event, repository, _ref, payload = context()
+        matrix = selected or integration_pull(event, repository, payload)
         with args.output.open("a") as output:
             output.write(f"full_release={str(selected).lower()}\n")
+            # The full candidate matrix: a release candidate, or an integration PR that predicts one (L10).
+            output.write(f"full_matrix={str(matrix).lower()}\n")
     elif args.command == "verify":
 
         def get(path: str) -> Any:  # noqa: ANN401 - the GitHub JSON response is validated at the evidence boundary

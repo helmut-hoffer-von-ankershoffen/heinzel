@@ -34,6 +34,9 @@ Chosen option: **two parts**, because the pull request answers for its own code 
 - On a pull request the job polls, for a bounded time, until SonarCloud reports an analysis of this pull request's
   head SHA; without one it is a TOOL ERROR. Then the new-code reliability, security and maintainability ratings of
   that analysis must all be A.
+- The pull request also adds no open vulnerability or bug (each one is named), and its own security and reliability
+  ratings are A, so merging it cannot drop main's overall rating below A (0.9.59: main went to security C while the
+  gate passed).
 - Main's overall ratings are read too: all A passes; below A passes with a warning that names the rating.
 - On a push to main the same job requires the overall ratings to be A and fails red otherwise.
 
@@ -46,5 +49,6 @@ Chosen option: **two parts**, because the pull request answers for its own code 
 ### Confirmation
 
 The unit tests of the ratings script pin the four verdicts (new code A with main below A passes and warns, new code
-B fails, a missing or stale analysis is a tool error, a sub-A main run fails), and the coverage floor tests pin the
+B fails, an added vulnerability or a sub-A own rating fails, a missing or stale analysis is a tool error, a sub-A main
+run fails), and the coverage floor tests pin the
 job's events and inputs in the CI workflow.

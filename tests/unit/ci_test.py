@@ -393,12 +393,12 @@ def test_core_lint_does_not_export_an_empty_github_token_to_zizmor():
 
 
 def test_browser_journey_runs_under_xvfb_on_the_candidate_lane_without_blocking_for_one_release():
-    """ADR 0162's in-frame press proof on a hosted Ubuntu runner: no Docker, no SYS_ADMIN, candidates only."""
+    """ADR 0162's in-frame press proof on a hosted Ubuntu runner: no Docker, no SYS_ADMIN, the full matrix only."""
     jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["jobs"]
     job = jobs["browser-journey"]
     assert job["permissions"] == {"contents": "read"}
     assert job["runs-on"] == "ubuntu-24.04"
-    assert "needs.changes.outputs.full_release == 'true'" in job["if"]
+    assert "needs.changes.outputs.full_matrix == 'true'" in job["if"]  # candidates and integration PRs (L10)
     assert "browser-journey" not in jobs["ci-ok"]["needs"]  # non-blocking for one release, then required
     assert "continue-on-error" not in job
     runs = [step["run"] for step in job["steps"] if "run" in step]
@@ -2040,7 +2040,14 @@ def _make_ci_paths(tmp_path_factory, *, with_contexts):
 
 
 def _changes_outputs(  # noqa: PLR0913 - independent changed-path, event and release-selection fixture inputs
-    tmp_path, ci_paths, event: str, changed: str | list[str], git_exit: int = 0, *, release: bool = False
+    tmp_path,
+    ci_paths,
+    event: str,
+    changed: str | list[str],
+    git_exit: int = 0,
+    *,
+    release: bool = False,
+    integration: bool = False,
 ) -> set[str]:
     script, directory = ci_paths
     output = tmp_path / "output"
@@ -2054,6 +2061,7 @@ def _changes_outputs(  # noqa: PLR0913 - independent changed-path, event and rel
             "EVENT": event,
             "FULL_RELEASE": str(release).lower(),
             "RELEASE_FULL": str(release).lower(),
+            "FULL_MATRIX": str(release or integration).lower(),
             "BASE": "a" * 40,
             "GITHUB_OUTPUT": str(output),
             "CHANGED_PATHS_FILE": str(listing),
@@ -2431,6 +2439,7 @@ def test_scheduled_jobs_keep_maintenance_separate_from_full_and_focused_tests():
             (
                 "needs.changes.outputs.full_ci == 'true'",
                 "needs.changes.outputs.full_release == 'true'",
+                "needs.changes.outputs.full_matrix == 'true'",
                 "${{ !cancelled() && needs.changes.outputs.full_ci == 'true'",
                 "github.event_name == 'pull_request'",
                 "failure() && github.event_name == 'pull_request'",
@@ -2503,7 +2512,7 @@ def _oses(value: str | list[str], event: str, *, macos_full: bool = False, relea
     match = re.fullmatch(
         r"\$\{\{ fromJSON\(github\.event_name == 'pull_request' && "
         r"(?P<native>needs\.changes\.outputs\.macos_full != 'true' && )?"
-        r"(?P<release>needs\.changes\.outputs\.full_release != 'true' && )?'(?P<pr>.*)' "
+        r"(?P<release>needs\.changes\.outputs\.full_matrix != 'true' && )?'(?P<pr>.*)' "
         r"\|\| '(?P<full>.*)'\) \}\}",
         value,
     )
@@ -2532,7 +2541,7 @@ def test_every_scheduled_macos_job_blocks_ci_ok():
     assert "continue-on-error" not in jobs["ci-ok"]
     for name in ("setup", "e2e", "electron"):  # narrowed by matrix, never by a job-level if; a release PR keeps macOS
         expression = jobs[name]["strategy"]["matrix"]["os"]
-        assert "github.event_name == 'pull_request' && needs.changes.outputs.full_release != 'true'" in expression
+        assert "github.event_name == 'pull_request' && needs.changes.outputs.full_matrix != 'true'" in expression
         assert "macos_full" not in expression
         assert "macos-latest" not in jobs[name]["if"]
     assert "needs.changes.outputs.macos_full" not in jobs["test"]["strategy"]["matrix"]["include"]
@@ -3481,6 +3490,7 @@ def _ci_ok_run(run: str, **env: str) -> tuple[int, str]:
         "RESULTS": json.dumps(results),
         "EVENT": "pull_request",
         "FULL_RELEASE": "false",
+        "FULL_MATRIX": "false",
     }
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
@@ -3535,16 +3545,18 @@ def test_a_plugins_only_pull_request_keeps_the_sdk_wheel():
 
 def test_a_release_pull_request_and_main_still_require_everything():
     assert _ci_ok_run(PROSE_RUN, **_PROSE, FULL_RELEASE="true")[0] != 0
+    assert _ci_ok_run(PROSE_RUN, **_PROSE, FULL_MATRIX="true")[0] != 0  # an integration PR (L10)
+    assert _ci_ok_run(PROSE_RUN, **_PROSE, FULL_MATRIX="")[0] != 0  # unset fails closed
     assert _ci_ok_run(PROSE_RUN, **_PROSE, EVENT="push")[0] != 0
 
 
 def test_the_macos_jobs_wait_for_a_native_path_on_ordinary_pull_requests():
     condition = _ci_jobs()["macos-specific"]["if"]
     base = {"full_ci": "true", "core": "true", "site_only": "false", "lane": "all", "surface_only": "false"}
-    assert not _evaluate_if(condition, "pull_request", {**base, "macos_full": "false", "full_release": "false"})
-    assert _evaluate_if(condition, "pull_request", {**base, "macos_full": "true", "full_release": "false"})
-    assert _evaluate_if(condition, "pull_request", {**base, "macos_full": "false", "full_release": "true"})
-    assert _evaluate_if(condition, "push", {**base, "macos_full": "false", "full_release": "false"})
+    assert not _evaluate_if(condition, "pull_request", {**base, "macos_full": "false", "full_matrix": "false"})
+    assert _evaluate_if(condition, "pull_request", {**base, "macos_full": "true", "full_matrix": "false"})
+    assert _evaluate_if(condition, "pull_request", {**base, "macos_full": "false", "full_matrix": "true"})
+    assert _evaluate_if(condition, "push", {**base, "macos_full": "false", "full_matrix": "false"})
 
 
 @pytest.mark.parametrize(
@@ -3610,7 +3622,7 @@ def test_a_release_branch_that_is_not_the_candidate_runs_everything(tmp_path, ci
         ["bash", "-c", script],
         env={
             "PATH": f"{directory / 'bin'}:/usr/bin:/bin", "EVENT": "pull_request", "FULL_RELEASE": "false",
-            "HEAD_REF": "release/foo", "BASE": "a" * 40, "GITHUB_OUTPUT": str(output),
+            "FULL_MATRIX": "false", "HEAD_REF": "release/foo", "BASE": "a" * 40, "GITHUB_OUTPUT": str(output),
             "CHANGED_PATHS": "docs/guides/install.md\n", "DIFF_EXIT": "0",
         },
         cwd=directory, check=True, timeout=scaled(30),
@@ -3618,6 +3630,42 @@ def test_a_release_branch_that_is_not_the_candidate_runs_everything(tmp_path, ci
     assert {"site_only=false", "macos_full=true", "contracts=true", "notifier=true"} <= set(
         output.read_text().splitlines()
     )
+
+
+@pytest.mark.parametrize("changed", ["docs/guides/install.md\n", "apple/App.swift\n", "web/src/App.tsx\n"])
+def test_an_integration_pr_selects_the_full_candidate_matrix_for_any_paths(tmp_path, ci_contexts_paths, changed):
+    """L10: an integrate/* PR runs what the candidate runs, so a green integration PR predicts a green candidate."""
+    outputs = _changes_outputs(tmp_path, ci_contexts_paths, "pull_request", changed, integration=True)
+    assert {
+        "upgrade=true",
+        "macos_full=true",
+        "site_only=false",
+        "surface_only=false",
+        "core=true",
+        "notifier=true",
+        "contracts=true",
+        "electron=true",
+    } <= outputs
+    jobs = _ci_jobs()
+    selected = {line.split("=", 1)[0]: line.split("=", 1)[1] for line in outputs if "=" in line}
+    changes = {**selected, "full_ci": "true", "full_release": "false", "full_matrix": "true", "lane": "all"}
+    for name in ("browser-journey", "macos-specific", "template"):
+        assert _evaluate_job_if(jobs[name]["if"], "pull_request", {"changes": changes}, None), name
+    assert not _evaluate_job_if(jobs["release-candidate-source"]["if"], "pull_request", {"changes": changes}, None)
+    for name in ("setup", "e2e", "electron"):
+        assert "macos-latest" in _oses(jobs[name]["strategy"]["matrix"]["os"], "pull_request", release=True), name
+    archive = [step for step in jobs["electron"]["steps"] if "full_matrix" in str(step.get("if", ""))]
+    assert len(archive) == 2  # the candidate's macOS app build runs on the integration PR as well
+
+
+def test_the_changes_job_publishes_the_full_matrix_beside_the_candidate_flag():
+    changes = _ci_jobs()["changes"]
+    assert changes["outputs"]["full_matrix"] == "${{ steps.release.outputs.full_matrix }}"
+    paths = next(step for step in changes["steps"] if step.get("id") == "paths")
+    assert paths["env"]["FULL_MATRIX"] == "${{ steps.release.outputs.full_matrix }}"
+    assert 'echo "selector-output: full_matrix=true"' in paths["run"]
+    generated = _template_sync_module().ci_workflow()
+    assert "full_matrix" not in generated
 
 
 def test_ci_ok_requires_everything_on_a_release_branch_and_keeps_the_plugin_check():
@@ -3663,6 +3711,7 @@ def _selection_run(  # noqa: PLR0913 - independent event, path and job fixture i
             "lane": lane,
             "full_ci": str(selected["homepage_only"] != "true").lower(),
             "full_release": str(release).lower(),
+            "full_matrix": str(release).lower(),
             "focused_mode": "",
             "scheduled_maintenance": "true" if event == "schedule" else "",
         },
@@ -3697,6 +3746,7 @@ def _selection_run(  # noqa: PLR0913 - independent event, path and job fixture i
         "SURFACE_ONLY": changes["surface_only"],
         "PLUGINS": plugins,
         "FULL_RELEASE": changes["full_release"],
+        "FULL_MATRIX": changes["full_matrix"],
         "HEAD_REF": "docs/x",
         "SITE_ONLY": changes["site_only"],
         "HOMEPAGE_ONLY": changes["homepage_only"],
@@ -4196,6 +4246,7 @@ def test_template_runs_when_the_change_can_affect_its_inputs(  # noqa: PLR0913, 
             **selected,
             "full_ci": "true",
             "full_release": str(release).lower(),
+            "full_matrix": str(release).lower(),
             "lane": "linux" if event == "push" else "all",
         }
     }
@@ -4246,5 +4297,7 @@ def test_renaming_a_build_input_into_apple_keeps_its_original_scope(tmp_path):
         "contracts": "true",
         "notifier": "true",
     }
-    outputs = {"changes": selected | {"full_ci": "true", "full_release": "false", "lane": "all"}}
+    outputs = {
+        "changes": selected | {"full_ci": "true", "full_release": "false", "full_matrix": "false", "lane": "all"}
+    }
     assert _evaluate_job_if(jobs["template"]["if"], "pull_request", outputs, None)

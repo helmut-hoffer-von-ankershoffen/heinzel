@@ -16,6 +16,8 @@ and any path the map does not know select the FULL set. Everything else narrows:
   docs and Markdown only      -> site tests (make test-site), no app jobs
   web/src, web/e2e            -> the Vitest files that import the change (the repo's import graph), the browser E2E
                                  lanes, lint (biome, tsc, vitest); no Python matrix, no coverage, no CLI lane
+  onboarding, setup, Shell    -> every web E2E lane plus supervised and macOS e2e: each driver opens the app through
+  routing, chat-ready.mjs        the setup dialog these gate (web/e2e/chat-ready.mjs, learning L12 of 0.9.59)
   modules/*, heads/* (python) -> unit and integration test files that import the change (scripts/related_tests.py's
                                  graph) plus the tests named after it, the Linux test cell, coverage and the E2E lanes
                                  the head needs; macOS smoke only for native paths
@@ -92,6 +94,12 @@ PLUGINS = re.compile(r"^plugins/")
 WEB_SRC = re.compile(r"^web/src/.*\.(?:ts|tsx|css)$")
 WEB_E2E = re.compile(r"^web/(?:e2e/.*\.(?:mjs|html|tsx)|public/.*)$")
 WEB_OPENAPI = re.compile(r"^web/openapi\.json$")
+# What every browser driver passes before its first press: the setup dialog, the Shell and its routes, and the shared
+# helper that closes setup (openAppWithSetupClosed). A change here is a change to every web E2E lane's first steps.
+SETUP_ROUTING = re.compile(
+    r"^web/(?:src/onboarding/.*|src/layout/Shell\.tsx|src/(?:layout|lib)/navigation\.ts"
+    r"|src/messages/(?:onboarding|shell)\.ts|e2e/chat-ready\.mjs)$"
+)
 PY_SRC = re.compile(r"^src/heinzel/(?:modules|heads)/.*\.py$")
 PY_TEST = re.compile(r"^tests/(unit|integration|e2e)/.*_test\.py$")
 PY_SUPPORT = re.compile(r"^tests/(unit|integration|e2e)/.*\.py$")  # a helper next to the tests: run its directory
@@ -400,7 +408,16 @@ def _select_web_e2e(repo: Repo, sel: Selection, web_e2e: list[str]) -> None:
             sel.reasons.append(f"{path}: no tests/e2e owner found, all browser lanes")
 
 
+def _select_setup_routing(sel: Selection, changed: list[str]) -> None:
+    gating = [p for p in changed if SETUP_ROUTING.match(p)]
+    if gating:
+        sel.lanes.update({"supervised", "web-1", "web-2", "web-3"})
+        sel.jobs.add("macos-e2e")
+        sel.reasons.append(f"{len(gating)} onboarding, setup or Shell routing file(s): every web E2E lane, macOS too")
+
+
 def _select_web(repo: Repo, sel: Selection, changed: list[str]) -> None:
+    _select_setup_routing(sel, changed)
     web_src = [p for p in changed if WEB_SRC.match(p)]
     web_e2e = [p for p in changed if WEB_E2E.match(p)]
     openapi = [p for p in changed if WEB_OPENAPI.match(p)]

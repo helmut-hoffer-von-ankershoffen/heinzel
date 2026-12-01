@@ -251,6 +251,7 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "lane_exclude": "[]",
         "full_ci": "true",
         "full_release": "",
+        "full_matrix": "",
         "focused_mode": "",
         "scheduled_maintenance": "true",
         "core": "true",
