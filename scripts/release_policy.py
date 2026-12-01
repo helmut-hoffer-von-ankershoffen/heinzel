@@ -119,7 +119,8 @@ def policy(root: Path = ROOT, listing: list[str] | None = None) -> dict[str, obj
         "expected_jobs": split,
         "focused_job": focused_job(workflow),
         # Candidate jobs that run but never refuse a candidate, whatever they conclude: readers judge them apart.
-        "nonblocking_jobs": sorted(NONBLOCKING_JOBS),
+        # The quarantine lane is its own section of this file, and sm refuses a job named in both.
+        "nonblocking_jobs": sorted(NONBLOCKING_JOBS - {QUARANTINE_PLAN, QUARANTINE_IDLE, *QUARANTINE_RUNS}),
         "not_ci": rule,
         "lanes": {
             lane: {"kind": kind, "python": python, "runner": runner} for lane, (runner, python, kind) in LANES.items()

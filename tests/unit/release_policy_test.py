@@ -161,14 +161,14 @@ def test_quarantine_jobs_come_from_the_recorder_and_stay_out_of_the_inventory(re
         assert not names & {*split["success"], *split["skipped"]}
 
 
-def test_nonblocking_jobs_are_the_browser_journey_and_the_quarantine_lane_but_never_its_registry(manifest):
+def test_nonblocking_jobs_are_the_browser_journey_only_the_quarantine_lane_has_its_own_section(manifest):
     from scripts.release_candidate import BROWSER_JOURNEY
 
     quarantine = manifest["quarantine"]
-    assert manifest["nonblocking_jobs"] == sorted(
-        {BROWSER_JOURNEY, quarantine["plan"], quarantine["idle"], *quarantine["runs"]}
-    )
-    assert quarantine["registry"] not in manifest["nonblocking_jobs"]
+    assert manifest["nonblocking_jobs"] == [BROWSER_JOURNEY]
+    # sm refuses a job named both here and in the quarantine section.
+    lane = {quarantine["registry"], quarantine["plan"], quarantine["idle"], *quarantine["runs"]}
+    assert not set(manifest["nonblocking_jobs"]) & lane
     for split in manifest["expected_jobs"].values():
         assert not set(manifest["nonblocking_jobs"]) & {*split["success"], *split["skipped"]}
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
