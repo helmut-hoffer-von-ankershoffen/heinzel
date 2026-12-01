@@ -392,14 +392,17 @@ def test_slow_daemon_status_never_holds_the_version_request(make_kernel, monkeyp
         first = client.get("/api/workspace-version", headers=headers)
         first_seconds = time.monotonic() - started
         assert first.status_code == 200
-        assert first_seconds < 2, f"the first answer took {first_seconds:.1f} s"
+        # The daemon check stays blocked for scaled(30) s, so any answer well before that never waited for it.
+        assert not release.is_set()
+        assert first_seconds < scaled(15), f"the first answer took {first_seconds:.1f} s"
         assert first.json()["web"]["version"] == __version__
         assert first.json()["daemon"]["loaded"] is None
         assert first.json()["installed"]["version"] is None
 
         started = time.monotonic()
         second = client.get("/api/workspace-version", headers=headers)
-        assert time.monotonic() - started < 0.5
+        assert time.monotonic() - started < scaled(15)
+        assert not release.is_set()
         assert second.json()["web"]["version"] == __version__
         assert len(calls) == 1, "a refresh already running is never started twice"
     finally:
