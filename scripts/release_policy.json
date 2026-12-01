@@ -183,11 +183,7 @@
     }
   },
   "nonblocking_jobs": [
-    "Browser journey (Xvfb)",
-    "Quarantine (${{ matrix.os }})",
-    "Quarantine (macos-latest)",
-    "Quarantine (ubuntu-24.04)",
-    "Quarantine plan"
+    "Browser journey (Xvfb)"
   ],
   "not_ci": {
     "except": [
