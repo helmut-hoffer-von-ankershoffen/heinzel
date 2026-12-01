@@ -8,6 +8,10 @@
 {% endblock %}
 {% block extrahead %}
   {{ super() }}
+  {# The brand mark is an SVG; browsers and the desktop app's bookmarks also need a PNG icon and a .ico. #}
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ 'assets/website/favicon-32.png' | url }}">
+  <link rel="icon" type="image/png" sizes="192x192" href="{{ 'assets/website/favicon-192.png' | url }}">
+  <link rel="apple-touch-icon" href="{{ 'assets/website/apple-touch-icon.png' | url }}">
   {% if config.extra.hz_latest_release %}<meta name="hz-latest-release" content="{{ config.extra.hz_latest_release }}">{% endif %}
   {# Link previews: one existing brand image, always by absolute URL. #}
   {% set hz_title = (page.meta.title or page.title) if page else "Page not found" %}
