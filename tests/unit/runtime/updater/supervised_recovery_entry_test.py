@@ -3,6 +3,7 @@
 import fcntl
 import json
 import shlex
+import stat
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -129,3 +130,19 @@ def test_registered_launcher_requires_recovery_capability_before_automatic_updat
         pytest.fail("a registered launcher admitted an update without a recovery capability")
     assert not (state / "auto-update" / "before-update").exists()
     assert not (state / "daemon" / "mutation-pending.json").exists()
+
+
+def test_automatic_update_tightens_a_legacy_0755_state_folder_and_stages_recovery(installed_launch):
+    # Reproduces the 0.9.58 report: a state folder left at 0755 by older installs refused every automatic update.
+    web, installation, _ = installed_launch
+    selected = interpreter(web.prefix)
+    assert selected is not None
+    _launch(web, recovery=selected)
+    state = web.directory.parent
+    (state / "auto-update").mkdir(mode=0o755)
+    for folder in (state, state / "auto-update"):
+        folder.chmod(0o755)
+    with _recovery_staging.supervised_recovery(installation, state / "auto-update", web.recovery_ready):
+        assert (state / NAME / "proof.json").is_file()
+        assert stat.S_IMODE(state.lstat().st_mode) == 0o700
+    assert not (state / NAME).exists()

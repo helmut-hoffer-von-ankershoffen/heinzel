@@ -44,7 +44,7 @@ def private_directory(directory: Path) -> Generator[int]:
         HeinzelError: Existing state or its parent is unsafe.
         OSError: A path cannot be opened without following a link.
     """
-    directory.parent.mkdir(parents=True, exist_ok=True)
+    directory.parent.mkdir(mode=PRIVATE_DIRECTORY, parents=True, exist_ok=True)
     parent = os.open(directory.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         if not _owned_read_only_to_others(os.fstat(parent), directory=True):

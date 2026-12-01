@@ -143,7 +143,7 @@ class NeedsMemory:
     def _save(self) -> None:
         """Write the memory, or keep it in this process only when the state folder is unwritable."""
         with contextlib.suppress(OSError):
-            self._path.parent.mkdir(parents=True, exist_ok=True)
+            self._path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             temporary = self._path.with_suffix(".tmp")
             temporary.write_text(
                 json.dumps({"requires": self._requires, "tried": sorted(self._tried)}, indent=2), encoding="utf-8"
