@@ -188,6 +188,11 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         case "new-tab":
             guard !guestClear.clearing, !clearFailed, tabs.count < Self.maxTabs else { break }
             addTab()
+            // A link or bookmark opens a tab on its page (the web app sends the address with the command, as the
+            // desktop app's browser takes it); the new tab is the selected one, so this is a navigation of it.
+            if let address = request["url"] as? String {
+                return await handle(["action": "navigate", "url": address], in: workspace, excluding: endpoint)
+            }
         case "select-tab":
             guard let id = request["tab"] as? String, let tab = tabs.first(where: { $0.id == id }) else { break }
             select(tab)

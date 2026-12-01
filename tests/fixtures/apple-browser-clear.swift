@@ -155,6 +155,15 @@ struct BrowserClearProbe {
         _ = await navigate(target, excluding: endpoint)
         precondition(guestViews().count == 1, "The authenticated flagless workspace should start a guest")
         let guest = guestViews()[0]
+        // A new tab that comes with an address (a bookmark, a link) opens that page, not an empty tab (bead 279a7).
+        let linked = await browser.handle(["action": "new-tab", "url": target], in: workspace, excluding: endpoint)
+        let linkedTabs = linked["tabs"] as! [[String: Any]]
+        precondition(linkedTabs.count == 2 && linked["selected"] as? String == linkedTabs[1]["id"] as? String,
+                     "new-tab with an address selects a second tab: \(linked)")
+        precondition(linked["status"] as? String != "empty" && linked["status"] as? String != "unavailable",
+                     "new-tab with an address starts loading it: \(linked)")
+        let plain = await browser.handle(["action": "new-tab"], in: workspace, excluding: endpoint)
+        precondition((plain["tabs"] as! [[String: Any]]).count == 3 && plain["status"] as? String == "empty")
         precondition(!guest.configuration.websiteDataStore.isPersistent)
         precondition(guest.configuration.websiteDataStore !== workspace.configuration.websiteDataStore)
         precondition(guest.configuration.preferences.isElementFullscreenEnabled)
