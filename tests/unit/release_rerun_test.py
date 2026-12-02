@@ -106,11 +106,11 @@ def test_keeps_the_run_red_for_a_person(rerun, jobs, reason):
 @pytest.mark.parametrize(
     ("changes", "reason"),
     [
-        ({"run_attempt": 2}, "only attempt 1"),
+        ({"run_attempt": 3}, "only attempts 1 to 2"),
         ({"head_branch": "main"}, "not a release candidate"),
         ({"head_branch": "release/vnext"}, "not a release candidate"),
-        ({"path": ".github/workflows/acceptance.yml"}, "not a release candidate"),
-        ({"conclusion": "cancelled"}, "not a failure"),
+        ({"path": ".github/workflows/acceptance.yml"}, "not a CI run"),
+        ({"conclusion": "success"}, "not a failure"),
         ({"status": "in_progress", "conclusion": None}, "not a failure"),
     ],
 )
@@ -124,7 +124,7 @@ def test_only_a_failed_first_attempt_of_a_release_candidate(rerun, changes, reas
 def test_foreign_job_inventory_is_refused(rerun):
     job = _job(1, "Unit tests (macos-latest, 3.15)", "failure") | {"run_attempt": 2}
     decision, _ = _decide(rerun, [job])
-    assert "not attempt 1" in decision.reason
+    assert "not attempt 1" in decision.reason  # the run is on attempt 1
 
 
 def test_an_expired_entry_matches_nothing(rerun):
@@ -183,6 +183,8 @@ class FakeGitHub:
             return {"total_count": len(self.jobs), "jobs": self.jobs if page == 1 else []}
         if path.startswith("actions/jobs/"):
             return LOGS[int(path.split("/")[2])]
+        if path.startswith("check-runs/"):
+            return []
         raise AssertionError(path)
 
 
@@ -293,3 +295,45 @@ def test_the_committed_registry_reruns_the_known_omr0c_candidate_flakes(rerun):
     # Another failing test in the same job is UNKNOWN.
     other = MCP_LOG + "2026-11-28T10:22:32Z FAILED tests/integration/mcp_http_check_test.py::test_other - boom\n"
     assert not rerun.decide(_run(), jobs[:1], entries, lambda job: other).rerun
+
+
+def _stepped(number, name, *steps):
+    rows = [{"name": step, "conclusion": conclusion} for step, conclusion in steps]
+    return _job(number, name, "cancelled") | {"steps": rows}
+
+
+NO_RUNNER = "The job was not acquired by Runner of type hosted even after multiple attempts"
+
+
+@pytest.mark.parametrize("branch", ["main", "chore/anything", "release/v0.9.62"])
+@pytest.mark.parametrize("attempt", [1, 2])
+def test_infrastructure_failures_are_rerun_on_any_branch_while_attempts_last(rerun, branch, attempt):
+    jobs = [
+        _job(1, "macOS-specific tests", "failure") | {"run_attempt": attempt, "steps": []},
+        _stepped(
+            2,
+            "Public contract consumers",
+            ("Set up job", "success"),
+            ("Run actions/download-artifact@abc", "cancelled"),
+        )
+        | {"run_attempt": attempt},
+    ]
+    run = _run(head_branch=branch, run_attempt=attempt)
+    decision = rerun.decide(run, jobs, [], lambda _job: "", lambda _job: [NO_RUNNER])
+    assert decision.rerun, decision.reason
+    assert "infrastructure" in decision.reason
+
+
+@pytest.mark.parametrize(
+    "job",
+    [
+        _stepped(2, "End-to-end web-2", ("Run make test-e2e SUITE=web-2", "failure")),
+        _stepped(2, "Build", ("Run actions/checkout@abc", "failure"), ("Run make build", "failure")),
+        _job(2, "macOS-specific tests", "failure") | {"steps": []},  # no steps and no runner annotation
+    ],
+)
+def test_a_failure_that_judged_the_code_is_no_infrastructure(rerun, job):
+    decision = rerun.decide(
+        _run(head_branch="main"), [job], [], lambda _job: "", lambda _job: ["The operation was canceled."]
+    )
+    assert not decision.rerun

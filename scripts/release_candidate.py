@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import zipfile
 from dataclasses import dataclass
@@ -41,6 +42,8 @@ DIGEST = re.compile(r"[0-9a-f]{64}")
 MAX_JOBS = 1000
 PR_PAGE_SIZE = 100
 MAX_PROOF = 64 * 1024
+READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read answered with a server error
+SERVER_ERROR = re.compile(r"HTTP 50[0234]\b|Server Error", re.IGNORECASE)
 # The original attempt plus at most two reruns of its failed jobs, all of the same run on the same head and tree.
 MAX_ATTEMPTS = 3
 SOURCE_JOB = "Release candidate source"
@@ -89,16 +92,31 @@ class ExpectedCandidate:
 
 
 def command(argv: list[str]) -> bytes:
-    """Run fixed read-only source/API commands through installed tools without a shell."""
+    """Run fixed read-only source/API commands through installed tools without a shell.
+
+    Raises:
+        CalledProcessError: The command failed, after the retries of a GitHub server error.
+    """
     require(argv[0] in {"git", "gh"}, "unsupported release evidence tool")
     executable = shutil.which(argv[0])
     require(executable, "release evidence tool is not installed")
-    return subprocess.run(  # noqa: S603 - fixed installed git/gh, no shell; callers validate all source identities
-        [str(executable), *argv[1:]],
-        capture_output=True,
-        check=True,
-        timeout=30,
-    ).stdout
+
+    def run() -> bytes:
+        return subprocess.run(  # noqa: S603 - fixed installed git/gh, no shell; callers validate all source identities
+            [str(executable), *argv[1:]],
+            capture_output=True,
+            check=True,
+            timeout=30,
+        ).stdout
+
+    for pause in READ_RETRY_PAUSES:
+        try:
+            return run()
+        except subprocess.CalledProcessError as error:  # every caller only reads: a server error is tried again
+            if argv[0] != "gh" or not SERVER_ERROR.search((error.stderr or b"").decode(errors="replace")):
+                raise
+            time.sleep(pause)
+    return run()
 
 
 def valid_sha(value: object) -> bool:
@@ -435,6 +453,30 @@ def by_name(jobs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {job["name"]: job for job in jobs}
 
 
+def attempt_inventory(earlier: dict[str, dict[str, Any]], names: set[str]) -> dict[str, dict[str, Any]]:
+    """An earlier attempt's jobs under the latest inventory's names.
+
+    A matrix whose needed job did not pass is never expanded: that attempt lists one skipped or cancelled job under the
+    unexpanded name, and a rerun lists the expanded jobs (0.9.62 candidate, "Consumer (${{ matrix.name }})"). Those
+    jobs count as not run in the earlier attempt. Any other difference refuses.
+
+    Raises:
+        CandidateError: The attempts list different jobs.
+    """
+    unexpanded = {
+        name
+        for name, row in earlier.items()
+        if name not in names and "${{ matrix." in name and row.get("conclusion") in ("skipped", "cancelled")
+    }
+    prefixes = tuple(name.split("${{", 1)[0] for name in unexpanded)
+    absent = names - set(earlier)
+    require(
+        set(earlier) - names == unexpanded and all(name.startswith(prefixes) for name in absent),
+        "an earlier candidate attempt ran a different job inventory",
+    )
+    return {**{name: row for name, row in earlier.items() if name in names}, **{name: {} for name in absent}}
+
+
 def moment(value: object) -> datetime:
     """Parse one GitHub timestamp, refusing a missing one."""
     require(isinstance(value, str), "candidate timestamp missing")
@@ -491,8 +533,7 @@ def rerun_history(
             ),
             "an earlier candidate attempt has an unbound or incomplete job",
         )
-        history[number] = by_name(rows)
-        require(set(history[number]) == set(latest), "an earlier candidate attempt ran a different job inventory")
+        history[number] = attempt_inventory(by_name(rows), set(latest))
         starts[number] = meta.get("run_started_at")
     if final > 1:
         require(

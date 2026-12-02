@@ -2,18 +2,21 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""One automatic failed-jobs rerun of a release candidate whose every failure is a KNOWN flake (ADR 0172).
+"""Automatic failed-jobs reruns of CI runs: infrastructure failures, and a release candidate's KNOWN flakes (ADR 0172).
 
-  release_rerun.py decide --run ID [--apply]   read the release PR's CI run and say whether to rerun; --apply reruns
+  release_rerun.py decide --run ID [--apply]   read one CI run and say whether to rerun; --apply reruns
   release_rerun.py check                       validate .github/known-flakes.toml (exit 1 on any invalid entry)
 
-The candidate is rerun only when all of these hold: the run is CI (`.github/workflows/ci.yml`) on a `release/v*`
-branch, it completed with `failure` on attempt 1, and every failed job of attempt 1 other than the `CI OK` aggregate
-matches an in-date registry entry by job name and by the entry's signature in that job's log, and every failing test
-node id the log's pytest summary names is listed in the entry's `tests`. A failed job that may
-never be rerun automatically (the candidate source, the quarantine registry) or an UNKNOWN failure keeps the red run
-for a person. The rerun makes attempt 2; scripts/release_candidate.py accepts up to MAX_ATTEMPTS, so attempt 3 stays a
-person's decision.
+An infrastructure failure is rerun on any branch, on attempts 1 and 2: GitHub never gave the job a runner, or only a
+step that fetches or stores something from GitHub (set up, checkout, artifact upload or download) failed, so no code of
+the run was judged. A rerun counts (owner decision 2026-12-02).
+
+A candidate with any other failure is rerun only when all of these hold: the run is CI (`.github/workflows/ci.yml`) on
+a `release/v*` branch, it completed with `failure` on attempt 1, and every failed job of attempt 1 other than the `CI
+OK` aggregate matches an in-date registry entry by job name and by the entry's signature in that job's log, and every
+failing test node id the log's pytest summary names is listed in the entry's `tests`. A failed job that may never be
+rerun automatically (the candidate source, the quarantine registry) or an UNKNOWN failure keeps the red run for a
+person. That rerun makes attempt 2; scripts/release_candidate.py accepts up to MAX_ATTEMPTS.
 
 Registry entries (`[[known]]`): `match` (exact job name or an fnmatch pattern), `signature` (a regular expression found
 in the failed job's log), `tests` (the pytest node ids that may fail; required when the job runs pytest), `bead`
@@ -57,7 +60,10 @@ NODE = re.compile(r"tests/[A-Za-z0-9_/]+\.py::\S+")
 FAILED = frozenset({"failure", "timed_out", "cancelled", "startup_failure"})
 AGGREGATES = frozenset({"CI OK"})
 NEVER = frozenset({"Release candidate source", "Quarantine registry"})
-AUTO_ATTEMPTS = 1  # automatic reruns per candidate run
+AUTO_ATTEMPTS = 1  # automatic reruns of a known flake per candidate run
+INFRA_ATTEMPTS = 2  # automatic reruns of an infrastructure failure per run: the publisher's limit leaves exactly these
+NO_RUNNER = "was not acquired by Runner"  # GitHub's annotation on a job no hosted runner ever took
+FETCH_STEPS = ("Set up job", "Run actions/checkout@", "Run actions/download-artifact@", "Run actions/upload-artifact@")
 
 
 def _candidate_attempts() -> int:
@@ -181,30 +187,62 @@ def refuse(reason: str, known: dict[str, str] | None = None) -> Decision:
     return Decision(rerun=False, reason=reason, known=known or {})
 
 
-def _not_candidate(run: dict[str, Any], jobs: list[dict[str, Any]]) -> str | None:
-    """Why this run is no failed attempt 1 of a release candidate, or None."""
-    if run.get("path") != WORKFLOW or not BRANCH.fullmatch(str(run.get("head_branch", ""))):
-        return "not a release candidate CI run"
-    if run.get("run_attempt") != 1:
-        return f"attempt {run.get('run_attempt')}: only attempt 1 is rerun automatically"
-    if run.get("status") != "completed" or run.get("conclusion") != "failure":
+def _not_rerunnable(run: dict[str, Any], jobs: list[dict[str, Any]]) -> str | None:
+    """Why this run is no failed CI run with an automatic attempt left, or None."""
+    attempt = run.get("run_attempt")
+    if run.get("path") != WORKFLOW:
+        return "not a CI run"
+    if type(attempt) is not int or not 1 <= attempt <= INFRA_ATTEMPTS:
+        return f"attempt {attempt}: only attempts 1 to {INFRA_ATTEMPTS} are rerun automatically"
+    if run.get("status") != "completed" or run.get("conclusion") not in {"failure", "cancelled"}:
         return f"run is {run.get('status')}/{run.get('conclusion')}, not a failure"
-    if any(job.get("run_attempt") != 1 or job.get("run_id") != run.get("id") for job in jobs):
-        return "the job inventory is not attempt 1 of this run"
+    if any(job.get("run_attempt") != attempt or job.get("run_id") != run.get("id") for job in jobs):
+        return f"the job inventory is not attempt {attempt} of this run"
+    return None
+
+
+def infrastructure(job: dict[str, Any], notes_of: Callable[[int], Sequence[str]]) -> str | None:
+    """Why this failed job judged nothing of the run's code, or None."""
+    steps = job.get("steps") or []
+    broken = [str(step.get("name")) for step in steps if step.get("conclusion") in FAILED]
+    if broken:
+        return "a fetch step failed" if all(name.startswith(FETCH_STEPS) for name in broken) else None
+    if not steps and any(NO_RUNNER in note for note in notes_of(int(job["id"]))):
+        return "no runner"
+    return None
+
+
+def _not_a_known_candidate(run: dict[str, Any], failed: list[dict[str, Any]]) -> str | None:
+    """Why these failures, which are not infrastructure, may not be matched against the known flakes, or None."""
+    if not BRANCH.fullmatch(str(run.get("head_branch", ""))):
+        return "not a release candidate, and not every failure is infrastructure"
+    if run.get("run_attempt") != 1:
+        return f"attempt {run.get('run_attempt')}: a known flake is rerun on attempt 1 only"
+    if never := sorted(str(job.get("name")) for job in failed if job.get("name") in NEVER):
+        return f"never rerun automatically: {', '.join(never)}"
     return None
 
 
 def decide(
-    run: dict[str, Any], jobs: list[dict[str, Any]], entries: list[Entry], log_of: Callable[[int], str]
+    run: dict[str, Any],
+    jobs: list[dict[str, Any]],
+    entries: list[Entry],
+    log_of: Callable[[int], str],
+    notes_of: Callable[[int], Sequence[str]] = lambda _job: (),
 ) -> Decision:
-    """The rerun decision for one completed CI run and its attempt-1 jobs."""
-    if (why := _not_candidate(run, jobs)) is not None:
+    """The rerun decision for one completed CI run and the jobs of its latest attempt."""
+    if (why := _not_rerunnable(run, jobs)) is not None:
         return refuse(why)
     failed = [job for job in jobs if job.get("conclusion") in FAILED and job.get("name") not in AGGREGATES]
     if not failed:
         return refuse("no failed job besides the aggregate: a person looks")
-    if never := sorted(str(job.get("name")) for job in failed if job.get("name") in NEVER):
-        return refuse(f"never rerun automatically: {', '.join(never)}")
+    infra = {str(job.get("name")): why for job in failed if (why := infrastructure(job, notes_of)) is not None}
+    if len(infra) == len(failed):
+        listed = ", ".join(f"{name}: {why}" for name, why in sorted(infra.items()))
+        return Decision(rerun=True, reason=f"every failure is infrastructure: {listed}", known={})
+    failed = [job for job in failed if str(job.get("name")) not in infra]
+    if why := _not_a_known_candidate(run, failed):
+        return refuse(why)
     known: dict[str, str] = {}
     unknown: list[str] = []
     for job in failed:
@@ -240,38 +278,46 @@ def gh_api(path: str, *, method: str = "GET", raw: bool = False) -> object:
     return json.loads(done.stdout) if done.stdout.strip() else {}
 
 
-def attempt_jobs(get: Callable[[str], Any], run_id: int) -> list[dict[str, Any]]:
-    """Every job of attempt 1 (bounded pages).
+def attempt_jobs(get: Callable[[str], Any], run_id: int, attempt: int = 1) -> list[dict[str, Any]]:
+    """Every job of one attempt (bounded pages).
 
     Raises:
         RuntimeError: The inventory is incomplete.
     """
     jobs: list[dict[str, Any]] = []
     for page in range(1, 11):
-        data = get(f"actions/runs/{run_id}/attempts/1/jobs?per_page=100&page={page}")
+        data = get(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100&page={page}")
         rows = data.get("jobs", []) if isinstance(data, dict) else []
         jobs += rows
         if len(jobs) >= int(data.get("total_count", 0)) or not rows:
             break
     if not jobs or len(jobs) != int(data.get("total_count", -1)):
-        msg = "incomplete attempt-1 job inventory"
+        msg = f"incomplete attempt-{attempt} job inventory"
         raise RuntimeError(msg)
     return jobs
 
 
 def run_decision(run_id: int, *, apply: bool, today: dt.date, get: Callable[..., Any] = gh_api) -> Decision:
-    """Read the run, decide and, with apply, rerun its failed jobs once.
+    """Read the run, decide and, with apply, rerun its failed jobs.
 
     Raises:
         RuntimeError: An automatic rerun would leave no attempt for a person.
     """
-    if _candidate_attempts() <= AUTO_ATTEMPTS + 1:
+    if _candidate_attempts() <= INFRA_ATTEMPTS:
         msg = "an automatic rerun would use the publisher's last attempt"
         raise RuntimeError(msg)
     entries = load_registry(REGISTRY.read_text(encoding="utf-8"), today) if REGISTRY.exists() else []
     run = get(f"actions/runs/{run_id}")
-    jobs = attempt_jobs(get, run_id)
-    decision = decide(run, jobs, entries, lambda job: str(get(f"actions/jobs/{job}/logs", raw=True))[-LOG_BYTES:])
+    attempt = run.get("run_attempt")
+    jobs = attempt_jobs(get, run_id, attempt if type(attempt) is int else 1)
+
+    def notes_of(job: int) -> list[str]:
+        rows = get(f"check-runs/{job}/annotations?per_page=50")
+        return [str(row.get("message", "")) for row in rows] if isinstance(rows, list) else []
+
+    decision = decide(
+        run, jobs, entries, lambda job: str(get(f"actions/jobs/{job}/logs", raw=True))[-LOG_BYTES:], notes_of
+    )
     if decision.rerun and apply:
         get(f"actions/runs/{run_id}/rerun-failed-jobs", method="POST")
     return decision

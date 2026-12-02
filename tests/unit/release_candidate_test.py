@@ -855,3 +855,28 @@ def test_a_competing_run_on_the_same_head_is_never_substituted():
     value = rerun()
     with pytest.raises(candidate.CandidateError, match="competing run"):
         candidate.validate(value, candidate.ExpectedCandidate(RUN + 1, PR, HEAD, TREE), PINS)
+
+
+@pytest.mark.parametrize("conclusion", ["skipped", "cancelled"])
+def test_a_matrix_the_earlier_attempt_never_expanded_counts_as_not_run(conclusion):
+    placeholder = {"name": "Consumer (${{ matrix.name }})", "conclusion": conclusion}
+    earlier = {"Build": {"name": "Build"}, placeholder["name"]: placeholder}
+    names = {"Build", "Consumer (heinzel-clock)", "Consumer (heinzel-zoom)"}
+    found = candidate.attempt_inventory(earlier, names)
+    assert set(found) == names
+    assert found["Consumer (heinzel-clock)"] == {}
+
+
+@pytest.mark.parametrize(
+    "earlier",
+    [
+        {"Build": {}},  # an absent job with no unexpanded matrix
+        {"Build": {}, "Consumer (${{ matrix.name }})": {"conclusion": "success"}},
+        {"Build": {}, "Other (${{ matrix.name }})": {"conclusion": "skipped"}},
+        {"Build": {}, "Consumer (heinzel-clock)": {}, "Consumer (heinzel-zoom)": {}, "Extra": {}},
+    ],
+)
+def test_any_other_inventory_difference_refuses(earlier):
+    names = {"Build", "Consumer (heinzel-clock)", "Consumer (heinzel-zoom)"}
+    with pytest.raises(candidate.CandidateError, match="different job inventory"):
+        candidate.attempt_inventory(earlier, names)
