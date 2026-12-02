@@ -49,7 +49,9 @@ Chosen option: **CI chain with bounded self-healing and policy-approved signing*
    signing admission bind) or, once main moved on, by a recovery release commit that takes the `replace` path. A
    dispatch input that publishes an old tag from main's tip is not offered: it would need the producer, PyPI and
    installer provenance checks to accept a caller commit other than the tagged one.
-2. **Candidate rerun** (`release-rerun.yml`, `scripts/release_rerun.py`). When the release PR's CI run fails on
+2. **Candidate rerun** (`release-rerun.yml`, `scripts/release_rerun.py`). An infrastructure failure
+   (no hosted runner took the job, or only a set up, checkout or artifact step failed) is rerun on any branch, on
+   attempts 1 and 2, and GitHub reads answered with a server error are tried again. When the release PR's CI run fails on
    attempt 1, CI reruns its failed jobs once, only when every failed job (the `CI OK` aggregate aside) matches an
    in-date entry of `.github/known-flakes.toml` by job name and log signature, and every failing test node id in the
    log's pytest summary is listed in the entry's `tests` (bead id, `added`, `until` at most 7 days later, as sm's

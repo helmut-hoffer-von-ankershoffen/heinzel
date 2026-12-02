@@ -370,9 +370,10 @@ E2E_WORKERS := $(if $(filter Darwin,$(shell uname -s)),2,3)
 E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=600 -x
 # Keep the mounted app sweep in its existing lane when a supervised journey uses a browser helper.
 # Classifying installed-server journeys first keeps their cold starts apart from unrelated browser builds.
-# Rebalance the measured macOS browser work without changing worker counts or deadlines.
-E2E_WEB_1_FILES := tests/e2e/web_ui_test.py
-E2E_WEB_3_FILES := tests/e2e/scheduled_connected_test.py
+# Rebalance the measured macOS browser work without changing worker counts or deadlines. A 3-CPU hosted runner needed
+# over the 600 s session for web-2 while web-1 and web-3 took about 7 minutes (0.9.62 candidate).
+E2E_WEB_1_FILES := tests/e2e/web_ui_test.py tests/e2e/scheduled_notification_review_test.py
+E2E_WEB_3_FILES := tests/e2e/scheduled_connected_test.py tests/e2e/generic_agent_chat_test.py
 E2E_WEB_3_NODE := tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
 E2E_WEB_1 := $(filter $(E2E_WEB_1_FILES),$(E2E_WEB))
 E2E_WEB_3 := $(filter $(E2E_WEB_3_FILES),$(E2E_WEB))

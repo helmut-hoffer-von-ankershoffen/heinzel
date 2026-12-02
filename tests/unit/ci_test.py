@@ -55,8 +55,8 @@ def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shar
     assert first.isdisjoint(second | third)
     assert second.isdisjoint(third)
     assert first | second | third == browser
-    assert first == {"tests/e2e/web_ui_test.py"}
-    assert third == {"tests/e2e/scheduled_connected_test.py"}
+    assert first == {"tests/e2e/web_ui_test.py", "tests/e2e/scheduled_notification_review_test.py"}
+    assert third == {"tests/e2e/scheduled_connected_test.py", "tests/e2e/generic_agent_chat_test.py"}
     assert second == browser - first - third
 
 
@@ -193,7 +193,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
     "release-rerun.yml": {
         "python3 -I scripts/release_control.py": "the release hold gate",
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_rerun.py": (
-            "reruns a release candidate's failed jobs once, only when every failure is a KNOWN flake"
+            "reruns infrastructure failures, and a release candidate's KNOWN flakes once"
         ),
     },
     "release-freeze.yml": {

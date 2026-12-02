@@ -91,6 +91,8 @@ INTRO_LIMIT = 600
 PAGE = 100
 POLL = 20
 COMMAND_TIMEOUT = 300  # seconds for one gh, git or curl call
+READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read answered with a server error
+SERVER_ERROR = re.compile(r"HTTP 50[0234]\b|Server Error", re.IGNORECASE)
 RUN_OUTPUT = "GITHUB_OUTPUT"
 NO_RELEASE_IDENTITY = (
     "the repository secret RELEASE_TOKEN is missing: the release PR is opened and merged as the owner identity. Create "
@@ -145,17 +147,21 @@ def get(path: str, *, repo: str = REPOSITORY) -> Any:  # noqa: ANN401 - GitHub J
     Raises:
         ChainError: Any other failure.
     """
-    try:
-        done = subprocess.run(  # noqa: S603
-            ["gh", "api", f"repos/{repo}/{path}"],  # noqa: S607
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=COMMAND_TIMEOUT,
-        )
-    except subprocess.TimeoutExpired as exc:
-        msg = f"GitHub read {path} timed out after {COMMAND_TIMEOUT} s"
-        raise ChainError(msg) from exc
+    for pause in (*READ_RETRY_PAUSES, None):
+        try:
+            done = subprocess.run(  # noqa: S603
+                ["gh", "api", f"repos/{repo}/{path}"],  # noqa: S607
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=COMMAND_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired as exc:
+            msg = f"GitHub read {path} timed out after {COMMAND_TIMEOUT} s"
+            raise ChainError(msg) from exc
+        if not done.returncode or pause is None or not SERVER_ERROR.search(done.stderr):
+            break
+        time.sleep(pause)
     if done.returncode:
         if "HTTP 404" in done.stderr or "Not Found" in done.stderr:
             return None
