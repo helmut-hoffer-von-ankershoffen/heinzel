@@ -223,3 +223,8 @@ def test_node_identity_escapes_newlines_and_bounds_static_header_reads(tmp_path)
     assert "NODE_MAJOR_VERSION 22" in result.stdout
     assert "NODE_MINOR_VERSION 99" not in result.stdout
     assert len(result.stdout) < 4096
+
+
+def test_later_downloads_of_the_job_are_retried_more_often():
+    steps = (ACTION / "action.yml").read_text(encoding="utf-8")
+    assert "echo 'UV_HTTP_RETRIES=8' >> \"$GITHUB_ENV\"" in steps
