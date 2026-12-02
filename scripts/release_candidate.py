@@ -43,8 +43,6 @@ PR_PAGE_SIZE = 100
 MAX_PROOF = 64 * 1024
 # The original attempt plus at most two reruns of its failed jobs, all of the same run on the same head and tree.
 MAX_ATTEMPTS = 3
-# An attempt-1 conclusion a later attempt of the same run may replace: a failure, a cancel, or a dependent's skip.
-RERUN_FROM = frozenset({"failure", "cancelled", "skipped"})
 SOURCE_JOB = "Release candidate source"
 # The macOS apps Publish promotes, each bound to the job attempt that uploaded it (scripts/release_apps.py).
 APP_ARTIFACTS = {"notifier": "Heinzel Notifier (macOS app)", "release-desktop-macos-arm64": "Electron (macos-latest)"}
@@ -456,7 +454,8 @@ def rerun_history(
 
     GitHub lists every job in every attempt: a job a rerun did not repeat keeps its original timestamps and runner
     under the new attempt. Each earlier attempt must be a failed attempt of the same run, head, branch and workflow
-    with the same job names, and a job that ran again must have been red (or skipped behind a red need) before.
+    with the same job names. A rerun counts (owner 2026-12-02): a job GitHub ran again, green before or not, is judged
+    by its latest run, which must lie inside its attempt.
 
     Returns:
         The executing attempt per passed job, and the rerun jobs with their attempt and attempt-1 conclusion.
@@ -510,11 +509,7 @@ def rerun_history(
             attempt -= 1
         executed[name] = attempt
         if attempt > 1:
-            require(
-                history[attempt - 1][name].get("conclusion") in RERUN_FROM
-                and moment(row.get("started_at")) >= moment(starts[attempt]),
-                "a rerun repeated a passed job or ran outside its attempt",
-            )
+            require(moment(row.get("started_at")) >= moment(starts[attempt]), "a rerun job ran outside its attempt")
             reruns.append({"job": name, "attempt": attempt, "first_conclusion": history[1][name].get("conclusion")})
     return executed, reruns
 
