@@ -723,6 +723,13 @@ def _repeat_passed_job(value):
     job.update(started_at="2026-01-01T00:21:00Z", completed_at="2026-01-01T00:22:00Z")
 
 
+def test_a_rerun_that_repeated_a_passed_job_counts_and_records_it():
+    value = rerun()
+    _repeat_passed_job(value)
+    rows = {row["job"]: row for row in validate(value)["reruns"]}
+    assert rows["Build"] == {"job": "Build", "attempt": 2, "first_conclusion": "success"}
+
+
 RERUN_DEFECTS = {
     "still-red": lambda value: None,
     "attempt-4": _four_attempts,
@@ -731,7 +738,6 @@ RERUN_DEFECTS = {
     "earlier-other-head": lambda value: value["attempts"][1]["run"].update(head_sha="0" * 40),
     "earlier-other-run": lambda value: value["attempts"][1]["run"].update(id=RUN + 1),
     "job-other-head": lambda value: value["attempts"][1]["jobs"][0].update(head_sha="0" * 40),
-    "passed-job-repeated": _repeat_passed_job,
     "renamed-job": lambda value: value["attempts"][1]["jobs"][0].update(name="Another job"),
     "rerun-before-attempt": lambda value: value["run"].update(run_started_at="2026-01-01T00:30:00Z"),
     "proof-attempt": lambda value: value["proof"].update(run_attempt=2),
@@ -750,7 +756,6 @@ RERUN_DEFECTS = {
         ("earlier-other-head", "not a failed attempt of the same run and head"),
         ("earlier-other-run", "not a failed attempt of the same run and head"),
         ("job-other-head", "unbound or incomplete job"),
-        ("passed-job-repeated", "repeated a passed job"),
         ("renamed-job", "different job inventory"),
         ("rerun-before-attempt", "outside its attempt"),
         ("proof-attempt", "recorded by its job's executing attempt"),
