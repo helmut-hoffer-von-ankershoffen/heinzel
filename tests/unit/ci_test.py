@@ -1729,6 +1729,16 @@ def test_plugin_ci_has_no_core_only_jobs_and_every_need_exists():
     assert '"os":"macos-latest","python":"3.15"' in jobs["test"]["strategy"]["matrix"]["include"]
 
 
+def _macos_cells(python: str = "3.15") -> list[dict]:
+    """Unit, and integration in two cells of two sessions each."""
+    base = {"os": "macos-latest", "python": python}
+    return [
+        base | {"levels": "unit"},
+        base | {"levels": "integration", "shard": "1", "sessions": "1 2"},
+        base | {"levels": "integration", "shard": "2", "sessions": "3 4"},
+    ]
+
+
 def _macos_include(
     matrix: dict, event: str, *, full_ci: bool = True, lane: str = "", upgrade: bool = True
 ) -> list[dict]:
@@ -1796,7 +1806,7 @@ def test_candidate_and_linux_matrices_fit_without_parallel_throttling():
     assert matrix["os"] == ["ubuntu-24.04"]
     assert matrix["levels"] == ["unit", "integration"]
     macos = _macos_include(matrix, "pull_request", full_ci=True, lane="all")
-    assert macos == [{"os": "macos-latest", "python": "3.15", "levels": level} for level in ("unit", "integration")]
+    assert macos == _macos_cells()
     assert e2e["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3"]
     assert '\'["ubuntu-24.04","macos-latest"]\'' in e2e["strategy"]["matrix"]["os"]
     for event, ref, lane in (("pull_request", "refs/pull/1/merge", "all"), ("push", "refs/heads/main", "linux")):
@@ -1839,11 +1849,7 @@ def test_matrix_caps_keep_every_workload_and_failure_required():
 def test_macos_cells_shard_by_level_and_ci_ok_waits_for_changes(event, full_ci, pythons):
     jobs = _ci_jobs()
     cells = _macos_include(jobs["test"]["strategy"]["matrix"], event, full_ci=full_ci)
-    assert cells == [
-        {"os": "macos-latest", "python": python, "levels": level}
-        for python in pythons
-        for level in ("unit", "integration")
-    ]
+    assert cells == [cell for python in pythons for cell in _macos_cells(python)]
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-parallel:", 1)[1].split("\n\n", 1)[0]
     assert "-m '($(TEST_LEVELS)) and not perf'" in recipe
     assert "--session-timeout=420" in recipe  # integration shards retained their existing cap
@@ -2731,7 +2737,7 @@ def test_release_candidates_force_the_whole_matrix_for_every_changed_scope(tmp_p
     assert _oses(jobs["test"]["strategy"]["matrix"]["python"], "pull_request", release=True) == [
         "3.15",
     ]
-    assert len(_macos_include(jobs["test"]["strategy"]["matrix"], "pull_request")) == 2
+    assert _macos_include(jobs["test"]["strategy"]["matrix"], "pull_request") == _macos_cells()
     assert _oses(jobs["e2e"]["strategy"]["matrix"]["os"], "pull_request", release=True) == [
         "ubuntu-24.04",
         "macos-latest",
@@ -3315,7 +3321,7 @@ def test_the_nightly_selects_and_runs_the_full_macos_matrix_end_to_end(tmp_path,
         assert _evaluate_if(jobs[name]["if"], "schedule", outputs), name
     for name in ("setup", "e2e", "electron"):
         assert "macos-latest" in _oses(jobs[name]["strategy"]["matrix"]["os"], "schedule")
-    assert len(_macos_include(jobs["test"]["strategy"]["matrix"], "schedule")) == 2
+    assert _macos_include(jobs["test"]["strategy"]["matrix"], "schedule") == _macos_cells()
     complete = next(step for step in jobs["ci-ok"]["steps"] if step.get("name", "").startswith("Require the complete"))
     assert "if" not in complete  # the nightly requires the whole direct workload, macOS lanes included
     for name in ("setup", "test", "e2e", "notifier", "macos-specific", "macos-apple", "electron"):
@@ -3387,9 +3393,7 @@ def test_main_lanes_gate_every_platform_job():
     assert jobs["test"]["strategy"]["matrix"]["include"].startswith(
         "${{ fromJSON(needs.changes.outputs.lane == 'linux' && '[]' || "
     )
-    assert _macos_include(jobs["test"]["strategy"]["matrix"], "workflow_dispatch", lane="macos") == [
-        {"os": "macos-latest", "python": "3.15", "levels": level} for level in ("unit", "integration")
-    ]
+    assert _macos_include(jobs["test"]["strategy"]["matrix"], "workflow_dispatch", lane="macos") == _macos_cells()
     assert "lane" not in jobs["build"]["if"]  # the macOS lane builds the wheel with the notifier it just built
     assert "lane" not in jobs["macos-smoke"]["if"]  # pull requests only
 
@@ -3595,7 +3599,7 @@ def test_an_ordinary_pr_selects_upgrade_and_macos_cells(tmp_path, ci_selection, 
     matrix = jobs["test"]["strategy"]["matrix"]
     assert matrix["os"] == ["ubuntu-24.04"]
     assert matrix["levels"] == ["unit", "integration"]
-    macos_cells = [{"os": "macos-latest", "python": "3.15", "levels": level} for level in matrix["levels"]]
+    macos_cells = _macos_cells()
     assert _macos_include(matrix, "pull_request", upgrade=selected) == (macos_cells if selected else [])
 
     # Replay CI OK with the workflow's actual selected/skipped inventory.

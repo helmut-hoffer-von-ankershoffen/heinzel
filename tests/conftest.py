@@ -273,9 +273,16 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--integration-half",
         type=int,
-        choices=(0, 1, 2),
+        choices=(0, 1, 2, 3, 4),
         default=0,
-        help="Run one of two sessions of the integration level (CI's integration-1 and integration-2); 0 runs all.",
+        help="Run one session of the integration level (CI's integration-1, integration-2, ...); 0 runs all.",
+    )
+    parser.addoption(
+        "--integration-shards",
+        type=int,
+        choices=(2, 4),
+        default=2,
+        help="Into how many sessions --integration-half cuts the level: 2, or 4 across the two macOS cells.",
     )
 
 
@@ -300,9 +307,9 @@ def integration_files() -> list[str]:
     return sorted(found | _INTEGRATION_FILES)
 
 
-def integration_half(relative: str) -> int:
-    """1 or 2: alternate sorted files, so neighbours of one feature (and their cost) spread over both sessions."""
-    return integration_files().index(relative) % 2 + 1
+def integration_half(relative: str, shards: int = 2) -> int:
+    """1 to SHARDS: alternate sorted files, so neighbours of one feature (and their cost) spread over every session."""
+    return integration_files().index(relative) % shards + 1
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
@@ -321,7 +328,8 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool 
     if level == "e2e" and _inventory_requested(config):
         return None
     if level == "integration" and (half := config.getoption("integration_half")):
-        return True if integration_half(collection_path.relative_to(_ROOT / "tests").as_posix()) != half else None
+        relative = collection_path.relative_to(_ROOT / "tests").as_posix()
+        return True if integration_half(relative, config.getoption("integration_shards")) != half else None
     return True if level is not None and level != "integration" else None
 
 

@@ -128,9 +128,9 @@ def test_complete_genuine_full_candidate_preserves_event_source_and_wall_clock(e
     assert result["workflow_wall_seconds"] == 900
     assert result["event"] == event
     assert value == original
-    assert len(value["jobs"]) == 66
+    assert len(value["jobs"]) == 67
     assert next(job for job in value["jobs"] if job["name"].startswith("Focused tests ("))["conclusion"] == "skipped"
-    assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 4
+    assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 5
     assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 10
 
 
@@ -390,7 +390,7 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
             candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
         return
     result = candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
-    assert result["job_count"] == 66
+    assert result["job_count"] == 67
     assert calls.count(f"actions/runs/{RUN}") == 2
 
 
@@ -628,8 +628,13 @@ def test_candidate_demands_exactly_the_python_3_15_test_cells(event):
     names = {name for name in candidate.expected_jobs(event) if name.startswith("Test (")}
     assert names == {
         f"Test ({runner}, Python 3.15, {level})"
-        for runner in ("ubuntu-24.04", "macos-latest")
-        for level in ("unit", "integration")
+        for runner, level in (
+            ("ubuntu-24.04", "unit"),
+            ("ubuntu-24.04", "integration"),
+            ("macos-latest", "unit"),
+            ("macos-latest", "integration 1"),
+            ("macos-latest", "integration 2"),
+        )
     }
 
 
@@ -656,7 +661,7 @@ def test_postmerge_read_requires_the_same_squash_and_tested_base_and_preserves_o
         candidate.validate(data, expected, PINS)
 
 
-FLAKY = "Test (macos-latest, Python 3.15, integration)"
+FLAKY = "Test (macos-latest, Python 3.15, integration 1)"
 ELECTRON = "Electron (macos-latest)"
 STARTS = {1: "2026-01-01T00:00:00Z", 2: "2026-01-01T00:20:00Z", 3: "2026-01-01T00:40:00Z"}
 
@@ -701,7 +706,7 @@ def test_a_green_rerun_attempt_of_the_same_run_is_accepted_with_its_provenance()
         {"job": "CI OK", "attempt": 2, "first_conclusion": "failure"},
         {"job": FLAKY, "attempt": 2, "first_conclusion": "failure"},
     ]
-    assert result["job_count"] == 66
+    assert result["job_count"] == 67
     assert validate(evidence())["reruns"] == []
 
 

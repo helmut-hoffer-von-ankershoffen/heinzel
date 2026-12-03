@@ -380,12 +380,30 @@ def _without_core_apple_prepare(text: str) -> str:
     )
 
 
+def _without_macos_integration_shards(text: str) -> str:
+    """Plugins keep one macOS integration cell: only the core's suite outgrew one job."""
+    cell = '{{"os":"macos-latest","python":"3.15","levels":"integration","shard":"{}","sessions":"{}"}}'
+    cells = ",".join(cell.format(*pair) for pair in (("1", "1 2"), ("2", "3 4")))
+    text = text.replace(cells, '{"os":"macos-latest","python":"3.15","levels":"integration"}')
+    text = text.replace("${{ matrix.shard && format(' {0}', matrix.shard) || '' }}", "")
+    text = re.sub(r"(?m)^ {10}INTEGRATION_(?:SESSIONS|SHARDS): [^\n]*\n", "", text)
+    return re.sub(
+        r"(?m)^ {8}# macOS has 3 vCPU[^\n]*\n(?: {8}# [^\n]*\n){1}",
+        "        # macOS has 3 vCPU, so unit and integration run in separate cells.\n",
+        text,
+    )
+
+
 def ci_workflow() -> str:
     """The CI workflow without the template job; the build check looks for the plugin package."""
     text = _without_focused_admission(
         _without_main_lanes(
             _without_core_coverage_floor(
-                _without_homepage_routing((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+                _without_homepage_routing(
+                    _without_macos_integration_shards(
+                        (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+                    )
+                )
             )
         )
     )

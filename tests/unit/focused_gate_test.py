@@ -992,7 +992,7 @@ def test_selected_inventory_matches_a_real_path_selected_run(focused_gate):
         "make setup (ubuntu-24.04-arm)",
         *(f"End-to-end {s} (ubuntu-24.04)" for s in ("supervised", "cli", "web-1", "web-2", "web-3")),
     }
-    assert sum(1 for n in inventory if n.startswith("Test (macos")) == 2
+    assert sum(1 for n in inventory if n.startswith("Test (macos")) == 3
     assert inventory["Upgrade in place (published to candidate, Linux)"] == "success"
     assert inventory["Coverage floor"] == inventory["Sonar ratings"] == "success"
 
@@ -1028,8 +1028,13 @@ def test_selected_inventory_follows_each_selector(focused_gate):
     assert ordinary["Upgrade in place (published to candidate, Linux)"] == "success"
     assert {name: result for name, result in ordinary.items() if name.startswith("Test (")} == {
         f"Test ({os}, Python 3.15, {level})": "success"
-        for os in ("ubuntu-24.04", "macos-latest")
-        for level in ("unit", "integration")
+        for os, level in (
+            ("ubuntu-24.04", "unit"),
+            ("ubuntu-24.04", "integration"),
+            ("macos-latest", "unit"),
+            ("macos-latest", "integration 1"),
+            ("macos-latest", "integration 2"),
+        )
     }
     release = focused_gate.selected_pr_inventory({**SELECTED, "release": True, "upgrade": False})
     assert release == {**focused_gate.expected_jobs("pull_request"), "Release candidate source": "skipped"}
@@ -1066,7 +1071,7 @@ def test_full_pr_inventory_binds_existing_checkout_without_a_focused_plan(focuse
     omissions = {
         "missing": jobs[-1]["name"],
         "missing-macos-unit": "Test (macos-latest, Python 3.15, unit)",
-        "missing-macos-integration": "Test (macos-latest, Python 3.15, integration)",
+        "missing-macos-integration": "Test (macos-latest, Python 3.15, integration 2)",
     }
     if defect in omissions:
         jobs = [job for job in jobs if job["name"] != omissions[defect]]
