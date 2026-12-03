@@ -879,3 +879,22 @@ it.each([
     await waitFor(() => expect(answered).toEqual([`${action}:${cardA.id}`, `${action}:${cardB.id}`]));
   },
 );
+
+it("shows the page's icon beside the address, and none while another address is typed", async () => {
+  const icon = "data:image/png;base64,iVBORw0KGgo=";
+  const tab = { id: "t-00000001", owner: "person", selected: true, status: "ready", title: "Page" };
+  const browser = vi.fn(async () => ({
+    status: "ready",
+    url: "https://icons.example.com/",
+    tabs: [{ ...tab, url: "https://icons.example.com/", favicon: icon }],
+    selected: tab.id,
+  }));
+  Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });
+  render(<BrowserPanel active onClose={vi.fn()} />);
+  const address = await screen.findByRole("textbox", { name: "Website address" });
+  await waitFor(() => expect(address).toHaveValue("https://icons.example.com/"));
+  const beside = () => address.parentElement?.querySelector(':scope > img[data-favicon="image"]');
+  expect(beside()).toHaveAttribute("src", icon);
+  fireEvent.change(address, { target: { value: "other.example.com" } });
+  expect(beside()).toBeNull();
+});

@@ -343,15 +343,27 @@ def test_hz_fetches_missing_favicons_itself_caches_them_and_remembers_a_miss(ser
     assert listed.favicons == {"https://example.com": data_url(), "https://kept.example": data_url()}
     assert service.listing().favicons == listed.favicons
     icons = tmp_path / "cache/bookmark/favicons"
-    assert sorted(path.suffix for path in icons.iterdir()) == [".miss", ".png", ".png"]
-    # A site with no icon keeps its globe and is not asked again within the week.
+    assert sorted(path.suffix for path in icons.iterdir()) == [".miss2", ".png", ".png"]
+    # A site with no icon keeps its globe and is not asked again within the day.
     asked.clear()
     assert "https://example.org" not in service.fetch_favicons().favicons
     assert asked == []
-    old = next(icons.glob("*.miss"))
+    old = next(icons.glob("*.miss2"))
     os.utime(old, (0, 0))
     service.fetch_favicons()
     assert asked == ["https://example.org"]
+
+
+def test_a_fetched_svg_is_kept_and_an_earlier_miss_marker_does_not_hold_it_back(service, tmp_path):
+    service.add("https://vector.example/", None, None, None)
+    icons = tmp_path / "cache/bookmark/favicons"
+    service._fetch = lambda _origin, _limit: None
+    service.fetch_favicons()
+    next(icons.glob("*.miss2")).rename(icons / f"{service._icon_stem('https://vector.example')}.miss")
+    service._fetch = lambda _origin, _limit: ("image/svg+xml", b"<svg/>")
+    listed = service.fetch_favicons()
+    assert listed.favicons == {"https://vector.example": "data:image/svg+xml;base64,PHN2Zy8+"}
+    assert [path.suffix for path in icons.iterdir()] == [".svg"]
 
 
 def test_a_fetched_favicon_that_is_no_small_image_or_fails_is_not_kept(service):

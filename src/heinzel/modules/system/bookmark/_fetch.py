@@ -2,8 +2,9 @@
 
 Only public HTTPS: every host is resolved first and connected to by the checked address, with the certificate still
 verified for its name, so a bookmark can never make hz reach a loopback or private service. Each answer is bounded in
-time and size, carries no cookies, referrer or identifying details, and only a small PNG, JPEG, GIF or ICO is kept. An
-ICO too large to keep gives up its smallest single image instead.
+time and size, carries no cookies, referrer or identifying details, and only a small PNG, JPEG, GIF, ICO or SVG is kept.
+An ICO too large to keep gives up its smallest single image instead. An SVG is only ever shown as an image, where it
+runs no script and loads nothing.
 """
 
 import http.client
@@ -19,6 +20,9 @@ MAX_PAGE_BYTES = 256 * 1024
 """Enough of a home page to reach its `<head>`; the rest is never read."""
 MAX_ICON_DOWNLOAD = 128 * 1024
 """A multi-size `favicon.ico` fits; anything larger is not a favicon."""
+MAX_SVG_BYTES = 32 * 1024
+"""An SVG mark is drawn, not rasterised, so it is longer than a 32-pixel image."""
+SVG = "image/svg+xml"
 MAX_REDIRECTS = 3
 MAX_CANDIDATES = 4
 TIMEOUT = 4.0
@@ -138,12 +142,16 @@ class _IconLinks(HTMLParser):
         href = values.get("href", "").strip()
         if not href or ("icon" not in rel and "apple-touch-icon" not in rel):
             return
-        kind = values.get("type", "").lower()
-        if kind == "image/svg+xml" or href.lower().split("?", 1)[0].endswith(".svg"):
-            return  # an SVG is no image this cache keeps
+        svg = values.get("type", "").lower() == SVG or href.lower().split("?", 1)[0].endswith(".svg")
         sizes = values.get("sizes", "").lower()
         # Small first: 16 and 32 pixels fit the cache as they are; a touch icon is usually too large.
-        rank = 0 if any(size in sizes for size in ("16x16", "32x32")) else 1 if "apple-touch-icon" not in rel else 2
+        # An SVG stands in right after them: sharp at any size, but longer to keep and to send.
+        if any(size in sizes for size in ("16x16", "32x32")):
+            rank = 0
+        elif svg:
+            rank = 1
+        else:
+            rank = 2 if "apple-touch-icon" not in rel else 3
         self.icons.append((rank, href))
 
 
@@ -163,7 +171,18 @@ def icon_links(page: str, base: str) -> list[str]:
     return links
 
 
+def is_svg(data: bytes) -> bool:
+    """Whether `data` opens an SVG document: its root tag, possibly after a declaration, comments or a doctype."""
+    head = data[:4096].removeprefix(b"\xef\xbb\xbf").lstrip().lower()
+    if head.startswith(b"<svg"):
+        return True
+    prolog = head.startswith((b"<?xml", b"<!--", b"<!doctype svg"))
+    return prolog and b"<svg" in head and b"<html" not in head
+
+
 def _kind(data: bytes) -> str | None:
+    if is_svg(data):
+        return SVG
     return next((media for media, magics in _ICON_TYPES.items() if data.startswith(magics)), None)
 
 
@@ -196,6 +215,8 @@ def keepable(data: bytes, limit: int) -> tuple[str, bytes] | None:
     media = _kind(data)
     if media is None:
         return None
+    if media == SVG:
+        return (media, data) if len(data) <= MAX_SVG_BYTES else None
     if len(data) <= limit:
         return media, data
     if media == "image/x-icon" and (small := smallest_ico(data, limit)):

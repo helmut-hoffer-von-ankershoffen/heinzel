@@ -2,7 +2,7 @@
 import { Globe } from "lucide-react";
 import { useState } from "react";
 
-const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|x-icon);base64,[A-Za-z0-9+/=]+$/;
+const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|x-icon|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
 
 export function Favicon({ image, className = "size-4" }: Readonly<{ image?: string | null; className?: string }>) {
   const [broken, setBroken] = useState<string | null>(null);
