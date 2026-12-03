@@ -5,6 +5,7 @@ import UserNotifications
 import WebKit
 #if os(macOS)
 import Carbon
+import ServiceManagement
 #endif
 #if os(iOS)
 import UIKit
@@ -531,6 +532,41 @@ private struct MacWorkspaceSwitcher: View {
     }
 }
 
+/// Applies `CloudLoginItemPlan` to the app's login item.
+@MainActor
+enum CloudLoginItem {
+    static func apply(syncEnabled: Bool, published: Bool, defaults: UserDefaults = .standard) {
+        let service = SMAppService.mainApp
+        let status: CloudLoginItemPlan.Status = switch service.status {
+        case .notRegistered, .notFound: .notRegistered
+        case .enabled: .enabled
+        case .requiresApproval: .requiresApproval
+        @unknown default: .unknown
+        }
+        switch CloudLoginItemPlan.decide(syncEnabled: syncEnabled, published: published, status: status,
+                                         settled: defaults.bool(forKey: CloudLoginItemPlan.settledKey),
+                                         addedBySync: defaults.bool(forKey: CloudLoginItemPlan.addedBySyncKey)) {
+        case .none: return
+        case .remember: defaults.set(true, forKey: CloudLoginItemPlan.settledKey)
+        case .register:
+            // A failure leaves nothing recorded; the next publishing pass looks again.
+            guard (try? service.register()) != nil else { return }
+            defaults.set(true, forKey: CloudLoginItemPlan.settledKey)
+            defaults.set(true, forKey: CloudLoginItemPlan.addedBySyncKey)
+        case .unregister:
+            guard (try? service.unregister()) != nil else { return }
+            defaults.removeObject(forKey: CloudLoginItemPlan.settledKey)
+            defaults.removeObject(forKey: CloudLoginItemPlan.addedBySyncKey)
+        }
+    }
+
+    /// The owner used the app's own login buttons: sync neither re-adds nor later removes what they chose.
+    static func ownerChose(defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: CloudLoginItemPlan.settledKey)
+        defaults.removeObject(forKey: CloudLoginItemPlan.addedBySyncKey)
+    }
+}
+
 private struct MacStatusMenuView: View {
     let menu: MacStatusMenu
     var quickChatWindow = false
@@ -617,8 +653,14 @@ private struct MacStatusMenuView: View {
                     Text(menu.preferences.shortcutMessage).font(.caption)
                     Text("Launch at login: \(menu.preferences.loginStatus)").font(.caption)
                     HStack {
-                        Button("Enable at Login") { menu.preferences.setLogin(true) }
-                        Button("Disable at Login") { menu.preferences.setLogin(false) }
+                        Button("Enable at Login") {
+                            CloudLoginItem.ownerChose()
+                            menu.preferences.setLogin(true)
+                        }
+                        Button("Disable at Login") {
+                            CloudLoginItem.ownerChose()
+                            menu.preferences.setLogin(false)
+                        }
                     }
                     if let error = menu.preferences.loginError { Text(error).font(.caption) }
                 }
@@ -1641,7 +1683,10 @@ struct ConnectionView: View {
             await publishLocalSignIn()
         }
         .onChange(of: syncWorkspaceSignIn) { _, enabled in
-            if !enabled { removePublishedSignIn() }
+            if !enabled {
+                removePublishedSignIn()
+                CloudLoginItem.apply(syncEnabled: false, published: false)
+            }
         }
         #endif
         .onChange(of: deviceCheckInteracting) { _, busy in
@@ -2145,6 +2190,8 @@ struct ConnectionView: View {
                 if endpoint.origin.scheme == "http", offersCloudSignIn {
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle("Sync Sign-in with iCloud", isOn: $syncWorkspaceSignIn)
+                        Text("While a sign-in is synced from this Mac, Heinzel opens at login. Switching sync off removes the login item that sync added.")
+                            .font(.footnote).foregroundStyle(ConnectionPalette.muted)
                         if syncWorkspaceSignIn, let syncStatus {
                             Text(syncStatus).font(.footnote).foregroundStyle(ConnectionPalette.muted)
                         }
@@ -3222,9 +3269,10 @@ struct ConnectionView: View {
         guard offersCloudSignIn, syncWorkspaceSignIn, let endpoint = service.publishingSession, endpoint.origin.scheme == "http", endpoint.token != nil else { return }
         while !Task.isCancelled, syncWorkspaceSignIn, service.publishingSession == endpoint {
             do {
-                let target = try await endpoint.sharedSignInOrigin()
+                let sharing = try await endpoint.sharedSignIn()
                 guard !Task.isCancelled, syncWorkspaceSignIn, service.publishingSession == endpoint else { return }
-                if let target {
+                switch sharing {
+                case .ready(let target):
                     let address = target.origin.absoluteString
                     if publishedWorkspaceOrigin != address { removePublishedSignIn() }
                     let item = RecentWorkspace(address: address, hostName: Host.current().localizedName, lastUsed: .now, source: .iCloud)
@@ -3240,10 +3288,14 @@ struct ConnectionView: View {
                     } else {
                         syncStatus = "iCloud Keychain couldn’t save the sign-in."
                     }
-                } else {
+                case .off:
                     removePublishedSignIn()
-                    syncStatus = "Enable private Tailscale sharing first."
+                    if publishedWorkspaceOrigin.isEmpty { syncStatus = "Enable private Tailscale sharing first." }
+                case .notReady:
+                    syncStatus = publishedWorkspaceOrigin.isEmpty ? "Enable private Tailscale sharing first."
+                        : "Private sharing isn’t ready. The synced sign-in is kept."
                 }
+                CloudLoginItem.apply(syncEnabled: true, published: !publishedWorkspaceOrigin.isEmpty)
             } catch {
                 guard !Task.isCancelled else { return }
                 syncStatus = "Checking private sharing…"

@@ -252,21 +252,33 @@ struct Endpoint: Equatable {
     }
 
     #if os(macOS)
-    func sharedSignInOrigin() async throws -> Endpoint? {
-        guard origin.scheme == "http", let token else { return nil }
+    enum SharedSignIn {
+        case ready(Endpoint)
+        case off
+        case notReady
+    }
+
+    func sharedSignIn() async throws -> SharedSignIn {
+        guard origin.scheme == "http", let token else { return .notReady }
         let (body, status) = try await readAuthenticatedAPI("api/tailscale/status")
-        guard status == 200, let sharing = try? JSONDecoder().decode(Sharing.self, from: body),
-              sharing.state == "ready", let address = sharing.origin,
+        let sharing = try? JSONDecoder().decode(Sharing.self, from: body)
+        switch CloudSharingPlan.decide(httpStatus: status, state: sharing?.state,
+                                       desiredEnabled: sharing?.desired_enabled) {
+        case .remove: return .off
+        case .keep: return .notReady
+        case .publish: break
+        }
+        guard let address = sharing?.origin,
               let target = Endpoint(address), target.token == nil, target.origin.scheme == "https",
               target.origin.host()?.hasSuffix(".ts.net") == true,
-              let remote = Endpoint(target.origin.absoluteString + "/#token=" + token) else { return nil }
+              let remote = Endpoint(target.origin.absoluteString + "/#token=" + token) else { return .notReady }
         // Serve can point at a different hz process on this Mac. Check the private
         // HTTPS endpoint accepts this exact sign-in before publishing it.
         async let localIdentity = readLifecycle()
         async let remoteIdentity = remote.readLifecycle()
         let (local, shared) = try await (localIdentity, remoteIdentity)
         guard local.instance == shared.instance else { throw ConnectionError.authentication }
-        return target
+        return .ready(target)
     }
 
     /// Ask this Mac's host for a named device token with the session token (`POST /api/_web/device`, ADR 0046).
@@ -291,6 +303,7 @@ struct Endpoint: Equatable {
     private struct Sharing: Decodable {
         let state: String
         let origin: String?
+        let desired_enabled: Bool?
     }
     #endif
 
@@ -574,5 +587,18 @@ struct ExternalLinkHandoff {
         if let openedAt, openedAt.duration(to: time) < .seconds(2) { return nil }
         openedAt = time
         return target
+    }
+}
+
+/// What one answer of `api/tailscale/status` means for the iCloud item this Mac published.
+enum CloudSharingPlan {
+    enum Action: Equatable { case publish, keep, remove }
+
+    /// Only sharing the owner switched off (`off` and no longer requested) removes the item. A requested but missing
+    /// mapping, a signed-out or silent Tailscale, an error reply or an unknown state is temporary: keep it.
+    static func decide(httpStatus: Int, state: String?, desiredEnabled: Bool?) -> Action {
+        guard httpStatus == 200 else { return .keep }
+        if state == "ready" { return .publish }
+        return state == "off" && desiredEnabled == false ? .remove : .keep
     }
 }

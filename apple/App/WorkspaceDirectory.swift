@@ -379,6 +379,28 @@ enum CloudSignInPlan {
     }
 }
 
+/// Whether iCloud sync adds or removes the app's own login item, so a publishing Mac comes back after a restart.
+enum CloudLoginItemPlan {
+    enum Status: Equatable { case notRegistered, enabled, requiresApproval, unknown }
+    enum Action: Equatable { case none, register, remember, unregister }
+
+    /// `settled`: sync or the owner already decided about the login item once, so a missing or unapproved item is the
+    /// owner's choice and stays. `addedBySync`: only such an item is removed when sync is switched off.
+    static let settledKey = "cloudLoginItemSettled"
+    static let addedBySyncKey = "cloudLoginItemAddedBySync"
+
+    static func decide(syncEnabled: Bool, published: Bool, status: Status,
+                       settled: Bool, addedBySync: Bool) -> Action {
+        guard syncEnabled else { return addedBySync && status == .enabled ? .unregister : .none }
+        guard published, !settled else { return .none }
+        switch status {
+        case .notRegistered: return .register
+        case .enabled, .requiresApproval: return .remember
+        case .unknown: return .none
+        }
+    }
+}
+
 private struct SyncedWorkspace: Codable {
     let workspace: RecentWorkspace
     let token: String
