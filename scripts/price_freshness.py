@@ -75,7 +75,8 @@ def fetch(url: str) -> str:
     """The text of one of the provider's documentation pages."""
     request = urllib.request.Request(url, headers={"User-Agent": "heinzel-price-check"})  # noqa: S310 - fixed HTTPS
     with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - fixed HTTPS URLs
-        return response.read(2 * 1024 * 1024).decode("utf-8")
+        body: bytes = response.read(2 * 1024 * 1024)
+    return body.decode("utf-8")
 
 
 def _shipped(pattern: str, text: str) -> str:
