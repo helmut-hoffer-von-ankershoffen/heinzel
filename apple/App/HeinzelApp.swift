@@ -839,7 +839,7 @@ struct ConnectionView: View {
         }
     }
     @State private var loadingWorkspace = false
-    @State private var workspaceBackground = Color("StartupBackground")
+    @State private var workspaceBackgrounds: [Int: Color] = [:]
     @State private var error: String?
     @State private var widgetClearFailed = false
     // A definitive missing enrollment route (404 on negotiate) for this workspace, page and scope only (0mdy).
@@ -1986,8 +1986,8 @@ struct ConnectionView: View {
                 loadFailure = message
             }
         }, appearance: { color in
-            guard self.endpoint == endpoint, loadRevision == revision else { return }
-            workspaceBackground = color
+            // A staged page paints before it is current, and WebKit does not repeat the colour then.
+            workspaceBackgrounds[revision] = color
         })
             .id(endpoint.url)
             .id(revision)
@@ -2009,7 +2009,7 @@ struct ConnectionView: View {
                 .opacity(obscured ? 0 : 1)
                 #if os(iOS)
                 .background {
-                    if !obscured { workspaceBackground.ignoresSafeArea(.container) }
+                    if !obscured { (workspaceBackgrounds[loadRevision] ?? Color("StartupBackground")).ignoresSafeArea(.container) }
                 }
                 #endif
                 .allowsHitTesting(!obscured)
