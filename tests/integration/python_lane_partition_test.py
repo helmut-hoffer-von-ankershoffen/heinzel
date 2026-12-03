@@ -55,6 +55,9 @@ def _make(tmp_path, platform, levels, *, execute=False, fail_serial=False):
         | {
             "PATH": f"{tools}:/usr/bin:/bin",
             "STEP_TIMEOUT": "77",
+            # The macOS CI cells export their own sessions; the contract here is the default pair.
+            "INTEGRATION_SESSIONS": "1 2",
+            "INTEGRATION_SHARDS": "2",
             "SERIAL_RETIREMENT_TEST": "foreign-selection",
             "TRACE": str(trace),
             "CALLS": str(calls),

@@ -303,8 +303,11 @@ def expected_jobs(event: str) -> dict[str, str]:
         *[f"make setup ({runner})" for runner in ("ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest")],
         *[
             f"Test ({runner}, Python 3.15, {level})"
-            for runner in ("ubuntu-24.04", "macos-latest")
-            for level in ("unit", "integration")
+            for runner, levels in (
+                ("ubuntu-24.04", ("unit", "integration")),
+                ("macos-latest", ("unit", "integration 1", "integration 2")),
+            )
+            for level in levels
         ],
         *[
             f"End-to-end {suite} ({runner})"
