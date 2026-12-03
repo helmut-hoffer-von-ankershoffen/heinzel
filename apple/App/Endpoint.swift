@@ -589,3 +589,16 @@ struct ExternalLinkHandoff {
         return target
     }
 }
+
+/// What one answer of `api/tailscale/status` means for the iCloud item this Mac published.
+enum CloudSharingPlan {
+    enum Action: Equatable { case publish, keep, remove }
+
+    /// Only sharing the owner switched off (`off` and no longer requested) removes the item. A requested but missing
+    /// mapping, a signed-out or silent Tailscale, an error reply or an unknown state is temporary: keep it.
+    static func decide(httpStatus: Int, state: String?, desiredEnabled: Bool?) -> Action {
+        guard httpStatus == 200 else { return .keep }
+        if state == "ready" { return .publish }
+        return state == "off" && desiredEnabled == false ? .remove : .keep
+    }
+}
