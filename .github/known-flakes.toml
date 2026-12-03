@@ -14,7 +14,7 @@
 # omr0c: on a loaded hosted macOS runner the MCP check's 10 s probe starves behind xcodebuild (candidate 46134258755,
 # attempt 1). The probe fix (no heinzel import, niced xcodebuild) is not on this line yet.
 [[known]]
-match = "Test (macos-latest, Python 3.15, integration)"
+match = "Test (macos-latest, Python 3.15, integration *)"
 signature = "Can't check: The MCP endpoint could not be authenticated and initialized"
 tests = ["tests/integration/mcp_http_check_test.py::test_cli_reads_token_only_from_stdin_and_reports_ownership_unverified"]
 bead = "omr0c"
