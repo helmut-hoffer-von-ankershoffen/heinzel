@@ -283,7 +283,7 @@ README_LOG = (
 def test_the_committed_registry_reruns_the_known_omr0c_candidate_flakes(rerun):
     entries = rerun.load_registry(rerun.REGISTRY.read_text(encoding="utf-8"), dt.date(2026, 11, 29))
     jobs = [
-        _job(1, "Test (macos-latest, Python 3.15, integration)", "failure"),
+        _job(1, "Test (macos-latest, Python 3.15, integration 2)", "failure"),
         _job(2, "End-to-end cli (macos-latest)", "failure"),
         _job(5, "CI OK", "failure"),
     ]

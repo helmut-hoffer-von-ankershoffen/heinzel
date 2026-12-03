@@ -482,7 +482,7 @@ jobs:
       contents: read
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') # Core candidate-only
-    name: Test (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.levels && format(', {0}', matrix.levels) || '' }})
+    name: Test (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.levels && format(', {0}', matrix.levels) || '' }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
     runs-on: ${{ matrix.os }}
     # Integration runs two 420-second sessions; macOS unit allows 600 seconds plus reporting and setup.
     timeout-minutes: ${{ (matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}
@@ -498,9 +498,10 @@ jobs:
         # One shard per level on Linux too: the whole suite ran 4m42-6m50 against the 420 s cap on 4 vCPU and hit it
         # under runner contention with every test passing (#585). Each shard keeps that same cap.
         levels: [unit, integration]
-        # macOS has 3 vCPU, so unit and integration run in separate cells.
+        # macOS has 3 vCPU, so unit and integration run in separate cells. Its two integration halves took 410 s and
+        # 300 s of their 420 s caps in one 15-minute job (0.9.64), so two cells each run two of four sessions.
         include:
-          ${{ fromJSON(needs.changes.outputs.lane == 'linux' && '[]' || github.event_name == 'pull_request' && needs.changes.outputs.full_ci != 'true' && '[]' || github.event_name == 'pull_request' && needs.changes.outputs.upgrade != 'true' && '[]' || github.event_name == 'schedule' && '[{"os":"macos-latest","python":"3.15","levels":"unit"},{"os":"macos-latest","python":"3.15","levels":"integration"}]' || '[{"os":"macos-latest","python":"3.15","levels":"unit"},{"os":"macos-latest","python":"3.15","levels":"integration"}]') }}
+          ${{ fromJSON(needs.changes.outputs.lane == 'linux' && '[]' || github.event_name == 'pull_request' && needs.changes.outputs.full_ci != 'true' && '[]' || github.event_name == 'pull_request' && needs.changes.outputs.upgrade != 'true' && '[]' || github.event_name == 'schedule' && '[{"os":"macos-latest","python":"3.15","levels":"unit"},{"os":"macos-latest","python":"3.15","levels":"integration","shard":"1","sessions":"1 2"},{"os":"macos-latest","python":"3.15","levels":"integration","shard":"2","sessions":"3 4"}]' || '[{"os":"macos-latest","python":"3.15","levels":"unit"},{"os":"macos-latest","python":"3.15","levels":"integration","shard":"1","sessions":"1 2"},{"os":"macos-latest","python":"3.15","levels":"integration","shard":"2","sessions":"3 4"}]') }}
     env:
       HZ_TEST_TIMEOUT_SCALE: "${{ contains(matrix.os, 'macos') && '3' || '1' }}" # hosted macOS runners are slower; Linux stays at 1
       # Unit-bearing cells need locked Node; integration-only dependency groups stay unchanged.
@@ -540,6 +541,8 @@ jobs:
           HZ_TEST_APPLE_DEBUG_BUILD: ${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && format('{0}/heinzel-apple-debug', runner.temp) || '' }}
           UV_NO_SYNC: "1" # use the test group just installed
           TEST_LEVELS: ${{ matrix.levels || 'unit or integration' }}
+          INTEGRATION_SESSIONS: ${{ matrix.sessions || '1 2' }}
+          INTEGRATION_SHARDS: ${{ matrix.sessions && '4' || '2' }}
           # Reduce contention with subprocesses and test I/O on four-CPU Linux unit runners.
           MAKEFLAGS: ${{ matrix.os == 'ubuntu-24.04' && matrix.levels == 'unit' && 'PARALLEL_WORKERS=3' || '' }}
           VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps

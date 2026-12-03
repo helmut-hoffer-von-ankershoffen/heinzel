@@ -42,6 +42,13 @@ def test_the_two_halves_cover_every_integration_file_once_and_alternate_in_sorte
     assert "unit/modules/user_chat_test.py" in halves  # the legacy-placed integration files are cut too
 
 
+def test_four_shards_cover_every_integration_file_once_for_the_two_macos_cells():
+    files = conftest.integration_files()
+    shards = [conftest.integration_half(name, 4) for name in files]
+    assert shards == [index % 4 + 1 for index in range(len(files))]
+    assert set(shards) == {1, 2, 3, 4}
+
+
 @pytest.mark.timeout(60)
 def test_real_collection_of_both_halves_is_disjoint_and_equals_the_whole_level():
     collected = _collect_all()
