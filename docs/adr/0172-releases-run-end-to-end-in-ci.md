@@ -81,6 +81,7 @@ Chosen option: **CI chain with bounded self-healing and policy-approved signing*
    archive` check, upload, processing wait (30 minutes), internal-group assignment, What to Test from the release
    notes; an existing build of the version is confirmed, never uploaded twice, so a dispatch again resumes. No `needs`
    edge leads from it to the verdict: Apple never delays or withholds an accepted release.
+   A failed tail dispatches a fresh run of itself, up to 3 runs per version; a rerun of failed jobs cannot count.
 5. **Signing approval by policy.** `macos-developer-id` and `app-store-connect` have no required reviewer; their
    deployment policy admits only the protected `main` branch. Before secrets are used, each signing job runs
    `scripts/release_signing_policy.py`: core repository, protected `refs/heads/main`, caller

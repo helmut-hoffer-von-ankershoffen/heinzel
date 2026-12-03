@@ -1636,6 +1636,19 @@ def test_the_older_tail_wait_never_holds_the_shared_latest_writer():
     assert "--wait" not in verdict["steps"][-1]["run"]
 
 
+def test_a_failed_tail_dispatches_a_fresh_run_and_stops_after_three():
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/release-tail.yml").read_text())["jobs"]
+    again = jobs["dispatch-again"]
+    assert again["if"] == "${{ failure() && !cancelled() && github.ref == 'refs/heads/main' }}"
+    assert {"publish", "acceptance", "verdict", "close-tail"} <= set(again["needs"])
+    assert again["permissions"] == {"actions": "write"}
+    script = again["steps"][0]["run"]
+    assert "-ge 3 ]" in script
+    assert script.index("exit 1") < script.index("gh workflow run release-tail.yml")
+
+
 def test_chain_identity_precedes_pr_open_and_uses_the_real_freeze_jobs_token():
     import yaml
 

@@ -166,6 +166,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
     },
     "release-tail.yml": {
         '[[ "$VERSION" =~': "refuses a tail off main, of no X.Y.Z, or of a release that is not published",
+        'runs="$(gh run list': "dispatches a failed tail again, up to three runs a version",
         'if curl -fsS -o /dev/null "https://pypi.org': "dispatches PyPI on the tag unless the version is there",
         'if gh release view "app-v': "dispatches the standard app composition unless it exists",
         "uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py": (
