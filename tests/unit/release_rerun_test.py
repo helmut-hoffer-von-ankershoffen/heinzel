@@ -107,7 +107,6 @@ def test_keeps_the_run_red_for_a_person(rerun, jobs, reason):
     ("changes", "reason"),
     [
         ({"run_attempt": 3}, "only attempts 1 to 2"),
-        ({"head_branch": "main"}, "not a release candidate"),
         ({"head_branch": "release/vnext"}, "not a release candidate"),
         ({"path": ".github/workflows/acceptance.yml"}, "not a CI run"),
         ({"conclusion": "success"}, "not a failure"),
@@ -334,6 +333,26 @@ def test_infrastructure_failures_are_rerun_on_any_branch_while_attempts_last(rer
 )
 def test_a_failure_that_judged_the_code_is_no_infrastructure(rerun, job):
     decision = rerun.decide(
-        _run(head_branch="main"), [job], [], lambda _job: "", lambda _job: ["The operation was canceled."]
+        _run(head_branch="chore/anything"), [job], [], lambda _job: "", lambda _job: ["The operation was canceled."]
     )
     assert not decision.rerun
+
+
+@pytest.mark.parametrize(
+    ("names", "attempt", "expected"),
+    [
+        (["macOS-specific tests"], 1, True),
+        (["macOS-specific tests", "End-to-end web-2"], 1, True),
+        (["macOS-specific tests", "End-to-end web-2", "Build"], 1, False),
+        (["Quarantine registry"], 1, False),
+        (["macOS-specific tests"], 2, False),
+    ],
+)
+def test_a_stray_failure_on_main_is_rerun_once(rerun, names, attempt, expected):
+    jobs = [
+        _stepped(index, name, ("Run make test", "failure")) | {"run_attempt": attempt}
+        for index, name in enumerate(names, 1)
+    ]
+    run = _run(head_branch="main", run_attempt=attempt)
+    decision = rerun.decide(run, jobs, [], lambda _job: "")
+    assert decision.rerun is expected, decision.reason

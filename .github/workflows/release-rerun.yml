@@ -1,7 +1,8 @@
 name: Release candidate rerun
 
 # Automatic failed-jobs reruns of a CI run (ADR 0172, scripts/release_rerun.py). An infrastructure failure (no runner,
-# or a fetch or artifact step) is rerun on any branch, on attempts 1 and 2. A release candidate's other failures are
+# or a fetch or artifact step) is rerun on any branch, on attempts 1 and 2. A stray failure of at most two jobs on main
+# is rerun once. A release candidate's other failures are
 # rerun once, on attempt 1, only when each matches an in-date KNOWN flake of .github/known-flakes.toml by job name and
 # log signature; an UNKNOWN failure stays red.
 # It runs the default branch's reviewed script and reads only the run's job metadata, annotations and logs: no code of
