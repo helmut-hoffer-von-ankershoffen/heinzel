@@ -147,7 +147,7 @@ def refresh(source: Path, now: datetime, get: Callable[[str], str] = fetch) -> l
 def main() -> int:
     """Exit 0 when the table may ship now, 1 with the refresh steps otherwise."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=SOURCE)
+    parser.add_argument("--source", type=Path, default=SOURCE, help="table to check (tests); never written")
     parser.add_argument("--now", type=datetime.fromisoformat, default=None, help="ISO time with offset (tests)")
     parser.add_argument("--refresh", action="store_true", help="renew the window if the provider's pages confirm it")
     args = parser.parse_args()
@@ -155,10 +155,11 @@ def main() -> int:
     if now.tzinfo is None:
         parser.error("--now needs a UTC offset")
     if args.refresh:
-        if unconfirmed := refresh(args.source, now.astimezone(UTC).replace(second=0, microsecond=0)):
+        # Only the shipped table is ever written: --source is for the read-only check.
+        if unconfirmed := refresh(SOURCE, now.astimezone(UTC).replace(second=0, microsecond=0)):
             print("error: not refreshed:\n  " + "\n  ".join(unconfirmed), file=sys.stderr)
             return 1
-        print(f"refreshed {args.source}: commit it before the cut")
+        print(f"refreshed {SOURCE}: commit it before the cut")
         return 0
     found = problem(*window(args.source), now.astimezone(UTC))
     if found:
