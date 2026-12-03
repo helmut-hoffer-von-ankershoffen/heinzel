@@ -53,6 +53,32 @@ def test_cli_exit_code_follows_the_window(tmp_path):
     assert "prices as of 2026-01-01" in stale.stderr
 
 
+def _pages(input_rate="0.4", retires="Jan 14, 2027"):
+    model = (
+        "- Default snapshot: `gpt-4.1-mini-2025-04-14`\n- 1,047,576 context window\n- 32,768 max output tokens\n"
+        f"| Input | ${input_rate} | 1M tokens |\n| Output | $1.6 | 1M tokens |\n"
+    )
+    deprecations = f"| **{retires}** | GPT-4.1 mini (`gpt-4.1-mini-2025-04-14`) | Deprecated | x | y |\n"
+    return {price_freshness.MODEL_PAGE: model, price_freshness.DEPRECATIONS_PAGE: deprecations}
+
+
+@pytest.mark.parametrize(
+    ("pages", "confirmed"),
+    [(_pages(), True), (_pages(input_rate="0.5"), False), (_pages(retires="Dec 31, 2026"), False)],
+)
+def test_the_window_is_renewed_only_when_the_provider_pages_confirm_the_table(tmp_path, pages, confirmed):
+    source = tmp_path / "_priced_model.py"
+    before = price_freshness.SOURCE.read_text(encoding="utf-8")
+    source.write_text(before, encoding="utf-8")
+    now = _priced_model.CHECKED + timedelta(days=2)
+    found = price_freshness.refresh(source, now, pages.__getitem__)
+    assert bool(found) is not confirmed
+    if confirmed:
+        assert price_freshness.window(source) == (now, now + timedelta(hours=72))
+    else:
+        assert source.read_text(encoding="utf-8") == before
+
+
 def test_a_malformed_table_is_refused(tmp_path):
     source = tmp_path / "_priced_model.py"
     source.write_text("CHECKED = 1\n", encoding="utf-8")
