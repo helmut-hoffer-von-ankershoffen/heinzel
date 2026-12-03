@@ -91,3 +91,8 @@ def test_release_script_runs_the_gate_for_core_only():
     gate = release.index("scripts/price_freshness.py")
     assert release.rfind('if [[ "${project%% *}" == "heinzel" ]]; then', 0, gate) != -1
     assert gate < release.index('git switch --quiet --create "release/$tag"')
+    # Stale: renewed from the provider's pages or the cut stops; the renewed table is part of the release.
+    block = release[gate : release.index("\nfi\n", gate)]
+    assert "scripts/price_freshness.py ||\n" in block
+    assert "scripts/price_freshness.py --refresh >&2 ||\n    die " in block
+    assert gate < release.index("git add --update")
