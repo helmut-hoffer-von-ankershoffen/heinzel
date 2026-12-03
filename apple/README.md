@@ -22,6 +22,8 @@ The start screen and Connection sheet show the same workspace list with the serv
 
 On a Mac signed for the same Apple Developer team as the iPhone app, **Sync Sign-in with iCloud** is on by default in the local workspace’s Connection pane. The Mac publishes its current sign-in through iCloud Keychain when private Tailscale sharing is ready. Select the workspace on your other devices to use its synced sign-in. If an already selected workspace is waiting for sign-in, Heinzel tries once when its iCloud credential arrives. This requires the same Apple Account and iCloud Keychain on those devices.
 
+The Mac keeps the synced sign-in while private sharing is temporarily not ready. It removes and revokes it only when you switch iCloud sync off or switch private sharing off; a changed sharing address replaces it. While a sign-in is synced from this Mac, the app registers itself to open at login, and switching sync off removes the login item that sync added. If you turn that item off in System Settings, the app does not turn it on again.
+
 On iPhone, touch and hold the connected row in Workspaces for **Share Workspace Link** and **Connection Help**. On Mac, use the Share icon in Workspace Connection. Builds with `HEINZEL_HTTPS_LINKS=YES` share a `https://heinzel.team/open/#server=…` Universal Link. Other builds share a `heinzel://connect?server=…` link. A new device signs in separately using the host's session link.
 
 In the local Mac app, turn on private sharing and choose **Copy app link** in the sharing pane. Recipients can open the custom-scheme link in the installed app and paste their private sign-in link.

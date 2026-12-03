@@ -41,6 +41,8 @@ def test_native_footer_rejects_untrusted_or_stale_geometry(tmp_path: Path) -> No
     assert "PASS: version refresh preserves offline cache and rejects superseded workspaces" in result.stdout
     assert "PASS: iCloud sign-in sync defaults on and keeps an explicit off" in result.stdout
     assert "PASS: iCloud sign-in uses a renewable device token" in result.stdout
+    assert "PASS: iCloud sign-in is removed only when private sharing is switched off" in result.stdout
+    assert "PASS: iCloud sync adds its login item once and respects the owner's choice" in result.stdout
     assert "PASS: the web version pane receives the app build and when it was first seen" in result.stdout
     assert "PASS: an iCloud-less build names its reason instead of an empty Keychain" in result.stdout
     assert "PASS: backend install source, channel and background service read only the report" in result.stdout

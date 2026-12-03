@@ -292,7 +292,46 @@ import Foundation
         precondition(CloudSignInPlan.decide(existingToken: "hzd_abc", publishedAt: stale, hostRefusedIt: false, now: now) == .mint)
         print("PASS: iCloud sign-in uses a renewable device token")
         print("PASS: iCloud sign-in sync defaults on and keeps an explicit off")
+        verifyCloudSharingPlan()
+        verifyCloudLoginItemPlan()
         verifyCloudSignInCapability()
+    }
+
+    private static func verifyCloudSharingPlan() {
+        precondition(CloudSharingPlan.decide(httpStatus: 200, state: "ready", desiredEnabled: true) == .publish)
+        precondition(CloudSharingPlan.decide(httpStatus: 200, state: "off", desiredEnabled: false) == .remove)
+        precondition(CloudSharingPlan.decide(httpStatus: 200, state: "off", desiredEnabled: true) == .keep,
+                     "requested sharing that Tailscale dropped is temporary")
+        precondition(CloudSharingPlan.decide(httpStatus: 200, state: "off", desiredEnabled: nil) == .keep)
+        for state in ["unavailable", "login-required", "blocked", "apply-required", "error", "future", nil] {
+            for desired in [true, false] {
+                precondition(CloudSharingPlan.decide(httpStatus: 200, state: state, desiredEnabled: desired) == .keep)
+            }
+        }
+        for status in [401, 403, 404, 500, 503] {
+            precondition(CloudSharingPlan.decide(httpStatus: status, state: "off", desiredEnabled: false) == .keep)
+        }
+        print("PASS: iCloud sign-in is removed only when private sharing is switched off")
+    }
+
+    private static func verifyCloudLoginItemPlan() {
+        func plan(_ status: CloudLoginItemPlan.Status, sync: Bool = true, published: Bool = true,
+                  settled: Bool = false, added: Bool = false) -> CloudLoginItemPlan.Action {
+            CloudLoginItemPlan.decide(syncEnabled: sync, published: published, status: status,
+                                      settled: settled, addedBySync: added)
+        }
+        precondition(plan(.notRegistered) == .register)
+        precondition(plan(.notRegistered, published: false) == .none)
+        precondition(plan(.notRegistered, settled: true) == .none, "an item the owner removed stays removed")
+        precondition(plan(.requiresApproval) == .remember, "an item turned off in System Settings is not re-enabled")
+        precondition(plan(.requiresApproval, settled: true, added: true) == .none)
+        precondition(plan(.enabled) == .remember)
+        precondition(plan(.unknown) == .none)
+        precondition(plan(.enabled, sync: false, settled: true, added: true) == .unregister)
+        precondition(plan(.enabled, sync: false, settled: true) == .none, "the owner's own login item stays")
+        precondition(plan(.requiresApproval, sync: false, settled: true, added: true) == .none)
+        precondition(plan(.notRegistered, sync: false) == .none)
+        print("PASS: iCloud sync adds its login item once and respects the owner's choice")
     }
 
     private static func verifyCloudSignInCapability() {

@@ -379,6 +379,41 @@ enum CloudSignInPlan {
     }
 }
 
+/// What one answer of `api/tailscale/status` means for the iCloud item this Mac published.
+enum CloudSharingPlan {
+    enum Action: Equatable { case publish, keep, remove }
+
+    /// Only sharing the owner switched off (`off` and no longer requested) removes the item. A requested but missing
+    /// mapping, a signed-out or silent Tailscale, an error reply or an unknown state is temporary: keep it.
+    static func decide(httpStatus: Int, state: String?, desiredEnabled: Bool?) -> Action {
+        guard httpStatus == 200 else { return .keep }
+        if state == "ready" { return .publish }
+        return state == "off" && desiredEnabled == false ? .remove : .keep
+    }
+}
+
+/// Whether iCloud sync adds or removes the app's own login item, so a publishing Mac comes back after a restart.
+enum CloudLoginItemPlan {
+    enum Status: Equatable { case notRegistered, enabled, requiresApproval, unknown }
+    enum Action: Equatable { case none, register, remember, unregister }
+
+    /// `settled`: sync or the owner already decided about the login item once, so a missing or unapproved item is the
+    /// owner's choice and stays. `addedBySync`: only such an item is removed when sync is switched off.
+    static let settledKey = "cloudLoginItemSettled"
+    static let addedBySyncKey = "cloudLoginItemAddedBySync"
+
+    static func decide(syncEnabled: Bool, published: Bool, status: Status,
+                       settled: Bool, addedBySync: Bool) -> Action {
+        guard syncEnabled else { return addedBySync && status == .enabled ? .unregister : .none }
+        guard published, !settled else { return .none }
+        switch status {
+        case .notRegistered: return .register
+        case .enabled, .requiresApproval: return .remember
+        case .unknown: return .none
+        }
+    }
+}
+
 private struct SyncedWorkspace: Codable {
     let workspace: RecentWorkspace
     let token: String
