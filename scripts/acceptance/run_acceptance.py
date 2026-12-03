@@ -8,6 +8,7 @@ import argparse
 import base64
 import csv
 import hashlib
+import http.client
 import json
 import os
 import platform
@@ -152,6 +153,7 @@ READY_DEADLINE = 600
 SHORT_DEADLINE = 60
 CASE_DEADLINE = 2400
 MAX_DOWNLOAD = 128 * 1024 * 1024
+FETCH_RETRY_PAUSES = (5, 20, 60)
 CASES = {
     "1": "fresh_curl",
     "2": "fresh_uvx",
@@ -296,12 +298,24 @@ def fetch(url, limit=MAX_DOWNLOAD, timeout=60):
     if parts.scheme != "https" or not (host in FETCH_HOSTS or host.endswith(".githubusercontent.com")):
         fail("Refusing to fetch from anywhere but the official release hosts")
     request = urllib.request.Request(url, headers={"User-Agent": "heinzel-acceptance"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed HTTPS URLs
-        if not response.url.startswith("https://"):
-            fail("A published artifact redirected away from HTTPS")
-        data = response.read(limit + 1)
+    data = read_url(request, limit, timeout)
     check(len(data) <= limit, "A published artifact exceeded its size bound")
     return data
+
+
+def read_url(request, limit, timeout):
+    """The response body. A network or server failure is retried; an HTTP answer below 500 is final at once."""
+    for pause in (*FETCH_RETRY_PAUSES, None):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed HTTPS URLs
+                if not response.url.startswith("https://"):
+                    fail("A published artifact redirected away from HTTPS")
+                return response.read(limit + 1)
+        except (OSError, http.client.HTTPException) as error:
+            if pause is None or (isinstance(error, urllib.error.HTTPError) and error.code < 500):
+                raise
+            print(f"fetch retry in {pause}s after {type(error).__name__}", file=sys.stderr)
+            time.sleep(pause)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
