@@ -4,6 +4,7 @@ import argparse
 import ast
 import contextlib
 import importlib.util
+import io
 import json
 import re
 import shutil
@@ -419,6 +420,63 @@ def test_only_the_named_edge_core_counts_and_public_runs_name_none(monkeypatch):
 def test_the_harness_fetches_only_from_official_release_hosts(url):
     with pytest.raises(BaseException, match="official release hosts"):
         harness.fetch(url)
+
+
+class _Body:
+    url = "https://pypi.org/pypi/heinzel/json"
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+    def read(self, _limit):
+        return b"ok"
+
+
+def _answers(monkeypatch, *outcomes):
+    calls, pauses = [], []
+
+    def urlopen(_request, timeout):
+        outcome = outcomes[len(calls)]
+        calls.append(timeout)
+        if outcome is None:
+            return _Body()
+        raise outcome
+
+    monkeypatch.setattr(harness.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(harness.time, "sleep", pauses.append)
+    return calls, pauses
+
+
+def _http_error(code):
+    return urllib.error.HTTPError(_Body.url, code, "no", Message(), io.BytesIO())
+
+
+@pytest.mark.parametrize("kind", ["handshake", "timeout", "server"])
+def test_a_fetch_retries_network_and_server_failures(monkeypatch, kind):
+    with contextlib.closing(_http_error(502)) as server:
+        failures = {
+            "handshake": urllib.error.URLError("The handshake operation timed out"),
+            "timeout": TimeoutError(),
+            "server": server,
+        }
+        calls, pauses = _answers(monkeypatch, failures[kind], None)
+        assert harness.fetch(_Body.url) == b"ok"
+    assert (len(calls), pauses) == (2, [5])
+
+
+def test_a_fetch_gives_up_after_its_retries_and_never_retries_a_refusal(monkeypatch):
+    calls, pauses = _answers(monkeypatch, *[TimeoutError()] * 4)
+    with pytest.raises(TimeoutError):
+        harness.fetch(_Body.url)
+    assert (len(calls), pauses) == (4, [5, 20, 60])
+    with contextlib.closing(_http_error(404)) as refusal:
+        calls, pauses = _answers(monkeypatch, refusal)
+        with pytest.raises(urllib.error.HTTPError):
+            harness.fetch(_Body.url)
+    assert (len(calls), pauses) == (1, [])
 
 
 def test_a_result_holding_an_object_still_writes(tmp_path):
