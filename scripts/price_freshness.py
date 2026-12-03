@@ -66,8 +66,8 @@ def problem(checked: datetime, until: datetime, now: datetime) -> str | None:
         f"the AI price table (prices as of {checked:%Y-%m-%d}) is outside its review window "
         f"{checked:%Y-%m-%d %H:%M} to {until:%Y-%m-%d %H:%M} UTC. Recheck the rates and the snapshot's retirement "
         "date on the pages named in src/heinzel/modules/heinzel/_priced_model.py, then set REVISION, CHECKED and "
-        "FRESH_UNTIL (72 hours later) with `python3 scripts/price_freshness.py --refresh` and ship that commit before "
-        "cutting the release."
+        "FRESH_UNTIL (72 hours later) with `python3 scripts/price_freshness.py --refresh`; the release cut does this "
+        "itself and ships the change in the release."
     )
 
 
@@ -159,7 +159,7 @@ def main() -> int:
         if unconfirmed := refresh(SOURCE, now.astimezone(UTC).replace(second=0, microsecond=0)):
             print("error: not refreshed:\n  " + "\n  ".join(unconfirmed), file=sys.stderr)
             return 1
-        print(f"refreshed {SOURCE}: commit it before the cut")
+        print(f"refreshed {SOURCE}")
         return 0
     found = problem(*window(args.source), now.astimezone(UTC))
     if found:
