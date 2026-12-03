@@ -703,6 +703,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
         "Plugin template": full and not site and not apple,
         "Heinzel Notifier (macOS app)": full and selected["notifier"],
         "macOS-specific tests": full and (selected["macos_full"] or surface) and (core or surface) and not site,
+        "macOS Apple build": full and (selected["macos_full"] or surface) and (core or surface) and not site,
         "Build": full and core,
         "Upgrade in place (published to candidate, Linux)": full and upgrade,
         "Plugin SDK candidate": full,

@@ -466,7 +466,7 @@ def ci_workflow() -> str:
     )
     text = re.sub(r"\n      - name: Unpack Heinzel Notifier into the package\n[^\n]*\n[^\n]*", "", text)
     text = re.sub(r"\n      - name: Check the wheel ships Heinzel Notifier\n[^\n]*\n[^\n]*", "", text)
-    text = text.replace(", notifier, macos-specific, macos-smoke, electron, build]", ", build]")
+    text = text.replace(", notifier, macos-specific, macos-apple, macos-smoke, electron, build]", ", build]")
     # Consumer compatibility belongs to core's public-contract release, never a plugin's own edit loop.
     text = re.sub(r"\n  consumer-(?:plan|check):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
     text = re.sub(r"\n  local-plugin-(?:plan|check):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
@@ -480,6 +480,7 @@ def ci_workflow() -> str:
         "template",
         "notifier",
         "macos-specific",
+        "macos-apple",
         "macos-smoke",
         "electron",
         "consumer-plan",
