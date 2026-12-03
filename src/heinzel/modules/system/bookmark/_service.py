@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 from heinzel import HeinzelError, Kernel
 from heinzel.kernel import clean_text
-from heinzel.modules.system.bookmark._fetch import fetch_favicon
+from heinzel.modules.system.bookmark._fetch import MAX_SVG_BYTES, SVG, fetch_favicon, is_svg
 from heinzel.modules.system.bookmark._models import Bookmark, BookmarkList
 
 MAX_ENTRIES = 2000
@@ -39,9 +39,10 @@ MAX_FAVICON_BYTES = 6000
 MAX_FAVICONS = 500
 FETCH_PER_CALL = 6
 """Origins one `fetch-favicons` asks at once; the navigation asks again for the rest."""
-RETRY_AFTER = 7 * 24 * 3600
-"""A site that offered no icon is asked again after a week, not on every listing."""
-_MISS = "miss"
+RETRY_AFTER = 24 * 3600
+"""A site that offered no icon is asked again after a day, not on every listing."""
+_MISS = "miss2"
+"""Renamed when hz learns to keep more icons, so sites that were missed before are asked again at once."""
 _IMAGES = {
     "image/png": (b"\x89PNG\r\n\x1a\n",),
     "image/jpeg": (b"\xff\xd8\xff",),
@@ -49,6 +50,8 @@ _IMAGES = {
     "image/x-icon": (b"\x00\x00\x01\x00",),
 }
 _SUFFIX = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/x-icon": "ico"}
+_CACHED = {**_SUFFIX, "image/svg+xml": "svg"}
+"""What the cache holds; a page hands over only the small raster kinds, hz itself also fetches an SVG."""
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
 type Node = dict[str, Any]
@@ -133,6 +136,13 @@ def origin_of(url: str) -> str:
 def _title(value: str, fallback: str) -> str:
     text = " ".join(clean_text(value).split())[:MAX_TITLE]
     return text or fallback
+
+
+def _keeps(media: str, data: bytes) -> bool:
+    """Whether `data` is an image of `media` that is small enough to cache."""
+    if media == SVG:
+        return len(data) <= MAX_SVG_BYTES and is_svg(data)
+    return media in _IMAGES and 0 < len(data) <= MAX_FAVICON_BYTES and data.startswith(_IMAGES[media])
 
 
 def favicon_image(value: str) -> tuple[str, bytes]:
@@ -444,12 +454,12 @@ class BookmarkService:
 
     def _favicon(self, origin: str) -> str | None:
         stem = self._icon_stem(origin)
-        for media, suffix in _SUFFIX.items():
+        for media, suffix in _CACHED.items():
             try:
                 data = (self._icons / f"{stem}.{suffix}").read_bytes()
             except OSError:
                 continue
-            if 0 < len(data) <= MAX_FAVICON_BYTES and data.startswith(_IMAGES[media]):
+            if _keeps(media, data):
                 return f"data:{media};base64,{base64.b64encode(data).decode()}"
         return None
 
@@ -516,7 +526,7 @@ class BookmarkService:
                 if icon is None:
                     self._keep_icon(tree, origin, _MISS, b"")
                 else:
-                    self._keep_icon(tree, origin, _SUFFIX[icon[0]], icon[1])
+                    self._keep_icon(tree, origin, _CACHED[icon[0]], icon[1])
             return self._view(tree)
 
     def _fetch_one(self, origin: str) -> tuple[str, bytes] | None:
@@ -524,9 +534,7 @@ class BookmarkService:
             icon = self._fetch(origin, MAX_FAVICON_BYTES)
         except Exception:  # noqa: BLE001 - one site's failure leaves its globe, never the others' icons
             return None
-        if icon is None or icon[0] not in _IMAGES or not icon[1].startswith(_IMAGES[icon[0]]):
-            return None
-        return icon if 0 < len(icon[1]) <= MAX_FAVICON_BYTES else None
+        return icon if icon is not None and _keeps(*icon) else None
 
     @property
     def file(self) -> Path:

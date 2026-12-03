@@ -657,8 +657,10 @@ describe("a favicon", () => {
   it("draws only a small data image, and the fallback for anything else or a broken one", () => {
     const { container, rerender } = render(<Favicon image="https://icons.example/x.png" />);
     expect(container.querySelector('[data-favicon="fallback"]')).not.toBeNull();
-    rerender(<Favicon image="data:image/svg+xml;base64,PHN2Zy8+" />);
+    rerender(<Favicon image="data:text/html;base64,PHN2Zy8+" />);
     expect(container.querySelector("img")).toBeNull();
+    rerender(<Favicon image="data:image/svg+xml;base64,PHN2Zy8+" />);
+    expect(container.querySelector("img")).toHaveAttribute("src", "data:image/svg+xml;base64,PHN2Zy8+");
     rerender(<Favicon image={ICON} />);
     const image = container.querySelector("img") as HTMLImageElement;
     expect(image).toHaveAttribute("src", ICON);

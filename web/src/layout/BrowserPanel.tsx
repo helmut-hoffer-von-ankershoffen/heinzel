@@ -14,6 +14,7 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 import { MENU_EVENT } from "@/about/menu";
 import { BookmarkBar } from "@/bookmarks/BookmarkStar";
 import { Favicon } from "@/bookmarks/Favicon";
+import { PageIcon } from "@/bookmarks/PageIcon";
 import { HeinzelFace } from "@/components/HeinzelFace";
 import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
@@ -541,6 +542,14 @@ export function BrowserPanel({
             </Button>
           </>
         )}
+        {/* The shown page's icon; none while another address is being typed. */}
+        {!addressEdited &&
+          target &&
+          (bookmarks ? (
+            <PageIcon url={target} favicon={current?.favicon} />
+          ) : (
+            current?.favicon && <Favicon image={current.favicon} />
+          ))}
         <input
           ref={addressInput}
           aria-label={t("browser.address")}

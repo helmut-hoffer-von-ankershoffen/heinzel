@@ -163,6 +163,8 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         var historyAttempt: Int?
         var navigationIdentity = NavigationIdentity<WKNavigation>()
         var status = "empty"
+        /// The page's own icon as a small PNG `data:` address, read once the page loaded.
+        var favicon: String?
     }
 
     private static let maxTabs = 8
@@ -340,11 +342,13 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
             "canGoBack": surface?.canGoBack == true, "canGoForward": surface?.canGoForward == true,
         ]
         result["tabs"] = tabs.map { tab in
-            [
+            var entry = [
                 "id": tab.id, "owner": "person", "selected": tab === selected, "status": tab.status,
                 "url": tab.status == "unavailable" ? "" : tab.view?.url?.absoluteString ?? "",
                 "title": tab.status == "unavailable" ? "" : String((tab.view?.title ?? "").prefix(200)),
             ] as [String: Any]
+            if tab.status != "unavailable", let favicon = tab.favicon { entry["favicon"] = favicon }
+            return entry
         }
         if let selected { result["selected"] = selected.id }
         if status != "unavailable", let url = surface?.url { result["url"] = url.absoluteString }
@@ -622,6 +626,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard tab.navigationIdentity.start(navigation, url: webView.url) else { return }
         if tab === selected { pageRevision &+= 1 }
         tab.status = "loading"
+        tab.favicon = nil
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -630,6 +635,40 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         tab.historyAttempt = nil
         if tab.status == "loading" { tab.status = "ready" }
         if tab === selected { pageRevision &+= 1 }
+        readFavicon(tab, webView)
+    }
+
+    /// Reads the icon in an isolated world inside the guest, so it loads under the page's own proxy and rules. Drawing
+    /// it on a canvas turns any image, SVG included, into a small PNG; a cross-origin one taints the canvas and is left.
+    private static let faviconScript = """
+    const named = [...document.querySelectorAll('link[rel~="icon" i]')].map((link) => link.href);
+    for (const url of [...named, new URL("/favicon.ico", location.href).href].slice(0, 4)) {
+        try {
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 32;
+            canvas.getContext("2d").drawImage(image, 0, 0, 32, 32);
+            const data = canvas.toDataURL("image/png");
+            if (data.length <= 8022) return data;
+        } catch {}
+    }
+    return null;
+    """
+
+    private func readFavicon(_ tab: Tab, _ view: WKWebView) {
+        let page = view.url
+        view.callAsyncJavaScript(
+            Self.faviconScript, arguments: [:], in: nil, in: .world(name: "heinzel-favicon")
+        ) { [weak self, weak tab, weak view] result in
+            // A later navigation or a replaced view owns the tab now.
+            guard let self, let tab, let view, tab.view === view, view.url == page,
+                  case let .success(value) = result, let data = value as? String,
+                  data.hasPrefix("data:image/png;base64,") else { return }
+            tab.favicon = data
+            if tab === self.selected { self.pageRevision &+= 1 }
+        }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
