@@ -790,6 +790,36 @@ jobs:
           UV_NO_SYNC: "1"
           VERBOSE: "1"
         run: make test-macos-specific
+
+  macos-apple:
+    permissions:
+      contents: read
+    name: macOS Apple build
+    needs: changes
+    if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
+    runs-on: macos-latest
+    timeout-minutes: 10 # apart from macOS-specific tests: together they outran one 10-minute cap
+    env:
+      HZ_TEST_TIMEOUT_SCALE: "3"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
+      - name: Install what the tests need, and no more
+        run: |
+          uv sync --frozen --no-build --no-dev --group test --group build --no-install-package pyyaml
+          bash scripts/bootstrap-pyyaml.sh
+      - run: uv run --frozen --no-sync --no-build python scripts/ci_node.py
+      - name: Select Xcode with the macOS 15 SDK or newer
+        run: |
+          echo 'DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer' >> "$GITHUB_ENV"
+          DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -version
+          DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun --sdk macosx --show-sdk-version
       - name: Run Apple fixtures without skips
         run: make test-apple-ci
       - name: Compile the unsigned Swift Mac Release target
@@ -1508,7 +1538,7 @@ jobs:
       contents: read
     name: CI OK
     if: always() && (github.event_name != 'push' || needs.admission.outputs.full != 'false')
-    needs: [admission, batch-full, dependency-review, commits, changes, lint, secrets, setup, audit, test, coverage, perf, site-tests, e2e, template, notifier, macos-specific, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-ratings, macos-main]
+    needs: [admission, batch-full, dependency-review, commits, changes, lint, secrets, setup, audit, test, coverage, perf, site-tests, e2e, template, notifier, macos-specific, macos-apple, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-ratings, macos-main]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -1566,10 +1596,10 @@ jobs:
           PLUGIN_PATHS: ${{ needs.changes.outputs.plugins }}
           LANE: ${{ needs.changes.outputs.lane }} # main lanes
         run: |
-          required=(admission changes lint secrets setup audit test coverage perf e2e template notifier macos-specific electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry)
+          required=(admission changes lint secrets setup audit test coverage perf e2e template notifier macos-specific macos-apple electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry)
           case "${LANE:-all}" in # main lanes
             linux) required=(admission changes lint secrets setup audit test coverage perf e2e template electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry macos-main) ;; # main lanes
-            macos) required=(admission changes secrets setup test e2e notifier macos-specific electron build quarantine-registry) ;; # main lanes
+            macos) required=(admission changes secrets setup test e2e notifier macos-specific macos-apple electron build quarantine-registry) ;; # main lanes
           esac # main lanes
           if [ "$EVENT" = pull_request ]; then required+=(commits dependency-review); fi
           if [ "${PLUGINS:-False}" = True ]; then required+=(local-plugin-check); fi
@@ -1580,7 +1610,7 @@ jobs:
             # An Apple-only or prose-only pull request (contexts.toml, level L0) skips the Python jobs; macos-specific
             # does not run next to site_only.
             required=(admission changes lint secrets commits dependency-review quarantine-registry)
-            if [ "${SITE_ONLY:-false}" = true ]; then required+=(site-tests); else required+=(macos-specific); fi
+            if [ "${SITE_ONLY:-false}" = true ]; then required+=(site-tests); else required+=(macos-specific macos-apple); fi
           elif [ "${CORE:-true}" != true ]; then
             # No core workload: keep policy, selected plugin jobs, and the macOS dispatch on main.
             required=(admission changes secrets quarantine-registry)
@@ -1595,7 +1625,7 @@ jobs:
             if [ "${SITE_ONLY:-false}" = true ]; then drop test coverage perf e2e template; required+=(site-tests); fi
             [ "${NOTIFIER:-true}" = true ] || drop notifier
             [ "${ELECTRON:-true}" = true ] || drop electron
-            [ "${MACOS_FULL:-true}" = true ] || drop macos-specific
+            [ "${MACOS_FULL:-true}" = true ] || drop macos-specific macos-apple
             [ "${CONTRACTS:-true}" = true ] || drop consumer-plan consumer-check
             [ "${PLUGIN_PATHS:-true}" = true ] || [ "${CONTRACTS:-true}" = true ] || drop local-plugin-plan
           fi

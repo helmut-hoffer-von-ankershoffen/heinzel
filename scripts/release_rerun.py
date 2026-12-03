@@ -11,6 +11,9 @@ An infrastructure failure is rerun on any branch, on attempts 1 and 2: GitHub ne
 step that fetches or stores something from GitHub (set up, checkout, artifact upload or download) failed, so no code of
 the run was judged. A rerun counts (owner decision 2026-12-02).
 
+A run on main in which at most MAIN_JOBS jobs failed for any other reason is rerun once, on attempt 1: a red main
+stops every merge, and a test that fails twice is a real failure (owner decision 2026-12-03). Wider failures stay red.
+
 A candidate with any other failure is rerun only when all of these hold: the run is CI (`.github/workflows/ci.yml`) on
 a `release/v*` branch, it completed with `failure` on attempt 1, and every failed job of attempt 1 other than the `CI
 OK` aggregate matches an in-date registry entry by job name and by the entry's signature in that job's log, and every
@@ -60,6 +63,8 @@ NODE = re.compile(r"tests/[A-Za-z0-9_/]+\.py::\S+")
 FAILED = frozenset({"failure", "timed_out", "cancelled", "startup_failure"})
 AGGREGATES = frozenset({"CI OK"})
 NEVER = frozenset({"Release candidate source", "Quarantine registry"})
+MAIN_JOBS = 2
+"""More failed jobs than this on main are a broken commit, not a stray failure."""
 AUTO_ATTEMPTS = 1  # automatic reruns of a known flake per candidate run
 INFRA_ATTEMPTS = 2  # automatic reruns of an infrastructure failure per run: the publisher's limit leaves exactly these
 NO_RUNNER = "was not acquired by Runner"  # GitHub's annotation on a job no hosted runner ever took
@@ -223,6 +228,17 @@ def _not_a_known_candidate(run: dict[str, Any], failed: list[dict[str, Any]]) ->
     return None
 
 
+def _stray_main_failure(run: dict[str, Any], failed: list[dict[str, Any]]) -> bool:
+    """Whether main's first attempt failed in so few jobs that one rerun is due."""
+    return (
+        run.get("head_branch") == "main"
+        and run.get("run_attempt") == 1
+        and run.get("conclusion") == "failure"
+        and len(failed) <= MAIN_JOBS
+        and not any(job.get("name") in NEVER for job in failed)
+    )
+
+
 def decide(
     run: dict[str, Any],
     jobs: list[dict[str, Any]],
@@ -237,10 +253,14 @@ def decide(
     if not failed:
         return refuse("no failed job besides the aggregate: a person looks")
     infra = {str(job.get("name")): why for job in failed if (why := infrastructure(job, notes_of)) is not None}
-    if len(infra) == len(failed):
-        listed = ", ".join(f"{name}: {why}" for name, why in sorted(infra.items()))
-        return Decision(rerun=True, reason=f"every failure is infrastructure: {listed}", known={})
     failed = [job for job in failed if str(job.get("name")) not in infra]
+    if not failed or _stray_main_failure(run, failed):
+        listed = ", ".join(f"{name}: {why}" for name, why in sorted(infra.items()))
+        stray = ", ".join(sorted(str(job.get("name")) for job in failed))
+        reason = (
+            f"main's first attempt, rerun once: {stray}" if failed else f"every failure is infrastructure: {listed}"
+        )
+        return Decision(rerun=True, reason=reason, known={})
     if why := _not_a_known_candidate(run, failed):
         return refuse(why)
     known: dict[str, str] = {}

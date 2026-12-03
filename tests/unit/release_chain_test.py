@@ -249,8 +249,8 @@ def test_main_refuses_incomplete_or_nonexecuting_jobs(damage):
         ),
         (9, "macOS-specific tests", "Run make notifier"),
         (9, "macOS-specific tests", "Tests that only exercise macOS behaviour (marker macos_specific)"),
-        (9, "macOS-specific tests", "Run Apple fixtures without skips"),
-        (9, "macOS-specific tests", "Compile the unsigned Swift Mac Release target"),
+        (9, "macOS Apple build", "Run Apple fixtures without skips"),
+        (9, "macOS Apple build", "Compile the unsigned Swift Mac Release target"),
         (7, "Performance tests", "Run make test-perf"),
         (7, "Plugin template", "Run make template-test AUDIT=1"),
         (
@@ -1634,6 +1634,19 @@ def test_the_older_tail_wait_never_holds_the_shared_latest_writer():
     assert [name for name, job in jobs.items() if "concurrency" in job] == ["verdict"]
     assert [name for name, job in jobs.items() if job["permissions"].get("contents") == "write"] == ["verdict"]
     assert "--wait" not in verdict["steps"][-1]["run"]
+
+
+def test_a_failed_tail_dispatches_a_fresh_run_and_stops_after_three():
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/release-tail.yml").read_text())["jobs"]
+    again = jobs["dispatch-again"]
+    assert again["if"] == "${{ failure() && !cancelled() && github.ref == 'refs/heads/main' }}"
+    assert {"publish", "acceptance", "verdict", "close-tail"} <= set(again["needs"])
+    assert again["permissions"] == {"actions": "write"}
+    script = again["steps"][0]["run"]
+    assert "-ge 3 ]" in script
+    assert script.index("exit 1") < script.index("gh workflow run release-tail.yml")
 
 
 def test_chain_identity_precedes_pr_open_and_uses_the_real_freeze_jobs_token():

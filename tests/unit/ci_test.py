@@ -166,6 +166,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
     },
     "release-tail.yml": {
         '[[ "$VERSION" =~': "refuses a tail off main, of no X.Y.Z, or of a release that is not published",
+        'runs="$(gh run list': "dispatches a failed tail again, up to three runs a version",
         'if curl -fsS -o /dev/null "https://pypi.org': "dispatches PyPI on the tag unless the version is there",
         'if gh release view "app-v': "dispatches the standard app composition unless it exists",
         "uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py": (
@@ -3266,10 +3267,11 @@ def test_release_prs_keep_diagnostics_and_apple_ci_is_required():
     for name, job in jobs.items():
         if name.startswith("stop-after-"):
             assert "!startsWith(github.head_ref, 'release/')" in job["if"]
-    steps = jobs["macos-specific"]["steps"]
+    steps = jobs["macos-apple"]["steps"]
     assert any(step.get("run") == "make test-apple-ci" for step in steps)
     assert any(step.get("run") == "make build-apple-ci" for step in steps)
-    assert "macos-specific" in jobs["ci-ok"]["needs"]
+    assert {"macos-specific", "macos-apple"} <= set(jobs["ci-ok"]["needs"])
+    assert jobs["macos-apple"]["if"] == jobs["macos-specific"]["if"]  # split for the time cap, never narrowed
     recipe = (REPO / "Makefile").read_text()
     assert "CODE_SIGNING_ALLOWED=NO" in recipe
     assert "scripts/check_apple_ci.py reports/apple-ci.xml" in recipe
@@ -3308,7 +3310,7 @@ def test_the_nightly_selects_and_runs_the_full_macos_matrix_end_to_end(tmp_path,
     outputs = dict(line.split("=", 1) for line in raw)
     outputs["full_ci"] = "true"
     outputs["scheduled_maintenance"] = "true"
-    required = ("setup", "test", "e2e", "notifier", "macos-specific", "electron", "coverage", "template")
+    required = ("setup", "test", "e2e", "notifier", "macos-specific", "macos-apple", "electron", "coverage", "template")
     for name in required:
         assert _evaluate_if(jobs[name]["if"], "schedule", outputs), name
     for name in ("setup", "e2e", "electron"):
@@ -3316,11 +3318,11 @@ def test_the_nightly_selects_and_runs_the_full_macos_matrix_end_to_end(tmp_path,
     assert len(_macos_include(jobs["test"]["strategy"]["matrix"], "schedule")) == 2
     complete = next(step for step in jobs["ci-ok"]["steps"] if step.get("name", "").startswith("Require the complete"))
     assert "if" not in complete  # the nightly requires the whole direct workload, macOS lanes included
-    for name in ("setup", "test", "e2e", "notifier", "macos-specific", "electron"):
+    for name in ("setup", "test", "e2e", "notifier", "macos-specific", "macos-apple", "electron"):
         assert name in complete["run"]
 
 
-MACOS_JOBS = ("notifier", "macos-specific")
+MACOS_JOBS = ("notifier", "macos-specific", "macos-apple")
 LINUX_ONLY_JOBS = (
     "lint", "audit", "coverage", "perf", "site-tests", "template", "core-wheel", "local-plugin-plan", "consumer-plan",
     "release-candidate-source",

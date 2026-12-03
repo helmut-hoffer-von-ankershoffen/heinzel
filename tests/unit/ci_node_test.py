@@ -146,7 +146,7 @@ def test_python_cells_and_apple_build_select_locked_node():
     )
     assert selected["if"] == "matrix.levels != 'integration'"
     assert "if" not in next(step for step in test["steps"] if "bootstrap-pyyaml.sh" in step.get("run", ""))
-    apple_steps = jobs["macos-specific"]["steps"]
+    apple_steps = jobs["macos-apple"]["steps"]
     apple_sync = next(i for i, step in enumerate(apple_steps) if step.get("run", "").startswith("uv sync"))
     apple_node = next(i for i, step in enumerate(apple_steps) if "scripts/ci_node.py" in step.get("run", ""))
     apple_build = next(i for i, step in enumerate(apple_steps) if step.get("run") == "make build-apple-ci")
@@ -155,7 +155,7 @@ def test_python_cells_and_apple_build_select_locked_node():
     assert "if" not in apple_steps[apple_node]
     assert apple_sync < apple_node < apple_build
     for name, job in jobs.items():
-        if name not in {"test", "coverage", "macos-specific"}:
+        if name not in {"test", "coverage", "macos-specific", "macos-apple"}:
             assert not any("scripts/ci_node.py" in step.get("run", "") for step in job.get("steps", [])), name
 
 

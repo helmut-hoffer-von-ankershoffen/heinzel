@@ -147,11 +147,12 @@ def _compile(tmp_path: Path, name: str, *sources: str) -> Path:
     return binary
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="Swift fixture requires macOS")
-@pytest.mark.timeout(func_only=True)
-def test_directory_status_is_live_sorted_and_recovers_without_the_user(tmp_path: Path) -> None:
-    binary = _compile(
-        tmp_path,
+@pytest.fixture(scope="module")
+def directory_status_is_live_sorted_and_recovers_without_the_user_probe(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Path:
+    return _compile(
+        tmp_path_factory.mktemp("probe"),
         "directory-status",
         "apple/App/BrowserNetwork.swift",
         "apple/App/Endpoint.swift",
@@ -159,6 +160,14 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(tmp_path:
         "apple/App/WorkspaceDirectoryRow.swift",
         "apple/tests/WorkspaceDirectoryStatusTests.swift",
     )
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Swift fixture requires macOS")
+@pytest.mark.timeout(func_only=True)
+def test_directory_status_is_live_sorted_and_recovers_without_the_user(
+    directory_status_is_live_sorted_and_recovers_without_the_user_probe: Path,
+) -> None:
+    binary = directory_status_is_live_sorted_and_recovers_without_the_user_probe
     result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=scaled(20))
     assert result.returncode == 0, result.stderr
     for line in (
@@ -174,15 +183,20 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(tmp_path:
         assert line in result.stdout
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI and AppKit")
-@pytest.mark.timeout(func_only=True)
-def test_start_screen_actions_logo_and_title_line_up(tmp_path: Path) -> None:
-    binary = _compile(
-        tmp_path,
+@pytest.fixture(scope="module")
+def start_screen_actions_logo_and_title_line_up_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return _compile(
+        tmp_path_factory.mktemp("probe"),
         "start-alignment",
         "apple/App/WorkspaceDirectoryRow.swift",
         "apple/tests/WorkspaceStartAlignmentTests.swift",
     )
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI and AppKit")
+@pytest.mark.timeout(func_only=True)
+def test_start_screen_actions_logo_and_title_line_up(start_screen_actions_logo_and_title_line_up_probe: Path) -> None:
+    binary = start_screen_actions_logo_and_title_line_up_probe
     logo = ROOT / "apple/Shared/Brand.xcassets/HeinzelCrew.imageset/HeinzelCrew.svg"
     result = subprocess.run([str(binary), str(logo)], capture_output=True, text=True, check=False, timeout=scaled(30))
     assert result.returncode == 0, result.stderr
@@ -190,15 +204,22 @@ def test_start_screen_actions_logo_and_title_line_up(tmp_path: Path) -> None:
     assert "PASS: the logo ink and title block share a centre and the rows' leading inset" in result.stdout
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI and AppKit")
-@pytest.mark.timeout(func_only=True)
-def test_information_is_a_property_list_that_copies_in_full(tmp_path: Path) -> None:
-    binary = _compile(
-        tmp_path,
+@pytest.fixture(scope="module")
+def information_is_a_property_list_that_copies_in_full_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return _compile(
+        tmp_path_factory.mktemp("probe"),
         "information-list",
         "apple/App/WorkspaceInformationSurface.swift",
         "apple/tests/WorkspaceInformationListTests.swift",
     )
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI and AppKit")
+@pytest.mark.timeout(func_only=True)
+def test_information_is_a_property_list_that_copies_in_full(
+    information_is_a_property_list_that_copies_in_full_probe: Path,
+) -> None:
+    binary = information_is_a_property_list_that_copies_in_full_probe
     result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=scaled(30))
     assert result.returncode == 0, result.stderr
     assert "PASS: Information text shortens for display and copies every value in full" in result.stdout
