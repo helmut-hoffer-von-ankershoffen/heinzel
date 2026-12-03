@@ -481,6 +481,8 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
         required["macOS-specific tests"] = (
             "Run make notifier",
             "Tests that only exercise macOS behaviour (marker macos_specific)",
+        )
+        required["macOS Apple build"] = (
             "Run Apple fixtures without skips",
             "Compile the unsigned Swift Mac Release target",
         )

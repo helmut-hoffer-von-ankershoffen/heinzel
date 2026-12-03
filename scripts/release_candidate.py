@@ -293,6 +293,7 @@ def expected_jobs(event: str) -> dict[str, str]:
         "Performance tests",
         "Heinzel Notifier (macOS app)",
         "macOS-specific tests",
+        "macOS Apple build",
         "Public contract consumers",
         "Build",
         "Upgrade in place (published to candidate, Linux)",
