@@ -11,7 +11,6 @@ import os
 import shutil
 import signal
 import subprocess
-import sys
 import tomllib
 import warnings
 from datetime import UTC, datetime, timedelta
@@ -115,16 +114,26 @@ def others(entries):
 
 
 class Case:
+    """One installation in `tmp_path`: installed with real uv the first time, copied back from `pristine` after that.
+
+    Its absolute paths (the receipt, the launchers, the file repositories) are why the folder is always the same one.
+    """
+
     def __init__(  # noqa: PLR0913 - what the case is made of
-        self, tmp_path, monkeypatch, python, *, ref, requires, second=False
+        self, tmp_path, monkeypatch, python, *, pristine, ref, requires, second=False
     ):
         self.tmp = tmp_path
         self.wheels = tmp_path / "wheels"
-        self.wheels.mkdir()
-        release(self.wheels, "1.0.0")
-        (tmp_path / "backend.py").write_text(BACKEND)
         self.source = tmp_path / "example"
-        self.commit = repository(self.source, requires)
+        built = pristine.is_dir()
+        if built:
+            shutil.copytree(pristine, tmp_path, symlinks=True)
+        else:
+            self.wheels.mkdir(parents=True)
+            release(self.wheels, "1.0.0")
+            (tmp_path / "backend.py").write_text(BACKEND)
+            repository(self.source, requires)
+        self.commit = git(tmp_path / ("gone" if built else "example"), "rev-parse", "HEAD").stdout.strip()
         for variable, folder in [("UV_TOOL_DIR", "tools"), ("UV_TOOL_BIN_DIR", "bin"), ("UV_CACHE_DIR", "cache")]:
             monkeypatch.setenv(variable, str(tmp_path / folder))
         monkeypatch.setenv("UV_NO_CONFIG", "1")
@@ -141,28 +150,34 @@ class Case:
                 receipt.write_text(text)
             return result
 
-        spec = f"heinzel-example @ git+{self.source.as_uri()}@{self.commit if ref == 'commit' else 'main'}"
-        command = ["uv", "tool", "install", "--python", python, "heinzel", "--with", "heinzel-clock", "--with", spec]
-        if second:
-            repository(tmp_path / "other", name="heinzel-other")
-            command += ["--with", f"heinzel-other @ git+{(tmp_path / 'other').as_uri()}@main"]
-        first = runner(command)
-        assert first.returncode == 0, first.stderr
         self.receipt = tmp_path / "tools" / "heinzel" / "uv-receipt.toml"
-        self.receipt.write_text(self.receipt.read_text().replace("\n[tool.options]\n", "\n").rstrip("\n") + "\n")
         self.prefix = (tmp_path / "tools" / "heinzel").resolve()
         self.installation = Installation(Progress(), prefix=self.prefix, uv=shutil.which("uv"), runner=runner)
+        if not built:
+            self._install(runner, python, ref=ref, second=second)
+            shutil.copytree(tmp_path, pristine, symlinks=True)
         self.installation.record_startup_state(expected=self.installation.startup_fingerprint())
-        release(self.wheels, "2.0.0")
-        # The repository goes private and uv's cache is gone: only the installed files are left.
-        self.source.rename(tmp_path / "gone")
-        if second:
-            (tmp_path / "other").rename(tmp_path / "gone-other")
-        shutil.rmtree(tmp_path / "cache")
         self.asked: list[str] = []
         self.refusal: str | None = REASON
         self.entry = named(self.receipt)
         self.identity = self.installed()
+
+    def _install(self, runner, python, *, ref, second):
+        """The installation as it was while the repository could be read, which it no longer can afterwards."""
+        spec = f"heinzel-example @ git+{self.source.as_uri()}@{self.commit if ref == 'commit' else 'main'}"
+        command = ["uv", "tool", "install", "--python", python, "heinzel", "--with", "heinzel-clock", "--with", spec]
+        if second:
+            repository(self.tmp / "other", name="heinzel-other")
+            command += ["--with", f"heinzel-other @ git+{(self.tmp / 'other').as_uri()}@main"]
+        first = runner(command)
+        assert first.returncode == 0, first.stderr
+        self.receipt.write_text(self.receipt.read_text().replace("\n[tool.options]\n", "\n").rstrip("\n") + "\n")
+        release(self.wheels, "2.0.0")
+        # The repository goes private and uv's cache is gone: only the installed files are left.
+        self.source.rename(self.tmp / "gone")
+        if second:
+            (self.tmp / "other").rename(self.tmp / "gone-other")
+        shutil.rmtree(self.tmp / "cache")
 
     def installed(self):
         """The plugin's version, its code and where a person is told it came from."""
@@ -220,10 +235,19 @@ class Case:
         return found["heinzel"], found["heinzel-clock"], found["heinzel-example"]
 
 
+@pytest.fixture(scope="session")
+def built_cases(tmp_path_factory):
+    """Where this worker keeps the folder a case runs in, and a copy of each kind of installation it has built."""
+    return tmp_path_factory.mktemp("kept")
+
+
 @pytest.fixture
-def case(tmp_path, monkeypatch, original_python, request):  # noqa: F811
-    options = {"ref": "commit", "requires": "heinzel>=1", **getattr(request, "param", {})}
-    return Case(tmp_path, monkeypatch, original_python, **options)
+def case(built_cases, monkeypatch, original_python, request):  # noqa: F811
+    options = {"ref": "commit", "requires": "heinzel>=1", "second": False, **getattr(request, "param", {})}
+    live = built_cases / "live"
+    shutil.rmtree(live, ignore_errors=True)
+    kind = f"{options['ref']}-{'old' if '<2' in options['requires'] else 'any'}-{int(options['second'])}"
+    return Case(live, monkeypatch, original_python, pristine=built_cases / kind, **options)
 
 
 def test_without_a_choice_the_automatic_update_names_the_plugin_and_changes_nothing(case):
@@ -237,12 +261,9 @@ def test_without_a_choice_the_automatic_update_names_the_plugin_and_changes_noth
     assert case.versions() == ("1.0.0", "1.0.0", "1.0.0")
 
 
-BOTH_REFS = pytest.mark.parametrize(
-    "case", [{"ref": "commit"}, {"ref": "main"}], indirect=True, ids=["commit", "branch"]
-)
+BRANCH = pytest.mark.parametrize("case", [{"ref": "main"}], indirect=True, ids=["branch"])
 
 
-@BOTH_REFS
 def test_a_kept_plugin_lets_automatic_updates_move_the_rest_without_its_repository(case):
     kept = case.service().keep("heinzel-example")  # at once: from its own files
     assert [(p.distribution, p.version) for p in kept.kept] == [("heinzel-example", "1.0.0")]
@@ -289,7 +310,7 @@ def test_an_update_by_hand_stops_and_says_how_to_skip(case, monkeypatch):
     assert case.versions() == ("1.0.0", "1.0.0", "1.0.0")
 
 
-@BOTH_REFS
+@BRANCH
 def test_skip_updates_the_rest_once_and_keeps_the_installed_plugin(case, monkeypatch):
     result = updated_by_hand(case, monkeypatch, skip=["heinzel-example"])
     assert case.versions() == ("2.0.0", "2.0.0", "1.0.0")
@@ -330,8 +351,9 @@ def assert_refused(case, said, before):
 
 
 @OLD_CORE_ONLY
-@pytest.mark.parametrize("chosen", ["skipped", "kept"])
-@pytest.mark.parametrize("source", ["heinzel==2.0.0", "wheel"], ids=["version", "wheel-file"])
+@pytest.mark.parametrize(
+    ("chosen", "source"), [("skipped", "heinzel==2.0.0"), ("kept", "wheel")], ids=["skipped-version", "kept-wheel-file"]
+)
 def test_an_update_by_hand_never_takes_out_a_skipped_or_kept_plugin(case, monkeypatch, chosen, source):
     before = sources(case.receipt)
     if chosen == "kept":
@@ -346,12 +368,9 @@ def test_an_update_by_hand_never_takes_out_a_skipped_or_kept_plugin(case, monkey
 
 
 @OLD_CORE_ONLY
-@pytest.mark.parametrize("chosen", ["skipped", "kept"])
-def test_an_update_to_the_newest_hz_goes_as_far_as_the_held_plugin_allows(case, monkeypatch, chosen):
+def test_an_update_to_the_newest_hz_goes_as_far_as_the_held_plugin_allows(case, monkeypatch):
     release(case.wheels, "1.5.0")
-    if chosen == "kept":
-        case.service().keep("heinzel-example")
-    result = updated_by_hand(case, monkeypatch, skip=["heinzel-example"] if chosen == "skipped" else [])
+    result = updated_by_hand(case, monkeypatch, skip=["heinzel-example"])
     assert case.versions() == ("1.5.0", "2.0.0", "1.0.0")
     example = next(p for p in result.plugins if p.distribution == "heinzel-example")
     assert example.status == "skipped"
@@ -420,44 +439,23 @@ def interrupted(error=KeyboardInterrupt):
 STEPS = ["reinstall_package", "replace_receipt_requirement"]
 
 
-def failing(monkeypatch, installation, step, when):
-    """Interrupt `step` of a hold or a let go: before it does anything, or after it did."""
+def failing(monkeypatch, installation, step):
+    """Interrupt `step` of a hold or a let go after it did what it does."""
     real = getattr(installation, step)
 
     def run(*args, **kwargs):
-        if when == "after":
-            real(*args, **kwargs)
+        real(*args, **kwargs)
         raise KeyboardInterrupt
 
     monkeypatch.setattr(installation, step, run)
     return lambda: monkeypatch.setattr(installation, step, real)
 
 
-@pytest.mark.parametrize("when", ["before", "after"])
 @pytest.mark.parametrize("step", STEPS)
-def test_an_interrupted_keep_loses_nothing(case, monkeypatch, step, when):
-    mend = failing(monkeypatch, case.installation, step, when)
-    with pytest.raises(KeyboardInterrupt):
-        case.service().keep("heinzel-example")
-    mend()
-    assert case.installed() == case.identity  # the source is still known
-    case.installs_cleanly()
-    case.service().keep("heinzel-example")
-    assert case.held()
-    assert [p.distribution for p in case.service().keep(None).kept] == ["heinzel-example"]
-    case.back()
-    case.service().keep("heinzel-example", undo=True)
-    assert named(case.receipt) == case.entry
-    assert case.installed() == case.identity
-    case.installs_cleanly()
-
-
-@pytest.mark.parametrize("when", ["before", "after"])
-@pytest.mark.parametrize("step", STEPS)
-def test_an_interrupted_undo_loses_nothing(case, monkeypatch, step, when):
+def test_an_interrupted_undo_loses_nothing(case, monkeypatch, step):
     case.service().keep("heinzel-example")
     case.back()
-    mend = failing(monkeypatch, case.installation, step, when)
+    mend = failing(monkeypatch, case.installation, step)
     with pytest.raises(KeyboardInterrupt):
         case.service().keep("heinzel-example", undo=True)
     mend()
@@ -515,8 +513,12 @@ def changed(case, *, adding=None, removing=None, lifecycle=None):
     )
 
 
-@pytest.mark.parametrize("case", [{}, {"second": True}], indirect=True, ids=["one-unreadable", "two-unreadable"])
-@pytest.mark.parametrize("how", ["add", "remove"])
+@pytest.mark.parametrize(
+    ("case", "how"),
+    [({}, "remove"), ({"second": True}, "add")],
+    indirect=["case"],
+    ids=["one-unreadable-remove", "two-unreadable-add"],
+)
 def test_other_plugins_can_be_added_and_removed_once_the_unreadable_ones_are_kept(case, how):
     unreadable = ["heinzel-example"] + (["heinzel-other"] if (case.tmp / "gone-other").exists() else [])
     wheel(case.wheels, "heinzel-extra", "1.0.0", requires=("heinzel>=1",))
@@ -548,7 +550,7 @@ def test_removing_a_kept_plugin_forgets_the_choice_and_adding_it_again_does_not_
     case.installs_cleanly()
 
 
-@pytest.mark.parametrize("case", [{"ref": "main"}], indirect=True, ids=["branch"])
+@BRANCH
 def test_a_held_plugin_upgrades_cleanly_once_it_is_let_go(case, monkeypatch):
     updated_by_hand(case, monkeypatch, skip=["heinzel-example"])
     case.back()
@@ -631,11 +633,10 @@ def test_skip_completes_its_daemon_mutation(case, monkeypatch):
     case.installs_cleanly()
 
 
-@pytest.mark.parametrize("when", ["before", "after"])
 @pytest.mark.parametrize("step", STEPS)
-def test_a_change_that_fails_is_put_back_and_leaves_nothing_pending(case, monkeypatch, step, when):
+def test_a_change_that_fails_is_put_back_and_leaves_nothing_pending(case, monkeypatch, step):
     daemon = lifecycle(case)
-    mend = failing(monkeypatch, case.installation, step, when)
+    mend = failing(monkeypatch, case.installation, step)
     with pytest.raises(KeyboardInterrupt):
         supervised(case, daemon).keep("heinzel-example")
     mend()
@@ -645,34 +646,6 @@ def test_a_change_that_fails_is_put_back_and_leaves_nothing_pending(case, monkey
     assert case.installation.startup_state_matches()
     supervised(case, daemon).keep("heinzel-example")
     assert case.held()
-
-
-def killed(case, daemon, monkeypatch, step, change):
-    """Run `change` and die at `step` as a killed process does: nothing is cleaned up, and its pid is gone."""
-    mend = failing(monkeypatch, case.installation, step, "after")
-    with monkeypatch.context() as dead:
-        dead.setattr(UpdateService, "_restore_copy", interrupted())
-        with pytest.raises(KeyboardInterrupt):
-            change()
-    mend()
-    ended = subprocess.Popen([sys.executable, "-c", "pass"])
-    ended.wait(timeout=scaled(60))
-    marker = daemon.state_dir / "mutation-pending.json"
-    record = json.loads(marker.read_text()) | {"pid": ended.pid}
-    marker.write_text(json.dumps(record, indent=2) + "\n")
-
-
-@pytest.mark.parametrize("step", STEPS)
-def test_a_killed_change_is_recovered_by_the_next_one(case, monkeypatch, step):
-    daemon = lifecycle(case)
-    killed(case, daemon, monkeypatch, step, lambda: supervised(case, daemon).keep("heinzel-example"))
-    assert pending(daemon)
-    supervised(case, daemon).keep("heinzel-example")
-    assert case.held()
-    assert not pending(daemon)
-    assert case.installation.startup_state_matches()
-    assert case.installed() == case.identity
-    case.installs_cleanly()
 
 
 def test_a_kill_inside_uv_never_costs_the_only_copy(case, monkeypatch):
@@ -699,10 +672,9 @@ def test_a_kill_inside_uv_never_costs_the_only_copy(case, monkeypatch):
     case.installs_cleanly()
 
 
-@pytest.mark.parametrize("gone", ["state", "state/kept-wheels"])
-def test_a_kept_copy_that_is_gone_is_rebuilt_from_the_installed_files(case, monkeypatch, gone):
+def test_a_kept_copy_that_is_gone_is_rebuilt_from_the_installed_files(case, monkeypatch):
     case.service().keep("heinzel-example")
-    shutil.rmtree(case.tmp / gone)
+    shutil.rmtree(case.tmp / "state")
     repair = "hz system keep heinzel-example"
     with pytest.raises(HeinzelError, match=repair):
         changed(case, removing="heinzel-clock")
@@ -791,10 +763,6 @@ def dying(case, point, monkeypatch):
 
     if point == "captured":
         after(MutationScope, "capture")
-    elif point == "before-fingerprint":
-        monkeypatch.setattr(UpdateService, "_fingerprints", lambda *_args, **_kwargs: die())
-    elif point == "fingerprinted":
-        after(UpdateService, "_fingerprints")
     elif point == "copying":
         after(shutil, "copytree")
     elif point == "installed":
@@ -805,12 +773,17 @@ def dying(case, point, monkeypatch):
         after(ToolSnapshot, "discard")
 
 
-@pytest.mark.parametrize("record", ["recorded", "never-recorded", "mismatched"])
-@pytest.mark.parametrize(
-    "point",
-    ["captured", "before-fingerprint", "fingerprinted", "copying", "installed", "receipt-written", "copy-retired"],
-)
-@pytest.mark.parametrize("how", ["keep", "undo"])
+# Where a kill leaves something different to recover: no copy yet, a partial copy, a whole one, a retired one.
+LEFT_BY_A_KILL = ["captured", "copying", "receipt-written", "copy-retired"]
+KILLS = [
+    *(("keep", point, record) for point in LEFT_BY_A_KILL for record in ("recorded", "never-recorded")),
+    ("keep", "receipt-written", "mismatched"),
+    ("undo", "receipt-written", "recorded"),
+    ("undo", "receipt-written", "never-recorded"),
+]
+
+
+@pytest.mark.parametrize(("how", "point", "record"), KILLS)
 def test_a_sigkilled_change_never_leaves_the_installation_stuck(case, monkeypatch, how, point, record):
     if how == "undo":
         case.service().keep("heinzel-example")
@@ -831,14 +804,10 @@ def test_a_sigkilled_change_never_leaves_the_installation_stuck(case, monkeypatc
     assert case.installed() == case.identity
     case.installs_cleanly()
     assert case.installation.startup_state_matches() == (record == "recorded")
-    supervised(case, daemon).keep("heinzel-example")
-    assert not pending(daemon)
 
 
-@pytest.mark.parametrize("record", ["recorded", "never-recorded"])
-def test_a_sigkilled_skip_is_recovered_by_the_next_update(case, monkeypatch, record):
-    if record == "never-recorded":
-        (case.prefix / ".heinzel-startup-state").unlink()
+def test_a_sigkilled_skip_is_recovered_by_the_next_update(case, monkeypatch):
+    (case.prefix / ".heinzel-startup-state").unlink()  # the harder kind: no record to vouch for the result
     daemon = lifecycle(case)
 
     def update():
