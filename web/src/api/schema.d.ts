@@ -10250,6 +10250,11 @@ export interface components {
              */
             installed: string | null;
             /**
+             * Installed From
+             * @description What it was installed from, unless from an index: a local path or a repository URL, with `#subdirectory=` and the short git commit.
+             */
+            installed_from?: string | null;
+            /**
              * Name
              * @description Distribution name.
              */
@@ -11316,6 +11321,11 @@ export interface components {
              * @description Distribution that ships the module; `hz` for built-ins.
              */
             distribution: string;
+            /**
+             * Installed From
+             * @description For a plugin not from an index: the local path or repository URL installed from.
+             */
+            installed_from?: string | null;
             /**
              * Lets
              * @description Names of the advertised lets, by kind.
@@ -12430,6 +12440,11 @@ export interface components {
              * @description Its source repository, from its metadata.
              */
             homepage?: string | null;
+            /**
+             * Installed From
+             * @description What it was installed from, unless from an index: a local path or a repository URL, with `#subdirectory=` and the short git commit.
+             */
+            installed_from?: string | null;
             /**
              * Kinds
              * @description What the plugin is, any of four, always in this order: `connector` when it brings adapters (`capabilities` isn't empty); `theme` when it offers themes; `capability` when it has an operation of its own besides the `info` every plugin from the template gets (e.g. `hz clock`); `playbook` when it ships one. In the web app `Capability` means such a feature of its own, while `capabilities` above names the integration interfaces (tracker, calendar, ...) a connector implements.

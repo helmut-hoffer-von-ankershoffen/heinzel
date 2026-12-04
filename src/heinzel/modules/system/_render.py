@@ -39,8 +39,8 @@ def render_modules(modules: list[ModuleInfo]) -> RenderableType:
     for info in modules:
         lets = "\n".join(f"{kind}: {', '.join(names)}" for kind, names in info.lets.items())
         distribution = "built-in" if info.builtin else f"{info.distribution} {info.version}"
-        if info.repository and not info.builtin:
-            distribution += f"\n{info.repository}"
+        if not info.builtin and (where := info.installed_from or info.repository):
+            distribution += f"\n{where}"
         table.add_row(Text(info.qualname), Text(info.summary), Text(distribution), Text(lets))
     return table
 

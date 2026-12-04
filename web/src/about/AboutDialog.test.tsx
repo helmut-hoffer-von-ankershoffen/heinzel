@@ -369,6 +369,16 @@ describe("About dialog", () => {
     expect(within(rows[2] as HTMLElement).queryByText(/unknown|Nov/)).toBeNull();
   });
 
+  it("gives no first-party tag to a local install whose metadata names the maintainer's repository", () => {
+    const from = "/srv/example (commit 0123456)";
+    current = { ...info, plugins: [{ ...info.plugins[1], installed_from: from }] };
+    show();
+    act(() => requestMenuAction("about"));
+    expect(screen.queryByText("first-party")).toBeNull();
+    expect(detailsText(current as never, null)).toContain(`plugin heinzel-b 0.4.0 git ${from}`);
+    expect(detailsText(current as never, null)).not.toContain("heinzel-b 0.4.0 git https");
+  });
+
   it("pins the first-party tag to the right edge of the Source column, after the source on the left", () => {
     show();
     act(() => requestMenuAction("about"));

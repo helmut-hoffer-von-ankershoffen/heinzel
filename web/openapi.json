@@ -9332,6 +9332,18 @@
             "description": "The moment this version was installed here; none if unknown.",
             "title": "Installed"
           },
+          "installed_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it was installed from, unless from an index: a local path or a repository URL, with `#subdirectory=` and the short git commit.",
+            "title": "Installed From"
+          },
           "name": {
             "description": "Distribution name.",
             "title": "Name",
@@ -11123,6 +11135,18 @@
             "description": "Distribution that ships the module; `hz` for built-ins.",
             "title": "Distribution",
             "type": "string"
+          },
+          "installed_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a plugin not from an index: the local path or repository URL installed from.",
+            "title": "Installed From"
           },
           "lets": {
             "additionalProperties": {
@@ -13124,6 +13148,18 @@
             ],
             "description": "Its source repository, from its metadata.",
             "title": "Homepage"
+          },
+          "installed_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it was installed from, unless from an index: a local path or a repository URL, with `#subdirectory=` and the short git commit.",
+            "title": "Installed From"
           },
           "kinds": {
             "description": "What the plugin is, any of four, always in this order: `connector` when it brings adapters (`capabilities` isn't empty); `theme` when it offers themes; `capability` when it has an operation of its own besides the `info` every plugin from the template gets (e.g. `hz clock`); `playbook` when it ships one. In the web app `Capability` means such a feature of its own, while `capabilities` above names the integration interfaces (tracker, calendar, ...) a connector implements.",

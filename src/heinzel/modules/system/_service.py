@@ -29,6 +29,7 @@ from pydantic import BaseModel, SecretStr
 from heinzel import InfoLet, Kernel, __version__
 from heinzel.kernel import EDGE_WHEEL_PREFIX, EdgeRelease, Installation, ReleaseCache, ReleaseFacts, ReleaseSource
 from heinzel.kernel._desktop_app import desktop_app_here
+from heinzel.kernel._install_source import installed_from
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system import _github
 from heinzel.modules.system._models import (
@@ -484,6 +485,7 @@ class SystemService:
                     version=record.origin.version,
                     builtin=record.origin.builtin,
                     repository=record.origin.url,
+                    installed_from=None if record.origin.builtin else installed_from(record.origin.distribution),
                     lets=dict(lets),
                 )
             )
@@ -500,6 +502,7 @@ class SystemService:
                     version=origin.version,
                     source=_source_of(origin.distribution),
                     repository=origin.url,
+                    installed_from=installed_from(origin.distribution),
                     installed=_installed_on(origin.distribution),
                 )
         return sorted(found.values(), key=lambda plugin: plugin.name)

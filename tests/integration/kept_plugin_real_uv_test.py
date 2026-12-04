@@ -10,11 +10,13 @@ import json
 import shutil
 import tomllib
 from datetime import UTC, datetime, timedelta
+from importlib.metadata import distributions
 
 import pytest
 
 from heinzel import HeinzelError, Progress
 from heinzel.kernel import Installation, ReleaseSource
+from heinzel.kernel._install_source import installed_from
 from heinzel.kernel.install._installation import _run
 from heinzel.modules.system._render import render_kept
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
@@ -274,3 +276,9 @@ def test_the_choice_is_listed_undone_and_refused_for_a_name_that_is_no_git_plugi
     assert "updates again" in service.keep("heinzel-example", undo=True).message
     assert "wasn't kept" in service.keep("heinzel-example", undo=True).message
     assert str(render_kept(service.keep(None))) == "No plugin is kept at its installed version."
+
+
+def test_uvs_own_record_names_the_local_repository_and_commit(case):
+    site = next(case.prefix.glob("lib/python*/site-packages"))
+    [example] = [d for d in distributions(path=[str(site)]) if d.name == "heinzel-example"]
+    assert installed_from(example) == f"{case.source.resolve()} (commit {case.commit[:7]})"

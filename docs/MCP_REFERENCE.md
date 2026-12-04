@@ -2538,7 +2538,7 @@ Module `system`. Read-only. Result: `SystemInfo {version: string, repository: st
 
 List every module and the lets it advertises.
 
-Module `system`. Read-only. Result: `list[ModuleInfo] {qualname: string, summary: string, distribution: string, version: string, builtin: boolean, repository: string \| null, lets: dict[string, list[string]]}`.
+Module `system`. Read-only. Result: `list[ModuleInfo] {qualname: string, summary: string, distribution: string, version: string, builtin: boolean, repository: string \| null, installed_from: string \| null, lets: dict[string, list[string]]}`.
 
 ```json
 {
@@ -3790,7 +3790,7 @@ Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: bo
 
 List installed plugins, enabled or not, with their source and the modules and adapters they bring.
 
-Module `system.plugin`. Read-only. Result: `list[PluginInfo] {distribution: string, version: string, modules: list[string], name: string, summary: string, source_kind: 'pypi' \| 'git' \| 'path' \| null, source_url: string \| null, source_path: string \| null, revision: string \| null, homepage: string \| null, first_party: boolean, private_repository: boolean \| null, enabled: boolean, error: string \| null, layers: list[PluginLayer], capabilities: list[string], playbooks: list[string], themes: list[string], kinds: list['connector' \| 'theme' \| 'capability' \| 'playbook']}`.
+Module `system.plugin`. Read-only. Result: `list[PluginInfo] {distribution: string, version: string, modules: list[string], name: string, summary: string, source_kind: 'pypi' \| 'git' \| 'path' \| null, source_url: string \| null, source_path: string \| null, revision: string \| null, installed_from: string \| null, homepage: string \| null, first_party: boolean, private_repository: boolean \| null, enabled: boolean, error: string \| null, layers: list[PluginLayer], capabilities: list[string], playbooks: list[string], themes: list[string], kinds: list['connector' \| 'theme' \| 'capability' \| 'playbook']}`.
 
 ```json
 {

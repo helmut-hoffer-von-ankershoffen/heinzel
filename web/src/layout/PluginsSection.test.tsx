@@ -115,6 +115,29 @@ describe("plugin source labels", () => {
     ).toBe("Community");
   });
 
+  it("shows a local or fork install as what it is, not as the homepage in its metadata", () => {
+    const homepage = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins";
+    const installed_from = "/srv/example#subdirectory=plugins/heinzel-clock (commit 0123456)";
+    const local = { ...installed, source_url: null, installed_from, homepage, first_party: false };
+    render(<ModuleHeader title="Clock" plugin={local} version="0.3.0" onOpen={() => {}} />);
+    expect(screen.getByRole("button", { name: "Local repository" })).toBeInTheDocument();
+    expect(screen.getByText(/srv\/example#subdirectory=plugins\/heinzel-clock \(commit 0123456\)/)).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText("First-party")).toBeNull();
+    expect(installedGallerySpec(local)).toBeNull();
+    const fork = "ssh://example.test/acme-example/fork (commit 0123456)";
+    expect(sourceLabel({ source_url: null, installed_from: fork, homepage }, null)).toBe("source not reported yet");
+  });
+
+  it("offers no link to open for a plugin installed from this machine", async () => {
+    const local = { ...installed, source_url: null, installed_from: "/srv/example (commit 0123456)" };
+    serve((url) => (url.pathname === "/api/system/plugin/list" ? { body: [local] } : base(url)));
+    show();
+    expect(await screen.findByText(/srv\/example \(commit 0123456\)/)).toBeInTheDocument();
+    expect(document.querySelector("a[href^='/srv']")).toBeNull();
+    expect(screen.queryByRole("link", { name: /heinzel-clock/ })).toBeNull();
+  });
+
   it("labels a repository on this machine as local, whatever its remote", () => {
     expect(sourceLabel({}, null, "/Users/ada/Code/heinzel-crm")).toBe("Local repository");
     expect(sourceLabel({}, null, "file:///Users/ada/Code/heinzel-crm")).toBe("Local repository");

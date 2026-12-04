@@ -20,6 +20,9 @@ class ModuleInfo(BaseModel):
     repository: str | None = Field(
         description="Source repository of that distribution, from its Project-URL metadata; none if it names none."
     )
+    installed_from: str | None = Field(
+        default=None, description="For a plugin not from an index: the local path or repository URL installed from."
+    )
     lets: dict[str, list[str]] = Field(description="Names of the advertised lets, by kind.")
 
 
@@ -33,6 +36,11 @@ class InstalledPlugin(BaseModel):
     )
     repository: str | None = Field(
         description="Source repository, from its Project-URL metadata; none if it names none."
+    )
+    installed_from: str | None = Field(
+        default=None,
+        description="What it was installed from, unless from an index: a local path or a repository URL, with "
+        "`#subdirectory=` and the short git commit.",
     )
     installed: dt.datetime | None = Field(description="The moment this version was installed here; none if unknown.")
 

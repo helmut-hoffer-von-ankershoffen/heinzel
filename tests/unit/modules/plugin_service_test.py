@@ -219,6 +219,42 @@ def test_installed_first_party_classification_uses_exact_repository_not_reserved
     assert service.installed()[0].first_party is expected
 
 
+@pytest.mark.parametrize(
+    ("url", "source"),
+    [
+        ("file:///srv/example", "/srv/example#subdirectory=plugins/heinzel-clock (commit 0123456)"),
+        (
+            "https://github.com/acme-example/fork",
+            "https://github.com/acme-example/fork#subdirectory=plugins/heinzel-clock (commit 0123456)",
+        ),
+    ],
+    ids=["local", "fork"],
+)
+def test_a_local_or_fork_install_is_not_first_party_whatever_its_metadata_says(make_kernel, tmp_path, url, source):
+    class Dist:
+        name = "heinzel-clock"
+        version = "1.0.0"
+        metadata = types.MappingProxyType({})
+
+        def read_text(self, _filename):
+            vcs = {"commit_id": "0123456789abcdef"}
+            return json.dumps({"url": url, "vcs_info": vcs, "subdirectory": "plugins/heinzel-clock"})
+
+    origin = Origin("heinzel-clock", "1.0.0", builtin=False, url=_service.REPOSITORY)
+    record = ModuleRecord("clock", Module("clock", "A clock."), origin)
+    service = service_for(make_kernel, tmp_path, kernel=Kernel(make_kernel().settings, [record]))
+    service.distributions = {"heinzel-clock": Dist()}
+    [plugin] = service.installed()
+    assert (plugin.installed_from, plugin.homepage, plugin.first_party) == (source, _service.REPOSITORY, False)
+    from heinzel.modules.system.plugin._render import render_list
+
+    console = Console(record=True, width=300, file=io.StringIO())
+    console.print(render_list([plugin]))
+    shown = console.export_text()
+    assert ("/srv/example" if url.startswith("file:") else "acme-example/fork") in shown
+    assert "first-party" not in shown
+
+
 def test_adding_a_new_plugin_changes_requirements_without_refreshing_every_dependency(make_kernel, tool_env):
     assert service_for(make_kernel, tool_env).add_command("git+https://github.com/org/heinzel-new@v1.0.0") == [
         "uv", "tool", "install", "--python", PYTHON,

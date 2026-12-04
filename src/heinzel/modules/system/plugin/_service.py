@@ -65,6 +65,7 @@ from heinzel.kernel import (
     WebHeadRefresh,
     subprocess_environment,
 )
+from heinzel.kernel._install_source import installed_from
 from heinzel.kernel._logging import get_logger, log_event, step
 from heinzel.modules.system._github import GITHUB_API, RateLimitedError
 from heinzel.modules.system.plugin import _documents, _restore
@@ -429,8 +430,10 @@ class PluginService:
                     source_url=url,
                     source_path=_source_path(dist),
                     revision=revision,
+                    installed_from=installed_from(dist),
                     homepage=homepage,
-                    first_party=_is_first_party(url or homepage),
+                    # Only where it came from counts: `url` is the homepage's for an index install alone.
+                    first_party=_is_first_party(url),
                     private_repository=visibility.get(plugin_name),
                     enabled=enabled.get(plugin_name, False) and self._kernel.settings.plugins_enabled,
                     error=errors.get(plugin_name),

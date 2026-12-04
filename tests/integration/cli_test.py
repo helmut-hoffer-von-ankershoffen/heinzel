@@ -1,9 +1,11 @@
 """CLI head -> kernel -> modules -> services, with real collaborators and file I/O. Offline."""
 
+import importlib.metadata
 import json
 import re
 import subprocess
 import sys
+import types
 import urllib.error
 from pathlib import Path
 from typing import Annotated
@@ -76,6 +78,24 @@ def test_version(app):
     assert lines[1] == "repository https://github.com/helmut-hoffer-von-ankershoffen/heinzel"  # from its metadata
     assert lines[2].startswith("python ")
     assert "plugin heinzel-test 9.9.9" in lines  # no Project-URL, no link
+
+
+def test_version_info_and_modules_show_where_a_plugin_was_installed_from(app, monkeypatch):
+    record = {"url": "file:///srv/example", "vcs_info": {"commit_id": "0123456789abcdef"}, "subdirectory": "p"}
+    original = importlib.metadata.distribution
+
+    def distribution(name):
+        if name != "heinzel-test":
+            return original(name)
+        return types.SimpleNamespace(read_text=lambda _file: json.dumps(record), files=None)
+
+    monkeypatch.setattr(importlib.metadata, "distribution", distribution)
+    source = "/srv/example#subdirectory=p (commit 0123456)"
+    assert f"plugin heinzel-test 9.9.9 {source}" in runner.invoke(app, ["--version"]).output.splitlines()
+    info = json.loads(runner.invoke(app, ["system", "info", "--json"]).output)
+    [plugin] = info["plugins"]
+    assert (plugin["installed_from"], plugin["repository"]) == (source, None)  # the homepage stays its own field
+    assert next(m for m in info["modules"] if m["qualname"] == "example")["installed_from"] == source
 
 
 RELEASE = {"tag_name": "v9.0.0", "html_url": "https://github.com/org/heinzel/releases/tag/v9.0.0"}
