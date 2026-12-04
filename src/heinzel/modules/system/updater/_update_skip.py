@@ -7,7 +7,7 @@ __lazy_modules__ = [
 
 import logging
 from collections.abc import Collection, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, suppress
 from contextvars import ContextVar
 from dataclasses import asdict
 from pathlib import Path
@@ -16,7 +16,7 @@ from packaging.utils import canonicalize_name
 
 from heinzel import HeinzelError
 from heinzel.kernel import CorePin
-from heinzel.kernel._install_source import KEPT_FOLDER, missing_kept_copies
+from heinzel.kernel._install_source import KEPT_FOLDER, PLUGIN_CHANGE, missing_kept_copies
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system._models import PluginUpdate
 from heinzel.modules.system.updater._announced import (
@@ -94,12 +94,33 @@ class UpdateSkip(UpdateReport):
     def recover_change(self) -> None:
         """Put back what an interrupted change of the tool folder left, before anything else is changed.
 
+        A keep, skip or undo that died also left its daemon mutation pending, even when nothing is left to put back:
+        taking and giving up a mutation lets the daemon recover that one.
+
         Raises:
-            HeinzelError: If it can't be verified as put back.
+            HeinzelError: If it can't be verified as put back, or the daemon can't recover.
             OSError: If it can't be put back.
         """
+        if self._state is None:
+            return
+        folder = self._state.folder / "auto-update"
+        ToolSnapshot.recover_interrupted(self._installation, folder)
+        if (folder / PLUGIN_CHANGE).is_file():
+            with self._mutation() as scope:
+                if scope is not None:
+                    scope.capture()
+                    scope.abort_unchanged()
+            self._forget_change()
+
+    def cut_short(self) -> bool:
+        """Whether a keep, skip or undo died: its note outlives it."""
+        return self._state is not None and (self._state.folder / "auto-update" / PLUGIN_CHANGE).is_file()
+
+    def _forget_change(self) -> None:
+        """The change is over and nothing waits for it: its note goes (a kill leaves it for the recovery)."""
         if self._state is not None:
-            ToolSnapshot.recover_interrupted(self._installation, self._state.folder / "auto-update")
+            with suppress(OSError):
+                (self._state.folder / "auto-update" / PLUGIN_CHANGE).unlink(missing_ok=True)
 
     def _changing(self) -> AbstractContextManager[None]:
         """One change of the tool folder that happens completely or not at all; the installing class does it."""

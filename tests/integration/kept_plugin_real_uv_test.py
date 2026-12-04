@@ -7,10 +7,13 @@ an index or the real tool folders.
 """
 
 import json
+import os
 import shutil
+import signal
 import subprocess
 import sys
 import tomllib
+import warnings
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import distributions
 from pathlib import Path
@@ -29,7 +32,7 @@ from heinzel.modules.system.daemon import DaemonService, DaemonSettings
 from heinzel.modules.system.plugin._probe import classify
 from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
-from heinzel.modules.system.updater._announced import Announcement, environment_versions
+from heinzel.modules.system.updater._announced import Announcement, ToolSnapshot, environment_versions
 from heinzel.modules.system.updater._unreadable import tidy
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.testing import scaled
@@ -489,13 +492,17 @@ def test_an_update_interrupted_after_the_skip_still_knows_the_source(case, monke
     case.installs_cleanly()
 
 
-def changed(case, *, adding=None, removing=None):
+def changed(case, *, adding=None, removing=None, lifecycle=None):
     """What `hz system plugin add` or `remove` runs, with its verification, and what it says when it fails."""
     service = PluginService(
         SimpleNamespace(settings=SimpleNamespace(state_dir=case.tmp / "state")),  # type: ignore[arg-type]
         case.installation,
         SimpleNamespace(github_token=None),  # type: ignore[arg-type]
+        lifecycle=lifecycle,
     )
+    if lifecycle is not None:
+        with service._mutation():
+            return
     service.probe = lambda url: case.refusal
     core, *plugins = case.installation.requirements()
     plugins = [r for r in plugins if canonicalize_name(Requirement(r).name) != removing]
@@ -558,11 +565,14 @@ def test_a_held_plugin_upgrades_cleanly_once_it_is_let_go(case, monkeypatch):
 
 
 def lifecycle(case):
-    """The daemon's real mutation guard over the case's installation, with a recorded service manager."""
+    """The daemon's real mutation guard over the case's installation, with a recorded service manager.
+
+    It shares the updater's state folder, as an installation does.
+    """
     binary = case.tmp / "daemon-bin"
     binary.mkdir()
     settings = Settings(
-        state_dir=case.tmp / "daemon-state",
+        state_dir=case.tmp / "state",
         config_dir=case.tmp / "daemon-config",
         data_dir=case.tmp / "daemon-data",
         cache_dir=case.tmp / "daemon-cache",
@@ -744,3 +754,118 @@ def test_skipping_one_of_two_unreadable_plugins_changes_nothing(case, monkeypatc
     updated_by_hand(case, monkeypatch, skip=["heinzel-example", "heinzel-other"])
     assert case.versions() == ("2.0.0", "2.0.0", "1.0.0")
     case.installs_cleanly()
+
+
+def sigkilled(patch, change):
+    """Run `change` in a forked process that `patch` makes kill itself with SIGKILL."""
+    with warnings.catch_warnings():
+        # A real kill needs a child holding this test's patches; other tests' idle threads hold no lock it takes.
+        warnings.filterwarnings("ignore", message=".*multi-threaded.*fork", category=DeprecationWarning)
+        pid = os.fork()
+    if pid == 0:
+        try:
+            patch()
+            change()
+        finally:
+            os._exit(7)
+    _, status = os.waitpid(pid, 0)
+    assert os.WIFSIGNALED(status), "the change was not killed"
+
+
+def die():
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def dying(case, point, monkeypatch):
+    """Make the forked process die at `point` of a change."""
+
+    def after(owner, name):
+        real = getattr(owner, name)
+
+        def run(*args, **kwargs):
+            real(*args, **kwargs)
+            die()
+
+        monkeypatch.setattr(owner, name, run)
+
+    if point == "copying":
+        after(shutil, "copytree")
+    elif point == "installed":
+        after(case.installation, "reinstall_package")
+    elif point == "receipt-written":
+        after(case.installation, "replace_receipt_requirement")
+    else:
+        after(ToolSnapshot, "discard")
+
+
+@pytest.mark.parametrize("record", ["recorded", "never-recorded", "mismatched"])
+@pytest.mark.parametrize("point", ["copying", "installed", "receipt-written", "copy-retired"])
+@pytest.mark.parametrize("how", ["keep", "undo"])
+def test_a_sigkilled_change_never_leaves_the_installation_stuck(case, monkeypatch, how, point, record):
+    if how == "undo":
+        case.service().keep("heinzel-example")
+        case.back()
+    if record == "never-recorded":  # as after a plain `uv tool install`
+        (case.prefix / ".heinzel-startup-state").unlink()
+    elif record == "mismatched":
+        (case.prefix / "bin" / "added-outside-hz").write_text("changed")
+    daemon = lifecycle(case)
+
+    def change():
+        supervised(case, daemon).keep("heinzel-example", undo=how == "undo")
+
+    sigkilled(lambda: dying(case, point, monkeypatch), change)
+    change()  # the next change recovers by itself
+    assert not pending(daemon)
+    assert case.held() == (how == "keep")
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+    assert case.installation.startup_state_matches() == (record == "recorded")
+    supervised(case, daemon).keep("heinzel-example")
+    assert not pending(daemon)
+
+
+@pytest.mark.parametrize("record", ["recorded", "never-recorded"])
+def test_a_sigkilled_skip_is_recovered_by_the_next_update(case, monkeypatch, record):
+    if record == "never-recorded":
+        (case.prefix / ".heinzel-startup-state").unlink()
+    daemon = lifecycle(case)
+
+    def update():
+        updated_by_hand(case, monkeypatch, skip=["heinzel-example"], service=supervised(case, daemon, Newest()))
+
+    sigkilled(lambda: dying(case, "installed", monkeypatch), update)
+    with pytest.raises(HeinzelError, match="Run `hz system keep` first"):
+        changed(case, removing="heinzel-clock", lifecycle=SimpleNamespace(mutation=daemon.mutation_guard))
+    update()
+    assert case.versions() == ("2.0.0", "2.0.0", "1.0.0")
+    assert not pending(daemon)
+    case.installs_cleanly()
+
+
+def test_keep_without_a_name_puts_a_sigkilled_change_back(case, monkeypatch):
+    daemon = lifecycle(case)
+    sigkilled(lambda: dying(case, "installed", monkeypatch), lambda: supervised(case, daemon).keep("heinzel-example"))
+    assert "put back" in supervised(case, daemon).keep(None).message
+    assert named(case.receipt) == case.entry
+    assert case.installed() == case.identity
+
+
+def test_a_newer_hz_installed_after_a_killed_change_is_not_rolled_back(case, monkeypatch):
+    daemon = lifecycle(case)
+    sigkilled(lambda: dying(case, "installed", monkeypatch), lambda: supervised(case, daemon).keep("heinzel-example"))
+    case.back()
+    core, *plugins = case.installation.requirements()
+    repaired = case.installation.attempt(case.installation.tool_install_command(core, plugins), "x", dict(os.environ))
+    assert repaired.returncode == 0, repaired.stderr
+    assert case.versions()[0] == "2.0.0"
+    supervised(case, daemon).keep("heinzel-example")
+    assert case.versions()[0] == "2.0.0"
+    assert case.held()
+    assert not pending(daemon)
+
+
+def test_an_unreadable_plugin_can_be_removed_without_being_kept(case):
+    """The way past it for a release that has neither `--skip` nor `keep` (the install guide says so)."""
+    changed(case, removing="heinzel-example")
+    assert "heinzel-example" not in environment_versions(case.prefix)

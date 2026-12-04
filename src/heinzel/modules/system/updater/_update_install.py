@@ -83,7 +83,10 @@ class UpdateInstall(UpdateSkip):
                 try:
                     before = self._fingerprints(include_content=True)
                     snapshot = ToolSnapshot.take(
-                        prefix, self._state_folder() / "auto-update", content=before.content if before.matched else None
+                        prefix,
+                        self._state_folder() / "auto-update",
+                        content=before.content if before.matched else None,
+                        plugin_change=True,
                     )
                 except (HeinzelError, OSError):
                     if scope is not None:
@@ -100,12 +103,14 @@ class UpdateInstall(UpdateSkip):
                     if scope is not None:
                         scope.verified_complete(restored)
                         scope.finish_without_handover()
+                    self._forget_change()
                     raise
                 if scope is not None:
                     scope.verified_complete(generation)
                 snapshot.discard()
                 if scope is not None:
                     scope.finish_without_handover()
+                self._forget_change()
 
     def git_environment(self) -> dict[str, str]:
         """The person's gh login for git, when gh is there."""

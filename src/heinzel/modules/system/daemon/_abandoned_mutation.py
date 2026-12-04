@@ -12,7 +12,9 @@ only with all of this evidence:
 - its owner provably ended: it was written in an earlier boot (a different recorded boot identity, or, for the legacy
   form, a modification time before the current boot), or in this boot by a recorded process id that no longer exists;
 - no other installation gate or rollback copy remains, and any new handover request belongs to the verified mutation;
-- the installed tool matches its durable startup checkpoint, which updates write only for a verified generation.
+- the installed tool matches its durable startup checkpoint, which updates write only for a verified generation; or
+  the mutation was a keep, skip or undo of a plugin on an installation that had no matching checkpoint to begin with,
+  and its copy of the tool folder has been put back or retired.
 
 The marker is not deleted: it is moved, with its exact bytes, to an archive beside it, after a receipt names the
 evidence. No profile, ownership, authentication, notification or session data is read or changed.
@@ -40,6 +42,7 @@ from typing import TYPE_CHECKING, cast
 
 from heinzel import HeinzelError
 from heinzel.kernel import Installation, installation_mutation_paths
+from heinzel.kernel._install_source import unrecorded_change
 from heinzel.modules.system.daemon._mutation_scope import MutationHandover
 from heinzel.modules.system.daemon._recovery_files import RecoveryFile, path_absent, recovery_file, rename_exclusive
 
@@ -203,9 +206,10 @@ def _handover_request(daemon: Path) -> RecoveryFile | None:
     return None if path_absent(request) else recovery_file(request)
 
 
-def _verified_generation(installation: Installation) -> str | None:
+def _verified_generation(installation: Installation, state: Path, since_ns: int) -> str | None:
     before = installation.startup_fingerprint()
-    if not installation.startup_state_matches() or installation.startup_fingerprint() != before:
+    vouched = installation.startup_state_matches() or unrecorded_change(state, since_ns)
+    if not vouched or installation.startup_fingerprint() != before:
         return None
     return before
 
@@ -231,7 +235,7 @@ def _assess(state: Path, installation: Installation, observe: Callable[[], Evide
         reason = owner_ended(owner, marker, evidence)
         if reason is None or not _other_gates_absent(state, installation):
             return None
-        generation = _verified_generation(installation)
+        generation = _verified_generation(installation, state, marker.modified_ns)
         if generation is None or recovery_file(path) != marker:
             return None
         handover = _handover_request(path.parent)
@@ -295,7 +299,7 @@ def recover_abandoned_mutation(
     if (
         _handover_request(daemon) != found.handover
         or not _other_gates_absent(state, installation)
-        or _verified_generation(installation) != found.generation
+        or _verified_generation(installation, state, marker.modified_ns) != found.generation
     ):
         msg = "The installation or handover request changed before recovering the mutation."
         raise HeinzelError(msg)

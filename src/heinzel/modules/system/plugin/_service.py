@@ -65,7 +65,7 @@ from heinzel.kernel import (
     WebHeadRefresh,
     subprocess_environment,
 )
-from heinzel.kernel._install_source import installed_from, missing_kept_copies
+from heinzel.kernel._install_source import cut_short_change, installed_from, missing_kept_copies
 from heinzel.kernel._logging import get_logger, log_event, step
 from heinzel.modules.system._github import GITHUB_API, RateLimitedError
 from heinzel.modules.system.plugin import _documents, _restore
@@ -2153,6 +2153,9 @@ class PluginService:
             return
         if self._lifecycle is None:
             msg = "The daemon lifecycle boundary is unavailable; the plugin was not changed."
+            raise HeinzelError(msg)
+        if cut_short_change(self._kernel.settings.state_dir):
+            msg = "An earlier keep or skip of a plugin was cut short. Run `hz system keep` first, then try again."
             raise HeinzelError(msg)
         with self._lifecycle.mutation(
             self._installation.startup_state_matches, self._installation.rollback_identity

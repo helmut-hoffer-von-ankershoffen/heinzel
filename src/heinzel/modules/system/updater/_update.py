@@ -645,6 +645,10 @@ class UpdateService(UpdateChannels):
                     message = (
                         f"{name} stays at its installed version in every update until `{KEEP_COMMAND} {name} --undo`."
                     )
+        elif self.cut_short():
+            with self._across_processes("manual"):
+                self.recover_change()
+            message = "An earlier keep or skip that was cut short has been put back."
         held = self.kept_plugins().active(self._installation.plugin_pins())
         installed = self._installation.installed_versions(list(held)) if held else {}
         kept = [

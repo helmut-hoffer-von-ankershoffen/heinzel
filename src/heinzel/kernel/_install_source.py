@@ -104,3 +104,30 @@ def _location(url: str) -> str:
     if not parts.netloc:  # `git@host:owner/repository`
         return parts.path.rpartition("@")[2]
     return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
+
+
+PLUGIN_CHANGE = "plugin-change"
+"""In `auto-update`, beside the copy of the tool folder: the copy belongs to a keep, skip or undo, not to an update;
+its text says whether the installation's startup record matched when that started."""
+
+
+def cut_short_change(state: Path) -> bool:
+    """Whether a keep, skip or undo died half way: its copy of the tool folder, whole or partial, is still there."""
+    folder = state / "auto-update"
+    return (folder / PLUGIN_CHANGE).is_file() and any(folder.glob("before-update*"))
+
+
+def unrecorded_change(state: Path, since_ns: int) -> bool:
+    """Whether a change of plugins begun since `since_ns`, with no matching startup record, is over.
+
+    Over means its copy of the tool folder is gone, put back or retired; no startup record can then vouch for the
+    installation.
+    """
+    folder = state / "auto-update"
+    try:
+        note = folder / PLUGIN_CHANGE
+        if note.read_text(encoding="utf-8").strip() != "unrecorded" or note.stat().st_mtime_ns < since_ns:
+            return False
+    except (OSError, UnicodeError):
+        return False
+    return not any((folder / name).exists() for name in ("before-update", "before-update.partial"))
