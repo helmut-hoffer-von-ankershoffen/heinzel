@@ -333,7 +333,7 @@ def requirement_replaced(raw: bytes, entry: Mapping[str, object]) -> bytes:
         if len(found) != 1:
             raise HeinzelError(RECEIPT_ERROR)
         table = tomlkit.inline_table()
-        table.update(dict(entry))
+        cast("Any", table).update(dict(entry))
         cast("Any", document)["tool"]["requirements"][found[0]] = table
         entries[found[0]] = dict(entry)
         replacement = tomlkit.dumps(document).encode("utf-8")

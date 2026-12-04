@@ -171,7 +171,7 @@ class Case:
         self.refusal = None
 
     def installs_cleanly(self):
-        """Every installed file is owned by one distribution that RECORDs it: nothing orphaned or left behind."""
+        """Every installed file is owned by one distribution that lists it: nothing orphaned or left behind."""
         site = next(self.prefix.glob("lib/python*/site-packages"))
         found = list(distributions(path=[str(site)]))
         names = [d.name for d in found]
