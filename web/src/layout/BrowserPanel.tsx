@@ -542,33 +542,40 @@ export function BrowserPanel({
             </Button>
           </>
         )}
-        {/* The shown page's icon; none while another address is being typed. */}
-        {!addressEdited &&
-          target &&
-          (bookmarks ? (
-            <PageIcon url={target} favicon={current?.favicon} />
-          ) : (
-            current?.favicon && <Favicon image={current.favicon} />
-          ))}
-        <input
-          ref={addressInput}
-          aria-label={t("browser.address")}
-          // Text, not type=url: form validation would refuse "example.com" or a search before it is read.
-          type="text"
-          inputMode="url"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          value={displayAddress}
-          onChange={(event) => {
-            startup.current = true;
-            addressRevision.current += 1;
-            setAddress(event.target.value);
-            setAddressEdited(true);
-            setRefused(false);
-          }}
-          className="min-w-0 flex-1 rounded-lg border border-border bg-background px-2 py-1 text-sm"
-        />
+        {/* One field: the shown page's icon sits inside it, none while another address is being typed. */}
+        <span
+          data-browser-address=""
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-border bg-background px-2 focus-within:ring-2 focus-within:ring-ring"
+        >
+          {!addressEdited &&
+            target &&
+            (bookmarks ? (
+              <PageIcon url={target} favicon={current?.favicon} />
+            ) : (
+              current?.favicon && <Favicon image={current.favicon} />
+            ))}
+          <input
+            ref={addressInput}
+            aria-label={t("browser.address")}
+            // The ring is drawn around the whole field.
+            data-focus-ring="parent"
+            // Text, not type=url: form validation would refuse "example.com" or a search before it is read.
+            type="text"
+            inputMode="url"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            value={displayAddress}
+            onChange={(event) => {
+              startup.current = true;
+              addressRevision.current += 1;
+              setAddress(event.target.value);
+              setAddressEdited(true);
+              setRefused(false);
+            }}
+            className="min-w-0 flex-1 bg-transparent py-1 text-sm outline-none"
+          />
+        </span>
         {native && bookmarks && <span ref={setStarSlot} className="contents" />}
         {native ? (
           <Button
