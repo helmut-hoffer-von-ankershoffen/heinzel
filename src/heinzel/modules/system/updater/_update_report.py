@@ -32,6 +32,10 @@ NOT_REMOVED = "No plugin was removed."
 class UpdateReport(UpdateHeads):
     """Reports an update: each plugin's outcome, the versions installed, and what a failure left running."""
 
+    def skip_reason(self, name: str, version: str | None) -> str:
+        """Why an update left a held plugin as it was."""
+        raise NotImplementedError
+
     def _plugin_updates(  # noqa: PLR0913, PLR0917 - the plugins and everything known about each
         self,
         plugins: list[CorePin],
@@ -48,7 +52,7 @@ class UpdateReport(UpdateHeads):
             old, new = before.get(name), after.get(name)
             old_version, new_version = (old.version if old else None), (new.version if new else None)
             if name in skipped:
-                reason = f"Skipped: kept at {new_version or 'its version'}; its repository was not read."
+                reason = self.skip_reason(name, new_version)
                 updates.append(
                     PluginUpdate(
                         distribution=name,

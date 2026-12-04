@@ -285,7 +285,10 @@ def render_kept(report: "KeptReport") -> RenderableType:
     """What changed, and each plugin kept as installed with how to undo it."""
     lines = [report.message] if report.message else []
     lines += [
-        f"Kept: {plugin.distribution} {plugin.version or ''} (undo: hz system keep {plugin.distribution} --undo)"
+        f"Skipped: {plugin.distribution} {plugin.version or ''} (until its repository can be read; keep it for good: "
+        f"hz system keep {plugin.distribution})"
+        if plugin.once
+        else f"Kept: {plugin.distribution} {plugin.version or ''} (undo: hz system keep {plugin.distribution} --undo)"
         for plugin in report.kept
     ]
     return Text("\n".join(lines or ["No plugin is kept at its installed version."]))

@@ -9658,12 +9658,18 @@
         "type": "object"
       },
       "KeptPlugin": {
-        "description": "A plugin you keep at its installed version.",
+        "description": "A plugin held at its installed version: kept by choice, or skipped.",
         "properties": {
           "distribution": {
             "description": "Distribution name, e.g. heinzel-clock.",
             "title": "Distribution",
             "type": "string"
+          },
+          "once": {
+            "default": false,
+            "description": "Skipped rather than kept: it updates again by itself once its repository can be read.",
+            "title": "Once",
+            "type": "boolean"
           },
           "version": {
             "anyOf": [
@@ -32368,7 +32374,7 @@
     },
     "/system/keep": {
       "post": {
-        "description": "Keep a plugin from git at its installed version in every update, or undo that with `--undo`.\n\nAt once, the plugin is installed from its own installed files, so its repository is not needed any more: not to\nupdate hz or other plugins, automatically too, nor to add or remove a plugin. Use it for a repository that became\nprivate or was deleted. Undoing takes it from its repository again, which must be readable.\n\nRaises:\n    HeinzelError: If no installed plugin from git has that name, or its repository can't be read on `--undo`.",
+        "description": "Keep a plugin from git at its installed version in every update, or undo that with `--undo`.\n\nWithout a name, lists the kept and the skipped ones. At once, the plugin is installed from its own installed\nfiles, so its repository is not needed any more: not to update hz or other plugins, automatically too, nor to add\nor remove a plugin. Use it for a repository that became private or was deleted. Undoing takes it from its\nrepository again, which must be readable.\n\nRaises:\n    HeinzelError: If no installed plugin from git has that name, or its repository can't be read on `--undo`.",
         "operationId": "system_keep",
         "parameters": [
           {
@@ -36221,13 +36227,13 @@
             }
           },
           {
-            "description": "Skip this plugin from git this once: it stays at its installed version, installed from its own files, and its repository is not read; hz and the other plugins update. Repeatable. The next update that can read it takes it from there again. `hz system keep` remembers the choice.",
+            "description": "Skip this plugin from git: it stays at its installed version, installed from its own files, and its repository is not needed; hz and the other plugins update. Repeatable. Once its repository can be read again, an update (automatic ones too) takes it from there. `hz system keep` keeps it for good.",
             "in": "query",
             "name": "skip",
             "required": false,
             "schema": {
               "default": [],
-              "description": "Skip this plugin from git this once: it stays at its installed version, installed from its own files, and its repository is not read; hz and the other plugins update. Repeatable. The next update that can read it takes it from there again. `hz system keep` remembers the choice.",
+              "description": "Skip this plugin from git: it stays at its installed version, installed from its own files, and its repository is not needed; hz and the other plugins update. Repeatable. Once its repository can be read again, an update (automatic ones too) takes it from there. `hz system keep` keeps it for good.",
               "items": {
                 "type": "string"
               },

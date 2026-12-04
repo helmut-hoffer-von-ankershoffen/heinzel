@@ -65,7 +65,7 @@ from heinzel.kernel import (
     WebHeadRefresh,
     subprocess_environment,
 )
-from heinzel.kernel._install_source import installed_from
+from heinzel.kernel._install_source import installed_from, missing_kept_copies
 from heinzel.kernel._logging import get_logger, log_event, step
 from heinzel.modules.system._github import GITHUB_API, RateLimitedError
 from heinzel.modules.system.plugin import _documents, _restore
@@ -2193,6 +2193,9 @@ class PluginService:
         Raises:
             HeinzelError: If installation or the host inspection fails.
         """
+        used = [p for p in self._installation.plugin_pins() if p.ref and any(Path(p.ref).name in c for c in command)]
+        if gone := missing_kept_copies(used):
+            raise HeinzelError(gone)
         # A genuine SDK tool is not necessarily the standard app. Only its verified installer may seed continuity.
         mutation, forbidden = context
         managed = self._installation.is_tool and self._installation.startup_state_matches()

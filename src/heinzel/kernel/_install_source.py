@@ -6,13 +6,39 @@ a fork carries the same one.
 
 import importlib.metadata
 import json
-from typing import Any, cast
+from collections.abc import Collection
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import unquote, urlsplit, urlunsplit
+
+if TYPE_CHECKING:
+    from heinzel.kernel.install._installation import CorePin
 
 KEPT_FOLDER = "kept-wheels"
 """Where the wheels of plugins kept at their installed version live, beneath the state folder."""
 KEPT_SOURCE = "heinzel_source.json"
-"""In such a wheel's metadata: the `direct_url.json` of the install it was made from."""
+"""In such a wheel's metadata: where the install it was made from came from, as JSON: its `direct_url.json` text, and
+the requirement the receipt had (`entry`, `pin`)."""
+
+
+_DEPTH = 4
+"""The parts of a kept wheel's path that say what it is: the folder, the name, the digest and the file."""
+
+
+def is_kept_copy(path: str | None) -> bool:
+    """Whether a path is a wheel hz made of an installed plugin: `kept-wheels/<name>/<digest>/<wheel>`."""
+    parts = Path(path or "").parts
+    return len(parts) >= _DEPTH and parts[-_DEPTH] == KEPT_FOLDER and parts[-1].endswith(".whl")
+
+
+def missing_kept_copies(pins: Collection["CorePin"]) -> str | None:
+    """What to do when the receipt installs plugins from kept copies that are gone; None when all are there."""
+    lines = [
+        f"The kept copy of {pin.name} is gone. Rebuild it from the installed files first: hz system keep {pin.name}"
+        for pin in pins
+        if pin.kind == "local" and is_kept_copy(pin.ref) and not Path(pin.ref or "").is_file()
+    ]
+    return "\n".join(lines) or None
 
 
 def source_record(distribution: importlib.metadata.Distribution) -> str | None:
@@ -35,7 +61,12 @@ def source_record(distribution: importlib.metadata.Distribution) -> str | None:
     parts = urlsplit(str(cast("dict[str, Any]", data).get("url") or ""))
     if parts.scheme != "file" or f"/{KEPT_FOLDER}/" not in parts.path:
         return text
-    return distribution.read_text(KEPT_SOURCE) or text
+    try:
+        kept: object = json.loads(distribution.read_text(KEPT_SOURCE) or "null")
+    except ValueError:
+        return text
+    recorded: object = cast("dict[str, Any]", kept).get("direct_url") if isinstance(kept, dict) else None
+    return recorded if isinstance(recorded, str) else text
 
 
 def installed_from(distribution: importlib.metadata.Distribution | str | None) -> str | None:

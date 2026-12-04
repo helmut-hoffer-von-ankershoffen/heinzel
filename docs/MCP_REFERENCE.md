@@ -2707,7 +2707,7 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
     },
     "skip": {
       "default": [],
-      "description": "Skip this plugin from git this once: it stays at its installed version, installed from its own files, and its repository is not read; hz and the other plugins update. Repeatable. The next update that can read it takes it from there again. `hz system keep` remembers the choice.",
+      "description": "Skip this plugin from git: it stays at its installed version, installed from its own files, and its repository is not needed; hz and the other plugins update. Repeatable. Once its repository can be read again, an update (automatic ones too) takes it from there. `hz system keep` keeps it for good.",
       "items": {
         "type": "string"
       },

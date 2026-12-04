@@ -8,6 +8,8 @@ an index or the real tool folders.
 
 import json
 import shutil
+import subprocess
+import sys
 import tomllib
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import distributions
@@ -18,17 +20,20 @@ import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from heinzel import HeinzelError, Progress
-from heinzel.kernel import Installation, ReleaseSource
+from heinzel import HeinzelError, Progress, Settings
+from heinzel.kernel import Installation, Kernel, ReleaseSource
 from heinzel.kernel._install_source import installed_from
 from heinzel.kernel.install._installation import _run
 from heinzel.modules.system._render import render_kept
+from heinzel.modules.system.daemon import DaemonService, DaemonSettings
 from heinzel.modules.system.plugin._probe import classify
 from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
+from heinzel.modules.system.updater._unreadable import tidy
 from heinzel.modules.system.updater._update import UpdateService
 from tests._git import git
+from tests.fixtures.daemon_manager import RecordedManager
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, release, wheel  # noqa: F401
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system, pytest.mark.timeout(90)]
@@ -182,7 +187,7 @@ class Case:
             missing = [str(f) for f in distribution.files if f.suffix != ".pyc" and not f.locate().exists()]
             assert not missing, (distribution.name, missing)
 
-    def service(self, releases=None):
+    def service(self, releases=None, **options):
         def probe(url):
             self.asked.append(url)
             return self.refusal
@@ -193,6 +198,7 @@ class Case:
             home=self.tmp / "home",
             state=FileInstallationState(self.tmp / "state"),
             probe=probe,
+            **options,
         )
 
     def announced(self):
@@ -255,7 +261,7 @@ def test_a_kept_plugin_lets_automatic_updates_move_the_rest_without_its_reposito
     assert list((case.tmp / "state" / "kept-wheels").rglob("*.whl")) == []
 
 
-def updated_by_hand(case, monkeypatch, *, skip=(), source=None):
+def updated_by_hand(case, monkeypatch, *, skip=(), source=None, service=None):
     """`hz system update` as a person runs it; the installed `hz` is a stand-in, so its answers come from metadata."""
 
     def hz(*args):
@@ -265,7 +271,8 @@ def updated_by_hand(case, monkeypatch, *, skip=(), source=None):
         return json.dumps([{"distribution": n, "version": v} for n, v in found.items() if n.startswith("heinzel-")])
 
     monkeypatch.setattr(case.installation, "hz", hz)
-    return case.service(Newest()).update(source, current=case.versions()[0], daemon=False, skip=skip)
+    service = service or case.service(Newest())
+    return service.update(source, current=case.versions()[0], daemon=False, skip=skip)
 
 
 def test_an_update_by_hand_stops_and_says_how_to_skip(case, monkeypatch):
@@ -285,9 +292,13 @@ def test_skip_updates_the_rest_once_and_keeps_the_installed_plugin(case, monkeyp
     assert states == {"heinzel-clock": "upgraded", "heinzel-example": "skipped"}
     assert case.installed() == case.identity
     case.installs_cleanly()
-    assert case.service().keep(None).kept == []  # this once only
-    with pytest.raises(HeinzelError, match="--skip heinzel-example"):  # still unreadable: ask again
-        updated_by_hand(case, monkeypatch)
+    [listed] = case.service().keep(None).kept
+    assert (listed.distribution, listed.once) == ("heinzel-example", True)
+    again = updated_by_hand(case, monkeypatch)  # still unreadable: it stays, and the result says so
+    assert "until its repository can be read" in next(
+        p.reason for p in again.plugins if p.distribution == "heinzel-example"
+    )
+    assert case.held()
     case.back()
     updated_by_hand(case, monkeypatch)
     assert not case.held()
@@ -542,4 +553,193 @@ def test_a_held_plugin_upgrades_cleanly_once_it_is_let_go(case, monkeypatch):
     monkeypatch.setattr(Newest, "version", "3.0.0")
     updated_by_hand(case, monkeypatch)  # a later update follows the branch again
     assert case.versions()[2] == "1.1.0"
+    case.installs_cleanly()
+
+
+def lifecycle(case):
+    """The daemon's real mutation guard over the case's installation, with a recorded service manager."""
+    binary = case.tmp / "daemon-bin"
+    binary.mkdir()
+    settings = Settings(
+        state_dir=case.tmp / "daemon-state",
+        config_dir=case.tmp / "daemon-config",
+        data_dir=case.tmp / "daemon-data",
+        cache_dir=case.tmp / "daemon-cache",
+    )
+    manager = RecordedManager(binary)
+    daemon = DaemonService(
+        Kernel(settings),
+        settings,
+        DaemonSettings(unit_dir=case.tmp / "units"),
+        runner=manager,
+        platform="darwin",
+        uid=lambda: 501,
+        clock=lambda: datetime(2026, 12, 4, 8, tzinfo=UTC),
+        which=lambda name: f"/bin/{name}",
+        desktop_session=lambda: "Aqua",
+        birth_fence=lambda: None,
+        process_birth=lambda: None,
+        quiescence_installation=case.installation,
+        quiescence_probe=manager.probe,
+        linux_manager_identity=lambda: (1, 2, 3),
+        continuity_fingerprint=case.installation.startup_fingerprint,
+        host_boot_evidence=lambda: ("11111111-1111-4111-8111-111111111111", 1),
+    )
+    manager.attach(daemon)
+    return daemon
+
+
+def supervised(case, daemon, releases=None):
+    return case.service(releases, lifecycle=SimpleNamespace(mutation=daemon.mutation_guard), require_lifecycle=True)
+
+
+def pending(daemon):
+    return (daemon.state_dir / "mutation-pending.json").exists()
+
+
+def test_keep_and_undo_complete_their_daemon_mutation(case):
+    daemon = lifecycle(case)
+    supervised(case, daemon).keep("heinzel-example")
+    assert case.held()
+    assert not pending(daemon)
+    case.back()
+    supervised(case, daemon).keep("heinzel-example", undo=True)
+    assert named(case.receipt) == case.entry
+    assert not pending(daemon)
+    assert case.installation.startup_state_matches()
+    case.installs_cleanly()
+
+
+def test_skip_completes_its_daemon_mutation(case, monkeypatch):
+    daemon = lifecycle(case)
+    updated_by_hand(case, monkeypatch, skip=["heinzel-example"], service=supervised(case, daemon, Newest()))
+    assert case.versions() == ("2.0.0", "2.0.0", "1.0.0")
+    assert not pending(daemon)
+    assert case.installation.startup_state_matches()
+    case.installs_cleanly()
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize("step", STEPS)
+def test_a_change_that_fails_is_put_back_and_leaves_nothing_pending(case, monkeypatch, step, when):
+    daemon = lifecycle(case)
+    mend = failing(monkeypatch, case.installation, step, when)
+    with pytest.raises(KeyboardInterrupt):
+        supervised(case, daemon).keep("heinzel-example")
+    mend()
+    assert named(case.receipt) == case.entry
+    assert case.installed() == case.identity
+    assert not pending(daemon)
+    assert case.installation.startup_state_matches()
+    supervised(case, daemon).keep("heinzel-example")
+    assert case.held()
+
+
+def killed(case, daemon, monkeypatch, step, change):
+    """Run `change` and die at `step` as a killed process does: nothing is cleaned up, and its pid is gone."""
+    mend = failing(monkeypatch, case.installation, step, "after")
+    with monkeypatch.context() as dead:
+        dead.setattr(UpdateService, "_restore_copy", interrupted())
+        with pytest.raises(KeyboardInterrupt):
+            change()
+    mend()
+    ended = subprocess.Popen([sys.executable, "-c", "pass"])
+    ended.wait(timeout=60)
+    marker = daemon.state_dir / "mutation-pending.json"
+    record = json.loads(marker.read_text()) | {"pid": ended.pid}
+    marker.write_text(json.dumps(record, indent=2) + "\n")
+
+
+@pytest.mark.parametrize("step", STEPS)
+def test_a_killed_change_is_recovered_by_the_next_one(case, monkeypatch, step):
+    daemon = lifecycle(case)
+    killed(case, daemon, monkeypatch, step, lambda: supervised(case, daemon).keep("heinzel-example"))
+    assert pending(daemon)
+    supervised(case, daemon).keep("heinzel-example")
+    assert case.held()
+    assert not pending(daemon)
+    assert case.installation.startup_state_matches()
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+
+
+def test_a_kill_inside_uv_never_costs_the_only_copy(case, monkeypatch):
+    """uv has uninstalled and not yet installed; even without the copy of the folder, the wheel stays and is used."""
+
+    def uninstalled(*_args, **_kwargs):
+        command = [case.installation.uv, "pip", "uninstall", "--python", str(case.prefix / "bin" / "python")]
+        (case.prefix / ".lock").touch(mode=0o644)  # as `reinstall_package` makes it before uv runs
+        subprocess.run([*command, "heinzel-example"], check=True, capture_output=True, timeout=60)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as dying:
+        dying.setattr(case.installation, "reinstall_package", uninstalled)
+        dying.setattr(UpdateService, "_restore_copy", interrupted())
+        with pytest.raises(KeyboardInterrupt):
+            case.service().keep("heinzel-example")
+    shutil.rmtree(case.tmp / "state" / "auto-update")
+    case.installation.record_startup_state(expected=case.installation.startup_fingerprint())
+    [only] = (case.tmp / "state" / "kept-wheels").rglob("*.whl")
+    tidy(case.tmp / "state", case.installation.plugin_pins(), lambda _name: False)
+    assert only.exists()
+    case.service().keep("heinzel-example")
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+
+
+@pytest.mark.parametrize("gone", ["state", "state/kept-wheels"])
+def test_a_kept_copy_that_is_gone_is_rebuilt_from_the_installed_files(case, monkeypatch, gone):
+    case.service().keep("heinzel-example")
+    shutil.rmtree(case.tmp / gone)
+    repair = "hz system keep heinzel-example"
+    with pytest.raises(HeinzelError, match=repair):
+        changed(case, removing="heinzel-clock")
+    with pytest.raises(HeinzelError, match=repair):
+        updated_by_hand(case, monkeypatch)
+    assert [p.distribution for p in case.service().keep(None).kept] == ["heinzel-example"]
+    case.service().keep("heinzel-example")
+    updated_by_hand(case, monkeypatch)
+    assert case.versions() == ("2.0.0", "2.0.0", "1.0.0")
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+
+
+def test_a_skip_ends_by_itself_in_an_automatic_update_once_readable(case, monkeypatch):
+    updated_by_hand(case, monkeypatch, skip=["heinzel-example"])
+    assert case.service().release_readable() == []
+    assert case.held()
+    case.back()
+    assert case.service().release_readable() == ["heinzel-example"]
+    assert named(case.receipt)["git"].startswith(case.source.as_uri())
+    assert case.service().keep(None).kept == []
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+
+
+def test_a_skipped_commit_that_is_gone_says_what_to_do(case, monkeypatch):
+    updated_by_hand(case, monkeypatch, skip=["heinzel-example"])
+    shutil.rmtree(case.tmp / "gone")
+    repository(case.source, requires="heinzel>=1,<9")  # readable again, without the installed commit
+    case.refusal = None
+    assert case.service().release_readable() == []
+    with pytest.raises(HeinzelError) as caught:
+        updated_by_hand(case, monkeypatch)
+    said = str(caught.value)
+    assert "hz system keep heinzel-example" in said
+    assert "hz system plugin remove heinzel-example" in said
+    assert case.held()
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+    case.service().keep("heinzel-example")
+    updated_by_hand(case, monkeypatch)
+
+
+@pytest.mark.parametrize("case", [{"second": True}], indirect=True, ids=["two"])
+def test_skipping_one_of_two_unreadable_plugins_changes_nothing(case, monkeypatch):
+    before = case.receipt.read_bytes()
+    with pytest.raises(HeinzelError, match="--skip heinzel-example --skip heinzel-other"):
+        updated_by_hand(case, monkeypatch, skip=["heinzel-example"])
+    assert case.receipt.read_bytes() == before
+    updated_by_hand(case, monkeypatch, skip=["heinzel-example", "heinzel-other"])
+    assert case.versions() == ("2.0.0", "2.0.0", "1.0.0")
     case.installs_cleanly()

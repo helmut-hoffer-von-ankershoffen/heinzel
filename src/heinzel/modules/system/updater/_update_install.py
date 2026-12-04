@@ -35,6 +35,7 @@ from heinzel.modules.system.updater._announced import (
     environment_versions,
     installed_commit,
     plugin_commit,
+    sync_tree,
 )
 from heinzel.modules.system.updater._update_agreed import Held, attempt_constraints, disagreeing, guards
 from heinzel.modules.system.updater._update_report import NEEDS
@@ -58,6 +59,53 @@ from heinzel.modules.system.updater._update_skip import UpdateSkip
 
 class UpdateInstall(UpdateSkip):
     """Installs hz and its plugins in one resolver step and verifies the result."""
+
+    @contextmanager
+    def _changing(self) -> Generator[None]:
+        """One small change of the tool folder: complete, or put back from a copy.
+
+        The copy is where automatic updates keep theirs, so a process that dies here is recovered like an interrupted
+        automatic update: by the next change, and by the web server's start.
+
+        Yields:
+            Nothing; the change happens inside.
+
+        Raises:
+            HeinzelError: If the copy can't be taken or put back.
+            OSError: If it can't be read or written.
+        """
+        current = self._installation.installed_core_version()
+        prefix = self._installation.prefix.resolve(strict=True)
+        with self._mutation() as scope:
+            if scope is not None:
+                scope.capture()
+            with self._installation.tool_transaction():
+                try:
+                    before = self._fingerprints(include_content=True)
+                    snapshot = ToolSnapshot.take(
+                        prefix, self._state_folder() / "auto-update", content=before.content if before.matched else None
+                    )
+                except (HeinzelError, OSError):
+                    if scope is not None:
+                        self._abort_or_leave_pending(scope)
+                    raise
+                try:
+                    yield
+                    generation = self._installation.startup_fingerprint()
+                    if before.matched:
+                        self._installation.record_startup_state(expected=generation)
+                    sync_tree(prefix)
+                except BaseException:
+                    restored = self._restore_copy(snapshot, before, current)
+                    if scope is not None:
+                        scope.verified_complete(restored)
+                        scope.finish_without_handover()
+                    raise
+                if scope is not None:
+                    scope.verified_complete(generation)
+                snapshot.discard()
+                if scope is not None:
+                    scope.finish_without_handover()
 
     def git_environment(self) -> dict[str, str]:
         """The person's gh login for git, when gh is there."""

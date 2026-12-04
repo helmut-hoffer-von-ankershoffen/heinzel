@@ -185,10 +185,14 @@ class UpdatePlan(BaseModel):
 
 
 class KeptPlugin(BaseModel):
-    """A plugin you keep at its installed version."""
+    """A plugin held at its installed version: kept by choice, or skipped."""
 
     distribution: str = Field(description="Distribution name, e.g. heinzel-clock.")
     version: str | None = Field(description="Version installed; none if it couldn't be told.")
+    once: bool = Field(
+        default=False,
+        description="Skipped rather than kept: it updates again by itself once its repository can be read.",
+    )
 
 
 class KeptReport(BaseModel):

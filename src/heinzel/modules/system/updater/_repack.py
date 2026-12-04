@@ -11,9 +11,11 @@ __lazy_modules__ = ["heinzel.modules.system.updater._announced"]
 import base64
 import hashlib
 import io
+import json
 import os
 import secrets
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 
 from heinzel import HeinzelError
@@ -47,8 +49,11 @@ def _member(path: Path, site: Path, prefix: Path, entry_points: set[str], data: 
     return f"{data}/data/{path.relative_to(prefix).as_posix()}"
 
 
-def repack(prefix: Path, name: str, folder: Path) -> Path:
+def repack(prefix: Path, name: str, folder: Path, requirement: Mapping[str, object] | None) -> Path:
     """Write the wheel of the installed plugin `name` beneath `folder`, atomically; its path names its contents.
+
+    `requirement` is the receipt's `entry` and `pin` for it; none for a plugin installed from such a wheel, whose own
+    record carries them.
 
     Raises:
         HeinzelError: If the plugin isn't installed, or a file is missing or differs from what was installed.
@@ -57,7 +62,13 @@ def repack(prefix: Path, name: str, folder: Path) -> Path:
     distribution = installed_distribution(prefix, name)
     files = distribution.files if distribution is not None else None
     source = source_record(distribution) if distribution is not None else None
-    if distribution is None or not files or not source:
+    record: str | None = None
+    if distribution is not None and source:
+        if requirement is None:
+            record = distribution.read_text(KEPT_SOURCE)
+        else:
+            record = json.dumps({"direct_url": source, **requirement}, sort_keys=True)
+    if distribution is None or not files or not record:
         msg = f"Can't keep {name}: its installed files or their source can't be read. Nothing was changed."
         raise HeinzelError(msg)
     site = Path(os.path.normpath(Path(str(distribution.locate_file(""))).resolve()))
@@ -77,7 +88,7 @@ def repack(prefix: Path, name: str, folder: Path) -> Path:
             msg = f"Can't keep {name}: {path.name} is missing or was changed since it was installed. Nothing changed."
             raise HeinzelError(msg)
         members[member] = (data, path.stat().st_mode)
-    members[f"{info}/{KEPT_SOURCE}"] = (source.encode(), 0o644)
+    members[f"{info}/{KEPT_SOURCE}"] = (record.encode(), 0o644)
     wheel_text = distribution.read_text("WHEEL") or ""
     tag = next(
         (line.split(":", 1)[1].strip() for line in wheel_text.splitlines() if line.startswith("Tag:")),

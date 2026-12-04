@@ -285,7 +285,7 @@ class Schedule:
         )
 
     def _kept_plugins(self) -> KeptPlugins:
-        return KeptPlugins(self._kernel.settings.state_dir)
+        return KeptPlugins(self._kernel.resolve(Installation))
 
     def by_hand(self) -> list[str]:
         """Installed plugins from git, a folder or a URL: automatic updates leave them exactly as they are (ADR 0116).
@@ -440,6 +440,7 @@ class Schedule:
         """
         if self._load_installed(now):
             return False
+        self._release_skipped()
         settings = self._read_settings()
         core_ok = plugins_ok = True
         errors: list[str] = []
@@ -605,6 +606,18 @@ class Schedule:
         log_event(events, "update.auto.blocked", level=logging.WARNING, reason=why)
         _unlock(self._applying)
         self._applying = None
+
+    def _release_skipped(self) -> None:
+        """A plugin skipped once updates again as soon as its repository can be read, while nothing is busy."""
+        if not self._kernel.provides(UpdateService) or self.waiting_for():
+            return
+        try:
+            released = self._kernel.resolve(UpdateService).release_readable()
+        except Exception:  # noqa: BLE001 - it stays as installed and listed; the next check asks again
+            log_event(log, "update.auto.release", level=logging.WARNING, outcome="error", exc_info=True)
+            return
+        if released:
+            log_event(log, "update.auto.release", outcome="ok", plugins=", ".join(released))
 
     def _recheck_blocked(self, now: datetime) -> None:
         """Whether what blocked news waited for is gone; a changed reason is said once."""

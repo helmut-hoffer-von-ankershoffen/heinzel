@@ -1,26 +1,42 @@
-"""Holding plugins at their installed files: skipped once, or kept until undone."""
+"""Holding plugins at their installed files: skipped until readable, or kept until undone."""
 
 __lazy_modules__ = [
     "heinzel.modules.system.updater._repack",
     "heinzel.modules.system.updater._unreadable",
 ]
 
-from collections.abc import Collection, Generator, Sequence
-from contextlib import contextmanager
+import logging
+from collections.abc import Collection, Sequence
+from contextlib import AbstractContextManager
 from contextvars import ContextVar
-from dataclasses import replace
+from dataclasses import asdict
 from pathlib import Path
 
 from packaging.utils import canonicalize_name
 
 from heinzel import HeinzelError
 from heinzel.kernel import CorePin
-from heinzel.kernel._install_source import KEPT_FOLDER
+from heinzel.kernel._install_source import KEPT_FOLDER, missing_kept_copies
+from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system._models import PluginUpdate
-from heinzel.modules.system.updater._announced import allows_core, installed_distribution, plugin_commit
+from heinzel.modules.system.updater._announced import (
+    ToolSnapshot,
+    allows_core,
+    installed_distribution,
+    plugin_commit,
+)
 from heinzel.modules.system.updater._repack import repack
-from heinzel.modules.system.updater._unreadable import KEEP_COMMAND, Held, KeptPlugins, refusal, unreadable
+from heinzel.modules.system.updater._unreadable import (
+    KEEP_COMMAND,
+    KeptPlugins,
+    once_marker,
+    refusal,
+    tidy,
+    unreadable,
+)
 from heinzel.modules.system.updater._update_report import NOT_REMOVED, UpdateReport
+
+log = get_logger("update")
 
 SKIP: ContextVar[frozenset[str]] = ContextVar("heinzel_update_skip", default=frozenset())
 """The plugins this one `update` call was told to skip."""
@@ -38,8 +54,8 @@ class UpdateSkip(UpdateReport):
         return str(canonicalize_name(pin.name.partition("[")[0]))
 
     def kept_plugins(self) -> KeptPlugins:
-        """The records of the installation's held plugins, in its state folder."""
-        return KeptPlugins(None if self._state is None else self._state.folder)
+        """The held plugins of the installation."""
+        return KeptPlugins(self._installation)
 
     def held_names(self, plugins: Sequence[CorePin]) -> frozenset[str]:
         """The plugins installed from their kept wheels: never moved, never taken out."""
@@ -51,8 +67,8 @@ class UpdateSkip(UpdateReport):
         Raises:
             HeinzelError: If one is no such plugin.
         """
-        pins = self.kept_plugins().original(self._installation.plugin_pins())
-        known = {self.plugin_name(pin) for pin in pins if pin.git is not None}
+        pins = self._installation.plugin_pins()
+        known = {self.plugin_name(pin) for pin in pins if pin.git is not None} | self.held_names(pins)
         wanted = frozenset(str(canonicalize_name(name)) for name in names)
         if unknown := sorted(wanted - known):
             msg = f"Can't skip {', '.join(unknown)}: no installed plugin from a git repository has that name."
@@ -62,68 +78,72 @@ class UpdateSkip(UpdateReport):
     def require_readable(self, plugins: Sequence[CorePin]) -> None:
         """Stop before anything is reinstalled when a plugin that must be read can't be.
 
-        Kept repositories are never asked, nor are the ones this call skips.
+        Held plugins are installed from their own files, so their repositories aren't asked.
 
         Raises:
-            HeinzelError: Naming each such plugin, why, and how to skip it.
+            HeinzelError: Naming each such plugin, why, and how to skip it; or each kept copy that is gone.
         """
-        asked = self.kept_plugins().original(list(plugins))
-        kept = self.kept_plugins().names(list(plugins))
-        if found := unreadable(asked, self._probe, SKIP.get() | kept):
+        if gone := missing_kept_copies(plugins):
+            raise HeinzelError(gone)
+        if found := unreadable(list(plugins), self._probe, SKIP.get()):
             raise HeinzelError(refusal(found))
 
-    @contextmanager
-    def _changing(self) -> Generator[None]:
-        """One small change of the tool folder, recorded as the installation's state when it started verified.
+    def _installed(self, name: str) -> bool:
+        return installed_distribution(self._installation.prefix.resolve(strict=True), name) is not None
 
-        Yields:
-            Nothing; the change happens inside.
+    def recover_change(self) -> None:
+        """Put back what an interrupted change of the tool folder left, before anything else is changed.
+
+        Raises:
+            HeinzelError: If it can't be verified as put back.
+            OSError: If it can't be put back.
         """
-        with self._mutation() as scope, self._installation.tool_transaction():
-            matched = self._installation.startup_state_matches()
-            yield
-            generation = self._installation.startup_fingerprint()
-            if matched:
-                self._installation.record_startup_state(expected=generation)
-            if scope is not None:
-                scope.verified_complete(generation)
-                scope.finish_without_handover()
+        if self._state is not None:
+            ToolSnapshot.recover_interrupted(self._installation, self._state.folder / "auto-update")
+
+    def _changing(self) -> AbstractContextManager[None]:
+        """One change of the tool folder that happens completely or not at all; the installing class does it."""
+        raise NotImplementedError
 
     def hold(self, name: str, *, keep: bool) -> None:
         """Install the plugin from a wheel of its installed files and name that wheel in the receipt.
 
-        Nothing is read but what is installed. The source is written down first.
+        Nothing is read but what is installed. A plugin already held only changes between skipped and kept, and gets
+        its wheel again if that is gone.
 
         Raises:
             HeinzelError: If it is no plugin from git, an installed file changed, or uv fails.
-            OSError: If the wheel or the record can't be written.
+            OSError: If a file can't be written.
         """
-        store = self.kept_plugins()
-        if store.folder is None:
-            msg = "There is no state folder to remember the choice in."
+        if self._state is None:
+            msg = "There is no state folder to keep the plugin's files in."
             raise HeinzelError(msg)
+        self.recover_change()
         pins = self._installation.plugin_pins()
         pin = next((p for p in pins if self.plugin_name(p) == name), None)
-        held = store.active(pins).get(name)
+        held = self.kept_plugins().active(pins).get(name)
         if pin is None or (held is None and pin.git is None):
             msg = f"Can't keep {name}: no installed plugin from a git repository has that name."
             raise HeinzelError(msg)
-        records = store.active(pins)
-        if held is not None and Path(held.wheel).is_file():
-            records[name] = replace(held, keep=keep or held.keep)
-            store.write(records)
-            return
+        keep = keep or (held is not None and held.keep)
         entry = self._installation.receipt_entry(name)
         if entry is None:
             msg = f"Can't keep {name}: the uv receipt doesn't name it."
             raise HeinzelError(msg)
-        wheel = repack(self._installation.prefix.resolve(strict=True), name, store.folder / KEPT_FOLDER).resolve()
-        records[name] = (
-            replace(held, wheel=str(wheel), keep=keep or held.keep)
-            if held is not None
-            else Held(str(wheel), keep, entry, pin)
-        )
-        store.write(records)  # first: whatever happens next, the source is known
+        installed = self._installed(name)
+        folder = self._state.folder / KEPT_FOLDER
+        if held is not None and installed and Path(held.wheel).is_file():
+            self._mark(Path(held.wheel), keep=keep)
+            return
+        if installed:
+            requirement = None if held is not None else {"entry": entry, "pin": asdict(pin)}
+            wheel = repack(self._installation.prefix.resolve(strict=True), name, folder, requirement).resolve()
+        elif copies := sorted(folder.glob(f"{name}/*/*.whl"), key=lambda path: path.stat().st_mtime):
+            wheel = copies[-1].resolve()  # a change that was cut short left only this copy
+        else:
+            msg = f"{name} isn't installed and no copy of it is left: remove it, then add it again."
+            raise HeinzelError(msg)
+        self._mark(wheel, keep=keep)
         extras = {"extras": entry["extras"]} if "extras" in entry else {}
         with self._changing():
             self._installation.reinstall_package(f"{pin.name} @ {wheel.as_uri()}")
@@ -131,57 +151,98 @@ class UpdateSkip(UpdateReport):
                 expected=self._installation.startup_fingerprint(),
                 entry={"name": entry["name"], **extras, "path": str(wheel)},
             )
+        tidy(self._state.folder, self._installation.plugin_pins(), self._installed)
+
+    @staticmethod
+    def _mark(wheel: Path, *, keep: bool) -> None:
+        if keep:
+            once_marker(wheel).unlink(missing_ok=True)
+        else:
+            once_marker(wheel).touch(mode=0o600)
 
     def let_go(self, name: str) -> bool:
         """Take a held plugin from its source again, at the commit installed; False if it isn't held.
 
         Raises:
-            HeinzelError: If its repository can't be read (it stays held), or uv fails.
-            OSError: If the receipt or the record can't be written.
+            HeinzelError: If its source is unknown or can't be read, or uv fails; it stays held, as it was.
+            OSError: If a file can't be written.
         """
-        store = self.kept_plugins()
+        self.recover_change()
         pins = self._installation.plugin_pins()
-        records = store.active(pins)
-        if (held := records.get(name)) is None:
+        if (held := self.kept_plugins().active(pins).get(name)) is None:
             return False
+        if held.pin is None or held.entry is None:
+            msg = f"{name} stays as installed: where it came from can't be read. Remove it, then add it again."
+            raise HeinzelError(msg)
         if held.pin.git is not None and self._probe is not None and (reason := self._probe(held.pin.git)) is not None:
             msg = f"{name} stays as installed: its repository can't be read ({reason})."
             raise HeinzelError(msg)
         commit = plugin_commit(self._installation.prefix.resolve(strict=True), name)
         spec = held.pin.at(commit) if commit is not None and held.pin.git is not None else held.pin.requirement
-        with self._changing():
-            self._installation.reinstall_package(spec, self.git_environment())
-            self._installation.replace_receipt_requirement(
-                expected=self._installation.startup_fingerprint(), entry=held.entry
+        try:
+            with self._changing():
+                self._installation.reinstall_package(spec, self.git_environment())
+                self._installation.replace_receipt_requirement(
+                    expected=self._installation.startup_fingerprint(), entry=held.entry
+                )
+        except HeinzelError as exc:
+            msg = (
+                f"{name} stays as installed: it couldn't be taken from its repository again ({exc}). Skip it again "
+                f"(`hz system update --skip {name}`), keep it for good (`{KEEP_COMMAND} {name}`), or remove it "
+                f"(`hz system plugin remove {name}`) and add it again."
             )
-        del records[name]
-        store.write(records)
-        store.settle(self._installation.plugin_pins())
+            raise HeinzelError(msg) from exc
+        if self._state is not None:
+            tidy(self._state.folder, self._installation.plugin_pins(), self._installed)
         return True
 
-    def prepare(self, skip: Collection[str]) -> None:
-        """Before an update by hand: hold what it skips, and take what was skipped once from its source again.
+    def release_skipped(self) -> list[str]:
+        """Take each skipped (not kept) plugin from its source again once it can be read; the names released.
 
-        One whose repository still can't be read stays held here; `require_readable` stops an install that was not told
-        to skip it again.
+        One that can't be released stays as installed and listed; the log says why.
+        """
+        released: list[str] = []
+        for name, held in self.kept_plugins().active(self._installation.plugin_pins()).items():
+            git = held.pin.git if held.pin is not None else None
+            if held.keep or git is None or self._probe is None or self._probe(git) is not None:
+                continue
+            try:
+                if self.let_go(name):
+                    released.append(name)
+            except (HeinzelError, OSError) as exc:
+                log_event(
+                    log, "update.skip.release", level=logging.WARNING, outcome="error", plugin=name, error=str(exc)
+                )
+        return released
+
+    def prepare(self, skip: Collection[str]) -> None:
+        """Before an update by hand: hold what it skips, and take what was skipped from its source again if it can.
+
+        Nothing is changed when another plugin that isn't skipped can't be read.
 
         Raises:
-            HeinzelError: As `hold` and `let_go`.
+            HeinzelError: As `require_readable`, `hold` and `let_go`.
             OSError: As they do.
         """
+        self.recover_change()
         wanted = self.require_known(skip) if skip else frozenset[str]()
-        store = self.kept_plugins()
-        store.settle(self._installation.plugin_pins())
-        for name, held in store.active(self._installation.plugin_pins()).items():
-            git = held.pin.git
-            if (
-                not held.keep
-                and name not in wanted
-                and (self._probe is None or git is None or self._probe(git) is None)
-            ):
-                self.let_go(name)
-        for name in sorted(wanted - set(store.active(self._installation.plugin_pins()))):
+        pins = self._installation.plugin_pins()
+        if wanted and (found := unreadable(pins, self._probe, wanted)):
+            raise HeinzelError(refusal(found, skipping=wanted))
+        for name, held in self.kept_plugins().active(pins).items():
+            git = held.pin.git if held.pin is not None else None
+            if held.keep or name in wanted or git is None or (self._probe is not None and self._probe(git)):
+                continue
+            self.let_go(name)
+        for name in sorted(wanted):
             self.hold(name, keep=False)
+
+    def skip_reason(self, name: str, version: str | None) -> str:
+        """Why an update left a held plugin as it was."""
+        stays = version or "its version"
+        if name in self.kept_plugins().names(self._installation.plugin_pins()):
+            return f"Skipped: kept at {stays}; its repository was not read."
+        return f"Skipped: stays at {stays} until its repository can be read again."
 
     def _said_incompatible(self, updates: list[PluginUpdate], latest: str | None) -> list[PluginUpdate]:
         """Each held plugin that doesn't allow the newest hz says so: that is why hz went no further."""

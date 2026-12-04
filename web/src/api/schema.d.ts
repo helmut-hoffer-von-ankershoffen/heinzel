@@ -3123,9 +3123,10 @@ export interface paths {
          * Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
          * @description Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
          *
-         *     At once, the plugin is installed from its own installed files, so its repository is not needed any more: not to
-         *     update hz or other plugins, automatically too, nor to add or remove a plugin. Use it for a repository that became
-         *     private or was deleted. Undoing takes it from its repository again, which must be readable.
+         *     Without a name, lists the kept and the skipped ones. At once, the plugin is installed from its own installed
+         *     files, so its repository is not needed any more: not to update hz or other plugins, automatically too, nor to add
+         *     or remove a plugin. Use it for a repository that became private or was deleted. Undoing takes it from its
+         *     repository again, which must be readable.
          *
          *     Raises:
          *         HeinzelError: If no installed plugin from git has that name, or its repository can't be read on `--undo`.
@@ -10452,7 +10453,7 @@ export interface components {
         };
         /**
          * KeptPlugin
-         * @description A plugin you keep at its installed version.
+         * @description A plugin held at its installed version: kept by choice, or skipped.
          */
         KeptPlugin: {
             /**
@@ -10460,6 +10461,12 @@ export interface components {
              * @description Distribution name, e.g. heinzel-clock.
              */
             distribution: string;
+            /**
+             * Once
+             * @description Skipped rather than kept: it updates again by itself once its repository can be read.
+             * @default false
+             */
+            once: boolean;
             /**
              * Version
              * @description Version installed; none if it couldn't be told.
@@ -26895,7 +26902,7 @@ export interface operations {
                 keep_pins?: boolean;
                 /** @description Earlier name of `desktop_app`: false leaves the desktop app alone. */
                 desktop?: boolean | null;
-                /** @description Skip this plugin from git this once: it stays at its installed version, installed from its own files, and its repository is not read; hz and the other plugins update. Repeatable. The next update that can read it takes it from there again. `hz system keep` remembers the choice. */
+                /** @description Skip this plugin from git: it stays at its installed version, installed from its own files, and its repository is not needed; hz and the other plugins update. Repeatable. Once its repository can be read again, an update (automatic ones too) takes it from there. `hz system keep` keeps it for good. */
                 skip?: string[];
                 /** @description Whether to bring an installed desktop app along with `hz app install`; `--no-desktop-app` leaves it. */
                 desktop_app?: boolean;
