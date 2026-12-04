@@ -32,6 +32,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 
 from heinzel._adapter_system import SYSTEM_RUNNER
 from heinzel.kernel import HeinzelError, Installation, private_directory, private_read, private_write, user_config_dir
+from heinzel.kernel._install_source import source_record
 from heinzel.ports import ProcessRunner
 
 MOVED_ASIDE = ".everything-the-update-left-is-here"
@@ -99,7 +100,7 @@ def installed_identity(prefix: Path, name: str) -> tuple[str, str, str] | None:
 def plugin_commit(prefix: Path, name: str) -> str | None:
     """The commit a plugin from git is installed from, as its `direct_url.json` says; None if it doesn't say."""
     distribution = installed_distribution(prefix, name)
-    text = distribution.read_text("direct_url.json") if distribution is not None else None
+    text = source_record(distribution) if distribution is not None else None
     try:
         data: object = json.loads(text) if text else None
     except ValueError:

@@ -1,7 +1,7 @@
 // A plugin whose repository can't be read stops an update until the person chooses: keep the installed version (hz and
 // the other plugins update, automatic updates too) or leave things as they are. The same choice can be undone here.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, unwrap } from "@/api/client";
+import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -37,8 +37,8 @@ export function PluginKeep({
         </Button>
       )}
       {choose.isError && (
-        <p role="alert" className="text-xs text-bad">
-          {t("updates.keepFailed")}
+        <p role="alert" className="text-xs break-words text-bad">
+          {choose.error instanceof ApiError ? choose.error.message : t("updates.keepFailed")}
         </p>
       )}
     </div>

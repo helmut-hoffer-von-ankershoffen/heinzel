@@ -11,8 +11,12 @@ import shutil
 import tomllib
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import distributions
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 from heinzel import HeinzelError, Progress
 from heinzel.kernel import Installation, ReleaseSource
@@ -20,8 +24,9 @@ from heinzel.kernel._install_source import installed_from
 from heinzel.kernel.install._installation import _run
 from heinzel.modules.system._render import render_kept
 from heinzel.modules.system.plugin._probe import classify
+from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
-from heinzel.modules.system.updater._announced import Announcement, environment_versions, installed_identity
+from heinzel.modules.system.updater._announced import Announcement, environment_versions
 from heinzel.modules.system.updater._update import UpdateService
 from tests._git import git
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, release, wheel  # noqa: F401
@@ -31,20 +36,21 @@ pytestmark = [pytest.mark.integration, pytest.mark.real_system, pytest.mark.time
 REASON = classify("fatal: could not read Username for 'https://github.com': terminal prompts disabled")
 
 
-def repository(folder, requires="heinzel>=1"):
-    """A git repository holding heinzel-example 1.0.0, and its commit."""
-    package = folder / "heinzel_example"
+def repository(folder, requires="heinzel>=1", name="heinzel-example"):
+    """A git repository holding the plugin `name` 1.0.0, and its commit."""
+    module = name.replace("-", "_")
+    package = folder / module
     package.mkdir(parents=True)
     (package / "__init__.py").write_text('VERSION = "1.0.0"\n')
     (folder / "pyproject.toml").write_text(
-        '[project]\nname = "heinzel-example"\nversion = "1.0.0"\n'
+        f'[project]\nname = "{name}"\nversion = "1.0.0"\n'
         f'dependencies = ["{requires}"]\n'
         '[build-system]\nrequires = []\nbuild-backend = "backend"\nbackend-path = ["."]\n'
     )
     shutil.copy(folder.parent / "backend.py", folder / "backend.py")
     git(folder, "init", "--quiet", "--initial-branch=main")
     git(folder, "add", "-A")
-    git(folder, "commit", "--quiet", "-m", "feat: example")
+    git(folder, "commit", "--quiet", "-m", f"feat: {name}")
     return git(folder, "rev-parse", "HEAD").stdout.strip()
 
 
@@ -52,12 +58,12 @@ BACKEND = """
 import base64, hashlib, tomllib, zipfile, pathlib
 def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
     project = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]
-    name, version = "heinzel_example", project["version"]
+    name, version = project["name"].replace("-", "_"), project["version"]
     info = f"{name}-{version}.dist-info"
     requires = "".join(f"Requires-Dist: {item}\\n" for item in project["dependencies"])
     files = {
         f"{name}/__init__.py": pathlib.Path(name, "__init__.py").read_text(),
-        f"{info}/METADATA": f"Metadata-Version: 2.1\\nName: heinzel-example\\nVersion: {version}\\n{requires}",
+        f"{info}/METADATA": f"Metadata-Version: 2.1\\nName: {project['name']}\\nVersion: {version}\\n{requires}",
         f"{info}/WHEEL": "Wheel-Version: 1.0\\nRoot-Is-Purelib: true\\nTag: py3-none-any\\n",
     }
     record = [
@@ -75,11 +81,13 @@ def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
 
 
 class Newest(ReleaseSource):
+    version = "2.0.0"
+
     def latest_version(self, timeout):
-        return "2.0.0"
+        return self.version
 
     def highest_version(self, timeout, *, prereleases=False):
-        return "2.0.0"
+        return self.version
 
 
 def sources(receipt):
@@ -87,8 +95,19 @@ def sources(receipt):
     return tomllib.loads(receipt.read_text())["tool"]["requirements"]
 
 
+def named(receipt, name="heinzel-example"):
+    """What the receipt installs `name` from."""
+    return next(entry for entry in sources(receipt) if entry["name"] == name)
+
+
+def others(entries):
+    return [entry for entry in entries if entry["name"] != "heinzel-example"]
+
+
 class Case:
-    def __init__(self, tmp_path, monkeypatch, python, *, ref, requires):
+    def __init__(  # noqa: PLR0913 - what the case is made of
+        self, tmp_path, monkeypatch, python, *, ref, requires, second=False
+    ):
         self.tmp = tmp_path
         self.wheels = tmp_path / "wheels"
         self.wheels.mkdir()
@@ -113,9 +132,11 @@ class Case:
             return result
 
         spec = f"heinzel-example @ git+{self.source.as_uri()}@{self.commit if ref == 'commit' else 'main'}"
-        first = runner(
-            ["uv", "tool", "install", "--python", python, "heinzel", "--with", "heinzel-clock", "--with", spec]
-        )
+        command = ["uv", "tool", "install", "--python", python, "heinzel", "--with", "heinzel-clock", "--with", spec]
+        if second:
+            repository(tmp_path / "other", name="heinzel-other")
+            command += ["--with", f"heinzel-other @ git+{(tmp_path / 'other').as_uri()}@main"]
+        first = runner(command)
         assert first.returncode == 0, first.stderr
         self.receipt = tmp_path / "tools" / "heinzel" / "uv-receipt.toml"
         self.receipt.write_text(self.receipt.read_text().replace("\n[tool.options]\n", "\n").rstrip("\n") + "\n")
@@ -125,14 +146,46 @@ class Case:
         release(self.wheels, "2.0.0")
         # The repository goes private and uv's cache is gone: only the installed files are left.
         self.source.rename(tmp_path / "gone")
+        if second:
+            (tmp_path / "other").rename(tmp_path / "gone-other")
         shutil.rmtree(tmp_path / "cache")
         self.asked: list[str] = []
-        self.identity = installed_identity(self.prefix, "heinzel-example")
+        self.refusal: str | None = REASON
+        self.entry = named(self.receipt)
+        self.identity = self.installed()
+
+    def installed(self):
+        """The plugin's version, its code and where a person is told it came from."""
+        site = next(self.prefix.glob("lib/python*/site-packages"))
+        [example] = [d for d in distributions(path=[str(site)]) if d.name == "heinzel-example"]
+        return example.version, (site / "heinzel_example" / "__init__.py").read_text(), installed_from(example)
+
+    def held(self):
+        """Whether the receipt installs the plugin from a wheel of its own files."""
+        entry = named(self.receipt)
+        return "kept-wheels" in entry.get("path", "")
+
+    def back(self):
+        """The repository can be read again."""
+        (self.tmp / "gone").rename(self.source)
+        self.refusal = None
+
+    def installs_cleanly(self):
+        """Every installed file is owned by one distribution that RECORDs it: nothing orphaned or left behind."""
+        site = next(self.prefix.glob("lib/python*/site-packages"))
+        found = list(distributions(path=[str(site)]))
+        names = [d.name for d in found]
+        assert len(names) == len(set(names)), names
+        assert sorted(d.name for d in site.glob("*.dist-info")) == sorted(Path(str(d._path)).name for d in found)
+        for distribution in found:
+            assert distribution.files, f"{distribution.name} has no RECORD"
+            missing = [str(f) for f in distribution.files if f.suffix != ".pyc" and not f.locate().exists()]
+            assert not missing, (distribution.name, missing)
 
     def service(self, releases=None):
         def probe(url):
             self.asked.append(url)
-            return REASON
+            return self.refusal
 
         return UpdateService(
             self.installation,
@@ -173,19 +226,33 @@ def test_without_a_choice_the_automatic_update_names_the_plugin_and_changes_noth
     assert case.versions() == ("1.0.0", "1.0.0", "1.0.0")
 
 
-@pytest.mark.parametrize("case", [{"ref": "commit"}, {"ref": "main"}], indirect=True, ids=["commit", "branch"])
+BOTH_REFS = pytest.mark.parametrize(
+    "case", [{"ref": "commit"}, {"ref": "main"}], indirect=True, ids=["commit", "branch"]
+)
+
+
+@BOTH_REFS
 def test_a_kept_plugin_lets_automatic_updates_move_the_rest_without_its_repository(case):
-    receipt = case.receipt.read_text()
-    service = case.service()
-    kept = service.keep("heinzel-example")
+    kept = case.service().keep("heinzel-example")  # at once: from its own files
     assert [(p.distribution, p.version) for p in kept.kept] == [("heinzel-example", "1.0.0")]
+    assert case.held()
+    assert case.asked == []
     result = case.automatic(case.service())  # a later process: the choice is remembered
     assert result.updated, result.message
     assert case.versions() == ("2.0.0", "2.0.0", "1.0.0")
     assert case.asked == []  # never asked
-    assert installed_identity(case.prefix, "heinzel-example") == case.identity
-    assert case.receipt.read_text() == receipt  # it still names the git repository
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+    with pytest.raises(HeinzelError, match="stays as installed"):  # still unreadable: it stays kept
+        case.service().keep("heinzel-example", undo=True)
+    assert case.held()
+    case.back()
     assert case.service().keep("heinzel-example", undo=True).kept == []
+    assert named(case.receipt) == case.entry  # the original requirement, as uv had it
+    assert case.versions() == ("2.0.0", "2.0.0", "1.0.0")
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+    assert list((case.tmp / "state" / "kept-wheels").rglob("*.whl")) == []
 
 
 def updated_by_hand(case, monkeypatch, *, skip=(), source=None):
@@ -198,7 +265,7 @@ def updated_by_hand(case, monkeypatch, *, skip=(), source=None):
         return json.dumps([{"distribution": n, "version": v} for n, v in found.items() if n.startswith("heinzel-")])
 
     monkeypatch.setattr(case.installation, "hz", hz)
-    return case.service(Newest()).update(source, current="1.0.0", daemon=False, skip=skip)
+    return case.service(Newest()).update(source, current=case.versions()[0], daemon=False, skip=skip)
 
 
 def test_an_update_by_hand_stops_and_says_how_to_skip(case, monkeypatch):
@@ -210,16 +277,23 @@ def test_an_update_by_hand_stops_and_says_how_to_skip(case, monkeypatch):
     assert case.versions() == ("1.0.0", "1.0.0", "1.0.0")
 
 
-@pytest.mark.parametrize("case", [{"ref": "commit"}, {"ref": "main"}], indirect=True, ids=["commit", "branch"])
+@BOTH_REFS
 def test_skip_updates_the_rest_once_and_keeps_the_installed_plugin(case, monkeypatch):
-    before = sources(case.receipt)
     result = updated_by_hand(case, monkeypatch, skip=["heinzel-example"])
     assert case.versions() == ("2.0.0", "2.0.0", "1.0.0")
     states = {p.distribution: p.status for p in result.plugins}
     assert states == {"heinzel-clock": "upgraded", "heinzel-example": "skipped"}
-    assert installed_identity(case.prefix, "heinzel-example") == case.identity
-    assert sources(case.receipt) == before
+    assert case.installed() == case.identity
+    case.installs_cleanly()
     assert case.service().keep(None).kept == []  # this once only
+    with pytest.raises(HeinzelError, match="--skip heinzel-example"):  # still unreadable: ask again
+        updated_by_hand(case, monkeypatch)
+    case.back()
+    updated_by_hand(case, monkeypatch)
+    assert not case.held()
+    assert named(case.receipt)["git"].startswith(case.source.as_uri())
+    assert case.installed() == case.identity
+    case.installs_cleanly()
 
 
 OLD_CORE_ONLY = pytest.mark.parametrize("case", [{"requires": "heinzel>=1,<2"}], indirect=True, ids=["old-core-only"])
@@ -234,13 +308,14 @@ def assert_refused(case, said, before):
     assert all(way in said for way in WAYS_OUT), said
     assert "heinzel-example 1.0.0 stays as installed" in said
     assert case.versions() == ("1.0.0", "1.0.0", "1.0.0")
-    assert sources(case.receipt) == before
-    assert installed_identity(case.prefix, "heinzel-example") == case.identity
+    assert others(sources(case.receipt)) == others(before)
+    assert case.installed() == case.identity
+    case.installs_cleanly()
 
 
 @OLD_CORE_ONLY
 @pytest.mark.parametrize("chosen", ["skipped", "kept"])
-@pytest.mark.parametrize("source", [None, "heinzel==2.0.0", "wheel"], ids=["newest", "version", "wheel-file"])
+@pytest.mark.parametrize("source", ["heinzel==2.0.0", "wheel"], ids=["version", "wheel-file"])
 def test_an_update_by_hand_never_takes_out_a_skipped_or_kept_plugin(case, monkeypatch, chosen, source):
     before = sources(case.receipt)
     if chosen == "kept":
@@ -255,12 +330,27 @@ def test_an_update_by_hand_never_takes_out_a_skipped_or_kept_plugin(case, monkey
 
 
 @OLD_CORE_ONLY
+@pytest.mark.parametrize("chosen", ["skipped", "kept"])
+def test_an_update_to_the_newest_hz_goes_as_far_as_the_held_plugin_allows(case, monkeypatch, chosen):
+    release(case.wheels, "1.5.0")
+    if chosen == "kept":
+        case.service().keep("heinzel-example")
+    result = updated_by_hand(case, monkeypatch, skip=["heinzel-example"] if chosen == "skipped" else [])
+    assert case.versions() == ("1.5.0", "2.0.0", "1.0.0")
+    example = next(p for p in result.plugins if p.distribution == "heinzel-example")
+    assert example.status == "skipped"
+    assert "It does not allow hz 2.0.0, the newest release." in example.reason
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+
+
+@OLD_CORE_ONLY
 def test_the_preview_says_hz_stays_while_the_plugin_does(case):
     example = next(
         p for p in case.service(Newest()).plan(current="1.0.0").plugins if p.distribution == "heinzel-example"
     )
     assert example.action == "unreadable"
-    assert "hz 2.0.0 doesn't allow 1.0.0, so hz isn't updated while it stays" in example.detail
+    assert "hz 2.0.0 doesn't allow 1.0.0, so hz goes no further than this plugin allows" in example.detail
     assert "hz system plugin remove heinzel-example" in example.detail
 
 
@@ -269,16 +359,17 @@ def test_automatic_updates_never_remove_a_kept_plugin_the_new_hz_does_not_allow(
     before = sources(case.receipt)
     case.service().keep("heinzel-example")
     result = case.automatic(case.service())
-    assert (result.updated, result.refused) == (False, True)
+    assert (result.updated, result.refused, result.blocked) == (False, False, True)
     assert_refused(case, result.message, before)
 
 
 def test_a_changed_installed_file_is_not_kept(case):
-    case.service().keep("heinzel-example")
     next(case.prefix.glob("lib/python*/site-packages/heinzel_example/__init__.py")).write_text("changed\n")
+    before = case.receipt.read_bytes()
     with pytest.raises(HeinzelError, match="changed since it was installed"):
-        case.automatic(case.service())
-    assert case.versions() == ("1.0.0", "1.0.0", "1.0.0")
+        case.service().keep("heinzel-example")
+    assert case.receipt.read_bytes() == before
+    assert case.service().keep(None).kept == []
 
 
 def test_the_choice_is_listed_undone_and_refused_for_a_name_that_is_no_git_plugin(case, monkeypatch):
@@ -291,6 +382,7 @@ def test_the_choice_is_listed_undone_and_refused_for_a_name_that_is_no_git_plugi
     listed = service.keep(None)
     assert [p.distribution for p in listed.kept] == ["heinzel-example"]
     assert "undo: hz system keep heinzel-example --undo" in str(render_kept(listed))
+    case.back()
     assert "updates again" in service.keep("heinzel-example", undo=True).message
     assert "wasn't kept" in service.keep("heinzel-example", undo=True).message
     assert str(render_kept(service.keep(None))) == "No plugin is kept at its installed version."
@@ -300,3 +392,154 @@ def test_uvs_own_record_names_the_local_repository_and_commit(case):
     site = next(case.prefix.glob("lib/python*/site-packages"))
     [example] = [d for d in distributions(path=[str(site)]) if d.name == "heinzel-example"]
     assert installed_from(example) == f"{case.source.resolve()} (commit {case.commit[:7]})"
+
+
+def interrupted(error=KeyboardInterrupt):
+    def fail(*args, **kwargs):
+        raise error
+
+    return fail
+
+
+STEPS = ["reinstall_package", "replace_receipt_requirement"]
+
+
+def failing(monkeypatch, installation, step, when):
+    """Interrupt `step` of a hold or a let go: before it does anything, or after it did."""
+    real = getattr(installation, step)
+
+    def run(*args, **kwargs):
+        if when == "after":
+            real(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(installation, step, run)
+    return lambda: monkeypatch.setattr(installation, step, real)
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize("step", STEPS)
+def test_an_interrupted_keep_loses_nothing(case, monkeypatch, step, when):
+    mend = failing(monkeypatch, case.installation, step, when)
+    with pytest.raises(KeyboardInterrupt):
+        case.service().keep("heinzel-example")
+    mend()
+    assert case.installed() == case.identity  # the source is still known
+    case.installs_cleanly()
+    case.service().keep("heinzel-example")
+    assert case.held()
+    assert [p.distribution for p in case.service().keep(None).kept] == ["heinzel-example"]
+    case.back()
+    case.service().keep("heinzel-example", undo=True)
+    assert named(case.receipt) == case.entry
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize("step", STEPS)
+def test_an_interrupted_undo_loses_nothing(case, monkeypatch, step, when):
+    case.service().keep("heinzel-example")
+    case.back()
+    mend = failing(monkeypatch, case.installation, step, when)
+    with pytest.raises(KeyboardInterrupt):
+        case.service().keep("heinzel-example", undo=True)
+    mend()
+    case.installs_cleanly()
+    assert case.installed()[:2] == case.identity[:2]
+    case.service().keep("heinzel-example", undo=True)
+    if case.held():  # the receipt kept the wheel: the choice is still there and undoes
+        case.service().keep("heinzel-example")
+        case.service().keep("heinzel-example", undo=True)
+    assert named(case.receipt) == case.entry
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+
+
+def test_an_update_interrupted_after_the_skip_still_knows_the_source(case, monkeypatch):
+    run = case.installation._runner
+    monkeypatch.setattr(
+        case.installation,
+        "_runner",
+        lambda command, environment=None: (
+            interrupted()() if command[1:3] == ["tool", "install"] else run(command, environment)
+        ),
+    )
+    with pytest.raises(KeyboardInterrupt):
+        updated_by_hand(case, monkeypatch, skip=["heinzel-example"])
+    monkeypatch.setattr(case.installation, "_runner", run)
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+    case.back()
+    updated_by_hand(case, monkeypatch)
+    assert named(case.receipt)["git"].startswith(case.source.as_uri())
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+
+
+def changed(case, *, adding=None, removing=None):
+    """What `hz system plugin add` or `remove` runs, with its verification, and what it says when it fails."""
+    service = PluginService(
+        SimpleNamespace(settings=SimpleNamespace(state_dir=case.tmp / "state")),  # type: ignore[arg-type]
+        case.installation,
+        SimpleNamespace(github_token=None),  # type: ignore[arg-type]
+    )
+    service.probe = lambda url: case.refusal
+    core, *plugins = case.installation.requirements()
+    plugins = [r for r in plugins if canonicalize_name(Requirement(r).name) != removing]
+    command = case.installation.tool_install_command(core, [*plugins, *([adding] if adding else [])])
+    mutation = _PackageMutation(SimpleNamespace(), case.installation.startup_fingerprint())  # type: ignore[arg-type]
+    context = (mutation, (removing,) if removing else ())
+    service._run_package_change(
+        command, "Failed to change plugins.", "Changing plugins", context=context, adding=adding
+    )
+
+
+@pytest.mark.parametrize("case", [{}, {"second": True}], indirect=True, ids=["one-unreadable", "two-unreadable"])
+@pytest.mark.parametrize("how", ["add", "remove"])
+def test_other_plugins_can_be_added_and_removed_once_the_unreadable_ones_are_kept(case, how):
+    unreadable = ["heinzel-example"] + (["heinzel-other"] if (case.tmp / "gone-other").exists() else [])
+    wheel(case.wheels, "heinzel-extra", "1.0.0", requires=("heinzel>=1",))
+    change = {"adding": "heinzel-extra"} if how == "add" else {"removing": "heinzel-clock"}
+    with pytest.raises(HeinzelError) as caught:
+        changed(case, **change)
+    said = str(caught.value)
+    assert all(f"hz system keep {name}" in said for name in unreadable), said
+    for name in unreadable:
+        case.service().keep(name)
+    changed(case, **change)
+    found = environment_versions(case.prefix)
+    assert ("heinzel-extra" in found, "heinzel-clock" in found) == ((how == "add"), (how == "add"))
+    assert all(found[name] == "1.0.0" for name in unreadable)
+    assert [p.distribution for p in case.service().keep(None).kept] == sorted(unreadable)
+    assert case.installed() == case.identity
+    case.installs_cleanly()
+
+
+def test_removing_a_kept_plugin_forgets_the_choice_and_adding_it_again_does_not_bring_it_back(case):
+    case.service().keep("heinzel-example")
+    changed(case, removing="heinzel-example")
+    assert case.service().keep(None).kept == []
+    case.installs_cleanly()
+    case.back()
+    changed(case, adding=f"heinzel-example @ git+{case.source.as_uri()}@main")
+    assert case.service().keep(None).kept == []
+    assert not case.held()
+    case.installs_cleanly()
+
+
+@pytest.mark.parametrize("case", [{"ref": "main"}], indirect=True, ids=["branch"])
+def test_a_held_plugin_upgrades_cleanly_once_it_is_let_go(case, monkeypatch):
+    updated_by_hand(case, monkeypatch, skip=["heinzel-example"])
+    case.back()
+    project = case.source / "pyproject.toml"
+    project.write_text(project.read_text().replace('version = "1.0.0"', 'version = "1.1.0"'))
+    git(case.source, "commit", "-qam", "feat: next")
+    case.service().keep("heinzel-example")
+    case.service().keep("heinzel-example", undo=True)
+    assert case.versions()[2] == "1.0.0"  # the commit installed, not the newest
+    release(case.wheels, "3.0.0")
+    monkeypatch.setattr(Newest, "version", "3.0.0")
+    updated_by_hand(case, monkeypatch)  # a later update follows the branch again
+    assert case.versions()[2] == "1.1.0"
+    case.installs_cleanly()

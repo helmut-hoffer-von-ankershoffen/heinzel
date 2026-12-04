@@ -274,6 +274,11 @@ class AnnouncedUpdate(BaseModel):
     after: str = Field(description="The hz version installed now.")
     restored: bool = Field(description="Whether hz and every plugin were put back as they were.")
     refused: bool = Field(description="Whether the update installed but didn't start: it is never tried again.")
+    blocked: bool = Field(
+        default=False,
+        description="Whether nothing was installed because a plugin waits for the person's choice (`message` says "
+        "which and how); the news stays and applies once that changes.",
+    )
     message: str = Field(description="What happened, in one plain message.")
     heads: list[HeadRefresh] = Field(
         default_factory=list[HeadRefresh],

@@ -1,6 +1,8 @@
 """Plugins whose repository can't be read: what is said about each case, and that only their own plugin waits."""
 
 import subprocess
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -8,7 +10,8 @@ from heinzel.kernel import CorePin
 from heinzel.modules.system.plugin._probe import classify, probe_github
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases
 from heinzel.modules.system.updater._schedule_policy import plugin_holds
-from heinzel.modules.system.updater._unreadable import KeptPlugins, refusal, unreadable
+from heinzel.modules.system.updater._unreadable import Held, KeptPlugins, refusal, unreadable
+from heinzel.modules.system.updater._update import UpdateService
 from tests.unit.runtime.updater.plugin_releases_test import NEW, GitHub, Receipt, tagged_pin
 
 pytestmark = pytest.mark.unit
@@ -78,17 +81,44 @@ def test_one_repository_is_asked_once_and_the_refusal_names_each_plugin_and_how_
     assert asked == [URL]
     said = refusal(found)
     assert "Can't read the repository of heinzel-one: it is gone." in said
-    assert "Nothing was changed." in said
+    assert "Nothing was updated." in said
     assert "hz system update --skip heinzel-one --skip heinzel-two" in said
     assert "hz system keep heinzel-one && hz system keep heinzel-two" in said
     assert unreadable(pins, None) == {}
 
 
-def test_a_choice_holds_only_for_the_repository_it_was_made_for(tmp_path):
+def test_a_network_failure_never_advises_keeping():
+    said = refusal({"heinzel-one": "GitHub couldn't be reached (network error)"})
+    assert "--skip heinzel-one" in said
+    assert "hz system keep" not in said
+    assert "try again once the network is back" in said
+
+
+def held(tmp_path, name, *, keep):
+    wheel = tmp_path / "kept-wheels" / name / "0" / f"{name}-1.0-py3-none-any.whl"
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"wheel")
+    return Held(str(wheel), keep, {"name": name, "git": URL}, git_pin(name))
+
+
+def local_pin(record, name):
+    return CorePin("local", f"{name} @ file://{record.wheel}", ref=str(Path(record.wheel).resolve()), name=name)
+
+
+def test_a_record_counts_only_while_the_receipt_names_its_wheel(tmp_path):
     store = KeptPlugins(tmp_path)
-    store.write({"heinzel-one": URL, "heinzel-pypi": URL})
-    assert store.names([git_pin("heinzel-one"), CorePin("index", "heinzel-pypi")]) == {"heinzel-one"}
-    assert store.names([git_pin("heinzel-one", URL + "-fork")]) == frozenset()
+    one, two = held(tmp_path, "heinzel-one", keep=True), held(tmp_path, "heinzel-two", keep=False)
+    store.write({"heinzel-one": one, "heinzel-two": two})
+    pins = [local_pin(one, "heinzel-one"), local_pin(two, "heinzel-two")]
+    assert store.read() == {"heinzel-one": one, "heinzel-two": two}
+    assert store.names(pins) == {"heinzel-one"}  # a one-off skip is held, not kept
+    assert store.original(pins) == [git_pin("heinzel-one"), git_pin("heinzel-two")]
+    again = [git_pin("heinzel-one"), pins[1]]  # removed and added again from git: the choice is gone
+    assert store.names(again) == frozenset()
+    store.settle(again)
+    assert list(store.read()) == ["heinzel-two"]
+    assert not Path(one.wheel).exists()
+    assert Path(two.wheel).exists()
     (tmp_path / "kept-plugins.json").write_text("not json")
     assert store.read() == {}
     assert KeptPlugins(None).read() == {}
@@ -98,8 +128,8 @@ def test_one_repository_that_cant_be_read_holds_its_own_plugin_only():
     class Private(GitHub):
         def __call__(self, path):
             if "heinzel-maps" in path:
-                msg = "HTTP 403"
-                raise OSError(msg)
+                msg = "HTTP 404"
+                raise LookupError(msg)
             return super().__call__(path)
 
     github = Private({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]})
@@ -115,17 +145,33 @@ def test_one_repository_that_cant_be_read_holds_its_own_plugin_only():
     ]
 
 
-def test_a_kept_plugin_is_never_asked_about_and_is_listed_as_held():
+def test_an_unreachable_github_fails_the_look_so_the_news_already_found_stays():
+    def github(path):
+        raise OSError(path)
+
+    releases = PyPIPluginReleases(Receipt([tagged_pin("heinzel-maps")], {"heinzel-maps": "0.2.0"}), github=github)
+    with pytest.raises(OSError, match="heinzel-maps"):
+        releases.newer(5.0)
+
+
+def test_a_held_plugin_is_never_asked_about_and_is_listed_as_held():
     def github(path):
         raise AssertionError(path)
 
-    releases = PyPIPluginReleases(
-        Receipt([tagged_pin("heinzel-maps")], {"heinzel-maps": "0.2.0"}),
-        github=github,
-        kept=lambda _pins: frozenset({"heinzel-maps"}),
-    )
+    pin = CorePin("local", "heinzel-maps @ file:///kept.whl", ref="/kept.whl", name="heinzel-maps")
+    releases = PyPIPluginReleases(Receipt([pin], {"heinzel-maps": "0.2.0"}), github=github)
     assert releases.newer(5.0) == {}
     assert releases.pinned(5.0).newer == {}
-    assert releases.tag_commit("heinzel-maps", "0.3.0", 5.0) is None
     holds = plugin_holds([tagged_pin("heinzel-maps")], set(), {"heinzel-maps"})
     assert [(h.name, h.why) for h in holds] == [("heinzel-maps", "kept")]
+
+
+def test_nothing_is_asked_when_nothing_is_reinstalled():
+    def required(_plugins):
+        raise AssertionError
+
+    result = object()
+    core = CorePin("release", "heinzel", ref="v1.0.0")
+    pinned = CorePin("commit", f"heinzel-one @ git+{URL}@{'a' * 40}", ref="a" * 40, name="heinzel-one", git=URL)
+    service = SimpleNamespace(require_readable=required)
+    assert UpdateService._with_plugins(service, result, core, [pinned], None) is result

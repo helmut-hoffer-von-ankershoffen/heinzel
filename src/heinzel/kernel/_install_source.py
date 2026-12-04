@@ -9,6 +9,34 @@ import json
 from typing import Any, cast
 from urllib.parse import unquote, urlsplit, urlunsplit
 
+KEPT_FOLDER = "kept-wheels"
+"""Where the wheels of plugins kept at their installed version live, beneath the state folder."""
+KEPT_SOURCE = "heinzel_source.json"
+"""In such a wheel's metadata: the `direct_url.json` of the install it was made from."""
+
+
+def source_record(distribution: importlib.metadata.Distribution) -> str | None:
+    """The distribution's `direct_url.json`, or of a kept plugin the one of the install its wheel was made from.
+
+    Only an install from a wheel beneath `kept-wheels` is read through; anything else says what it says itself.
+
+    Raises:
+        OSError: If the metadata can't be read.
+    """
+    text = distribution.read_text("direct_url.json")
+    if not text:
+        return text
+    try:
+        data: object = json.loads(text)
+    except ValueError:
+        return text
+    if not isinstance(data, dict) or "archive_info" not in data:
+        return text
+    parts = urlsplit(str(cast("dict[str, Any]", data).get("url") or ""))
+    if parts.scheme != "file" or f"/{KEPT_FOLDER}/" not in parts.path:
+        return text
+    return distribution.read_text(KEPT_SOURCE) or text
+
 
 def installed_from(distribution: importlib.metadata.Distribution | str | None) -> str | None:
     """The repository, directory or file installed from, with `#subdirectory=` and the short git commit.
@@ -21,7 +49,7 @@ def installed_from(distribution: importlib.metadata.Distribution | str | None) -
             distribution = importlib.metadata.distribution(distribution)
         if distribution is None:
             return None
-        data: object = json.loads(distribution.read_text("direct_url.json") or "null")
+        data: object = json.loads(source_record(distribution) or "null")
         if not isinstance(data, dict):
             return None
         record = cast("dict[str, Any]", data)

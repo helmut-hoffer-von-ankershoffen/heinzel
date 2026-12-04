@@ -5257,7 +5257,7 @@ $ hz system update [OPTIONS]
 * `--plan <str>`: The `token` of the plan that was shown (`--preview`). The update then installs exactly that plan; if a release appeared since, it changes nothing and answers with the new plan.
 * `--preview / --no-preview`: Only show what the update would change (`plan`); nothing is installed.  [default: no-preview]
 * `--keep-pins / --no-keep-pins`: Leave plugins pinned to an exact version or a commit where they are.  [default: no-keep-pins]
-* `--skip <list[str]>`: Skip this plugin from git: it stays at its installed version and its repository is not read; hz and the other plugins update. Repeatable. `hz system keep` remembers the choice.
+* `--skip <list[str]>`: Skip this plugin from git this once: it stays at its installed version, installed from its own files, and its repository is not read; hz and the other plugins update. Repeatable. The next update that can read it takes it from there again. `hz system keep` remembers the choice.
 * `--desktop-app / --no-desktop-app`: Whether to bring an installed desktop app along with `hz app install`; `--no-desktop-app` leaves it.  [default: desktop-app]
 * `--desktop-app-restart / --no-desktop-app-restart`: Whether an open desktop app is quit and reopened so it can be replaced. `--no-desktop-app-restart` never quits it: it then installs when you quit it. The app&#x27;s own service never quits the app, whatever this says.  [default: desktop-app-restart]
 * `--daemon / --no-daemon`: Whether the daemon and the web server are restarted onto what was installed. `--no-daemon` leaves them running and says which version they still run.  [default: daemon]

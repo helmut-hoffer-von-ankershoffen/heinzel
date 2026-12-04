@@ -3123,11 +3123,12 @@ export interface paths {
          * Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
          * @description Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
          *
-         *     A kept plugin's repository is not needed: hz and the other plugins update, automatically too, and the plugin is
-         *     installed again from its own installed files. Use it for a repository that became private or was deleted.
+         *     At once, the plugin is installed from its own installed files, so its repository is not needed any more: not to
+         *     update hz or other plugins, automatically too, nor to add or remove a plugin. Use it for a repository that became
+         *     private or was deleted. Undoing takes it from its repository again, which must be readable.
          *
          *     Raises:
-         *         HeinzelError: If no installed plugin from git has that name.
+         *         HeinzelError: If no installed plugin from git has that name, or its repository can't be read on `--undo`.
          */
         post: operations["system_keep"];
         delete?: never;
@@ -26894,7 +26895,7 @@ export interface operations {
                 keep_pins?: boolean;
                 /** @description Earlier name of `desktop_app`: false leaves the desktop app alone. */
                 desktop?: boolean | null;
-                /** @description Skip this plugin from git: it stays at its installed version and its repository is not read; hz and the other plugins update. Repeatable. `hz system keep` remembers the choice. */
+                /** @description Skip this plugin from git this once: it stays at its installed version, installed from its own files, and its repository is not read; hz and the other plugins update. Repeatable. The next update that can read it takes it from there again. `hz system keep` remembers the choice. */
                 skip?: string[];
                 /** @description Whether to bring an installed desktop app along with `hz app install`; `--no-desktop-app` leaves it. */
                 desktop_app?: boolean;

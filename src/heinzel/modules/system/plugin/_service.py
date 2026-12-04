@@ -107,6 +107,7 @@ from heinzel.modules.system.plugin._needs import repair_message as _repair_messa
 from heinzel.modules.system.plugin._needs import require_trusted_need as _require_trusted_need
 from heinzel.modules.system.plugin._needs import satisfies as _satisfies
 from heinzel.modules.system.plugin._needs import step_of as _step
+from heinzel.modules.system.plugin._probe import probe_github
 from heinzel.modules.system.plugin._provenance import is_first_party as _is_first_party
 from heinzel.modules.system.plugin._provenance import source_of as _source_of
 from heinzel.modules.system.plugin._provenance import source_path as _source_path
@@ -227,6 +228,8 @@ class PluginService:
         self._web = web
         self._changing = threading.Lock()
         self._receipts = PluginReceipts(kernel.settings.state_dir)
+        self.probe: Callable[[str], str | None] = probe_github
+        """Why a plugin's repository can't be read, asked after a failed change; tests replace it."""
         self.github_api: JsonGetter = github_getter(settings.github_token)
         """Reads the GitHub API for `add`; tests replace it."""
         self.pypi: JsonGetter = pypi_get
@@ -2196,10 +2199,10 @@ class PluginService:
         holds = self._holds(command, adding, alongside)
         if mutation is None:
             if not holds:
-                self._installation.run(command, failure, activity, environment)
+                self._run(command, failure, activity, environment)
                 return self._installation.startup_fingerprint() if managed else None
             policy = self._installation.capture_tool_constraint_policy()
-            self._installation.run(command, failure, activity, environment, additional_constraints=holds)
+            self._run(command, failure, activity, environment, constraints=holds)
             generation = self._installation.remove_transient_tool_constraint(
                 expected=self._installation.startup_fingerprint(), original=policy, added=holds
             )
@@ -2220,7 +2223,7 @@ class PluginService:
         if self._installation.startup_fingerprint() != mutation.initial:
             msg = "The plugin installation changed before mutation; inspect and retry."
             raise HeinzelError(msg)
-        self._installation.run(command, failure, activity, environment, additional_constraints=transient)
+        self._run(command, failure, activity, environment, constraints=transient)
         generation = self._installation.startup_fingerprint()
         self._installation.verify_installed_requirements(
             selected, expected_version=version, forbidden=forbidden, constraints=constraints
@@ -2232,6 +2235,52 @@ class PluginService:
             expected=generation, original=policy, added=transient
         )
         return None
+
+    def _run(
+        self,
+        command: list[str],
+        failure: str,
+        activity: str,
+        environment: Mapping[str, str] | None,
+        constraints: tuple[str, ...] = (),
+    ) -> None:
+        """Run uv; a failure beside a plugin whose repository can't be read says how to get past it.
+
+        Raises:
+            HeinzelError: If uv fails.
+        """
+        try:
+            if constraints:
+                self._installation.run(command, failure, activity, environment, additional_constraints=constraints)
+            else:
+                self._installation.run(command, failure, activity, environment)
+        except HeinzelError as exc:
+            if hint := self._keep_hint(command):
+                msg = f"{exc}\n{hint}"
+                raise HeinzelError(msg) from exc
+            raise
+
+    def _keep_hint(self, command: list[str]) -> str | None:
+        """How to keep each installed plugin that `command` reinstalls from a repository that can't be read."""
+        if command[1:3] != ["tool", "install"]:
+            return None
+        lines: list[str] = []
+        names: list[str] = []
+        for pin in self._installation.plugin_pins():
+            if (
+                pin.git is None
+                or not any(pin.git in part for part in command)
+                or (reason := self.probe(pin.git)) is None
+            ):
+                continue
+            name = str(canonicalize_name(pin.name.partition("[")[0]))
+            lines.append(f"Can't read the repository of {name}: {reason}.")
+            if not reason.endswith("(network error)"):
+                names.append(name)
+        if names:
+            keep = " && ".join(f"hz system keep {name}" for name in names)
+            lines.append(f"To keep it as installed and go on, first run: {keep}")
+        return "\n".join(lines) or None
 
     def _holds(
         self, command: list[str], adding: str | None, alongside: frozenset[str] = frozenset()

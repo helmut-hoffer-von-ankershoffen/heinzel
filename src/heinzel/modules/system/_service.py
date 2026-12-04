@@ -29,7 +29,7 @@ from pydantic import BaseModel, SecretStr
 from heinzel import InfoLet, Kernel, __version__
 from heinzel.kernel import EDGE_WHEEL_PREFIX, EdgeRelease, Installation, ReleaseCache, ReleaseFacts, ReleaseSource
 from heinzel.kernel._desktop_app import desktop_app_here
-from heinzel.kernel._install_source import installed_from
+from heinzel.kernel._install_source import installed_from, source_record
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system import _github
 from heinzel.modules.system._models import (
@@ -448,7 +448,7 @@ def _installed_on(distribution: str) -> datetime | None:
 def _source_of(distribution: str) -> Literal["PyPI", "git", "path"]:
     """Where a distribution was installed from, per its `direct_url.json` (PEP 610); no such file means an index."""
     try:
-        text = importlib.metadata.distribution(distribution).read_text("direct_url.json") or "{}"
+        text = source_record(importlib.metadata.distribution(distribution)) or "{}"
         parsed: object = json.loads(text)
     except (importlib.metadata.PackageNotFoundError, ValueError):
         return "PyPI"

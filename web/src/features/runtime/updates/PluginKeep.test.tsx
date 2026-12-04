@@ -44,3 +44,15 @@ it.each([
   expect([asked.searchParams.get("plugin"), asked.searchParams.get("undo")]).toEqual(["heinzel-example", undo]);
   expect(changed).toHaveBeenCalled();
 });
+
+it("says why the server refused to let a plugin update again", async () => {
+  const why = "heinzel-example stays as installed: its repository can't be read.";
+  mockApi({ "/api/system/keep": () => new Response(JSON.stringify({ error: why }), { status: 400 }) });
+  render(
+    <Providers client={queryClient()}>
+      <UpdatePlanDetails plan={plan("kept", true)} desktop onDesktop={() => {}} onChoice={() => {}} />
+    </Providers>,
+  );
+  await userEvent.setup().click(screen.getByRole("button", { name: "Let heinzel-example update again" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(why);
+});

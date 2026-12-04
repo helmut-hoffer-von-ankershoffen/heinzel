@@ -80,8 +80,10 @@ from heinzel.modules.system.updater._schedule_plan import (
     settle,
     step,
 )
+from heinzel.modules.system.updater._schedule_plan import block as _block
 from heinzel.modules.system.updater._schedule_plan import not_newer as _not_newer
 from heinzel.modules.system.updater._schedule_plan import plan_phase as _phase
+from heinzel.modules.system.updater._schedule_plan import unblock as _unblock
 from heinzel.modules.system.updater._schedule_policy import (
     CHECKS_OFF,
     DEVELOPMENT,
@@ -102,6 +104,7 @@ from heinzel.modules.system.updater._schedule_state import locked as _locked
 from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
 from heinzel.modules.system.updater._unreadable import KeptPlugins
+from heinzel.modules.system.updater._update import UpdateService
 
 UpdateKernel = _schedule_kernel.UpdateKernel
 
@@ -225,17 +228,19 @@ class Schedule:
             settle(plan, version, now)
 
     def _forget_installed_plugins(self, plan: Plan) -> None:
-        """Drop plugin news the installation already has (another update installed it): no needless restart."""
+        """Drop plugin news the installation already has or holds as it is: no needless restart."""
         if not plan.plugins or plan.applying or plan.restarting_to is not None:
             return
         try:
-            installed = self._kernel.resolve(Installation).installed_versions(list(plan.plugins))
+            installation = self._kernel.resolve(Installation)
+            installed = installation.installed_versions(list(plan.plugins))
+            held = self._kept_plugins().active(installation.plugin_pins())
         except Exception:  # noqa: BLE001 - unreadable metadata keeps the news; the next check asks again
             return
         plan.plugins = {
             name: version
             for name, version in plan.plugins.items()
-            if not (name in installed and _not_newer(version, installed[name]))
+            if name not in held and not (name in installed and _not_newer(version, installed[name]))
         }
         if not plan.pending:
             plan.window_at = plan.apply_at = None
@@ -279,6 +284,9 @@ class Schedule:
             or (pin.kind in {"index", "default"} and pin.git is None and not (pin.ref or "").startswith("=="))
         )
 
+    def _kept_plugins(self) -> KeptPlugins:
+        return KeptPlugins(self._kernel.settings.state_dir)
+
     def by_hand(self) -> list[str]:
         """Installed plugins from git, a folder or a URL: automatic updates leave them exactly as they are (ADR 0116).
 
@@ -287,7 +295,8 @@ class Schedule:
         """
         followed = set(self.plan.followed)
         try:
-            return source_plugins(self._kernel.resolve(Installation).plugin_pins(), followed)
+            pins = self._kernel.resolve(Installation).plugin_pins()
+            return source_plugins(self._kept_plugins().original(pins), followed)
         except Exception:  # noqa: BLE001 - an unreadable receipt holds updates as well
             return ["the plugins (the uv receipt can't be read)"]
 
@@ -297,8 +306,8 @@ class Schedule:
             pins = self._kernel.resolve(Installation).plugin_pins()
         except Exception:  # noqa: BLE001 - an unreadable receipt holds updates as well
             return []
-        kept = KeptPlugins(self._kernel.settings.state_dir).names(pins)
-        return plugin_holds(pins, set(self.plan.followed), kept)
+        store = self._kept_plugins()
+        return plugin_holds(store.original(pins), set(self.plan.followed), store.names(pins))
 
     def busy(self) -> bool:
         """Whether a chat answer, an install or a daemon job is running now."""
@@ -469,6 +478,7 @@ class Schedule:
                 plan.held_plugins = list(news.held)
             if (plan.core, plan.plugins) != before:
                 log_event(log, "update.auto.found", update=update_summary(plan) or "nothing newer")
+        self._recheck_blocked(now)
         return True
 
     def _check_core(self, settings: Settings, now: datetime) -> tuple[str | None, str | None, str | None]:
@@ -519,22 +529,7 @@ class Schedule:
         from must still name the commit it named when it was announced. Any failure keeps this process, the old
         version, running.
         """
-        if self._load_installed(self._clock()):
-            with self._editing() as plan:  # nothing applies from here: the restarted process asks for news itself
-                plan.applying = False
-                plan.apply_at = None
-                plan.window_at = self._clock() + RELOAD_RETRY
-            return
-        if self._applying is None and (handle := _try_lock(self._apply_lock, self.files)) is not None:
-            self._applying = handle
-            weakref.finalize(self, _unlock, handle)  # closed with this updater at the latest
-        if self._applying is None:
-            # Another `hz ui serve` on this state folder applies now: it restarts with the news, this one waits.
-            log.info("automatic update left to another server that is applying it")
-            with self._editing() as plan:
-                plan.applying = False
-                plan.apply_at = None
-                plan.window_at = self._clock() + POSTPONE
+        if not (self._takes_apply() and self._left_to_apply()):
             return
         news: dict[str, Any] = {"core": self.plan.core, "plugins": dict(self.plan.plugins), "commit": self.plan.commit}
         if commits := {n: c for n, c in self.plan.plugin_commits.items() if n in self.plan.plugins}:
@@ -552,6 +547,9 @@ class Schedule:
             return
         after = getattr(result, "after", None)
         message = getattr(result, "message", None) or failure_message(self._version)
+        if getattr(result, "blocked", False):
+            self._block(message)
+            return
         if getattr(result, "refused", False):
             with self._editing() as plan:
                 plan.refused = {"core": news["core"], "plugins": news["plugins"]}
@@ -568,6 +566,63 @@ class Schedule:
                 f"hz {after} is installed, but this server couldn't restart into it, so hz {self._version} keeps "
                 "running. Restart hz ui to finish the update."
             )
+
+    def _takes_apply(self) -> bool:
+        """Whether this server applies now: not one restarting into another hz, nor beside another that applies."""
+        if self._load_installed(self._clock()):
+            with self._editing() as plan:  # nothing applies from here: the restarted process asks for news itself
+                plan.applying = False
+                plan.apply_at = None
+                plan.window_at = self._clock() + RELOAD_RETRY
+            return False
+        if self._applying is None and (handle := _try_lock(self._apply_lock, self.files)) is not None:
+            self._applying = handle
+            weakref.finalize(self, _unlock, handle)  # closed with this updater at the latest
+        if self._applying is None:
+            # Another `hz ui serve` on this state folder applies now: it restarts with the news, this one waits.
+            log.info("automatic update left to another server that is applying it")
+            with self._editing() as plan:
+                plan.applying = False
+                plan.apply_at = None
+                plan.window_at = self._clock() + POSTPONE
+            return False
+        return True
+
+    def _left_to_apply(self) -> bool:
+        """Whether news is left once what stays as installed is dropped; if none is, nothing installs or restarts."""
+        with self._editing() as plan:
+            plan.applying = False
+            self._forget_installed_plugins(plan)
+            plan.applying = plan.pending
+        if not self.plan.pending:
+            _unlock(self._applying)
+            self._applying = None
+        return self.plan.pending
+
+    def _block(self, why: str) -> None:
+        with self._editing() as plan:
+            _block(plan, why)
+        log_event(events, "update.auto.blocked", level=logging.WARNING, reason=why)
+        _unlock(self._applying)
+        self._applying = None
+
+    def _recheck_blocked(self, now: datetime) -> None:
+        """Whether what blocked news waited for is gone; a changed reason is said once."""
+        if self.plan.blocked is None or not self._kernel.provides(UpdateService):
+            return
+        try:
+            why = self._kernel.resolve(UpdateService).blocker(self.plan.core, self._version)
+        except Exception:  # noqa: BLE001 - an unreadable installation keeps waiting; the next check asks again
+            log_event(log, "update.auto.blocked", level=logging.DEBUG, outcome="unreadable", exc_info=True)
+            return
+        if why == self.plan.blocked:
+            return
+        with self._editing() as plan:
+            if why is None:
+                _unblock(plan, now)
+            else:
+                _block(plan, why)
+        log_event(log, "update.auto.blocked", reason=why or "no longer")
 
     def _installed_elsewhere(self) -> str | None:
         """The hz version installed now when it isn't the one this process runs; None when it is, or can't be read.

@@ -6,6 +6,7 @@ import random
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -30,6 +31,7 @@ from heinzel.modules.system.updater import _schedule as auto
 from heinzel.modules.system.updater import _schedule_plan as auto_plan
 from heinzel.modules.system.updater import _schedule_policy
 from heinzel.modules.system.updater._schedule import Plan
+from heinzel.modules.system.updater._update import UpdateService
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -206,8 +208,9 @@ class Clock:
 class Result:
     """What `system.apply_announced` answers."""
 
-    def __init__(self, updated, after, *, refused=False, message=None):
+    def __init__(self, updated, after, *, refused=False, message=None, blocked=False):
         self.updated, self.after, self.refused, self.message = updated, after, refused, message
+        self.blocked = blocked
 
 
 def updater(  # noqa: PLR0913 - one option per condition
@@ -260,6 +263,40 @@ def updater(  # noqa: PLR0913 - one option per condition
 def advance(made, clock, seconds):
     clock.now += timedelta(seconds=seconds)
     made.tick()
+
+
+def test_news_that_waits_for_the_person_is_said_once_and_resumes_when_the_cause_is_gone(make_kernel, tmp_path):
+    why = ["heinzel-example can't be read: keep it or remove it."]
+    made, clock, calls, kernel = updater(
+        make_kernel, tmp_path, outcome=Result(updated=False, after="1.0.0", blocked=True, message=why[0])
+    )
+    kernel.bind(UpdateService, SimpleNamespace(blocker=lambda core, current: why[0]))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert calls == {"restart": 0, "update": 1}
+    assert made.status().message == why[0]
+    for _ in range(4):  # days of checks: no countdown, no retry
+        advance(made, clock, 24 * 60 * 60)
+        advance(made, clock, 60)
+    assert calls == {"restart": 0, "update": 1}
+    assert Plan.from_json(made.plan.to_json()).blocked == why[0]  # a restarted server stays quiet too
+    why[0] = None
+    advance(made, clock, 24 * 60 * 60)
+    advance(made, clock, 30)
+    assert calls["update"] == 2
+
+
+def test_news_about_a_held_plugin_alone_installs_and_restarts_nothing(make_kernel, tmp_path, monkeypatch):
+    made, clock, calls, kernel = updater(make_kernel, tmp_path)
+    kernel.bind(ReleaseSource, Releases(latest="1.0.0"))
+    monkeypatch.setattr(Receipt, "plugin_pins", lambda _self: [], raising=False)
+    monkeypatch.setattr(Receipt, "installed_versions", lambda _self, _names: {}, raising=False)
+    monkeypatch.setattr(made, "_kept_plugins", lambda: SimpleNamespace(active=lambda _pins: {"heinzel-example": None}))
+    for _ in range(3):
+        advance(made, clock, 24 * 60 * 60)
+        advance(made, clock, 60)
+    assert calls == {"restart": 0, "update": 0}, (made.applied, made.plan)
+    assert not made.plan.pending
 
 
 def test_the_server_checks_within_minutes_of_start_then_counts_down_and_applies(make_kernel, tmp_path):
