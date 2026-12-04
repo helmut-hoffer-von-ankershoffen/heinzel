@@ -169,3 +169,12 @@ def test_promoted_mac_tab_resends_unchanged_titlebar_geometry() -> None:
         assert.equal(deliveries, 2);
     """
     subprocess.run(["node", "-e", harness + drag + probe], check=True, timeout=scaled(10))
+
+
+def test_a_staged_page_keeps_its_background_for_when_it_becomes_current() -> None:
+    # WebKit reports a page's colour while it is still staged and does not repeat it on promotion.
+    source = (Path(__file__).resolve().parents[2] / "apple/App/HeinzelApp.swift").read_text()
+    report = source.split("appearance: { color in", 1)[1].split("})", 1)[0]
+    assert "workspaceBackgrounds[revision] = color" in report
+    assert "guard" not in report
+    assert "workspaceBackgrounds[loadRevision]" in source
