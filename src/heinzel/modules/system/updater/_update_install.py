@@ -5,6 +5,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.plugin._sources",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._update_agreed",
+    "heinzel.modules.system.updater._update_report",
     "heinzel.modules.system.updater._update_rules",
 ]
 

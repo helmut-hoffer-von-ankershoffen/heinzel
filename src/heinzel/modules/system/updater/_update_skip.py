@@ -1,6 +1,7 @@
 """Holding plugins at their installed files: skipped until readable, or kept until undone."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._repack",
     "heinzel.modules.system.updater._unreadable",
 ]

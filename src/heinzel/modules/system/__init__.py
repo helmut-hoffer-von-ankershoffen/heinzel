@@ -4,9 +4,9 @@ __lazy_modules__ = [
     "heinzel.modules.system._models",
     "heinzel.modules.system._tools",
     "heinzel.modules.system.config._service",
+    "heinzel.modules.system.plugin._probe",
     "heinzel.modules.system.updater._adapter_state",
     "heinzel.modules.system.updater._announced",
-    "heinzel.modules.system.plugin._probe",
 ]
 
 import os

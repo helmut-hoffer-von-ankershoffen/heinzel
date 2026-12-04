@@ -24,6 +24,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._unreadable",
     "heinzel.modules.system.updater._update_heads",
     "heinzel.modules.system.updater._update_rules",
+    "heinzel.modules.system.updater._update_skip",
     "heinzel.modules.system.updater._update_steps",
 ]
 

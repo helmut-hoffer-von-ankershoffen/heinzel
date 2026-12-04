@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.plugin._feed",
     "heinzel.modules.system.plugin._models",
     "heinzel.modules.system.plugin._needs",
+    "heinzel.modules.system.plugin._probe",
     "heinzel.modules.system.plugin._provenance",
     "heinzel.modules.system.plugin._receipts",
     "heinzel.modules.system.plugin._showcase",
