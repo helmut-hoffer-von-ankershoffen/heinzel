@@ -406,6 +406,7 @@ def _github_project(
         msg = "Choose an explicit plugin project; collection discovery exceeds its budget"
         raise ValueError(msg)
     candidates: list[tuple[dict[str, Any], str]] = []
+    declared: list[str] = []
     for entry in cast("list[dict[str, Any]]", listing):
         folder = entry.get("name")
         if entry.get("type") != "dir" or not isinstance(folder, str) or not NAME.fullmatch(folder):
@@ -416,15 +417,15 @@ def _github_project(
         except LookupError:
             continue
         name = child.get("name")
-        if (
-            not isinstance(name, str)
-            or not _declares_plugin(child)
-            or (source.name is not None and canonicalize_name(name) != source.name)
-        ):
+        if not isinstance(name, str) or not _declares_plugin(child):
             continue
-        candidates.append((child, directory))
+        declared.append(clean(name))
+        if source.name is None or canonicalize_name(name) == source.name:
+            candidates.append((child, directory))
     if len(candidates) != 1:
-        msg = "Choose a distribution from this collection with `name @ git+https://…`; no unique plugin was selected"
+        found = f"It holds: {', '.join(sorted(declared))}." if declared else "No plugin project was found in it."
+        how = f"name @ git+{source.url}{'@' + source.ref if source.ref else ''}"
+        msg = f"Choose a distribution from this collection with `{how}`; no unique plugin was selected. {found}"
         raise HeinzelError(msg)
     return candidates[0]
 
@@ -573,6 +574,36 @@ def local_getter(repository: Path) -> JsonGetter:
     return get
 
 
+def _local_revision(repository: Path, ref: str | None) -> str:
+    """The commit `ref` (else HEAD) names in a repository on this machine.
+
+    Raises:
+        HeinzelError: If the repository has no commit yet, or no commit has that ref.
+        OSError: If git can't be run.
+    """
+
+    def commit(name: str) -> str | None:
+        try:  # `--quiet` prints nothing when there is no such commit, so what is wrong is said here
+            return _run_git(repository, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}").decode().strip()
+        except LookupError:
+            return None
+
+    if (found := commit(ref or "HEAD")) is not None:
+        return found
+    if commit("HEAD") is None and not _run_git(repository, "for-each-ref", "--count=1"):
+        git = f"git -C {shlex.quote(str(repository))}"
+        why = (
+            "it has no commit yet, and a plugin is installed from a commit. Commit first: "
+            f'{git} add -A && {git} commit -m "first"'
+        )
+    elif ref is not None:
+        why = f"it has no commit, branch or tag named {ref!r}. Name one that exists, or leave out @{ref}."
+    else:
+        why = f"it has no commit checked out. Check out a branch, or name one: {repository}@BRANCH."
+    msg = f"Can't read {repository}: {why}"
+    raise HeinzelError(msg)
+
+
 def from_local(source: PluginSource) -> Metadata:
     """A local git repository's commit (the ref's, else HEAD's) and its pyproject's name and version, read with git.
 
@@ -586,9 +617,8 @@ def from_local(source: PluginSource) -> Metadata:
         msg = "a local source has a path"
         raise ValueError(msg)
     get = local_getter(repository)
+    revision = _local_revision(repository, source.ref)
     try:
-        wanted = f"{source.ref or 'HEAD'}^{{commit}}"
-        revision = _run_git(repository, "rev-parse", "--verify", "--quiet", wanted).decode().strip()
         project, directory = _github_project(source, get, LOCAL_BASE, revision)
     except LookupError as exc:
         msg = f"Can't read {repository}{'@' + source.ref if source.ref else ''} ({exc}). Check the path and the ref."

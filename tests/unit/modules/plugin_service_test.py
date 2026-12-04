@@ -2713,6 +2713,38 @@ def test_git_runs_without_the_callers_git_environment(tmp_path, monkeypatch):
     assert _sources.from_local(_sources.parse(str(repository), origin="user")).revision == commit
 
 
+def test_a_local_repository_without_a_commit_says_to_commit_first(tmp_path):
+    repository = tmp_path / "heinzel-example"
+    repository.mkdir()
+    subprocess.run(["git", "init", "--quiet", str(repository)], check=True, timeout=scaled(10))
+    with pytest.raises(HeinzelError, match=r"has no commit yet.*Commit first: git -C"):
+        _sources.from_local(_sources.parse(str(repository), origin="user"))
+
+
+def test_a_local_repository_with_an_unknown_ref_names_it(tmp_path):
+    repository = tmp_path / "heinzel-example"
+    git_repository(repository, {"a.txt": "x"})
+    with pytest.raises(HeinzelError, match=r"no commit, branch or tag named 'v9\.9\.9'.*leave out @v9\.9\.9"):
+        _sources.from_local(_sources.parse(f"{repository.as_uri()}@v9.9.9", origin="user"))
+
+
+def test_a_local_collection_names_its_plugins_and_how_to_choose_a_local_one(tmp_path):
+    repository = tmp_path / "heinzel-examples"
+    entry = '[project.entry-points."heinzel.modules"]\nexample = "example"\n'
+    git_repository(
+        repository,
+        {
+            f"plugins/{name}/pyproject.toml": f'[project]\nname = "{name}"\nversion = "1.0.0"\n{entry}'
+            for name in ("heinzel-example-one", "heinzel-example-two")
+        },
+    )
+    with pytest.raises(HeinzelError) as caught:
+        _sources.from_local(_sources.parse(str(repository), origin="user"))
+    assert f"`name @ git+{repository.resolve().as_uri()}`" in str(caught.value)
+    assert "https" not in str(caught.value)
+    assert "It holds: heinzel-example-one, heinzel-example-two." in str(caught.value)
+
+
 def test_restart_web_without_a_web_service_restarts_nothing(make_kernel, tmp_path):
     service = service_for(make_kernel, tmp_path)
     assert service.restart_web() == HeadRefresh(head="web", status="not-installed")
