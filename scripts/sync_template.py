@@ -172,9 +172,9 @@ def makefile() -> str:
         text,
     )
     # The web head's app (web/, ADR 0039): plugins bring operations, not UI.
-    text = text.replace(" web-build web-dev test-web test-site", "").replace(" test-browser-deps", "")
+    text = text.replace(" web-build web-dev test-web test-site", "").replace(" web-pnpm test-browser-deps", "")
     text = re.sub(r"\n# The web head's app in web/.*?\nWEB_TESTS := [^\n]*", "", text, flags=re.DOTALL)
-    text = re.sub(r"\n(web-build|web-dev|test-web|test-site|test-browser-deps):.*?\n(?:\t.*\n)+", "\n", text)
+    text = re.sub(r"\n(web-build|web-dev|test-web|test-site|web-pnpm|test-browser-deps):.*?\n(?:\t.*\n)+", "\n", text)
     text = re.sub(r"\n\t\t\$\(WEB_LINT\) \$\(WEB_TYPES\) \\", "", text)
     text = re.sub(
         r" \$\(WEB_(LINT|TYPES|TESTS)\)"
@@ -189,6 +189,9 @@ def makefile() -> str:
     text = text.replace("@$(TOOLS) install build web", "@$(TOOLS) install")
     text = text.replace("build: web-build ## ", "build: ## ").replace("; the web app first)", ")")
     text = text.replace(" src/heinzel/heads/web/static", "")
+    # The structure ratchets are tests of the core's own tree.
+    text = re.sub(r"\n# Structure ratchets over the whole tree.*?(?=\ncheck-push: )", "", text, flags=re.DOTALL)
+    text = text.replace("$(sort $(UNIT_TARGETS) $(wildcard $(PUSH_RATCHETS)))", "$(UNIT_TARGETS)")
     # Native process ownership belongs to the core; plugins carry neither its code nor build dependencies.
     text = text.replace(" managed-backend-setup managed-backend-static managed-backend-check", "")
     text = re.sub(
@@ -238,6 +241,12 @@ def _without_batch_admission(text: str) -> str:
 
 def _without_core_browser_setup(text: str) -> str:
     """Plugins have neither the core web head nor its browser dependency steps."""
+    text = re.sub(
+        r"\n      - name: Fetch the pinned pnpm for the browser installer\n"
+        r"(?:        if: [^\n]*\n)?        run: [^\n]*\n        env:\n          GH_TOKEN: [^\n]*",
+        "",
+        text,
+    )
     text = re.sub(
         r"\n      - name: (?:Use Ubuntu's primary archive for browser dependencies|"
         r"Select the verified alternate mirror for Ubuntu browser dependencies)\n"
