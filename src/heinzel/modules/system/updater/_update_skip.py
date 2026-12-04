@@ -27,6 +27,7 @@ from heinzel.modules.system.updater._announced import (
     sync_directory,
 )
 from heinzel.modules.system.updater._repack import repack
+from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._unreadable import (
     KEEP_COMMAND,
     KeptPlugins,
@@ -43,7 +44,7 @@ SKIP: ContextVar[frozenset[str]] = ContextVar("heinzel_update_skip", default=fro
 """The plugins this one `update` call was told to skip."""
 
 
-class UpdateSkip(UpdateReport):
+class UpdateSkip(UpdateReport, ScheduledPlugins):
     """Holds skipped and kept plugins at their installed files while the rest changes."""
 
     def git_environment(self) -> dict[str, str]:
@@ -61,6 +62,14 @@ class UpdateSkip(UpdateReport):
     def held_names(self, plugins: Sequence[CorePin]) -> frozenset[str]:
         """The plugins installed from their kept wheels: never moved, never taken out."""
         return frozenset(self.kept_plugins().active(list(plugins)))
+
+    def kept_names(self, plugins: Sequence[CorePin]) -> frozenset[str]:
+        """The held plugins kept by choice."""
+        return self.kept_plugins().names(list(plugins))
+
+    def original_pins(self, plugins: Sequence[CorePin]) -> list[CorePin]:
+        """`plugins` with each held one named by the source it came from."""
+        return self.kept_plugins().original(list(plugins))
 
     def require_known(self, names: Collection[str]) -> frozenset[str]:
         """The canonical names of `names`, each an installed plugin from git.

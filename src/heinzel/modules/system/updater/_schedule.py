@@ -84,6 +84,7 @@ from heinzel.modules.system.updater._schedule_plan import block as _block
 from heinzel.modules.system.updater._schedule_plan import not_newer as _not_newer
 from heinzel.modules.system.updater._schedule_plan import plan_phase as _phase
 from heinzel.modules.system.updater._schedule_plan import unblock as _unblock
+from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._schedule_policy import (
     CHECKS_OFF,
     DEVELOPMENT,
@@ -103,8 +104,6 @@ from heinzel.modules.system.updater._schedule_state import StateFiles
 from heinzel.modules.system.updater._schedule_state import locked as _locked
 from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
-from heinzel.modules.system.updater._unreadable import KeptPlugins
-from heinzel.modules.system.updater._update import UpdateService
 
 UpdateKernel = _schedule_kernel.UpdateKernel
 
@@ -234,7 +233,8 @@ class Schedule:
         try:
             installation = self._kernel.resolve(Installation)
             installed = installation.installed_versions(list(plan.plugins))
-            held = self._kept_plugins().active(installation.plugin_pins())
+            engine = self._plugins()
+            held = engine.held_names(installation.plugin_pins()) if engine else frozenset[str]()
         except Exception:  # noqa: BLE001 - unreadable metadata keeps the news; the next check asks again
             return
         plan.plugins = {
@@ -284,8 +284,9 @@ class Schedule:
             or (pin.kind in {"index", "default"} and pin.git is None and not (pin.ref or "").startswith("=="))
         )
 
-    def _kept_plugins(self) -> KeptPlugins:
-        return KeptPlugins(self._kernel.resolve(Installation))
+    def _plugins(self) -> ScheduledPlugins | None:
+        """The update engine's say about plugins; None where the running kernel provides none."""
+        return self._kernel.resolve(ScheduledPlugins) if self._kernel.provides(ScheduledPlugins) else None
 
     def by_hand(self) -> list[str]:
         """Installed plugins from git, a folder or a URL: automatic updates leave them exactly as they are (ADR 0116).
@@ -296,7 +297,8 @@ class Schedule:
         followed = set(self.plan.followed)
         try:
             pins = self._kernel.resolve(Installation).plugin_pins()
-            return source_plugins(self._kept_plugins().original(pins), followed)
+            engine = self._plugins()
+            return source_plugins(engine.original_pins(pins) if engine else pins, followed)
         except Exception:  # noqa: BLE001 - an unreadable receipt holds updates as well
             return ["the plugins (the uv receipt can't be read)"]
 
@@ -304,10 +306,12 @@ class Schedule:
         """Every installed plugin automatic updates leave alone: held to one version, or installed from a source."""
         try:
             pins = self._kernel.resolve(Installation).plugin_pins()
+            engine = self._plugins()
+            original = engine.original_pins(pins) if engine else pins
+            kept = engine.kept_names(pins) if engine else frozenset[str]()
         except Exception:  # noqa: BLE001 - an unreadable receipt holds updates as well
             return []
-        store = self._kept_plugins()
-        return plugin_holds(store.original(pins), set(self.plan.followed), store.names(pins))
+        return plugin_holds(original, set(self.plan.followed), kept)
 
     def busy(self) -> bool:
         """Whether a chat answer, an install or a daemon job is running now."""
@@ -609,10 +613,10 @@ class Schedule:
 
     def _release_skipped(self) -> None:
         """A plugin skipped once updates again as soon as its repository can be read, while nothing is busy."""
-        if not self._kernel.provides(UpdateService) or self.waiting_for():
+        if not self._kernel.provides(ScheduledPlugins) or self.waiting_for():
             return
         try:
-            released = self._kernel.resolve(UpdateService).release_readable()
+            released = self._kernel.resolve(ScheduledPlugins).release_readable()
         except Exception:  # noqa: BLE001 - it stays as installed and listed; the next check asks again
             log_event(log, "update.auto.release", level=logging.WARNING, outcome="error", exc_info=True)
             return
@@ -621,10 +625,10 @@ class Schedule:
 
     def _recheck_blocked(self, now: datetime) -> None:
         """Whether what blocked news waited for is gone; a changed reason is said once."""
-        if self.plan.blocked is None or not self._kernel.provides(UpdateService):
+        if self.plan.blocked is None or not self._kernel.provides(ScheduledPlugins):
             return
         try:
-            why = self._kernel.resolve(UpdateService).blocker(self.plan.core, self._version)
+            why = self._kernel.resolve(ScheduledPlugins).blocker(self.plan.core, self._version)
         except Exception:  # noqa: BLE001 - an unreadable installation keeps waiting; the next check asks again
             log_event(log, "update.auto.blocked", level=logging.DEBUG, outcome="unreadable", exc_info=True)
             return

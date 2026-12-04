@@ -57,6 +57,7 @@ from heinzel.modules.system.plugin._probe import probe_github
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, trial_start
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases, plugin_releases
+from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._update import UpdateService
 
 
@@ -123,6 +124,13 @@ def _update_service(installation: Installation, releases: ReleaseSource, kernel:
 
 
 module.service(UpdateService, _update_service)
+
+
+def _scheduled_plugins(service: UpdateService) -> ScheduledPlugins:
+    return service
+
+
+module.service(ScheduledPlugins, _scheduled_plugins)  # what the schedule asks, without importing the engine
 module.service(ReleaseSource, github_releases)  # what the CLI's hourly update check asks
 module.service(PluginReleases, plugin_releases)  # what automatic updates ask about plugins (ADR 0116)
 
