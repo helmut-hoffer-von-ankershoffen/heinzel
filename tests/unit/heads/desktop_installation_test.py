@@ -20,7 +20,15 @@ from heinzel.heads import _desktop_installation as desktop
 from heinzel.heads.cli import _app
 from heinzel.testing import scaled
 
-pytestmark = pytest.mark.unit
+# Never on a local Mac: these cases build, quarantine and run from `.app` bundles, and macOS can answer
+# with a "damaged" dialog on the screen. Hosted CI sets GITHUB_ACTIONS and runs every case; Linux runs them anywhere.
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        sys.platform == "darwin" and os.environ.get("GITHUB_ACTIONS") != "true",
+        reason="can raise a macOS dialog: runs in hosted CI only",
+    ),
+]
 
 
 def fetch(version, directory, reporter=None):

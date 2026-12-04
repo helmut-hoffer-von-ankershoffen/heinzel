@@ -1,3 +1,4 @@
+import ast
 import hashlib
 import importlib.util
 import json
@@ -986,3 +987,25 @@ def test_every_push_check_also_runs_the_structure_ratchets_and_sm_check_lists_th
         assert path in unit.split()
         assert path in covered
     assert "PUSH_RATCHETS" not in (REPO / "template/Makefile").read_text()
+
+
+@pytest.mark.parametrize(
+    ("platform", "actions", "skipped"), [("darwin", None, True), ("darwin", "true", False), ("linux", None, False)]
+)
+def test_the_desktop_installation_cases_never_run_on_a_local_mac(monkeypatch, platform, actions, skipped):
+    """They can raise a macOS dialog on the screen; hosted CI keeps running every one of them."""
+    monkeypatch.setattr(sys, "platform", platform)
+    if actions is None:
+        monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_ACTIONS", actions)
+    source = (REPO / "tests/unit/heads/desktop_installation_test.py").read_text()
+    [marks] = [node for node in ast.parse(source).body if isinstance(node, ast.Assign) and _names(node, "pytestmark")]
+    found = eval(  # noqa: S307 - the repository's own marker expression, without importing the desktop test module
+        compile(ast.Expression(marks.value), "pytestmark", "eval"), {"os": os, "sys": sys, "pytest": pytest}
+    )
+    assert [mark.args[0] for mark in found if mark.name == "skipif"] == [skipped]
+
+
+def _names(node, name):
+    return any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
