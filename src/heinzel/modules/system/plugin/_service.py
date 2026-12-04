@@ -7,7 +7,9 @@ pinned to the commit or release it read) and installs only with `confirm`; every
 
 __lazy_modules__ = [
     "heinzel.modules.system._github",
+    "heinzel.modules.system.plugin._change_guards",
     "heinzel.modules.system.plugin._feed",
+    "heinzel.modules.system.plugin._local_git",
     "heinzel.modules.system.plugin._models",
     "heinzel.modules.system.plugin._needs",
     "heinzel.modules.system.plugin._probe",
@@ -66,11 +68,18 @@ from heinzel.kernel import (
     WebHeadRefresh,
     subprocess_environment,
 )
-from heinzel.kernel._install_source import cut_short_change, installed_from, missing_kept_copies
+from heinzel.kernel._install_source import installed_from
 from heinzel.kernel._logging import get_logger, log_event, step
 from heinzel.modules.system._github import GITHUB_API, RateLimitedError
 from heinzel.modules.system.plugin import _documents, _restore
+from heinzel.modules.system.plugin._change_guards import (
+    distributions_in_spec,
+    require_kept_copies,
+    require_settled,
+    run_uv,
+)
 from heinzel.modules.system.plugin._feed import feed_showcase, load_feed, raw_image_size, raw_text, soundscape_hints
+from heinzel.modules.system.plugin._local_git import local_getter
 from heinzel.modules.system.plugin._models import (
     Action,
     AvailablePlugin,
@@ -132,7 +141,6 @@ from heinzel.modules.system.plugin._sources import (
     github_getter,
     github_project_at,
     installed_repository_url,
-    local_getter,
     parse,
     pypi_get,
     repository_url,
@@ -172,24 +180,6 @@ KEPT_NEEDS = frozenset({"installed", "updated", "present"})
 """States of a needed plugin that is installed after the add: its playbook's bindings are set too."""
 """Seconds to wait for GitHub before searching without it."""
 HISTORY = "plugins.jsonl"
-
-
-def distributions_in_spec(spec: str) -> set[str]:
-    """Best-effort guess of the distribution a spec installs, so adding a plugin again replaces the old copy."""
-    names: set[str] = set()
-    with contextlib.suppress(InvalidRequirement):
-        names.add(canonicalize_name(Requirement(spec).name))
-    parts = urlsplit(spec.split(" @ ", 1)[-1].removeprefix("git+"))
-    key, _, subdirectory = parts.fragment.partition("=")
-    if key == "subdirectory" and subdirectory.strip("/"):
-        # A monorepo: the plugin is named after its directory, not after the repository or the ref.
-        tail = subdirectory.rstrip("/").rsplit("/", 1)[-1]
-    else:
-        # The ref after `@` may hold slashes (`@feat/x`), so the repository is what comes before it.
-        tail = parts.path.split("@", 1)[0].rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
-    if tail:
-        names.add(canonicalize_name(tail))
-    return names
 
 
 TEMPLATE_OPERATIONS = frozenset({"info"})
@@ -2155,9 +2145,7 @@ class PluginService:
         if self._lifecycle is None:
             msg = "The daemon lifecycle boundary is unavailable; the plugin was not changed."
             raise HeinzelError(msg)
-        if cut_short_change(self._kernel.settings.state_dir):
-            msg = "An earlier keep or skip of a plugin was cut short. Run `hz system keep` first, then try again."
-            raise HeinzelError(msg)
+        require_settled(self._kernel.settings.state_dir)
         with self._lifecycle.mutation(
             self._installation.startup_state_matches, self._installation.rollback_identity
         ) as scope:
@@ -2197,19 +2185,17 @@ class PluginService:
         Raises:
             HeinzelError: If installation or the host inspection fails.
         """
-        used = [p for p in self._installation.plugin_pins() if p.ref and any(Path(p.ref).name in c for c in command)]
-        if gone := missing_kept_copies(used):
-            raise HeinzelError(gone)
+        require_kept_copies(self._installation, command)
         # A genuine SDK tool is not necessarily the standard app. Only its verified installer may seed continuity.
         mutation, forbidden = context
         managed = self._installation.is_tool and self._installation.startup_state_matches()
         holds = self._holds(command, adding, alongside)
         if mutation is None:
             if not holds:
-                self._run(command, failure, activity, environment)
+                run_uv(self._installation, self.probe, command, failure, activity, environment)
                 return self._installation.startup_fingerprint() if managed else None
             policy = self._installation.capture_tool_constraint_policy()
-            self._run(command, failure, activity, environment, constraints=holds)
+            run_uv(self._installation, self.probe, command, failure, activity, environment, holds)
             generation = self._installation.remove_transient_tool_constraint(
                 expected=self._installation.startup_fingerprint(), original=policy, added=holds
             )
@@ -2230,7 +2216,7 @@ class PluginService:
         if self._installation.startup_fingerprint() != mutation.initial:
             msg = "The plugin installation changed before mutation; inspect and retry."
             raise HeinzelError(msg)
-        self._run(command, failure, activity, environment, constraints=transient)
+        run_uv(self._installation, self.probe, command, failure, activity, environment, transient)
         generation = self._installation.startup_fingerprint()
         self._installation.verify_installed_requirements(
             selected, expected_version=version, forbidden=forbidden, constraints=constraints
@@ -2242,52 +2228,6 @@ class PluginService:
             expected=generation, original=policy, added=transient
         )
         return None
-
-    def _run(
-        self,
-        command: list[str],
-        failure: str,
-        activity: str,
-        environment: Mapping[str, str] | None,
-        constraints: tuple[str, ...] = (),
-    ) -> None:
-        """Run uv; a failure beside a plugin whose repository can't be read says how to get past it.
-
-        Raises:
-            HeinzelError: If uv fails.
-        """
-        try:
-            if constraints:
-                self._installation.run(command, failure, activity, environment, additional_constraints=constraints)
-            else:
-                self._installation.run(command, failure, activity, environment)
-        except HeinzelError as exc:
-            if hint := self._keep_hint(command):
-                msg = f"{exc}\n{hint}"
-                raise HeinzelError(msg) from exc
-            raise
-
-    def _keep_hint(self, command: list[str]) -> str | None:
-        """How to keep each installed plugin that `command` reinstalls from a repository that can't be read."""
-        if command[1:3] != ["tool", "install"]:
-            return None
-        lines: list[str] = []
-        names: list[str] = []
-        for pin in self._installation.plugin_pins():
-            if (
-                pin.git is None
-                or not any(pin.git in part for part in command)
-                or (reason := self.probe(pin.git)) is None
-            ):
-                continue
-            name = str(canonicalize_name(pin.name.partition("[")[0]))
-            lines.append(f"Can't read the repository of {name}: {reason}.")
-            if not reason.endswith("(network error)"):
-                names.append(name)
-        if names:
-            keep = " && ".join(f"hz system keep {name}" for name in names)
-            lines.append(f"To keep it as installed and go on, first run: {keep}")
-        return "\n".join(lines) or None
 
     def _holds(
         self, command: list[str], adding: str | None, alongside: frozenset[str] = frozenset()
