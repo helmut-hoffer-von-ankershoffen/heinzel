@@ -32,6 +32,7 @@ from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
 from heinzel.modules.system.updater._unreadable import tidy
 from heinzel.modules.system.updater._update import UpdateService
+from heinzel.testing import scaled
 from tests._git import git
 from tests.fixtures.daemon_manager import RecordedManager
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, release, wheel  # noqa: F401
@@ -644,7 +645,7 @@ def killed(case, daemon, monkeypatch, step, change):
             change()
     mend()
     ended = subprocess.Popen([sys.executable, "-c", "pass"])
-    ended.wait(timeout=60)
+    ended.wait(timeout=scaled(60))
     marker = daemon.state_dir / "mutation-pending.json"
     record = json.loads(marker.read_text()) | {"pid": ended.pid}
     marker.write_text(json.dumps(record, indent=2) + "\n")
@@ -669,7 +670,7 @@ def test_a_kill_inside_uv_never_costs_the_only_copy(case, monkeypatch):
     def uninstalled(*_args, **_kwargs):
         command = [case.installation.uv, "pip", "uninstall", "--python", str(case.prefix / "bin" / "python")]
         (case.prefix / ".lock").touch(mode=0o644)  # as `reinstall_package` makes it before uv runs
-        subprocess.run([*command, "heinzel-example"], check=True, capture_output=True, timeout=60)
+        subprocess.run([*command, "heinzel-example"], check=True, capture_output=True, timeout=scaled(60))
         raise KeyboardInterrupt
 
     with monkeypatch.context() as dying:
