@@ -29,6 +29,7 @@ from heinzel.kernel._install_source import installed_from
 from heinzel.kernel.install._installation import _run
 from heinzel.modules.system._render import render_kept
 from heinzel.modules.system.daemon import DaemonService, DaemonSettings
+from heinzel.modules.system.daemon._mutation_scope import MutationScope
 from heinzel.modules.system.plugin._probe import classify
 from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
@@ -788,7 +789,13 @@ def dying(case, point, monkeypatch):
 
         monkeypatch.setattr(owner, name, run)
 
-    if point == "copying":
+    if point == "captured":
+        after(MutationScope, "capture")
+    elif point == "before-fingerprint":
+        monkeypatch.setattr(UpdateService, "_fingerprints", lambda *_args, **_kwargs: die())
+    elif point == "fingerprinted":
+        after(UpdateService, "_fingerprints")
+    elif point == "copying":
         after(shutil, "copytree")
     elif point == "installed":
         after(case.installation, "reinstall_package")
@@ -799,7 +806,10 @@ def dying(case, point, monkeypatch):
 
 
 @pytest.mark.parametrize("record", ["recorded", "never-recorded", "mismatched"])
-@pytest.mark.parametrize("point", ["copying", "installed", "receipt-written", "copy-retired"])
+@pytest.mark.parametrize(
+    "point",
+    ["captured", "before-fingerprint", "fingerprinted", "copying", "installed", "receipt-written", "copy-retired"],
+)
 @pytest.mark.parametrize("how", ["keep", "undo"])
 def test_a_sigkilled_change_never_leaves_the_installation_stuck(case, monkeypatch, how, point, record):
     if how == "undo":

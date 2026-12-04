@@ -77,6 +77,7 @@ class UpdateInstall(UpdateSkip):
         current = self._installation.installed_core_version()
         prefix = self._installation.prefix.resolve(strict=True)
         with self._mutation() as scope:
+            self._note_change()  # first: a kill from here on leaves a mutation that only this note can explain
             if scope is not None:
                 scope.capture()
             with self._installation.tool_transaction():

@@ -15,7 +15,7 @@ from pathlib import Path
 from packaging.utils import canonicalize_name
 
 from heinzel import HeinzelError
-from heinzel.kernel import CorePin
+from heinzel.kernel import CorePin, private_directory, private_write
 from heinzel.kernel._install_source import KEPT_FOLDER, PLUGIN_CHANGE, missing_kept_copies
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system._models import PluginUpdate
@@ -24,6 +24,7 @@ from heinzel.modules.system.updater._announced import (
     allows_core,
     installed_distribution,
     plugin_commit,
+    sync_directory,
 )
 from heinzel.modules.system.updater._repack import repack
 from heinzel.modules.system.updater._unreadable import (
@@ -115,6 +116,20 @@ class UpdateSkip(UpdateReport):
     def cut_short(self) -> bool:
         """Whether a keep, skip or undo died: its note outlives it."""
         return self._state is not None and (self._state.folder / "auto-update" / PLUGIN_CHANGE).is_file()
+
+    def _note_change(self) -> None:
+        """Say that a change of plugins has begun, and whether the startup record matches (`PLUGIN_CHANGE`).
+
+        Raises:
+            OSError: If it can't be written; nothing is changed then.
+        """
+        if self._state is None:
+            return
+        folder = self._state.folder / "auto-update"
+        private_directory(folder)
+        recorded = "recorded" if self._installation.startup_state_matches() else "unrecorded"
+        private_write(folder / PLUGIN_CHANGE, f"{recorded}\n")
+        sync_directory(folder)
 
     def _forget_change(self) -> None:
         """The change is over and nothing waits for it: its note goes (a kill leaves it for the recovery)."""
