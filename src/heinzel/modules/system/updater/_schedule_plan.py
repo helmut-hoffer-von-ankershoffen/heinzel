@@ -315,8 +315,9 @@ class PluginHold(BaseModel):
     """One installed plugin that automatic updates leave alone, and why, in the words the Updates pane needs."""
 
     name: str = Field(description="The plugin's distribution name.")
-    why: Literal["pinned", "source"] = Field(
-        description="pinned: someone holds it to one version; source: it is installed from git, a folder or a URL."
+    why: Literal["pinned", "source", "kept"] = Field(
+        description="pinned: someone holds it to one version; source: it is installed from git, a folder or a URL; "
+        "kept: you keep it as installed (`hz system keep`)."
     )
     version: str | None = Field(default=None, description="The version a pinned plugin is held to.")
     how: Literal["git", "folder", "link"] | None = Field(

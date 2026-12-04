@@ -37,7 +37,7 @@ export type AutoUpdateStatus = {
 };
 export type PluginHold = {
   name: string;
-  why: "pinned" | "source";
+  why: "pinned" | "source" | "kept";
   version?: string | null;
   how?: "git" | "folder" | "link" | null;
 };

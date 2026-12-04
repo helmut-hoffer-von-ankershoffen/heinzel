@@ -9645,6 +9645,55 @@
         "title": "Keeping",
         "type": "object"
       },
+      "KeptPlugin": {
+        "description": "A plugin you keep at its installed version.",
+        "properties": {
+          "distribution": {
+            "description": "Distribution name, e.g. heinzel-clock.",
+            "title": "Distribution",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Version installed; none if it couldn't be told.",
+            "title": "Version"
+          }
+        },
+        "required": [
+          "distribution",
+          "version"
+        ],
+        "title": "KeptPlugin",
+        "type": "object"
+      },
+      "KeptReport": {
+        "description": "The plugins kept at their installed version, and what the call changed.",
+        "properties": {
+          "kept": {
+            "description": "Each kept plugin.",
+            "items": {
+              "$ref": "#/components/schemas/KeptPlugin"
+            },
+            "title": "Kept",
+            "type": "array"
+          },
+          "message": {
+            "default": "",
+            "description": "What changed; empty when the call only listed.",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "KeptReport",
+        "type": "object"
+      },
       "KeyState": {
         "description": "Whether the Model API's key is stored in the credentials store; never the key itself.",
         "properties": {
@@ -13679,12 +13728,13 @@
         "description": "What a confirmed `hz system update` would do to one installed plugin.",
         "properties": {
           "action": {
-            "description": "`update` (a newer release was found; a pin to the installed version or commit moves with it), `current` (asked, nothing newer), `refresh` (it follows a branch or a range, which the update asks again) or `kept` (its source is a tag, a branch commit without release tags, a folder or a URL, it is installed newer than its newest stable release, or it couldn't be asked: an update leaves it as it is).",
+            "description": "`update` (a newer release was found; a pin to the installed version or commit moves with it), `current` (asked, nothing newer), `refresh` (it follows a branch or a range, which the update asks again) or `kept` (its source is a tag, a branch commit without release tags, a folder or a URL, it is installed newer than its newest stable release, it couldn't be asked, it was skipped or it is kept by choice: an update leaves it as it is) or `unreadable` (its repository can't be read: skip or keep it, or the update stops).",
             "enum": [
               "update",
               "current",
               "refresh",
-              "kept"
+              "kept",
+              "unreadable"
             ],
             "title": "Action",
             "type": "string"
@@ -13723,6 +13773,18 @@
             ],
             "description": "The requirement an update a person agreed to installs it from, when its pin moves: a version floor on the package index, or the commit of its release tag. None if its install spec stays as it is.",
             "title": "Moves To"
+          },
+          "remembered": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when you chose to keep it at its installed version (`hz system keep`).",
+            "title": "Remembered"
           },
           "target": {
             "anyOf": [
@@ -14089,11 +14151,12 @@
             "title": "Reason"
           },
           "status": {
-            "description": "`upgraded` (a newer version or commit is installed), `unchanged` (it is as new as its install spec allows) or `failed` (it couldn't be moved to the new hz; see `reason`).",
+            "description": "`upgraded` (a newer version or commit is installed), `unchanged` (it is as new as its install spec allows), `failed` (it couldn't be moved to the new hz; see `reason`) or `skipped` (kept as installed, its repository not read).",
             "enum": [
               "upgraded",
               "unchanged",
-              "failed"
+              "failed",
+              "skipped"
             ],
             "title": "Status",
             "type": "string"
@@ -32267,6 +32330,70 @@
         ]
       }
     },
+    "/system/keep": {
+      "post": {
+        "description": "Keep a plugin from git at its installed version in every update, or let it update again with `--undo`.\n\nA kept plugin's repository is not needed: hz and the other plugins update, automatically too, and the plugin is\ninstalled again from its own installed files. Use it for a repository that became private or was deleted.\n\nRaises:\n    HeinzelError: If no installed plugin from git has that name.",
+        "operationId": "system_keep",
+        "parameters": [
+          {
+            "description": "The plugin from git to keep as installed; without it, lists the kept ones.",
+            "in": "query",
+            "name": "plugin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The plugin from git to keep as installed; without it, lists the kept ones.",
+              "title": "Plugin"
+            }
+          },
+          {
+            "description": "Let the plugin update again.",
+            "in": "query",
+            "name": "undo",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Let the plugin update again.",
+              "title": "Undo",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Keep a plugin from git at its installed version in every update, or let it update again with `--undo`.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/system/layer/list": {
       "get": {
         "description": "List the installed layer plugins: where each sits, what it brings and what is wrong with the tree.",
@@ -35940,7 +36067,7 @@
     },
     "/system/update": {
       "post": {
-        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nInstalled from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases\nonly if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`\nmakes. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz never blocks it: it is kept at its version if that\nstill works, else taken out with the command that brings it back. The result reports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nWhy it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)\nrun in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or\nprerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:\n`auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. The output\nnames the web server's next automatic check and each release it holds back, as the running server says them.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
+        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nInstalled from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases\nonly if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`\nmakes. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz never blocks it: it is kept at its version if that\nstill works, else taken out with the command that brings it back. The result reports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nA plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before\nanything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;\n`hz system keep NAME` does so in every update, automatic ones too. A new hz the kept version doesn't allow follows\nthe rule above: the plugin is taken out.\n\nWhy it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)\nrun in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or\nprerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:\n`auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. The output\nnames the web server's next automatic check and each release it holds back, as the running server says them.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
         "operationId": "system_update",
         "parameters": [
           {
@@ -36055,6 +36182,21 @@
               ],
               "description": "Earlier name of `desktop_app`: false leaves the desktop app alone.",
               "title": "Desktop"
+            }
+          },
+          {
+            "description": "Skip this plugin from git: it stays at its installed version and its repository is not read; hz and the other plugins update. Repeatable. `hz system keep` remembers the choice.",
+            "in": "query",
+            "name": "skip",
+            "required": false,
+            "schema": {
+              "default": [],
+              "description": "Skip this plugin from git: it stays at its installed version and its repository is not read; hz and the other plugins update. Repeatable. `hz system keep` remembers the choice.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Skip",
+              "type": "array"
             }
           },
           {

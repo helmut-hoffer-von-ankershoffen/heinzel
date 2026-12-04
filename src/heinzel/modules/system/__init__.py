@@ -6,6 +6,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.config._service",
     "heinzel.modules.system.updater._adapter_state",
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._unreadable",
 ]
 
 import os
@@ -36,6 +37,7 @@ from heinzel.modules.system._models import (
     AnnouncedUpdate,
     AutomaticUpdates,
     ChannelReport,
+    KeptReport,
     ModuleInfo,
     PluginUpdate,
     ReleaseCheck,
@@ -54,6 +56,7 @@ from heinzel.modules.system.config._service import ConfigService
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, trial_start
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases, plugin_releases
+from heinzel.modules.system.updater._unreadable import probe_github
 from heinzel.modules.system.updater._update import UpdateService
 
 
@@ -115,6 +118,7 @@ def _update_service(installation: Installation, releases: ReleaseSource, kernel:
         need=PythonNeed(kernel.settings.cache_dir),
         daemon=daemon,
         state=FileInstallationState(kernel.settings.state_dir),
+        probe=probe_github,
     )
 
 
@@ -249,6 +253,13 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
             json_schema_extra={"hidden": True},
         ),
     ] = None,
+    skip: Annotated[
+        list[str],
+        Field(
+            description="Skip this plugin from git: it stays at its installed version and its repository is not read; "
+            "hz and the other plugins update. Repeatable. `hz system keep` remembers the choice."
+        ),
+    ] = [],  # noqa: B006 - never changed
     desktop_app: Annotated[
         bool,
         Field(
@@ -300,6 +311,11 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     older code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open
     app is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).
 
+    A plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before
+    anything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;
+    `hz system keep NAME` does so in every update, automatic ones too. A new hz the kept version doesn't allow follows
+    the rule above: the plugin is taken out.
+
     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
     prerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:
@@ -322,7 +338,7 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
         plugin_min_age_hours=settings.auto_update_plugin_min_age_hours,
     )
     chosen = channel or settings.update_channel
-    shown = service.plan(channel=chosen) if source is None else None
+    shown = service.plan(channel=chosen, skip=skip) if source is None else None
     if preview:
         return _previewed(shown, "This was a preview; nothing was changed.", source)
     if shown is not None and plan is not None and plan != shown.token:
@@ -336,6 +352,7 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
         restart=desktop_app_restart,
         from_app=os.environ.get("HZ_CALLER") == APP_CALLER,
         daemon=daemon,
+        skip=skip,
     )
     return result.model_copy(update={"automatic": _with_schedule(kernel, automatic), "plan": shown})
 
@@ -390,6 +407,33 @@ def render_plan(plan: UpdatePlan) -> RenderableType:
 
 AUTOMATIC_CHECK_MINUTES = 30
 """How often the web server checks for updates (`updater._schedule.CHECK_EVERY`; a test checks)."""
+
+
+def render_kept(report: KeptReport) -> RenderableType:
+    """The kept plugins and what changed."""
+    from heinzel.modules.system._render import render_kept  # noqa: PLC0415 - CLI presentation is loaded only when rendered
+
+    return render_kept(report)
+
+
+@module.operation(read_only=False, audience="everyday", render=render_kept, agents="approve")
+def keep(
+    service: UpdateService,
+    plugin: Annotated[
+        str | None, Field(description="The plugin from git to keep as installed; without it, lists the kept ones.")
+    ] = None,
+    *,
+    undo: Annotated[bool, Field(description="Let the plugin update again.")] = False,
+) -> KeptReport:
+    """Keep a plugin from git at its installed version in every update, or let it update again with `--undo`.
+
+    A kept plugin's repository is not needed: hz and the other plugins update, automatically too, and the plugin is
+    installed again from its own installed files. Use it for a repository that became private or was deleted.
+
+    Raises:
+        HeinzelError: If no installed plugin from git has that name.
+    """
+    return service.keep(plugin, undo=undo)
 
 
 @module.operation(read_only=False, heads={"cli"}, audience="everyday")

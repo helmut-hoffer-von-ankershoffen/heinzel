@@ -2705,6 +2705,15 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
       "hidden": true,
       "title": "Desktop"
     },
+    "skip": {
+      "default": [],
+      "description": "Skip this plugin from git: it stays at its installed version and its repository is not read; hz and the other plugins update. Repeatable. `hz system keep` remembers the choice.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Skip",
+      "type": "array"
+    },
     "desktop_app": {
       "default": true,
       "description": "Whether to bring an installed desktop app along with `hz app install`; `--no-desktop-app` leaves it.",
@@ -2725,6 +2734,40 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
     }
   },
   "title": "system_updateArguments",
+  "type": "object"
+}
+```
+
+## `system_keep`
+
+Keep a plugin from git at its installed version in every update, or let it update again with `--undo`.
+
+Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], message: string}`.
+
+```json
+{
+  "properties": {
+    "plugin": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The plugin from git to keep as installed; without it, lists the kept ones.",
+      "title": "Plugin"
+    },
+    "undo": {
+      "default": false,
+      "description": "Let the plugin update again.",
+      "title": "Undo",
+      "type": "boolean"
+    }
+  },
+  "title": "system_keepArguments",
   "type": "object"
 }
 ```

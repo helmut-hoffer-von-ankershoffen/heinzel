@@ -13,6 +13,7 @@ one line, when one of them can't move. That never holds hz or an unrelated plugi
 __lazy_modules__ = [
     "heinzel.modules.system.plugin._sources",
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._unreadable",
 ]
 
 import re
@@ -33,6 +34,7 @@ from heinzel.modules.system._pypi import PYPI
 from heinzel.modules.system._pypi import fetch as _fetch
 from heinzel.modules.system.plugin._sources import JsonGetter, PluginSource, github_getter, github_project_at
 from heinzel.modules.system.updater._announced import plugin_requires
+from heinzel.modules.system.updater._unreadable import KeptPlugins
 
 MAX_TAGS = 1000
 """At most this many release tags of one plugin are read; a repository with more is read only that far."""
@@ -74,6 +76,10 @@ class PinnedPlugins:
     GitHub Release, and not older than the installed version: an update moves them to the package index."""
 
 
+def _nothing_kept(_pins: list[CorePin]) -> frozenset[str]:
+    return frozenset()
+
+
 class PyPIPluginReleases(PluginReleases):
     """Asks PyPI for each plugin from the package index and GitHub for each one pinned to a commit; stable only."""
 
@@ -83,6 +89,7 @@ class PyPIPluginReleases(PluginReleases):
         fetch: Fetch = _fetch,
         github: JsonGetter | None = None,
         requires: Requires | None = None,
+        kept: Callable[[list[CorePin]], frozenset[str]] | None = None,
     ) -> None:
         """Ask about the plugins in `installation`'s receipt: PyPI through `fetch`, GitHub through `github`.
 
@@ -92,6 +99,10 @@ class PyPIPluginReleases(PluginReleases):
         self._fetch = fetch
         self._github = github
         self._requires = requires or self._installed_requires
+        self._kept = kept or _nothing_kept
+        """The plugins the user keeps as installed: their sources are never asked."""
+        self._unread: list[str] = []
+        """One line for each plugin whose repository couldn't be read, at the last look."""
         self._followed: list[str] = []
         """The plugins pinned to a GitHub commit whose repository tags their releases, at the last look."""
         self._pinned_out: list[str] = []
@@ -126,13 +137,17 @@ class PyPIPluginReleases(PluginReleases):
         """The newer releases, and the plugins pinned to a GitHub commit whose repository tags their releases."""
         indexed: dict[str, Requirement] = {}
         tagged: dict[str, tuple[str, str]] = {}
-        self._pinned_out = []
-        for pin in self._installation.plugin_pins():
+        self._pinned_out, self._unread = [], []
+        pins = self._installation.plugin_pins()
+        kept = self._kept(pins)
+        for pin in pins:
             try:
                 requirement = Requirement(pin.requirement)
             except InvalidRequirement:
                 continue
             name = canonicalize_name(requirement.name)
+            if name in kept:
+                continue
             if pin.kind == "index":
                 indexed[name] = requirement
             elif (repository := _github(pin)) is not None:
@@ -143,12 +158,25 @@ class PyPIPluginReleases(PluginReleases):
         newer = self._indexed(indexed, installed, timeout)
         followed: list[str] = []
         for plugin, repository in tagged.items():
-            tags = self._tags(_base(repository), plugin)
-            if tags:
-                followed.append(plugin)
-                if (release := self._newest_tag(_base(repository), plugin, tags, installed.get(plugin))) is not None:
-                    newer[plugin] = release
+            self._tagged_news(plugin, _base(repository), installed.get(plugin), newer, followed)
         return newer, sorted(followed)
+
+    def _tagged_news(
+        self, plugin: str, base: str, current: str | None, newer: dict[str, PluginRelease], followed: list[str]
+    ) -> None:
+        """File a tagged plugin's newer release; a repository that can't be read holds its plugin only."""
+        try:
+            tags = self._tags(base, plugin)
+            release = self._newest_tag(base, plugin, tags, current) if tags else None
+        except (OSError, ValueError, LookupError):
+            self._unread.append(
+                f"{plugin} waits: its repository can't be read. `hz system keep {plugin}` keeps it as installed."
+            )
+            return
+        if tags:
+            followed.append(plugin)
+        if release is not None:
+            newer[plugin] = release
 
     def pinned(self, timeout: float) -> PinnedPlugins:
         """Ask the releases of every plugin pinned to an exact index version or to a commit of a GitHub repository.
@@ -172,6 +200,9 @@ class PyPIPluginReleases(PluginReleases):
                 exact.append(name)
             elif (repository := _github(pin)) is not None:
                 tagged[name] = repository
+        kept = self._kept(self._installation.plugin_pins())
+        exact = [name for name in exact if name not in kept]
+        tagged = {name: repository for name, repository in tagged.items() if name not in kept}
         if not exact and not tagged:
             return PinnedPlugins()
         installed = self._installation.installed_versions([*exact, *tagged])
@@ -395,7 +426,10 @@ class PyPIPluginReleases(PluginReleases):
             OSError: If GitHub can't be reached.
         """
         del timeout
-        for pin in self._installation.plugin_pins():
+        pins = self._installation.plugin_pins()
+        if name in self._kept(pins):
+            return None
+        for pin in pins:
             repository = _github(pin)
             if repository is None or canonicalize_name(Requirement(pin.requirement).name) != name:
                 continue
@@ -423,7 +457,10 @@ class PyPIPluginReleases(PluginReleases):
         found = self.newer_releases(timeout)
         followed = list(self._followed)
         moving = {name: release for name, release in found.items() if old_enough(release)}
-        held: list[str] = list(self._pinned_out)  # an exact pin never moves by itself: say which update moves it
+        held: list[str] = [
+            *self._pinned_out,
+            *self._unread,
+        ]  # an exact pin never moves by itself: say which update moves it
         too_new: Callable[[str, PluginRelease], str | None] | None = getattr(old_enough, "waiting", None)
         if too_new is not None:
             held += [line for name, release in found.items() if (line := too_new(name, release)) is not None]
@@ -669,4 +706,6 @@ def plugin_releases(installation: Installation, kernel: Kernel) -> PluginRelease
     from heinzel.modules.system.plugin._models import PluginSettings  # noqa: PLC0415 - the submodule's settings
 
     token = kernel.resolve(PluginSettings).github_token if kernel.provides(PluginSettings) else None
-    return PyPIPluginReleases(installation, github=github_getter(token))
+    return PyPIPluginReleases(
+        installation, github=github_getter(token), kept=KeptPlugins(kernel.settings.state_dir).names
+    )

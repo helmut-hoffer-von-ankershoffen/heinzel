@@ -13,7 +13,9 @@ import re
 import tempfile
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from pathlib import Path
+from types import MappingProxyType
 from urllib.parse import urlsplit
 
 from packaging.requirements import Requirement
@@ -36,8 +38,9 @@ from heinzel.modules.system.updater._announced import (
     installed_commit,
     plugin_commit,
 )
+from heinzel.modules.system.updater._repack import Repacked
 from heinzel.modules.system.updater._update_agreed import Held, attempt_constraints, disagreeing, guards
-from heinzel.modules.system.updater._update_report import NEEDS, UpdateReport
+from heinzel.modules.system.updater._update_report import NEEDS
 from heinzel.modules.system.updater._update_rules import (
     AGREED,
     DISAGREED,
@@ -53,9 +56,13 @@ from heinzel.modules.system.updater._update_rules import (
     verify_core_selection,
     with_summary,
 )
+from heinzel.modules.system.updater._update_skip import UpdateSkip, wheel_requirement
+
+WHEELS: ContextVar[Mapping[str, Repacked]] = ContextVar("heinzel_update_wheels", default=MappingProxyType({}))
+"""The kept plugins' wheels of the install running in this thread or task."""
 
 
-class UpdateInstall(UpdateReport):
+class UpdateInstall(UpdateSkip):
     """Installs hz and its plugins in one resolver step and verifies the result."""
 
     def _install_announced(
@@ -125,7 +132,13 @@ class UpdateInstall(UpdateReport):
         generation: str | None = None,
         exact_core: str | None = None,
     ) -> UpdateResult:
-        with self._interpreter_for(self._target_release(pin, current, latest, target)), self._mutation() as scope:
+        self.require_readable(plugins)
+        with (
+            self.keeping(plugins, self.skipped(plugins)) as wheels,
+            _using(wheels),
+            self._interpreter_for(self._target_release(pin, current, latest, target)),
+            self._mutation() as scope,
+        ):
             plan = scope.capture() if scope is not None else None
             with self._installation.tool_transaction():
                 self._verify_selection(pin, plugins, scope)
@@ -170,7 +183,7 @@ class UpdateInstall(UpdateReport):
             HeinzelError: If hz can't be installed even without its plugins, or doesn't start after it.
         """
         self._start_step("install")
-        before = self._plugin_versions()
+        before, receipt = self._plugin_versions(), self._installation.receipt() if WHEELS.get() else b""
         activity = f"Updating Heinzelmännchen{f' to {target}' if target else ''}"
         environment = git_credentials(subprocess_environment())
         original = self._original_generation()
@@ -262,11 +275,16 @@ class UpdateInstall(UpdateReport):
         )
         after_plugins = self._plugin_versions(strict=True)
         self._verify_plugin_versions(metadata, after_plugins)
-        updates = self._plugin_updates(plugins, modes, reasons, before, after_plugins, core)
-        message = with_summary(message, updates)
+        updates = self._plugin_updates(plugins, modes, reasons, before, after_plugins, WHEELS.get())
+        summary, message = message, with_summary(message, updates)
         if candidate is not None and self._installation.startup_fingerprint() != candidate:
             msg = "The installation changed during post-update verification."
             raise HeinzelError(msg)
+        if kept := _installed_wheels(modes):
+            self.unkeep(kept, receipt)
+            candidate = self._installation.startup_fingerprint() if candidate is not None else None
+            updates = self._said_incompatible(updates, latest)
+            message = with_summary(summary, updates)
         return UpdateResult(
             before=current,
             after=after,
@@ -286,12 +304,13 @@ class UpdateInstall(UpdateReport):
         The ones that follow a branch or an index may have a newer version. hz stays where it is, so a plugin that
         can't move is kept, never dropped.
         """
+        self.require_readable(plugins)  # named even when nothing here would be reinstalled
         # A core that follows a branch would move with the reinstall, which is `--source`'s job, not this one's.
         if pin.kind not in ("release", "commit", "local", "url") or not (
             AGREED.get().moves or any(p.kind in ("index", "default", "ref") for p in plugins)
         ):
             return result
-        with self._mutation() as scope:
+        with self.keeping(plugins, self.skipped(plugins)) as wheels, _using(wheels), self._mutation() as scope:
             plan = scope.capture() if scope is not None else None
             return self._refresh_plugins(result, pin, plugins, (scope, plan), generation)
 
@@ -310,6 +329,7 @@ class UpdateInstall(UpdateReport):
             self._verify_selection(pin, plugins, scope)
             self._verify_automatic_generation(result.before, generation, scope)
             before = self._plugin_versions()
+            receipt = self._installation.receipt() if WHEELS.get() else b""
             original = self._original_generation()
             candidates = self._constraint_candidates(pin.requirement, plugins, before)
             with (
@@ -375,7 +395,7 @@ class UpdateInstall(UpdateReport):
                 raise HeinzelError(msg)
             after = self._plugin_versions(strict=True)
             self._verify_plugin_versions(metadata, after)
-            updates = self._plugin_updates(plugins, modes, reasons, before, after, pin.requirement)
+            updates = self._plugin_updates(plugins, modes, reasons, before, after, WHEELS.get())
             refreshed = result.model_copy(
                 update={
                     "plugins": updates,
@@ -383,14 +403,16 @@ class UpdateInstall(UpdateReport):
                     "updated": result.updated or any(u.status == "upgraded" for u in updates),
                 }
             )
-            if candidate is not None:
-                if self._installation.startup_fingerprint() != candidate:
-                    msg = "The installation changed during post-update verification."
-                    raise HeinzelError(msg)
-                if scope is not None and plan is not None:
-                    if not refreshed.updated and self._abort_or_leave_pending(scope):
-                        return refreshed  # nothing changed, so the daemon is not handed over
-                    refreshed = self._finish_mutation(scope, plan, candidate, refreshed)
+            if candidate is not None and self._installation.startup_fingerprint() != candidate:
+                msg = "The installation changed during post-update verification."
+                raise HeinzelError(msg)
+            if kept := _installed_wheels(modes):
+                self.unkeep(kept, receipt)
+                candidate = self._installation.startup_fingerprint() if candidate is not None else None
+            if candidate is not None and scope is not None and plan is not None:
+                if not refreshed.updated and self._abort_or_leave_pending(scope):
+                    return refreshed  # nothing changed, so the daemon is not handed over
+                refreshed = self._finish_mutation(scope, plan, candidate, refreshed)
             return refreshed
 
     def _selected_requirements(
@@ -619,7 +641,7 @@ class UpdateInstall(UpdateReport):
         what `exact` names exactly for hz and for each plugin it installs at its new version (`_update_agreed`).
         """
         names = [canonicalize_name(p.name) for p in plugins]
-        modes: dict[str, Mode] = dict.fromkeys(names, "new")
+        modes: dict[str, Mode] = {name: "keep" if name in WHEELS.get() else "new" for name in names}
         reasons: dict[str, str] = {}
         output = ""
         graph = self._requirers()
@@ -677,7 +699,12 @@ class UpdateInstall(UpdateReport):
         return required_by(importlib.metadata.distributions(path=paths)) if paths else {}
 
     def _spec(self, plugin: CorePin, mode: Mode, _core: str, installed: Installed | None) -> str:
-        """The requirement `plugin` goes in with: where a confirmed update moves its pin, else as the receipt has it."""
+        """The requirement `plugin` goes in with: where a confirmed update moves its pin, else as the receipt has it.
+
+        A skipped or kept plugin goes in from the wheel of its installed files, whatever the mode.
+        """
+        if (kept := WHEELS.get().get(canonicalize_name(plugin.name))) is not None:
+            return wheel_requirement(plugin, kept)
         if mode != "keep" and (moved := AGREED.get().moves.get(canonicalize_name(plugin.name))) is not None:
             return moved
         if mode == "keep" and plugin.kind == "index" and installed is not None:
@@ -688,6 +715,20 @@ class UpdateInstall(UpdateReport):
                 return f"{plugin.name} @ git+{plugin.git}@{installed.revision}{fragment}"
             return plugin.requirement
         return plugin.requirement
+
+
+@contextmanager
+def _using(wheels: Mapping[str, Repacked]) -> Generator[None]:
+    token = WHEELS.set(wheels)
+    try:
+        yield
+    finally:
+        WHEELS.reset(token)
+
+
+def _installed_wheels(modes: Mapping[str, Mode]) -> dict[str, Repacked]:
+    """The kept plugins that are still installed: one that blocks hz was taken out like any other."""
+    return {name: wheel for name, wheel in WHEELS.get().items() if modes.get(name) != "drop"}
 
 
 def _drop_dependents(modes: dict[str, Mode], reasons: dict[str, str], graph: dict[str, set[str]]) -> None:

@@ -101,6 +101,7 @@ from heinzel.modules.system.updater._schedule_state import StateFiles
 from heinzel.modules.system.updater._schedule_state import locked as _locked
 from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
+from heinzel.modules.system.updater._unreadable import KeptPlugins
 
 UpdateKernel = _schedule_kernel.UpdateKernel
 
@@ -296,7 +297,8 @@ class Schedule:
             pins = self._kernel.resolve(Installation).plugin_pins()
         except Exception:  # noqa: BLE001 - an unreadable receipt holds updates as well
             return []
-        return plugin_holds(pins, set(self.plan.followed))
+        kept = KeptPlugins(self._kernel.settings.state_dir).names(pins)
+        return plugin_holds(pins, set(self.plan.followed), kept)
 
     def busy(self) -> bool:
         """Whether a chat answer, an install or a daemon job is running now."""

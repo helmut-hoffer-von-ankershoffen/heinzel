@@ -583,6 +583,7 @@ def test_commands_are_sorted(app):
         "doctor",
         "expert",
         "info",
+        "keep",
         "layer",
         "modules",
         "notify",

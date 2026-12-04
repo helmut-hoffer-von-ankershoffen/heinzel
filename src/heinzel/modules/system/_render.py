@@ -28,7 +28,7 @@ else:
 
 if TYPE_CHECKING:  # read only through attributes: an hz updated in place renders with the old models (see below)
     from heinzel.kernel import HeadRefresh
-    from heinzel.modules.system._models import AutomaticUpdates, PluginUpdate, UpdatePlan
+    from heinzel.modules.system._models import AutomaticUpdates, KeptReport, PluginUpdate, UpdatePlan
 
 
 def render_modules(modules: list[ModuleInfo]) -> RenderableType:
@@ -279,6 +279,16 @@ def _automatic(automatic: "AutomaticUpdates") -> str:
     if automatic.enabled:
         return f"Automatic updates: on. {rule}"
     return f"Automatic updates: off. Turn them on with `hz system config set auto_update true`. {rule}"
+
+
+def render_kept(report: "KeptReport") -> RenderableType:
+    """What changed, and each plugin kept as installed with how to undo it."""
+    lines = [report.message] if report.message else []
+    lines += [
+        f"Kept: {plugin.distribution} {plugin.version or ''} (undo: hz system keep {plugin.distribution} --undo)"
+        for plugin in report.kept
+    ]
+    return Text("\n".join(lines or ["No plugin is kept at its installed version."]))
 
 
 def render_tools(reference: ToolReference) -> RenderableType:

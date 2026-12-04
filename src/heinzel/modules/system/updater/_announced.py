@@ -72,7 +72,8 @@ def environment_versions(prefix: Path) -> dict[str, str]:
     return dict(sorted(found.items()))
 
 
-def _distribution(prefix: Path, name: str) -> importlib.metadata.Distribution | None:
+def installed_distribution(prefix: Path, name: str) -> importlib.metadata.Distribution | None:
+    """The plugin `name` as installed in the tool folder, from metadata on disk."""
     paths = [str(path) for path in prefix.glob("lib/python*/site-packages")]
     for distribution in importlib.metadata.distributions(path=paths):
         if re.sub(r"[-_.]+", "-", distribution.metadata["Name"] or "").lower() == name:
@@ -85,7 +86,7 @@ def installed_identity(prefix: Path, name: str) -> tuple[str, str, str] | None:
 
     Equal before and after an update means not one of its files changed.
     """
-    distribution = _distribution(prefix, name)
+    distribution = installed_distribution(prefix, name)
     if distribution is None:
         return None
     return (
@@ -97,7 +98,7 @@ def installed_identity(prefix: Path, name: str) -> tuple[str, str, str] | None:
 
 def plugin_commit(prefix: Path, name: str) -> str | None:
     """The commit a plugin from git is installed from, as its `direct_url.json` says; None if it doesn't say."""
-    distribution = _distribution(prefix, name)
+    distribution = installed_distribution(prefix, name)
     text = distribution.read_text("direct_url.json") if distribution is not None else None
     try:
         data: object = json.loads(text) if text else None
@@ -110,13 +111,13 @@ def plugin_commit(prefix: Path, name: str) -> str | None:
 
 def plugin_requires(prefix: Path, name: str) -> list[str]:
     """What the installed plugin `name` requires (`Requires-Dist`), read from its metadata; nothing installed runs."""
-    distribution = _distribution(prefix, name)
+    distribution = installed_distribution(prefix, name)
     return list(distribution.requires or []) if distribution is not None else []
 
 
 def allows_core(prefix: Path, name: str, version: str) -> bool:
     """Whether the installed plugin `name` declares it works with hz `version` (its `Requires-Dist: heinzel...`)."""
-    distribution = _distribution(prefix, name)
+    distribution = installed_distribution(prefix, name)
     for line in (distribution.requires or []) if distribution is not None else []:
         try:
             requirement = Requirement(line)

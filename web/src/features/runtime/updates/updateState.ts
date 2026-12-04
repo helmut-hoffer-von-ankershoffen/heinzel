@@ -21,6 +21,8 @@ export type Row = {
   alert?: boolean;
   /** The plugin whose version pin a person may lift from this row. */
   unpin?: string;
+  /** A plugin the person keeps as installed: the line offers to let it update again. */
+  keep?: string;
   /** The row offers the update log (a failed automatic update). */
   logs?: boolean;
 };
@@ -75,6 +77,13 @@ export function whenText(date: Date, now: Date): string {
 
 const wherePhrase = (hold: PluginHold): string =>
   t(hold.how === "folder" ? "updates.fromFolder" : hold.how === "link" ? "updates.fromLink" : "updates.fromGit");
+
+function holdText(hold: PluginHold): string {
+  if (hold.why === "kept") return t("updates.keptPlugin", { name: hold.name });
+  return hold.why === "pinned"
+    ? t("updates.pinned", { name: hold.name, version: hold.version ?? "" })
+    : t("updates.bySource", { name: hold.name, where: wherePhrase(hold) });
+}
 
 /** Every line of the pane for these facts. */
 export function describe(input: Inputs): View {
@@ -159,10 +168,8 @@ export function describe(input: Inputs): View {
     rows.push({
       id: `hold:${hold.name}`,
       tone: "off",
-      text:
-        hold.why === "pinned"
-          ? t("updates.pinned", { name: hold.name, version: hold.version ?? "" })
-          : t("updates.bySource", { name: hold.name, where: wherePhrase(hold) }),
+      text: holdText(hold),
+      keep: hold.why === "kept" ? hold.name : undefined,
       unpin: hold.why === "pinned" ? hold.name : undefined,
     });
   }

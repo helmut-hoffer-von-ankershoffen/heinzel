@@ -3110,6 +3110,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a plugin from git at its installed version in every update, or let it update again with `--undo`.
+         * @description Keep a plugin from git at its installed version in every update, or let it update again with `--undo`.
+         *
+         *     A kept plugin's repository is not needed: hz and the other plugins update, automatically too, and the plugin is
+         *     installed again from its own installed files. Use it for a repository that became private or was deleted.
+         *
+         *     Raises:
+         *         HeinzelError: If no installed plugin from git has that name.
+         */
+        post: operations["system_keep"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/layer/list": {
         parameters: {
             query?: never;
@@ -4710,6 +4736,11 @@ export interface paths {
          *     The daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs
          *     older code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open
          *     app is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).
+         *
+         *     A plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before
+         *     anything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;
+         *     `hz system keep NAME` does so in every update, automatic ones too. A new hz the kept version doesn't allow follows
+         *     the rule above: the plugin is taken out.
          *
          *     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
          *     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
@@ -10412,6 +10443,39 @@ export interface components {
             since?: string | null;
         };
         /**
+         * KeptPlugin
+         * @description A plugin you keep at its installed version.
+         */
+        KeptPlugin: {
+            /**
+             * Distribution
+             * @description Distribution name, e.g. heinzel-clock.
+             */
+            distribution: string;
+            /**
+             * Version
+             * @description Version installed; none if it couldn't be told.
+             */
+            version: string | null;
+        };
+        /**
+         * KeptReport
+         * @description The plugins kept at their installed version, and what the call changed.
+         */
+        KeptReport: {
+            /**
+             * Kept
+             * @description Each kept plugin.
+             */
+            kept?: components["schemas"]["KeptPlugin"][];
+            /**
+             * Message
+             * @description What changed; empty when the call only listed.
+             * @default
+             */
+            message: string;
+        };
+        /**
          * KeyState
          * @description Whether the Model API's key is stored in the credentials store; never the key itself.
          */
@@ -12703,10 +12767,10 @@ export interface components {
         PluginPlan: {
             /**
              * Action
-             * @description `update` (a newer release was found; a pin to the installed version or commit moves with it), `current` (asked, nothing newer), `refresh` (it follows a branch or a range, which the update asks again) or `kept` (its source is a tag, a branch commit without release tags, a folder or a URL, it is installed newer than its newest stable release, or it couldn't be asked: an update leaves it as it is).
+             * @description `update` (a newer release was found; a pin to the installed version or commit moves with it), `current` (asked, nothing newer), `refresh` (it follows a branch or a range, which the update asks again) or `kept` (its source is a tag, a branch commit without release tags, a folder or a URL, it is installed newer than its newest stable release, it couldn't be asked, it was skipped or it is kept by choice: an update leaves it as it is) or `unreadable` (its repository can't be read: skip or keep it, or the update stops).
              * @enum {string}
              */
-            action: "update" | "current" | "refresh" | "kept";
+            action: "update" | "current" | "refresh" | "kept" | "unreadable";
             /**
              * Detail
              * @description Why, in one plain line: what it is pinned to or why it was not asked.
@@ -12728,6 +12792,11 @@ export interface components {
              * @description The requirement an update a person agreed to installs it from, when its pin moves: a version floor on the package index, or the commit of its release tag. None if its install spec stays as it is.
              */
             moves_to?: string | null;
+            /**
+             * Remembered
+             * @description Set when you chose to keep it at its installed version (`hz system keep`).
+             */
+            remembered?: boolean | null;
             /**
              * Target
              * @description The newer release it would move to; none if it stays.
@@ -12962,10 +13031,10 @@ export interface components {
             reason?: string | null;
             /**
              * Status
-             * @description `upgraded` (a newer version or commit is installed), `unchanged` (it is as new as its install spec allows) or `failed` (it couldn't be moved to the new hz; see `reason`).
+             * @description `upgraded` (a newer version or commit is installed), `unchanged` (it is as new as its install spec allows), `failed` (it couldn't be moved to the new hz; see `reason`) or `skipped` (kept as installed, its repository not read).
              * @enum {string}
              */
-            status: "upgraded" | "unchanged" | "failed";
+            status: "upgraded" | "unchanged" | "failed" | "skipped";
         };
         /**
          * PluginWrite
@@ -19615,6 +19684,8 @@ export type SchemaJobDoc = components['schemas']['JobDoc'];
 export type SchemaJobInfo = components['schemas']['JobInfo'];
 export type SchemaJsonValue = components['schemas']['JsonValue'];
 export type SchemaKeeping = components['schemas']['Keeping'];
+export type SchemaKeptPlugin = components['schemas']['KeptPlugin'];
+export type SchemaKeptReport = components['schemas']['KeptReport'];
 export type SchemaKeyState = components['schemas']['KeyState'];
 export type SchemaLastTest = components['schemas']['LastTest'];
 export type SchemaLayerDoc = components['schemas']['LayerDoc'];
@@ -24541,6 +24612,40 @@ export interface operations {
             };
         };
     };
+    system_keep: {
+        parameters: {
+            query?: {
+                /** @description The plugin from git to keep as installed; without it, lists the kept ones. */
+                plugin?: string | null;
+                /** @description Let the plugin update again. */
+                undo?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeptReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     system_layer_list: {
         parameters: {
             query?: never;
@@ -26772,6 +26877,8 @@ export interface operations {
                 keep_pins?: boolean;
                 /** @description Earlier name of `desktop_app`: false leaves the desktop app alone. */
                 desktop?: boolean | null;
+                /** @description Skip this plugin from git: it stays at its installed version and its repository is not read; hz and the other plugins update. Repeatable. `hz system keep` remembers the choice. */
+                skip?: string[];
                 /** @description Whether to bring an installed desktop app along with `hz app install`; `--no-desktop-app` leaves it. */
                 desktop_app?: boolean;
                 /** @description Whether an open desktop app is quit and reopened so it can be replaced. `--no-desktop-app-restart` never quits it: it then installs when you quit it. The app's own service never quits the app, whatever this says. */

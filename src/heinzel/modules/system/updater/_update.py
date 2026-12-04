@@ -21,12 +21,15 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._plugin_releases",
     "heinzel.modules.system.updater._recovery_staging",
+    "heinzel.modules.system.updater._repack",
+    "heinzel.modules.system.updater._unreadable",
     "heinzel.modules.system.updater._update_heads",
     "heinzel.modules.system.updater._update_rules",
     "heinzel.modules.system.updater._update_steps",
 ]
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
@@ -43,7 +46,14 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._desktop_app import label
 from heinzel.kernel._logging import step
-from heinzel.modules.system._models import AnnouncedUpdate, UpdatePlan, UpdateResult
+from heinzel.modules.system._models import (
+    AnnouncedUpdate,
+    KeptPlugin,
+    KeptReport,
+    PluginPlan,
+    UpdatePlan,
+    UpdateResult,
+)
 from heinzel.modules.system._service import RELEASE_TIMEOUT
 from heinzel.modules.system.updater._announced import (
     Announcement,
@@ -57,6 +67,8 @@ from heinzel.modules.system.updater._announced import (
 )
 from heinzel.modules.system.updater._plugin_releases import COMMIT, PinnedPlugins
 from heinzel.modules.system.updater._recovery_staging import supervised_recovery
+from heinzel.modules.system.updater._repack import Repacked, restore_all
+from heinzel.modules.system.updater._unreadable import KEEP_COMMAND, refusal, unreadable
 from heinzel.modules.system.updater._update_channels import UpdateChannels
 from heinzel.modules.system.updater._update_heads import recorded_flavor
 from heinzel.modules.system.updater._update_rules import (
@@ -74,6 +86,7 @@ from heinzel.modules.system.updater._update_rules import (
     require_untouched,
     with_heads,
 )
+from heinzel.modules.system.updater._update_skip import SKIP, wheel_requirement
 from heinzel.modules.system.updater._update_steps import Steps, own_rows
 
 
@@ -132,8 +145,29 @@ class UpdateService(UpdateChannels):
         """
         folder = folder or self._state_folder()
         ToolSnapshot.recover_interrupted(self._installation, folder)
+        pins = self._installation.plugin_pins()
+        kept = self.kept_plugins().names(pins)
+        announced = replace(
+            announced,
+            plugins={n: v for n, v in announced.plugins.items() if n not in kept},
+            plugin_commits={n: c for n, c in announced.plugin_commits.items() if n not in kept},
+        )
+        if found := unreadable(pins, self._probe, kept):
+            return AnnouncedUpdate(updated=False, after=current, restored=False, refused=False, message=refusal(found))
+        with self.keeping(pins, kept) as wheels:
+            return self._install_selection(announced, current=current, folder=folder, trial=trial, wheels=wheels)
+
+    def _install_selection(
+        self,
+        announced: Announcement,
+        *,
+        current: str,
+        folder: Path,
+        trial: Callable[[str], bool],
+        wheels: Mapping[str, Repacked],
+    ) -> AnnouncedUpdate:
         target = announced.core or current
-        selection = self._announced_selection(target, announced)
+        selection = self._announced_selection(target, announced, wheels)
         if isinstance(selection, AnnouncedUpdate):
             return selection
         pin, core_requirement, plugin_pins, names = selection.pin, selection.core, selection.plugins, selection.names
@@ -172,6 +206,7 @@ class UpdateService(UpdateChannels):
                     generation = self._install_announced(
                         [core_requirement, *specs], (guards, sources, constraints), expected, announced
                     )
+                    generation = self._restored_records(prefix, wheels, generation)
                     require_untouched(prefix, untouched)
                     generation = self._installation.remove_transient_tool_constraint(
                         expected=generation, original=policy, added=transient, options=added_options(announced)
@@ -212,7 +247,21 @@ class UpdateService(UpdateChannels):
             heads=heads,
         )
 
-    def _announced_selection(self, target: str, announced: Announcement) -> "Selection | AnnouncedUpdate":
+    def _restored_records(self, prefix: Path, wheels: Mapping[str, Repacked], generation: str) -> str:
+        """Put back the kept plugins' install records; the generation of the folder with them.
+
+        Raises:
+            HeinzelError: If the install didn't leave a kept version.
+            OSError: If a record can't be written.
+        """
+        if not wheels:
+            return generation
+        restore_all(prefix, wheels)
+        return self._installation.startup_fingerprint()
+
+    def _announced_selection(
+        self, target: str, announced: Announcement, wheels: Mapping[str, Repacked]
+    ) -> "Selection | AnnouncedUpdate":
         """What goes into uv, before anything changes: the exact core, and every plugin as it must stay or move.
 
         Plugins from git, a folder or a URL are updated by hand: they go in exactly as installed (one from git at its
@@ -239,7 +288,7 @@ class UpdateService(UpdateChannels):
             msg = "Only installations from release tags or the package index update themselves."
             raise HeinzelError(msg)
         plugin_pins = self._installation.plugin_pins()
-        plugins = self._announced_plugins(prefix, plugin_pins, target, announced)
+        plugins = self._announced_plugins(prefix, plugin_pins, target, announced, wheels)
         if isinstance(plugins, AnnouncedUpdate):
             return plugins
         names, specs, by_hand, held_at_commit = plugins
@@ -247,7 +296,11 @@ class UpdateService(UpdateChannels):
 
     @staticmethod
     def _announced_plugins(
-        prefix: Path, plugin_pins: list[CorePin], target: str, announced: Announcement
+        prefix: Path,
+        plugin_pins: list[CorePin],
+        target: str,
+        announced: Announcement,
+        wheels: Mapping[str, Repacked],
     ) -> tuple[list[str], list[str], list[str], list[str]] | AnnouncedUpdate:
         """Each plugin's name and requirement for uv, those updated by hand, and those held at their git commit.
 
@@ -287,6 +340,10 @@ class UpdateService(UpdateChannels):
                 return refused_by_hand(
                     target, f"{name}, a plugin updated by hand, doesn't allow hz {target}. Update it first"
                 )
+            if (wheel := wheels.get(name)) is not None:
+                specs.append(wheel_requirement(plugin, wheel))
+                held_at_commit.append(name)
+                continue
             if plugin.git is None:
                 specs.append(plugin.requirement)
                 continue
@@ -376,6 +433,7 @@ class UpdateService(UpdateChannels):
         restart: bool = False,
         from_app: bool = False,
         daemon: bool = True,
+        skip: Sequence[str] = (),
     ) -> UpdateResult:
         """Update to the latest release, or reinstall from `source`; `current` is the version running now.
 
@@ -389,6 +447,10 @@ class UpdateService(UpdateChannels):
         stable, which `release` also names: the releases (a pin to the newest release tag, which every later
         update follows; an installation on `main` moves there once a release is as new as it, never as a downgrade) or
         `main` (its newest commit).
+
+        A plugin from git in `skip`, or kept by choice (`keep`), is installed from its own installed files and its
+        repository is not read. Any other plugin whose repository can't be read stops the update before it changes
+        anything, with how to skip it.
 
         With `agreed` (the plan a person saw and agreed to) each plugin goes in as that plan says (`moves_to`): one
         pinned to an exact index version follows the index from that version up, and one pinned to a commit of a
@@ -410,13 +472,17 @@ class UpdateService(UpdateChannels):
         moves = Agreed.of(agreed if source is None else None)
         held = AGREED.set(moves)
         self._restart_daemon = daemon
+        chosen = None
         try:
+            chosen = SKIP.set(self.skipped(self._installation.plugin_pins(), skip) if skip else frozenset())
             with self._across_processes("manual"):
                 return self._update_with_steps(
                     source, current, channel, shown=shown, desktop=(desktop, restart, from_app), daemon=daemon
                 )
         finally:
             self._restart_daemon = True
+            if chosen is not None:
+                SKIP.reset(chosen)
             AGREED.reset(held)
             self._updating.release()
 
@@ -466,7 +532,9 @@ class UpdateService(UpdateChannels):
         finally:
             self._steps = None
 
-    def plan(self, current: str = __version__, channel: UpdateChannel = "stable") -> UpdatePlan:
+    def plan(
+        self, current: str = __version__, channel: UpdateChannel = "stable", skip: Sequence[str] = ()
+    ) -> UpdatePlan:
         """What a confirmed update would change: hz itself, each plugin, and whether a desktop app comes along.
 
         Only asks (the release source, PyPI, GitHub tags); nothing is installed. What can't be asked says so, and
@@ -481,6 +549,7 @@ class UpdateService(UpdateChannels):
             except HeinzelError:
                 installed = {}
             plans = [plugin_plan(pin, installed, found, newer) for pin in pins]
+            plans = self._with_unreadable(plans, pins, skip, latest or current)
             outcome.note(
                 moved=sorted(p.distribution for p in plans if p.moves_to),
                 ahead=sorted(found.ahead),
@@ -498,6 +567,81 @@ class UpdateService(UpdateChannels):
             desktop_variant=self._variant(self._found(), recorded_flavor(self._receipt())),
             daemon=self._daemon_version() is not None,
             token=plan_token(latest, plans),
+        )
+
+    def _with_unreadable(
+        self, plans: list[PluginPlan], pins: Sequence[CorePin], once: Sequence[str], target: str
+    ) -> list[PluginPlan]:
+        """Each plugin that is skipped, kept or can't be read says so, and whether `target` still allows it."""
+        kept = self.kept_plugins().names(list(pins))
+        skipped = self.skipped(pins, once)
+        found = unreadable(list(pins), self._probe, skipped - kept)
+        sources = {self.plugin_name(pin): pin.git for pin in pins}
+        result: list[PluginPlan] = []
+        for line in plans:
+            name = line.distribution
+            if name not in skipped and name not in found:
+                result.append(line)
+                continue
+            version = line.installed or "its version"
+            if name in kept:
+                url = sources[name]
+                again = self._probe is not None and url is not None and self._probe(url) is None
+                detail = f"Kept at {version} by your choice; its repository is not needed."
+                if again:
+                    detail += f" It can be read again: `{KEEP_COMMAND} {name} --undo` lets it update."
+            elif name in skipped:
+                detail = f"Skipped this time: it stays at {version}."
+            else:
+                detail = f"Can't read its repository: {found[name]}. Skip it to keep {version} and update the rest."
+            allowed = allows_core(self._installation.prefix.resolve(strict=True), name, target)
+            if not allowed:
+                detail += f" hz {target} doesn't allow {version}: updating hz would take this plugin out."
+            result.append(
+                PluginPlan(
+                    distribution=name,
+                    installed=line.installed,
+                    action="unreadable" if name in found else "kept",
+                    detail=detail,
+                    remembered=name in kept or None,
+                )
+            )
+        return result
+
+    def keep(self, plugin: str | None = None, *, undo: bool = False) -> KeptReport:
+        """Remember (or forget) that a plugin from git stays at its installed version; without a name, list them.
+
+        Raises:
+            HeinzelError: If there is no state folder, or `plugin` names no installed plugin from git.
+            OSError: If the choice can't be saved.
+        """
+        pins = self._installation.plugin_pins()
+        store = self.kept_plugins()
+        if store.folder is None:
+            msg = "There is no state folder to remember the choice in."
+            raise HeinzelError(msg)
+        choices = store.read()
+        message = ""
+        if plugin is not None:
+            name = str(canonicalize_name(plugin))
+            sources = {self.plugin_name(pin): pin.git for pin in pins}
+            if undo:
+                message = (
+                    f"{name} updates again with the next update."
+                    if choices.pop(name, None) is not None
+                    else f"{name} wasn't kept; nothing changed."
+                )
+            elif (url := sources.get(name)) is not None:
+                choices[name] = url
+                message = f"{name} stays at its installed version in every update until `{KEEP_COMMAND} {name} --undo`."
+            else:
+                msg = f"Can't keep {name}: no installed plugin from a git repository has that name."
+                raise HeinzelError(msg)
+            store.write(choices)
+        names = sorted(store.names(pins))
+        installed = self._installation.installed_versions(names) if names else {}
+        return KeptReport(
+            kept=[KeptPlugin(distribution=name, version=installed.get(name)) for name in names], message=message
         )
 
     def _asked_plugins(self, pins: Sequence[CorePin]) -> tuple[PinnedPlugins, Mapping[str, str]]:
