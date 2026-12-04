@@ -87,9 +87,15 @@ def test_version_info_and_modules_show_where_a_plugin_was_installed_from(app, mo
     def distribution(name):
         if name != "heinzel-test":
             return original(name)
-        return types.SimpleNamespace(read_text=lambda _file: json.dumps(record), files=None)
+        return fake
 
+    fake = types.SimpleNamespace(
+        read_text=lambda _file: json.dumps(record), files=None, metadata={"Name": "heinzel-test"}
+    )
+    everything = importlib.metadata.distributions
     monkeypatch.setattr(importlib.metadata, "distribution", distribution)
+    # Listing modules searches all installed packages once instead of asking for each by name.
+    monkeypatch.setattr(importlib.metadata, "distributions", lambda **kw: everything(**kw) if kw else [fake])
     source = "/srv/example#subdirectory=p (commit 0123456)"
     assert f"plugin heinzel-test 9.9.9 {source}" in runner.invoke(app, ["--version"]).output.splitlines()
     info = json.loads(runner.invoke(app, ["system", "info", "--json"]).output)
