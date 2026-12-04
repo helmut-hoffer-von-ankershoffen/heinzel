@@ -25,6 +25,10 @@ NEEDS = "It needs "
 """How the reason of a plugin taken out with the plugin it needs begins (`_drop_dependents`)."""
 
 
+NOT_REMOVED = "No plugin was removed."
+"""Ends the refusal of an update that a skipped or kept plugin doesn't allow."""
+
+
 class UpdateReport(UpdateHeads):
     """Reports an update: each plugin's outcome, the versions installed, and what a failure left running."""
 
@@ -43,7 +47,7 @@ class UpdateReport(UpdateHeads):
             name = canonicalize_name(plugin.name)
             old, new = before.get(name), after.get(name)
             old_version, new_version = (old.version if old else None), (new.version if new else None)
-            if name in skipped and modes[name] != "drop":
+            if name in skipped:
                 reason = f"Skipped: kept at {new_version or 'its version'}; its repository was not read."
                 updates.append(
                     PluginUpdate(
@@ -67,8 +71,6 @@ class UpdateReport(UpdateHeads):
                         else f"{reasons[name]} It does not allow the new hz, so it was taken out of the installation "
                         f"(disabled), and hz was updated without it. Once a release allows the new hz: {add}"
                     )
-                    if name in skipped:
-                        reason += " It was to be skipped; adding it again needs its repository to be readable."
                     updates.append(
                         PluginUpdate(
                             distribution=name,
@@ -159,7 +161,7 @@ class UpdateReport(UpdateHeads):
     ) -> str:
         """What failed, which plugins are named in it, and that the previous hz still works or was put back."""
         to = f" to {target}" if target else ""
-        blocking = blocking_plugins([p.requirement for p in plugins], output)
+        blocking = [] if NOT_REMOVED in output else blocking_plugins([p.requirement for p in plugins], output)
         named = (
             f" The plugin{'s' if len(blocking) > 1 else ''} {', '.join(blocking)} could not be kept either."
             if blocking

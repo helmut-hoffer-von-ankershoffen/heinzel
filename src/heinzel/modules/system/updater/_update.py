@@ -154,6 +154,10 @@ class UpdateService(UpdateChannels):
         )
         if found := unreadable(pins, self._probe, kept):
             return AnnouncedUpdate(updated=False, after=current, restored=False, refused=False, message=refusal(found))
+        target = announced.core or current
+        prefix = self._installation.prefix.resolve(strict=True)
+        if blocked := sorted(name for name in kept if not allows_core(prefix, name, target)):
+            return refused_by_hand(target, self.held_back(blocked, target).rstrip("."))
         with self.keeping(pins, kept) as wheels:
             return self._install_selection(announced, current=current, folder=folder, trial=trial, wheels=wheels)
 
@@ -596,7 +600,10 @@ class UpdateService(UpdateChannels):
                 detail = f"Can't read its repository: {found[name]}. Skip it to keep {version} and update the rest."
             allowed = allows_core(self._installation.prefix.resolve(strict=True), name, target)
             if not allowed:
-                detail += f" hz {target} doesn't allow {version}: updating hz would take this plugin out."
+                detail += (
+                    f" hz {target} doesn't allow {version}, so hz isn't updated while it stays: let it update again, "
+                    f"or remove it yourself (`hz system plugin remove {name}`)."
+                )
             result.append(
                 PluginPlan(
                     distribution=name,

@@ -6,7 +6,7 @@ __lazy_modules__ = [
 ]
 
 import tempfile
-from collections.abc import Collection, Generator, Sequence
+from collections.abc import Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -15,11 +15,10 @@ from packaging.utils import canonicalize_name
 
 from heinzel import HeinzelError
 from heinzel.kernel import CorePin
-from heinzel.modules.system._models import PluginUpdate
-from heinzel.modules.system.updater._announced import allows_core
+from heinzel.modules.system.updater._announced import allows_core, installed_distribution
 from heinzel.modules.system.updater._repack import Repacked, repack, restore_all
-from heinzel.modules.system.updater._unreadable import KeptPlugins, refusal, unreadable
-from heinzel.modules.system.updater._update_report import UpdateReport
+from heinzel.modules.system.updater._unreadable import KEEP_COMMAND, KeptPlugins, refusal, unreadable
+from heinzel.modules.system.updater._update_report import NOT_REMOVED, UpdateReport
 
 SKIP: ContextVar[frozenset[str]] = ContextVar("heinzel_update_skip", default=frozenset())
 """The plugins this one `update` call was told to skip."""
@@ -84,19 +83,36 @@ class UpdateSkip(UpdateReport):
         prefix = self._installation.prefix.resolve(strict=True)
         return {name: repack(prefix, name, folder / name) for name in names}
 
-    def _said_incompatible(self, updates: list[PluginUpdate], latest: str | None) -> list[PluginUpdate]:
-        """Each skipped plugin that doesn't allow the newest hz says so: that is why hz may have stayed."""
-        if latest is None:
-            return updates
-        prefix = self._installation.prefix.resolve(strict=True)
-        return [
-            update.model_copy(update={"reason": f"{update.reason} It does not allow hz {latest}, the newest release."})
-            if update.status == "skipped" and not allows_core(prefix, update.distribution, latest)
-            else update
-            for update in updates
-        ]
+    def require_allowed(self, names: Collection[str], version: str | None) -> None:
+        """Stop before anything changes when a skipped or kept plugin doesn't allow hz `version`.
 
-    def unkeep(self, wheels: dict[str, Repacked], original: bytes) -> None:
+        Raises:
+            HeinzelError: Naming each such plugin and the two ways out.
+        """
+        if version is None or not names:
+            return
+        prefix = self._installation.prefix.resolve(strict=True)
+        if blocked := sorted(name for name in names if not allows_core(prefix, name, version)):
+            raise HeinzelError(self.held_back(blocked, version))
+
+    def held_back(self, names: Sequence[str], version: str | None) -> str:
+        """Why hz stays: these skipped or kept plugins don't work with it, and neither is ever taken out."""
+        prefix = self._installation.prefix.resolve(strict=True)
+        core = f"hz {version}" if version else "this hz"
+        lines: list[str] = []
+        for name in names:
+            found = installed_distribution(prefix, name)
+            plugin = f"{name} {found.version}" if found is not None else name
+            lines.append(
+                f"{plugin} stays as installed (skipped or kept) and doesn't allow {core}, so hz isn't updated."
+            )
+            lines.append(
+                f"Either let it update again (`{KEEP_COMMAND} {name} --undo`, or update without `--skip {name}`), or "
+                f"remove it yourself (`hz system plugin remove {name}`)."
+            )
+        return "\n".join([*lines, NOT_REMOVED])
+
+    def unkeep(self, wheels: Mapping[str, Repacked], original: bytes) -> None:
         """After the install, name each kept plugin's source again, in its records and in the receipt.
 
         Raises:

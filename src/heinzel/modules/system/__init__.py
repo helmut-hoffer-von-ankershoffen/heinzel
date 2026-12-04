@@ -302,8 +302,9 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     installed version.
 
     Plugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`
-    gets its newest commit). A plugin that doesn't allow the new hz never blocks it: it is kept at its version if that
-    still works, else taken out with the command that brings it back. The result reports each plugin.
+    gets its newest commit). A plugin that doesn't allow the new hz is kept at its version if that still works, else
+    taken out with the command that brings it back; a skipped or kept one is never taken out (below). The result
+    reports each plugin.
     Following a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new
     version, the error names it and the previous version stays installed.
 
@@ -313,8 +314,9 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
 
     A plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before
     anything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;
-    `hz system keep NAME` does so in every update, automatic ones too. A new hz the kept version doesn't allow follows
-    the rule above: the plugin is taken out.
+    `hz system keep NAME` does so in every update, automatic ones too. A skipped or kept plugin is never taken out: when
+    it doesn't allow the new hz, the update is refused, naming it and the two ways out (let it update again, or remove
+    it yourself).
 
     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or

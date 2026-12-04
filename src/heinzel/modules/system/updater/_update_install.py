@@ -11,7 +11,7 @@ __lazy_modules__ = [
 import importlib.metadata
 import re
 import tempfile
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Collection, Generator, Mapping
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from pathlib import Path
@@ -133,8 +133,10 @@ class UpdateInstall(UpdateSkip):
         exact_core: str | None = None,
     ) -> UpdateResult:
         self.require_readable(plugins)
+        left_alone = self.skipped(plugins)
+        self.require_allowed(left_alone, self._target_release(pin, current, latest, target))
         with (
-            self.keeping(plugins, self.skipped(plugins)) as wheels,
+            self.keeping(plugins, left_alone) as wheels,
             _using(wheels),
             self._interpreter_for(self._target_release(pin, current, latest, target)),
             self._mutation() as scope,
@@ -276,15 +278,13 @@ class UpdateInstall(UpdateSkip):
         after_plugins = self._plugin_versions(strict=True)
         self._verify_plugin_versions(metadata, after_plugins)
         updates = self._plugin_updates(plugins, modes, reasons, before, after_plugins, WHEELS.get())
-        summary, message = message, with_summary(message, updates)
+        message = with_summary(message, updates)
         if candidate is not None and self._installation.startup_fingerprint() != candidate:
             msg = "The installation changed during post-update verification."
             raise HeinzelError(msg)
-        if kept := _installed_wheels(modes):
-            self.unkeep(kept, receipt)
+        if WHEELS.get():
+            self.unkeep(WHEELS.get(), receipt)
             candidate = self._installation.startup_fingerprint() if candidate is not None else None
-            updates = self._said_incompatible(updates, latest)
-            message = with_summary(summary, updates)
         return UpdateResult(
             before=current,
             after=after,
@@ -406,8 +406,8 @@ class UpdateInstall(UpdateSkip):
             if candidate is not None and self._installation.startup_fingerprint() != candidate:
                 msg = "The installation changed during post-update verification."
                 raise HeinzelError(msg)
-            if kept := _installed_wheels(modes):
-                self.unkeep(kept, receipt)
+            if WHEELS.get():
+                self.unkeep(WHEELS.get(), receipt)
                 candidate = self._installation.startup_fingerprint() if candidate is not None else None
             if candidate is not None and scope is not None and plan is not None:
                 if not refreshed.updated and self._abort_or_leave_pending(scope):
@@ -641,9 +641,10 @@ class UpdateInstall(UpdateSkip):
         what `exact` names exactly for hz and for each plugin it installs at its new version (`_update_agreed`).
         """
         names = [canonicalize_name(p.name) for p in plugins]
-        modes: dict[str, Mode] = {name: "keep" if name in WHEELS.get() else "new" for name in names}
+        untouchable = WHEELS.get().keys()  # skipped or kept: never stepped down, never taken out
+        modes: dict[str, Mode] = {name: "keep" if name in untouchable else "new" for name in names}
         reasons: dict[str, str] = {}
-        output = ""
+        output, blocking = "", list[str]()
         graph = self._requirers()
         with tempfile.TemporaryDirectory(prefix="heinzel-agreed-") as scratch:
             for _ in range(2 * len(plugins) + 2 + int(preferred is not None)):
@@ -668,11 +669,13 @@ class UpdateInstall(UpdateSkip):
                     preferred = None
                     continue
                 blocking = [n for n in blocking_plugins(specs, output) if n in modes and modes[n] != "drop"]
-                suspects = (
-                    blocking
+                suspects = [
+                    n
+                    for n in blocking
                     or [n for n in names if modes[n] == "new"]
                     or ([] if not may_drop else [n for n in names if modes[n] == "keep"])
-                )
+                    if n not in untouchable
+                ]
                 if not suspects:
                     break
                 for name in suspects:
@@ -681,7 +684,16 @@ class UpdateInstall(UpdateSkip):
                     modes[name] = "keep" if modes[name] == "new" else "drop"
                     reasons[name] = uv_reason(output)
                 _drop_dependents(modes, reasons, graph)
-        return None, reasons, output, None
+                if any(modes[n] == "drop" for n in untouchable):
+                    break
+        return None, reasons, self._with_held_back(untouchable, blocking, modes, output), None
+
+    def _with_held_back(
+        self, untouchable: Collection[str], blocking: list[str], modes: Mapping[str, Mode], output: str
+    ) -> str:
+        """`output` of a failed install, after why a skipped or kept plugin in its way stops it."""
+        held = sorted(name for name in untouchable if name in blocking or modes[name] == "drop")
+        return f"{self.held_back(held, None)}\n{output}" if held else output
 
     def _converge_command(
         self, core: str, specs: list[str], constraints: Path | None, preferred: str | None
@@ -724,11 +736,6 @@ def _using(wheels: Mapping[str, Repacked]) -> Generator[None]:
         yield
     finally:
         WHEELS.reset(token)
-
-
-def _installed_wheels(modes: Mapping[str, Mode]) -> dict[str, Repacked]:
-    """The kept plugins that are still installed: one that blocks hz was taken out like any other."""
-    return {name: wheel for name, wheel in WHEELS.get().items() if modes.get(name) != "drop"}
 
 
 def _drop_dependents(modes: dict[str, Mode], reasons: dict[str, str], graph: dict[str, set[str]]) -> None:

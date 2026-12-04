@@ -223,36 +223,54 @@ def test_skip_updates_the_rest_once_and_keeps_the_installed_plugin(case, monkeyp
 
 
 OLD_CORE_ONLY = pytest.mark.parametrize("case", [{"requires": "heinzel>=1,<2"}], indirect=True, ids=["old-core-only"])
+WAYS_OUT = (
+    "hz system keep heinzel-example --undo",
+    "hz system plugin remove heinzel-example",
+    "No plugin was removed",
+)
+
+
+def assert_refused(case, said, before):
+    assert all(way in said for way in WAYS_OUT), said
+    assert "heinzel-example 1.0.0 stays as installed" in said
+    assert case.versions() == ("1.0.0", "1.0.0", "1.0.0")
+    assert sources(case.receipt) == before
+    assert installed_identity(case.prefix, "heinzel-example") == case.identity
 
 
 @OLD_CORE_ONLY
-def test_an_index_install_keeps_hz_where_the_skipped_plugin_allows_it_and_says_so(case, monkeypatch):
-    plan = case.service(Newest()).plan(current="1.0.0")
-    example = next(p for p in plan.plugins if p.distribution == "heinzel-example")
+@pytest.mark.parametrize("chosen", ["skipped", "kept"])
+@pytest.mark.parametrize("source", [None, "heinzel==2.0.0", "wheel"], ids=["newest", "version", "wheel-file"])
+def test_an_update_by_hand_never_takes_out_a_skipped_or_kept_plugin(case, monkeypatch, chosen, source):
+    before = sources(case.receipt)
+    if chosen == "kept":
+        case.service().keep("heinzel-example")
+    if source == "wheel":  # no version to read beforehand: only uv finds the conflict
+        source = str(next(case.wheels.glob("heinzel-2.0.0-*.whl")))
+    skip = ["heinzel-example"] if chosen == "skipped" else []
+    with pytest.raises(HeinzelError) as caught:
+        updated_by_hand(case, monkeypatch, skip=skip, source=source)
+    assert_refused(case, str(caught.value), before)
+    assert "could not be kept either" not in str(caught.value)
+
+
+@OLD_CORE_ONLY
+def test_the_preview_says_hz_stays_while_the_plugin_does(case):
+    example = next(
+        p for p in case.service(Newest()).plan(current="1.0.0").plugins if p.distribution == "heinzel-example"
+    )
     assert example.action == "unreadable"
-    assert "hz 2.0.0 doesn't allow 1.0.0" in example.detail
-    result = updated_by_hand(case, monkeypatch, skip=["heinzel-example"])
-    assert case.versions()[0::2] == ("1.0.0", "1.0.0")
-    reason = next(p.reason for p in result.plugins if p.distribution == "heinzel-example")
-    assert "does not allow hz 2.0.0" in (reason or "")
+    assert "hz 2.0.0 doesn't allow 1.0.0, so hz isn't updated while it stays" in example.detail
+    assert "hz system plugin remove heinzel-example" in example.detail
 
 
 @OLD_CORE_ONLY
-def test_a_skipped_plugin_the_new_hz_does_not_allow_follows_the_compatibility_rule(case, monkeypatch):
-    result = updated_by_hand(case, monkeypatch, skip=["heinzel-example"], source="heinzel==2.0.0")
-    example = next(p for p in result.plugins if p.distribution == "heinzel-example")
-    assert (example.status, example.disabled) == ("failed", True)
-    assert "does not allow the new hz" in (example.reason or "")
-    assert environment_versions(case.prefix)["heinzel"] == "2.0.0"
-
-
-@pytest.mark.parametrize("case", [{"requires": "heinzel>=1,<2"}], indirect=True, ids=["old-core-only"])
 def test_automatic_updates_never_remove_a_kept_plugin_the_new_hz_does_not_allow(case):
+    before = sources(case.receipt)
     case.service().keep("heinzel-example")
     result = case.automatic(case.service())
     assert (result.updated, result.refused) == (False, True)
-    assert "heinzel-example" in result.message
-    assert case.versions() == ("1.0.0", "1.0.0", "1.0.0")
+    assert_refused(case, result.message, before)
 
 
 def test_a_changed_installed_file_is_not_kept(case):
