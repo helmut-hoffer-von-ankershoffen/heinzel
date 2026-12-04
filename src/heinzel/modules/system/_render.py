@@ -26,9 +26,17 @@ else:
     except ImportError:  # an hz updated in place renders its update with its older, loaded models, which lack this one
         ToolReference = Any
 
+if TYPE_CHECKING:
+    from heinzel.modules.system._models import KeptReport
+else:
+    try:
+        from heinzel.modules.system._models import KeptReport
+    except ImportError:  # as above: older loaded models lack it
+        KeptReport = Any
+
 if TYPE_CHECKING:  # read only through attributes: an hz updated in place renders with the old models (see below)
     from heinzel.kernel import HeadRefresh
-    from heinzel.modules.system._models import AutomaticUpdates, KeptReport, PluginUpdate, UpdatePlan
+    from heinzel.modules.system._models import AutomaticUpdates, PluginUpdate, UpdatePlan
 
 
 def render_modules(modules: list[ModuleInfo]) -> RenderableType:
@@ -281,7 +289,7 @@ def _automatic(automatic: "AutomaticUpdates") -> str:
     return f"Automatic updates: off. Turn them on with `hz system config set auto_update true`. {rule}"
 
 
-def render_kept(report: "KeptReport") -> RenderableType:
+def render_kept(report: KeptReport) -> RenderableType:
     """What changed, and each plugin kept as installed with how to undo it."""
     lines = [report.message] if report.message else []
     lines += [

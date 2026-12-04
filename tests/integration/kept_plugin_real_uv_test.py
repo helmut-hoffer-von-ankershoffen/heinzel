@@ -41,7 +41,7 @@ from tests._git import git
 from tests.fixtures.daemon_manager import RecordedManager
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, release, wheel  # noqa: F401
 
-pytestmark = [pytest.mark.integration, pytest.mark.real_system, pytest.mark.timeout(90)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(90)]
 
 REASON = classify("fatal: could not read Username for 'https://github.com': terminal prompts disabled")
 
