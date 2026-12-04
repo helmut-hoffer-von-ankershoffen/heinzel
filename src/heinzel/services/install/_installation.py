@@ -267,7 +267,7 @@ class Installation(_tool_commands.ToolCommands):
         self.run(command, f"uv couldn't reinstall {name}", f"Reinstalling {name}", environment)
 
     def _private_environment_lock(self) -> None:
-        """Make the lock `uv pip` takes in the environment before it does, writable by its owner only.
+        """Make the lock `uv pip` takes in the environment before it does, readable and writable by its owner only.
 
         uv would create it writable by everyone, which verification of the installation refuses; one it finds it
         leaves as it is, so this holds even when the install is interrupted.
@@ -276,9 +276,9 @@ class Installation(_tool_commands.ToolCommands):
             HeinzelError: If it can't be made.
         """
         try:
-            descriptor = os.open(self.prefix / ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+            descriptor = os.open(self.prefix / ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
             try:
-                os.fchmod(descriptor, 0o644)
+                os.fchmod(descriptor, 0o600)
             finally:
                 os.close(descriptor)
         except OSError as exc:
