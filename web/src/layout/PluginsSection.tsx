@@ -58,6 +58,7 @@ import {
   useOperationRun,
   wasDrivenOperationDismissed,
 } from "@/lib/operationRun";
+import { shownSource } from "@/lib/shownSource";
 import { cn } from "@/lib/utils";
 import { PluginsPending } from "./PluginsPending";
 import {
@@ -278,7 +279,7 @@ export function ModuleHeader({
           )}
         </p>
       </div>
-      {plugin ? <RepositoryLine url={sourceOf(plugin)} /> : !provider && <RepositoryLine url={CORE} />}
+      {plugin ? <RepositoryLine url={sourceOf(plugin)} installed /> : !provider && <RepositoryLine url={CORE} />}
     </div>
   );
 }
@@ -325,12 +326,14 @@ function sourceLink(url: string | null | undefined, name: string) {
 }
 
 /** "from github.com/owner/repo", the repository a link; "source unknown" until the backend says. */
-function RepositoryLine({ url }: { url: string | null | undefined }) {
+function RepositoryLine({ url, installed }: { url: string | null | undefined; installed?: boolean }) {
   // A source that is no https URL (a repository on this machine) is shown as plain text: no link, no URL parsing.
   if (url && !/^https:\/\//i.test(url)) {
+    // Before an add the whole path is what the person agrees to; of an installed copy only its folder shows.
+    const shown = installed ? shownSource(url) : url.replace(/^git\+/, "");
     return (
-      <span className="block text-xs break-all text-muted-foreground" title={url}>
-        {t("plugins.fromPrefix")} {url.replace(/^git\+/, "")}
+      <span className="block text-xs break-all text-muted-foreground" title={shown}>
+        {t("plugins.fromPrefix")} {shown}
       </span>
     );
   }
@@ -1063,7 +1066,7 @@ function Yours({
                                 entry?.description ||
                                 t("plugins.modules", { modules: plugin.modules.join(", ") || "—" }))}
                           </span>
-                          <RepositoryLine url={url} />
+                          <RepositoryLine url={url} installed />
                         </span>
                         {/* Narrow settings panels keep provenance and controls below the name instead of clipping. */}
                         <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 @md:contents">

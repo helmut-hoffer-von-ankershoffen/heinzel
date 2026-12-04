@@ -7,6 +7,7 @@ import { useInfo, useWorkspaceVersion } from "@/api/queries";
 import { HeinzelSwarm } from "@/components/HeinzelSwarm";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
+import { shownSource } from "@/lib/shownSource";
 import { loadedFrontend, surfaceDetails } from "@/lib/surfaceDiagnostics";
 import { installedTime } from "@/lib/zoneTime";
 import { onMenuAction } from "./menu";
@@ -71,6 +72,12 @@ const isFirstParty = (repository: string | null) =>
 const sourceOf = (plugin: { installed_from?: string | null; repository: string | null }) =>
   plugin.installed_from ?? plugin.repository;
 
+/** ` <source>` for the copied details; nothing when no source is known. */
+const sourceDetail = (plugin: Parameters<typeof sourceOf>[0]) => {
+  const source = sourceOf(plugin);
+  return source ? ` ${shownSource(source)}` : "";
+};
+
 /** The installed plugins, one row per distribution, as the API lists them. */
 export const pluginsOf = (info: Info) => info.plugins ?? [];
 
@@ -104,7 +111,7 @@ export function detailsText(
   lines.push(...surfaces);
   for (const plugin of pluginsOf(info))
     lines.push(
-      `plugin ${plugin.name} ${plugin.version} ${plugin.source}${plugin.installed ? ` installed ${plugin.installed}` : ""}${sourceOf(plugin) ? ` ${sourceOf(plugin)}` : ""}`,
+      `plugin ${plugin.name} ${plugin.version} ${plugin.source}${plugin.installed ? ` installed ${plugin.installed}` : ""}${sourceDetail(plugin)}`,
     );
   return lines.join("\n");
 }

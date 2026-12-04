@@ -121,7 +121,7 @@ describe("plugin source labels", () => {
     const local = { ...installed, source_url: null, installed_from, homepage, first_party: false };
     render(<ModuleHeader title="Clock" plugin={local} version="0.3.0" onOpen={() => {}} />);
     expect(screen.getByRole("button", { name: "Local repository" })).toBeInTheDocument();
-    expect(screen.getByText(/srv\/example#subdirectory=plugins\/heinzel-clock \(commit 0123456\)/)).toBeInTheDocument();
+    expect(screen.getByText(/…\/example#subdirectory=plugins\/heinzel-clock \(commit 0123456\)/)).toBeInTheDocument();
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByText("First-party")).toBeNull();
     expect(installedGallerySpec(local)).toBeNull();
@@ -133,7 +133,8 @@ describe("plugin source labels", () => {
     const local = { ...installed, source_url: null, installed_from: "/srv/example (commit 0123456)" };
     serve((url) => (url.pathname === "/api/system/plugin/list" ? { body: [local] } : base(url)));
     show();
-    expect(await screen.findByText(/srv\/example \(commit 0123456\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/…\/example \(commit 0123456\)/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("/srv/");
     expect(document.querySelector("a[href^='/srv']")).toBeNull();
     expect(screen.queryByRole("link", { name: /heinzel-clock/ })).toBeNull();
   });

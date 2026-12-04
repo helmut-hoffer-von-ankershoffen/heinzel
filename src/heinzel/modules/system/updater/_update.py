@@ -125,17 +125,21 @@ class UpdateService(UpdateChannels):
         It holds the installation's update lock (`_across_processes`), so it never runs beside a `hz system update`.
         """
         with self._across_processes("automatic"):
-            ToolSnapshot.recover_interrupted(self._installation, folder or self._state_folder())
-            if released := set(self.release_skipped()):
-                announced = replace(
-                    announced,
-                    plugins={n: v for n, v in announced.plugins.items() if n not in released},
-                    plugin_commits={n: c for n, c in announced.plugin_commits.items() if n not in released},
-                )
-                if announced.core is None and not announced.plugins:
-                    message = f"{', '.join(sorted(released))} updates from its repository again."
-                    return AnnouncedUpdate(updated=False, after=current, restored=False, refused=False, message=message)
             return self._apply_announced(announced, current=current, folder=folder, trial=trial)
+
+    def _without_released(self, announced: Announcement, current: str) -> Announcement | AnnouncedUpdate:
+        """`announced` without the plugins released from a skip just now; the result when nothing else is left."""
+        if not (released := set(self.release_skipped())):
+            return announced
+        left = replace(
+            announced,
+            plugins={n: v for n, v in announced.plugins.items() if n not in released},
+            plugin_commits={n: c for n, c in announced.plugin_commits.items() if n not in released},
+        )
+        if left.core is not None or left.plugins:
+            return left
+        message = f"{', '.join(sorted(released))} updates from its repository again."
+        return AnnouncedUpdate(updated=False, after=current, restored=False, refused=False, message=message)
 
     def release_readable(self) -> list[str]:
         """`release_skipped` under the update lock, for the web server's look for news."""
@@ -162,8 +166,7 @@ class UpdateService(UpdateChannels):
         """
         folder = folder or self._state_folder()
         ToolSnapshot.recover_interrupted(self._installation, folder)
-        pins = self._installation.plugin_pins()
-        chosen = self._chosen(announced, pins, current)
+        chosen = self._chosen(announced, current)
         if isinstance(chosen, AnnouncedUpdate):
             return chosen
         announced, selection = chosen
@@ -244,11 +247,11 @@ class UpdateService(UpdateChannels):
             heads=heads,
         )
 
-    def _chosen(
-        self, announced: Announcement, pins: Sequence[CorePin], current: str
-    ) -> "tuple[Announcement, Selection] | AnnouncedUpdate":
+    def _chosen(self, announced: Announcement, current: str) -> "tuple[Announcement, Selection] | AnnouncedUpdate":
         """The news to install and what goes into uv for it, or why nothing is installed."""
-        rest = self._without_held(announced, pins, current)
+        rest = self._without_released(announced, current)
+        if not isinstance(rest, AnnouncedUpdate):
+            rest = self._without_held(rest, self._installation.plugin_pins(), current)
         if isinstance(rest, AnnouncedUpdate):
             return rest
         selection = self._announced_selection(rest.core or current, rest)
@@ -480,7 +483,6 @@ class UpdateService(UpdateChannels):
         chosen = SKIP.set(frozenset(str(canonicalize_name(name)) for name in skip))
         try:
             with self._across_processes("manual"):
-                self.prepare(skip)
                 return self._update_with_steps(
                     source, current, channel, shown=shown, desktop=(desktop, restart, from_app), daemon=daemon
                 )
@@ -500,6 +502,7 @@ class UpdateService(UpdateChannels):
         desktop: tuple[bool, bool, bool],
         daemon: bool,
     ) -> UpdateResult:
+        self.prepare(SKIP.get())  # under the update lock, like all of this: it may change the tool folder
         started = self._clock()
         self._handover = None
         pins = self._installation.plugin_pins()

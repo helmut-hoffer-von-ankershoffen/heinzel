@@ -375,7 +375,7 @@ describe("About dialog", () => {
     show();
     act(() => requestMenuAction("about"));
     expect(screen.queryByText("first-party")).toBeNull();
-    expect(detailsText(current as never, null)).toContain(`plugin heinzel-b 0.4.0 git ${from}`);
+    expect(detailsText(current as never, null)).toContain("plugin heinzel-b 0.4.0 git …/example (commit 0123456)");
     expect(detailsText(current as never, null)).not.toContain("heinzel-b 0.4.0 git https");
   });
 
