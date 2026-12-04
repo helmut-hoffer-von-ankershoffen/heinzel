@@ -6,7 +6,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.config._service",
     "heinzel.modules.system.updater._adapter_state",
     "heinzel.modules.system.updater._announced",
-    "heinzel.modules.system.updater._unreadable",
+    "heinzel.modules.system.plugin._probe",
 ]
 
 import os
@@ -53,10 +53,10 @@ from heinzel.modules.system._tools import render as render_tools_text
 from heinzel.modules.system._tools import tools as tool_list
 from heinzel.modules.system._uninstall import SystemOfflineUninstall
 from heinzel.modules.system.config._service import ConfigService
+from heinzel.modules.system.plugin._probe import probe_github
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, trial_start
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases, plugin_releases
-from heinzel.modules.system.updater._unreadable import probe_github
 from heinzel.modules.system.updater._update import UpdateService
 
 
@@ -425,7 +425,7 @@ def keep(
     *,
     undo: Annotated[bool, Field(description="Let the plugin update again.")] = False,
 ) -> KeptReport:
-    """Keep a plugin from git at its installed version in every update, or let it update again with `--undo`.
+    """Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
 
     A kept plugin's repository is not needed: hz and the other plugins update, automatically too, and the plugin is
     installed again from its own installed files. Use it for a repository that became private or was deleted.

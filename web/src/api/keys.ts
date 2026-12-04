@@ -152,6 +152,7 @@ export const keys = {
     status: ["ui", "status"],
   },
   web: {
+    autoUpdate: ["web", "auto-update"],
     autoUpdateLog: ["web", "auto-update", "log"],
   },
   "workspace-version": ["workspace-version"],

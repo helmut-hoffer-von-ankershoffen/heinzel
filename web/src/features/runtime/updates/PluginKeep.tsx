@@ -2,8 +2,8 @@
 // the other plugins update, automatic updates too) or leave things as they are. The same choice can be undone here.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
 import { Button } from "@/components/ui/button";
-import { KEY } from "@/features/runtime/updates/autoUpdateApi";
 import { t } from "@/i18n";
 
 export function PluginKeep({
@@ -15,7 +15,7 @@ export function PluginKeep({
   const choose = useMutation({
     mutationFn: () => unwrap(api.POST("/system/keep", { params: { query: { plugin: name, undo } } })),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: KEY });
+      await client.invalidateQueries({ queryKey: keys.web.autoUpdate });
       onChanged?.();
     },
   });

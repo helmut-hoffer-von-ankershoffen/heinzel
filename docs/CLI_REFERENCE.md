@@ -3451,7 +3451,7 @@ $ hz system info [OPTIONS]
 
 ### `hz system keep`
 
-Keep a plugin from git at its installed version in every update, or let it update again with `--undo`.
+Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
 
 **Usage**:
 

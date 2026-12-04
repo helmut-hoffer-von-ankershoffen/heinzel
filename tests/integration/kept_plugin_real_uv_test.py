@@ -19,9 +19,9 @@ from heinzel.kernel import Installation, ReleaseSource
 from heinzel.kernel._install_source import installed_from
 from heinzel.kernel.install._installation import _run
 from heinzel.modules.system._render import render_kept
+from heinzel.modules.system.plugin._probe import classify
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, environment_versions, installed_identity
-from heinzel.modules.system.updater._unreadable import classify
 from heinzel.modules.system.updater._update import UpdateService
 from tests._git import git
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, release, wheel  # noqa: F401

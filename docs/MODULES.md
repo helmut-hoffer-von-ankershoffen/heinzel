@@ -246,7 +246,7 @@ Inspect, configure, diagnose and update Heinzelmännchen itself.
 | List every operation and tool with its heads, parameters and result, in four formats. | `hz system tools` | `system_tools` | `GET /system/tools` | `GET /api/system/tools` |  | expert |
 | Ask where Heinzelmännchen was installed from for its latest release, and whether to update. | `hz system release` | `system_release` | `GET /system/release` | `GET /api/system/release` |  | expert |
 | Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything. | `hz system update` | `system_update` | `POST /system/update` | `POST /api/system/update` | yes |  |
-| Keep a plugin from git at its installed version in every update, or let it update again with `--undo`. | `hz system keep` | `system_keep` | `POST /system/keep` | `POST /api/system/keep` | yes |  |
+| Keep a plugin from git at its installed version in every update, or undo that with `--undo`. | `hz system keep` | `system_keep` | `POST /system/keep` | `POST /api/system/keep` | yes |  |
 | Uninstall the verified Heinzel tool offline, keeping your data and configuration. | `hz system uninstall` | — | — | — | yes |  |
 | Show the update channel, or say what switching changes and, with `--yes`, switch. | `hz system channel` | `system_channel` | `POST /system/channel` | `POST /api/system/channel` | yes |  |
 

@@ -5,9 +5,10 @@ import subprocess
 import pytest
 
 from heinzel.kernel import CorePin
+from heinzel.modules.system.plugin._probe import classify, probe_github
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases
 from heinzel.modules.system.updater._schedule_policy import plugin_holds
-from heinzel.modules.system.updater._unreadable import KeptPlugins, classify, probe_github, refusal, unreadable
+from heinzel.modules.system.updater._unreadable import KeptPlugins, refusal, unreadable
 from tests.unit.runtime.updater.plugin_releases_test import NEW, GitHub, Receipt, tagged_pin
 
 pytestmark = pytest.mark.unit

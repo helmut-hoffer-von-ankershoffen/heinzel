@@ -2740,7 +2740,7 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
 
 ## `system_keep`
 
-Keep a plugin from git at its installed version in every update, or let it update again with `--undo`.
+Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
 
 Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], message: string}`.
 

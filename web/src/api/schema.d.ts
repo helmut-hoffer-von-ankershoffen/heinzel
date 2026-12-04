@@ -3120,8 +3120,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Keep a plugin from git at its installed version in every update, or let it update again with `--undo`.
-         * @description Keep a plugin from git at its installed version in every update, or let it update again with `--undo`.
+         * Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
+         * @description Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
          *
          *     A kept plugin's repository is not needed: hz and the other plugins update, automatically too, and the plugin is
          *     installed again from its own installed files. Use it for a repository that became private or was deleted.
