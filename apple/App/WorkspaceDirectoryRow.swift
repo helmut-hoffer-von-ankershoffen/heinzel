@@ -182,6 +182,27 @@ struct WorkspaceBrandHeader: View {
     }
 }
 
+/// The one prominent button style. Containers set their ink as the foreground style, which would also colour the
+/// label and hide it on the accent fill. Only a filled button gets white: a disabled one, or one in an inactive
+/// Mac window, has a light fill and keeps the surrounding style.
+private struct ProminentButtonLabel: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    #if os(macOS)
+    @Environment(\.appearsActive) private var appearsActive
+    #else
+    private let appearsActive = true
+    #endif
+
+    func body(content: Content) -> some View {
+        content.buttonStyle(.borderedProminent)
+            .foregroundStyle(isEnabled && appearsActive ? AnyShapeStyle(.white) : AnyShapeStyle(.foreground))
+    }
+}
+
+extension View {
+    func prominentButtonStyle() -> some View { modifier(ProminentButtonLabel()) }
+}
+
 /// Connecting from the directory happens in a sheet: progress with Cancel, then Retry, Choose another workspace
 /// or Close on failure. The sheet ends on success, cancel or another choice.
 struct WorkspaceConnectFlow: Identifiable, Equatable {
@@ -247,11 +268,11 @@ struct WorkspaceConnectSheet: View {
                         Button("Close") { choose(.close) }
                         Spacer(minLength: 8)
                         Button("Choose another workspace") { choose(.chooseAnother) }
-                        Button("Retry") { choose(.retry) }.buttonStyle(.borderedProminent)
+                        Button("Retry") { choose(.retry) }.prominentButtonStyle()
                             .keyboardShortcut(.defaultAction)
                     }
                     VStack(alignment: .leading, spacing: 10) {
-                        Button("Retry") { choose(.retry) }.buttonStyle(.borderedProminent)
+                        Button("Retry") { choose(.retry) }.prominentButtonStyle()
                             .keyboardShortcut(.defaultAction)
                         Button("Choose another workspace") { choose(.chooseAnother) }
                         Button("Close") { choose(.close) }
