@@ -2,11 +2,14 @@
 
 import importlib.util
 import io
+import os
 import re
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -297,3 +300,40 @@ def test_the_check_guards_commits_lint_ci_and_publishing():
     assert 'check_confidentiality.py --text "$$BRANCH"' in makefile
     publish = (REPO / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
     assert "check_confidentiality.py" in publish
+
+
+def test_a_lone_carriage_return_in_a_merge_range_neither_breaks_the_push_scan_nor_hides_a_line(monkeypatch, tmp_path):
+    """Only a newline ends a line of a diff: read as one, a CR turned removed bytes into an added line number 0."""
+    monkeypatch.chdir(tmp_path)
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Dev")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "dev@example.com")
+
+    def git(*args):
+        subprocess.run(["git", *args], check=True, capture_output=True, timeout=scaled(5))
+
+    def commit(name, content):
+        (tmp_path / name).write_bytes(content)
+        git("add", name)
+        git("commit", "-qm", f"change {name}")
+
+    git("init", "-q", "-b", "main")
+    commit("blob.bin", b"old\r+removed\nmore\n")
+    git("switch", "-qc", "side")
+    commit("side.txt", b"one\rtwo\r+++ three Globex\n")
+    git("switch", "-q", "main")
+    commit("blob.bin", b"")  # every line removed: the hunk is +0,0
+    git("merge", "-q", "--no-ff", "-m", "merge side", "side")
+    monkeypatch.setattr(confidentiality, "_push_input", lambda: None)
+    monkeypatch.setattr(confidentiality, "_push_range", lambda _raw=None: ["HEAD"])
+    found = [
+        (where, finding.line)
+        for where, text in confidentiality._push_sources()
+        for finding in confidentiality.scan(where, text, confidentiality.patterns(["Globex"]))
+    ]
+    assert found  # the line after the carriage returns is scanned, in the commit and in the merge's diff
+    assert {line for _, line in found} == {1}

@@ -1,0 +1,17 @@
+# The repository-wide standards tests `sm check` runs on every head, whatever it changes. Each pattern must match.
+web/src/test/*standards*.test.ts
+tests/unit/**/standards_test.py
+tests/unit/**/*logging_standards_test.py
+tests/unit/documentation_test.py
+tests/unit/public_api_test.py
+# Structure ratchets: the Makefile's PUSH_RATCHETS (a test keeps them listed here).
+tests/unit/contexts_test.py
+tests/unit/cross_version_imports_test.py
+tests/unit/file_size_test.py
+tests/unit/head_harness_ratchet_test.py
+tests/unit/kernel/lazy_modules_test.py
+tests/unit/kernel_definitions_ratchet_test.py
+tests/unit/modules/deferred_render_test.py
+tests/unit/modules/system/render_import_test.py
+tests/unit/real_system_test.py
+tests/unit/testing_test.py
