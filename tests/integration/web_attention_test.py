@@ -396,6 +396,29 @@ def test_running_late_sends_only_the_approved_message(writable):
     assert len(writable.mailed) == 1
 
 
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("Jonas  Example\u202e", "Jonas Example (organiser)"),
+        ("x" * 60, "x" * 40 + " (organiser)"),
+        ("someone.else@example.org", "organiser"),
+        (None, "organiser"),
+    ],
+)
+def test_the_preview_names_the_organiser_and_never_an_address(writable, name, shown):
+    organiser = Participant(email="other@example.com", name=name)
+    writable.events = [_meeting("next", 3, 30).model_copy(update={"organizer": organiser})]
+    item = writable.read()
+    late = _drafted(writable, item, "late", minutes=5)
+    assert late["to"] == shown
+    assert "other@example.com" not in json.dumps(late)
+    assert _drafted_again(writable, item, "decline")["to"] == shown
+    assert writable.act(item, "approve", draft=late["id"]).status_code == 409, "the newer draft replaced it"
+    late = _drafted_again(writable, item, "late", minutes=5)
+    assert writable.act(item, "approve", draft=late["id"]).json()["sent"] is True
+    assert [to for to, _, _ in writable.mailed] == [["other@example.com"]]
+
+
 def test_a_refused_send_claims_nothing_and_keeps_the_draft(writable):
     writable.events = [_meeting("next", 3, 30)]
     item = writable.read()
