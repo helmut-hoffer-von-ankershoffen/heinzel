@@ -18535,12 +18535,75 @@ export interface components {
             version?: string | null;
         };
         /**
+         * WorkspaceMachine
+         * @description The computer the answering server runs on; no host name, user name or hardware identifier.
+         */
+        WorkspaceMachine: {
+            /**
+             * Architecture
+             * @description Processor architecture.
+             */
+            architecture?: string | null;
+            /**
+             * Cpu Cores
+             * @description Physical cores, else the logical count.
+             */
+            cpu_cores?: number | null;
+            /**
+             * Disk Free
+             * @description Bytes free on that volume.
+             */
+            disk_free?: number | null;
+            /**
+             * Disk Total
+             * @description Bytes on the volume Heinzel is installed on.
+             */
+            disk_total?: number | null;
+            /**
+             * Install Dir
+             * @description Where the running Heinzel is installed, the home folder written as `~`.
+             */
+            install_dir?: string | null;
+            /**
+             * Load 1M
+             * @description Load average over one minute.
+             */
+            load_1m?: number | null;
+            /**
+             * Memory Available
+             * @description Bytes of memory available now.
+             */
+            memory_available?: number | null;
+            /**
+             * Memory Total
+             * @description Bytes of memory.
+             */
+            memory_total?: number | null;
+            /**
+             * Os Build
+             * @description macOS build, or the kernel release elsewhere.
+             */
+            os_build?: string | null;
+            /**
+             * Os Name
+             * @description Operating system; on Linux the distribution's pretty name.
+             */
+            os_name?: string | null;
+            /**
+             * Os Version
+             * @description Operating system version; null on Linux.
+             */
+            os_version?: string | null;
+        };
+        /**
          * WorkspaceVersion
          * @description Version facts read on this request, with missing evidence represented as null.
          */
         WorkspaceVersion: {
             daemon: components["schemas"]["WorkspaceDaemonVersion"];
             installed: components["schemas"]["WorkspaceInstalledVersion"];
+            /** @description Facts about the server's computer. */
+            machine?: components["schemas"]["WorkspaceMachine"] | null;
             /**
              * Observed At
              * Format: date-time
@@ -19948,6 +20011,7 @@ export type SchemaWidgetAction = components['schemas']['WidgetAction'];
 export type SchemaWidgetEntry = components['schemas']['WidgetEntry'];
 export type SchemaWorkspaceDaemonVersion = components['schemas']['WorkspaceDaemonVersion'];
 export type SchemaWorkspaceInstalledVersion = components['schemas']['WorkspaceInstalledVersion'];
+export type SchemaWorkspaceMachine = components['schemas']['WorkspaceMachine'];
 export type SchemaWorkspaceVersion = components['schemas']['WorkspaceVersion'];
 export type SchemaWorkspaceWebVersion = components['schemas']['WorkspaceWebVersion'];
 export type SchemaAiAccessRemoveKeyInput = components['schemas']['ai_access_remove_key_Input'];

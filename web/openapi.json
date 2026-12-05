@@ -23571,6 +23571,145 @@
         "title": "WorkspaceInstalledVersion",
         "type": "object"
       },
+      "WorkspaceMachine": {
+        "description": "The computer the answering server runs on; no host name, user name or hardware identifier.",
+        "properties": {
+          "architecture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Processor architecture.",
+            "title": "Architecture"
+          },
+          "cpu_cores": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Physical cores, else the logical count.",
+            "title": "Cpu Cores"
+          },
+          "disk_free": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes free on that volume.",
+            "title": "Disk Free"
+          },
+          "disk_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes on the volume Heinzel is installed on.",
+            "title": "Disk Total"
+          },
+          "install_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the running Heinzel is installed, the home folder written as `~`.",
+            "title": "Install Dir"
+          },
+          "load_1m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Load average over one minute.",
+            "title": "Load 1M"
+          },
+          "memory_available": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes of memory available now.",
+            "title": "Memory Available"
+          },
+          "memory_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes of memory.",
+            "title": "Memory Total"
+          },
+          "os_build": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "macOS build, or the kernel release elsewhere.",
+            "title": "Os Build"
+          },
+          "os_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Operating system; on Linux the distribution's pretty name.",
+            "title": "Os Name"
+          },
+          "os_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Operating system version; null on Linux.",
+            "title": "Os Version"
+          }
+        },
+        "title": "WorkspaceMachine",
+        "type": "object"
+      },
       "WorkspaceVersion": {
         "description": "Version facts read on this request, with missing evidence represented as null.",
         "properties": {
@@ -23579,6 +23718,17 @@
           },
           "installed": {
             "$ref": "#/components/schemas/WorkspaceInstalledVersion"
+          },
+          "machine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceMachine"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Facts about the server's computer."
           },
           "observed_at": {
             "description": "When this response's observations started.",

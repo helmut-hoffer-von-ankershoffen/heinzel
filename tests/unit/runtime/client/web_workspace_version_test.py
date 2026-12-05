@@ -1,10 +1,15 @@
 """Workspace version observations distinguish loaded, installed and historical daemon code."""
 
+import os
+import platform
+import subprocess
+import sys
 import threading
 import time
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from ipaddress import IPv4Address
+from pathlib import Path
 from types import SimpleNamespace
 
 import psutil
@@ -437,3 +442,55 @@ def test_slow_facts_keep_the_last_result_when_a_refresh_fails():
         assert facts.read()[0].version == "0.9.57"
     finally:
         subject._installed, subject._daemon = original
+
+
+@pytest.fixture
+def fresh_machine():
+    subject._fixed_machine.cache_clear()
+    yield
+    subject._fixed_machine.cache_clear()
+
+
+@pytest.mark.usefixtures("fresh_machine")
+def test_machine_facts_name_the_computer_without_any_subprocess(monkeypatch, tmp_path):
+    def refuse(*_args, **_kwargs):
+        pytest.fail("Machine facts must not start a process")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "tools" / "heinzel"))
+    (tmp_path / "tools" / "heinzel").mkdir(parents=True)
+    machine = subject._machine()
+    assert machine.install_dir == "~/tools/heinzel"
+    assert machine.os_name
+    assert machine.architecture
+    assert machine.cpu_cores
+    assert machine.memory_total
+    assert machine.memory_available
+    assert machine.disk_total
+    assert machine.disk_free
+    assert str(tmp_path) not in machine.model_dump_json()
+
+
+@pytest.mark.parametrize(("path", "shown"), [("/h/ada", "~"), ("/h/ada/x", "~/x"), ("/h/adalbert/x", "/h/adalbert/x")])
+def test_only_the_home_folder_itself_is_shortened(monkeypatch, path, shown):
+    monkeypatch.setattr(Path, "home", classmethod(lambda _cls: Path("/h/ada")))
+    assert subject._home_shortened(path) == shown
+
+
+def test_linux_is_named_by_its_pretty_name_and_kernel(monkeypatch):
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    monkeypatch.setattr(platform, "freedesktop_os_release", lambda: {"PRETTY_NAME": "Ubuntu 24.04 LTS"})
+    monkeypatch.setattr(platform, "release", lambda: "6.8.0")
+    assert subject._system() == ("Ubuntu 24.04 LTS", None, "6.8.0")
+
+
+def test_a_fact_the_system_cannot_give_is_unknown(monkeypatch):
+    def unavailable():
+        raise OSError
+
+    monkeypatch.setattr(psutil, "virtual_memory", unavailable)
+    monkeypatch.setattr(os, "getloadavg", unavailable)
+    machine = subject._machine()
+    assert (machine.memory_total, machine.memory_available, machine.load_1m) == (None, None, None)
+    assert machine.disk_total
