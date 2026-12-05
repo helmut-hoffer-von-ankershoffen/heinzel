@@ -33,7 +33,7 @@ from pydantic import JsonValue, TypeAdapter
 
 from heinzel import CurrentUser, HeinzelError, Kernel
 from heinzel.kernel._logging import get_logger, log_event
-from heinzel.modules.system.notify._push import DEVICE, ActionScope, PushDevice, Pusher, b64, unb64
+from heinzel.modules.system.notify._push import DEVICE, NEEDS_FEATURE, ActionScope, PushDevice, Pusher, b64, unb64
 
 _EVENTS = get_logger("system.notify")
 
@@ -370,6 +370,24 @@ class DeviceActions:
     def has(self, name: str) -> bool:
         """Whether `name` is an action and its features are on."""
         return self._find(name) is not None
+
+    def add(self, name: str, scope: str, run: Callable[[str, bytes], Answer], enabled: Callable[[], bool]) -> None:
+        """Connect the action `name` to this instance: `run` gets the verified device's id and the signed body."""
+        checked = TypeAdapter(ActionScope).validate_python(scope)
+        self.added[name] = DeviceAction(checked, lambda device, body: run(device.device, body), enabled)
+
+    def register(self, values: dict[str, str], action_key: str | None, action_scopes: Sequence[str]) -> None:
+        """Register a device for pushes; with push off, only for a key whose actions work without it.
+
+        Raises:
+            HeinzelError: If the feature is off, or the registration is malformed or refused.
+        """
+        push = self.feature()
+        if not push and (action_key is None or not self.without_push(action_scopes)):
+            raise HeinzelError(NEEDS_FEATURE)
+        self.pusher.register(
+            values, self.clock(), action_key, action_scopes, self.parent(), self.replaceable, relay=push
+        )
 
     def run(self, name: str, headers: Mapping[str, str], body: bytes) -> Answer:
         """The action `name` for a request every check accepts, or the refusal."""
