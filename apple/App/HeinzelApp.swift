@@ -1216,8 +1216,21 @@ struct ConnectionView: View {
         if let encoded = try? JSONEncoder().encode(Array(local.prefix(12))) { workspaceHistory = encoded }
     }
 
+    /// Removes any listed workspace, also the selected one (blocked or reconnecting): it is disconnected first. An
+    /// iCloud entry also leaves iCloud Keychain, so every device drops it; if that fails the row stays.
     private func forgetWorkspace(_ item: RecentWorkspace) {
-        guard item.isUserAdded, !connecting, confirmedOrigin?.absoluteString != item.address else { return }
+        guard !connecting, isRemovable(item) else { return }
+        if item.source == .iCloud {
+            switch WorkspaceRemoval.removeSynced(address: item.address,
+                                                 token: { WorkspaceKeychain.published(address: $0)?.token },
+                                                 delete: { WorkspaceKeychain.remove(address: $0) }) {
+            case .keychainFailed:
+                error = WorkspaceRemoval.keychainFailure
+                return
+            case .removed(let revoke):
+                if let revoke { Task { await Self.revokeIssued(token: revoke, address: item.address) } }
+            }
+        }
         if endpoint?.origin.absoluteString == item.address { disconnect() }
         var versions = (try? JSONDecoder().decode([String: WorkspaceVersionObservation].self, from: workspaceBackendVersions)) ?? [:]
         versions.removeValue(forKey: item.address)
@@ -1244,6 +1257,12 @@ struct ConnectionView: View {
         if let host = URL(string: item.address)?.host() {
             Task { await Self.removeSiteData(host: host, keeping: others) }
         }
+        if item.source == .iCloud { refreshSyncedWorkspaces() }
+    }
+
+    private static func revokeIssued(token: String, address: String) async {
+        guard token.hasPrefix("hzd_"), let remote = Endpoint(address + "/#token=" + token) else { return }
+        await remote.revokeDeviceToken()
     }
 
     /// The removed workspace's WebKit data: its session and paired-device tokens, service worker and caches.
@@ -1980,7 +1999,7 @@ struct ConnectionView: View {
                 if remoteRecovery?.paused != true { monitorGeneration &+= 1 }
                 return
             }
-            if message.revokesAccess { confirmedOrigin = nil }
+            if message.blocksSession { confirmedOrigin = nil }
             if message == .signIn && endpoint.origin.scheme == "https" {
                 needsSignIn.insert(endpoint.origin)
                 // The navigation error has no captured secure activation.
@@ -2476,104 +2495,40 @@ struct ConnectionView: View {
 
     @ViewBuilder
     private var workspaceDirectoryRows: some View {
-        let versions = recordedVersions
         let rows = orderedWorkspaces
         let addresses = RecentWorkspace.disambiguatingAddresses(for: rows, probes: directoryResults)
-        VStack(spacing: 0) {
+        let cloudRows = rows.filter { $0.source == .iCloud }
+        let addedRows = rows.filter { $0.source != .iCloud }
+        VStack(alignment: .leading, spacing: 8) {
             #if os(macOS)
-            let localVersion = if let origin = endpoint?.origin, origin.scheme == "http" {
-                versions[origin.absoluteString]
-            } else {
-                WorkspaceVersionObservation.lastLocal(in: versions)
-            }
-            let localOrigin = endpoint?.origin.scheme == "http" ? endpoint?.origin : nil
-            let localSession = WorkspaceDirectoryRow.Session(origin: localOrigin, retained: endpoint?.origin, confirmed: confirmedOrigin)
-            WorkspaceDirectoryRow(name: "This Mac", detail: service.recovery?.detail ??
-                (localBackend == nil ? "Open local workspace" : "Running · Local workspace"),
-                version: localBackend?.version ?? localVersion?.version,
-                versionNote: localBackend == nil ? localVersion.map(WorkspaceVersionLabel.note) : nil,
-                symbol: "desktopcomputer", session: localSession, localBackend: true, userAdded: false, busy: connecting,
-                recoveryControl: localRecoveryControl, open: {
-                    if localSession == .connected && service.recovery == nil {
-                        endConnectionAttempt(supersedeShortcut: true)
-                        choosingWorkspace = false
-                        showConnection = false
-                    } else {
-                        endConnectionAttempt(supersedeShortcut: true)
-                        Task { await startLocal() }
-                    }
-                }, perform: { _ in disconnect() })
+            directoryCard { localDirectoryRow }
             #endif
-            ForEach(rows) { item in
-                if let target = Endpoint(item.address) {
-                    let url = target.origin
-                    let recovery = url == endpoint?.origin ? remoteRecovery : nil
-                    let session = WorkspaceDirectoryRow.Session(origin: url, retained: endpoint?.origin, confirmed: confirmedOrigin)
-                    let live = directoryLedger.liveVersion(url, now: directoryClock)
-                    let recorded = versions[item.address]
-                    WorkspaceDirectoryRow(name: item.name, detail: recovery?.label(network: routeAvailable(to: url)) ?? directoryDetail(item, origin: url),
-                        version: live ?? recorded?.version,
-                        versionNote: live == nil ? recorded.map { WorkspaceVersionLabel.note($0, now: directoryClock) } : nil,
-                        symbol: item.source == .iCloud ? "icloud" : "arrow.up.right", session: session,
-                        address: addresses[item.address],
-                        available: recovery != nil || WorkspaceHostProbe.canAttemptConnection(networkAvailable: directoryHasNetwork, probe: directoryResults[url]),
-                        userAdded: item.isUserAdded, busy: connecting,
-                        recoveryControl: recovery.flatMap { state in
-                            state.issue.canReconnectAutomatically ? (state.paused, { toggleRecovery() }) : nil
-                        }, open: {
-                            if let recovery {
-                                // A tap always starts over: no remembered failure, backoff or pause survives it.
-                                if recovery.issue == .signIn { showWorkspaceEntry(.signIn(url)) }
-                                else {
-                                    recoveryRestart.reset()
-                                    restartRemoteWorkspace(returning: true)
-                                }
-                            } else if session == .connected {
-                                endConnectionAttempt(supersedeShortcut: true)
-                                choosingWorkspace = false
-                                showConnection = false
-                            } else if routeAvailable(to: url) == true && directoryResults[url]?.issue == nil && needsSignIn.contains(url) && !hasFreshCloudSignIn(item) {
-                                showWorkspaceEntry(.signIn(url))
-                            } else {
-                                openInConnectSheet(item)
-                            }
-                        }, perform: { action in
-                            switch action {
-                            case .disconnect: disconnect()
-                            case .remove: removalCandidate = item
-                            }
-                        })
-                        #if os(iOS)
-                        .contextMenu {
-                            if session == .connected {
-                                if let link = target.shareURL {
-                                    ShareLink(item: link) { Label("Share Workspace Link", systemImage: "square.and.arrow.up") }
-                                }
-                                Button("Connection Help", systemImage: "questionmark.circle") {
-                                    helpAfterConnection = true
-                                    showConnection = false
-                                }
-                            }
-                        }
-                        #endif
-                }
+            if !cloudRows.isEmpty {
+                WorkspaceDirectoryGroupHeading(title: "iCloud").padding(.top, 6)
+                directoryCard { ForEach(cloudRows) { remoteDirectoryRow($0, addresses: addresses) } }
+            }
+            if !addedRows.isEmpty {
+                WorkspaceDirectoryGroupHeading(title: "Added by you").padding(.top, 6)
+                directoryCard { ForEach(addedRows) { remoteDirectoryRow($0, addresses: addresses) } }
             }
             #if os(iOS)
             if orderedWorkspaces.isEmpty && !cloudDirectoryUnavailable {
-                Text(cloudDirectory.access == .checking ? "Looking for workspaces…" : "No known workspaces")
-                    .foregroundStyle(ConnectionPalette.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding()
+                directoryCard {
+                    Text(cloudDirectory.access == .checking ? "Looking for workspaces…" : "No known workspaces")
+                        .foregroundStyle(ConnectionPalette.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding()
+                }
             }
             #endif
         }
-        .background(.white, in: RoundedRectangle(cornerRadius: 14))
-        .alert("Remove workspace?", isPresented: Binding(get: { removalCandidate != nil }, set: { showing in
+        .alert(removalCandidate?.source == .iCloud ? "Remove from all devices?" : "Remove workspace?",
+               isPresented: Binding(get: { removalCandidate != nil }, set: { showing in
             if !showing { removalCandidate = nil }
         }), presenting: removalCandidate) { item in
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) { forgetWorkspace(item) }
         } message: { item in
-            Text("Remove " + item.name + " from this device?")
+            Text(WorkspaceRemoval.message(name: item.name, iCloud: item.source == .iCloud))
         }
         if cloudDirectoryUnavailable {
             Label("iCloud sign-ins are temporarily unavailable.", systemImage: "icloud.slash")
@@ -2596,6 +2551,139 @@ struct ConnectionView: View {
                     endConnectionAttempt(supersedeShortcut: true)
                 }
             }
+        }
+    }
+
+    private func directoryCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0) { content() }
+            .background(.white)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    #if os(macOS)
+    /// This Mac: its session while it is the workspace you are in, else whether the local workspace runs.
+    private var localRowState: WorkspaceRowState {
+        let localOrigin = endpoint?.origin.scheme == "http" ? endpoint?.origin : nil
+        switch service.recovery {
+        case .signIn: return .onlineSignIn
+        case .denied: return .accessDenied
+        case .paused: return .paused
+        case .reconnecting, .unavailable: return directoryHasNetwork == false ? .waitingForNetwork : .reconnecting
+        case .stopped: return .localNotRunning
+        case nil:
+            if let localOrigin { return confirmedOrigin == localOrigin ? .connected : .connecting }
+            return localBackend == nil ? .localNotRunning : .localRunning
+        }
+    }
+
+    @ViewBuilder
+    private var localDirectoryRow: some View {
+        let versions = recordedVersions
+        let localVersion = if let origin = endpoint?.origin, origin.scheme == "http" {
+            versions[origin.absoluteString]
+        } else {
+            WorkspaceVersionObservation.lastLocal(in: versions)
+        }
+        let state = localRowState
+        let row = WorkspaceDirectoryRow(name: "This Mac", state: state,
+            version: localBackend?.version ?? localVersion?.version,
+            versionNote: localBackend == nil ? localVersion.map(WorkspaceVersionLabel.note) : nil,
+            localBackend: true, removable: false, busy: connecting, open: {
+                endConnectionAttempt(supersedeShortcut: true)
+                if state == .connected {
+                    choosingWorkspace = false
+                    showConnection = false
+                } else {
+                    Task { await startLocal() }
+                }
+            }, perform: { action in
+                switch action {
+                case .pause, .resume: localRecoveryControl?.toggle()
+                case .disconnect, .remove: disconnect()
+                }
+            })
+        row.contextMenu { row.menuItems }
+    }
+    #endif
+
+    private func isRemovable(_ item: RecentWorkspace) -> Bool {
+        #if os(macOS)
+        WorkspaceRemoval.removable(address: item.address, publishedOrigin: publishedWorkspaceOrigin,
+                                   syncOn: syncWorkspaceSignIn)
+        #else
+        true
+        #endif
+    }
+
+    private func remoteRowState(_ item: RecentWorkspace, origin url: URL) -> WorkspaceRowState {
+        if connectingOrigin == url { return .connecting }
+        if endpoint?.origin == url {
+            return WorkspaceRowStatus.selected(recovery: remoteRecovery, loadFailure: loadFailure,
+                                               confirmed: confirmedOrigin == url, network: routeAvailable(to: url))
+        }
+        return WorkspaceRowStatus.state(network: directoryHasNetwork, fresh: directoryLedger.fresh(url, now: directoryClock),
+                                        probing: directoryLedger.probing.contains(url),
+                                        needsSignIn: needsSignIn.contains(url) && !hasFreshCloudSignIn(item))
+    }
+
+    @ViewBuilder
+    private func remoteDirectoryRow(_ item: RecentWorkspace, addresses: [String: String]) -> some View {
+        if let target = Endpoint(item.address) {
+            let url = target.origin
+            let state = remoteRowState(item, origin: url)
+            let live = directoryLedger.liveVersion(url, now: directoryClock)
+            let recorded = recordedVersions[item.address]
+            let row = WorkspaceDirectoryRow(name: item.name, state: state,
+                version: live ?? recorded?.version,
+                versionNote: live == nil ? recorded.map { WorkspaceVersionLabel.note($0, now: directoryClock) } : nil,
+                cloud: item.source == .iCloud, address: addresses[item.address], removable: isRemovable(item),
+                busy: connecting,
+                open: { openDirectoryRow(item, origin: url, state: state) },
+                perform: { action in
+                    switch action {
+                    case .disconnect: disconnect()
+                    case .pause, .resume: toggleRecovery()
+                    case .remove: removalCandidate = item
+                    }
+                })
+            row.contextMenu {
+                row.menuItems
+                #if os(iOS)
+                if state == .connected {
+                    if let link = target.shareURL {
+                        ShareLink(item: link) { Label("Share Workspace Link", systemImage: "square.and.arrow.up") }
+                    }
+                    Button("Connection Help", systemImage: "questionmark.circle") {
+                        helpAfterConnection = true
+                        showConnection = false
+                    }
+                }
+                #endif
+            }
+        }
+    }
+
+    /// A tap always tries now: the workspace you are in starts over, a blocked one asks for what it needs, any other
+    /// opens in the connect sheet, reachable or not.
+    private func openDirectoryRow(_ item: RecentWorkspace, origin url: URL, state: WorkspaceRowState) {
+        switch state {
+        case .connected:
+            endConnectionAttempt(supersedeShortcut: true)
+            choosingWorkspace = false
+            showConnection = false
+        case .reconnecting, .paused, .waitingForNetwork:
+            // A tap always starts over: no remembered failure, backoff or pause survives it.
+            recoveryRestart.reset()
+            restartRemoteWorkspace(returning: true)
+        case .connecting:
+            return
+        case .checkAddress:
+            showWorkspaceEntry(.add)
+        case .onlineSignIn where !hasFreshCloudSignIn(item):
+            showWorkspaceEntry(.signIn(url))
+        default:
+            directoryLedger.forget(url)
+            openInConnectSheet(item)
         }
     }
 
@@ -2627,14 +2715,6 @@ struct ConnectionView: View {
     private func hasFreshCloudSignIn(_ item: RecentWorkspace) -> Bool {
         guard let origin = URL(string: item.address), !cloudDirectoryUnavailable, let cloud = availableCloudWorkspaces.first(where: { $0.address == item.address }) else { return false }
         return !needsSignIn.contains(origin) || attemptedCloudSignIns[item.address] != cloud.lastUsed
-    }
-
-    /// Live reachability and the problem only; the row's icon already says where the workspace came from.
-    private func directoryDetail(_ item: RecentWorkspace, origin: URL) -> String {
-        if connectingOrigin == origin { return "Connecting…" }
-        return WorkspaceRowStatus.text(network: directoryHasNetwork, fresh: directoryLedger.fresh(origin, now: directoryClock),
-                                       probing: directoryLedger.probing.contains(origin),
-                                       needsSignIn: needsSignIn.contains(origin) && !hasFreshCloudSignIn(item))
     }
 
     private var connectSheet: some View {
@@ -2722,7 +2802,7 @@ struct ConnectionView: View {
                                                remoteAddress: nil, clientAddress: nil)
         }
         let connection = origin.flatMap { origin -> (state: InformationRow.State, label: String)? in
-            if directoryHasNetwork == false { return (.failed, "No network on this device") }
+            if directoryHasNetwork == false { return (.failed, WorkspaceRowState.noNetwork.text) }
             guard let fresh = directoryLedger.fresh(origin, now: directoryClock) else { return nil }
             if directoryLedger.isReachable(origin, now: directoryClock) { return (.ok, "Online") }
             return (.failed, WorkspaceRowStatus.text(network: directoryHasNetwork, fresh: fresh, probing: false, needsSignIn: false))
@@ -3180,7 +3260,7 @@ struct ConnectionView: View {
                 }
                 remoteRecovery = lost
                 connectionIssue = lost.issue
-                if lost.issue.revokesAccess {
+                if lost.issue.blocksSession {
                     confirmedOrigin = nil
                     if lost.issue == .signIn { needsSignIn.insert(watch.origin) }
                 }
@@ -3189,8 +3269,20 @@ struct ConnectionView: View {
     }
 
     private func toggleRecovery() {
-        guard remoteRecovery?.issue.canReconnectAutomatically == true else { return }
-        remoteRecovery?.togglePause()
+        let confirmed = endpoint.map { confirmedOrigin == $0.origin } ?? false
+        switch WorkspaceRecoveryToggle.step(recovery: remoteRecovery, loadFailure: loadFailure, confirmed: confirmed) {
+        case .none: return
+        case .startPaused:
+            // A first load that failed has no recovery yet: pausing it starts one, paused.
+            if let loadFailure { remoteRecovery = WorkspaceRemoteRecovery(issue: loadFailure) }
+            remoteRecovery?.togglePause()
+        case .pause, .resume:
+            remoteRecovery?.togglePause()
+        case .reload:
+            // Never confirmed: no verified page to watch, so load it again.
+            remoteRecovery = nil
+            retryWorkspace()
+        }
         monitorGeneration &+= 1
     }
 
@@ -3218,7 +3310,8 @@ struct ConnectionView: View {
             #endif
             let recovered = connectionIssue != nil && issue == nil
             connectionIssue = issue
-            if recovered && (loadFailure?.canReconnectAutomatically == true || loadingWorkspace) { retryWorkspace() }
+            if recovered && remoteRecovery?.paused != true &&
+                (loadFailure?.canReconnectAutomatically == true || loadingWorkspace) { retryWorkspace() }
             let delay = issue == nil ? 12 : retryDelay
             retryDelay = issue == nil ? 2 : min(retryDelay * 2, 12)
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
@@ -3238,11 +3331,6 @@ struct ConnectionView: View {
         } else {
             syncStatus = "Couldn’t remove the synced sign-in."
         }
-    }
-
-    private static func revokeIssued(token: String, address: String) async {
-        guard token.hasPrefix("hzd_"), let remote = Endpoint(address + "/#token=" + token) else { return }
-        await remote.revokeDeviceToken()
     }
 
     /// The token for the iCloud item: a named device token, minted once and renewed after 14 days or a refusal.

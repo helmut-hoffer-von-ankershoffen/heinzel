@@ -29,11 +29,10 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
 
         var detail: String {
             switch self {
-            case .reconnecting: "Reconnecting…"
-            case .unavailable: "Temporarily unavailable · Reconnecting…"
+            case .reconnecting, .unavailable: "Reconnecting…"
             case .paused: "Paused"
-            case .stopped: "Stopped · Start local workspace"
-            case .signIn: "Sign in"
+            case .stopped: "Not running"
+            case .signIn: "Online · Sign in"
             case .denied: "Access denied"
             }
         }

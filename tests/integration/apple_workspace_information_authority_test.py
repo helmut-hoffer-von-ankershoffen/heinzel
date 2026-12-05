@@ -27,6 +27,7 @@ def test_open_information_drops_facts_when_document_authority_changes(tmp_path: 
             "apple/App/Endpoint.swift",
             "apple/App/BrowserNetwork.swift",
             "apple/App/WorkspaceDirectory.swift",
+            "apple/App/WorkspaceDirectoryRow.swift",
             "apple/App/WorkspaceDocumentFacts.swift",
             "apple/tests/WorkspaceDocumentFactsTests.swift",
             "-o",
