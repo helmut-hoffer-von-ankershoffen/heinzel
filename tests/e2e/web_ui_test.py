@@ -843,7 +843,7 @@ def check_mobile_result(section, result):
         assert result["cases"] == []
         assert result["dockedPlayer"]["popOutUsable"] is True
         assert result["iphoneControls"] == {"deviceVolume": True, "notificationTest": True, "serverActionsHidden": True}
-        assert result["topbar"] == {"titleWhole": True, "countClearOfMascot": True}
+        assert result["topbar"] == {"titleWhole": True, "countClearOfMascot": True, "audioReachable": True}
     elif section == "native-layout":
         assert result["nativeLayout"] == {"compact": True, "widePad": True, "navigation": True, "calendar": True}
     elif section == "updates-actions":
