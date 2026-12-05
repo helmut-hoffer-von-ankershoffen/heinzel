@@ -19,10 +19,10 @@ PYPROJECT_HEAD = ROOT / "scripts" / "template_pyproject_head.toml.tmpl"
 
 
 def _plugin_test_suites(text: str) -> str:
-    """Remove Core's owning-unit mitigation and E2E partitions from plugin test commands."""
-    # This measured mitigation owns a Core-only module; plugin lanes keep their original complete command.
+    """Remove Core's per-host unit budgets and E2E partitions from plugin test commands."""
+    # The measured budgets belong to Core's suite; plugin lanes keep the plain complete command.
     text = re.sub(
-        r"# Core Linux retirement mitigation:[^\n]*\n(?:[^\n]*\n)*?test-parallel:[^\n]*\n(?:\t[^\n]*\n)+",
+        r"PARALLEL_HOST_OS :=[^\n]*\n(?:[^\n]*\n)*?test-parallel:[^\n]*\n(?:\t[^\n]*\n)+",
         "test-parallel: ## Unit and integration tests on 4 workers (3 on macOS), "
         "stopping at the first failure; no coverage (the CI test matrix)\n"
         '\t@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"\n'

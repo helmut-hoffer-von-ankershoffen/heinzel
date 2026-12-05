@@ -2217,7 +2217,7 @@ def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
     [
         ("Darwin", "unit", ["600"], "660"),
         ("Darwin", "integration", ["420", "420"], None),
-        ("Linux", "unit", ["420", "420"], "420"),
+        ("Linux", "unit", ["420"], "420"),
         ("Linux", "integration", ["420", "420"], "420"),
     ],
 )
@@ -3573,8 +3573,6 @@ def test_the_macos_jobs_wait_for_a_native_path_on_ordinary_pull_requests():
         "web/src/App.tsx",
         "tests/integration/update_test.py",
         "tests/integration/supervised_update_recovery_test.py",
-        "tests/unit/heads/daemon_recovery_test.py",
-        "tests/unit/modules/daemon_package_handover_recovery_test.py",
         "tests/fixtures/state_folder_0_9_53/interrupted/before-update/pyvenv.cfg",
         "tests/unit/heads/golden/app_install/update.txt",
         "tests/integration/chat_test.py",

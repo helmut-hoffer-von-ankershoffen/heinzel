@@ -197,8 +197,7 @@
       "tests/unit/modules/connected_read_set_key_test.py",
       "tests/unit/modules/connected_read_set_preview_test.py",
       "tests/unit/modules/connected_read_set_review_test.py",
-      "tests/unit/modules/connected_read_set_turn_test.py",
-      "tests/unit/modules/daemon_legacy_retirement_test.py"
+      "tests/unit/modules/connected_read_set_turn_test.py"
     ],
     "match": [
       "docs/*.md",

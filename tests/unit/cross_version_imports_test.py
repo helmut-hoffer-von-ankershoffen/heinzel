@@ -7,11 +7,9 @@ Two kinds of code run across a version boundary:
   takes names from the old modules in memory. A release updates only from the one right before it (owner decision
   2026-11-28: .59 from .58), so `tests/fixtures/published_resident/0.9.58.txt.gz` records that release's modules in
   memory after boot with their runtime names, the classes each of them defines and the imports made inside
-  functions (`record.py` says how to record one). The 0.9.14 and 0.9.15 manifests stay only for the legacy fixture.
+  functions (`record.py` says how to record one).
 - A class that moved keeps one identity: a published process that holds it from the old file must never load a
   second definition from the new one, and in the current tree the old path re-exports the very same object.
-- `tests/fixtures/legacy_recovery_manager.py` is installed next to published wheels and imported by their
-  interpreters (0.9.14, then 0.9.15, then the candidate).
 """
 
 import ast
@@ -31,10 +29,8 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(15)]
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "src"
 MANIFESTS = REPO / "tests/fixtures/published_resident"
-FIXTURE = REPO / "tests/fixtures/legacy_recovery_manager.py"
-# The legacy fixture's versions and what users update from.
+# What users update from.
 VERSIONS = ("0.9.58",)  # the release users update from (owner decision 2026-11-28)
-FIXTURE_VERSIONS = ("0.9.14", "0.9.15")  # the legacy fixture's interpreters only, not an update source
 DEFINING = VERSIONS  # recorded with their `define` lines
 # Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
 # after a swap bypasses its compatibility facade. Helper and package loads alone are harmless.
@@ -49,6 +45,25 @@ KNOWN_BROKEN: dict[str, set[str]] = {"0.9.58": set()}
 
 # Classes the published release holds that a fresh file of the current tree defines again. Only shrinks.
 KNOWN_SPLIT: dict[str, set[str]] = {"0.9.58": set()}
+
+# The pre-0.9.66 daemon recovery console, removed with its kernel ports (ADR 0180). No update runs it: only a person
+# did, in a fresh interpreter of the release they asked for.
+RETIRED_MODULES = (
+    "heinzel.heads.daemon_recovery",
+    "heinzel.kernel._daemon_recovery",
+    "heinzel.spec._daemon_recovery",
+    "heinzel.modules.system.daemon._interrupted_update_recovery",
+    "heinzel.modules.system.daemon._legacy_retirement",
+    "heinzel.modules.system.daemon._package_handover_recovery",
+)
+RETIRED_NAMES = {
+    "DaemonLegacyRecovery",
+    "DaemonPackageHandoverRecovery",
+    "DaemonRecoveryPlan",
+    "DaemonRecoveryResult",
+    "DaemonRecoverySelection",
+    "_daemon_recovery",
+}
 
 
 @dataclass
@@ -320,7 +335,8 @@ def swap_identity_problems(old: Published, tree: Tree | SourceTree) -> dict[str,
 @pytest.mark.parametrize("version", VERSIONS)
 def test_a_published_process_can_finish_its_update_on_the_current_tree(version: str, source_tree: SourceTree) -> None:
     broken = swap_problems(published(version), source_tree)
-    new = {target: found for target, found in broken.items() if target not in KNOWN_BROKEN[version]}
+    excused = KNOWN_BROKEN[version].union(RETIRED_MODULES)
+    new = {target: found for target, found in broken.items() if target not in excused}
     assert new == {}, "keep these imports light or keep the names; see heinzel.modules.system.updater"
     assert KNOWN_BROKEN[version] <= set(broken), "remove the entries that work now from KNOWN_BROKEN"
 
@@ -388,7 +404,7 @@ def test_the_kernel_entry_keeps_every_name_the_published_updater_holds(version: 
     """`heinzel.kernel` stays a re-export of all its published names while the code behind it moves."""
     import heinzel.kernel
 
-    names = published(version).resident["heinzel.kernel"] - set(dir(heinzel.kernel))
+    names = published(version).resident["heinzel.kernel"] - set(dir(heinzel.kernel)) - RETIRED_NAMES
     assert sorted(n for n in names if importlib.util.find_spec(f"heinzel.kernel.{n}") is None) == []
 
 
@@ -425,52 +441,6 @@ def test_the_identity_check_catches_a_second_definition() -> None:
     found = swap_identity_problems(old, tree)[renderer]
     assert f"{copy} defines {name} again; the process holds it from {module}" in found
     assert f"{copy} is facade-only and loads fresh" in found
-
-
-def _fixture_imports(nodes: list[ast.stmt]) -> set[tuple[str, str]]:
-    """(module, name) pairs, including attributes read through an imported module alias (`daemon.X`)."""
-    pairs: set[tuple[str, str]] = set()
-    aliases: dict[str, str] = {}
-    for node in nodes:
-        for child in ast.walk(node):
-            if isinstance(child, ast.ImportFrom) and child.module and child.module.split(".")[0] == "heinzel":
-                for alias in child.names:
-                    pairs.add((child.module, alias.name))
-                    aliases[alias.asname or alias.name] = f"{child.module}.{alias.name}"
-    for node in nodes:
-        for child in ast.walk(node):
-            if isinstance(child, ast.Attribute) and isinstance(child.value, ast.Name) and child.value.id in aliases:
-                pairs.add((aliases[child.value.id], child.attr))
-    return pairs
-
-
-def _fixture_branches() -> tuple[set[tuple[str, str]], set[tuple[str, str]], set[tuple[str, str]]]:
-    """The code every interpreter runs, the branch only published 0.9.14 runs, the branch only the candidate runs."""
-    tree = ast.parse(FIXTURE.read_text())
-    dispatch = next(n for n in tree.body if isinstance(n, ast.If) and "automatic-015" in ast.unparse(n.test))
-    recovery = dispatch.orelse[0]
-    assert isinstance(recovery, ast.If)
-    assert "recovery" in ast.unparse(recovery.test)
-    shared = [n for n in tree.body if n is not dispatch] + list(recovery.orelse)
-    return _fixture_imports(shared), _fixture_imports(dispatch.body), _fixture_imports(recovery.body)
-
-
-def _current_has(module: str, name: str) -> bool:
-    imported = importlib.import_module(module)
-    return hasattr(imported, name) or importlib.util.find_spec(f"{module}.{name}") is not None
-
-
-def test_the_legacy_fixture_names_only_what_each_interpreter_it_runs_in_has() -> None:
-    shared, only_014, candidate = _fixture_branches()
-    assert ("heinzel.modules.system._update", "UpdateService") in only_014
-    assert ("heinzel.modules.system.daemon._service", "DaemonService") in shared
-    for version in FIXTURE_VERSIONS:
-        old = published(version)
-        missing = sorted(f"{m}.{n}" for m, n in shared if not old.has(m, n))
-        assert missing == [], f"published {version} lacks what the shared fixture code imports"
-    old = published("0.9.14")
-    assert sorted(f"{m}.{n}" for m, n in only_014 if not old.has(m, n)) == []
-    assert sorted(f"{m}.{n}" for m, n in shared | candidate if not _current_has(m, n)) == []
 
 
 ENTRIES = [

@@ -217,16 +217,12 @@ def test_update_lifecycle_and_kernel_changes_select_the_upgrade_lane_and_macos()
     assert _upgrade("src/heinzel/_lifecycle_control.py")
     assert _upgrade("src/heinzel/kernel/_kernel.py")
     for path in (
-        "src/heinzel/modules/system/daemon/_package_handover_recovery.py",
         "src/heinzel/modules/system/daemon/_handover_files.py",
         "src/heinzel/modules/system/daemon/_handover_request.py",
-        "src/heinzel/modules/system/daemon/_legacy_retirement.py",
         "src/heinzel/heads/cli/_update.py",
         "src/heinzel/heads/web/_auto_update.py",
         "src/heinzel/heads/web/_lifecycle.py",
         "src/heinzel/heads/web/_supervision.py",
-        "src/heinzel/heads/daemon_recovery.py",
-        "src/heinzel/kernel/_daemon_recovery.py",
     ):
         assert _upgrade(path), path
     assert _upgrade("src/heinzel/ports.py"), "the spec context owns the public heinzel names"
@@ -257,8 +253,8 @@ def test_owning_upgrade_test_and_fixture_inventory_is_selected():
         if re.search(
             r"^tests/(?:integration/(?:.*update|(?:web_)?lifecycle|(?:durable_)?daemon)"
             r"|unit/(?:runtime/(?:updater|lifecycle)/|heads/(?:daemon|.*update|launcher|web_supervision|standard_install_lifecycle)"
-            r"|modules/(?:daemon|lifecycle|system/daemon/)|legacy_handover)|e2e/(?:auto_update|daemon)"
-            r"|fixtures/(?:auto_update/|state_folder_0_9_53/|daemon|legacy_recovery|web-launcher-history/))",
+            r"|modules/(?:daemon|lifecycle|system/daemon/))|e2e/(?:auto_update|daemon)"
+            r"|fixtures/(?:auto_update/|state_folder_0_9_53/|daemon|web-launcher-history/))",
             p,
         )
     ]

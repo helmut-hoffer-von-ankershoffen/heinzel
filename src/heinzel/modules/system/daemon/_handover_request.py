@@ -1,10 +1,8 @@
 """The daemon's handover request: ask the running unit to hand over, then observe and assess it."""
 
 __lazy_modules__ = [
-    "heinzel.modules.system.daemon",
     "heinzel.modules.system.daemon._handover_files",
     "heinzel.modules.system.daemon._mutation_scope",
-    "heinzel.modules.system.daemon._ownership",
     "heinzel.modules.system.daemon._runtime",
     "heinzel.modules.system.daemon._units",
 ]
@@ -15,7 +13,6 @@ import re
 import secrets
 import stat
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
@@ -29,7 +26,6 @@ from heinzel.kernel import (
     DaemonHandoverPlan,
     DaemonHandoverRequest,
 )
-from heinzel.modules.system.daemon import _process_birth
 from heinzel.modules.system.daemon._handover_files import (
     invalid_handover as _invalid_handover,
 )
@@ -37,7 +33,6 @@ from heinzel.modules.system.daemon._handover_files import (
     verified_handover_file as _open_verified_handover_file,
 )
 from heinzel.modules.system.daemon._mutation_scope import MutationHandover
-from heinzel.modules.system.daemon._ownership import ManagerState
 from heinzel.modules.system.daemon._runtime import lock
 from heinzel.modules.system.daemon._units import LABEL, SYSTEMD_NAME
 from heinzel.ports import ServiceManager
@@ -45,6 +40,7 @@ from heinzel.ports import ServiceManager
 if TYPE_CHECKING:
     import subprocess
     from collections.abc import Callable
+    from pathlib import Path
 
 STALE_TICKS = 3
 """A daemon that missed this many intervals in a row is reported as degraded."""
@@ -73,7 +69,6 @@ class HandoverRequests:
         _clock: Callable[[], datetime]
         _continuity_fingerprint: Callable[[], str | None] | None
         _platform: str
-        _process_birth: Callable[[], dict[str, int] | None]
         _uid: Callable[[], int]
         state_dir: Path
 
@@ -82,13 +77,10 @@ class HandoverRequests:
         def _handover_pending(self) -> bool: ...
         def _interval(self) -> int: ...
         def _read_state(self, name: str) -> dict[str, str | int]: ...
-        @staticmethod
-        def _request_birth_fence(request: dict[str, str | int]) -> dict[str, int] | None: ...
         def _unit_paths(self) -> list[Path]: ...
         def _write_state(self, name: str, data: dict[str, str | int]) -> None: ...
         def capture_handover(self) -> DaemonHandoverPlan: ...
         def owned_manager_command(self, command: list[str]) -> subprocess.CompletedProcess[str]: ...
-        def owned_manager_state(self, binary: Path) -> ManagerState: ...
         def owned_unit_state(self, binary: Path, *, allow_absent: bool = False) -> bool: ...
 
     def request_handover(self, previous: DaemonHandoverPlan) -> DaemonHandoverRequest:
@@ -252,28 +244,6 @@ class HandoverRequests:
             and sorted(observed.contributions) == sorted(expected_contributions)
         )
         return DaemonHandoverAssessment(status="matched" if matched else "mismatched", observed=observed)
-
-    def idle_package_handover_matches(self, request: dict[str, str | int], binary: Path) -> bool:
-        """Verify the exact same-boot request and its unchanged, idle, active manager registration.
-
-        Raises:
-            HeinzelError: If the manager authority or loaded unit cannot be verified.
-        """
-        boot = self._current_boot_identity()
-        fence = self._request_birth_fence(request)
-        birth = self._process_birth()
-        return (
-            self._platform == "darwin"
-            and self._uid() == os.getuid()
-            and bool(boot)
-            and request.get("boot") == boot
-            and fence is not None
-            and birth is not None
-            and _process_birth.after_request(fence, birth)
-            and self._request_unit_matches(request)
-            and self.owned_unit_state(binary)
-            and self.owned_manager_state(binary) == ManagerState(registered=True, active=True, enabled=True)
-        )
 
     def _request_unit_matches(self, request: dict[str, str | int]) -> bool:
         signature = request.get("unit_signature")

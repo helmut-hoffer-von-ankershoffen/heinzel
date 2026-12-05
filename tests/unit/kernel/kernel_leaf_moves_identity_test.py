@@ -18,7 +18,6 @@ MOVED = {
     "heinzel.kernel._org": "heinzel.spec._org",
     "heinzel.kernel._api_access": "heinzel.spec._api_access",
     "heinzel.kernel._daemon_attestation": "heinzel.spec._daemon_attestation",
-    "heinzel.kernel._daemon_recovery": "heinzel.spec._daemon_recovery",
     "heinzel.kernel._head_refresh": "heinzel.spec._head_refresh",
     "heinzel.kernel._captured_source": "heinzel.services.core._captured_source",
     "heinzel.kernel._desktop_update_promise": "heinzel.services.core._desktop_update_promise",

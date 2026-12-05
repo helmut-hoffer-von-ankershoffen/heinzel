@@ -65,7 +65,6 @@ tests = [
     "tests/unit/heads/standard_install_lifecycle_test.py",
     "tests/unit/heads/launcher_test.py",
     "tests/unit/heads/web_supervision_test.py",
-    "tests/unit/legacy_handover_evidence_test.py",
     "tests/fixtures/web-launcher-history/**",
 ]
 package = "heinzel.modules.system.lifecycle"
@@ -79,7 +78,7 @@ package = "heinzel.modules.system.client"
 
 [context.daemon]
 summary = "the daemon, its schedule and the runner"
-src = ["src/heinzel/modules/system/daemon/**", "src/heinzel/modules/system/runner/**", "src/heinzel/heads/daemon/**", "src/heinzel/heads/daemon_recovery.py"]
+src = ["src/heinzel/modules/system/daemon/**", "src/heinzel/modules/system/runner/**", "src/heinzel/heads/daemon/**"]
 tests = [
     "tests/unit/heads/daemon*_test.py",
     "tests/unit/modules/daemon*_test.py",
@@ -90,8 +89,6 @@ tests = [
     "tests/unit/e2e_daemon_publication_test.py",
     "tests/fixtures/daemon/**",
     "tests/fixtures/daemon_manager.py",
-    "tests/fixtures/daemon_legacy_launchctl.txt",
-    "tests/fixtures/legacy_recovery_manager.py",
 ]
 package = "heinzel.modules.system.daemon"
 
@@ -154,7 +151,7 @@ src = ["src/heinzel/modules/__init__.py", "src/heinzel/modules/system/*.py"]
 [context.head-kit]
 summary = "what every head shares"
 src = ["src/heinzel/heads/*.py", "src/heinzel/heads/_kit/**"]
-exclude = ["src/heinzel/modules/system/client/_mcp_tokens.py", "src/heinzel/heads/daemon_recovery.py"]
+exclude = ["src/heinzel/modules/system/client/_mcp_tokens.py"]
 
 [context.head-cli]
 summary = "the Typer head"
@@ -223,12 +220,10 @@ upgrade_paths = [
     "src/heinzel/heads/_desktop_update.py",
     "src/heinzel/heads/cli/_update.py",
     "src/heinzel/heads/daemon/**",
-    "src/heinzel/heads/daemon_recovery.py",
     "src/heinzel/heads/web/_auto_update.py",
     "src/heinzel/heads/web/_lifecycle.py",
     "src/heinzel/heads/web/_supervision.py",
     "src/heinzel/heads/web/_updates.py",
-    "src/heinzel/kernel/_daemon_*.py",
     "pyproject.toml",
     "uv.lock",
     "hatch_build.py",
@@ -241,7 +236,6 @@ upgrade_paths = [
     "tests/unit/cross_version_imports_test.py",
     "tests/fixtures/published_resident/**",
     "tests/e2e/_candidate_wheel.py",
-    "tests/e2e/daemon_legacy_recovery_test.py",
 ]
 
 # Today's violations of the generated contracts. Each list may only shrink: a new entry fails review.

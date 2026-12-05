@@ -4,9 +4,7 @@
 cross-version tests use these manifests to check what a process can still import after updating in place.
 
 A release updates only from the release right before it (owner decision 2026-11-28: .59 needs update compatibility
-only with .58), so the update checks read only the manifest of that release. `0.9.14.txt.gz` and `0.9.15.txt.gz`
-stay for the legacy recovery fixture, whose end-to-end tests run it in those interpreters; they are not update
-sources.
+only with .58), so the update checks read only the manifest of that release.
 
 ## Core 0.9.58
 

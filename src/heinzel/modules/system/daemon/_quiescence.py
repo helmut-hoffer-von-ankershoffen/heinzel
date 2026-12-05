@@ -17,7 +17,6 @@ import stat
 import subprocess
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
-from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -56,6 +55,9 @@ from heinzel.modules.system.daemon._units import (
     plist_path,
     systemd_paths,
 )
+
+if TYPE_CHECKING:
+    from datetime import datetime
 
 
 class QuiescenceChecks:
@@ -133,39 +135,6 @@ class QuiescenceChecks:
             return False
         else:
             return True
-
-    @property
-    def recovery_platform(self) -> str:
-        """The platform selected by this daemon authority."""
-        return self._platform
-
-    @property
-    def recovery_profile(self) -> dict[str, str]:
-        """A copy of the selected profile routing for explicit recovery inspection."""
-        return dict(self._profile)
-
-    @property
-    def recovery_installation(self) -> Installation | None:
-        """The existing installation bound to this daemon's quiescence checks."""
-        return self._quiescence_installation
-
-    def recovery_uid(self) -> int:
-        """Observe the same user identity used by normal daemon authority checks."""
-        return self._uid()
-
-    def recovery_now(self) -> datetime:
-        """Observe this service's clock for completed-history validation."""
-        return self._clock()
-
-    def recovery_token_matches(self, token: str, name: str) -> bool:
-        """Check the exact existing mutation token without modifying its gate."""
-        return self._mutation_token_matches(token, name)
-
-    @contextmanager
-    def recovery_writer(self) -> Generator[None]:
-        """Hold the same lifecycle writer used by ordinary daemon mutations."""
-        with self._lifecycle_writer():
-            yield
 
     def owned_manager_command(self, command: list[str]) -> subprocess.CompletedProcess[str]:
         """Use only the fixed, bounded manager in this verified user session, before and after the request.
@@ -305,8 +274,7 @@ class QuiescenceChecks:
         self._quiescence_advice = (
             "The retained daemon definition or its profile cannot be verified. Inspect the user service manager, "
             "the selected configuration and existing unit before changing them; "
-            "no definition was moved or unloaded. "
-            "For an older daemon, follow the explicit recovery guide: https://heinzel.team/DAEMON_RECOVERY/."
+            "no definition was moved or unloaded."
         )
         if self.owned_unit_state(binary):
             self._quiescence_advice = None

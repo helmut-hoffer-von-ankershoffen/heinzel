@@ -271,7 +271,6 @@ def test_not_ci_is_globs_and_literal_exceptions(manifest, tmp_path):
     assert rule["except"] == sorted(set(rule["except"]))
     assert all(ci_paths.LITERAL.fullmatch(path) and (ROOT / path).is_file() for path in rule["except"])
     assert all(glob.strip() and not glob.startswith("/") and ".." not in glob.split("/") for glob in rule["match"])
-    assert "tests/unit/modules/daemon_legacy_retirement_test.py" in rule["except"]  # it sets pytest_plugins
     odd = "tests/unit/kernel/odd[1]_test.py"  # an exception must be a literal path, never a glob
     (tmp_path / odd).parent.mkdir(parents=True)
     (tmp_path / odd).write_text("pytest_plugins = ('x',)\n", encoding="utf-8")
