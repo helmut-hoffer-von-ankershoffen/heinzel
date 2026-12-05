@@ -395,7 +395,6 @@ def test_the_opener_refuses_a_program_that_is_not_installed():
         _open(["no-such-program-hz"])
 
 
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")  # fire and forget: no Popen to wait on
 def test_the_opener_starts_a_program_without_waiting(tmp_path):
     marker = tmp_path / "ran"
     _open(["touch", str(marker)])
