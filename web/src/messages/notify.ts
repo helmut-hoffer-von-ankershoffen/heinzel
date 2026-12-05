@@ -159,7 +159,7 @@ export const notify = {
   "push.title": "Also on your devices",
   "push.toggle": "Push to your devices",
   "push.help":
-    "Notices also reach the Heinzel app on your iPhone, iPad and Mac while it is closed. Encrypted for each device: the relay and Apple can't read them.",
+    "Off, nothing goes to the Heinzel push relay; on, it gets each device's Apple push token, an ID for this install and encrypted notices it can't read.",
   "push.kinds": "Which notices are pushed",
   "push.kind.draft": "Drafts to approve",
   "push.kind.heinzel": "Heinzel notifications",
