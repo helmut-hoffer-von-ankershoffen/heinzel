@@ -133,6 +133,9 @@ struct ActivityWidgetData: Codable, Equatable {
     }
 
     var roster: [WidgetHeinzel] { heinzels ?? [] }
+    static func attentionSummary(_ waiting: Int) -> String {
+        waiting == 1 ? "1 needs attention" : "\(waiting) need attention"
+    }
     var menuNeedsAttention: [WidgetHeinzel] { roster.filter { $0.widgetPriority == 0 } }
 
     func observationTime(for id: String) -> Date {

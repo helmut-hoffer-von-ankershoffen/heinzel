@@ -49,6 +49,8 @@ struct WidgetRosterTests {
             precondition(SoundscapeDownload.status(nil) == "Download status unknown")
         }
         testDownloadPhasesReadAsWords()
+        precondition(ActivityWidgetData.attentionSummary(1) == "1 needs attention")
+        precondition(ActivityWidgetData.attentionSummary(2) == "2 need attention")
         testLowerThanDeliveredTotalAcrossFittingAlternatives()
         testExtraLargeBoundsAndOverflow()
         testFallbackCountsActualVisibleRows()

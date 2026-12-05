@@ -107,3 +107,7 @@ def test_the_sound_sheet_marks_the_selected_track() -> None:
     assert 'Image(systemName: "checkmark")' in picker
     assert ".opacity(track.id == playback.selectedID ? 1 : 0)" in picker
     assert ".accessibilityAddTraits(track.id == playback.selectedID ? .isSelected : [])" in picker
+
+
+def test_the_activity_widget_counts_one_heinzel_in_the_singular() -> None:
+    assert "Label(ActivityWidgetData.attentionSummary(snapshot.waiting)" in SOURCE

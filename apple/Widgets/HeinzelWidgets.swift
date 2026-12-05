@@ -288,7 +288,7 @@ private struct ActivityWidgetView: View {
                         .font(.title2.weight(.semibold))
                         .widgetAccentable()
                     if snapshot.waiting > 0 {
-                        Label("\(snapshot.waiting) need attention", systemImage: "bell.badge")
+                        Label(ActivityWidgetData.attentionSummary(snapshot.waiting), systemImage: "bell.badge")
                             .font(.subheadline)
                     }
                     Spacer(minLength: 0)
