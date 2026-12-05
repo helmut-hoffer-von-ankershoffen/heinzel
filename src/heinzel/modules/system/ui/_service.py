@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, cast
 
-from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
+from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from heinzel import (
     ActionLet,
@@ -35,6 +35,7 @@ from heinzel import (
     StatusLet,
     ViewLet,
     WidgetLet,
+    WidgetView,
     WidgetViews,
     clean_text,
 )
@@ -47,7 +48,6 @@ from heinzel.kernel import (
     operation_path,
     public_parameters,
 )
-from heinzel.kernel._lets import NAME_PATTERN
 from heinzel.kernel._text import display_name
 from heinzel.modules.system.ui._models import (
     ActionEntry,
@@ -71,7 +71,7 @@ KINDS: dict[Kind, type[ContributionLet]] = {"status": StatusLet, "action": Actio
 _ITEM = TypeAdapter(StatusItem | None)
 _WIDGET: TypeAdapter[Any] = TypeAdapter(Widget | None)
 _VIEWS: TypeAdapter[Any] = TypeAdapter(WidgetViews)
-_VIEW_ID = TypeAdapter(Annotated[str, Field(pattern=NAME_PATTERN.pattern, max_length=32)])
+_VIEW_ID: TypeAdapter[str] = TypeAdapter(Annotated[str, WidgetView.model_fields["id"]])
 
 
 def _widget_shape(value: object) -> Any:  # noqa: ANN401 - a Widget, WidgetViews or None
@@ -265,11 +265,11 @@ class UiService:
             value, problem = self._viewed(contribution, let.source, let.view, _widget_shape)
             if value is not None:
                 value, problem = self._with_effects(contribution.record, value)
-            views = value.views if isinstance(value, WidgetViews) else None
+            views, first = (value.views, value.views[0].widget) if isinstance(value, WidgetViews) else (None, value)
             entries.append(
                 WidgetEntry(
                     **self._entry(contribution, problem),
-                    widget=views[0].widget if views else value,
+                    widget=first,
                     views=views,
                     selected=selected.get(contribution.id) if views else None,
                 )

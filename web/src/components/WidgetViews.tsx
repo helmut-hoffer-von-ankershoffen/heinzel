@@ -5,6 +5,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type KeyboardEvent, memo, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { api, type SchemaWidgetEntry, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
+import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -41,16 +43,12 @@ export function useViewChoice(entry: SchemaWidgetEntry): { index: number; choose
       pending.current = null;
       // The cached entries carry the choice too, so coming back to Today shows it before the next refresh.
       const remember = (old: SchemaWidgetEntry) => (old.id === entry.id ? { ...old, selected: view } : old);
-      for (const key of [
-        ["ui", "widgets"],
-        ["ui", "widgets", entry.id],
-      ]) {
-        queries.setQueryData<SchemaWidgetEntry | SchemaWidgetEntry[]>(
-          key,
-          (old) => old && (Array.isArray(old) ? old.map(remember) : remember(old)),
-          { updatedAt: queries.getQueryState(key)?.dataUpdatedAt },
-        );
-      }
+      queries.setQueryData<SchemaWidgetEntry[]>(keys.ui.widgets, (old) => old?.map(remember), {
+        updatedAt: queries.getQueryState(keys.ui.widgets)?.dataUpdatedAt,
+      });
+      queries.setQueryData<SchemaWidgetEntry>(keys.ui.widget(entry.id), (old) => old && remember(old), {
+        updatedAt: queries.getQueryState(keys.ui.widget(entry.id))?.dataUpdatedAt,
+      });
       // A failed write only costs the memory of it; the view stays as picked.
       void unwrap(api.POST("/system/ui/select", { params: { query: { item: entry.id, view } } })).catch(() => {});
     };
@@ -67,7 +65,7 @@ const Slide = memo(
 );
 
 const ARROW =
-  "flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 hover:bg-accent/60 focus-visible:opacity-100 aria-disabled:cursor-default aria-disabled:text-muted-foreground/30 group-focus-within/card:opacity-100 group-hover/card:opacity-100 [@media(hover:none)]:invisible";
+  "size-6 opacity-0 focus-visible:opacity-100 aria-disabled:cursor-default aria-disabled:text-muted-foreground/30 group-focus-within/card:opacity-100 group-hover/card:opacity-100 [@media(hover:none)]:invisible";
 
 export function ViewSwitcher({
   title,
@@ -144,14 +142,15 @@ export function ViewSwitcher({
       role="group"
       aria-roledescription="carousel"
       aria-label={title}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: the card takes focus so Left and Right work on it
-      tabIndex={0}
       onKeyDown={onKeyDown}
-      className="flex min-w-0 flex-col gap-2 rounded"
+      className="flex min-w-0 flex-col gap-2"
     >
       <div
         ref={strip}
         data-view-strip=""
+        // The card takes focus here, so Left and Right work on it and the scrolling area is reachable.
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling area has to be reachable by keyboard
+        tabIndex={0}
         onScroll={onScroll}
         onPointerDown={byHand}
         onTouchStart={byHand}
@@ -174,23 +173,28 @@ export function ViewSwitcher({
         ))}
       </div>
       <div className="flex items-center justify-center gap-1">
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon"
           aria-label={t("contrib.views.previous")}
+          title={t("contrib.views.previous")}
           aria-disabled={index === 0}
           onClick={() => go(index - 1)}
           className={ARROW}
         >
-          <ChevronLeft aria-hidden className="size-4" />
-        </button>
+          <ChevronLeft aria-hidden />
+        </Button>
         <div role="tablist" aria-label={t("contrib.views")} className="flex items-center">
           {views.map((view, i) => (
-            <button
+            <Button
               key={view.id}
               ref={(element) => {
                 tabs.current[i] = element;
               }}
               type="button"
+              variant="ghost"
+              size="icon"
               role="tab"
               aria-selected={i === index}
               aria-controls={`${id}-${view.id}`}
@@ -198,25 +202,28 @@ export function ViewSwitcher({
               title={view.label}
               tabIndex={i === index ? 0 : -1}
               onClick={() => go(i)}
-              className="flex h-6 min-w-6 items-center justify-center rounded"
+              className="size-6"
             >
               {/* The shown view's dot is longer, not only another colour. */}
               <span
                 aria-hidden
                 className={cn("h-1.5 rounded-full", i === index ? "w-4 bg-primary" : "w-1.5 bg-muted-foreground/60")}
               />
-            </button>
+            </Button>
           ))}
         </div>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon"
           aria-label={t("contrib.views.next")}
+          title={t("contrib.views.next")}
           aria-disabled={index === views.length - 1}
           onClick={() => go(index + 1)}
           className={ARROW}
         >
-          <ChevronRight aria-hidden className="size-4" />
-        </button>
+          <ChevronRight aria-hidden />
+        </Button>
       </div>
       <span className="sr-only" aria-live="polite">
         {said}

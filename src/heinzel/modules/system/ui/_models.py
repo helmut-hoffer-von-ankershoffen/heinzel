@@ -30,7 +30,7 @@ class UiSettings(ModuleSettings):
         default_factory=dict[str, str],
         title="Chosen card views",
         description="Which view each Today card with several views shows, as you last left it.",
-        json_schema_extra={"x-expert": True},
+        json_schema_extra={"x-expert": True, "x-hidden": True, "x-live": True},  # the card is its control
     )
     audio_visualizer: bool = Field(
         default=True,

@@ -99,7 +99,7 @@ describe("A card with several views", () => {
     const user = userEvent.setup();
     renderAt("/");
     const group = await card();
-    group.focus();
+    (group.querySelector("[data-view-strip]") as HTMLElement).focus();
     await user.keyboard("{ArrowLeft}");
     expect(selected()).toBe("Now");
     await user.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");

@@ -56,7 +56,6 @@ from heinzel.kernel import (
     ChannelTarget,
     ChartPoint,
     ChartRange,
-    ChartStrip,
     ChartWidget,
     Chat,
     ChatDraftTemplate,
@@ -227,7 +226,6 @@ from heinzel.kernel import (
     SoundStream,
     SoundTrack,
     SourceFailure,
-    Sparkline,
     Status,
     StatusItem,
     StatusLet,
@@ -266,8 +264,6 @@ from heinzel.kernel import (
     Widget,
     WidgetAction,
     WidgetLet,
-    WidgetView,
-    WidgetViews,
     Window,
     capability_read_schema,
     captured_source_active,
@@ -277,6 +273,7 @@ from heinzel.kernel import (
     plain_addresses,
     redact_emails,
 )
+from heinzel.kernel.look._contributions import ChartStrip, Sparkline, WidgetView, WidgetViews
 
 __all__ = [
     "AI_MODELS_INTERFACE",

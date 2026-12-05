@@ -925,7 +925,7 @@ function GraphicRows({ rows }: { rows: NonNullable<GraphicData["rows"]> }) {
       data-graphic-rows=""
       className={cn(
         "grid gap-x-3 gap-y-2 pt-2",
-        tiles ? "grid-cols-[repeat(auto-fit,minmax(7rem,1fr))]" : "grid-cols-[repeat(auto-fit,minmax(5rem,1fr))]",
+        tiles ? "grid-cols-2" : "grid-cols-[repeat(auto-fit,minmax(5rem,1fr))]",
       )}
     >
       {rows.map((row) => (
