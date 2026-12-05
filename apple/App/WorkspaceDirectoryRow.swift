@@ -82,6 +82,19 @@ enum WorkspaceRowState: Equatable, CaseIterable {
     }
 }
 
+/// One entry of the menu bar's Switch Workspace menu, saying what its row in the Workspaces list says. A workspace
+/// nobody has checked yet reads as checking, never as online or offline.
+struct WorkspaceMenuEntry: Equatable {
+    let title: String
+    let symbol: String
+
+    init(name: String, state: WorkspaceRowState?) {
+        let state = state ?? .checking
+        title = name + " — " + state.text
+        symbol = state.symbol
+    }
+}
+
 enum WorkspaceRowPalette {
     static func color(_ tone: WorkspaceRowState.Tone) -> Color {
         switch tone {

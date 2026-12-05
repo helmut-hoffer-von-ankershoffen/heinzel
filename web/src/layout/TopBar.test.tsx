@@ -22,6 +22,31 @@ function bar(chatOpen: boolean) {
   );
 }
 
+describe("TopBar title", () => {
+  it("names a plugin's page as its declaration does", async () => {
+    const client = new QueryClient();
+    client.setQueryData(
+      ["ui", "views"],
+      [{ id: "weather:page", slot: "page", route: "/plugins/weather", title: "Weather" }],
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/plugins/weather"]}>
+          <TopBar
+            chatOpen={false}
+            onToggleChat={() => {}}
+            terminalOpen={false}
+            onToggleTerminal={() => {}}
+            calendarOpen={false}
+            onOpenCalendar={() => {}}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Weather")).toBeInTheDocument();
+  });
+});
+
 describe("TopBar chat button", () => {
   it("places calendar and reload after terminal and before the mascot", () => {
     render(bar(false));

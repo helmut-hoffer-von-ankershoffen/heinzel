@@ -1,8 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import { forwardRef, memo } from "react";
+import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
+import { Providers, queryClient } from "@/app/providers";
 import { confirmOperation, dismissOperation, getRun, resetOperationRun } from "@/lib/operationRun";
-import { formCall, LONG_FORM_VALUE, loadView, type ViewEntry, viewComponent, viewSDK } from "./Views";
+import { formCall, InstalledView, LONG_FORM_VALUE, loadView, type ViewEntry, viewComponent, viewSDK } from "./Views";
 
 const props = {
   data: 42,
@@ -44,6 +46,37 @@ describe("installed view SDK", () => {
     await expect(loadView({ ...entry, abi: 1, bundle: "https://outside.example/view.js" })).rejects.toThrow(
       "installed local asset",
     );
+  });
+});
+
+describe("an installed view", () => {
+  it("says it is loading, and its fallback only once it cannot be shown", async () => {
+    const entry: ViewEntry = {
+      id: "example:panel",
+      title: "Example",
+      fallback: "Example is unavailable; use the CLI.",
+      slot: "panel",
+      order: 0,
+      refresh: 60,
+      abi: 1,
+      section: null,
+      route: null,
+      bundle: "/plugin-assets/example/view/missing/index.js",
+      styles: [],
+      actions: {},
+      source: null,
+      problem: null,
+    };
+    render(
+      <Providers client={queryClient()}>
+        <MemoryRouter>
+          <InstalledView entry={entry} onClose={() => undefined} />
+        </MemoryRouter>
+      </Providers>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+    expect(screen.queryByText(entry.fallback)).not.toBeInTheDocument();
+    expect(await screen.findByText(entry.fallback)).toBeInTheDocument();
   });
 });
 

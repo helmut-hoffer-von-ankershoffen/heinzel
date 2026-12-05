@@ -104,6 +104,13 @@ describe("automatic updates", () => {
     expect(posted?.headers.get("Authorization")).toBe("Bearer test-token");
   });
 
+  it("keeps its notice clear of the navigation and audio rails", async () => {
+    show({ "/api/auto-update": { ...base, phase: "waiting", seconds_left: null, message: "Updated." } });
+    const card = await screen.findByRole("status");
+    expect(card).toHaveClass("right-15", "max-sm:left-16");
+    expect(card).not.toHaveClass("right-4");
+  });
+
   it("shows one plain message after a failure until it is read", async () => {
     const message = "The automatic update didn't work, so hz 1.0.0 keeps running as before.";
     const { calls } = show({

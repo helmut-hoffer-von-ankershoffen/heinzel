@@ -72,7 +72,6 @@ private struct WorkspaceVersionDetails: View {
 
     @Environment(\.workspaceInformationVisible) private var visible
     @State private var facts = WorkspaceInformationFacts()
-    @State private var copiedAll = false
     #if os(macOS)
     @State private var signing: AppSigningFacts?
     #endif
@@ -85,31 +84,12 @@ private struct WorkspaceVersionDetails: View {
     var body: some View {
         let sections = self.sections
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Spacer()
-                Button {
-                    InformationPasteboard.copy(InformationText.copyAll(sections))
-                    copiedAll = true
-                    AccessibilityNotification.Announcement("Information copied").post()
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.5))
-                        copiedAll = false
-                    }
-                } label: {
-                    Label("Copy all", systemImage: copiedAll ? "checkmark" : "doc.on.doc")
-                        .font(.subheadline).frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(ConnectionPalette.accent)
-                #if os(macOS)
-                .keyboardShortcut("c", modifiers: [.command, .shift])
-                #endif
-            }
             InformationList(sections: sections, palette: InformationPalette(
                 ink: ConnectionPalette.ink, muted: ConnectionPalette.muted, accent: ConnectionPalette.accent,
                 ok: ConnectionPalette.ok, attention: Color(red: 0.52, green: 0.32, blue: 0.12),
                 failed: Color(red: 0.65, green: 0.21, blue: 0.20), rule: ConnectionPalette.rule))
         }
+        .preference(key: InformationCopyText.self, value: InformationText.copyAll(sections))
         .task(id: request) { await facts.observe(request, view: document) }
         #if os(macOS)
         .task(id: visible) {
@@ -179,7 +159,7 @@ private struct WorkspaceVersionDetails: View {
         for (label, check) in checks {
             rows.append(.status(label, check.state, InformationText.stateWord(check.state), detail: check.detail))
         }
-        return InformationSection(title: "This device", rows: rows)
+        return InformationSection(title: "Device", rows: rows)
     }
 
     private var workspaceSection: InformationSection? {
@@ -205,16 +185,28 @@ private struct WorkspaceVersionDetails: View {
         case "Loaded": .ok
         default: .off
         }
+        let machine = live?.machine
+        section.rows.append(.plain("Install source", live?.installSourceLabel))
+        if let machine { section.rows.append(.technical("Directory", machine.installDirectory)) }
         section.rows += [
-            .plain("Install source", live?.installSourceLabel),
             .plain("Update channel", live?.channelLabel),
             .plain("Installed", InformationText.date(live?.installedUpdatedAt)),
             .status("Background service", serviceState, service),
             .plain("Server running since", InformationText.date(live?.webRunningSince)),
             .plain("Uptime", live?.uptimeAtObservation.map(uptime)),
             .technical("IP address", live?.backendIP),
-            .plain("Found via", source),
         ]
+        // A server older than these facts reports none, and then there are no rows to call unavailable.
+        if let machine {
+            section.rows += [
+                .plain("Operating system", machine.operatingSystem),
+                .plain("Processor", machine.processor),
+                .plain("Memory", machine.memory),
+                .plain("Disk", machine.disk),
+                .plain("Load", machine.loadText),
+            ]
+        }
+        section.rows.append(.plain("Found via", source))
         guard let live else {
             if request != nil { section.placeholder = "No report from this workspace yet" }
             return section
@@ -492,6 +484,8 @@ private final class MacStatusMenu {
     var pending: NativeRoute?
     var workspaces: [RecentWorkspace] = []
     var selectedWorkspace: String?
+    var workspaceStates: [String: WorkspaceRowState] = [:]
+    var thisMacState: WorkspaceRowState?
     var thisMacSelected = false
     var thisMacTitle = "This Mac"
     var canSwitchWorkspace = false
@@ -517,19 +511,23 @@ private struct MacWorkspaceSwitcher: View {
     let select: (MacWorkspaceChoice) -> Void
 
     var body: some View {
-        Button { select(.local) } label: {
-            Label(menu.thisMacTitle, systemImage: menu.thisMacSelected ? "checkmark" : "desktopcomputer")
-        }
+        entry(WorkspaceMenuEntry(name: menu.thisMacTitle, state: menu.thisMacState),
+              current: menu.thisMacSelected) { select(.local) }
         ForEach(menu.workspaces.filter { URL(string: $0.address)?.scheme != "http" }) { item in
-            Button { select(.recent(item.address)) } label: {
-                Label(item.name, systemImage: item.address == menu.selectedWorkspace ? "checkmark" :
-                      (item.source == .iCloud ? "icloud" : "network"))
-            }
-            .help(item.address)
+            entry(WorkspaceMenuEntry(name: item.name, state: menu.workspaceStates[item.address]),
+                  current: item.address == menu.selectedWorkspace) { select(.recent(item.address)) }
+                .help(item.address)
         }
         Divider()
         Button("Workspaces…") { select(.manage) }
             .onAppear { menu.refreshWorkspaces?() }
+    }
+
+    /// The menu's own checkmark marks the current workspace, so the icon is free to show its status.
+    private func entry(_ entry: WorkspaceMenuEntry, current: Bool, select: @escaping () -> Void) -> some View {
+        Toggle(isOn: Binding(get: { current }, set: { _ in select() })) {
+            Label(entry.title, systemImage: entry.symbol).labelStyle(.titleAndIcon)
+        }
     }
 }
 
@@ -671,6 +669,8 @@ private struct MacStatusMenuView: View {
         }
         .menuBarPanelFrame()
         .onAppear { MacMenuHostSource.scheduler.setVisible(true, surface: visibilityID); menu.restart(); menu.prepareQuickChat?(); menu.preferences.refreshLogin() }
+        // Statuses are checked when the panel opens, so they are there by the time Switch Workspace is.
+        .onAppear { menu.refreshWorkspaces?() }
         .onDisappear { MacMenuHostSource.scheduler.setVisible(false, surface: visibilityID) }
     }
 
@@ -692,8 +692,8 @@ private struct MacStatusMenuView: View {
             Button { open(.chat(workspace: scope, id: heinzel.id)) } label: {
                 VStack(alignment: .leading) {
                     Text("\(heinzel.name) · \(heinzel.status)")
-                    if let wake = heinzel.nextWake, wake.isFinite {
-                        Text("Next wake \(Date(timeIntervalSince1970: wake), style: .relative)").font(.caption)
+                    if let wake = heinzel.upcomingWake(after: .now) {
+                        Text(WidgetHeinzel.scheduleText(wake, now: .now)).font(.caption)
                     }
                 }
             }
@@ -810,6 +810,8 @@ struct ConnectionView: View {
     #if os(macOS)
     @ObservedObject var service: LocalService
     @State private var localBackend: Endpoint.Lifecycle?
+    @State private var menuStatusCheck: Task<Void, Never>?
+    @State private var localCheckedForMenu: Date?
     @State private var returnAfterLocalRecovery = false
     fileprivate let statusMenu: MacStatusMenu
     #endif
@@ -1016,6 +1018,41 @@ struct ConnectionView: View {
         statusMenu.thisMacSelected = confirmedOrigin.map { $0.scheme == "http" || thisMac.contains($0.absoluteString) } ?? false
         statusMenu.thisMacTitle = Self.machineName.map { $0 + " (This Mac)" } ?? "This Mac"
         statusMenu.canSwitchWorkspace = canSwitchWorkspaceFromMenu
+        statusMenu.workspaceStates = Dictionary(
+            directoryEntries(thisMac.others(recentWorkspaces), now: .now).map { ($0.workspace.address, $0.state) },
+            uniquingKeysWith: { first, _ in first })
+        // "Not running" only after somebody looked: the list asks the local workspace only while it is shown.
+        let looked = directoryVisible || localCheckedForMenu.map {
+            Date().timeIntervalSince($0) < WorkspaceReachabilityLedger.freshness
+        } ?? false
+        let state = thisMacRowState
+        statusMenu.thisMacState = state == .localNotRunning && !looked ? .checking : state
+    }
+
+    /// The menu shows what is known at once and fills in as answers arrive; it never waits for a probe.
+    private func checkMenuStatuses() {
+        guard menuStatusCheck == nil else { return }
+        let paused = remoteRecovery?.paused == true ? endpoint?.origin : nil
+        let origins = recentWorkspaces.compactMap { Endpoint($0.address)?.origin }
+            .filter { $0 != paused && directoryLedger.fresh($0, now: .now) == nil }
+        menuStatusCheck = Task { @MainActor in
+            defer { menuStatusCheck = nil }
+            let backend = await service.runningBackend()
+            localBackend = backend
+            localCheckedForMenu = .now
+            refreshWorkspaceMenu()
+            let session = Endpoint.probeSession()
+            defer { session.invalidateAndCancel() }
+            directoryLedger.begin(origins)
+            await WorkspaceReachabilityLedger.probeAll(origins, prober: { origin in
+                await Endpoint.probeHost(at: origin, using: session)
+            }, isCurrent: { true }) { origin, result, at in
+                directoryLedger.record(result, for: origin, at: at)
+                directoryClock = at
+                observeThisMac(origin, probe: result)
+                refreshWorkspaceMenu()
+            }
+        }
     }
 
     private var canSwitchWorkspaceFromMenu: Bool {
@@ -1555,6 +1592,7 @@ struct ConnectionView: View {
             refreshStatusMenu()
         }
         .onChange(of: confirmedOrigin) { _, _ in refreshWorkspaceMenu() }
+        .onChange(of: directoryClock) { _, _ in refreshWorkspaceMenu() }
         .onChange(of: workspaceHistory) { _, _ in refreshWorkspaceMenu() }
         .onChange(of: forgottenWorkspaces) { _, _ in refreshWorkspaceMenu() }
         .onChange(of: cloudDirectoryUnavailable) { _, _ in refreshWorkspaceMenu() }
@@ -1571,6 +1609,7 @@ struct ConnectionView: View {
             statusMenu.refreshWorkspaces = {
                 refreshSyncedWorkspaces()
                 refreshWorkspaceMenu()
+                checkMenuStatuses()
             }
         }
         .task(id: statusMenu.pendingWorkspace) { @MainActor in
@@ -2626,6 +2665,14 @@ struct ConnectionView: View {
         if originsReachedHere != identity.reachedHere { originsReachedHere = identity.reachedHere }
     }
 
+    /// This Mac's row: its session through this Mac's own address when there is one, else the local workspace.
+    private var thisMacRowState: WorkspaceRowState {
+        guard let remote = ownAddressSession else { return localRowState }
+        if connectingOrigin == remote { return .connecting }
+        return WorkspaceRowStatus.selected(recovery: remoteRecovery, loadFailure: loadFailure,
+                                           confirmed: confirmedOrigin == remote, network: routeAvailable(to: remote))
+    }
+
     @ViewBuilder
     private var localDirectoryRow: some View {
         let versions = recordedVersions
@@ -2635,13 +2682,7 @@ struct ConnectionView: View {
         } else {
             WorkspaceVersionObservation.lastLocal(in: versions)
         }
-        let state: WorkspaceRowState = if let remote {
-            connectingOrigin == remote ? .connecting
-                : WorkspaceRowStatus.selected(recovery: remoteRecovery, loadFailure: loadFailure,
-                                              confirmed: confirmedOrigin == remote, network: routeAvailable(to: remote))
-        } else {
-            localRowState
-        }
+        let state = thisMacRowState
         let row = WorkspaceDirectoryRow(name: Self.machineName ?? "This Mac", state: state,
             version: localBackend?.version ?? localVersion?.version,
             versionNote: localBackend == nil ? localVersion.map(WorkspaceVersionLabel.note) : nil,
@@ -2673,9 +2714,10 @@ struct ConnectionView: View {
         #endif
     }
 
-    private func directoryEntries(_ rows: [RecentWorkspace], taken: String? = nil) -> [WorkspaceDirectoryEntry] {
+    private func directoryEntries(_ rows: [RecentWorkspace], taken: String? = nil,
+                                  now: Date? = nil) -> [WorkspaceDirectoryEntry] {
         WorkspaceDirectoryEntry.list(rows, ledger: directoryLedger, network: directoryHasNetwork,
-            recorded: recordedVersions, taken: taken, now: directoryClock,
+            recorded: recordedVersions, taken: taken, now: now ?? directoryClock,
             needsSignIn: { item, url in needsSignIn.contains(url) && !hasFreshCloudSignIn(item) },
             session: { url in
                 if connectingOrigin == url { return .connecting }

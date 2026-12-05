@@ -192,9 +192,9 @@ function ThemeCard({ theme, dark, signals, selected, disabled, onSelect }: CardP
       )}
     >
       <Miniature theme={theme} dark={dark} signals={signals} />
-      <span className="flex items-baseline gap-2 border-t border-border px-3 py-2">
-        {/* The title keeps its width: in a narrow card the plugin's name gives way first, never both at once. */}
-        <span className="truncate text-ui font-medium">{theme.title}</span>
+      <span className="flex flex-wrap items-baseline gap-x-2 border-t border-border px-3 py-2">
+        {/* The title is never cut: in a narrow card the plugin's name and the mark move to a line of their own. */}
+        <span className="min-w-0 break-words text-ui font-medium">{theme.title}</span>
         {plugin && (
           <span data-theme-plugin="" className="min-w-0 shrink-[99] truncate text-ui-sm text-muted-foreground">
             {plugin}
