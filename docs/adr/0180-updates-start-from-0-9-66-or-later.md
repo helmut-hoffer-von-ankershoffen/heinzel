@@ -25,7 +25,7 @@ stay?
 Chosen option: **remove it**, because nothing left to upgrade can use it.
 
 - The `heinzel.heads.daemon_recovery` console, its kernel ports and its three recoveries are removed.
-- Also removed: the flag-only `hz ui --port` vectors of older launchers, the cleanup of servers that apps before
+- Also removed: the `hz ui --supervised` vector of older service launchers, the cleanup of servers that apps before
   0.9.54 left, the fold of append-only check-in delivery records, the move of a tick install to the resident
   service with the 0.9.58 unit text, the workspace menu the apps added for older servers, and the in-place update
   shims for releases before 0.9.66. The update checks read the manifest of 0.9.66.
@@ -44,6 +44,9 @@ Chosen option: **remove it**, because nothing left to upgrade can use it.
   plugin pinned to an exact version to its newest release, so the case expects the user's plugin there.
 - Kept, because they refuse and support nothing older: the installer's answer to an app profile of the earlier
   format, and the start command's "predates this installer".
+- Kept, because a current tool uses it: the hidden foreground flags of `hz ui` (`--port`, `--browser/--no-browser`).
+  The plugin tools' screenshot capture starts the app with `hz ui --no-browser --port 0`; the flags go once it starts
+  it with `hz ui serve`.
 - A running 0.9.66 process imports two names from the new files while it finishes its update: the module
   `lifecycle._historical_launcher` and `notify._store.recover`. Both stay importable and unused until updates no
   longer start from a release that imports them.
