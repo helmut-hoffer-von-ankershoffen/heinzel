@@ -9,7 +9,7 @@ import { Progress, type ProgressSegment } from "@/components/Progress";
 import { Button } from "@/components/ui/button";
 import { AutoUpdateToggle } from "@/features/runtime/updates/AutoUpdateToggle";
 import { autoLoadInstalledCore } from "@/features/runtime/updates/autoLoad";
-import { checkNow, KEY, useAutoUpdateStatus } from "@/features/runtime/updates/autoUpdateApi";
+import { type AutoUpdateStatus, checkNow, KEY, useAutoUpdateStatus } from "@/features/runtime/updates/autoUpdateApi";
 import {
   canVerifyUpdate,
   finishUpdate,
@@ -27,7 +27,7 @@ import { PluginKeep } from "@/features/runtime/updates/PluginKeep";
 import { PluginUnpin } from "@/features/runtime/updates/PluginUnpin";
 import { UpdateLogs } from "@/features/runtime/updates/UpdateLogs";
 import { UpdatePlanDetails } from "@/features/runtime/updates/UpdatePlanDetails";
-import { describe, partSegments } from "@/features/runtime/updates/updateState";
+import { type Checked, describe, partSegments } from "@/features/runtime/updates/updateState";
 import { reloadHeld, saveOpenWork, workOnScreen } from "@/features/runtime/updates/work";
 import { t } from "@/i18n";
 import {
@@ -61,6 +61,15 @@ function updateRecoveryState(): "none" | "inspect" | "verify" {
   return receipt ? (canVerifyUpdate(receipt) ? "verify" : "inspect") : "none";
 }
 
+/** How long the pane says how the asked-for check ended; the server looks at most once in this time. */
+const CHECK_SAID_MS = 60_000;
+
+/** The server answers a check it skipped with its last look's time, the one the pane already had. */
+function checkOutcome(result: AutoUpdateStatus, lookedBefore: string | null | undefined): Checked {
+  if (!result.checked_at || result.checked_at === lookedBefore) return "skipped";
+  return result.core_checked === false || result.plugins_checked === false ? "partial" : "done";
+}
+
 /** Inspect the pane first; its update button uses the existing installer and verified lifecycle. */
 export function UpdateStatus() {
   const planQuery = useAutoUpdateStatus();
@@ -90,13 +99,16 @@ export function UpdateStatus() {
   const check = useMutation({
     mutationFn: async () => {
       console.info(JSON.stringify({ event: "web.update.check", outcome: "start" }));
-      return checkNow();
+      const lookedBefore = queryClient.getQueryData<AutoUpdateStatus>(KEY)?.checked_at;
+      const result = await checkNow();
+      return { ...result, outcome: checkOutcome(result, lookedBefore) };
     },
     onSuccess: async (result) => {
       console.info(
         JSON.stringify({
           event: "web.update.check",
           outcome: "done",
+          result: result.outcome,
           core_checked: result.core_checked,
           plugins_checked: result.plugins_checked,
         }),
@@ -108,7 +120,12 @@ export function UpdateStatus() {
     },
     onError: () => console.info(JSON.stringify({ event: "web.update.check", outcome: "failed" })),
   });
-  const { mutate: runCheck } = check;
+  const { mutate: runCheck, reset: forgetCheck } = check;
+  useEffect(() => {
+    if (!check.isSuccess) return;
+    const timer = window.setTimeout(forgetCheck, CHECK_SAID_MS);
+    return () => window.clearTimeout(timer);
+  }, [check.isSuccess, forgetCheck]);
   // The desktop app older than this server: the server quits, replaces and reopens it on its own.
   const desktopUpdate = useMutation({
     mutationFn: (automatic: boolean) => {
@@ -324,6 +341,7 @@ export function UpdateStatus() {
     phase,
     message,
     problem,
+    checked: check.data?.outcome,
   });
   // The head's own steps while this window updates; while the server applies on its own it reports none, so the
   // parts it is changing show as running together.
