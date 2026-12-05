@@ -136,24 +136,65 @@ private final class FakeProber: @unchecked Sendable {
         print("PASS: a blocked session loses its checkmark and tint and can be removed; recovery uses the row's words")
     }
 
+    /// Pause, then resume, after a first load that failed: the workspace loads again instead of staying
+    /// "Reconnecting…" with no verified page to watch. A confirmed session resumes its recovery in place.
+    static func verifyPauseAfterFailedFirstLoad() {
+        var recovery: WorkspaceRemoteRecovery?
+        var loadFailure: WorkspaceProblem? = .unavailable
+        var reloads = 0
+        func row() -> WorkspaceRowState {
+            WorkspaceRowStatus.selected(recovery: recovery, loadFailure: loadFailure, confirmed: false, network: true)
+        }
+        func tap() {
+            switch WorkspaceRecoveryToggle.step(recovery: recovery, loadFailure: loadFailure, confirmed: false) {
+            case .startPaused:
+                recovery = WorkspaceRemoteRecovery(issue: loadFailure!)
+                recovery?.togglePause()
+            case .pause, .resume: recovery?.togglePause()
+            case .reload:
+                recovery = nil
+                loadFailure = nil
+                reloads += 1
+            case .none: preconditionFailure("The pause button did nothing")
+            }
+        }
+        precondition(row() == .reconnecting && row().action(removable: true) == .pause)
+        tap()
+        precondition(row() == .paused && row().action(removable: true) == .resume, "\(row())")
+        tap()
+        precondition(reloads == 1 && recovery == nil && row() == .connecting, "Resume left \(row())")
+        // A confirmed session that lost its host resumes its recovery in place.
+        var lost = WorkspaceRemoteRecovery(issue: .unavailable)
+        precondition(WorkspaceRecoveryToggle.step(recovery: lost, loadFailure: nil, confirmed: true) == .pause)
+        lost.togglePause()
+        precondition(WorkspaceRecoveryToggle.step(recovery: lost, loadFailure: nil, confirmed: true) == .resume)
+        precondition(WorkspaceRecoveryToggle.step(recovery: lost, loadFailure: nil, confirmed: false) == .reload)
+        precondition(WorkspaceRecoveryToggle.step(recovery: nil, loadFailure: .signIn, confirmed: false) == .none)
+        precondition(WorkspaceRecoveryToggle.step(recovery: nil, loadFailure: nil, confirmed: true) == .none)
+        print("PASS: pause and resume after a failed first load loads the workspace again")
+    }
+
     /// Removal: an iCloud entry leaves iCloud Keychain first; a failed delete keeps the row. Fake Keychain only.
     static func verifyRemoval() {
         let address = "https://attic.example"
         let deviceToken = "hzd_" + String(repeating: "a", count: 40)
         var deleted: [String] = []
-        let removed = WorkspaceRemoval.removeSynced(address: address, reachable: true, token: { _ in deviceToken },
+        let removed = WorkspaceRemoval.removeSynced(address: address, token: { _ in deviceToken },
                                                     delete: { deleted.append($0); return true })
         precondition(removed == .removed(revoke: deviceToken) && deleted == [address])
-        // Offline host: the item still goes, the token is not sent anywhere.
-        precondition(WorkspaceRemoval.removeSynced(address: address, reachable: false, token: { _ in deviceToken },
+        // Only a named device token is revoked, always (fire and forget); no item at all still removes the row.
+        precondition(WorkspaceRemoval.removeSynced(address: address, token: { _ in "session-token" },
                                                    delete: { _ in true }) == .removed(revoke: nil))
-        // Only a named device token is revoked; no item at all still removes the row.
-        precondition(WorkspaceRemoval.removeSynced(address: address, reachable: true, token: { _ in "session-token" },
+        precondition(WorkspaceRemoval.removeSynced(address: address, token: { _ in nil },
                                                    delete: { _ in true }) == .removed(revoke: nil))
-        precondition(WorkspaceRemoval.removeSynced(address: address, reachable: true, token: { _ in nil },
-                                                   delete: { _ in true }) == .removed(revoke: nil))
-        precondition(WorkspaceRemoval.removeSynced(address: address, reachable: true, token: { _ in deviceToken },
+        precondition(WorkspaceRemoval.removeSynced(address: address, token: { _ in deviceToken },
                                                    delete: { _ in false }) == .keychainFailed)
+        // The Mac that shares this address: the sync switch is the way, not Remove (it would only rotate the token).
+        precondition(!WorkspaceRemoval.removable(address: address, publishedOrigin: address, syncOn: true))
+        precondition(WorkspaceRemoval.removable(address: address, publishedOrigin: address, syncOn: false))
+        precondition(WorkspaceRemoval.removable(address: address, publishedOrigin: "https://lab.example", syncOn: true))
+        precondition(WorkspaceRemoval.removable(address: address, publishedOrigin: "", syncOn: true))
+        precondition(WorkspaceRowState.online.action(removable: false) == nil)
         let cloud = WorkspaceRemoval.message(name: "Attic Mini", iCloud: true)
         precondition(cloud.contains("all your devices") && cloud.contains("still sharing its sign-in"), cloud)
         precondition(WorkspaceRemoval.message(name: "Lab Server", iCloud: false) == "Remove Lab Server from this device?")
@@ -294,6 +335,7 @@ private final class FakeProber: @unchecked Sendable {
         verifyRowStatus()
         verifySelectedRow()
         verifyRemoval()
+        verifyPauseAfterFailedFirstLoad()
         verifyVersionLabel()
         verifyOnlineRowReadsItsVersionLive()
         verifyConnectFlow()

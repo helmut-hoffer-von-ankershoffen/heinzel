@@ -641,11 +641,30 @@ enum WorkspaceRemoval {
 
     static let keychainFailure = "Couldn’t remove the workspace from iCloud Keychain. It stays in the list; try again."
 
-    static func removeSynced(address: String, reachable: Bool, token: (String) -> String?,
-                             delete: (String) -> Bool) -> Outcome {
+    /// The device token is always revoked, fire and forget: an unreachable host simply does not answer.
+    static func removeSynced(address: String, token: (String) -> String?, delete: (String) -> Bool) -> Outcome {
         let issued = token(address)
         guard delete(address) else { return .keychainFailed }
-        return .removed(revoke: reachable && issued?.hasPrefix("hzd_") == true ? issued : nil)
+        return .removed(revoke: issued?.hasPrefix("hzd_") == true ? issued : nil)
+    }
+
+    /// A Mac that shares its own sign-in would only rotate the token and the row would return: there the iCloud
+    /// sync switch is the way, not Remove.
+    static func removable(address: String, publishedOrigin: String?, syncOn: Bool) -> Bool {
+        !(syncOn && publishedOrigin == address)
+    }
+}
+
+/// The pause button of the workspace you are in. Resuming a recovery whose workspace was never confirmed (its first
+/// load failed) has no verified page to watch, so it loads the workspace again instead.
+enum WorkspaceRecoveryToggle {
+    enum Step: Equatable { case none, startPaused, pause, resume, reload }
+
+    static func step(recovery: WorkspaceRemoteRecovery?, loadFailure: WorkspaceProblem?, confirmed: Bool) -> Step {
+        guard let recovery else { return loadFailure?.canReconnectAutomatically == true ? .startPaused : .none }
+        guard recovery.issue.canReconnectAutomatically else { return .none }
+        if !recovery.paused { return .pause }
+        return confirmed ? .resume : .reload
     }
 }
 

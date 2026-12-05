@@ -186,6 +186,7 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(
         "PASS: the row status shows live reachability and the problem, never Current",
         "PASS: a blocked session loses its checkmark and tint and can be removed; recovery uses the row's words",
         "PASS: removing an iCloud workspace deletes its synced item and keeps the row on failure",
+        "PASS: pause and resume after a failed first load loads the workspace again",
         "PASS: a live version wins; a recorded one is labelled last seen",
         "PASS: an online row shows the version read live without a sign-in, a record only as last seen",
         "PASS: the connect sheet offers Retry, Choose another workspace and Close and ends on success",

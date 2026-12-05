@@ -1219,10 +1219,9 @@ struct ConnectionView: View {
     /// Removes any listed workspace, also the selected one (blocked or reconnecting): it is disconnected first. An
     /// iCloud entry also leaves iCloud Keychain, so every device drops it; if that fails the row stays.
     private func forgetWorkspace(_ item: RecentWorkspace) {
-        guard !connecting else { return }
+        guard !connecting, isRemovable(item) else { return }
         if item.source == .iCloud {
-            let reachable = URL(string: item.address).map { directoryLedger.isReachable($0, now: .now) } ?? false
-            switch WorkspaceRemoval.removeSynced(address: item.address, reachable: reachable,
+            switch WorkspaceRemoval.removeSynced(address: item.address,
                                                  token: { WorkspaceKeychain.published(address: $0)?.token },
                                                  delete: { WorkspaceKeychain.remove(address: $0) }) {
             case .keychainFailed:
@@ -2609,6 +2608,15 @@ struct ConnectionView: View {
     }
     #endif
 
+    private func isRemovable(_ item: RecentWorkspace) -> Bool {
+        #if os(macOS)
+        WorkspaceRemoval.removable(address: item.address, publishedOrigin: publishedWorkspaceOrigin,
+                                   syncOn: syncWorkspaceSignIn)
+        #else
+        true
+        #endif
+    }
+
     private func remoteRowState(_ item: RecentWorkspace, origin url: URL) -> WorkspaceRowState {
         if connectingOrigin == url { return .connecting }
         if endpoint?.origin == url {
@@ -2630,7 +2638,8 @@ struct ConnectionView: View {
             let row = WorkspaceDirectoryRow(name: item.name, state: state,
                 version: live ?? recorded?.version,
                 versionNote: live == nil ? recorded.map { WorkspaceVersionLabel.note($0, now: directoryClock) } : nil,
-                cloud: item.source == .iCloud, address: addresses[item.address], busy: connecting,
+                cloud: item.source == .iCloud, address: addresses[item.address], removable: isRemovable(item),
+                busy: connecting,
                 open: { openDirectoryRow(item, origin: url, state: state) },
                 perform: { action in
                     switch action {
@@ -3262,12 +3271,20 @@ struct ConnectionView: View {
     }
 
     private func toggleRecovery() {
-        // A first load that failed has no recovery yet: pausing it starts one, paused.
-        if remoteRecovery == nil, let loadFailure, loadFailure.canReconnectAutomatically {
-            remoteRecovery = WorkspaceRemoteRecovery(issue: loadFailure)
+        let confirmed = endpoint.map { confirmedOrigin == $0.origin } ?? false
+        switch WorkspaceRecoveryToggle.step(recovery: remoteRecovery, loadFailure: loadFailure, confirmed: confirmed) {
+        case .none: return
+        case .startPaused:
+            // A first load that failed has no recovery yet: pausing it starts one, paused.
+            if let loadFailure { remoteRecovery = WorkspaceRemoteRecovery(issue: loadFailure) }
+            remoteRecovery?.togglePause()
+        case .pause, .resume:
+            remoteRecovery?.togglePause()
+        case .reload:
+            // Never confirmed: no verified page to watch, so load it again.
+            remoteRecovery = nil
+            retryWorkspace()
         }
-        guard remoteRecovery?.issue.canReconnectAutomatically == true else { return }
-        remoteRecovery?.togglePause()
         monitorGeneration &+= 1
     }
 
