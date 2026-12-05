@@ -1168,23 +1168,13 @@ struct ConnectionView: View {
         restartRecoveredWorkspaceIfReachable()
     }
 
-    /// Every reachable workspace answers its version live, signed in or not (the public version route); a host
-    /// without that route (0.9.58) answers through a synced sign-in. Others keep their last-seen record.
+    /// Every reachable workspace answers its version live, signed in or not (the public version route). One that
+    /// does not answer keeps its last-seen record.
     private func readLiveVersions(_ origins: [URL], using session: URLSession, force: Bool) async {
         for origin in origins where directoryLedger.isReachable(origin, now: .now)
             && directoryLedger.needsVersionRead(origin, now: .now, force: force) {
             guard !Task.isCancelled else { return }
-            let version: String?
-            if let open = await Endpoint.readPublicVersion(at: origin, using: session) {
-                version = open
-            } else {
-                let address = origin.absoluteString
-                if !cloudDirectoryUnavailable,
-                   let credential = WorkspaceKeychain.signIn(address: address, newerThan: forgottenWorkspaceDates[address]),
-                   let target = Endpoint(credential.link) {
-                    version = try? await target.readLifecycle().version
-                } else { version = nil }
-            }
+            let version = await Endpoint.readPublicVersion(at: origin, using: session)
             guard !Task.isCancelled else { return }
             if let version {
                 directoryLedger.recordVersion(version, for: origin, at: .now)

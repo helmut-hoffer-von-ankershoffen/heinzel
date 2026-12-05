@@ -177,7 +177,7 @@ struct Endpoint: Equatable {
         return URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
     }
 
-    /// The route that answers the running version without a sign-in (0.9.59 and later; older hosts answer 401 or 404).
+    /// The route that answers the running version without a sign-in.
     static let publicVersionRoute = "api/workspace-version/public"
 
     /// The version the workspace runs now, read without a credential, so a listed row that is not signed in shows it.
