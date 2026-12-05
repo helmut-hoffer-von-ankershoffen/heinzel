@@ -25,6 +25,7 @@ from heinzel.services.core._capability_routing import (
     _wrap,  # pyright: ignore[reportPrivateUsage]
 )
 from heinzel.services.core._logging import log_event
+from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.spec._capability_bindings import (
     CAPABILITIES_SECTION,
     Adapter,
@@ -76,7 +77,7 @@ class Capabilities:
         unknown_keys: Iterable[str] = (),
         compiled: Callable[[], Iterable[Requester]] = list,
         settings_of: Callable[[type[ModuleSettings]], ModuleSettings] | None = None,
-        feature_on: Callable[[str], bool] = lambda _: False,
+        feature_on: Callable[[str], bool] = users_feature_enabled,
     ) -> None:
         """Hold what the kernel registered.
 
