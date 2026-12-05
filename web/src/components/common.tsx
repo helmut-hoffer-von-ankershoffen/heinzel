@@ -119,6 +119,21 @@ export function CopyCommand({ command }: { command: string }) {
   );
 }
 
+/** A health sentence with its `quoted` commands set as code instead of showing the backticks. */
+export function CodeText({ text }: Readonly<{ text: string }>) {
+  // Splitting on a captured group puts what was quoted at the odd places; a lone backtick stays as written.
+  return text.split(/`([^`]+)`/).map((part, index) =>
+    index % 2 ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed sentence never move
+      <code key={index} className="font-mono wrap-anywhere">
+        {part}
+      </code>
+    ) : (
+      part
+    ),
+  );
+}
+
 /** An empty list: what is missing and the command that fills it; `gnome` adds a small scene beside the words. */
 export function Empty({
   text,

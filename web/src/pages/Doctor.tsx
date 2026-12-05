@@ -2,7 +2,7 @@
 import { RefreshCw } from "lucide-react";
 import type { SchemaHealthReport } from "@/api/client";
 import { useDoctor } from "@/api/queries";
-import { CopyCommand, Loaded, Page, StatusBadge } from "@/components/common";
+import { CodeText, CopyCommand, Loaded, Page, StatusBadge } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { refreshIcon, refreshName } from "@/lib/refreshFeedback";
@@ -82,12 +82,14 @@ export function Doctor() {
                         <StatusBadge status={check.status} />
                       </td>
                       <td className="min-w-56 p-2 @max-3xl:min-w-0 wrap-anywhere text-muted-foreground @max-3xl:order-4 @max-3xl:w-full @max-3xl:p-0 @max-3xl:pt-1">
-                        {check.detail}
+                        <CodeText text={check.detail} />
                       </td>
                       <td className="min-w-56 p-2 @max-3xl:min-w-0 @max-3xl:order-5 @max-3xl:w-full @max-3xl:p-0">
                         {check.status !== "up" && check.fix && (
                           <div className="flex flex-col items-start gap-1 @max-3xl:pt-2">
-                            <span className="text-xs wrap-anywhere text-muted-foreground">{check.fix}</span>
+                            <span className="text-xs wrap-anywhere text-muted-foreground">
+                              <CodeText text={check.fix} />
+                            </span>
                             {commandsIn(check.fix).map((command) => (
                               <CopyCommand key={command} command={command} />
                             ))}

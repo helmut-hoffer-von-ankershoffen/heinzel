@@ -11,7 +11,9 @@ describe("Doctor", () => {
     const { container } = renderAt("/doctor");
     const row = (await screen.findByText("profile")).closest("tr") as HTMLElement;
     expect(within(row).getByText("degraded")).toBeInTheDocument();
-    expect(within(row).getByText("hz setup")).toBeInTheDocument();
+    // In the sentence and again as the command to copy.
+    expect(within(row).getAllByText("hz setup")).toHaveLength(2);
+    expect(within(row).getByRole("button", { name: "Copy the command hz setup" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Doctor" })).toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -31,6 +33,21 @@ describe("Doctor", () => {
     expect(table).toHaveClass("@max-3xl:block");
     expect(table.parentElement).toHaveClass("@container");
     expect(rows[0]).toHaveClass("@max-3xl:flex-wrap");
+  });
+
+  it("sets quoted commands in health texts as code, without the backticks", async () => {
+    const check = {
+      name: "installation",
+      status: "degraded",
+      detail: "`hz system update` is off",
+      fix: "Run `hz setup`",
+    };
+    mockApi({ ...shell, "/api/system/doctor": { status: "degraded", checks: { system: [check] } } });
+    renderAt("/doctor");
+    const row = (await screen.findByText("installation")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("hz system update").tagName).toBe("CODE");
+    expect(row.textContent).toContain("hz system update is off");
+    expect(row.textContent).not.toContain("`");
   });
 
   it("copies a fix command to the clipboard", async () => {
