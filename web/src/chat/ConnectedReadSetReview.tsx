@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, problem, type SchemaChatAction, type SchemaChatSession, type SchemaReadSetSelection } from "@/api/client";
 import { keys } from "@/api/keys";
 import { ActionCard } from "@/chat/ActionCard";
+import { StableSelect, StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 
@@ -425,10 +426,10 @@ function OwnedReadSetReview({ sessionId, owner, onAsk }: { sessionId: string; ow
         <summary>Advanced: choose sources manually</summary>
         <label className="block">
           Read operation{" "}
-          <select
+          <StableSelect
             className="w-full rounded border p-1"
             value={selection}
-            onChange={(event) => setSelection(event.target.value)}
+            onValue={setSelection}
             disabled={busy || !!pending}
           >
             <option value="">Choose an operation</option>
@@ -437,14 +438,14 @@ function OwnedReadSetReview({ sessionId, owner, onAsk }: { sessionId: string; ow
                 {option.capability}.{option.method} · {option.provider}
               </option>
             ))}
-          </select>
+          </StableSelect>
         </label>
         <label className="block">
           Fixed arguments (JSON)
-          <textarea
+          <StableTextarea
             className="w-full rounded border p-1"
             value={argumentsText}
-            onChange={(event) => setArgumentsText(event.target.value)}
+            onValue={setArgumentsText}
             disabled={busy || !!pending}
           />
         </label>

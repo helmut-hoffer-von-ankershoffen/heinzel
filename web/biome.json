@@ -9,7 +9,10 @@
       "preset": "recommended",
       "a11y": {
         "preset": "recommended",
-        "noLabelWithoutControl": { "level": "error", "options": { "inputComponents": ["StableInput"] } }
+        "noLabelWithoutControl": {
+          "level": "error",
+          "options": { "inputComponents": ["StableInput", "StableSelect", "StableTextarea"] }
+        }
       },
       "correctness": { "noUnusedImports": "error", "noUnusedVariables": "error" },
       "style": { "noNonNullAssertion": "error" },

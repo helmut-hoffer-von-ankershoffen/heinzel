@@ -33,6 +33,7 @@ import { UncertainTurnRecovery, useTurnAction, useTurnState } from "@/chat/Uncer
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
+import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
@@ -1716,7 +1717,7 @@ function DurableSessionView({
               <label htmlFor={composerId} className="sr-only">
                 {t("oneChat.message", { name: heinzelName })}
               </label>
-              <textarea
+              <StableTextarea
                 id={composerId}
                 ref={composerInput}
                 rows={2}
@@ -1727,8 +1728,8 @@ function DurableSessionView({
                 maxLength={4000}
                 placeholder={t("durable.placeholder", { name: heinzelName })}
                 disabled={composerDisabled}
-                onChange={(event) => {
-                  updateComposer({ text: event.target.value });
+                onValue={(typedText) => {
+                  updateComposer({ text: typedText });
                   typed(); // a soundscape plays softer while you type (ADR 0058)
                 }}
                 onKeyDown={(event) => {

@@ -1,4 +1,5 @@
 import type { components } from "@/api/schema";
+import { StableInput, StableSelect } from "@/components/StableInput";
 import { t } from "@/i18n";
 import { sortedKeys } from "@/lib/sort";
 
@@ -113,11 +114,11 @@ export function ScheduledNotificationConsent({
         <div className="space-y-2">
           <label className="block">
             Notification deduplication
-            <select
+            <StableSelect
               className="block rounded border p-1"
               value={mode}
               disabled={disabled}
-              onChange={(event) => onMode(event.target.value as NotificationMode)}
+              onValue={(value) => onMode(value as NotificationMode)}
             >
               <option value="topic">Model-chosen topic</option>
               <option value="item" disabled={!itemAvailable}>
@@ -126,7 +127,7 @@ export function ScheduledNotificationConsent({
               <option value="revision" disabled={!revisionAvailable}>
                 Once per observed item revision
               </option>
-            </select>
+            </StableSelect>
           </label>
           {mode === "topic" ? (
             <p>Topics are model-chosen, not verified source identities.</p>
@@ -139,27 +140,27 @@ export function ScheduledNotificationConsent({
           <div className="flex flex-wrap gap-2">
             <label>
               Maximum attempts per rolling 24 hours
-              <input
+              <StableInput
                 className="block w-24 rounded border p-1"
                 type="number"
                 min={1}
                 max={24}
                 value={maxPer24h}
                 disabled={disabled}
-                onChange={(event) => onMax(Number(event.target.value))}
+                onValue={(value) => onMax(Number(value))}
               />
             </label>
             {mode === "topic" && (
               <label>
                 Same-topic cooldown (seconds)
-                <input
+                <StableInput
                   className="block w-28 rounded border p-1"
                   type="number"
                   min={60}
                   max={2678400}
                   value={cooldown}
                   disabled={disabled}
-                  onChange={(event) => onCooldown(Number(event.target.value))}
+                  onValue={(value) => onCooldown(Number(value))}
                 />
               </label>
             )}
