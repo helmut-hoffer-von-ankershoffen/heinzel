@@ -3301,7 +3301,8 @@ export interface paths {
          * @description Register this device for pushes, or give it a new APNs token; the same device keeps its route.
          *
          *     Raises:
-         *         HeinzelError: If the feature is off, or the relay refused the device.
+         *         HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay
+         *             refused the device.
          */
         post: operations["system_notify_push_register"];
         delete?: never;
@@ -13475,6 +13476,11 @@ export interface components {
          */
         PushDeviceView: {
             /**
+             * Actions
+             * @description What it may do from a notification with its action key; empty: nothing.
+             */
+            actions?: ("notice.reply" | "notice.decide" | "share.send")[];
+            /**
              * Device
              * @description The device's own id, random, made by the app.
              */
@@ -19542,6 +19548,16 @@ export interface components {
         };
         /** system_notify_push_register_Input */
         system_notify_push_register_Input: {
+            /**
+             * Action Key
+             * @description The device's Ed25519 public key for this workspace, base64url: it signs background actions from a notification (ADR 0181). Only a paired device may register one; leaving it out removes it.
+             */
+            action_key?: string | null;
+            /**
+             * Action Scopes
+             * @description What the action key may do, each switched on separately.
+             */
+            action_scopes?: ("notice.reply" | "notice.decide" | "share.send")[] | null;
             /**
              * Device
              * @description The device's own id, a UUID the app made.

@@ -164,6 +164,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0177](0177-modules-offer-the-known-values-of-a-setting-looked-up-when-settings-shows-it.md) Modules offer the known values of a setting, looked up when Settings shows it | proposed · 28 Nov<br>built |  |
 | [0178](0178-a-tracker-issue-is-created-with-its-fields-in-one-call.md) A tracker issue is created with its fields in one call | proposed · 29 Nov<br>built |  |
 | [0179](0179-the-shared-link-is-shown-with-its-token-masked.md) The shared link is shown with its token masked | proposed · 5 Dec<br>built |  |
+| [0181](0181-a-paired-devices-action-key-signs-background-actions.md) A paired device's action key signs background actions | proposed · 5 Dec<br>partial |  |
 
 </div>
 <!-- adr-index:end -->

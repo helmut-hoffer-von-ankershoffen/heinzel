@@ -245,6 +245,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     web.add_recent_clients(endpoints)
     endpoints.state.chatgpt_sign_in.add_callback(app)
     web.add_widget(app, endpoints, paired, kernel)
+    web.add_device_actions(app, lambda: web.device_action_check(paired))  # signed only, dark (ADR 0181)
     web.add_public_workspace_version(app)  # before the mount: the version alone, without the token
     app.state.auto_update = web.AutoUpdater(kernel, restart=restart, activity=activity)
     web.add_update_routes(endpoints, kernel, static, app.state.auto_update, restartable=restart is not None)

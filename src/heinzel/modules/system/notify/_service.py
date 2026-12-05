@@ -33,6 +33,7 @@ from pathlib import Path
 from heinzel import (
     Check,
     Config,
+    CurrentUser,
     Delivery,
     HeinzelError,
     Kernel,
@@ -149,6 +150,8 @@ class NotifyService(Notifications):
         """The devices that get pushes, and what went to them (ADR 0176)."""
         self.push_feature: Callable[[], bool] = lambda: feature_enabled(settings, _push.FEATURE)
         """Whether the preview feature `push_notices` is on; `for_user` reads the person's files afresh."""
+        self.paired_device: Callable[[], str | None] = lambda: None
+        """The paired device (ADR 0046) this call came from, None for any other caller; set by `for_user`."""
         self.push_in_background = True
         """Whether recording a notice pushes it in a thread; tests switch it off and call `post_push`."""
         self._push_busy = threading.Lock()
@@ -180,6 +183,7 @@ class NotifyService(Notifications):
         service.problems = lambda: doctor_problems(kernel)
         service.self_chat = kernel.self_chat
         service.push_feature = _push.user_feature
+        service.paired_device = lambda: _paired_device(kernel)
         return service
 
     @property
@@ -774,15 +778,18 @@ class NotifyService(Notifications):
         settings = (self._refresh_chat_settings or self._refresh_settings)()
         return _push.status(self.push_feature(), settings, self.pusher.devices())
 
-    def push_register(self, **values: str) -> _push.PushStatus:
-        """Register a device for pushes, or rotate its token.
+    def push_register(
+        self, *, action_key: str | None = None, action_scopes: Sequence[str] = (), **values: str
+    ) -> _push.PushStatus:
+        """Register a device for pushes, or rotate its token; with an action key only from a paired device (ADR 0181).
 
         Raises:
             HeinzelError: If the feature is off, or the registration is malformed or refused.
         """
         if not self.push_feature():
             raise HeinzelError(_push.NEEDS_FEATURE)
-        self.pusher.register(values, self._clock())
+        parent = self.paired_device() if action_key is not None else None
+        self.pusher.register(values, self._clock(), action_key=action_key, action_scopes=action_scopes, parent=parent)
         return self.push_status()
 
     def push_unregister(self, device: str) -> _push.PushStatus:
@@ -976,6 +983,15 @@ class NotifyService(Notifications):
 def event_route(notice: Notice) -> str:
     """The notice's route with its id, so the app can open on the notice (`?event=<id>`)."""
     return f"{notice.route}{'&' if '?' in notice.route else '?'}event={notice.id}"
+
+
+def _paired_device(kernel: Kernel) -> str | None:
+    """The paired device this call authenticated as; None for a session token, the CLI, or no identity."""
+    try:
+        context = kernel.resolve(CurrentUser).context()
+    except HeinzelError:
+        return None
+    return context.credential_id if context.authentication == "web-device" else None
 
 
 def _no_url(route: str) -> str | None:  # noqa: ARG001 - the web app has no stable address yet

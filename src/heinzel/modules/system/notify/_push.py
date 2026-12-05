@@ -9,6 +9,10 @@ to. Every relay request is signed with this install's Ed25519 key.
 
 Each notice is pushed at most once: claimed in the ledger before the relay is called. A failure is logged, not
 retried; a device the relay says is gone is dropped.
+
+A device registered by a paired device may add an Ed25519 action key with its scopes (ADR 0181): it signs the few
+background actions under `/api/_web/device-action/`, checked in `_device_action`. The key lives on the device's
+record, so forgetting the device forgets the key.
 """
 
 import base64
@@ -63,6 +67,9 @@ TOKEN = re.compile(r"^[0-9a-f]{64,200}$")
 TOPIC = re.compile(r"^[A-Za-z0-9.-]{3,155}$")
 Platform = Literal["ios", "macos"]
 Environment = Literal["production", "sandbox"]
+ActionScope = Literal["notice.reply", "notice.decide", "share.send"]
+"""What a device's action key may do, each a separate switch in its registration (ADR 0181)."""
+ACTION_KEY = r"^[A-Za-z0-9_-]{43}$"
 
 
 class RelayAnswer(StrEnum):
@@ -228,6 +235,13 @@ class PushDevice(BaseModel):
     public_key: str = Field(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]+$")
     route: str = Field(pattern=r"^[A-Za-z0-9_-]{16,64}$")
     registered: datetime
+    action_key: str | None = Field(default=None, pattern=ACTION_KEY)
+    """The device's Ed25519 public key for signed background actions (ADR 0181); None: it has none."""
+    action_scopes: list[ActionScope] = Field(default_factory=list, max_length=3)
+    parent: str | None = Field(default=None, max_length=64)
+    """The paired device (ADR 0046) that registered the action key: unpaired, the key stops working."""
+    action_used: datetime | None = None
+    """When the action key last signed an accepted request, to the hour."""
 
 
 class PushDeviceView(BaseModel):
@@ -237,6 +251,9 @@ class PushDeviceView(BaseModel):
     name: str = Field(description="What the app calls the device, such as `iPhone`.")
     platform: Platform = Field(description="`ios` (iPhone and iPad) or `macos`.")
     registered: datetime = Field(description="When it last registered.")
+    actions: list[ActionScope] = Field(
+        default_factory=list, description="What it may do from a notification with its action key; empty: nothing."
+    )
 
 
 class PushStatus(BaseModel):
@@ -294,6 +311,30 @@ def clear_payload(ids: Sequence[str], now: datetime) -> bytes:
 def key_hint(public_key: str) -> str:
     """An opaque digest of a device's public key: which of its keys (one per workspace) opens a push."""
     return b64(hashlib.sha256(unb64(public_key)).digest()[:12])
+
+
+def _check_action(action_key: str | None, scopes: Sequence[str], parent: str | None) -> None:
+    """Refuse an action key that isn't an Ed25519 key, comes without scopes, or not from a paired device.
+
+    Raises:
+        HeinzelError: If the action key or its scopes are malformed, or no paired device registers it.
+    """
+    if action_key is None:
+        if scopes:
+            msg = "Action scopes need an action key"
+            raise HeinzelError(msg)
+        return
+    try:
+        ed25519.Ed25519PublicKey.from_public_bytes(unb64(action_key))
+    except ValueError:
+        msg = "The device's action key isn't an Ed25519 key"
+        raise HeinzelError(msg) from None
+    if not scopes:
+        msg = "An action key needs at least one scope"
+        raise HeinzelError(msg)
+    if parent is None:
+        msg = "Only a paired device can register an action key: pair this app with the workspace first"
+        raise HeinzelError(msg)
 
 
 def _check(values: dict[str, str]) -> None:
@@ -392,17 +433,37 @@ class Pusher:
                 continue
         return found
 
-    def register(self, values: dict[str, str], now: datetime) -> PushDevice:
+    def register(
+        self,
+        values: dict[str, str],
+        now: datetime,
+        *,
+        action_key: str | None = None,
+        action_scopes: Sequence[str] = (),
+        parent: str | None = None,
+    ) -> PushDevice:
         """Register a device, or rotate its token: the same device keeps its route.
+
+        Each registration replaces the action key: one without it leaves the device without one. `parent` is the
+        paired device that sends the registration, None for any other caller (ADR 0181).
 
         Raises:
             HeinzelError: If the registration is malformed or the relay refused it.
         """
         _check(values)
+        _check_action(action_key, action_scopes, parent)
         known = {d.device: d for d in self.devices()}
         route = known[values["device"]].route if values["device"] in known else b64(secrets.token_bytes(18))
+        action: dict[str, object] = {}
+        if action_key is not None:
+            action = {
+                "action_key": action_key,
+                "action_scopes": sorted(set(action_scopes)),
+                "parent": parent,
+                "action_used": None,
+            }
         try:
-            device = PushDevice.model_validate({**values, "route": route, "registered": now})
+            device = PushDevice.model_validate({**values, **action, "route": route, "registered": now})
         except ValidationError as error:
             msg = f"The registration is invalid: {error.errors()[0]['loc'][0]}"
             raise HeinzelError(msg) from None
@@ -427,6 +488,25 @@ class Pusher:
     def _drop(self, device: PushDevice) -> None:
         with self.ledger.locked() as state:
             state["devices"].pop(device.device, None)
+
+    def action_device(self, device: str) -> PushDevice | None:
+        """The registered device `device` if it has an action key; None otherwise."""
+        found = next((d for d in self.devices() if d.device == device), None)
+        return found if found is not None and found.action_key is not None else None
+
+    def update_action(self, device: PushDevice, used: datetime | None) -> None:
+        """Note when `device`'s action key was used; with `used` None, drop its key (expired or orphaned).
+
+        Only the record `device` was read from changes: a registration since then wins.
+        """
+        update: dict[str, object] = (
+            {"action_used": used}
+            if used is not None
+            else {"action_key": None, "action_scopes": [], "parent": None, "action_used": None}
+        )
+        with self.ledger.locked() as state:
+            if state["devices"].get(device.device) == device.model_dump_json():
+                state["devices"][device.device] = device.model_copy(update=update).model_dump_json()
 
     def send(
         self,
@@ -506,7 +586,14 @@ def status(feature: bool, settings: "NotifySettings", registered: Sequence[PushD
     """Whether notices are pushed, which kinds, to which devices; never a token or key."""
     kinds = {kind.value: settings.pushes(kind) for kind in NoticeKind if kind is not NoticeKind.TEST}
     devices = [
-        PushDeviceView(device=d.device, name=d.name, platform=d.platform, registered=d.registered) for d in registered
+        PushDeviceView(
+            device=d.device,
+            name=d.name,
+            platform=d.platform,
+            registered=d.registered,
+            actions=d.action_scopes if d.action_key is not None else [],
+        )
+        for d in registered
     ]
     if not feature:
         detail = NEEDS_FEATURE
