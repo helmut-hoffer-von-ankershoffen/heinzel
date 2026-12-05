@@ -1,0 +1,173 @@
+"""The countdown planner against the prototype's steps, its shared fixture and its selection rules."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from heinzel.services.core._attention import Done, Object, Speaker, State, plan, stage
+from heinzel.spec._calendar import Event
+from heinzel.spec._contacts import Participant
+
+pytestmark = pytest.mark.unit
+
+ELEVEN = datetime(2026, 12, 7, 10, 0, tzinfo=UTC)  # 11:00 in Europe/Berlin
+FIXTURE = Path(__file__).parents[3] / "apple/tests/fixtures/attention-state.json"
+STEPS = (-10, -5, -2, -1, 0, 1, 2, 5)
+STAGES = (0, 1, 2, 3, 4, 5, 5, 5)
+MINA = Speaker(name="Mina", hat="#0f766e")
+
+
+def at(minutes: int) -> datetime:
+    return ELEVEN + timedelta(minutes=minutes)
+
+
+def event(name: str, start: int, end: int, *, title: str = "", others: bool = True) -> Event:
+    people = [Participant(email="me@example.com"), Participant(email="other@example.com")] if others else []
+    return Event(
+        id=name,
+        title=title or name,
+        start=at(start),
+        end=at(end),
+        attendees=people,
+        response="accepted" if others else None,
+    )
+
+
+def current() -> Event:
+    return event("current", -60, 0, title="Roadmap sync")
+
+
+def following(start: int = 0, end: int = 30, *, others: bool = True) -> Event:
+    base = event("next", start, end, title="Supplier review", others=others)
+    return base.model_copy(update={"location": "Room Linde", "conference_url": "https://meet.example.com/x"})
+
+
+FREE_EARLY = ["late", "decline", "mute", "skip"]
+FREE_JOIN = ["join", *FREE_EARLY]
+NONE = ["ended", "extend", "mute", "skip"]
+FOLLOW = ["gonext", "extend", "mute", "skip"]
+TABLE: dict[str, tuple[list[Event], str, list[list[str]]]] = {
+    "free": ([following()], "free", [FREE_EARLY] * 3 + [FREE_JOIN] * 4 + [[]]),
+    "none": ([current()], "meet-none", [NONE] * 8),
+    "follow": ([current(), following()], "meet-follow", [FOLLOW] * 8),
+}
+
+
+@pytest.mark.parametrize("situation", TABLE)
+@pytest.mark.parametrize("index", range(len(STEPS)))
+def test_prototype_step(situation: str, index: int) -> None:
+    events, mode, can = TABLE[situation]
+    now = at(STEPS[index])
+    item = plan(events, now)
+    assert item is not None
+    assert (item.mode, item.target, stage(item, now), item.can) == (
+        mode,
+        int(ELEVEN.timestamp()),
+        STAGES[index],
+        can[index],
+    )
+    assert (item.done is not None) == (situation == "free" and STEPS[index] == 5)
+
+
+def test_fixture_is_what_the_planner_serves_and_round_trips() -> None:
+    body = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    item = plan([current(), following()], at(-10), provider="example", speaker=MINA)
+    assert item is not None
+    assert body == {"v": 1, "object": item.model_dump(mode="json")}
+    assert Object.model_validate(body["object"]) == item
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"all_day": True}, {"response": "declined"}, {"status": "cancelled"}],
+)
+def test_ignored_events_give_nothing(fields: dict[str, object]) -> None:
+    ignored = following().model_copy(update=fields)
+    assert plan([ignored], at(-5)) is None
+
+
+def test_nothing_outside_the_window() -> None:
+    assert plan([following()], at(-11)) is None
+    assert plan([current()], at(15)) is None
+    with pytest.raises(ValueError, match="timezone"):
+        plan([], datetime(2026, 12, 7, 10, 0))  # noqa: DTZ001 - the refused input
+
+
+def test_without_other_attendees_nobody_can_be_told() -> None:
+    item = plan([following(others=False)], at(-5))
+    assert item is not None
+    assert item.can == ["ended", "extend", "mute", "skip"]
+
+
+def test_state_applies_to_its_own_object_only() -> None:
+    events = [current(), following()]
+    first = plan(events, at(-5))
+    assert first is not None
+    gone = plan(events, at(-4), State(id=first.id, rev=1, mode="going", muted=True, skip=True))
+    assert gone is not None
+    assert (gone.id, gone.rev, gone.mode, gone.current, gone.muted, gone.skip) == (
+        first.id,
+        1,
+        "going",
+        None,
+        True,
+        True,
+    )
+    assert gone.can == ["mute", "skip"]
+    joining = plan(events, at(-1), State(id=first.id, mode="going"))
+    assert joining is not None
+    assert joining.can == ["join", "mute", "skip"]
+    assert plan(events, at(-4), State(id="0" * 16, muted=True)) == plan(events, at(-4))
+
+
+def test_ending_early_counts_to_the_next_start_and_a_told_time_holds() -> None:
+    events = [current(), following(start=4)]
+    first = plan(events, at(-8))
+    assert first is not None
+    ended = plan(events, at(-8), State(id=first.id, mode="free"))
+    assert ended is not None
+    assert (ended.mode, ended.target) == ("free", int(at(4).timestamp()))
+    told = plan(events, at(-8), State(id=first.id, mode="free", target=int(at(9).timestamp()), told=True))
+    assert told is not None
+    assert (told.target, told.next_start, told.told) == (int(at(9).timestamp()), int(at(4).timestamp()), True)
+
+
+def test_done_closes_the_object_until_a_live_one_exists() -> None:
+    events = [following(end=60)]
+    first = plan(events, at(-1))
+    assert first is not None
+    joined = State(id=first.id, done=Done(kind="joined", at=int(at(-1).timestamp())))
+    closed = plan(events, at(0), joined)
+    assert closed is not None
+    assert (closed.done, closed.can) == (joined.done, [])
+    later = plan(events, at(50), joined)
+    assert later is not None
+    assert (later.mode, later.done) == ("meet-none", None)
+
+
+def test_a_nearby_target_replaces_an_overdue_one() -> None:
+    events = [current(), event("later", 7, 30)]
+    overdue = plan(events, at(1))
+    nearby = plan(events, at(2))
+    assert overdue is not None
+    assert nearby is not None
+    assert (overdue.mode, overdue.target) == ("meet-none", int(ELEVEN.timestamp()))
+    assert (nearby.mode, nearby.target) == ("free", int(at(7).timestamp()))
+
+
+def test_an_overlapping_start_is_the_boundary_and_unsafe_links_are_dropped() -> None:
+    next_one = following(start=-10).model_copy(update={"conference_url": "javascript:alert(1)"})
+    item = plan([current(), next_one], at(-12))
+    assert item is not None
+    assert (item.mode, item.target) == ("meet-follow", int(at(-10).timestamp()))
+    assert item.next is not None
+    assert item.next.join is None
+
+
+def test_stage_rounds_minutes_up() -> None:
+    item = plan([following()], at(-5))
+    assert item is not None
+    seconds = (-301, -300, -61, -60, -1, 0, 59, 60)
+    assert [stage(item, ELEVEN + timedelta(seconds=s)) for s in seconds] == [0, 1, 2, 3, 3, 4, 4, 5]
