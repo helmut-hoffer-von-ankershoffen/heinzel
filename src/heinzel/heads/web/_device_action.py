@@ -2,7 +2,8 @@
 
 Outside the API's bearer middleware, like the widget snapshot: the signature is the only credential, and the injected
 `Notifications` checks it before anything runs. The head only reads the request: no query, at most `MAX_BODY` bytes,
-each `Heinzel-*` header once. Without `system.notify`, with `push_notices` off or for a name no action has: 404.
+each `Heinzel-*` header once. Without `system.notify`, with
+the action's feature off (`push_notices` unless it has its own) or for a name no action has: 404.
 """
 
 import asyncio

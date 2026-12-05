@@ -245,7 +245,7 @@ def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the a
     ] = None,
     action_scopes: Annotated[
         list[ActionScope] | None,
-        Field(description="What the action key may do, each switched on separately.", max_length=3),
+        Field(description="What the action key may do, each switched on separately.", max_length=4),
     ] = None,
 ) -> PushStatus:
     """Register this device for pushes, or give it a new APNs token; the same device keeps its route.

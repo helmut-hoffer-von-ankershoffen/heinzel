@@ -314,6 +314,16 @@ class Notifications:
         """
         del paired
 
+    def add_device_action(
+        self,
+        name: str,
+        scope: str,
+        run: Callable[[str, bytes], tuple[int, dict[str, JsonValue]]],
+        enabled: Callable[[], bool],
+    ) -> None:
+        """Connect a background action under `scope`, there while `enabled` says; without `system.notify`, nothing."""
+        del name, scope, run, enabled
+
     def has_device_action(self, name: str) -> bool:
         """Whether a background action `name` exists and is switched on (ADR 0181); without `system.notify`, no."""
         del name

@@ -1,0 +1,262 @@
+"""The meeting countdown through the web head: widget credential to read, a device's signature to act."""
+
+import hashlib
+import json
+import time
+from contextlib import nullcontext
+from datetime import UTC, datetime, timedelta
+from typing import ClassVar
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
+
+from heinzel import Config, Event, Module, NoticeKind, Participant
+from heinzel.modules.org import _attention_service
+from heinzel.modules.org._attention_service import FEATURE
+from heinzel.modules.org._reminder_worker import WorkerReads
+from heinzel.modules.org._reminder_worker import run as run_reminders
+from heinzel.modules.system.notify import _push
+from heinzel.modules.system.notify._device_action import signed_headers
+from heinzel.modules.system.notify._push import RelayAnswer, b64
+from heinzel.testing.transports import WebHarness
+
+pytestmark = pytest.mark.integration
+TOKEN = "attention-test-session"
+DEVICE = "0f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f"
+READ = "/api/_web/attention"
+ACT = "/api/_web/device-action/attention"
+BOUNDARY = datetime(2026, 12, 7, 10, 0, tzinfo=UTC)
+
+
+class Relay:
+    asked: ClassVar[list[str]] = []
+
+    def __init__(self, *_: object) -> None:
+        pass
+
+    def put_route(self, route: str, *_: object) -> RelayAnswer:
+        self.asked.append(route)
+        return RelayAnswer.SENT
+
+
+def _meeting(name: str, start: int, end: int, *, others: bool = True) -> Event:
+    people = [Participant(email="me@example.com"), Participant(email="other@example.com")] if others else []
+    return Event(
+        id=name,
+        title=name,
+        start=BOUNDARY + timedelta(minutes=start),
+        end=BOUNDARY + timedelta(minutes=end),
+        attendees=people,
+        response="accepted" if others else None,
+        conference_url="https://meet.example.com/x",
+    )
+
+
+class World:
+    """A web head with a fake calendar, a settable clock and one paired device holding both credentials."""
+
+    def __init__(self, make_kernel, monkeypatch, *, scopes=("attention",)) -> None:
+        self.events: list[Event] = []
+        self.now = BOUNDARY - timedelta(minutes=4)
+        monkeypatch.setattr(_push, "HttpRelay", Relay)
+        monkeypatch.setattr(_attention_service, "clock", lambda: self.now)
+        world = self
+
+        class Calendar:
+            def events(self, window):
+                return [e for e in world.events if e.start < window.until and e.end > window.since]
+
+            def free_busy(self, people, window):
+                return []
+
+        module = Module("fixturecalendar", "Test calendar")
+        module.provides("calendar", modes={"read"})(Calendar)
+        kernel = make_kernel(
+            builtins=True,
+            fixturecalendar=module,
+            config=Config(files=(), data={"capabilities": {"calendar": "fixturecalendar"}}),
+        )
+        self.client = WebHarness(kernel, token=TOKEN, port=8000).client()
+        session = {"Authorization": f"Bearer {TOKEN}"}
+        paired = self.client.post("/api/_web/device", headers=session, json={"name": "phone"}).json()
+        device = {"Authorization": f"Bearer {paired['token']}"}
+        issued = self.client.post("/api/_web/widget-credential", headers=device).json()
+        self.widget = {"Authorization": "Bearer " + issued["token"], "X-Hz-Workspace-Id": issued["workspace_id"]}
+        self.key = ed25519.Ed25519PrivateKey.generate()
+        self.registration = {
+            "device": DEVICE,
+            "name": "Test iPhone",
+            "platform": "ios",
+            "environment": "production",
+            "topic": "team.example.app",
+            "token": "ab" * 32,
+            "public_key": b64(x25519.X25519PrivateKey.generate().public_key().public_bytes_raw()),
+            "action_key": b64(self.key.public_key().public_bytes_raw()),
+            "action_scopes": list(scopes),
+        }
+        self.device = device
+        self.sent = 0
+
+    def register(self) -> None:
+        answer = self.client.post("/api/system/notify/push-register", headers=self.device, json=self.registration)
+        assert answer.status_code == 200, answer.text
+
+    def read(self) -> dict:
+        answer = self.client.get(READ, headers=self.widget)
+        assert answer.status_code == 200, answer.text
+        assert answer.headers["cache-control"] == "no-store"
+        body = answer.json()
+        assert body["v"] == 1
+        return body["object"]
+
+    def act(self, item: dict, act: str, **fields: object):
+        body = json.dumps({"id": item["id"], "rev": item["rev"], "act": act, **fields}).encode()
+        self.sent += 1
+        nonce = b64(hashlib.sha256(str(self.sent).encode()).digest()[:16])
+        headers = signed_headers(self.key, DEVICE, "POST", ACT, body, int(time.time()), nonce)
+        return self.client.post(ACT, content=body, headers=headers)
+
+    def done(self, item: dict, act: str, **fields: object) -> dict:
+        answer = self.act(item, act, **fields)
+        assert answer.status_code == 200, answer.text
+        assert "draft" not in answer.json()
+        return answer.json()["object"]
+
+
+@pytest.fixture
+def world(make_kernel, monkeypatch):
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)  # push_notices stays off: the countdown works without it
+    found = World(make_kernel, monkeypatch)
+    found.register()
+    return found
+
+
+def test_read_needs_the_widget_credential_and_the_action_a_signature(world):
+    assert world.read() is None
+    assert world.client.get(READ).status_code == 401
+    assert world.client.get(READ, headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 401
+    assert world.client.post(ACT, content=b"{}").status_code == 401
+    assert world.client.post(ACT, content=b"{}", headers=world.device).status_code == 401
+
+
+def test_with_push_off_the_relay_is_not_asked_and_other_scopes_are_refused(world):
+    assert Relay.asked == []
+    for scopes in (["notice.reply"], ["attention", "notice.reply"]):
+        body = {**world.registration, "action_scopes": scopes}
+        answer = world.client.post("/api/system/notify/push-register", headers=world.device, json=body)
+        assert answer.status_code >= 400
+        assert "push_notices" in answer.text
+    world.events = [_meeting("current", -30, 0)]
+    item = world.read()
+    world.client.delete("/api/_web/device", headers=world.device)  # unpaired: the key goes with its parent
+    assert world.act(item, "mute", on=True).status_code == 401
+
+
+def test_mute_skip_stale_unknown_and_malformed(world):
+    world.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
+    first = world.read()
+    assert (first["mode"], first["rev"]) == ("meet-follow", 0)
+    assert first["can"] == ["gonext", "mute", "skip"], "a stay longer would need a draft"
+    muted = world.done(first, "mute", on=True)
+    assert (muted["muted"], muted["rev"]) == (True, 1)
+    stale = world.act(first, "skip", on=True)
+    assert stale.status_code == 409
+    assert stale.json()["object"] == muted == world.read()
+    assert world.act(muted, "extend", minutes=5).status_code == 409, "not offered"
+    assert world.act(muted, "late", minutes=5).status_code == 409
+    assert world.act(muted, "decline").status_code == 409
+    assert world.act({**muted, "id": "0" * 16}, "mute", on=True).status_code == 404
+    assert world.act(muted, "extend", minutes=3).status_code == 400
+    assert world.act(muted, "mute").status_code == 400
+    skipped = world.done(muted, "skip", on=True)
+    assert (skipped["skip"], skipped["muted"], skipped["rev"]) == (True, True, 2)
+    assert world.done(skipped, "mute", on=False)["muted"] is False
+
+
+def test_a_calendar_change_raises_the_revision(world):
+    world.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
+    first = world.read()
+    world.events = [_meeting("current", -30, 0), _meeting("next", 3, 30)]
+    moved = world.read()
+    assert (moved["id"], moved["rev"], moved["next_start"] - first["next_start"]) == (first["id"], 1, 180)
+    assert world.read()["rev"] == 1
+    assert world.act(first, "mute", on=True).status_code == 409
+
+
+def test_gonext_then_join(world):
+    world.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
+    going = world.done(world.read(), "gonext")
+    assert (going["mode"], going["current"], going["told"]) == ("going", None, False)
+    world.now = BOUNDARY - timedelta(seconds=30)
+    going = world.read()
+    assert going["can"] == ["join", "mute", "skip"]
+    joined = world.done(going, "join")
+    assert (joined["done"]["kind"], joined["can"]) == ("joined", [])
+
+
+def test_ended_before_a_next_meeting_counts_to_its_start(world):
+    world.events = [_meeting("current", -30, 0), _meeting("next", 4, 30)]
+    assert "ended" not in world.read()["can"], "with others, going to the next one is the way"
+    world.events = [_meeting("current", -30, 0, others=False), _meeting("next", 4, 30, others=False)]
+    ended = world.done(world.read(), "ended")
+    assert (ended["mode"], ended["target"]) == ("free", ended["next_start"])
+
+
+def test_extend_and_ended_with_nothing_after(world, settings):
+    world.events = [_meeting("current", -30, 0)]
+    first = world.read()
+    longer = world.done(first, "extend", minutes=10)
+    assert longer["target"] - first["target"] == 600
+    ended = world.done(longer, "ended")
+    assert ended["done"]["kind"] == "ended"
+    assert world.read() == ended
+    history = (settings.state_dir / "calendar-reminders/attention-history.jsonl").read_text().splitlines()
+    assert [json.loads(line)["kind"] for line in history] == ["ended"]
+
+
+def test_a_second_object_does_not_revive_an_answered_one(world):
+    world.events = [_meeting("only", 0, 20)]
+    world.now = BOUNDARY
+    assert world.done(world.read(), "join")["done"]["kind"] == "joined"
+    world.now = BOUNDARY + timedelta(minutes=10)
+    ending = world.done(world.read(), "mute", on=True)
+    assert ending["mode"] == "meet-none"
+    assert world.read() == ending
+
+
+def test_a_key_without_the_scope_is_refused(make_kernel, monkeypatch):
+    monkeypatch.setenv("HZ_FEATURES", f"{_push.FEATURE},{FEATURE}")
+    world = World(make_kernel, monkeypatch, scopes=("notice.reply",))
+    world.register()
+    world.events = [_meeting("current", -30, 0)]
+    assert world.act(world.read(), "mute", on=True).status_code == 403
+
+
+def test_with_the_feature_off_neither_route_is_there(make_kernel, monkeypatch):
+    monkeypatch.setenv("HZ_FEATURES", _push.FEATURE)
+    world = World(make_kernel, monkeypatch)
+    world.register()
+    assert world.client.get(READ, headers=world.widget).status_code == 404
+    assert world.client.post(ACT, content=b"{}").status_code == 404
+
+
+def test_the_countdown_replaces_the_calendar_notices():
+    kinds: list[NoticeKind] = []
+    withdrawn: list[str] = []
+    elapsed = iter([0.0, 0.0, 0.0, 0.0, 0.0, 1000.0])
+
+    class Notifications:
+        def enabled(self, kind):
+            kinds.append(kind)
+            return True
+
+        def recent(self, _limit):
+            return []
+
+    def read():
+        withdrawn.append("read")
+        raise AssertionError
+
+    source = WorkerReads(read, nullcontext, lambda: True)
+    run_reminders(source, Notifications(), monotonic=lambda: next(elapsed), sleep=lambda _: None)
+    assert (kinds, withdrawn) == ([], [])

@@ -67,7 +67,7 @@ TOKEN = re.compile(r"^[0-9a-f]{64,200}$")
 TOPIC = re.compile(r"^[A-Za-z0-9.-]{3,155}$")
 Platform = Literal["ios", "macos"]
 Environment = Literal["production", "sandbox"]
-ActionScope = Literal["notice.reply", "notice.decide", "share.send"]
+ActionScope = Literal["notice.reply", "notice.decide", "share.send", "attention"]
 """What a device's action key may do, each a separate switch in its registration (ADR 0181)."""
 ACTION_KEY = r"^[A-Za-z0-9_-]{43}$"
 
@@ -237,7 +237,7 @@ class PushDevice(BaseModel):
     registered: datetime
     action_key: str | None = Field(default=None, pattern=ACTION_KEY)
     """The device's Ed25519 public key for signed background actions (ADR 0181); None: it has none."""
-    action_scopes: list[ActionScope] = Field(default_factory=list[ActionScope], max_length=3)
+    action_scopes: list[ActionScope] = Field(default_factory=list[ActionScope], max_length=4)
     parent: str | None = Field(default=None, max_length=64)
     """The paired device (ADR 0046) that registered the action key: unpaired, the key stops working."""
     action_used: datetime | None = None
@@ -442,12 +442,15 @@ class Pusher:
         action_scopes: Sequence[str] = (),
         parent: str | None = None,
         replaceable: Callable[[PushDevice], bool] = lambda _: False,
+        *,
+        relay: bool = True,
     ) -> PushDevice:
         """Register a device, or rotate its token: the same device keeps its route.
 
         Each registration replaces the action key: one without it leaves the device without one. `parent` is the
         paired device that sends the registration, None for any other caller (ADR 0181). A key another caller
-        registered is replaced only when `replaceable` says its parent no longer stands.
+        registered is replaced only when `replaceable` says its parent no longer stands. With `relay` False the device
+        is kept here only: nothing is sent to the relay.
 
         Raises:
             HeinzelError: If the registration is malformed, would take another paired device's key, or the relay
@@ -474,7 +477,9 @@ class Pusher:
         except ValidationError as error:
             msg = f"The registration is invalid: {error.errors()[0]['loc'][0]}"
             raise HeinzelError(msg) from None
-        answer = self.relay().put_route(route, device.token, device.environment, device.topic)
+        answer = (
+            self.relay().put_route(route, device.token, device.environment, device.topic) if relay else RelayAnswer.SENT
+        )
         if answer is not RelayAnswer.SENT:
             msg = f"The push relay refused the device ({answer.value}); try again later"
             raise HeinzelError(msg)

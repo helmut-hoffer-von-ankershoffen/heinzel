@@ -14971,7 +14971,8 @@
               "enum": [
                 "notice.reply",
                 "notice.decide",
-                "share.send"
+                "share.send",
+                "attention"
               ],
               "type": "string"
             },
@@ -25698,11 +25699,12 @@
                   "enum": [
                     "notice.reply",
                     "notice.decide",
-                    "share.send"
+                    "share.send",
+                    "attention"
                   ],
                   "type": "string"
                 },
-                "maxItems": 3,
+                "maxItems": 4,
                 "type": "array"
               },
               {

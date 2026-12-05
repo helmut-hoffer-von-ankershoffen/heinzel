@@ -6,11 +6,12 @@ colour and sound from it with their own clock.
 
 import hashlib
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from heinzel.spec._calendar import Event
 from heinzel.spec._text import clean_text
@@ -33,23 +34,23 @@ class _Record(BaseModel):
 
 
 class Current(_Record):
-    title: str
+    title: str = Field(description="The running meeting's title.")
 
 
 class Next(_Record):
-    title: str
-    place: str | None = None
-    join: str | None = None
+    title: str = Field(description="The next meeting's title.")
+    place: str | None = Field(default=None, description="Where it is, if the calendar says.")
+    join: str | None = Field(default=None, description="Its https video link, if any.")
 
 
 class Speaker(_Record):
-    name: str = "Heinzel"
-    hat: str = "#0f766e"
+    name: str = Field(default="Heinzel", description="Who speaks the countdown's lines.")
+    hat: str = Field(default="#0f766e", description="The speaker's hat colour.")
 
 
 class Done(_Record):
-    kind: DoneKind
-    at: int
+    kind: DoneKind = Field(description="How the object ended.")
+    at: int = Field(description="When, in epoch seconds.")
 
 
 class State(_Record):
@@ -68,19 +69,42 @@ class State(_Record):
 class Object(_Record):
     """The countdown object exactly as the read route serves it."""
 
-    id: str
-    rev: int
-    mode: Mode
-    target: int
-    next_start: int | None
-    current: Current | None
-    next: Next | None
-    speaker: Speaker
-    told: bool
-    muted: bool
-    skip: bool
-    done: Done | None
-    can: list[Act]
+    id: str = Field(description="A digest naming this boundary, never the provider's event id.")
+    rev: int = Field(description="Raised by every action and calendar change.")
+    mode: Mode = Field(
+        description="The situation: free, in a meeting with or without a next one, or going to the next."
+    )
+    target: int = Field(description="What the clock counts to, in epoch seconds.")
+    next_start: int | None = Field(description="When the next meeting starts, in epoch seconds.")
+    current: Current | None = Field(description="The running meeting, if any.")
+    next: Next | None = Field(description="The next meeting, if any.")
+    speaker: Speaker = Field(description="Who speaks the lines.")
+    told: bool = Field(description="Whether others were told of a new time.")
+    muted: bool = Field(description="Whether sounds are off for this object.")
+    skip: bool = Field(description="Whether this object shows no window and makes no sound.")
+    done: Done | None = Field(description="How it ended; null while it counts.")
+    can: list[Act] = Field(description="The actions offered now.")
+
+
+class AttentionRead(BaseModel):
+    """What the countdown's read route serves."""
+
+    v: Literal[1] = Field(default=1, description="The body's version.")
+    object: Object | None = Field(default=None, description="The countdown now; null if there is none.")
+
+
+class AttentionAnswer(BaseModel):
+    """The HTTP status and body that answer one action."""
+
+    status: int = Field(description="The HTTP status.")
+    body: dict[str, JsonValue] = Field(description="The JSON body.")
+
+
+class CalendarEvents(BaseModel):
+    """The events around now from the connected calendar; `provider` is None while none is connected."""
+
+    provider: str | None = Field(default=None, description="The calendar adapter read; null while none is connected.")
+    events: list[Event] = Field(default_factory=list[Event], description="The events around now.")
 
 
 @dataclass(frozen=True)
@@ -96,7 +120,7 @@ class _Boundary:
 def plan(
     events: list[Event],
     now: datetime,
-    state: State | None = None,
+    state: State | Iterable[State] | None = None,
     *,
     provider: str = "",
     speaker: Speaker | None = None,
@@ -104,7 +128,7 @@ def plan(
     """The one countdown object to show at an aware instant, or None.
 
     `events` must include the meetings that ended within the last `LINGER`. All-day, declined and cancelled events
-    count as absent.
+    count as absent. `state` is one record or several, each for its own object.
 
     Raises:
         ValueError: If now is not timezone-aware.
@@ -113,9 +137,11 @@ def plan(
         msg = "now must have a timezone"
         raise ValueError(msg)
     instant = now.astimezone(UTC)
+    records = [state] if isinstance(state, State) else list(state or ())
+    known = {record.id: record for record in records}
     objects: list[Object] = []
     for boundary in _boundaries(_meetings(events), instant, provider):
-        held = state if state is not None and state.id == boundary.key else None
+        held = known.get(boundary.key)
         target = _target(boundary, held)
         opened = held is not None or instant >= target - HORIZON
         if opened and instant < target + LINGER:

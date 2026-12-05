@@ -39,7 +39,6 @@ from heinzel import (
     Notice,
     NoticeHelper,
     NoticeKind,
-    Notifications,
     ResolveWhen,
     Settings,
     clean_text,
@@ -49,6 +48,7 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat
 from heinzel.modules.system.notify import _chat, _device_action, _push, _resolve
 from heinzel.modules.system.notify import _policy as policy
+from heinzel.modules.system.notify._action_port import DeviceActionPort
 from heinzel.modules.system.notify._app_health import notify_checks
 from heinzel.modules.system.notify._channels import (
     SHOWN,
@@ -92,7 +92,7 @@ STALE = timedelta(hours=12)
 MAX_LOG_PROBLEM = 280
 
 
-class NotifyService(Notifications):
+class NotifyService(DeviceActionPort):
     """Records notices under the policy, and shows the due ones natively when no web app shows them."""
 
     def __init__(  # noqa: PLR0913 - the seams tests replace, all but the first three defaulted
@@ -781,26 +781,13 @@ class NotifyService(Notifications):
     ) -> _push.PushStatus:
         """Register a device for pushes, or rotate its token; with an action key only from a paired device (ADR 0181).
 
+        With `push_notices` off, only a key for actions that are on by themselves is taken, and the relay is not asked.
+
         Raises:
             HeinzelError: If the feature is off, or the registration is malformed or refused.
         """
-        if not self.push_feature():
-            raise HeinzelError(_push.NEEDS_FEATURE)
-        actions = self.actions
-        self.pusher.register(values, self._clock(), action_key, action_scopes, actions.parent(), actions.replaceable)
+        self.actions.register(values, action_key, action_scopes)
         return self.push_status()
-
-    def trust_paired(self, paired: Callable[[str, datetime], bool]) -> None:
-        """Learn whether a paired device still stands, from the web head (ADR 0181)."""
-        self.actions.paired = paired
-
-    def has_device_action(self, name: str) -> bool:
-        """Whether the background action `name` exists and push is on (ADR 0181)."""
-        return self.actions.has(name)
-
-    def device_action(self, name: str, headers: Mapping[str, str], body: bytes) -> _device_action.Answer:
-        """Run a background action a device's action key signed (ADR 0181); refused unless every check holds."""
-        return self.actions.run(name, headers, body)
 
     def push_unregister(self, device: str) -> _push.PushStatus:
         """Forget a device here and at the relay."""

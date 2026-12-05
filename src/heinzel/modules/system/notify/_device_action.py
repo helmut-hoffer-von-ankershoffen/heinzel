@@ -7,7 +7,8 @@ signature over `canonical`, the key was used or registered within `UNUSED_FOR`, 
 nonce was never seen, and the action's scope is switched on. Anything else refuses; a check that cannot be made
 refuses too.
 
-Dark behind the feature `push_notices`, like the rest of push.
+Dark behind the feature `push_notices`, like the rest of push, except an action with a preview feature of its own
+(the meeting countdown), which that feature switches instead; every check above applies to it too.
 """
 
 import contextlib
@@ -20,7 +21,7 @@ import re
 import secrets
 import threading
 import time
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -32,7 +33,7 @@ from pydantic import JsonValue, TypeAdapter
 
 from heinzel import CurrentUser, HeinzelError, Kernel
 from heinzel.kernel._logging import get_logger, log_event
-from heinzel.modules.system.notify._push import DEVICE, ActionScope, PushDevice, Pusher, b64, unb64
+from heinzel.modules.system.notify._push import DEVICE, NEEDS_FEATURE, ActionScope, PushDevice, Pusher, b64, unb64
 
 _EVENTS = get_logger("system.notify")
 
@@ -297,6 +298,8 @@ class DeviceAction:
 
     scope: ActionScope
     run: Callable[[PushDevice, bytes], Answer]
+    enabled: Callable[[], bool] | None = None
+    """The action's own preview feature, which then switches it instead of `push_notices`; None: push's."""
 
 
 ACTIONS: dict[str, DeviceAction] = {}
@@ -329,6 +332,8 @@ class DeviceActions:
         self.feature = feature
         self.clock = clock
         self.actions = actions
+        self.added: dict[str, DeviceAction] = {}
+        """Actions a head connected to this instance, beside the registered ones."""
         self.parent: Callable[[], str | None] = lambda: None
         """The paired device the current call came from, the parent of a key it registers."""
         self.paired: Callable[[str, datetime], bool] | None = None
@@ -351,14 +356,43 @@ class DeviceActions:
             return True
         return self.paired is not None and (device.parent is None or not self.paired(device.parent, device.registered))
 
+    def _find(self, name: str) -> DeviceAction | None:
+        action = self.added.get(name) or self.actions.get(name)
+        if action is None:
+            return None
+        return action if (action.enabled or self.feature)() else None
+
+    def without_push(self, scopes: Sequence[str]) -> bool:
+        """Whether a key with these scopes works with `push_notices` off: each has an action that is on by itself."""
+        own = {action.scope for action in self.added.values() if action.enabled is not None and action.enabled()}
+        return bool(scopes) and set(scopes) <= own
+
     def has(self, name: str) -> bool:
-        """Whether `name` is an action and the feature is on."""
-        return name in self.actions and self.feature()
+        """Whether `name` is an action and its features are on."""
+        return self._find(name) is not None
+
+    def add(self, name: str, scope: str, run: Callable[[str, bytes], Answer], enabled: Callable[[], bool]) -> None:
+        """Connect the action `name` to this instance: `run` gets the verified device's id and the signed body."""
+        checked = TypeAdapter(ActionScope).validate_python(scope)
+        self.added[name] = DeviceAction(checked, lambda device, body: run(device.device, body), enabled)
+
+    def register(self, values: dict[str, str], action_key: str | None, action_scopes: Sequence[str]) -> None:
+        """Register a device for pushes; with push off, only for a key whose actions work without it.
+
+        Raises:
+            HeinzelError: If the feature is off, or the registration is malformed or refused.
+        """
+        push = self.feature()
+        if not push and (action_key is None or not self.without_push(action_scopes)):
+            raise HeinzelError(NEEDS_FEATURE)
+        self.pusher.register(
+            values, self.clock(), action_key, action_scopes, self.parent(), self.replaceable, relay=push
+        )
 
     def run(self, name: str, headers: Mapping[str, str], body: bytes) -> Answer:
         """The action `name` for a request every check accepts, or the refusal."""
-        action = self.actions.get(name)
-        if action is None or not self.feature():
+        action = self._find(name)
+        if action is None:
             return HTTPStatus.NOT_FOUND, {"error": "Not found"}
         if self.paired is None:
             return HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Device actions are unavailable right now"}
