@@ -46,7 +46,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
-from heinzel import Check, HeinzelError, Kernel, NoticeKind, Notifications, Progress, ResolveWhen, __version__
+from heinzel import HeinzelError, Kernel, NoticeKind, Notifications, Progress, ResolveWhen, __version__
 from heinzel._phases import Phases
 from heinzel.kernel import (
     CORE_DISTRIBUTION,
@@ -101,7 +101,6 @@ from heinzel.modules.system.plugin._models import (
     PluginSettings,
     PluginShowcase,
     PluginUnpin,
-    RecordedPlugin,
     Source,
     plugin_kinds,
 )
@@ -198,7 +197,7 @@ class _PackageMutation:
     generation: str | None = None
 
 
-class PluginService:
+class PluginService(_restore.RecordedSet):
     """Lists, adds, removes, enables, disables and scaffolds plugins."""
 
     def __init__(  # noqa: PLR0913 - the injected services, then the optional collaborators by keyword
@@ -465,21 +464,6 @@ class PluginService:
             with contextlib.suppress(ValueError):  # a torn or hand-edited line costs that line, not the history
                 events.append(PluginEvent.model_validate_json(line))
         return events
-
-    # The recorded set: what the history says is installed, read back after a rebuilt environment dropped it (25i3).
-
-    def recorded(self) -> dict[str, str] | None:
-        """The history folded into `{distribution: requirement}`; None without a readable history (`_restore`)."""
-        return _restore.recorded(self._history_path())
-
-    def _missing(self, recorded: Mapping[str, str]) -> list[RecordedPlugin]:
-        """Each recorded plugin the environment doesn't have, with the requirement a restore adds it with."""
-        return _restore.missing(recorded, _restore.present(self._installation.requirements(), self.installed))
-
-    def missing_check(self) -> Check:
-        """Health: every plugin the history records is in the environment; else each one and the fix."""
-        recorded = self.recorded()
-        return _restore.missing_check(self._history_path(), recorded, lambda: self._missing(recorded or {}))
 
     def restore(self, *, confirm: bool = False) -> PluginRestore:
         """Show the recorded plugins the environment lacks; with `confirm`, add them back in one add run.
@@ -1569,22 +1553,6 @@ class PluginService:
             self._record("remove", canonicalize_name(distribution), version=version)
             self._remember_package_change(generation)
             return change
-
-    def _forget(self, name: str) -> PluginChange | None:
-        """Record the removal of a plugin the history has and the environment lacks; None for any other name.
-
-        Raises:
-            HeinzelError: If another plugin change runs, or a keep or skip was cut short: its plugin may only be away.
-        """
-        if name not in (self.recorded() or {}):
-            return None
-        with self._receipts.installing(), self._exclusive():
-            lacking = {p.distribution for p in self._missing(self.recorded() or {})}
-            if name not in lacking or any(_same(p.distribution, name) for p in self.installed()):
-                return None
-            require_settled(self._kernel.settings.state_dir)
-            self._record("remove", name)
-            return _restore.forgotten(self._kernel.settings.state_dir, name, self.installed())
 
     def enable(self, distribution: str) -> PluginChange:
         """Switch a disabled plugin's modules on again in your user configuration.
