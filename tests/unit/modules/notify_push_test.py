@@ -20,7 +20,6 @@ from heinzel.modules.system.notify._device_action import signed_headers as actio
 from heinzel.modules.system.notify._native import Native
 from heinzel.modules.system.notify._push import (
     FEATURE,
-    MAX_PAYLOAD,
     Pusher,
     RelayAnswer,
     b64,
@@ -28,6 +27,7 @@ from heinzel.modules.system.notify._push import (
     open_sealed,
     signed_headers,
 )
+from heinzel.modules.system.notify._push_payload import MAX_PAYLOAD
 
 pytestmark = pytest.mark.unit
 

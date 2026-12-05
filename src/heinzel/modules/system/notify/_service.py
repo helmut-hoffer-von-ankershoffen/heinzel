@@ -46,7 +46,7 @@ from heinzel import (
 from heinzel.kernel import KERNEL_SECTION, feature_enabled
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat
-from heinzel.modules.system.notify import _chat, _device_action, _notice_actions, _push, _resolve
+from heinzel.modules.system.notify import _chat, _push, _resolve
 from heinzel.modules.system.notify import _policy as policy
 from heinzel.modules.system.notify._action_port import DeviceActionPort
 from heinzel.modules.system.notify._app_health import notify_checks
@@ -149,17 +149,7 @@ class NotifyService(DeviceActionPort):
         self.pusher.on = lambda: self.push_feature() and (self._refresh_chat_settings or self._refresh_settings)().push
         self.push_feature: Callable[[], bool] = lambda: feature_enabled(settings, _push.FEATURE)
         """Whether the preview feature `push_notices` is on; `for_user` reads the person's files afresh."""
-        self.notice_actions = _notice_actions.NoticeActions(
-            self.pusher.directory, self.store.read, self._clock, self._acted
-        )
-        """Reply and decide from a notice, with the grants its pushes carry (ADR 0176 as amended by 0181)."""
-        self.actions = _device_action.DeviceActions(
-            self.pusher,
-            lambda: self.push_feature(),  # noqa: PLW0108
-            self._clock,
-            self.notice_actions.actions(),
-        )
-        """Background actions a device's action key signs (ADR 0181); `for_user` binds the paired devices."""
+        self.start_actions(self.store.read, self._clock)  # signed background actions (ADR 0181), bound by `for_user`
         self.push_in_background = True
         """Whether recording a notice pushes it in a thread; tests switch it off and call `post_push`."""
         self._push_thread = _push.Background()
@@ -190,8 +180,7 @@ class NotifyService(DeviceActionPort):
         service.problems = lambda: doctor_problems(kernel)
         service.self_chat = kernel.self_chat
         service.push_feature = _push.user_feature
-        service.actions.bind(kernel)
-        service.notice_actions.replier = _notice_actions.kernel_replier(kernel)
+        service.bind_actions(kernel)
         return service
 
     @property
@@ -762,24 +751,10 @@ class NotifyService(DeviceActionPort):
         self.pusher.clear(notices, lambda notice: notice.delivered_by is Delivery.WEB, self._clock())
         if self.is_watched():
             return 0  # the open web app shows them
-        pushed, to_mac = self.pusher.send(
-            notices, settings.pushes, event_route, self._clock(), self.notice_actions.offer
-        )
+        pushed, to_mac = self.pusher.send(notices, settings.pushes, event_route, self._clock(), self.offer)
         if to_mac:
             self.deliver(to_mac, Delivery.DAEMON)  # the Mac app showed it: the daemon's notifier doesn't again
         return pushed
-
-    def _acted(self, notice: str, device: str) -> None:
-        """A device acted on `notice` from its notification: clear it from the others, like a notice shown elsewhere."""
-
-        def clear() -> None:
-            if self._push_settings() is not None:
-                self.pusher.clear_acted(notice, device, self._clock())
-
-        if self.push_in_background:
-            threading.Thread(target=clear, name="hz-push-clear", daemon=True).start()
-        else:
-            clear()
 
     def kick_push(self) -> None:
         """Push in the background, so recording a notice never waits for the relay; one sender at a time."""

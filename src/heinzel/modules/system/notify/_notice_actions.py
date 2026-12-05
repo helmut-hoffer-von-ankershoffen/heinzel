@@ -38,7 +38,8 @@ from heinzel import CurrentUser, HeinzelError, Kernel, Notice, OperationLet
 from heinzel.kernel import PRIVATE_WRITE, CallIdentity
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system.notify._device_action import Answer, DeviceAction
-from heinzel.modules.system.notify._push import CHAT_ROUTE, GrantOffer, PushDevice, actions
+from heinzel.modules.system.notify._push import PushDevice
+from heinzel.modules.system.notify._push_payload import CHAT_ROUTE, GrantOffer, actions
 
 _EVENTS = get_logger("system.notify")
 
