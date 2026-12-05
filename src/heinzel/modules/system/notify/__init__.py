@@ -271,9 +271,23 @@ def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the a
 def push_unregister(
     service: NotifyService,
     device: Annotated[str, Field(description="The device's id, from `push`.", pattern=DEVICE.pattern)],
+    own: Annotated[
+        bool,
+        Field(description="The device switched itself off: forget it without refusing its id later."),
+    ] = False,
 ) -> PushStatus:
-    """Stop pushing to a device: forget it here and at the relay."""
-    return service.push_unregister(device)
+    """Remove a device: forget it here and at the relay, and refuse it until `push-allow`."""
+    return service.push_unregister(device, own=own)
+
+
+@module.operation(name="push-allow", read_only=False, heads={"cli", "web"}, agents="never")
+def push_allow(
+    service: NotifyService,
+    device: Annotated[str, Field(description="The removed device's id, from `push`.", pattern=DEVICE.pattern)],
+) -> PushStatus:
+    """Let a removed device register for pushes again."""
+    service.pusher.allow(device)
+    return service.push_status()
 
 
 @module.health

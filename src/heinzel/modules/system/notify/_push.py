@@ -260,6 +260,17 @@ class PushDeviceView(BaseModel):
     )
 
 
+class RemovedDevice(BaseModel):
+    """A device removed from the list: its registrations are refused until it is allowed again."""
+
+    device: str = Field(description="The device's own id.")
+    name: str = Field(description="What the app called it.")
+    platform: Platform = Field(description="`ios` (iPhone and iPad) or `macos`.")
+
+
+REMOVED = "This device was removed from the push list: choose Allow again in Settings > Notifications first"
+
+
 class PushStatus(BaseModel):
     """Whether notices also reach your devices as pushes, which kinds, and which devices."""
 
@@ -267,6 +278,9 @@ class PushStatus(BaseModel):
     on: bool = Field(description="Whether `[system.notify] push` is on.")
     kinds: dict[str, bool] = Field(description="Each kind of notice and whether it is pushed.")
     devices: list[PushDeviceView] = Field(description="The devices registered for pushes.")
+    removed: list[RemovedDevice] = Field(
+        default_factory=list[RemovedDevice], description="Devices removed from the list, refused until allowed again."
+    )
     detail: str = Field(description="How it stands, in words.")
 
 
@@ -373,7 +387,7 @@ class Pusher:
     def __init__(self, directory: Path, relay_url: str = RELAY_URL) -> None:
         """Keep the push state under `directory`; nothing is written until something registers."""
         self.directory = directory
-        self.ledger = SelfChatLedger(directory, "push", ("devices", "sent", "cleared", "install", "routes"))
+        self.ledger = SelfChatLedger(directory, "push", ("devices", "sent", "cleared", "install", "routes", "removed"))
         self.relay_url = relay_url
         self.on: Callable[[], bool] = lambda: False
         """Whether the person switched the relay on; the service sets it. Closed until then."""
@@ -478,6 +492,8 @@ class Pusher:
         """
         _check(values)
         _check_action(action_key, action_scopes, parent)
+        if any(d.device == values["device"] for d in self.removed()):
+            raise HeinzelError(REMOVED)
         known = {d.device: d for d in self.devices()}
         held = known.get(values["device"])
         if held is not None and held.action_key is not None and held.parent != parent and not replaceable(held):
@@ -505,11 +521,28 @@ class Pusher:
                 msg = f"The push relay refused the device ({answer.value}); try again later"
                 raise HeinzelError(msg)
         with self.ledger.locked() as state:
-            state["devices"].pop(device.device, None)
-            state["devices"][device.device] = device.model_dump_json()
             if on:
                 state["routes"][route] = _route_digest(device)
+            removed = device.device in state["removed"]  # removed while the relay was asked: `sync` takes the route
+            if not removed:
+                state["devices"].pop(device.device, None)
+                state["devices"][device.device] = device.model_dump_json()
+        if removed:
+            raise HeinzelError(REMOVED)
         return device
+
+    def removed(self) -> list[RemovedDevice]:
+        """The devices whose registrations are refused."""
+        if not self.ledger.path.exists():
+            return []
+        with self.ledger.locked() as state:
+            return [RemovedDevice.model_validate_json(text) for text in state["removed"].values()]
+
+    def allow(self, device: str) -> None:
+        """Let a removed device register again; it appears in the list once its app does."""
+        if self.ledger.path.exists():
+            with self.ledger.locked() as state:
+                state["removed"].pop(device, None)
 
     def sync(self) -> None:
         """Run `_sync`; never raises, since a push never costs a notice."""
@@ -556,14 +589,20 @@ class Pusher:
             state["routes"].pop(route, None)
         return True
 
-    def unregister(self, device: str) -> bool:
-        """Forget a device here and, if it has a route there, at the relay; whether it was registered."""
+    def unregister(self, device: str, *, own: bool = False) -> bool:
+        """Forget a device here and, if it has a route there, at the relay; whether it was registered.
+
+        Unless `own` (the device switched itself off, and its app dropped this id), its id is refused from now on.
+        """
         found = next((d for d in self.devices() if d.device == device), None)
         if found is None:
             return False
         self._track()
         with self.ledger.locked() as state:
             state["devices"].pop(found.device, None)
+            if not own:
+                entry = RemovedDevice(device=found.device, name=found.name, platform=found.platform)
+                state["removed"][found.device] = entry.model_dump_json()
             routed = found.route in state["routes"]
         if routed:
             self._delete_route(self.relay(), found.route)
@@ -668,7 +707,9 @@ class Pusher:
         return answer
 
 
-def status(feature: bool, settings: "NotifySettings", registered: Sequence[PushDevice]) -> PushStatus:
+def status(
+    feature: bool, settings: "NotifySettings", registered: Sequence[PushDevice], removed: Sequence[RemovedDevice] = ()
+) -> PushStatus:
     """Whether notices are pushed, which kinds, to which devices; never a token or key."""
     kinds = {kind.value: settings.pushes(kind) for kind in NoticeKind if kind is not NoticeKind.TEST}
     devices = [
@@ -689,7 +730,9 @@ def status(feature: bool, settings: "NotifySettings", registered: Sequence[PushD
         detail = "No device is registered: turn on push in the Heinzel app on your iPhone, iPad or Mac."
     else:
         detail = f"Notices are pushed to {len(devices)} device{'s' if len(devices) != 1 else ''}."
-    return PushStatus(feature=feature, on=settings.push, kinds=kinds, devices=devices, detail=detail)
+    return PushStatus(
+        feature=feature, on=settings.push, kinds=kinds, devices=devices, removed=list(removed), detail=detail
+    )
 
 
 class Background:

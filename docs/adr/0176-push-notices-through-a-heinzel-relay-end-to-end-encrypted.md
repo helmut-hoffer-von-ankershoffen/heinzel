@@ -138,6 +138,12 @@ removing this device's row) forgets the workspace's key in the app and unregiste
 route at the relay; a `410` drops it too. After a reinstall (the Keychain outlives the app, its storage does not) the
 app forgets every key and makes new ones.
 
+**Removal sticks.** A device removed from the list (Settings or `push-unregister`) is remembered by its device id, and
+its registrations are refused, action key included, until the person chooses Allow again (`push-allow`). A device
+switching itself off sends `own`, because its app forgets that id, so it is not listed. The block follows the app's
+device id, not the hardware: switching push off and on again on the device, or reinstalling, makes a new id. It is not
+revocation; unpairing the device is.
+
 **Which notices, when, shown once.** Everything that pops up today is also pushed under the same policy (kinds, quiet
 mode, working hours, rate limit); `[system.notify] push` switches the relay and pushing on (off by default) and
 `push_<kind>` each kind (on by default). A notice is pushed when it is due, unless a head watches (the open web app

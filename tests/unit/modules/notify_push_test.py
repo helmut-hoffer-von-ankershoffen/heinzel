@@ -641,3 +641,51 @@ def test_a_token_rotated_while_off_is_the_one_registered_when_switched_on(make, 
 def test_push_is_never_used_without_the_preview_feature(make, relay):
     service = make(feature=False)
     assert service.pusher.on() is False
+
+
+def test_a_removed_device_cannot_register_until_allowed_again(make, relay):
+    service = make()
+    phone = Device()
+    _register(service, phone)
+    status = service.push_unregister(phone.device)
+    assert status.devices == []
+    assert [(d.device, d.name) for d in status.removed] == [(phone.device, "Test iPhone")]
+    with pytest.raises(HeinzelError, match="Allow again"):
+        _register(service, phone, token="cd" * 32)  # the app's next launch
+    assert relay.routes == {}
+    assert service.pusher.devices() == []
+    service.pusher.allow(phone.device)
+    assert service.push_status().removed == []
+    assert relay.routes == {}, "allowing sends nothing by itself"
+    _register(service, phone)
+    assert len(relay.routes) == 1
+
+
+def test_a_removed_device_is_refused_while_push_is_off_and_gets_no_action_key(make, relay):
+    service = make(push=False)
+    service.actions.parent = lambda: "paired-app"
+    phone = Device()
+    _register(service, phone)
+    service.push_unregister(phone.device)
+    with pytest.raises(HeinzelError, match="Allow again"):
+        service.push_register(
+            action_key=b64(ed25519.Ed25519PrivateKey.generate().public_key().public_bytes_raw()),
+            action_scopes=["notice.reply"],
+            device=phone.device,
+            name="Test iPhone",
+            platform="ios",
+            environment="production",
+            topic="team.example.app",
+            token=TOKEN,
+            public_key=phone.public,
+        )
+    assert service.pusher.action_device(phone.device) is None
+
+
+def test_a_device_that_switched_itself_off_is_not_listed_as_removed(make, relay):
+    service = make()
+    phone = Device()
+    _register(service, phone)
+    assert service.push_unregister(phone.device, own=True).removed == []
+    _register(service, phone)
+    assert len(service.push_status().devices) == 1

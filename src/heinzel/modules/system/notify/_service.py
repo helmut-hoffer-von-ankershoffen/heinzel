@@ -766,7 +766,7 @@ class NotifyService(Notifications):
         """Whether notices are pushed, which kinds, to which devices; never a token or key."""
         settings = (self._refresh_chat_settings or self._refresh_settings)()
         self.kick_push()  # Settings asks right after switching: register or remove the routes now
-        return _push.status(self.push_feature(), settings, self.pusher.devices())
+        return _push.status(self.push_feature(), settings, self.pusher.devices(), self.pusher.removed())
 
     def push_register(
         self, *, action_key: str | None = None, action_scopes: Sequence[str] = (), **values: str
@@ -794,9 +794,9 @@ class NotifyService(Notifications):
         """Run a background action a device's action key signed (ADR 0181); refused unless every check holds."""
         return self.actions.run(name, headers, body)
 
-    def push_unregister(self, device: str) -> _push.PushStatus:
-        """Forget a device here and at the relay."""
-        self.pusher.unregister(device)
+    def push_unregister(self, device: str, *, own: bool = False) -> _push.PushStatus:
+        """Forget a device here and at the relay; unless it switched itself off, refuse it until allowed again."""
+        self.pusher.unregister(device, own=own)
         return self.push_status()
 
     def _end_leftover_instances(self, *, install: bool = True) -> None:
