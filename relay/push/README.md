@@ -62,3 +62,10 @@ Put TLS in front of it; set `TRUST_PROXY=1` only when that proxy sets `X-Forward
    `APNS_KEY`, `APNS_KEY_ID` and `APNS_TEAM_ID` from `~/.appstoreconnect/apns`, piped on stdin, never printed.
    `./deploy.sh deploy` and `./deploy.sh secrets` run one half.
 4. Send one push to a TestFlight build and check it arrives.
+
+### How the Worker was deployed
+
+Not with `deploy.sh`: with the signed-in `cf` CLI (`cf deploy`), from a `cloudflare.config.ts` converted by hand from
+`wrangler.toml` in a scratch directory. That file is not in this repository: `wrangler.toml` stays the one config of
+record, so convert it again after changing it. `deploy.sh` uses wrangler, which has its own sign-in; it does not use
+`cf`'s. With `cf`, the three secrets are set by `cf workers secrets bulk --worker heinzel-push-relay --secrets @FILE`.
