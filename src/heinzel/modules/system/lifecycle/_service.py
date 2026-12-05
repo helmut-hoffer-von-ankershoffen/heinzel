@@ -8,6 +8,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.lifecycle._profile",
     "heinzel.modules.system.lifecycle._recovery_launcher",
     "heinzel.modules.system.lifecycle._user_web",
+    "heinzel.modules.system.lifecycle._web_removal",
 ]
 
 import json
@@ -71,6 +72,7 @@ from heinzel.modules.system.lifecycle._web_models import (
     schedule_of,
 )
 from heinzel.modules.system.lifecycle._web_registration import MAX_PORT, WEB_SERVICE_LABEL, WebRegistration
+from heinzel.modules.system.lifecycle._web_removal import remove_owned_integration
 from heinzel.ports import ServiceManager
 
 LABEL = WEB_SERVICE_LABEL
@@ -1017,7 +1019,7 @@ class WebService(WebRegistration):
         if record:
             self._stop_owned(record, fence=fence if token is not None else None)
 
-    def uninstall(self) -> WebChange:
+    def uninstall(self, *, progress: Progress | None = None) -> WebChange:
         """Remove exact owned integration under one exclusive lifecycle writer.
 
         Raises:
@@ -1027,7 +1029,7 @@ class WebService(WebRegistration):
             with MaintenanceLocks((host_maintenance_lock(self.prefix), self.directory / "lifecycle.lock")) as locks:
                 return self._transition("retire", locks=locks)
         with private_lock(self.directory / "lifecycle.lock"):
-            return self._uninstall()
+            return self._uninstall(progress=progress)
 
     def _integration_absent(self) -> bool:
         for path in (self.marker, self.unit, self.launcher):
@@ -1089,7 +1091,7 @@ class WebService(WebRegistration):
                 raise HeinzelError(msg)
             self._sleep(min(STOP_POLL_SECONDS, remaining))
 
-    def _uninstall(self) -> WebChange:
+    def _uninstall(self, *, progress: Progress | None = None) -> WebChange:
         """Unload only the exact owned OS service before removing its definition, preserving user data.
 
         Raises:
@@ -1101,13 +1103,8 @@ class WebService(WebRegistration):
         if record is None:
             msg = "The web service is unowned or changed; nothing was removed."
             raise HeinzelError(msg)
-        self._stop_owned(record)
-        self.unit.unlink()
-        self.launcher.unlink()
-        self.marker.unlink()
-        if self._reload_failed():
-            msg = "Web integration was removed but systemd reload failed; inspect your user manager."
-            raise HeinzelError(msg)
+        files = (self.unit, self.launcher, self.marker)
+        remove_owned_integration(progress, lambda: self._stop_owned(record), files, self._reload_failed)
         return WebChange(changed=True, status=self.status())
 
     def _stop_owned(self, record: dict[str, JsonValue], *, fence: Callable[[], None] | None = None) -> None:

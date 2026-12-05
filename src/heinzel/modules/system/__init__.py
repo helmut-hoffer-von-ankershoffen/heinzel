@@ -450,10 +450,24 @@ def keep(
 
 
 @module.operation(read_only=False, heads={"cli"}, audience="everyday")
-def uninstall() -> UninstallResult:
-    """Uninstall the verified Heinzel tool offline, keeping your data and configuration."""
+def uninstall(
+    *,
+    dry_run: Annotated[bool, Field(description="Show what would go and what would stay; change nothing.")] = False,
+    yes: Annotated[bool, Field(description="Do not ask for confirmation at a terminal.")] = False,
+) -> UninstallResult:
+    """Uninstall the verified Heinzel tool offline, keeping your data and configuration.
+
+    The command line answers `hz system uninstall` itself, before discovery (ADR 0131): it previews and asks. This
+    operation documents its options; reached any other way it takes none of them.
+
+    Raises:
+        HeinzelError: If an option of the command line is given, or the removal refuses.
+    """
     from heinzel.modules.system._uninstall import uninstall_installation  # noqa: PLC0415 - only explicit offline removal
 
+    if dry_run or yes:
+        msg = "Put the options directly after the command: `hz system uninstall --dry-run`."
+        raise HeinzelError(msg)
     return uninstall_installation()
 
 

@@ -60,5 +60,12 @@ class DaemonPackageHandoverRecovery:
     resume: Callable[[tuple[str, str, str], str], dict[str, JsonValue]]
 
 
+@dataclass(frozen=True, slots=True)
+class DaemonInterruptedUpdateRecovery:
+    """Candidate console for an interrupted 0.9.54 installation with a broken checkpoint."""
+
+    plan: Callable[[], dict[str, JsonValue]]
+
+
 # The kernel path stays the home of every class and function (pickles, resident processes).
 _publish_namespace(globals(), "heinzel.kernel._daemon_recovery")

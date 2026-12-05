@@ -19,6 +19,7 @@ pytestmark = pytest.mark.unit
         ["plan", "extra"],
         ["package-handover"],
         ["package-handover", "--confirm", "a" * 64],
+        ["interrupted-update", "--confirm", "a" * 64],
         ["restore"],
         ["retire", "--target", "/foreign"],
     ],
@@ -365,3 +366,12 @@ def test_package_handover_uses_only_its_candidate_recovery_port(monkeypatch, cap
     assert head.main([*args, "--confirm", digest]) == 0
     assert calls == [(incident, digest)]
     assert '"status": "awaiting-scheduled-tick"' in capsys.readouterr().out
+
+
+def test_interrupted_update_dispatches_the_read_only_candidate_port(monkeypatch, capsys):
+    from heinzel.kernel._daemon_recovery import DaemonInterruptedUpdateRecovery
+
+    result = {"status": "assessment-only", "digest": "a" * 64}
+    monkeypatch.setattr(head, "_interrupted_update_recovery", lambda: DaemonInterruptedUpdateRecovery(lambda: result))
+    assert head.main(["interrupted-update"]) == 0
+    assert '"status": "assessment-only"' in capsys.readouterr().out
