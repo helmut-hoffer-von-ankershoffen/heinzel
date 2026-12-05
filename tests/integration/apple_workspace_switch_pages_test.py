@@ -114,10 +114,6 @@ def test_authenticated_recovery_keeps_the_same_draft_route_and_does_not_repeat_w
     assert set(requests) == {"GET"}
 
 
-def test_legacy_profile_menu_opens_the_native_chooser_without_duplicating_the_new_menu(switch_probe: Path) -> None:
-    subprocess.run([str(switch_probe), "legacy-menu"], check=True, timeout=scaled(15))
-
-
 def test_remote_monitor_confirms_loss_suspends_and_discards_late_results(switch_probe: Path) -> None:
     subprocess.run([str(switch_probe), "remote-monitor"], check=True, timeout=scaled(15))
 

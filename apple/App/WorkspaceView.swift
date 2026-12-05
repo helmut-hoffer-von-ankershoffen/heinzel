@@ -134,9 +134,6 @@ struct WorkspaceView: WebRepresentable {
         let chrome = "mobileWorkspace: true, albumRelease: true,"
         #endif
         #endif
-        configuration.userContentController.addUserScript(WKUserScript(
-            source: WorkspaceLegacyProfileMenu.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true
-        ))
         let pushMember = PushNotifications.enabledInBuild ? "push," : ""
         let connection = endpoint.origin.scheme == "https"
             ? "remoteWorkspace: true,"
