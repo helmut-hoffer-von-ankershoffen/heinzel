@@ -10,7 +10,7 @@ implemented-by: 38
 
 # 0037: Plugins bring playbooks: asset types with discovery hints, template contracts and recommended settings
 
-*Since 0051 the module is `heinzel`: read `hz workflow` as `hz heinzel` and `[workflow]` as `[heinzel]`.*
+*Since 0051 the module is `heinzel`: read the `workflow` commands as `hz heinzel` and `[workflow]` as `[heinzel]`.*
 
 ## Context and Problem Statement
 
@@ -35,13 +35,13 @@ this one); this record decides only what a playbook is, how the core collects it
 
 - **A `PlaybookLet` declared with `module.playbook(...)`, consumed by the `workflow` module, walked by a setup step**
   (chosen)
-- **Template contracts shipped in the core** (`hz workflow new --template weekly-report`): the first slice did this;
+- **Template contracts shipped in the core** (`workflow new --template weekly-report`): the first slice did this;
   it puts a kind of team work into the core, against the maintainer's decision.
 - **Playbooks as files a plugin's package carries, found by convention** (`<package>/playbook.yaml`): another format
   and loader beside contracts, with no place for typed validation at import and nothing the capability matrix or the
   kernel's let listing would see.
 - **Each plugin writes its own setup step and templates by hand**: every plugin re-implements discovery, filling
-  placeholders and applying defaults, and `hz workflow` can't list what is on offer.
+  placeholders and applying defaults, and `workflow` can't list what is on offer.
 
 ## Decision Outcome
 
@@ -62,13 +62,13 @@ them without the core knowing what they are about.
 - **Templates.** A `ContractTemplate` is a contract's text with `{{asset:<type>}}` placeholders, which must sit in
   double-quoted strings in the frontmatter (refused anywhere else: unquoted they could add keys, in the body they
   would reach the agent's instructions). A template with an active `schedule` is refused: when a contract runs on the
-  daemon is the person's decision. `hz workflow new <name> --template <module>:<template> --asset <type>=<ref>` fills
+  daemon is the person's decision. `workflow new <name> --template <module>:<template> --asset <type>=<ref>` fills
   the placeholders in one pass, each reference cleaned and JSON-escaped, sets the name in the frontmatter, and refuses
-  a result `hz workflow check` would reject. A placeholder left unfilled is an error (`HZC025`) until the person names
+  a result `workflow check` would reject. A placeholder left unfilled is an error (`HZC025`) until the person names
   the asset, so the contract isn't ready.
 - **Consumer.** The built-in `workflow` module consumes the let: contracts are its concept (ADR 0021), and a
   playbook is inert when it is disabled, because the setup step's `PlaybookSetup` is then unavailable. It lists
-  playbooks (`hz workflow playbooks`), runs hints (`hz workflow discover`, CLI and MCP only) and provides
+  playbooks (`workflow playbooks`), runs hints (`workflow discover`, CLI and MCP only) and provides
   `PlaybookSetup`. One failing hint is its own problem; an unbound capability is reported once, with its fix.
 - **Reads declared by data.** Hints, like contract inputs, are reads declared by data rather than code. They go
   through `Kernel.handle_for` as a read-only job of `workflow` named `discover-<module>` that declares just that
@@ -84,7 +84,7 @@ them without the core knowing what they are about.
   template, written only when confirmed under a name the person may change; an existing contract is left alone. A
   module with its own step passes `setup=False` and asks for `PlaybookSetup` in it.
 - **The asset a contract keeps.** `kept_by` names the template whose output keeps an asset true. Drafts stay local
-  in this version; the success measure of ADR 0021 (`hz workflow sent --ref`) reads the approved version from where
+  in this version; the success measure of ADR 0021 (`workflow sent --ref`) reads the approved version from where
   the asset lives.
 
 ### Consequences

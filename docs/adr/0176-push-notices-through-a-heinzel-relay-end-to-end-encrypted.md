@@ -88,14 +88,18 @@ the apps CryptoKit's `HPKE` (`Curve25519_SHA256_ChachaPoly`); a fixture made by 
 minutes ahead), and for a notice
 its id, title, body (cut to fit), the Heinzel's name, route, kind and the actions offered; for `clear` the ids seen.
 
-**Relay API** (`https://push.heinzel.team/v1`, in `relay/push/`: one implementation. The supported deployment is a
+**Relay API** (`https://push.heinzel.team/v1`, in `relay/push/`): one implementation. The supported deployment is a
 Cloudflare Worker on the custom domain `push.heinzel.team` (no `workers.dev` address, no request logs). Cloudflare
 documents Worker subrequests over HTTP/1.1 and APNs takes HTTP/2 only, so this record first ruled the Worker out; a
-throwaway Worker deployed on 2026-12-05 then reached APNs, 4 of 4 requests answered `403 InvalidProviderToken`, APNs'
-own refusal of a test token. All state lives in one SQLite-backed Durable Object, whose storage calls are synchronous,
+throwaway Worker then reached APNs, 4 of 4 requests answered `403 InvalidProviderToken`, APNs'
+own refusal of a test token.
+
+The Worker keeps all its state in one SQLite-backed Durable Object, whose storage calls are synchronous,
 so limits and the replay check are exact; KV, eventually consistent, is not used. It fits the Workers Free plan, which
 offers only SQLite-backed Durable Objects. A small container with Node's HTTP/2 client, counters in memory, is the
-fallback.) Every request but enrolment is
+fallback.
+
+Every request but enrolment is
 signed by the install: Ed25519 over method, path, timestamp and the body's SHA-256, within five minutes, in canonical
 base64url only (the last character's unused bits must be zero, so a signature has one spelling), each signature
 accepted once (remembered for ten minutes; a replay answers 409), at most 120 signed requests a minute per install
@@ -132,7 +136,9 @@ devices, default off) is the one switch for access to the relay, for new and exi
 feature gates it while dark. Off, hz does not enrol, register a route or push. A device may still register with hz over
 the paired connection, so its action key ([0181](0181-a-paired-devices-action-key-signs-background-actions.md)) works;
 it is kept on this machine only. Switched on, hz registers the routes of the devices it holds, without the apps
-registering again. Switched off, hz removes the routes it registered (the only requests sent while off), retrying until
+registering again.
+
+Switched off, hz removes the routes it registered (the only requests sent while off), retrying until
 the relay confirms; this includes routes registered before the switch existed. Both happen when Settings next reads the
 push status or at the daemon's next tick. The install's enrolment is not withdrawn: the relay has no request for that,
 and an unused install key expires after 90 days.
