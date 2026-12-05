@@ -89,10 +89,13 @@ minutes ahead), and for a notice
 its id, title, body (cut to fit), the Heinzel's name, route, kind and the actions offered; for `clear` the ids seen.
 
 **Relay API** (`https://push.heinzel.team/v1`, in `relay/push/`: one implementation. The supported deployment is a
-small container with Node's HTTP/2 client, which keeps counters and seen signatures in one process, so limits and the
-replay check are exact. The Cloudflare Worker variant is not supported: APNs takes HTTP/2 only and Cloudflare documents
-Worker subrequests over HTTP/1.1, and its KV is eventually consistent, so its limits and replay check are only
-approximate: two edges can each accept the same signature once.) Every request but enrolment is
+Cloudflare Worker on the custom domain `push.heinzel.team` (no `workers.dev` address, no request logs). Cloudflare
+documents Worker subrequests over HTTP/1.1 and APNs takes HTTP/2 only, so this record first ruled the Worker out; a
+throwaway Worker deployed on 2026-12-05 then reached APNs, 4 of 4 requests answered `403 InvalidProviderToken`, APNs'
+own refusal of a test token. All state lives in one SQLite-backed Durable Object, whose storage calls are synchronous,
+so limits and the replay check are exact; KV, eventually consistent, is not used. It fits the Workers Free plan, which
+offers only SQLite-backed Durable Objects. A small container with Node's HTTP/2 client, counters in memory, is the
+fallback.) Every request but enrolment is
 signed by the install: Ed25519 over method, path, timestamp and the body's SHA-256, within five minutes, in canonical
 base64url only (the last character's unused bits must be zero, so a signature has one spelling), each signature
 accepted once (remembered for ten minutes; a replay answers 409), at most 120 signed requests a minute per install
@@ -117,7 +120,9 @@ transport error included, answers 500 or 502 without detail.
   notice id, the same for every device, so a later push replaces an earlier one.
 - Rate limits: 20 enrolments an hour per address (behind a trusted proxy, the right-most forwarded address), 300
   pushes an hour and 3,000 a day per install, 60 an hour per route; answers 429 with `Retry-After`. Bodies over 4 KB
-  are refused. The container keeps counters and seen signatures in memory, routing in one 0600 file.
+  are refused, the stream cancelled at the first byte too many. An IPv6 address counts by its /64. The Worker keeps
+  counters, seen signatures and routing in its Durable Object's SQLite; the container keeps counters and seen
+  signatures in memory, routing in one 0600 file.
 - APNs `410 Unregistered` or `BadDeviceToken` deletes the route and answers `410`: hz then drops the device.
 - The relay stores no payload, keeps no request logs (observability off, no `console` in its sources) and holds the
   APNs key, its key id and team id as Worker secrets; none of them is in the repository.

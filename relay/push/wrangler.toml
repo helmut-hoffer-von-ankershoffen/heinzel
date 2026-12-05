@@ -1,10 +1,13 @@
-# The Heinzel push relay (ADR 0176). Not deployed from this repository's CI: the owner deploys it once the APNs key
-# exists (README.md). Secrets: APNS_KEY (the .p8 file's contents), APNS_KEY_ID, APNS_TEAM_ID. The key is
-# Production-only and topic-specific: the relay accepts production routes of APNS_TOPIC only.
+# The Heinzel push relay (ADR 0176) as a Cloudflare Worker at push.heinzel.team. Not deployed from this repository's
+# CI: the owner deploys it (README.md, deploy.sh). Secrets: APNS_KEY (the .p8 file's contents), APNS_KEY_ID,
+# APNS_TEAM_ID. The key is Production-only and topic-specific: the relay accepts production routes of APNS_TOPIC only.
 name = "heinzel-push-relay"
 main = "src/worker.js"
 compatibility_date = "2026-11-01"
+
+# Only the custom domain: no *.workers.dev address, no preview URLs.
 workers_dev = false
+preview_urls = false
 routes = [{ pattern = "push.heinzel.team", custom_domain = true }]
 
 # No request logs, no traces: the relay keeps nothing of a request but routing.
@@ -15,7 +18,20 @@ APNS_TOPIC = "team.heinzel.apple"
 
 [observability]
 enabled = false
+head_sampling_rate = 0
 
-[[kv_namespaces]]
-binding = "RELAY"
-id = "REPLACE_WITH_THE_KV_NAMESPACE_ID"
+[observability.logs]
+enabled = false
+
+[observability.issues]
+enabled = false
+
+# All state in one SQLite-backed Durable Object (the only kind the Workers Free plan offers): exact limits and replay
+# check, no namespace to create by hand.
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "Relay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Relay"]
