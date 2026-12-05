@@ -17,6 +17,7 @@ from heinzel.kernel import (
     HostServiceManager,
     parse_duration,
 )
+from heinzel.kernel._daemon_recovery import DaemonInterruptedUpdateRecovery
 from heinzel.modules.system.daemon._maintenance import SystemHostServiceManager
 from heinzel.modules.system.daemon._models import (
     DaemonSettings,
@@ -126,6 +127,18 @@ def _package_recovery_port(service: DaemonService, kernel: Kernel) -> DaemonPack
 
 
 module.service(DaemonPackageHandoverRecovery, _package_recovery_port)
+
+
+def _interrupted_update_port(service: DaemonService) -> DaemonInterruptedUpdateRecovery:
+    """Expose the read-only legacy repair assessment to the dedicated console."""
+    from heinzel.modules.system.daemon._interrupted_update_recovery import (  # noqa: PLC0415 - explicit recovery only
+        InterruptedUpdateRecovery,
+    )
+
+    return DaemonInterruptedUpdateRecovery(InterruptedUpdateRecovery(service).plan)
+
+
+module.service(DaemonInterruptedUpdateRecovery, _interrupted_update_port)
 module.service(DaemonInstallationLifecycle, _installation_lifecycle)
 
 INTERVAL_PATTERN = r"^[1-9][0-9]*m$|^1h$"

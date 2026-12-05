@@ -12,6 +12,7 @@ DaemonRecoveryPlan = _daemon_recovery.DaemonRecoveryPlan
 DaemonRecoveryResult = _daemon_recovery.DaemonRecoveryResult
 DaemonLegacyRecovery = _daemon_recovery.DaemonLegacyRecovery
 DaemonPackageHandoverRecovery = _daemon_recovery.DaemonPackageHandoverRecovery
+DaemonInterruptedUpdateRecovery = _daemon_recovery.DaemonInterruptedUpdateRecovery
 
 # Explicit re-exports advertise the historical API to static consumers. Runtime imports share the moved module's
 # globals, so a patch set at either path reaches every caller.
