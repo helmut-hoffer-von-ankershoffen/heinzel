@@ -10,10 +10,17 @@ refuses too.
 Dark behind the feature `push_notices`, like the rest of push.
 """
 
+import contextlib
+import fcntl
 import hashlib
+import json
 import logging
+import os
 import re
-from collections.abc import Callable, Mapping
+import secrets
+import threading
+import time
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -21,11 +28,10 @@ from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ed25519
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 
 from heinzel import CurrentUser, HeinzelError, Kernel
 from heinzel.kernel._logging import get_logger, log_event
-from heinzel.kernel.session._self_chat import SelfChatLedger
 from heinzel.modules.system.notify._push import DEVICE, ActionScope, PushDevice, Pusher, b64, unb64
 
 _EVENTS = get_logger("system.notify")
@@ -40,11 +46,18 @@ UNUSED_FOR = timedelta(days=30)
 TOUCH_EVERY = timedelta(hours=1)
 MAX_BODY = 16 * 1024
 MAX_NONCES = 400
-"""Nonces kept at once, under the ledger's bound of 500: when full, a request is refused, never a nonce forgotten."""
+"""Nonces kept at once: when full, a request is refused, never a nonce forgotten."""
+MAX_NONCES_PER_DEVICE = 100
+"""Nonces one device may hold at once, so one device can't fill the store for the others."""
+MAX_STORE_BYTES = 64 * 1024
+LOG_EVERY = 60.0
+"""Seconds between two warnings of the same refusal; the ones between are counted into the next."""
 ACTION_NAME = re.compile(r"^[a-z][a-z-]{0,31}$")
 NONCE = re.compile(r"^[A-Za-z0-9_-]{22,64}$")
 SIGNATURE = re.compile(r"^[A-Za-z0-9_-]{86}$")
 TIMESTAMP = re.compile(r"^[0-9]{1,12}$")
+WEB_AUDIENCE = "hz-web"
+"""The audience of a call the web head authenticated with a paired device's token."""
 REFUSED = "Refused: this device action isn't signed by a current key of a paired device"
 
 HEADER_DEVICE = "heinzel-device"
@@ -90,32 +103,106 @@ def signed_headers(  # noqa: PLR0913, PLR0917 - every part of what is signed
     }
 
 
+_NONCES = TypeAdapter(dict[str, int])
+
+
+class NonceStoreError(Exception):
+    """The nonce store can't be read safely: nothing is accepted and nothing is written until it can."""
+
+
 class NonceStore:
-    """Each accepted nonce, per device, until its timestamp is outside the window: a signature is accepted once."""
+    """Each accepted nonce, per device, until its timestamp is outside the window: a signature is accepted once.
+
+    Read strictly: a missing file is empty, anything else that can't be read or isn't what this wrote refuses, and a
+    store that failed to read is never written, so a damaged store can't forget a nonce.
+    """
 
     def __init__(self, directory: Path) -> None:
-        """Keep the nonces in `directory`/action.json, beside the push devices (0700, the file 0600)."""
-        self.ledger = SelfChatLedger(directory, "action", ("nonces",))
+        """Keep the nonces in `directory`/action-nonces.json, beside the push devices (0700, the file 0600)."""
+        self.directory = directory
+        self.path = directory / "action-nonces.json"
+
+    @contextlib.contextmanager
+    def _locked(self) -> Generator[None]:
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        descriptor = os.open(self.directory / "action-nonces.lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(descriptor, "w") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+    def _read(self) -> dict[str, int]:
+        try:
+            descriptor = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return {}
+        with os.fdopen(descriptor, "rb") as handle:
+            data = handle.read(MAX_STORE_BYTES + 1)
+        msg = "The device action nonce store is damaged"
+        if len(data) > MAX_STORE_BYTES:
+            raise NonceStoreError(msg)
+        try:
+            return _NONCES.validate_json(data, strict=True)
+        except ValueError:
+            raise NonceStoreError(msg) from None
+
+    def _write(self, nonces: dict[str, int]) -> None:
+        partial = self.directory / f".action-nonces.{os.getpid()}.{secrets.token_hex(6)}"
+        descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                json.dump(nonces, handle, separators=(",", ":"))
+                handle.flush()
+                os.fsync(handle.fileno())
+            partial.replace(self.path)
+        finally:
+            partial.unlink(missing_ok=True)
 
     def claim(self, device: str, nonce: str, timestamp: int, now: datetime) -> None:
-        """Record the nonce, or refuse a seen one, or refuse when the store is full.
+        """Record the nonce, or refuse a seen one, or refuse when the store or the device's share of it is full.
 
         Raises:
-            DeviceActionRefusedError: If the nonce was seen, or `MAX_NONCES` are kept and none has lapsed.
+            DeviceActionRefusedError: If the nonce was seen, or a cap is reached and no nonce under it has lapsed.
+            NonceStoreError: If the store can't be read safely; then nothing is written.
+            OSError: If the store can't be read or written.
         """
         current = int(now.timestamp())
-        with self.ledger.locked() as state:
-            nonces = state["nonces"]
-            for key in [k for k, until in nonces.items() if not until.isdigit() or int(until) < current]:
-                del nonces[key]
+        with self._locked():
+            nonces = {k: until for k, until in self._read().items() if until >= current}
             key = f"{device}:{nonce}"
             if key in nonces:
                 raise DeviceActionRefusedError(HTTPStatus.UNAUTHORIZED, "replay")
-            if len(nonces) >= MAX_NONCES:
+            mine = sum(k.startswith(f"{device}:") for k in nonces)
+            if len(nonces) >= MAX_NONCES or mine >= MAX_NONCES_PER_DEVICE:
                 raise DeviceActionRefusedError(
                     HTTPStatus.TOO_MANY_REQUESTS, "nonces full", "Too many device actions: try again in a few minutes"
                 )
-            nonces[key] = str(timestamp + int(WINDOW.total_seconds()) + 1)
+            nonces[key] = timestamp + int(WINDOW.total_seconds()) + 1
+            self._write(nonces)
+
+
+class _Warnings:
+    """At most one warning per reason every `LOG_EVERY` seconds, with how many were held back since."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._last: dict[str, float] = {}
+        self._held: dict[str, int] = {}
+
+    def warn(self, event: str, reason: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            if now - self._last.get(reason, -LOG_EVERY) < LOG_EVERY:
+                self._held[reason] = self._held.get(reason, 0) + 1
+                return
+            self._last[reason] = now
+            held = self._held.pop(reason, 0)
+        log_event(_EVENTS, event, level=logging.WARNING, problem=reason[:80], held_back=held)
+
+
+_WARNINGS = _Warnings()
 
 
 def _header(headers: Mapping[str, str], name: str, pattern: re.Pattern[str]) -> str:
@@ -158,10 +245,10 @@ class DeviceActionCheck:
         try:
             return self._verify(method, path, headers, body, scope)
         except DeviceActionRefusedError as refused:
-            log_event(_EVENTS, "notify.device_action.refused", level=logging.WARNING, problem=refused.reason)
+            _WARNINGS.warn("notify.device_action.refused", refused.reason)
             raise
         except Exception as exc:  # noqa: BLE001 - fail closed: a check that cannot be made refuses
-            log_event(_EVENTS, "notify.device_action.failed", level=logging.WARNING, problem=type(exc).__name__)
+            _WARNINGS.warn("notify.device_action.failed", type(exc).__name__)
             raise DeviceActionRefusedError(
                 HTTPStatus.SERVICE_UNAVAILABLE, type(exc).__name__, "Device actions are unavailable right now"
             ) from None
@@ -222,7 +309,9 @@ def paired_device(kernel: Kernel) -> str | None:
         context = kernel.resolve(CurrentUser).context()
     except HeinzelError:
         return None
-    return context.credential_id if context.authentication == "web-device" else None
+    if context.authentication != "web-device" or context.audience != WEB_AUDIENCE:
+        return None
+    return context.credential_id
 
 
 class DeviceActions:
@@ -235,26 +324,45 @@ class DeviceActions:
         clock: Callable[[], datetime],
         actions: Mapping[str, DeviceAction] = ACTIONS,
     ) -> None:
-        """No caller until `bind`: no registration gets an action key."""
+        """No caller and no paired devices until bound: no registration gets a key, no request is accepted."""
         self.pusher = pusher
         self.feature = feature
         self.clock = clock
         self.actions = actions
         self.parent: Callable[[], str | None] = lambda: None
         """The paired device the current call came from, the parent of a key it registers."""
+        self.paired: Callable[[str, datetime], bool] | None = None
+        """Whether a paired device still stands, from the web head (`trust_paired`); None until it says."""
 
     def bind(self, kernel: Kernel) -> None:
         """Know the caller through `kernel`."""
         self.parent = lambda: paired_device(kernel)
 
-    def run(
-        self, name: str, headers: Mapping[str, str], body: bytes, paired: Callable[[str, datetime], bool]
-    ) -> Answer:
+    def replaceable(self, device: PushDevice) -> bool:
+        """Whether a registration from another caller may replace `device`'s action key: its parent no longer stands.
+
+        Raises:
+            OSError: If the paired devices can't be read.
+            HeinzelError: If they are damaged.
+        """
+        if device.action_key is None:
+            return True
+        if self.clock() - max(device.registered, device.action_used or device.registered) > UNUSED_FOR:
+            return True
+        return self.paired is not None and (device.parent is None or not self.paired(device.parent, device.registered))
+
+    def has(self, name: str) -> bool:
+        """Whether `name` is an action and the feature is on."""
+        return name in self.actions and self.feature()
+
+    def run(self, name: str, headers: Mapping[str, str], body: bytes) -> Answer:
         """The action `name` for a request every check accepts, or the refusal."""
         action = self.actions.get(name)
         if action is None or not self.feature():
             return HTTPStatus.NOT_FOUND, {"error": "Not found"}
-        check = DeviceActionCheck(self.pusher, paired, NonceStore(self.pusher.directory), self.clock)
+        if self.paired is None:
+            return HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Device actions are unavailable right now"}
+        check = DeviceActionCheck(self.pusher, self.paired, NonceStore(self.pusher.directory), self.clock)
         try:
             device = check.verify(method="POST", path=PREFIX + name, headers=headers, body=body, scope=action.scope)
         except DeviceActionRefusedError as refused:

@@ -786,15 +786,21 @@ class NotifyService(Notifications):
         """
         if not self.push_feature():
             raise HeinzelError(_push.NEEDS_FEATURE)
-        parent = self.actions.parent() if action_key is not None else None
-        self.pusher.register(values, self._clock(), action_key=action_key, action_scopes=action_scopes, parent=parent)
+        actions = self.actions
+        self.pusher.register(values, self._clock(), action_key, action_scopes, actions.parent(), actions.replaceable)
         return self.push_status()
 
-    def device_action(
-        self, name: str, headers: Mapping[str, str], body: bytes, paired: Callable[[str, datetime], bool]
-    ) -> _device_action.Answer:
+    def trust_paired(self, paired: Callable[[str, datetime], bool]) -> None:
+        """Learn whether a paired device still stands, from the web head (ADR 0181)."""
+        self.actions.paired = paired
+
+    def has_device_action(self, name: str) -> bool:
+        """Whether the background action `name` exists and push is on (ADR 0181)."""
+        return self.actions.has(name)
+
+    def device_action(self, name: str, headers: Mapping[str, str], body: bytes) -> _device_action.Answer:
         """Run a background action a device's action key signed (ADR 0181); refused unless every check holds."""
-        return self.actions.run(name, headers, body, paired)
+        return self.actions.run(name, headers, body)
 
     def push_unregister(self, device: str) -> _push.PushStatus:
         """Forget a device here and at the relay."""

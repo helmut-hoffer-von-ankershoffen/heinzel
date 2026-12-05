@@ -45,14 +45,17 @@ be replayed from a log.
 - The app makes one Ed25519 key per workspace on the device and never exports it. The page registers its public key as
   `action_key` with the push registration (`push-register`), with `action_scopes`: `notice.reply`, `notice.decide`,
   `share.send`, each a separate switch. hz refuses an action key unless the registration came over a paired device's
-  own token (not the session token, not the CLI), and records that paired device as the key's parent. A registration
-  without the key removes it.
+  own token (not the session token, not the CLI, and only for the web head's audience), and records that paired
+  device as the key's parent. A registration without the key removes it. A key another paired device registered is
+  replaced only once its parent no longer stands or the key expired.
 - Signed requests go to `POST /api/_web/device-action/{name}`, outside the API's bearer middleware; a bearer neither
   helps nor hurts. The route answers 404 while `push_notices` is off and for any name without an action; each action
   names the one scope it needs. No action reads chats, settings or lists.
-- The web head only reads the request (no query, at most 16 KB, each `Heinzel-*` header once) and hands it to the
-  injected `Notifications` (`device_action`), with a question it answers from its own paired devices: is this parent
-  still paired, and was it paired before the key was registered. Without `system.notify` the answer is 404.
+- The web head tells the injected `Notifications` once how to ask its paired devices whether a parent still stands
+  (`trust_paired`); until it has, no key is accepted or replaced. Per request it first asks whether the action exists
+  and push is on (404 otherwise, before reading anything), then reads the request (no query, at most 16 KB, each
+  `Heinzel-*` header once) and hands it over (`device_action`). A paired device store that can't be read answers 503
+  and drops nothing.
 - The app signs, with no bearer, the UTF-8 lines `heinzel-device-action-v1`, the push device id, the method, the exact
   path without a query, the Unix timestamp, the nonce and the body's hex SHA-256, joined by `\n`. It sends
   `Heinzel-Device`, `Heinzel-Timestamp`, `Heinzel-Nonce` (22 to 64 base64url characters) and `Heinzel-Signature`
@@ -63,8 +66,10 @@ be replayed from a log.
   days, the parent is still paired (paired no later than the key was registered, and itself not expired), the nonce is
   new for that device, and the scope is switched on. A failed signature, a replay, a stale timestamp or a lost parent
   answer 401 with one message; a scope 403; anything that cannot be checked 503.
-- Nonces are kept in a private file beside the push devices until their timestamp leaves the window. When 400 are
-  kept, a new request is refused (429), never an old nonce forgotten.
+- Nonces are kept in a private file beside the push devices until their timestamp leaves the window, read strictly: a
+  missing file is empty, a damaged or unreadable one answers 503 and is never rewritten. When 400 are kept, or 100 of
+  one device, a new request is refused (429), never an old nonce forgotten. Refusals are logged at most once a minute
+  per reason, with a count of those held back.
 - Revocation: "Stop pushing to this device" forgets the device and so its key; unpairing the parent or 30 days unused
   drops the key at its next use; a relay that reports the device gone drops it with the device.
 
@@ -81,7 +86,8 @@ be replayed from a log.
 
 Unit tests refuse a wrong signature, a signature over another path or body, the relay's signature, a replay (also
 across a new check), a wrong scope, an unpaired or re-paired parent, an expired key, a stale or future timestamp,
-malformed or repeated headers and a full nonce store; an integration test registers a key through the web head with a
+malformed or repeated headers, a full or damaged nonce store, one device's full share, and another paired device
+taking a key; an integration test registers a key through the web head with a
 paired device's token, refuses it with the session token, and shows the key dies with unpairing. A shared fixture in
 `apple/tests/fixtures/device-action-signed.json` holds the exact canonical form and a signature the Swift side must
 verify.

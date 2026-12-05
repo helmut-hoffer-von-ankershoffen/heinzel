@@ -8,7 +8,6 @@ each `Heinzel-*` header once. Without `system.notify`, with `push_notices` off o
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import datetime
 from http import HTTPStatus
 
 from fastapi import FastAPI, Request
@@ -65,23 +64,19 @@ def _headers(request: Request) -> dict[str, str]:
     return {name.lower(): value for name, value in request.headers.items()}
 
 
-def add_device_actions(
-    app: FastAPI, notifications: Callable[[], Notifications | None], paired: Callable[[str, datetime], bool]
-) -> None:
-    """Add the signed device-action route to the web head's outer app, before `/api` is mounted.
-
-    `paired(device, since)`: whether that paired device is still paired and was paired by `since`.
-    """
+def add_device_actions(app: FastAPI, notifications: Callable[[], Notifications | None]) -> None:
+    """Add the signed device-action route to the web head's outer app, before `/api` is mounted."""
 
     @app.post(PREFIX + "{name}", include_in_schema=False)
     async def act(name: str, request: Request) -> JSONResponse:
         try:
+            service = notifications()
+            # Nothing of the request is read while there is no such action: off, the route answers only 404.
+            if service is None or not service.has_device_action(name):
+                return _refuse(HTTPStatus.NOT_FOUND, "Not found")
             headers = _headers(request)
             body = await _body(request)
-            service = notifications()
-            if service is None:
-                return _refuse(HTTPStatus.NOT_FOUND, "Not found")
-            status, answer = await asyncio.to_thread(service.device_action, name, headers, body, paired)
+            status, answer = await asyncio.to_thread(service.device_action, name, headers, body)
         except _RefusedError as refused:
             return _refuse(refused.status, refused.message)
         except Exception as exc:  # noqa: BLE001 - fail closed: no check, no action

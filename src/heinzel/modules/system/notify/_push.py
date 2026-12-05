@@ -434,26 +434,32 @@ class Pusher:
                 continue
         return found
 
-    def register(
+    def register(  # noqa: PLR0913, PLR0917 - a registration and who sends it
         self,
         values: dict[str, str],
         now: datetime,
-        *,
         action_key: str | None = None,
         action_scopes: Sequence[str] = (),
         parent: str | None = None,
+        replaceable: Callable[[PushDevice], bool] = lambda _: False,
     ) -> PushDevice:
         """Register a device, or rotate its token: the same device keeps its route.
 
         Each registration replaces the action key: one without it leaves the device without one. `parent` is the
-        paired device that sends the registration, None for any other caller (ADR 0181).
+        paired device that sends the registration, None for any other caller (ADR 0181). A key another caller
+        registered is replaced only when `replaceable` says its parent no longer stands.
 
         Raises:
-            HeinzelError: If the registration is malformed or the relay refused it.
+            HeinzelError: If the registration is malformed, would take another paired device's key, or the relay
+                refused it.
         """
         _check(values)
         _check_action(action_key, action_scopes, parent)
         known = {d.device: d for d in self.devices()}
+        held = known.get(values["device"])
+        if held is not None and held.action_key is not None and held.parent != parent and not replaceable(held):
+            msg = "Another paired device holds this device's action key: register from that device, or unpair it first"
+            raise HeinzelError(msg)
         route = known[values["device"]].route if values["device"] in known else b64(secrets.token_bytes(18))
         action: dict[str, object] = {}
         if action_key is not None:

@@ -13,7 +13,7 @@
 "src/heinzel/modules/system/daemon/_legacy_retirement.py" = 892
 "src/heinzel/modules/system/daemon/_service.py" = 1735
 "src/heinzel/modules/system/lifecycle/_service.py" = 1127
-"src/heinzel/modules/system/notify/_service.py" = 971
+"src/heinzel/modules/system/notify/_service.py" = 977
 "src/heinzel/modules/system/plugin/_service.py" = 2535
 "src/heinzel/modules/system/plugin/_sources.py" = 849
 "src/heinzel/modules/system/runner/chat/_service.py" = 1186

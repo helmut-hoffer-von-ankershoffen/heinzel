@@ -17,6 +17,7 @@ from heinzel.modules.system.client import Devices
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._device_action import (
     MAX_NONCES,
+    MAX_NONCES_PER_DEVICE,
     Answer,
     DeviceAction,
     DeviceActionCheck,
@@ -80,6 +81,7 @@ class World:
         self.paired = Devices(tmp_path / "web", clock=self.clock)
         self.parent, _ = self.paired.pair("iPhone app")
         self.service.actions.parent = lambda: self.parent.id
+        self.service.trust_paired(self.paired.still_paired)
         self.key = ed25519.Ed25519PrivateKey.generate()
         self.nonce = 0
         directory = self.service.pusher.directory
@@ -301,8 +303,9 @@ def test_an_unknown_device_is_refused(world):
 def test_a_full_nonce_store_refuses_instead_of_forgetting(world):
     world.register()
     store = world.check.nonces
-    for index in range(MAX_NONCES):
-        store.claim(DEVICE, f"{index:022d}", world.clock.stamp, world.clock.now)
+    for index in range(MAX_NONCES):  # other devices, each within its own share
+        other = f"{index % 4:08d}-1d2b-4c3a-9e8f-7a6b5c4d3e2f"
+        store.claim(other, f"{index:022d}", world.clock.stamp, world.clock.now)
     assert _refused(world, world.headers()).status == 429
     world.clock.now += timedelta(minutes=6)  # every kept nonce's timestamp is outside the window now
     world.verify(world.headers())
@@ -346,7 +349,7 @@ def _app(world: World, *, feature: bool = True) -> tuple[TestClient, list[PushDe
     world.service.push_feature = lambda: feature
     world.service.actions.actions = {"reply": DeviceAction("notice.reply", run)}
     app = FastAPI()
-    add_device_actions(app, lambda: world.service, world.paired.still_paired)
+    add_device_actions(app, lambda: world.service)
     return TestClient(app), ran
 
 
@@ -377,7 +380,7 @@ def test_the_route_is_dark_and_has_only_the_registered_actions(world):
     assert client.get(PATH).status_code == 405
     assert ran == []
     app = FastAPI()
-    add_device_actions(app, lambda: None, world.paired.still_paired)  # no system.notify
+    add_device_actions(app, lambda: None)  # no system.notify
     assert TestClient(app).post(PATH, content=BODY, headers=world.headers()).status_code == 404
 
 
@@ -399,14 +402,15 @@ def test_the_route_refuses_when_the_service_cannot_be_had(world):
         raise OSError
 
     app = FastAPI()
-    add_device_actions(app, broken, world.paired.still_paired)
+    add_device_actions(app, broken)
     assert TestClient(app).post(PATH, content=BODY, headers=world.headers()).status_code == 503
 
 
 def test_without_system_notify_the_port_has_no_action():
     from heinzel import Notifications
 
-    assert Notifications().device_action("reply", {}, b"", lambda *_: True)[0] == 404
+    assert Notifications().device_action("reply", {}, b"")[0] == 404
+    assert Notifications().has_device_action("reply") is False
 
 
 def test_the_parent_is_the_paired_device_the_call_authenticated_as(tmp_path):
@@ -435,3 +439,106 @@ def test_a_parent_counts_only_while_paired_current_and_paired_before_the_key(wor
     assert not world.paired.still_paired("00000000", since)
     world.clock.now += timedelta(days=31)
     assert not world.paired.still_paired(world.parent.id, since)
+
+
+# Review findings (ADR 0181): a damaged store, one device's share, another device's key, the minors
+
+
+@pytest.mark.parametrize("damage", ["json", "shape", "unreadable"])
+def test_a_damaged_nonce_store_refuses_and_is_never_rewritten(world, damage):
+    world.register()
+    headers = world.headers()
+    world.verify(headers)
+    store = world.check.nonces.path
+    if damage == "json":
+        store.write_text("{not json", encoding="utf-8")
+    elif damage == "shape":
+        store.write_text('{"a": "1"}', encoding="utf-8")
+    else:
+        store.chmod(0)
+    before = store.stat()
+    assert _refused(world, headers).status == 503, "a replay is never accepted because the store forgot"
+    assert _refused(world, world.headers()).status == 503
+    after = store.stat()
+    assert (after.st_mtime_ns, after.st_size, after.st_ino) == (before.st_mtime_ns, before.st_size, before.st_ino)
+    store.chmod(0o600)
+
+
+def test_one_device_cannot_take_the_whole_nonce_store(world):
+    world.register()
+    store = world.check.nonces
+    for index in range(MAX_NONCES_PER_DEVICE):
+        store.claim(DEVICE, f"{index:022d}", world.clock.stamp, world.clock.now)
+    assert _refused(world, world.headers()).status == 429
+    store.claim("1f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f", "A" * 22, world.clock.stamp, world.clock.now)
+
+
+def test_another_paired_device_cannot_take_a_devices_action_key(world):
+    world.register()
+    mine = world.action_key
+    other, _ = world.paired.pair("another browser")
+    world.service.actions.parent = lambda: other.id
+    world.key = ed25519.Ed25519PrivateKey.generate()
+    with pytest.raises(HeinzelError, match="Another paired device"):
+        world.register()
+    with pytest.raises(HeinzelError, match="Another paired device"):
+        world.register((), action_key=None)
+    assert world.stored().action_key == mine
+    world.paired.revoke(world.parent.id)  # the old parent is gone: the device may be registered anew
+    world.register()
+    assert world.stored().parent == other.id
+
+
+def test_without_the_web_heads_word_no_key_is_replaced_or_accepted(world):
+    world.register()
+    world.service.actions.paired = None
+    world.service.actions.parent = lambda: "ffffffff"
+    with pytest.raises(HeinzelError, match="Another paired device"):
+        world.register()
+    assert world.service.device_action("reply", world.headers(), BODY)[0] == 404, "no such action yet"
+    world.service.actions.actions = {"reply": DeviceAction("notice.reply", lambda *_: (200, {}))}
+    assert world.service.device_action("reply", world.headers(), BODY)[0] == 503
+
+
+def test_a_paired_store_that_cannot_be_read_refuses_and_keeps_the_key(world):
+    world.register()
+    world.paired.path.write_text("damaged", encoding="utf-8")
+    assert _refused(world, world.headers()).status == 503
+    assert world.stored().action_key == world.action_key, "kept: the parent may well still be paired"
+
+
+def test_while_dark_the_route_reads_nothing_and_answers_404(world):
+    world.register()
+    client, ran = _app(world, feature=False)
+    big = b"x" * (MAX_BODY + 1)
+    assert client.post(PATH + "?x=1", content=big, headers=world.headers()).status_code == 404
+    repeated = [*world.headers().items(), ("heinzel-nonce", "C" * 22)]
+    assert client.post(PATH, content=BODY, headers=repeated).status_code == 404
+    assert ran == []
+
+
+def test_refusals_are_logged_at_most_once_a_minute_each(world, monkeypatch):
+    from heinzel.modules.system.notify import _device_action
+
+    logged: list[dict[str, object]] = []
+    monkeypatch.setattr(_device_action, "log_event", lambda *_, **values: logged.append(values))
+    monkeypatch.setattr(_device_action, "_WARNINGS", _device_action._Warnings())
+    world.register()
+    world.key = ed25519.Ed25519PrivateKey.generate()
+    for _ in range(5):
+        _refused(world, world.headers())
+    assert [entry["problem"] for entry in logged] == ["signature"]
+
+
+def test_only_the_web_heads_audience_names_a_parent(tmp_path):
+    from heinzel.kernel import CurrentUser
+    from heinzel.kernel._identity import CallIdentity
+
+    user = CurrentUser(tmp_path / "user")
+
+    class Kernel:
+        def resolve(self, _: object) -> CurrentUser:
+            return user
+
+    with user.using(CallIdentity(user.owner(), "web-device", "ab12cd34", "elsewhere")):
+        assert paired_device(Kernel()) is None  # type: ignore[arg-type]

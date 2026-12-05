@@ -306,16 +306,26 @@ class Notifications:
         """Pop up the due notices as native notifications unless a head shows them; how many were posted."""
         raise NotImplementedError
 
-    def device_action(
-        self, name: str, headers: Mapping[str, str], body: bytes, paired: Callable[[str, datetime], bool]
-    ) -> tuple[int, dict[str, JsonValue]]:
+    def trust_paired(self, paired: Callable[[str, datetime], bool]) -> None:
+        """Learn from the web head whether a paired device still stands (ADR 0181).
+
+        `paired(device, since)` says it is paired, was paired by `since` and is current, and raises when it cannot
+        tell. Until then no action key is accepted or replaced.
+        """
+        del paired
+
+    def has_device_action(self, name: str) -> bool:
+        """Whether a background action `name` exists and is switched on (ADR 0181); without `system.notify`, no."""
+        del name
+        return False
+
+    def device_action(self, name: str, headers: Mapping[str, str], body: bytes) -> tuple[int, dict[str, JsonValue]]:
         """Run the background action `name` that a paired device's action key signed (ADR 0181): status and answer.
 
-        `headers` are the request's headers with lower-case names, each once; `paired(device, since)` says whether a
-        paired device is still paired and was paired by `since`. Refuses unless every check holds; here, without
-        `system.notify`, there is no action: 404.
+        `headers` are the request's headers with lower-case names, each once. Refuses unless every check holds; here,
+        without `system.notify`, there is no action: 404.
         """
-        del name, headers, body, paired
+        del name, headers, body
         return 404, {"error": "Not found"}
 
 
