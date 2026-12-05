@@ -53,7 +53,7 @@ enum AttentionNotifications {
 
     static func plan(_ object: AttentionObject?, now: Date = .now,
                      time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) -> [AttentionNotice] {
-        guard let object, object.done == nil, !object.skip,
+        guard let object, object.done == nil, !object.skip, object.quiet != true,
               object.mode == .free || object.mode == .meetFollow else { return [] }
         return AttentionPresentation.alertOffsets.compactMap { offset in
             let date = Date(timeIntervalSince1970: TimeInterval(object.target + offset * 60))
@@ -75,7 +75,9 @@ enum AttentionNotifications {
     }
 
     /// Makes the pending notifications match the object. Delivered ones stay while there is still something to say.
-    static func sync(_ object: AttentionObject?, center: some AttentionNoticeCenter, now: Date = .now) async {
+    /// `claims` is shared with the notification extension: a step a push already rang is not scheduled again.
+    static func sync(_ object: AttentionObject?, center: some AttentionNoticeCenter, now: Date = .now,
+                     claims: (any CountdownClaimStore)? = nil) async {
         let notices = plan(object, now: now)
         let wanted = Set(notices.map(\.identifier))
         let pending = await center.pendingNotices().filter { $0.hasPrefix(prefix) }
@@ -83,8 +85,16 @@ enum AttentionNotifications {
         let all = object.map { item in
             AttentionPresentation.alertOffsets.map { "\(prefix)\(item.id).\($0)" }
         } ?? []
-        center.removeNotices(pending.filter { !wanted.contains($0) } + (over ? all : []), delivered: over)
+        let removed = pending.filter { !wanted.contains($0) } + (over ? all : [])
+        center.removeNotices(removed, delivered: over)
+        if let claims {
+            removed.forEach { CountdownClaims.release($0, in: claims, now: now) }
+            CountdownClaims.prune(claims, now: now)
+        }
         for notice in notices {
+            let due = Int(notice.date.timeIntervalSince1970)
+            if let claims, !CountdownClaims.claim(notice.identifier, due: due, by: .local, in: claims),
+               claims.value(notice.identifier) != nil { continue }
             do {
                 try await center.schedule(notice, after: max(1, notice.date.timeIntervalSince(now)))
             } catch {
@@ -136,6 +146,7 @@ extension AttentionNotifications {
         }
         let others = await center.notificationCategories().filter { categories[$0.identifier] == nil }
         center.setNotificationCategories(others.union(ours))
+        _ = silentSound()  // a countdown push names it too, also before anything was scheduled here
     }
 
     /// A fifth of a second of silence in Library/Sounds, written once.

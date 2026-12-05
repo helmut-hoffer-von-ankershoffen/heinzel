@@ -16,6 +16,19 @@ extension PushNotice {
     }
 }
 
+extension PushCountdown {
+    /// Ring the step, or show it silently when the phone's own notification rings it (or it is late).
+    func apply(to content: UNMutableNotificationContent, claims: (any CountdownClaimStore)?, now: Date = Date()) {
+        guard rings(claims, now: now) else {
+            content.sound = nil
+            content.interruptionLevel = .passive
+            return
+        }
+        // The app writes the silent file that makes the phone only vibrate.
+        content.sound = sound == .tap ? UNNotificationSound(named: UNNotificationSoundName("heinzel-tap.wav")) : .default
+    }
+}
+
 /// What the app says after acting in the background: a confirmation, or that it did not happen. `userInfo` is what a
 /// tap needs; a reply that was not sent keeps its text, id and grant there, so it survives the app ending.
 enum PushFollowUp {

@@ -12,6 +12,7 @@
     "told": false,
     "muted": false,
     "skip": false,
+    "quiet": false,
     "done": null,
     "can": ["gonext", "extend", "mute", "skip"]
   }

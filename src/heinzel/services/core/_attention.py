@@ -18,11 +18,15 @@ from heinzel.spec._text import clean_text
 
 HORIZON = timedelta(minutes=10)  # an untouched object appears this long before its target
 LINGER = timedelta(minutes=15)  # and is gone this long after it
+ANSWERED = timedelta(seconds=30)  # a joined, declined or ended one is gone this soon; a missed one stays to be seen
 FOLLOW_GAP = timedelta(minutes=5)  # a start this soon after an end makes both one boundary
 TAKEOVER = timedelta(minutes=5)  # an upcoming target this close replaces an overdue one
 MISSED = timedelta(minutes=5)
 JOIN_OPENS = timedelta(minutes=1)
+ALONE = timedelta(minutes=1)  # a block without other people is gone this long after its start: nobody waits
 TEXT_LIMIT = 120
+ALERT_OFFSETS = (-5, -2, -1, 0, 2)  # minutes from the target at which a step alerts, as the apps schedule them
+SHORT_TITLE = 40  # a title as a line shows it
 
 Mode = Literal["free", "meet-none", "meet-follow", "going"]
 Act = Literal["join", "late", "decline", "ended", "gonext", "extend", "mute", "skip"]
@@ -82,6 +86,9 @@ class Object(_Record):
     told: bool = Field(description="Whether others were told of a new time.")
     muted: bool = Field(description="Whether sounds are off for this object.")
     skip: bool = Field(description="Whether this object shows no window and makes no sound.")
+    quiet: bool = Field(
+        description="Whether nobody waits: an unanswered invitation or a block of one's own. Small, without sound."
+    )
     done: Done | None = Field(description="How it ended; null while it counts.")
     can: list[Act] = Field(description="The actions offered now.")
 
@@ -91,6 +98,17 @@ class AttentionRead(BaseModel):
 
     v: Literal[1] = Field(default=1, description="The body's version.")
     object: Object | None = Field(default=None, description="The countdown now; null if there is none.")
+
+
+class CountdownAlert(_Record):
+    """One step's alert as a push: the line and sound the iPhone's own scheduled notification has."""
+
+    object: str = Field(description="The countdown object it belongs to.")
+    offset: int = Field(description="Minutes from the target.")
+    due: int = Field(description="When it alerts, in epoch seconds.")
+    title: str = Field(description="Who speaks the line.")
+    body: str = Field(description="The line.")
+    sound: Literal["standard", "tap"] = Field(description="A sound, or `tap`: the phone only vibrates.")
 
 
 class AttentionAnswer(BaseModel):
@@ -144,9 +162,14 @@ def plan(
         held = known.get(boundary.key)
         target = _target(boundary, held)
         opened = held is not None or instant >= target - HORIZON
-        if opened and instant < target + LINGER:
+        alone = _mode(boundary, held) in {"free", "going"} and not _has_others(boundary.upcoming)
+        if opened and instant < target + (ALONE if alone else LINGER):
             objects.append(_object(boundary, held, target, instant, speaker or Speaker()))
-    return _select(objects, instant)
+    item = _select(objects, instant)
+    # Hidden only after the choice, so a finished object still keeps an older overdue one from returning.
+    if item and item.done and item.done.kind != "missed" and instant.timestamp() >= item.done.at + ANSWERED.seconds:
+        return None
+    return item
 
 
 def upcoming(events: list[Event], now: datetime, key: str, *, provider: str = "") -> Event | None:
@@ -155,11 +178,30 @@ def upcoming(events: list[Event], now: datetime, key: str, *, provider: str = ""
     Raises:
         ValueError: If now is not timezone-aware.
     """
+    found = _boundary(events, now, key, provider)
+    return None if found is None else found.upcoming
+
+
+def anchor(events: list[Event], now: datetime, key: str, *, provider: str = "") -> tuple[str, int] | None:
+    """A name for the boundary `key` that a new start time doesn't change, and its meeting's start in epoch seconds.
+
+    Raises:
+        ValueError: If now is not timezone-aware.
+    """
+    found = _boundary(events, now, key, provider)
+    own = found and (found.current or found.upcoming)
+    if not found or not own:
+        return None
+    identity = f"{provider}\0{own.id}\0{'end' if found.current else 'start'}"
+    return hashlib.sha256(identity.encode()).hexdigest()[:16], int(own.start.timestamp())
+
+
+def _boundary(events: list[Event], now: datetime, key: str, provider: str) -> _Boundary | None:
     if now.tzinfo is None or now.utcoffset() is None:
         msg = "now must have a timezone"
         raise ValueError(msg)
     found = (b for b in _boundaries(_meetings(events), now.astimezone(UTC), provider) if b.key == key)
-    return next((boundary.upcoming for boundary in found), None)
+    return next(found, None)
 
 
 def stage(item: Object, now: datetime) -> int:
@@ -168,6 +210,52 @@ def stage(item: Object, now: datetime) -> int:
     if minutes < 0:
         return 5
     return sum(minutes <= limit for limit in (5, 2, 1, 0))
+
+
+def alerts(item: Object) -> list[CountdownAlert]:
+    """The alerting steps of `item`, as `AttentionNotifications.plan` and `AttentionPresentation` of the apps have them.
+
+    None for a muted, skipped, quiet or finished object, with nothing after the meeting, or once you are going.
+    """
+    if item.done is not None or item.skip or item.muted or item.quiet or item.mode not in {"free", "meet-follow"}:
+        return []
+    return [
+        CountdownAlert(
+            object=item.id,
+            offset=offset,
+            due=item.target + offset * 60,
+            title=item.speaker.name,
+            body=_spoken(item, offset),
+            sound="tap" if item.mode == "meet-follow" or offset == 0 else "standard",
+        )
+        for offset in ALERT_OFFSETS
+    ]
+
+
+def _short(title: str | None) -> str:
+    text = "(no title)" if title is None else title
+    return text if len(text) <= SHORT_TITLE else text[: SHORT_TITLE - 1].strip() + "…"
+
+
+def _spoken(item: Object, offset: int) -> str:
+    """The line of the free or follow-up countdown at an alerting step (`-offset` minutes left)."""
+    current = _short(item.current.title if item.current else None)
+    following_title = _short(item.next.title if item.next else None)
+    if item.mode == "free":
+        return {
+            -5: f"{following_title} in 5 minutes.",
+            -2: "2 minutes. Time to get up.",
+            -1: "One minute. They are waiting.",
+            0: "Now.",
+            2: "2 min late.",
+        }[offset]
+    return {
+        -5: f"5 minutes left here. {following_title} is next.",
+        -2: f"2 minutes, then {following_title}.",
+        -1: f"One minute, then {following_title}.",
+        0: "Time is up. They expect you now." if item.told else f"{following_title} now. {current} is over time.",
+        2: f"2 min late for {following_title}.",
+    }[offset]
 
 
 def _meetings(events: list[Event]) -> list[Event]:
@@ -188,12 +276,14 @@ def _follows(first: Event, second: Event) -> bool:
 
 def _boundaries(meetings: list[Event], now: datetime, provider: str) -> list[_Boundary]:
     found: list[_Boundary] = []
-    for event in meetings:
-        if not any(_follows(other, event) for other in meetings):
+    # Each meeting hands over to the first that follows it. A later one, at the end of a meeting that had another
+    # inside it, is nobody's next: it counts from its own start.
+    handed = [next((other for other in meetings if _follows(event, other)), None) for event in meetings]
+    for event, after in zip(meetings, handed, strict=True):
+        if not any(event is other for other in handed):
             found.append(_Boundary(_key(provider, event, "start"), None, event, event.start.astimezone(UTC)))
         key = _key(provider, event, "end")
         if event.start <= now:
-            after = next((other for other in meetings if _follows(event, other)), None)
             end = event.end if after is None else min(event.end, after.start)
             found.append(_Boundary(key, event, after, end.astimezone(UTC)))
     return found
@@ -240,31 +330,38 @@ def _object(boundary: _Boundary, state: State | None, target: datetime, now: dat
         told=held.told,
         muted=held.muted,
         skip=held.skip,
+        quiet=current is None and (_unanswered(upcoming) or not _has_others(upcoming)),
         done=done,
         can=[] if done else _can(mode, boundary, now),
     )
 
 
 def _can(mode: Mode, boundary: _Boundary, now: datetime) -> list[Act]:
-    if not any(_has_others(event) for event in (boundary.current, boundary.upcoming) if event is not None):
-        return ["ended", "extend", "mute", "skip"]
-    acts: list[Act] = []
     upcoming = boundary.upcoming
+    if mode in {"free", "going"} and not _has_others(upcoming):
+        return ["mute", "skip"]  # a block of one's own: nothing to join, tell or decline before it starts
+    acts: list[Act] = []
     joinable = upcoming is not None and _link(upcoming) is not None and now >= upcoming.start - JOIN_OPENS
     if mode in {"free", "going"} and joinable:
         acts.append("join")
+    # Whoever sent an invitation not yet answered gets no message; without `gonext` a stay-longer tells nobody.
+    invited = _unanswered(upcoming)
     if mode == "free":
-        acts.extend(["late", "decline"])
-    elif mode == "meet-none":
-        acts.extend(["ended", "extend"])
-    elif mode == "meet-follow":
+        acts.extend(["decline"] if invited else ["late", "decline"])
+    elif mode == "meet-follow" and _has_others(upcoming) and not invited:
         acts.extend(["gonext", "extend"])
+    elif mode in {"meet-none", "meet-follow"}:
+        acts.extend(["ended", "extend"])
     return [*acts, "mute", "skip"]
 
 
-def _has_others(event: Event) -> bool:
+def _unanswered(event: Event | None) -> bool:
+    return event is not None and event.response == "pending"
+
+
+def _has_others(event: Event | None) -> bool:
     # `response` is set exactly when the user is one of the attendees.
-    return len(event.attendees) > (event.response is not None)
+    return event is not None and len(event.attendees) > (event.response is not None)
 
 
 def _line(text: str) -> str:

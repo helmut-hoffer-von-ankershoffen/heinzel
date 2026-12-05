@@ -50,6 +50,7 @@ enum PushPayload: Equatable {
         let direct: Bool?
         let terms: String?
         let ids: [String]?
+        let countdown: PushCountdown?
     }
 
     static func decode(_ data: Data, now: Date = Date()) throws -> PushPayload {
@@ -69,7 +70,8 @@ enum PushPayload: Equatable {
                 body: String((wire.body ?? "").prefix(2000)), route: String(route.prefix(1000)),
                 heinzel: wire.heinzel.map { String($0.prefix(100)) }, actions: actions,
                 grant: PushGrant(grant: wire.grant, digest: wire.digest, direct: wire.direct, terms: wire.terms,
-                                 actions: actions)
+                                 actions: actions),
+                countdown: wire.countdown.flatMap { $0.valid ? $0 : nil }
             ))
         case "clear":
             let ids = (wire.ids ?? []).filter(PushNotice.validID)
@@ -172,6 +174,7 @@ struct PushNotice: Equatable {
     let heinzel: String?
     let actions: [PushAction]
     var grant: PushGrant? = nil
+    var countdown: PushCountdown? = nil
 
     static func validID(_ id: String) -> Bool {
         !id.isEmpty && id.utf8.count <= 64 && id.unicodeScalars.allSatisfy {
@@ -223,6 +226,82 @@ struct PushNotice: Equatable {
             }
         }
         return slug
+    }
+}
+
+/// A step of the meeting countdown sent as a push (ADR 0176). The phone may have scheduled the same step itself.
+struct PushCountdown: Decodable, Equatable, Sendable {
+    enum Sound: String, Decodable, Sendable { case standard, tap }
+    let object: String
+    let offset: Int
+    /// When the step alerts, in epoch seconds.
+    let due: Int
+    let sound: Sound
+
+    /// A push this late no longer rings: its line is out of date.
+    static let late: TimeInterval = 90
+
+    var valid: Bool { PushNotice.validID(object) && (-60...60).contains(offset) }
+
+    /// The identifier of the step's own scheduled notification.
+    var identifier: String { "heinzel.attention.\(object).\(offset)" }
+
+    /// Whether this push may ring: it is on time and nothing else rings this step. Claims the step.
+    func rings(_ claims: (any CountdownClaimStore)?, now: Date = Date()) -> Bool {
+        guard now.timeIntervalSince1970 - TimeInterval(due) <= Self.late, let claims else { return false }
+        return CountdownClaims.claim(identifier, due: due, by: .push, in: claims)
+    }
+}
+
+/// Values the app and its notification extension share. `add` is atomic: false when the key is already there.
+protocol CountdownClaimStore: Sendable {
+    func add(_ key: String, _ value: String) -> Bool
+    func value(_ key: String) -> String?
+    func set(_ key: String, _ value: String)
+    func remove(_ key: String)
+    func keys() -> [String]
+}
+
+/// Who rings each countdown step on this phone, so a scheduled notification and a push never both do: the first to
+/// claim a step's identifier at its time rings it. When the store can't say, a push stays silent.
+enum CountdownClaims {
+    enum Owner: String { case local, push }
+
+    /// A time this close is the same alert; further apart, the target moved and the step alerts anew.
+    static let same = 30
+
+    static func claim(_ identifier: String, due: Int, by owner: Owner, in store: any CountdownClaimStore) -> Bool {
+        let value = "\(due)|\(owner.rawValue)"
+        if store.add(identifier, value) { return true }
+        guard let held = read(store.value(identifier)) else { return false }
+        if abs(held.due - due) > same {
+            store.set(identifier, value)
+            return true
+        }
+        // The app schedules its own step again on every refresh; a second push of one step never rings.
+        return owner == .local && held.owner == .local
+    }
+
+    /// Give up the app's claim on a notification removed before it rang.
+    static func release(_ identifier: String, in store: any CountdownClaimStore, now: Date) {
+        guard let held = read(store.value(identifier)), held.owner == .local,
+              TimeInterval(held.due) > now.timeIntervalSince1970 else { return }
+        store.remove(identifier)
+    }
+
+    /// Forget the claims of steps long past.
+    static func prune(_ store: any CountdownClaimStore, now: Date) {
+        for key in store.keys() {
+            guard let held = read(store.value(key)),
+                  TimeInterval(held.due) < now.timeIntervalSince1970 - 86400 else { continue }
+            store.remove(key)
+        }
+    }
+
+    private static func read(_ value: String?) -> (due: Int, owner: Owner)? {
+        let parts = value?.split(separator: "|") ?? []
+        guard parts.count == 2, let due = Int(parts[0]), let owner = Owner(rawValue: String(parts[1])) else { return nil }
+        return (due, owner)
     }
 }
 

@@ -254,7 +254,7 @@ final class AttentionPhone: ObservableObject {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
         }
         await LiveActivityController.show(next, workspace: link.scope)
-        await AttentionNotifications.sync(next, center: UNUserNotificationCenter.current())
+        await AttentionNotifications.sync(next, center: UNUserNotificationCenter.current(), claims: PushKeyStore.current)
     }
 
     private func current(_ id: String) async -> AttentionObject? {
@@ -373,7 +373,7 @@ struct AttentionPreviewSheet: View {
             if let problem { Text(problem).foregroundStyle(.red) }
             HStack {
                 Button(confirm) { Task { await proceed() } }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButtonStyle()
                     .disabled(busy)
                 Button(preview.act == .decline ? "Keep" : "Cancel", role: .cancel) { dismiss() }
             }

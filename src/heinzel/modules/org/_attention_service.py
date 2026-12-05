@@ -4,6 +4,9 @@ State is kept per countdown object in the reminder profile's store, beside the c
 that would tell someone (`late`, `decline`, a stay-longer before a next meeting) only keeps a draft and answers it;
 the person's signed `approve` of that draft at the same revision is what sends it (`_attention_drafts`). Such an act
 is offered only while the write it needs is served.
+
+The reminders task also calls `push_due`, so an iPhone whose app did not schedule a countdown's steps still gets them
+as pushes (ADR 0176).
 """
 
 __lazy_modules__ = [
@@ -24,7 +27,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, model_validator
 
-from heinzel import Calendar, Config, Event, HeinzelError, Settings, Window
+from heinzel import Calendar, Config, Event, HeinzelError, Notifications, Settings, Window
 from heinzel.kernel import KERNEL_SECTION, CapabilityView, MaintenanceLocks, feature_enabled
 from heinzel.modules.org._agenda import CALENDAR
 from heinzel.modules.org._attention_drafts import Draft, Writes, compose, needs_draft, offerable
@@ -37,6 +40,8 @@ from heinzel.services.core._attention import (
     Done,
     Object,
     State,
+    alerts,
+    anchor,
     plan,
     upcoming,
 )
@@ -47,8 +52,13 @@ AROUND = timedelta(hours=1)
 KEEP = timedelta(days=1)
 """An object's record not served this long is dropped."""
 TOUCH = timedelta(hours=1)
+MOVED = 15 * 60
+"""A meeting whose start moved by at most this many seconds is still the same meeting to the person."""
 LOCK_WAIT = 2.0
 """Seconds a request waits for the store while another device's request holds it; each holds it for an instant."""
+PUSH_POLL = timedelta(seconds=30)
+PUSH_LATE = timedelta(minutes=1)
+"""A step this long past is not pushed any more: its line would be wrong."""
 
 
 def countdown_enabled() -> bool:
@@ -122,6 +132,9 @@ class _Record(BaseModel):
     touched: datetime
     draft: Draft | None = None
     """What the person was shown and may approve; taken out before it is carried out."""
+    anchor: str = ""
+    """A digest of the meeting without its start time, and that start: what finds the record of a moved meeting."""
+    start: int = 0
 
 
 _RECORDS = TypeAdapter(dict[str, _Record])
@@ -133,12 +146,19 @@ def _acted(state: State) -> bool:
 
 
 def _offered(item: Object, event: Event | None, writes: Writes) -> Object:
-    """The object without the acts that tell someone through a write that isn't served or has nobody to tell."""
-    return item.model_copy(update={"can": [act for act in item.can if offerable(act, item, event, writes)]})
+    """The object without the acts that tell someone through a write that isn't served or has nobody to tell.
+
+    Where a stay-longer can't tell the next meeting's organiser (you organise it, or mail can't be written), the
+    running meeting can still be ended or extended: without `gonext` both change the countdown only.
+    """
+    can = [act for act in item.can if offerable(act, item, event, writes)]
+    if "gonext" in item.can and "extend" not in can:
+        can = ["ended", "extend", *(act for act in can if act != "gonext")]
+    return item.model_copy(update={"can": can})
 
 
 def _seen(item: Object) -> str:
-    return item.model_dump_json(include={"mode", "next_start", "current", "next"})
+    return item.model_dump_json(include={"mode", "next_start", "current", "next", "quiet"})
 
 
 def _applied(item: Object, state: State, request: _Request, now: datetime) -> State:
@@ -154,7 +174,9 @@ def _applied(item: Object, state: State, request: _Request, now: datetime) -> St
         case "gonext":
             changes = {"mode": "going", "target": kept}
         case "ended" if item.mode == "meet-follow":
-            changes = {"mode": "free", "target": kept}
+            # Ended after the next one began: on the way to it and still to join, not late for it or missed.
+            began = item.next_start is not None and instant >= item.next_start
+            changes = {"mode": "going" if began else "free", "target": kept}
         case "extend":
             changes = {"target": max(item.target, instant) + (request.minutes or 0) * 60}
         case "join":
@@ -176,6 +198,31 @@ def serve_read(source: Source, writes: Writes | None = None) -> AttentionRead:
     found = source()
     with _records(now) as (records, folder):
         return AttentionRead(object=_current(found, records, folder, now, writes or Writes())[0])
+
+
+def push_due(source: Source, notifications: Notifications, writes: Writes | None = None) -> timedelta:
+    """Push the countdown's step that is due now to the iPhones; how long until this should be asked again.
+
+    Reads the calendar only while a push could go out. Never early: a phone that scheduled the step itself must have
+    done so before the push arrives.
+
+    Raises:
+        HeinzelError: If the calendar or the stored state can't be read.
+    """
+    if not countdown_enabled() or not notifications.countdown_push_ready():
+        return PUSH_POLL
+    item = serve_read(source, writes).object
+    if item is None:
+        return PUSH_POLL
+    now = clock().timestamp()
+    wait = PUSH_POLL
+    for alert in alerts(item):
+        ahead = alert.due - now
+        if ahead > 0:
+            wait = min(wait, timedelta(seconds=ahead))
+        elif -ahead < PUSH_LATE.total_seconds():
+            notifications.push_countdown(alert)
+    return wait
 
 
 def serve_act(
@@ -214,6 +261,8 @@ def _decide(
     taken = record.draft if request.act == "approve" else None
     drafted = request.act != "approve" and needs_draft(request.act, item)
     approvable = taken is not None and taken.id == request.draft and taken.rev == item.rev and item.done is None
+    # Who may be told can change without a new revision: the draft's act must still be offered, and still tell.
+    approvable = approvable and taken is not None and taken.act in item.can and needs_draft(taken.act, item)
     # A drafting act without its meeting is never offered; checked again so it can't fall through to a silent change.
     if (
         item.rev != request.rev
@@ -303,11 +352,16 @@ def _current(
     seen = _seen(item)
     record = records.get(item.id)
     if record is None:
-        record = _Record(state=State(id=item.id), seen=seen, touched=now)
+        name, start = anchor(found.events, now, item.id, provider=found.provider) or ("", 0)
+        records[item.id] = _Record(state=State(id=item.id), seen=seen, touched=now, anchor=name, start=start)
+        if _inherited(records, item.id):
+            return _current(found, records, folder, now, writes)  # planned again, with what the person had set
+        record = records[item.id]
     elif record.seen != seen:
         # An empty `seen` follows an action, which has raised `rev` itself. A draft is for one revision only.
         rev = record.state.rev + bool(record.seen)
-        record = _Record(state=record.state.model_copy(update={"rev": rev}), seen=seen, touched=now)
+        state = record.state.model_copy(update={"rev": rev})
+        record = record.model_copy(update={"state": state, "seen": seen, "touched": now, "draft": None})
     elif now - record.touched > TOUCH:
         record = record.model_copy(update={"touched": now})
     if item.done is not None and record.state.done is None:  # missed: the planner's word, kept once
@@ -316,6 +370,34 @@ def _current(
     records[item.id] = record
     event = upcoming(found.events, now, item.id, provider=found.provider)
     return _offered(item.model_copy(update={"rev": record.state.rev}), event, writes), event
+
+
+def _inherited(records: dict[str, _Record], key: str) -> bool:
+    """Move mute, skip and a told time to the new record `key` from the record of the same meeting before it moved.
+
+    An object's id holds its meeting's start, so a moved meeting is a new object. Its draft and anything it finished
+    stay behind: the old record is dropped, so the latest answer is the one that travels.
+    """
+    new = records[key]
+    old = next(
+        (
+            name
+            for name, record in records.items()
+            if name != key
+            and new.anchor
+            and record.anchor == new.anchor
+            and abs(record.start - new.start) <= MOVED
+            and record.state.done is None
+            and _acted(record.state)
+        ),
+        None,
+    )
+    if old is None:
+        return False
+    state = records.pop(old).state
+    kept = {"id": key, "rev": state.rev + 1, "target": state.target if state.told else None}
+    records[key] = new.model_copy(update={"state": state.model_copy(update=kept)})
+    return True
 
 
 @contextmanager

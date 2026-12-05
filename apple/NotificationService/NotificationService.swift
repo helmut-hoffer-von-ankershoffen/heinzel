@@ -27,6 +27,8 @@ final class NotificationService: UNNotificationServiceExtension {
               let identity = PushKeyStore.current?.identity(hint: hint),
               let opened = try? PushSeal.open(sealed, key: identity.agreement, device: identity.device),
               case .notice(let notice) = try? PushPayload.decode(opened) else { return original }
-        return notice.content(workspace: identity.workspace, sound: original.sound)
+        let content = notice.content(workspace: identity.workspace, sound: original.sound)
+        notice.countdown?.apply(to: content, claims: PushKeyStore.current)
+        return content
     }
 }

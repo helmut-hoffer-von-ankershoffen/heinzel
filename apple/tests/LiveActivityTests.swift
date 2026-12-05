@@ -16,6 +16,76 @@ struct LiveActivityTests {
         }
     }
 
+    final class Claims: CountdownClaimStore, @unchecked Sendable {
+        var held: [String: String] = [:]
+        func add(_ key: String, _ value: String) -> Bool {
+            guard held[key] == nil else { return false }
+            held[key] = value
+            return true
+        }
+        func value(_ key: String) -> String? { held[key] }
+        func set(_ key: String, _ value: String) { held[key] = value }
+        func remove(_ key: String) { held[key] = nil }
+        func keys() -> [String] { Array(held.keys) }
+    }
+
+    struct Case: Decodable {
+        struct Alert: Decodable {
+            let identifier: String
+            let due: Int
+            let title: String
+            let body: String
+            let sound: PushCountdown.Sound
+        }
+        let object: AttentionObject
+        let alerts: [Alert]
+    }
+
+    /// hz pushes the steps the phone schedules: same identifiers, times, lines and sounds.
+    static func countdownPushesMatch(_ data: Data) throws {
+        for expected in try JSONDecoder().decode([Case].self, from: data) {
+            let early = Date(timeIntervalSince1970: TimeInterval(expected.object.target - 600))
+            let plan = AttentionNotifications.plan(expected.object, now: early)
+            precondition(plan.count == expected.alerts.count)
+            for (notice, alert) in zip(plan, expected.alerts) {
+                precondition(notice.identifier == alert.identifier && Int(notice.date.timeIntervalSince1970) == alert.due)
+                precondition(notice.title == alert.title && notice.body == alert.body, "\(notice.body) / \(alert.body)")
+                precondition(notice.sound == (alert.sound == .tap ? .tap : .standard))
+            }
+        }
+    }
+
+    /// A step rings once, whether the push or the scheduled notification comes to it first.
+    static func countdownRingsOnce() async {
+        func push(_ offset: Int, due: Int? = nil) -> PushCountdown {
+            PushCountdown(object: "a1", offset: offset, due: due ?? target + offset * 60, sound: .standard)
+        }
+        let identifier = "heinzel.attention.a1.-5"
+        let scheduled = Claims()
+        await AttentionNotifications.sync(object(.free), center: Center(), now: at(-10), claims: scheduled)
+        precondition(push(-5).identifier == identifier && !push(-5).rings(scheduled, now: at(-5)), "scheduled here")
+        precondition(!push(-5, due: target - 295).rings(scheduled, now: at(-5)), "the same alert, seconds apart")
+        precondition(push(-5, due: target).rings(scheduled, now: at(0)), "a moved target is a new alert")
+
+        let pushed = Claims()
+        precondition(push(-5).rings(pushed, now: at(-5)) && !push(-5).rings(pushed, now: at(-5)), "once")
+        let center = Center()
+        await AttentionNotifications.sync(object(.free), center: center, now: at(-6), claims: pushed)
+        precondition(center.pending[identifier] == nil && center.pending["heinzel.attention.a1.-2"] != nil)
+
+        // Cancelled before it rang: the claim goes with it. One that rang stays claimed.
+        let cancelled = Claims()
+        let other = Center()
+        await AttentionNotifications.sync(object(.free), center: other, now: at(-10), claims: cancelled)
+        await AttentionNotifications.sync(object(.going), center: other, now: at(-4), claims: cancelled)
+        precondition(cancelled.held[identifier] != nil && cancelled.held["heinzel.attention.a1.-2"] == nil)
+
+        precondition(!push(0).rings(Claims(), now: at(2)), "a late push stays silent")
+        precondition(!push(0).rings(nil, now: at(0)), "without a shared store a push stays silent")
+        CountdownClaims.prune(cancelled, now: at(2000))
+        precondition(cancelled.held.isEmpty)
+    }
+
     static let target = 1_796_637_600
 
     static func object(_ mode: AttentionMode, muted: Bool = false, skip: Bool = false,
@@ -90,6 +160,9 @@ struct LiveActivityTests {
                        object(.free, done: .init(kind: .declined, at: target))] {
             precondition(AttentionNotifications.plan(silent, now: at(-10)).isEmpty)
         }
+        var invited = object(.free)
+        invited.quiet = true
+        precondition(AttentionNotifications.plan(invited, now: at(-10)).isEmpty, "an unanswered invitation never notifies")
         let center = Center()
         await AttentionNotifications.sync(object(.meetFollow), center: center, now: at(-10))
         precondition(center.pending.count == 6)
@@ -125,6 +198,9 @@ struct LiveActivityTests {
         tapRoutes(fixture)
         try countdownViews()
         await countdownNotices()
+        await countdownRingsOnce()
+        let alerts = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("attention-alerts.json")
+        try countdownPushesMatch(Data(contentsOf: alerts))
         print("live activity probe passed")
     }
 

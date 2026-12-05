@@ -148,7 +148,7 @@ jobs:
     name: Acceptance shard (${{ matrix.os }}, ${{ matrix.shard }})
     needs: pins
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 240 # a ceiling as before sharding; each case keeps its own deadline
+    timeout-minutes: 240 # a ceiling as before sharding: case 6 may wait 65 min for anonymous GitHub quota
     permissions:
       contents: read
     strategy:
@@ -187,6 +187,7 @@ jobs:
           --candidate-wheel-sha256 "$CANDIDATE_WHEEL_SHA256"
           --candidate-profile-url "$CANDIDATE_PROFILE_URL"
           --chrome-no-sandbox "$NO_SANDBOX"
+          --release-quota-wait-seconds 3900
           --shard "$SHARD"
       - name: Summarize the shard
         if: always()

@@ -17,8 +17,10 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from heinzel import Event
 from heinzel.services.core._attention import Object
+from heinzel.spec._text import clean_text
 
 Effect = Literal["message", "decline"]
+NAME_LIMIT = 40
 
 
 class Writes(BaseModel):
@@ -40,12 +42,13 @@ class Draft(BaseModel):
     effect: Effect
     event: str = Field(description="The provider's id of the meeting concerned; never served.")
     address: str | None = Field(default=None, description="The organiser's address for a message; never served.")
+    to: str = Field(default="organiser", description="Who the preview names: a display name, never an address.")
     subject: str = ""
     text: str
 
     def shown(self) -> dict[str, JsonValue]:
         """What the client shows before the person approves."""
-        return {"id": self.id, "to": "organiser", "subject": self.subject, "text": self.text, "effect": self.effect}
+        return {"id": self.id, "to": self.to, "subject": self.subject, "text": self.text, "effect": self.effect}
 
 
 def _organiser(event: Event) -> str | None:
@@ -53,6 +56,15 @@ def _organiser(event: Event) -> str | None:
     if event.organized_by_user or event.organizer is None:
         return None
     return event.organizer.email or None
+
+
+def _addressee(event: Event) -> str:
+    """The organiser as the preview names them: their display name, cleaned and cut, and never an address.
+
+    The name is the inviter's own word: one that holds an address could pass for the recipient, so it is not shown.
+    """
+    name = " ".join(clean_text((event.organizer.name if event.organizer else None) or "").split())[:NAME_LIMIT].strip()
+    return f"{name} (organiser)" if name and "@" not in name else "organiser"
 
 
 def needs_draft(act: str, item: Object) -> bool:
@@ -115,6 +127,7 @@ def compose(act: str, minutes: int | None, item: Object, event: Event, now: date
             "minutes": minutes,
             "rev": item.rev,
             "event": event.id,
+            "to": _addressee(event),
             "address": _organiser(event) if terms["effect"] == "message" else None,
         }
     )

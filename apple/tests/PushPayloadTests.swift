@@ -241,6 +241,39 @@ struct PushPayloadTests {
         testDraftsOfferDecideAndOthersNothing()
         testReplyBecomesTheComposeEnvelope()
         testChatSlugMatchesThePage()
+        testACountdownStepRingsOnlyWhenNothingElseDoes()
         print("push payload probe passed")
+    }
+
+    final class Claims: CountdownClaimStore, @unchecked Sendable {
+        var held: [String: String] = [:]
+        func add(_ key: String, _ value: String) -> Bool {
+            guard held[key] == nil else { return false }
+            held[key] = value
+            return true
+        }
+        func value(_ key: String) -> String? { held[key] }
+        func set(_ key: String, _ value: String) { held[key] = value }
+        func remove(_ key: String) { held[key] = nil }
+        func keys() -> [String] { Array(held.keys) }
+    }
+
+    static func testACountdownStepRingsOnlyWhenNothingElseDoes() {
+        let now = Date()
+        let at = Int(now.timeIntervalSince1970)
+        let wire = """
+        {"v":1,"type":"notice","at":\(at),"id":"countdown-a1--5","kind":"calendar","title":"Mina","body":"Now.",\
+        "route":"/","actions":[],"countdown":{"object":"a1","offset":-5,"due":\(at),"sound":"standard"}}
+        """
+        guard case .notice(let notice)? = try? PushPayload.decode(Data(wire.utf8), now: now),
+              let step = notice.countdown else { preconditionFailure("a countdown step decodes") }
+        precondition(step.identifier == "heinzel.attention.a1.-5")
+        let claims = Claims()
+        let first = notice.content(workspace: "local")
+        step.apply(to: first, claims: claims, now: now)
+        precondition(first.sound != nil && first.body == "Now.")
+        let again = notice.content(workspace: "local", sound: .default)
+        step.apply(to: again, claims: claims, now: now)
+        precondition(again.sound == nil && again.interruptionLevel == .passive)
     }
 }
