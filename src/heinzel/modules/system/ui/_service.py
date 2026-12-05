@@ -9,9 +9,9 @@ import json
 import shlex
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, cast
+from typing import Annotated, Any, Literal, cast
 
-from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
 
 from heinzel import (
     ActionLet,
@@ -35,9 +35,19 @@ from heinzel import (
     StatusLet,
     ViewLet,
     WidgetLet,
+    WidgetViews,
     clean_text,
 )
-from heinzel.kernel import Badge, Effect, LayerLet, OperationCall, Widget, operation_path, public_parameters
+from heinzel.kernel import (
+    Badge,
+    Effect,
+    LayerLet,
+    OperationCall,
+    Widget,
+    operation_path,
+    public_parameters,
+)
+from heinzel.kernel._lets import NAME_PATTERN
 from heinzel.kernel._text import display_name
 from heinzel.modules.system.ui._models import (
     ActionEntry,
@@ -56,9 +66,20 @@ HEAD = "web"
 MAX_PROBLEM = 280
 SECTION = "system.ui"
 KEY = f"{SECTION}.contributions"
+VIEWS_KEY = f"{SECTION}.views"
 KINDS: dict[Kind, type[ContributionLet]] = {"status": StatusLet, "action": ActionLet, "widget": WidgetLet}
 _ITEM = TypeAdapter(StatusItem | None)
 _WIDGET: TypeAdapter[Any] = TypeAdapter(Widget | None)
+_VIEWS: TypeAdapter[Any] = TypeAdapter(WidgetViews)
+_VIEW_ID = TypeAdapter(Annotated[str, Field(pattern=NAME_PATTERN.pattern, max_length=32)])
+
+
+def _widget_shape(value: object) -> Any:  # noqa: ANN401 - a Widget, WidgetViews or None
+    """Check a widget view's result against the shape it means, so a problem names that shape's fields alone."""
+    several = isinstance(value, dict) and "views" in value
+    return (_VIEWS if several else _WIDGET).validate_python(value)
+
+
 _BADGE: TypeAdapter[Any] = TypeAdapter(Badge | None)
 
 
@@ -228,7 +249,7 @@ class UiService:
         for contribution in self._pick(StatusLet, item):
             let = contribution.let
             assert isinstance(let, StatusLet)  # noqa: S101 - picked by kind
-            value, problem = self._viewed(contribution, let.source, let.view, _ITEM)
+            value, problem = self._viewed(contribution, let.source, let.view, _ITEM.validate_python)
             if value is not None:
                 value, problem = self._with_effects(contribution.record, value)
             entries.append(StatusEntry(**self._entry(contribution, problem), item=value))
@@ -237,14 +258,63 @@ class UiService:
     def widgets(self, item: str | None = None) -> list[WidgetEntry]:
         """The widgets, each with its value or its problem; only `item` when given."""
         entries: list[WidgetEntry] = []
+        selected = self._selected()
         for contribution in self._pick(WidgetLet, item):
             let = contribution.let
             assert isinstance(let, WidgetLet)  # noqa: S101 - picked by kind
-            value, problem = self._viewed(contribution, let.source, let.view, _WIDGET)
+            value, problem = self._viewed(contribution, let.source, let.view, _widget_shape)
             if value is not None:
                 value, problem = self._with_effects(contribution.record, value)
-            entries.append(WidgetEntry(**self._entry(contribution, problem), widget=value))
+            views = value.views if isinstance(value, WidgetViews) else None
+            entries.append(
+                WidgetEntry(
+                    **self._entry(contribution, problem),
+                    widget=views[0].widget if views else value,
+                    views=views,
+                    selected=selected.get(contribution.id) if views else None,
+                )
+            )
         return entries
+
+    def _selected(self) -> dict[str, str]:
+        """The chosen view of each widget; a retired id's choice counts for the widget that replaced it."""
+        try:
+            found = dict(Config.load().settings(UiSettings, SECTION).views)
+        except (ValidationError, HeinzelError):  # a broken table must not take the cards with it
+            return {}
+        for old, new in self.replaced().items():
+            if old in found:
+                found.setdefault(new, found[old])
+        return found
+
+    def select(self, item: str, view: str) -> list[ContributionInfo]:
+        """Remember which view of a widget card shows: writes `[system.ui] views` to the user file.
+
+        Raises:
+            HeinzelError: If no widget has that id, `view` is no view's name, or the user file's table isn't valid.
+        """
+        item = self.current(item)
+        known = [c.id for c in self.contributions(WidgetLet)]
+        if item not in known:
+            msg = f"No widget {item!r}; there are: {', '.join(known) or 'none'}"
+            raise HeinzelError(msg)
+        try:
+            _VIEW_ID.validate_python(view)
+        except ValidationError as exc:
+            msg = f"{view!r} is no view's name: {_problems(exc)}"
+            raise HeinzelError(msg) from exc
+        chosen: dict[str, str] = {}
+        for file, content in Config.load().layers:  # the user file alone, as `_in_user_file` reads
+            if file.scope == "user":
+                try:
+                    table = Config(files=(), data=content).section(SECTION)
+                    chosen = UiSettings.model_validate({"views": table.get("views", {})}).views
+                except ValidationError as exc:
+                    msg = f"`[{SECTION}] views` in {file.path} isn't valid; fix or remove it first"
+                    raise HeinzelError(msg) from exc
+        if chosen.get(item) != view:
+            self._editor.write(VIEWS_KEY, {**chosen, item: view}, "user")
+        return self.listing()
 
     def actions(self, item: str | None = None) -> list[ActionEntry]:
         """The actions, each with its effect and badge, or its problem; only `item` when given."""
@@ -260,7 +330,7 @@ class UiService:
             except Exception as exc:  # noqa: BLE001 - isolation boundary, as in _viewed
                 effect, problem = None, f"{contribution.id} failed: {type(exc).__name__}"
             if problem is None and let.source is not None and let.badge is not None:
-                badge, problem = self._viewed(contribution, let.source, let.badge, _BADGE)
+                badge, problem = self._viewed(contribution, let.source, let.badge, _BADGE.validate_python)
             entries.append(
                 ActionEntry(
                     **self._entry(contribution, problem), label=let.label, icon=let.icon, effect=effect, badge=badge
@@ -511,7 +581,7 @@ class UiService:
         return picked
 
     def _viewed(
-        self, contribution: Contribution, source: str, view: Callable[[Any], Any], adapter: TypeAdapter[Any]
+        self, contribution: Contribution, source: str, view: Callable[[Any], Any], shape: Callable[[Any], Any]
     ) -> tuple[Any, str | None]:
         """The view of the source's result, checked against its shape; or None and why, never a traceback."""
         try:
@@ -520,7 +590,7 @@ class UiService:
             value = view(result)
             if isinstance(value, BaseModel):
                 value = value.model_dump()  # validated again below, so a model built without checks can't pass
-            return adapter.validate_python(value), None
+            return shape(value), None
         except Unusable as exc:
             return None, f"{contribution.id}: {exc}"
         except HeinzelError as exc:
@@ -580,6 +650,12 @@ def _map_effects[T: BaseModel](
     sign_in_origins: frozenset[str] = frozenset(),
 ) -> T:
     """`value` with `resolve` applied to each effect it holds: a status item's, a card's actions', a list's lines'."""
+    if isinstance(value, WidgetViews):
+        views = [
+            v.model_copy(update={"widget": _map_effects(v.widget, resolve, sign_in_origins=sign_in_origins)})
+            for v in value.views
+        ]
+        return value.model_copy(update={"views": views})
     if isinstance(value, StatusItem):
         actions = [a.model_copy(update={"effect": resolve(a.effect)}) for a in value.actions]
         effect = resolve(value.effect) if value.effect else None

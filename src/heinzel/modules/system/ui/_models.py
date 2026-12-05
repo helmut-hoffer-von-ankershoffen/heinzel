@@ -4,7 +4,7 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, Field
 
-from heinzel import Icon, ModuleSettings, NavSettings, Slot, StatusItem, Widget
+from heinzel import Icon, ModuleSettings, NavSettings, Slot, StatusItem, Widget, WidgetView
 from heinzel.kernel import Badge, Effect, OperationCall, ViewSlot
 
 Kind = Literal["status", "action", "widget"]
@@ -17,13 +17,19 @@ class UiSettings(ModuleSettings):
     person's app shows.
     """
 
-    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"contributions", "audio_visualizer"})
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"contributions", "views", "audio_visualizer"})
 
     contributions: dict[str, dict[Slot, bool]] = Field(
         default_factory=dict[str, dict[Slot, bool]],
         title="What the app shows",
         description="Which status items, actions and widgets show in which place of the app; anything you leave out "
         "keeps the place its module chose.",
+        json_schema_extra={"x-expert": True},
+    )
+    views: dict[str, str] = Field(
+        default_factory=dict[str, str],
+        title="Chosen card views",
+        description="Which view each Today card with several views shows, as you last left it.",
         json_schema_extra={"x-expert": True},
     )
     audio_visualizer: bool = Field(
@@ -69,7 +75,13 @@ class ActionEntry(Entry):
 class WidgetEntry(Entry):
     """A widget, or the problem that keeps it from showing."""
 
-    widget: Widget | None = Field(default=None, description="What to show; none when there is nothing to show.")
+    widget: Widget | None = Field(
+        default=None, description="What to show, the first view of a card with several; none when there is nothing."
+    )
+    views: list[WidgetView] | None = Field(
+        default=None, description="Every view of a card with several, the first one's widget being `widget`."
+    )
+    selected: str | None = Field(default=None, description="The `id` of the view the person last chose.")
 
 
 class ContributionInfo(BaseModel):

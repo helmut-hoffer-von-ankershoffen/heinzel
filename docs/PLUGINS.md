@@ -115,6 +115,17 @@ ordered `TimelineSegment`s (`start_minute`, `end_minute`, `kind` of `work`, `off
 `now_minute` and a required `summary`, its text alternative. Kinds differ in shape as well as colour. The rows sit
 side by side while they fit and wrap on a phone; the CLI, MCP and the web head return the same data.
 
+A card may offer several views the person flips between (swipe, dots, arrow keys). Return `WidgetViews` instead of a
+single widget: up to six `WidgetView(id=..., label=..., widget=...)`, each any widget shape, each `id` once. Older
+apps show only the first, so make it the one that stands alone. The choice is remembered per card
+(`hz system ui select`). All views come from one call of the source, and the app redraws only the one showing.
+A `GraphicRow(spark=Sparkline(summary=..., values=[...]))` is drawn as a tile with a big value and a sparkline.
+`ChartWidget(strips=[ChartStrip(label=..., values=[...])])` draws a heat strip (values 0 to 1, one per point of
+`series`, up to 64 rows) in place of the line. `None` in a series, strip or sparkline is a gap. Summaries are required,
+and say in words what a tone shows in colour. A plugin that also runs on an older Heinzel imports `WidgetViews` only
+if it is there (`getattr(heinzel, "WidgetViews", None)`) and otherwise returns the plain widget, without `spark`,
+`strips` or `None` values.
+
 To rename or merge a Today widget without losing what the person chose, declare the old names on the new one:
 `@module.widget(source="forecast", replaces=("forecast-today",))`. A choice stored under `weather:forecast-today`
 then applies to `weather:weather-today`, the old id still works in `hz system ui show|hide` and `--item`, and the next

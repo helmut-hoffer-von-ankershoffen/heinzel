@@ -449,6 +449,7 @@ def test_a_graphic_widget_keeps_its_old_shape_and_adds_a_detail_and_compact_rows
         "hint": None,
         "tone": "neutral",
         "timeline": None,
+        "spark": None,
     }
     refused = [
         {"caption": "x" * 81},  # the caption stays one line of 80
