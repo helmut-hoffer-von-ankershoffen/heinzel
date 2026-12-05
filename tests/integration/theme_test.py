@@ -219,6 +219,7 @@ def test_the_web_head_lists_the_themes_and_the_pick_round_trips(acme):
         "fonts",
         "logo",
         "show_branding_bar",
+        "mark_beside_team_name",
         "variant",
         "shadows",
         "heinzel",
@@ -258,6 +259,7 @@ def test_the_list_carries_the_type_scale_density_icon_colours_and_fonts(acme):
     assert (default["heading_weight"], default["heading_tracking"], default["fonts"]) == (600, "0", [])
     assert (default["dark"]["accent_foreground"], default["dark"]["icon"]) == ("#e9ede5", "#b4c3b5")
     assert (company["font_size"], company["heading_tracking"]) == ("14px", "-0.5px")
+    assert (default["mark_beside_team_name"], company["mark_beside_team_name"]) == (False, True)
     assert company["light"]["accent_foreground"] == company["light"]["foreground"]  # derived when not given
     (shipped,) = company["fonts"]
     assert set(shipped) == {"family", "url", "weight", "style"}
