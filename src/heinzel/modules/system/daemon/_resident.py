@@ -420,16 +420,6 @@ def resident_view(heartbeat: Mapping[str, object], now: datetime) -> ResidentVie
     return ResidentView(supervisor if alive else None, tasks, keeping, overdue)
 
 
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
 def _rss() -> float | None:
     import psutil  # noqa: PLC0415 - only the supervisor measures itself
 

@@ -239,9 +239,8 @@ access, and an active scheduled Heinzel still reports missing capabilities. Setu
 health is up. A bare noninteractive first use with missing required profile details returns an incomplete result
 without prompting or opening the app.
 
-When upgrading an existing installation, an old explicit foreground vector such as `hz ui --port 0 --no-browser` forwards to
-the same serving implementation with a deprecation hint. New scripts and applications use `hz ui serve`; bare
-`hz ui` remains group help and never starts a listener.
+Scripts and applications start a foreground server with `hz ui serve`; bare `hz ui` shows the group's help and
+never starts a listener.
 
 ## Uninstall offline
 
