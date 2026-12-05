@@ -206,6 +206,8 @@ function Layout() {
   const windowWidth = useWidth(WINDOW);
   // Window width covers phone rotation and iPad multitasking without reacting to the keyboard.
   const compact = mobile && windowWidth < 960;
+  // A phone browser has no width to spare for the visualiser rail either: it moves into the top bar (8h41).
+  const audioInBar = compact || windowWidth < 640;
   const youtubeDock = useYoutubeDock();
   const youtubeDrawer = useYoutubeDrawer();
   // A 356px frame fits YouTube's 200px minimum height at 16:9. The sidebar border takes one more pixel.
@@ -270,10 +272,10 @@ function Layout() {
   );
   useLayoutEffect(() => {
     if (!showAudioVisualizer) return;
-    const slot = compact ? audioCompactSlot.current : audioRailSlot.current;
+    const slot = audioInBar ? audioCompactSlot.current : audioRailSlot.current;
     if (slot && audioHost.parentElement !== slot) slot.appendChild(audioHost);
     audioHost.className = "h-full";
-  }, [compact, showAudioVisualizer, audioHost]);
+  }, [audioInBar, showAudioVisualizer, audioHost]);
   useLayoutEffect(() => () => audioHost.remove(), [audioHost]);
   const sidebarLimit = sidebarMax(windowWidth, areaWidth);
   const sidebarShown = clampSidebar(sidebarWidth, windowWidth, areaWidth);
@@ -905,12 +907,12 @@ function Layout() {
           hidden={beside || (selectedPanel !== "page" && !flowingWorkspace)}
           className="shrink-0"
         />
-        {compact && <VizStageSlot narrow />}
+        {audioInBar && <VizStageSlot narrow />}
         {createPortal(
           <TopBar
             navigationMode={!beside}
             onOpenNavigation={compact ? openNavigation : undefined}
-            audioSlot={compact && showAudioVisualizer ? audioSlot : undefined}
+            audioSlot={audioInBar && showAudioVisualizer ? audioSlot : undefined}
             calendarOpen={calendarOpen && selectedPanel === "calendar"}
             onOpenCalendar={openCalendar}
             chatOpen={chatOpen && selectedPanel === "chat"}
@@ -926,14 +928,14 @@ function Layout() {
         {/* Moving the mounted controls preserves their state when the side panel moves below. */}
         {createPortal(<StatusBar onOpenCalendar={openCalendar} />, footerHost)}
       </div>
-      {showAudioVisualizer && !compact && (
+      {showAudioVisualizer && !audioInBar && (
         <section
           ref={audioRailSlot}
           aria-label="Audio visualizer"
           className="min-h-0 w-11 shrink-0 self-stretch border-l border-border"
         />
       )}
-      {showAudioVisualizer && createPortal(<AudioVisualizer compact={compact} />, audioHost)}
+      {showAudioVisualizer && createPortal(<AudioVisualizer compact={audioInBar} />, audioHost)}
       {params.get("panel") === "notifications" && (
         <NotificationPanel
           navOpen={!compact && navOpen}
