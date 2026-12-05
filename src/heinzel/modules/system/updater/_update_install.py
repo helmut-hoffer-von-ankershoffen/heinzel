@@ -5,13 +5,14 @@ __lazy_modules__ = [
     "heinzel.modules.system.plugin._sources",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._update_agreed",
+    "heinzel.modules.system.updater._update_report",
     "heinzel.modules.system.updater._update_rules",
 ]
 
 import importlib.metadata
 import re
 import tempfile
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Collection, Generator, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -35,9 +36,10 @@ from heinzel.modules.system.updater._announced import (
     environment_versions,
     installed_commit,
     plugin_commit,
+    sync_tree,
 )
 from heinzel.modules.system.updater._update_agreed import Held, attempt_constraints, disagreeing, guards
-from heinzel.modules.system.updater._update_report import NEEDS, UpdateReport
+from heinzel.modules.system.updater._update_report import NEEDS
 from heinzel.modules.system.updater._update_rules import (
     AGREED,
     DISAGREED,
@@ -53,10 +55,68 @@ from heinzel.modules.system.updater._update_rules import (
     verify_core_selection,
     with_summary,
 )
+from heinzel.modules.system.updater._update_skip import UpdateSkip
 
 
-class UpdateInstall(UpdateReport):
+class UpdateInstall(UpdateSkip):
     """Installs hz and its plugins in one resolver step and verifies the result."""
+
+    @contextmanager
+    def _changing(self) -> Generator[None]:
+        """One small change of the tool folder: complete, or put back from a copy.
+
+        The copy is where automatic updates keep theirs, so a process that dies here is recovered like an interrupted
+        automatic update: by the next change, and by the web server's start.
+
+        Yields:
+            Nothing; the change happens inside.
+
+        Raises:
+            HeinzelError: If the copy can't be taken or put back.
+            OSError: If it can't be read or written.
+        """
+        current = self._installation.installed_core_version()
+        prefix = self._installation.prefix.resolve(strict=True)
+        with self._mutation() as scope:
+            self._note_change()  # first: a kill from here on leaves a mutation that only this note can explain
+            if scope is not None:
+                scope.capture()
+            with self._installation.tool_transaction():
+                try:
+                    before = self._fingerprints(include_content=True)
+                    snapshot = ToolSnapshot.take(
+                        prefix,
+                        self._state_folder() / "auto-update",
+                        content=before.content if before.matched else None,
+                        plugin_change=True,
+                    )
+                except (HeinzelError, OSError):
+                    if scope is not None:
+                        self._abort_or_leave_pending(scope)
+                    raise
+                try:
+                    yield
+                    generation = self._installation.startup_fingerprint()
+                    if before.matched:
+                        self._installation.record_startup_state(expected=generation)
+                    sync_tree(prefix)
+                except BaseException:
+                    restored = self._restore_copy(snapshot, before, current)
+                    if scope is not None:
+                        scope.verified_complete(restored)
+                        scope.finish_without_handover()
+                    self._forget_change()
+                    raise
+                if scope is not None:
+                    scope.verified_complete(generation)
+                snapshot.discard()
+                if scope is not None:
+                    scope.finish_without_handover()
+                self._forget_change()
+
+    def git_environment(self) -> dict[str, str]:
+        """The person's gh login for git, when gh is there."""
+        return git_credentials(subprocess_environment())
 
     def _install_announced(
         self,
@@ -125,6 +185,7 @@ class UpdateInstall(UpdateReport):
         generation: str | None = None,
         exact_core: str | None = None,
     ) -> UpdateResult:
+        self.require_readable(plugins)
         with self._interpreter_for(self._target_release(pin, current, latest, target)), self._mutation() as scope:
             plan = scope.capture() if scope is not None else None
             with self._installation.tool_transaction():
@@ -262,7 +323,9 @@ class UpdateInstall(UpdateReport):
         )
         after_plugins = self._plugin_versions(strict=True)
         self._verify_plugin_versions(metadata, after_plugins)
-        updates = self._plugin_updates(plugins, modes, reasons, before, after_plugins, core)
+        held_names = self.held_names(plugins)
+        updates = self._plugin_updates(plugins, modes, reasons, before, after_plugins, held_names)
+        updates = self._said_incompatible(updates, latest)
         message = with_summary(message, updates)
         if candidate is not None and self._installation.startup_fingerprint() != candidate:
             msg = "The installation changed during post-update verification."
@@ -291,6 +354,7 @@ class UpdateInstall(UpdateReport):
             AGREED.get().moves or any(p.kind in ("index", "default", "ref") for p in plugins)
         ):
             return result
+        self.require_readable(plugins)  # only now is anything reinstalled
         with self._mutation() as scope:
             plan = scope.capture() if scope is not None else None
             return self._refresh_plugins(result, pin, plugins, (scope, plan), generation)
@@ -375,7 +439,7 @@ class UpdateInstall(UpdateReport):
                 raise HeinzelError(msg)
             after = self._plugin_versions(strict=True)
             self._verify_plugin_versions(metadata, after)
-            updates = self._plugin_updates(plugins, modes, reasons, before, after, pin.requirement)
+            updates = self._plugin_updates(plugins, modes, reasons, before, after, self.held_names(plugins))
             refreshed = result.model_copy(
                 update={
                     "plugins": updates,
@@ -619,9 +683,10 @@ class UpdateInstall(UpdateReport):
         what `exact` names exactly for hz and for each plugin it installs at its new version (`_update_agreed`).
         """
         names = [canonicalize_name(p.name) for p in plugins]
-        modes: dict[str, Mode] = dict.fromkeys(names, "new")
+        untouchable = self.held_names(plugins)  # skipped or kept: never stepped down, never taken out
+        modes: dict[str, Mode] = {name: "keep" if name in untouchable else "new" for name in names}
         reasons: dict[str, str] = {}
-        output = ""
+        output, blocking = "", list[str]()
         graph = self._requirers()
         with tempfile.TemporaryDirectory(prefix="heinzel-agreed-") as scratch:
             for _ in range(2 * len(plugins) + 2 + int(preferred is not None)):
@@ -646,11 +711,13 @@ class UpdateInstall(UpdateReport):
                     preferred = None
                     continue
                 blocking = [n for n in blocking_plugins(specs, output) if n in modes and modes[n] != "drop"]
-                suspects = (
-                    blocking
+                suspects = [
+                    n
+                    for n in blocking
                     or [n for n in names if modes[n] == "new"]
                     or ([] if not may_drop else [n for n in names if modes[n] == "keep"])
-                )
+                    if n not in untouchable
+                ]
                 if not suspects:
                     break
                 for name in suspects:
@@ -659,7 +726,16 @@ class UpdateInstall(UpdateReport):
                     modes[name] = "keep" if modes[name] == "new" else "drop"
                     reasons[name] = uv_reason(output)
                 _drop_dependents(modes, reasons, graph)
-        return None, reasons, output, None
+                if any(modes[n] == "drop" for n in untouchable):
+                    break
+        return None, reasons, self._with_held_back(untouchable, blocking, modes, output), None
+
+    def _with_held_back(
+        self, untouchable: Collection[str], blocking: list[str], modes: Mapping[str, Mode], output: str
+    ) -> str:
+        """`output` of a failed install, after why a skipped or kept plugin in its way stops it."""
+        held = sorted(name for name in untouchable if name in blocking or modes[name] == "drop")
+        return f"{self.held_back(held, None)}\n{output}" if held else output
 
     def _converge_command(
         self, core: str, specs: list[str], constraints: Path | None, preferred: str | None

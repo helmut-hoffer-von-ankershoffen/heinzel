@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+import heinzel.modules.system
 from heinzel import Config, Kernel, Module, ModuleRecord, Settings
 from heinzel.kernel import Origin, _desktop_app, discover
 from heinzel.modules.org import _discovery as discovery
@@ -113,6 +114,13 @@ def _release_redirect_offline(monkeypatch: pytest.MonkeyPatch) -> None:
         raise OSError(msg)
 
     monkeypatch.setattr(_github, "_head", offline)
+
+
+@pytest.fixture(autouse=True)
+def _no_plugin_repository_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test asks GitHub whether a plugin's repository can be read; tests about it give their own answer."""
+    monkeypatch.setattr(heinzel.modules.system, "probe_github", lambda url: None)
+    monkeypatch.setattr(heinzel.modules.system.plugin._service, "probe_github", lambda url: None)
 
 
 @pytest.fixture(autouse=True)

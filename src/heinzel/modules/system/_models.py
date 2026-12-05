@@ -20,6 +20,9 @@ class ModuleInfo(BaseModel):
     repository: str | None = Field(
         description="Source repository of that distribution, from its Project-URL metadata; none if it names none."
     )
+    installed_from: str | None = Field(
+        default=None, description="For a plugin not from an index: the local path or repository URL installed from."
+    )
     lets: dict[str, list[str]] = Field(description="Names of the advertised lets, by kind.")
 
 
@@ -33,6 +36,11 @@ class InstalledPlugin(BaseModel):
     )
     repository: str | None = Field(
         description="Source repository, from its Project-URL metadata; none if it names none."
+    )
+    installed_from: str | None = Field(
+        default=None,
+        description="What it was installed from, unless from an index: a local path or a repository URL, with "
+        "`#subdirectory=` and the short git commit.",
     )
     installed: dt.datetime | None = Field(description="The moment this version was installed here; none if unknown.")
 
@@ -105,9 +113,10 @@ class PluginUpdate(BaseModel):
     """What `hz system update` did to one installed plugin."""
 
     distribution: str = Field(description="Distribution name, e.g. heinzel-clock.")
-    status: Literal["upgraded", "unchanged", "failed"] = Field(
+    status: Literal["upgraded", "unchanged", "failed", "skipped"] = Field(
         description="`upgraded` (a newer version or commit is installed), `unchanged` (it is as new as its install "
-        "spec allows) or `failed` (it couldn't be moved to the new hz; see `reason`)."
+        "spec allows), `failed` (it couldn't be moved to the new hz; see `reason`) or `skipped` (kept as installed, "
+        "its repository not read)."
     )
     before: str | None = Field(description="Version installed before; none if it couldn't be told.")
     after: str | None = Field(description="Version installed now; none if the plugin is no longer installed.")
@@ -135,17 +144,21 @@ class PluginPlan(BaseModel):
     distribution: str = Field(description="Distribution name, e.g. heinzel-clock.")
     installed: str | None = Field(description="Version installed now; none if it couldn't be told.")
     target: str | None = Field(default=None, description="The newer release it would move to; none if it stays.")
-    action: Literal["update", "current", "refresh", "kept"] = Field(
+    action: Literal["update", "current", "refresh", "kept", "unreadable"] = Field(
         description="`update` (a newer release was found; a pin to the installed version or commit moves with it), "
         "`current` (asked, nothing newer), `refresh` (it follows a branch or a range, which the update asks again) or "
         "`kept` (its source is a tag, a branch commit without release tags, a folder or a URL, it is installed newer "
-        "than its newest stable release, or it couldn't be asked: an update leaves it as it is)."
+        "than its newest stable release, it couldn't be asked, it was skipped or it is kept by choice: an update "
+        "leaves it as it is) or `unreadable` (its repository can't be read: skip or keep it, or the update stops)."
     )
     detail: str = Field(default="", description="Why, in one plain line: what it is pinned to or why it was not asked.")
     moves_to: str | None = Field(
         default=None,
         description="The requirement an update a person agreed to installs it from, when its pin moves: a version "
         "floor on the package index, or the commit of its release tag. None if its install spec stays as it is.",
+    )
+    remembered: bool | None = Field(
+        default=None, description="Set when you chose to keep it at its installed version (`hz system keep`)."
     )
 
 
@@ -169,6 +182,24 @@ class UpdatePlan(BaseModel):
         description="Names exactly this plan. Pass it back as `plan` with `yes`: the update then installs what was "
         "shown, or changes nothing and answers with the new plan if a release appeared in between.",
     )
+
+
+class KeptPlugin(BaseModel):
+    """A plugin held at its installed version: kept by choice, or skipped."""
+
+    distribution: str = Field(description="Distribution name, e.g. heinzel-clock.")
+    version: str | None = Field(description="Version installed; none if it couldn't be told.")
+    once: bool = Field(
+        default=False,
+        description="Skipped rather than kept: it updates again by itself once its repository can be read.",
+    )
+
+
+class KeptReport(BaseModel):
+    """The plugins kept at their installed version, and what the call changed."""
+
+    kept: list[KeptPlugin] = Field(default_factory=list[KeptPlugin], description="Each kept plugin.")
+    message: str = Field(default="", description="What changed; empty when the call only listed.")
 
 
 class ChannelReport(BaseModel):
@@ -247,6 +278,11 @@ class AnnouncedUpdate(BaseModel):
     after: str = Field(description="The hz version installed now.")
     restored: bool = Field(description="Whether hz and every plugin were put back as they were.")
     refused: bool = Field(description="Whether the update installed but didn't start: it is never tried again.")
+    blocked: bool = Field(
+        default=False,
+        description="Whether nothing was installed because a plugin waits for the person's choice (`message` says "
+        "which and how); the news stays and applies once that changes.",
+    )
     message: str = Field(description="What happened, in one plain message.")
     heads: list[HeadRefresh] = Field(
         default_factory=list[HeadRefresh],

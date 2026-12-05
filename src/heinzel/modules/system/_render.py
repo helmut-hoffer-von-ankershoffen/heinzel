@@ -26,6 +26,14 @@ else:
     except ImportError:  # an hz updated in place renders its update with its older, loaded models, which lack this one
         ToolReference = Any
 
+if TYPE_CHECKING:
+    from heinzel.modules.system._models import KeptReport
+else:
+    try:
+        from heinzel.modules.system._models import KeptReport
+    except ImportError:  # as above: older loaded models lack it
+        KeptReport = Any
+
 if TYPE_CHECKING:  # read only through attributes: an hz updated in place renders with the old models (see below)
     from heinzel.kernel import HeadRefresh
     from heinzel.modules.system._models import AutomaticUpdates, PluginUpdate, UpdatePlan
@@ -39,8 +47,8 @@ def render_modules(modules: list[ModuleInfo]) -> RenderableType:
     for info in modules:
         lets = "\n".join(f"{kind}: {', '.join(names)}" for kind, names in info.lets.items())
         distribution = "built-in" if info.builtin else f"{info.distribution} {info.version}"
-        if info.repository and not info.builtin:
-            distribution += f"\n{info.repository}"
+        if not info.builtin and (where := info.installed_from or info.repository):
+            distribution += f"\n{where}"
         table.add_row(Text(info.qualname), Text(info.summary), Text(distribution), Text(lets))
     return table
 
@@ -279,6 +287,19 @@ def _automatic(automatic: "AutomaticUpdates") -> str:
     if automatic.enabled:
         return f"Automatic updates: on. {rule}"
     return f"Automatic updates: off. Turn them on with `hz system config set auto_update true`. {rule}"
+
+
+def render_kept(report: KeptReport) -> RenderableType:
+    """What changed, and each plugin kept as installed with how to undo it."""
+    lines = [report.message] if report.message else []
+    lines += [
+        f"Skipped: {plugin.distribution} {plugin.version or ''} (until its repository can be read; keep it for good: "
+        f"hz system keep {plugin.distribution})"
+        if plugin.once
+        else f"Kept: {plugin.distribution} {plugin.version or ''} (undo: hz system keep {plugin.distribution} --undo)"
+        for plugin in report.kept
+    ]
+    return Text("\n".join(lines or ["No plugin is kept at its installed version."]))
 
 
 def render_tools(reference: ToolReference) -> RenderableType:

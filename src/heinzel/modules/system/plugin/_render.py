@@ -85,8 +85,8 @@ def render_list(plugins: list[PluginInfo]) -> RenderableType:
             f"{escape(plugin.distribution)}\n{state}",
             plugin.version,
             Text(
-                f"{origin}: {plugin.source_url or plugin.source_path}"
-                if plugin.source_url or plugin.source_path
+                f"{origin}: {where}"
+                if (where := plugin.source_url or plugin.installed_from or plugin.source_path)
                 else origin
             ),
             Text(", ".join(brings)),

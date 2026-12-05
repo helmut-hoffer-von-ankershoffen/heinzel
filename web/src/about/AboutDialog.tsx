@@ -7,6 +7,7 @@ import { useInfo, useWorkspaceVersion } from "@/api/queries";
 import { HeinzelSwarm } from "@/components/HeinzelSwarm";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
+import { shownSource } from "@/lib/shownSource";
 import { loadedFrontend, surfaceDetails } from "@/lib/surfaceDiagnostics";
 import { installedTime } from "@/lib/zoneTime";
 import { onMenuAction } from "./menu";
@@ -67,6 +68,16 @@ export function desktopApp(info: Info, desktop: Desktop | null): { name: string;
 const isFirstParty = (repository: string | null) =>
   repository?.startsWith("https://github.com/helmut-hoffer-von-ankershoffen/") === true;
 
+/** What a plugin was installed from; its metadata's repository only for an install from an index. */
+const sourceOf = (plugin: { installed_from?: string | null; repository: string | null }) =>
+  plugin.installed_from ?? plugin.repository;
+
+/** ` <source>` for the copied details; nothing when no source is known. */
+const sourceDetail = (plugin: Parameters<typeof sourceOf>[0]) => {
+  const source = sourceOf(plugin);
+  return source ? ` ${shownSource(source)}` : "";
+};
+
 /** The installed plugins, one row per distribution, as the API lists them. */
 export const pluginsOf = (info: Info) => info.plugins ?? [];
 
@@ -100,7 +111,7 @@ export function detailsText(
   lines.push(...surfaces);
   for (const plugin of pluginsOf(info))
     lines.push(
-      `plugin ${plugin.name} ${plugin.version} ${plugin.source}${plugin.installed ? ` installed ${plugin.installed}` : ""}${plugin.repository ? ` ${plugin.repository}` : ""}`,
+      `plugin ${plugin.name} ${plugin.version} ${plugin.source}${plugin.installed ? ` installed ${plugin.installed}` : ""}${sourceDetail(plugin)}`,
     );
   return lines.join("\n");
 }
@@ -297,7 +308,7 @@ export function AboutDialog() {
                           {/* The source on the left, its tag at the column's right edge: the tags line up. */}
                           <div className="flex items-center justify-between gap-1">
                             <span className="whitespace-nowrap">{plugin.source}</span>
-                            {isFirstParty(plugin.repository) && (
+                            {isFirstParty(sourceOf(plugin)) && (
                               <span
                                 data-first-party=""
                                 className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] whitespace-nowrap"

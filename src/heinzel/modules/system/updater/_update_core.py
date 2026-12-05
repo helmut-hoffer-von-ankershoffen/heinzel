@@ -87,6 +87,7 @@ class UpdateCore:
         need: PythonNeed | None = None,
         daemon: DaemonAttestation | None = None,
         running: Callable[[], bool] | None = None,
+        probe: Callable[[str], str | None] | None = None,
         found: Callable[[], DesktopApp | None] | None = None,
     ) -> None:
         """Create the service with an optional trusted lifecycle boundary and the heads it refreshes afterwards.
@@ -96,12 +97,14 @@ class UpdateCore:
         plugins that follow the index (both from the system module's `PluginReleases`); `desktop` runs the new hz's
         `hz app install` (`restart=True`: `--restart`) and returns its exit code and output; `daemon` reads the version
         the daemon runs, `running` whether the desktop app is open and `found` which app sits in Applications (with
-        `home`, only that home's Applications folder is looked at). Tests replace all of them.
+        `home`, only that home's Applications folder is looked at). `probe` says why a plugin's git repository can't be
+        read (`_unreadable`); without one, none is asked. Tests replace all of them.
         `need` keeps what the last update found about a release that needs a newer Python, for the doctor.
         The world comes in through ports (`heinzel.ports`): `clocks` for time (or the single `clock` and `sleep`
         callables, which win), `runner` for the programs it starts, `state` for the state folder.
         """
         self._pinned_plugins = pinned
+        self._probe = probe
         self._need = need
         self._newer_plugins = newer
         self._desktop = desktop or self._app_install

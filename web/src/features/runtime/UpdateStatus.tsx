@@ -23,6 +23,7 @@ import {
   updateDesktopApp,
 } from "@/features/runtime/updates/controller";
 import { desktopRestartTarget, localMacClient, useDesktopCountdown } from "@/features/runtime/updates/desktopCountdown";
+import { PluginKeep } from "@/features/runtime/updates/PluginKeep";
 import { PluginUnpin } from "@/features/runtime/updates/PluginUnpin";
 import { UpdateLogs } from "@/features/runtime/updates/UpdateLogs";
 import { UpdatePlanDetails } from "@/features/runtime/updates/UpdatePlanDetails";
@@ -135,6 +136,16 @@ export function UpdateStatus() {
     mutationFn: () => readUpdatePlan(AbortSignal.timeout(30_000)),
     onSuccess: setPreviewPlan,
   });
+  // "Check for updates" names a plugin whose repository can't be read, and offers to skip it.
+  const { mutate: readPreview } = preview;
+  useEffect(() => {
+    if (!check.isSuccess || check.submittedAt === 0) return;
+    readPreview(undefined, {
+      onSuccess: (next) => {
+        if (next.plugins?.some((plugin) => plugin.action === "unreadable")) setPreviewOpen(true);
+      },
+    });
+  }, [check.isSuccess, check.submittedAt, readPreview]);
   /**
    * `installed`: load that already installed core with a verified restart instead of installing anything.
    * `manual`: an explicit update whose preparation and result appear in one dialog.
@@ -413,6 +424,7 @@ export function UpdateStatus() {
                 </p>
                 {row.detail && <p className="text-xs text-muted-foreground">{row.detail}</p>}
                 {row.unpin && <PluginUnpin name={row.unpin} />}
+                {row.keep && <PluginKeep name={row.keep} undo />}
                 {row.logs && <UpdateLogs />}
               </div>
             </div>
@@ -452,7 +464,12 @@ export function UpdateStatus() {
             {preview.isPending && <p role="status">{t("updates.planning")}</p>}
             {preview.isError && <p role="alert">{t("updates.plan.unread")}</p>}
             {previewPlan && (
-              <UpdatePlanDetails plan={previewPlan} desktop={includeDesktop} onDesktop={setIncludeDesktop} />
+              <UpdatePlanDetails
+                plan={previewPlan}
+                desktop={includeDesktop}
+                onDesktop={setIncludeDesktop}
+                onChoice={() => preview.mutate()}
+              />
             )}
           </details>
         )}

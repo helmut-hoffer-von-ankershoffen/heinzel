@@ -141,6 +141,13 @@ it("gives Heinzel and each plugin its own line when they differ", () => {
   expect(view.tone).toBe("warn");
 });
 
+it("says a plugin kept at its installed version by choice, and offers to let it update again", () => {
+  const view = describe({ ...base, plan: { ...plan, holds: [{ name: "heinzel-example", why: "kept" }] } });
+  const row = view.rows.find((found) => found.id.startsWith("hold"));
+  expect(row?.text).toBe("heinzel-example stays at its installed version by your choice");
+  expect(row?.keep).toBe("heinzel-example");
+});
+
 it("groups plugins Heinzel doesn't update by source into one line with the one command", () => {
   const view = describe({
     ...base,

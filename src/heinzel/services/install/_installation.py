@@ -246,6 +246,62 @@ class Installation(_tool_commands.ToolCommands):
 
         return _installation_continuity.replace_receipt(self.prefix, self._continuity_authority, expected, transform)
 
+    def receipt_entry(self, distribution: str) -> dict[str, Any] | None:
+        """The plugin's requirement as the receipt has it; None if it names no such plugin."""
+        wanted = canonicalize_name(distribution)
+        entries = (self._receipt() or [])[1:]
+        return next((dict(e) for e in entries if canonicalize_name(str(e["name"])) == wanted), None)
+
+    def reinstall_package(self, requirement: str, environment: Mapping[str, str] | None = None) -> None:
+        """Install one package of the tool again from `requirement`, without its dependencies; the rest stays.
+
+        uv writes the package's install records itself. The receipt isn't touched (`replace_receipt_requirement`).
+
+        Raises:
+            HeinzelError: If uv fails.
+        """
+        name = canonicalize_name(Requirement(requirement).name)
+        self._private_environment_lock()
+        command = [self.uv, "pip", "install", "--no-deps", "--reinstall-package", name]
+        command += ["--python", str(self.prefix / "bin" / "python"), requirement]
+        self.run(command, f"uv couldn't reinstall {name}", f"Reinstalling {name}", environment)
+
+    def _private_environment_lock(self) -> None:
+        """Make the lock `uv pip` takes in the environment before it does, readable and writable by its owner only.
+
+        uv would create it writable by everyone, which verification of the installation refuses; one it finds it
+        leaves as it is, so this holds even when the install is interrupted.
+
+        Raises:
+            HeinzelError: If it can't be made.
+        """
+        try:
+            descriptor = os.open(self.prefix / ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            try:
+                os.fchmod(descriptor, 0o600)
+            finally:
+                os.close(descriptor)
+        except OSError as exc:
+            msg = f"hz's installation folder can't be locked; nothing was changed ({exc})."
+            raise HeinzelError(msg) from exc
+
+    def replace_receipt_requirement(self, *, expected: str, entry: Mapping[str, object]) -> str:
+        """Name another source for one plugin in the receipt, changing nothing else; the generation afterwards.
+
+        Raises:
+            HeinzelError: If the receipt or the expected installation cannot be verified.
+            OSError: If the private receipt replacement cannot be synchronized.
+        """
+
+        def transform() -> bytes:
+            try:
+                receipt = _read_tool_receipt_bytes(self.prefix)
+            except ValueError as exc:
+                raise HeinzelError(_RECEIPT_ERROR) from exc
+            return _receipt_pins.requirement_replaced(receipt, entry)
+
+        return _installation_continuity.replace_receipt(self.prefix, self._continuity_authority, expected, transform)
+
     def index_plugin_pin(self, distribution: str) -> IndexPluginPin:
         """Observe one removable exact index pin in a verified tool without executing installed code.
 

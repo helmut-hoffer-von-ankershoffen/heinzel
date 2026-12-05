@@ -99,6 +99,23 @@ the row says so with a warning.
 30-second countdown after the backend updates. The app then quits, updates and reopens. Cancel to keep it open,
 then choose **Restart to update** from the footer when you're ready.
 
+## A plugin whose repository can't be read
+
+A plugin installed from GitHub can't be updated once its repository is private, renamed or deleted. The update then
+stops, names the plugin and why, and changes nothing until you choose:
+
+```sh
+hz system update --skip NAME   # update the rest; NAME stays installed until its repository can be read again
+hz system keep NAME            # keep the installed version in every update, automatic ones too
+hz system keep NAME --undo     # take it from its repository again
+```
+
+**Coming from [this release](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.64)
+or an earlier one**, which can't update past such a plugin: take it out once with
+`hz system plugin remove NAME`, run `hz system update`, and add the plugin again if you still can. This removes the
+installed plugin. With two or more such plugins, `uv tool install --reinstall --managed-python heinzel` installs hz
+from PyPI without plugins; then add back those you can read.
+
 ## Stable by default, edge if you ask
 
 Every command above, the app's update prompt and `hz system update` follow **stable**: releases that passed acceptance

@@ -2538,7 +2538,7 @@ Module `system`. Read-only. Result: `SystemInfo {version: string, repository: st
 
 List every module and the lets it advertises.
 
-Module `system`. Read-only. Result: `list[ModuleInfo] {qualname: string, summary: string, distribution: string, version: string, builtin: boolean, repository: string \| null, lets: dict[string, list[string]]}`.
+Module `system`. Read-only. Result: `list[ModuleInfo] {qualname: string, summary: string, distribution: string, version: string, builtin: boolean, repository: string \| null, installed_from: string \| null, lets: dict[string, list[string]]}`.
 
 ```json
 {
@@ -2705,6 +2705,15 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
       "hidden": true,
       "title": "Desktop"
     },
+    "skip": {
+      "default": [],
+      "description": "Skip this plugin from git: it stays at its installed version, installed from its own files, and its repository is not needed; hz and the other plugins update. Repeatable. Once its repository can be read again, an update (automatic ones too) takes it from there. `hz system keep` keeps it for good.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Skip",
+      "type": "array"
+    },
     "desktop_app": {
       "default": true,
       "description": "Whether to bring an installed desktop app along with `hz app install`; `--no-desktop-app` leaves it.",
@@ -2725,6 +2734,40 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
     }
   },
   "title": "system_updateArguments",
+  "type": "object"
+}
+```
+
+## `system_keep`
+
+Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
+
+Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], message: string}`.
+
+```json
+{
+  "properties": {
+    "plugin": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The plugin from git to keep as installed; without it, lists the kept ones.",
+      "title": "Plugin"
+    },
+    "undo": {
+      "default": false,
+      "description": "Let the plugin update again.",
+      "title": "Undo",
+      "type": "boolean"
+    }
+  },
+  "title": "system_keepArguments",
   "type": "object"
 }
 ```
@@ -3747,7 +3790,7 @@ Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: bo
 
 List installed plugins, enabled or not, with their source and the modules and adapters they bring.
 
-Module `system.plugin`. Read-only. Result: `list[PluginInfo] {distribution: string, version: string, modules: list[string], name: string, summary: string, source_kind: 'pypi' \| 'git' \| 'path' \| null, source_url: string \| null, source_path: string \| null, revision: string \| null, homepage: string \| null, first_party: boolean, private_repository: boolean \| null, enabled: boolean, error: string \| null, layers: list[PluginLayer], capabilities: list[string], playbooks: list[string], themes: list[string], kinds: list['connector' \| 'theme' \| 'capability' \| 'playbook']}`.
+Module `system.plugin`. Read-only. Result: `list[PluginInfo] {distribution: string, version: string, modules: list[string], name: string, summary: string, source_kind: 'pypi' \| 'git' \| 'path' \| null, source_url: string \| null, source_path: string \| null, revision: string \| null, installed_from: string \| null, homepage: string \| null, first_party: boolean, private_repository: boolean \| null, enabled: boolean, error: string \| null, layers: list[PluginLayer], capabilities: list[string], playbooks: list[string], themes: list[string], kinds: list['connector' \| 'theme' \| 'capability' \| 'playbook']}`.
 
 ```json
 {
@@ -3797,7 +3840,7 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
 {
   "properties": {
     "spec": {
-      "description": "A first-party plugin by name (`github`, `acme`), a PyPI package named heinzel-<name> (`heinzel-crm==1.2.0`), or a git repository over https (`git+https://github.com/acme-example/heinzel-crm@v1.0.0`), or a git repository on this machine: an absolute path or `~/...` (`~/Code/heinzel-crm`), or `git+file:///abs/path@v1.0.0#subdirectory=dir`; it installs the commit of the ref (else HEAD), not editable, and moving to a newer commit means adding it again. Private GitHub repositories use your gh login. If the repository's distribution name cannot be resolved, provide its actual name in a named requirement, such as `heinzel-example @ git+https://example.com/repository`. Pass `requirement` from an earlier answer to install exactly what it showed.",
+      "description": "A first-party plugin by name (`github`, `acme`), a PyPI package named heinzel-<name> (`heinzel-crm==1.2.0`), or a git repository over https (`git+https://github.com/acme-example/heinzel-crm@v1.0.0`), or a git repository on this machine: an absolute path or `~/...` (`~/Code/heinzel-crm`), or `git+file:///abs/path@v1.0.0#subdirectory=dir`; it installs the commit of the ref (else HEAD), not editable, and moving to a newer commit means adding it again (pull first: only what is committed is installed). A plain path works when the repository holds one plugin; from one that holds several, pick with `\"heinzel-<name> @ git+file:///abs/path\"` or `\"git+file:///abs/path#subdirectory=plugins/heinzel-<name>\"`. Private GitHub repositories use your gh login. If the repository's distribution name cannot be resolved, provide its actual name in a named requirement, such as `heinzel-example @ git+https://example.com/repository`. Pass `requirement` from an earlier answer to install exactly what it showed.",
       "title": "Spec",
       "type": "string"
     },

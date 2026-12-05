@@ -483,7 +483,8 @@ class Service:
         self.agreed: UpdatePlan | None = None
         self._targets = list(targets)
 
-    def plan(self, *, channel: str) -> UpdatePlan:
+    def plan(self, *, channel: str, skip: object = ()) -> UpdatePlan:
+        del skip
         self.calls.append(("plan", {"channel": channel}))
         target = self._targets.pop(0) if len(self._targets) > 1 else self._targets[0]
         plugin = PluginPlan(
@@ -514,7 +515,9 @@ class Service:
         restart: bool,
         from_app: bool,
         daemon: bool,
+        skip: object,
     ) -> UpdateResult:
+        del skip
         self.calls.append(
             (
                 "update",

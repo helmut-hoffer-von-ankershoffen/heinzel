@@ -6,6 +6,7 @@ import random
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -30,6 +31,7 @@ from heinzel.modules.system.updater import _schedule as auto
 from heinzel.modules.system.updater import _schedule_plan as auto_plan
 from heinzel.modules.system.updater import _schedule_policy
 from heinzel.modules.system.updater._schedule import Plan
+from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -206,8 +208,9 @@ class Clock:
 class Result:
     """What `system.apply_announced` answers."""
 
-    def __init__(self, updated, after, *, refused=False, message=None):
+    def __init__(self, updated, after, *, refused=False, message=None, blocked=False):
         self.updated, self.after, self.refused, self.message = updated, after, refused, message
+        self.blocked = blocked
 
 
 def updater(  # noqa: PLR0913 - one option per condition
@@ -260,6 +263,62 @@ def updater(  # noqa: PLR0913 - one option per condition
 def advance(made, clock, seconds):
     clock.now += timedelta(seconds=seconds)
     made.tick()
+
+
+class Engine(ScheduledPlugins):
+    """The update engine's say about plugins, as these tests give it."""
+
+    def __init__(self, *, blocker=lambda: None, held=frozenset()):
+        self.why, self.held = blocker, held
+
+    def release_readable(self):
+        return []
+
+    def blocker(self, core, current):
+        return self.why()
+
+    def held_names(self, plugins):
+        return self.held
+
+    def kept_names(self, plugins):
+        return self.held
+
+    def original_pins(self, plugins):
+        return list(plugins)
+
+
+def test_news_that_waits_for_the_person_is_said_once_and_resumes_when_the_cause_is_gone(make_kernel, tmp_path):
+    why = ["heinzel-example can't be read: keep it or remove it."]
+    made, clock, calls, kernel = updater(
+        make_kernel, tmp_path, outcome=Result(updated=False, after="1.0.0", blocked=True, message=why[0])
+    )
+    kernel.bind(ScheduledPlugins, Engine(blocker=lambda: why[0]))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert calls == {"restart": 0, "update": 1}
+    assert made.status().message == why[0]
+    for _ in range(4):  # days of checks: no countdown, no retry
+        advance(made, clock, 24 * 60 * 60)
+        advance(made, clock, 60)
+    assert calls == {"restart": 0, "update": 1}
+    assert Plan.from_json(made.plan.to_json()).blocked == why[0]  # a restarted server stays quiet too
+    why[0] = None
+    advance(made, clock, 24 * 60 * 60)
+    advance(made, clock, 30)
+    assert calls["update"] == 2
+
+
+def test_news_about_a_held_plugin_alone_installs_and_restarts_nothing(make_kernel, tmp_path, monkeypatch):
+    made, clock, calls, kernel = updater(make_kernel, tmp_path)
+    kernel.bind(ReleaseSource, Releases(latest="1.0.0"))
+    monkeypatch.setattr(Receipt, "plugin_pins", lambda _self: [], raising=False)
+    monkeypatch.setattr(Receipt, "installed_versions", lambda _self, _names: {}, raising=False)
+    kernel.bind(ScheduledPlugins, Engine(held=frozenset({"heinzel-example"})))
+    for _ in range(3):
+        advance(made, clock, 24 * 60 * 60)
+        advance(made, clock, 60)
+    assert calls == {"restart": 0, "update": 0}, (made.applied, made.plan)
+    assert not made.plan.pending
 
 
 def test_the_server_checks_within_minutes_of_start_then_counts_down_and_applies(make_kernel, tmp_path):
@@ -1286,7 +1345,6 @@ def test_the_hold_survives_a_restart_in_the_saved_plan():
 
 
 def test_desktop_refresh_only_updates_an_existing_installation(make_kernel, tmp_path, monkeypatch):
-    from types import SimpleNamespace
 
     from heinzel.heads import _desktop_installation
 
@@ -1325,7 +1383,6 @@ def test_disposable_web_refresh_skips_the_desktop_receipt(make_kernel, tmp_path,
 
 def test_plugin_repair_restarts_only_after_success_and_contains_restart_errors(caplog):
     from contextlib import nullcontext
-    from types import SimpleNamespace
 
     from heinzel import HeinzelError
 
@@ -1378,7 +1435,6 @@ def test_plugin_repair_restarts_only_after_success_and_contains_restart_errors(c
 
 def test_announced_update_forwards_exact_versions_and_recovery_handles_failure(caplog):
     from contextlib import nullcontext
-    from types import SimpleNamespace
 
     operation = SimpleNamespace(name=auto.UPDATE_OPERATION)
     record = SimpleNamespace(qualname=auto.UPDATE_MODULE)

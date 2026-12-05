@@ -7,9 +7,12 @@ pinned to the commit or release it read) and installs only with `confirm`; every
 
 __lazy_modules__ = [
     "heinzel.modules.system._github",
+    "heinzel.modules.system.plugin._change_guards",
     "heinzel.modules.system.plugin._feed",
+    "heinzel.modules.system.plugin._local_git",
     "heinzel.modules.system.plugin._models",
     "heinzel.modules.system.plugin._needs",
+    "heinzel.modules.system.plugin._probe",
     "heinzel.modules.system.plugin._provenance",
     "heinzel.modules.system.plugin._receipts",
     "heinzel.modules.system.plugin._showcase",
@@ -65,10 +68,18 @@ from heinzel.kernel import (
     WebHeadRefresh,
     subprocess_environment,
 )
+from heinzel.kernel._install_source import installed_from
 from heinzel.kernel._logging import get_logger, log_event, step
 from heinzel.modules.system._github import GITHUB_API, RateLimitedError
 from heinzel.modules.system.plugin import _documents, _restore
+from heinzel.modules.system.plugin._change_guards import (
+    distributions_in_spec,
+    require_kept_copies,
+    require_settled,
+    run_uv,
+)
 from heinzel.modules.system.plugin._feed import feed_showcase, load_feed, raw_image_size, raw_text, soundscape_hints
+from heinzel.modules.system.plugin._local_git import local_getter
 from heinzel.modules.system.plugin._models import (
     Action,
     AvailablePlugin,
@@ -106,6 +117,7 @@ from heinzel.modules.system.plugin._needs import repair_message as _repair_messa
 from heinzel.modules.system.plugin._needs import require_trusted_need as _require_trusted_need
 from heinzel.modules.system.plugin._needs import satisfies as _satisfies
 from heinzel.modules.system.plugin._needs import step_of as _step
+from heinzel.modules.system.plugin._probe import probe_github
 from heinzel.modules.system.plugin._provenance import is_first_party as _is_first_party
 from heinzel.modules.system.plugin._provenance import source_of as _source_of
 from heinzel.modules.system.plugin._provenance import source_path as _source_path
@@ -129,7 +141,6 @@ from heinzel.modules.system.plugin._sources import (
     github_getter,
     github_project_at,
     installed_repository_url,
-    local_getter,
     parse,
     pypi_get,
     repository_url,
@@ -171,24 +182,6 @@ KEPT_NEEDS = frozenset({"installed", "updated", "present"})
 HISTORY = "plugins.jsonl"
 
 
-def distributions_in_spec(spec: str) -> set[str]:
-    """Best-effort guess of the distribution a spec installs, so adding a plugin again replaces the old copy."""
-    names: set[str] = set()
-    with contextlib.suppress(InvalidRequirement):
-        names.add(canonicalize_name(Requirement(spec).name))
-    parts = urlsplit(spec.split(" @ ", 1)[-1].removeprefix("git+"))
-    key, _, subdirectory = parts.fragment.partition("=")
-    if key == "subdirectory" and subdirectory.strip("/"):
-        # A monorepo: the plugin is named after its directory, not after the repository or the ref.
-        tail = subdirectory.rstrip("/").rsplit("/", 1)[-1]
-    else:
-        # The ref after `@` may hold slashes (`@feat/x`), so the repository is what comes before it.
-        tail = parts.path.split("@", 1)[0].rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
-    if tail:
-        names.add(canonicalize_name(tail))
-    return names
-
-
 TEMPLATE_OPERATIONS = frozenset({"info"})
 """Operations every plugin scaffolded from the template has (`hz <name> info`): no feature of its own."""
 
@@ -226,6 +219,8 @@ class PluginService:
         self._web = web
         self._changing = threading.Lock()
         self._receipts = PluginReceipts(kernel.settings.state_dir)
+        self.probe: Callable[[str], str | None] = probe_github
+        """Why a plugin's repository can't be read, asked after a failed change; tests replace it."""
         self.github_api: JsonGetter = github_getter(settings.github_token)
         """Reads the GitHub API for `add`; tests replace it."""
         self.pypi: JsonGetter = pypi_get
@@ -429,8 +424,10 @@ class PluginService:
                     source_url=url,
                     source_path=_source_path(dist),
                     revision=revision,
+                    installed_from=installed_from(dist),
                     homepage=homepage,
-                    first_party=_is_first_party(url or homepage),
+                    # Only where it came from counts: `url` is the homepage's for an index install alone.
+                    first_party=_is_first_party(url),
                     private_repository=visibility.get(plugin_name),
                     enabled=enabled.get(plugin_name, False) and self._kernel.settings.plugins_enabled,
                     error=errors.get(plugin_name),
@@ -2148,6 +2145,7 @@ class PluginService:
         if self._lifecycle is None:
             msg = "The daemon lifecycle boundary is unavailable; the plugin was not changed."
             raise HeinzelError(msg)
+        require_settled(self._kernel.settings.state_dir)
         with self._lifecycle.mutation(
             self._installation.startup_state_matches, self._installation.rollback_identity
         ) as scope:
@@ -2187,16 +2185,17 @@ class PluginService:
         Raises:
             HeinzelError: If installation or the host inspection fails.
         """
+        require_kept_copies(self._installation, command)
         # A genuine SDK tool is not necessarily the standard app. Only its verified installer may seed continuity.
         mutation, forbidden = context
         managed = self._installation.is_tool and self._installation.startup_state_matches()
         holds = self._holds(command, adding, alongside)
         if mutation is None:
             if not holds:
-                self._installation.run(command, failure, activity, environment)
+                run_uv(self._installation, self.probe, command, failure, activity, environment)
                 return self._installation.startup_fingerprint() if managed else None
             policy = self._installation.capture_tool_constraint_policy()
-            self._installation.run(command, failure, activity, environment, additional_constraints=holds)
+            run_uv(self._installation, self.probe, command, failure, activity, environment, holds)
             generation = self._installation.remove_transient_tool_constraint(
                 expected=self._installation.startup_fingerprint(), original=policy, added=holds
             )
@@ -2217,7 +2216,7 @@ class PluginService:
         if self._installation.startup_fingerprint() != mutation.initial:
             msg = "The plugin installation changed before mutation; inspect and retry."
             raise HeinzelError(msg)
-        self._installation.run(command, failure, activity, environment, additional_constraints=transient)
+        run_uv(self._installation, self.probe, command, failure, activity, environment, transient)
         generation = self._installation.startup_fingerprint()
         self._installation.verify_installed_requirements(
             selected, expected_version=version, forbidden=forbidden, constraints=constraints

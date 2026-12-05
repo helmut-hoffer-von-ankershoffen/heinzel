@@ -51,6 +51,7 @@ from heinzel.kernel import Origin
 from heinzel.kernel import Progress as Progress
 from heinzel.kernel import boot as boot
 from heinzel.kernel._desktop_app import desktop_app_here
+from heinzel.kernel._install_source import installed_from
 
 if TYPE_CHECKING:
     from heinzel.heads.cli._mount import Mount as _Mount
@@ -173,10 +174,11 @@ def main() -> None:
 
 
 def plugin_line(origin: Origin) -> str | None:
-    """A plugin's distribution and version, and its repository below, as escaped markup; None for built-ins."""
+    """A plugin's distribution and version, and where it came from below, as escaped markup; None for built-ins."""
     if origin.builtin:
         return None
-    text = f"{origin.distribution} {origin.version}" + (f"\n{origin.url}" if origin.url else "")
+    where = installed_from(origin.distribution) or origin.url
+    text = f"{origin.distribution} {origin.version}" + (f"\n{where}" if where else "")
     return f"[dim]{escape(terminal_safe(text))}[/dim]"
 
 
@@ -237,7 +239,7 @@ def _print_version(kernel: HeadKernel, value: bool) -> None:
     if (app := desktop_app_here()) is not None:
         lines.append(f"desktop {app.label} {app.path}")
     lines += [
-        f"plugin {distribution} {version}" + (f" {url}" if url else "")
+        f"plugin {distribution} {version}" + (f" {where}" if (where := installed_from(distribution) or url) else "")
         for distribution, version, url, builtin in sorted(origins, key=lambda origin: origin[0])
         if not builtin
     ]

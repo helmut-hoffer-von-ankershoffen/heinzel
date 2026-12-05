@@ -58,6 +58,7 @@ import {
   useOperationRun,
   wasDrivenOperationDismissed,
 } from "@/lib/operationRun";
+import { shownSource } from "@/lib/shownSource";
 import { cn } from "@/lib/utils";
 import { PluginsPending } from "./PluginsPending";
 import {
@@ -182,13 +183,19 @@ function hasFinishing(): boolean {
 
 type PluginKind = NonNullable<SchemaPluginInfo["kinds"]>[number];
 
+/** Where the installed copy came from; the homepage in its metadata stands in only when nothing else says, which is
+ *  never so for a local or direct install. */
+function sourceOf(plugin: Pick<SchemaPluginInfo, "source_url" | "installed_from" | "homepage">): string | null {
+  return plugin.source_url ?? plugin.installed_from ?? plugin.homepage ?? null;
+}
+
 /** Label the actual source repository; catalog membership and reserved package names establish no provenance. */
 export function sourceLabel(
-  plugin: Pick<SchemaPluginInfo, "source_url" | "homepage">,
+  plugin: Pick<SchemaPluginInfo, "source_url" | "installed_from" | "homepage">,
   privateRepository?: boolean | null,
   sourceUrl?: string | null,
 ): string {
-  const url = sourceUrl ?? plugin.source_url ?? plugin.homepage;
+  const url = sourceUrl ?? sourceOf(plugin);
   // A repository on this machine (`hz system plugin add /path`): its own source, whatever its remote says.
   if (isLocalSource(url)) return t("plugins.localRepository");
   const repository = knownRepository(url);
@@ -256,11 +263,7 @@ export function ModuleHeader({
                 className="h-auto rounded-md bg-transparent px-1.5 py-0 text-[11px] font-normal hover:bg-accent/60"
                 title={t("settings.openPlugin")}
               >
-                {sourceLabel(
-                  plugin,
-                  plugin.private_repository,
-                  plugin.source_path ?? plugin.source_url ?? plugin.homepage,
-                )}
+                {sourceLabel(plugin, plugin.private_repository, plugin.source_path ?? sourceOf(plugin))}
               </Button>
               <span className="text-xs tabular-nums">v{plugin.version}</span>
             </>
@@ -276,11 +279,7 @@ export function ModuleHeader({
           )}
         </p>
       </div>
-      {plugin ? (
-        <RepositoryLine url={plugin.source_url ?? plugin.homepage} />
-      ) : (
-        !provider && <RepositoryLine url={CORE} />
-      )}
+      {plugin ? <RepositoryLine url={sourceOf(plugin)} installed /> : !provider && <RepositoryLine url={CORE} />}
     </div>
   );
 }
@@ -318,7 +317,7 @@ export function repositoryLabel(url: string): string {
 
 /** Where a plugin's code lives, as a link button. */
 function sourceLink(url: string | null | undefined, name: string) {
-  if (!url) return null;
+  if (!url || !/^https:\/\//i.test(url)) return null;
   return (
     <PaneAction ghost icon={ExternalLink} href={url} className="text-icon">
       {t("plugins.source", { name })}
@@ -327,12 +326,14 @@ function sourceLink(url: string | null | undefined, name: string) {
 }
 
 /** "from github.com/owner/repo", the repository a link; "source unknown" until the backend says. */
-function RepositoryLine({ url }: { url: string | null | undefined }) {
+function RepositoryLine({ url, installed }: { url: string | null | undefined; installed?: boolean }) {
   // A source that is no https URL (a repository on this machine) is shown as plain text: no link, no URL parsing.
   if (url && !/^https:\/\//i.test(url)) {
+    // Before an add the whole path is what the person agrees to; of an installed copy only its folder shows.
+    const shown = installed ? shownSource(url) : url.replace(/^git\+/, "");
     return (
-      <span className="block truncate text-xs text-muted-foreground" title={url}>
-        {t("plugins.fromPrefix")} {url.replace(/^git\+/, "")}
+      <span className="block text-xs break-all text-muted-foreground" title={shown}>
+        {t("plugins.fromPrefix")} {shown}
       </span>
     );
   }
@@ -1042,7 +1043,7 @@ function Yours({
                 {shown.map((plugin) => {
                   const rowKey = `yours:${plugin.distribution}`;
                   const entry = known.get(plugin.distribution);
-                  const url = plugin.source_url ?? plugin.homepage ?? null;
+                  const url = sourceOf(plugin);
                   const source = sourceLabel(plugin, plugin.private_repository, plugin.source_path ?? url);
                   const enabled = plugin.enabled ?? true;
                   return (
@@ -1065,7 +1066,7 @@ function Yours({
                                 entry?.description ||
                                 t("plugins.modules", { modules: plugin.modules.join(", ") || "—" }))}
                           </span>
-                          <RepositoryLine url={url} />
+                          <RepositoryLine url={url} installed />
                         </span>
                         {/* Narrow settings panels keep provenance and controls below the name instead of clipping. */}
                         <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 @md:contents">
@@ -1307,7 +1308,7 @@ function Discover({
 
 /** Recover an installed source's immutable project path without fetching or loading the plugin. */
 export function installedGallerySpec(plugin: SchemaPluginInfo): string | null {
-  const source = plugin.source_url ?? plugin.homepage;
+  const source = sourceOf(plugin);
   if (!source) return null;
   try {
     const url = new URL(source);

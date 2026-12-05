@@ -92,6 +92,8 @@ class PyPIPluginReleases(PluginReleases):
         self._fetch = fetch
         self._github = github
         self._requires = requires or self._installed_requires
+        self._unread: list[str] = []
+        """One line for each plugin whose repository couldn't be read, at the last look."""
         self._followed: list[str] = []
         """The plugins pinned to a GitHub commit whose repository tags their releases, at the last look."""
         self._pinned_out: list[str] = []
@@ -126,8 +128,9 @@ class PyPIPluginReleases(PluginReleases):
         """The newer releases, and the plugins pinned to a GitHub commit whose repository tags their releases."""
         indexed: dict[str, Requirement] = {}
         tagged: dict[str, tuple[str, str]] = {}
-        self._pinned_out = []
-        for pin in self._installation.plugin_pins():
+        self._pinned_out, self._unread = [], []
+        pins = self._installation.plugin_pins()
+        for pin in pins:
             try:
                 requirement = Requirement(pin.requirement)
             except InvalidRequirement:
@@ -143,12 +146,29 @@ class PyPIPluginReleases(PluginReleases):
         newer = self._indexed(indexed, installed, timeout)
         followed: list[str] = []
         for plugin, repository in tagged.items():
-            tags = self._tags(_base(repository), plugin)
-            if tags:
-                followed.append(plugin)
-                if (release := self._newest_tag(_base(repository), plugin, tags, installed.get(plugin))) is not None:
-                    newer[plugin] = release
+            self._tagged_news(plugin, _base(repository), installed.get(plugin), newer, followed)
         return newer, sorted(followed)
+
+    def _tagged_news(
+        self, plugin: str, base: str, current: str | None, newer: dict[str, PluginRelease], followed: list[str]
+    ) -> None:
+        """File a tagged plugin's newer release.
+
+        A repository GitHub doesn't show holds its plugin only; a network or service failure fails the whole look, so
+        the news already found stays.
+        """
+        try:
+            tags = self._tags(base, plugin)
+            release = self._newest_tag(base, plugin, tags, current) if tags else None
+        except LookupError:
+            self._unread.append(
+                f"{plugin} waits: its repository can't be read. `hz system keep {plugin}` keeps it as installed."
+            )
+            return
+        if tags:
+            followed.append(plugin)
+        if release is not None:
+            newer[plugin] = release
 
     def pinned(self, timeout: float) -> PinnedPlugins:
         """Ask the releases of every plugin pinned to an exact index version or to a commit of a GitHub repository.
@@ -423,7 +443,7 @@ class PyPIPluginReleases(PluginReleases):
         found = self.newer_releases(timeout)
         followed = list(self._followed)
         moving = {name: release for name, release in found.items() if old_enough(release)}
-        held: list[str] = list(self._pinned_out)  # an exact pin never moves by itself: say which update moves it
+        held: list[str] = [*self._pinned_out, *self._unread]  # a pin never moves by itself: say which update moves it
         too_new: Callable[[str, PluginRelease], str | None] | None = getattr(old_enough, "waiting", None)
         if too_new is not None:
             held += [line for name, release in found.items() if (line := too_new(name, release)) is not None]

@@ -183,7 +183,10 @@ def add(  # noqa: PLR0913, PLR0917 - one parameter per option of the operation
             "(`git+https://github.com/acme-example/heinzel-crm@v1.0.0`), or a git repository on this machine: "
             "an absolute path or `~/...` (`~/Code/heinzel-crm`), or "
             "`git+file:///abs/path@v1.0.0#subdirectory=dir`; it installs the commit of the ref (else HEAD), not "
-            "editable, and moving to a newer commit means adding it again. Private GitHub repositories use your gh "
+            "editable, and moving to a newer commit means adding it again (pull first: only what is committed is "
+            "installed). A plain path works when the repository holds one plugin; from one that holds several, pick "
+            'with `"heinzel-<name> @ git+file:///abs/path"` or '
+            '`"git+file:///abs/path#subdirectory=plugins/heinzel-<name>"`. Private GitHub repositories use your gh '
             "login. If the repository's distribution name cannot be resolved, provide its actual name in a named "
             "requirement, such as `heinzel-example @ git+https://example.com/repository`. Pass `requirement` from an "
             "earlier answer to install exactly what it showed."

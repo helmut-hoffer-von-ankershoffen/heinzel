@@ -23,12 +23,14 @@ from pathlib import Path
 from typing import Any, Literal, cast, override
 from urllib.parse import urlsplit
 
+from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, SecretStr
 
 from heinzel import InfoLet, Kernel, __version__
 from heinzel.kernel import EDGE_WHEEL_PREFIX, EdgeRelease, Installation, ReleaseCache, ReleaseFacts, ReleaseSource
 from heinzel.kernel._desktop_app import desktop_app_here
+from heinzel.kernel._install_source import installed_from, source_record
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system import _github
 from heinzel.modules.system._models import (
@@ -447,7 +449,7 @@ def _installed_on(distribution: str) -> datetime | None:
 def _source_of(distribution: str) -> Literal["PyPI", "git", "path"]:
     """Where a distribution was installed from, per its `direct_url.json` (PEP 610); no such file means an index."""
     try:
-        text = importlib.metadata.distribution(distribution).read_text("direct_url.json") or "{}"
+        text = source_record(importlib.metadata.distribution(distribution)) or "{}"
         parsed: object = json.loads(text)
     except (importlib.metadata.PackageNotFoundError, ValueError):
         return "PyPI"
@@ -462,6 +464,15 @@ def _source_of(distribution: str) -> Literal["PyPI", "git", "path"]:
 logger = logging.getLogger(__name__)
 
 
+def _installed_distributions() -> dict[str, importlib.metadata.Distribution]:
+    """Every installed distribution by canonical name; of two with one name, the one an import would find."""
+    found: dict[str, importlib.metadata.Distribution] = {}
+    for distribution in importlib.metadata.distributions():
+        if name := distribution.metadata.get("Name"):
+            found.setdefault(canonicalize_name(name), distribution)
+    return found
+
+
 class SystemService:
     """Reports on the Heinzelmännchen installation."""
 
@@ -472,10 +483,16 @@ class SystemService:
     def modules(self) -> list[ModuleInfo]:
         """Every registered module with the lets it advertises."""
         infos: list[ModuleInfo] = []
+        installed: dict[str, importlib.metadata.Distribution] | None = None
         for record in self._kernel.modules:
             lets: dict[str, list[str]] = defaultdict(list)
             for let in record.module.lets:
                 lets[type(let).__name__].append(let.name)
+            source = None
+            if not record.origin.builtin:
+                if installed is None:  # one search for all: a lookup per module grows with modules times packages
+                    installed = _installed_distributions()
+                source = installed_from(installed.get(canonicalize_name(record.origin.distribution)))
             infos.append(
                 ModuleInfo(
                     qualname=record.qualname,
@@ -484,6 +501,7 @@ class SystemService:
                     version=record.origin.version,
                     builtin=record.origin.builtin,
                     repository=record.origin.url,
+                    installed_from=source,
                     lets=dict(lets),
                 )
             )
@@ -500,6 +518,7 @@ class SystemService:
                     version=origin.version,
                     source=_source_of(origin.distribution),
                     repository=origin.url,
+                    installed_from=installed_from(origin.distribution),
                     installed=_installed_on(origin.distribution),
                 )
         return sorted(found.values(), key=lambda plugin: plugin.name)
