@@ -113,6 +113,8 @@ def test_a_block_without_other_people_is_never_ended_late_or_missed() -> None:
     going = plan([current(), following(others=False)], at(-2), State(id=after.id, mode="free"))
     assert going is not None
     assert (going.mode, going.quiet, going.can) == ("free", True, ["mute", "skip"])
+    ended = [State(id=after.id, mode="free")]
+    assert plan([current(), following(others=False)], at(1), ended) is None, "ended before a block: never late for it"
 
 
 def test_state_applies_to_its_own_object_only() -> None:
@@ -220,3 +222,18 @@ def test_an_unanswered_invitation_is_quiet_and_offers_no_message() -> None:
         answered = plan([following().model_copy(update={"response": answer})], at(-1))
         assert answered is not None
         assert (answered.quiet, answered.can) == (False, FREE_JOIN)
+
+
+def test_a_start_at_the_end_of_a_meeting_counts_after_a_meeting_inside_it() -> None:
+    events = [event("long", -60, 0), event("inside", -45, -25), following()]
+    first = plan(events, at(-50))
+    assert first is not None
+    assert (first.mode, first.target) == ("meet-follow", int(at(-45).timestamp())), "the long one hands over once"
+    for minute in (-10, -5, -1, 0):
+        item = plan(events, at(minute))
+        assert item is not None, minute
+        assert (item.mode, item.target, item.next and item.next.title) == (
+            "free",
+            int(ELEVEN.timestamp()),
+            "Supplier review",
+        )

@@ -167,7 +167,9 @@ def _applied(item: Object, state: State, request: _Request, now: datetime) -> St
         case "gonext":
             changes = {"mode": "going", "target": kept}
         case "ended" if item.mode == "meet-follow":
-            changes = {"mode": "free", "target": kept}
+            # Ended after the next one began: on the way to it and still to join, not late for it or missed.
+            began = item.next_start is not None and instant >= item.next_start
+            changes = {"mode": "going" if began else "free", "target": kept}
         case "extend":
             changes = {"target": max(item.target, instant) + (request.minutes or 0) * 60}
         case "join":

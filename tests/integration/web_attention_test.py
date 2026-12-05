@@ -362,6 +362,17 @@ def test_ended_before_a_next_meeting_counts_to_its_start(world):
     assert (ended["mode"], ended["target"]) == ("free", ended["next_start"])
 
 
+def test_ended_after_the_next_start_is_on_the_way_not_missed(world):
+    world.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
+    longer = world.done(world.read(), "extend", minutes=10)
+    world.now = BOUNDARY + timedelta(minutes=6)
+    going = world.done(world.read(), "ended")
+    assert (going["mode"], going["done"], going["can"]) == ("going", None, ["join", "mute", "skip"])
+    assert (going["target"], longer["target"] - going["target"]) == (going["next_start"], 600)
+    world.now += timedelta(minutes=2)
+    assert world.read() == going, "ended six minutes after its start: still to join, never missed"
+
+
 def test_extend_and_ended_with_nothing_after(world, settings):
     world.events = [_meeting("current", -30, 0)]
     first = world.read()

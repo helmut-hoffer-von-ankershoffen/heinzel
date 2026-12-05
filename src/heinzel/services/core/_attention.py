@@ -149,7 +149,7 @@ def plan(
         held = known.get(boundary.key)
         target = _target(boundary, held)
         opened = held is not None or instant >= target - HORIZON
-        alone = boundary.current is None and not _has_others(boundary.upcoming)
+        alone = _mode(boundary, held) in {"free", "going"} and not _has_others(boundary.upcoming)
         if opened and instant < target + (ALONE if alone else LINGER):
             objects.append(_object(boundary, held, target, instant, speaker or Speaker()))
     item = _select(objects, instant)
@@ -217,12 +217,14 @@ def _follows(first: Event, second: Event) -> bool:
 
 def _boundaries(meetings: list[Event], now: datetime, provider: str) -> list[_Boundary]:
     found: list[_Boundary] = []
-    for event in meetings:
-        if not any(_follows(other, event) for other in meetings):
+    # Each meeting hands over to the first that follows it. A later one, at the end of a meeting that had another
+    # inside it, is nobody's next: it counts from its own start.
+    handed = [next((other for other in meetings if _follows(event, other)), None) for event in meetings]
+    for event, after in zip(meetings, handed, strict=True):
+        if not any(event is other for other in handed):
             found.append(_Boundary(_key(provider, event, "start"), None, event, event.start.astimezone(UTC)))
         key = _key(provider, event, "end")
         if event.start <= now:
-            after = next((other for other in meetings if _follows(event, other)), None)
             end = event.end if after is None else min(event.end, after.start)
             found.append(_Boundary(key, event, after, end.astimezone(UTC)))
     return found
