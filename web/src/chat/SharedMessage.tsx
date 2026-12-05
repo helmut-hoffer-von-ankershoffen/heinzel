@@ -1,5 +1,7 @@
 // A message that came in through Send to Heinzel (ADR 0183): the owner's note, then the shared link or text as a card.
 // Everything shared is other people's content: shown as plain text, never as Markdown, and only http(s) is a link.
+import { ExternalLink } from "lucide-react";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
 
 type Shared = { note: string; url?: string; title?: string; text?: string };
@@ -28,9 +30,7 @@ export function SharedMessage({ item }: { item: Shared }) {
         {item.url ? (
           <>
             {item.title && <p className="font-medium">{item.title}</p>}
-            <a className="break-all underline" href={item.url} target="_blank" rel="noopener noreferrer">
-              {item.url}
-            </a>
+            <p className="break-all">{item.url}</p>
             {item.text && (
               <>
                 <p className="mt-1 text-xs text-muted-foreground">{t("durable.shared.selected")}</p>
@@ -40,6 +40,13 @@ export function SharedMessage({ item }: { item: Shared }) {
           </>
         ) : (
           <p className="whitespace-pre-wrap">{item.text}</p>
+        )}
+        {item.url && (
+          <PaneActions>
+            <PaneAction icon={ExternalLink} href={item.url}>
+              {t("durable.shared.open")}
+            </PaneAction>
+          </PaneActions>
         )}
       </div>
     </div>

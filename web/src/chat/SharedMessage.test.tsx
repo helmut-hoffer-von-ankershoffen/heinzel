@@ -16,7 +16,7 @@ describe("a shared item in the chat", () => {
     expect(item).toEqual({ note: "Read this", url: "https://example.com/a", title: "An article", text: "<b>one</b>" });
     if (!item) return;
     render(<SharedMessage item={item} />);
-    expect(screen.getByRole("link").getAttribute("href")).toBe("https://example.com/a");
+    expect(screen.getByRole("link", { name: "Open link" }).getAttribute("href")).toBe("https://example.com/a");
     expect(screen.getByText("Shared from a device")).toBeTruthy();
     expect(screen.getByText("<b>one</b>")).toBeTruthy();
   });
