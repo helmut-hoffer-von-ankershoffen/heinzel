@@ -88,7 +88,11 @@ def compose(act: str, minutes: int | None, item: Object, event: Event, now: date
     delay = _delay(minutes, item, event, now)
     terms: dict[str, object]
     if act == "decline":
-        terms = {"effect": "decline", "text": f"Decline {title}? The organiser is told."}
+        # Read after "To organiser": what they get, and that it is the calendar's answer only.
+        terms = {
+            "effect": "decline",
+            "text": f'Your answer "declined" to {title}, through the calendar. No message is sent.',
+        }
     elif act == "late":
         terms = {
             "effect": "message",

@@ -391,6 +391,7 @@ def test_cant_attend_declines_only_after_approval(writable, settings):
     item = writable.read()
     draft = _drafted(writable, item, "decline")
     assert draft["effect"] == "decline"
+    assert draft["text"] == 'Your answer "declined" to next, through the calendar. No message is sent.'
     body = writable.act(item, "approve", draft=draft["id"]).json()
     assert (body["declined"], body["object"]["done"]["kind"]) == (True, "declined")
     assert "sent" not in body
