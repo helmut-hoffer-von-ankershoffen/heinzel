@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -73,12 +74,8 @@ def _make(tmp_path, platform, levels, *, execute=False, fail_serial=False):
     for step in plan["steps"]:  # one step, or the integration level's two sequential sessions
         label, _, body = step.partition("=")
         assert label in {"tests", "integration-1", "integration-2"}
-        commands.append([])
-        for token in shlex.shlex(body, posix=True, punctuation_chars="&"):
-            if token == "&&":
-                commands.append([])
-            else:
-                commands[-1].append(token)
+        parts = (shlex.split(part) for part in re.split(r"&&|\|\||;", body))  # one step may chain two sessions
+        commands += [part for part in parts if part[:1] == ["uv"]]
     return result, plan["timeout"], commands, calls
 
 
@@ -110,7 +107,7 @@ def test_owning_commands_serialize_only_linux_unit_retirement(
         "-n",
         "1",
         "--max-worker-restart=0",
-        "-x",
+        "--maxfail=50",
         "-q",
         "--session-timeout=420",
         "--durations=20",
@@ -121,12 +118,12 @@ def test_owning_commands_serialize_only_linux_unit_retirement(
     parallel += [
         "-n",
         "4" if platform == "Linux" else "3",
-        "-x",
+        "--maxfail=50",
         "-q",
         f"--session-timeout={expected_session}",
         "--durations=20",
     ]
-    if levels == "integration":  # two sequential sessions, each with its own cap, -n and -x
+    if levels == "integration":  # two sequential sessions, each with its own cap, -n and bound
         halves = [[*parallel[:5], f"--integration-half={half}", *parallel[5:]] for half in (1, 2)]
         assert commands == halves
         return
@@ -134,13 +131,13 @@ def test_owning_commands_serialize_only_linux_unit_retirement(
 
 
 @pytest.mark.parametrize("failure", [False, True])
-def test_retirement_failure_stops_the_existing_step_before_parallel_tests(tmp_path, failure):
+def test_retirement_failure_fails_the_existing_step_after_the_parallel_tests_ran(tmp_path, failure):
     result, timeout, commands, calls = _make(
         tmp_path, "Linux", "unit or integration", execute=True, fail_serial=failure
     )
     assert timeout == "420"
     actual = [json.loads(line) for line in calls.read_text().splitlines()]
-    assert actual == [command[1:] for command in (commands[:1] if failure else commands)]
+    assert actual == [command[1:] for command in commands]  # one round reports both sessions' failures
     assert (result.returncode != 0) is failure
 
 
