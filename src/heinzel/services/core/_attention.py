@@ -22,6 +22,7 @@ FOLLOW_GAP = timedelta(minutes=5)  # a start this soon after an end makes both o
 TAKEOVER = timedelta(minutes=5)  # an upcoming target this close replaces an overdue one
 MISSED = timedelta(minutes=5)
 JOIN_OPENS = timedelta(minutes=1)
+ALONE = timedelta(minutes=1)  # a block without other people is gone this long after its start: nobody waits
 TEXT_LIMIT = 120
 
 Mode = Literal["free", "meet-none", "meet-follow", "going"]
@@ -145,7 +146,8 @@ def plan(
         held = known.get(boundary.key)
         target = _target(boundary, held)
         opened = held is not None or instant >= target - HORIZON
-        if opened and instant < target + LINGER:
+        alone = boundary.current is None and not _has_others(boundary.upcoming)
+        if opened and instant < target + (ALONE if alone else LINGER):
             objects.append(_object(boundary, held, target, instant, speaker or Speaker()))
     return _select(objects, instant)
 
@@ -248,10 +250,10 @@ def _object(boundary: _Boundary, state: State | None, target: datetime, now: dat
 
 
 def _can(mode: Mode, boundary: _Boundary, now: datetime) -> list[Act]:
-    if not any(_has_others(event) for event in (boundary.current, boundary.upcoming) if event is not None):
-        return ["ended", "extend", "mute", "skip"]
-    acts: list[Act] = []
     upcoming = boundary.upcoming
+    if mode in {"free", "going"} and not _has_others(upcoming):
+        return ["mute", "skip"]  # a block of one's own: nothing to join, tell or decline before it starts
+    acts: list[Act] = []
     joinable = upcoming is not None and _link(upcoming) is not None and now >= upcoming.start - JOIN_OPENS
     if mode in {"free", "going"} and joinable:
         acts.append("join")
@@ -259,10 +261,10 @@ def _can(mode: Mode, boundary: _Boundary, now: datetime) -> list[Act]:
     invited = _unanswered(upcoming)
     if mode == "free":
         acts.extend(["decline"] if invited else ["late", "decline"])
-    elif mode == "meet-none" or (mode == "meet-follow" and invited):
-        acts.extend(["ended", "extend"])
-    elif mode == "meet-follow":
+    elif mode == "meet-follow" and _has_others(upcoming) and not invited:
         acts.extend(["gonext", "extend"])
+    elif mode in {"meet-none", "meet-follow"}:
+        acts.extend(["ended", "extend"])
     return [*acts, "mute", "skip"]
 
 
@@ -270,9 +272,9 @@ def _unanswered(event: Event | None) -> bool:
     return event is not None and event.response == "pending"
 
 
-def _has_others(event: Event) -> bool:
+def _has_others(event: Event | None) -> bool:
     # `response` is set exactly when the user is one of the attendees.
-    return len(event.attendees) > (event.response is not None)
+    return event is not None and len(event.attendees) > (event.response is not None)
 
 
 def _line(text: str) -> str:

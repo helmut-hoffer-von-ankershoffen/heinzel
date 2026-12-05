@@ -95,10 +95,19 @@ def test_nothing_outside_the_window() -> None:
         plan([], datetime(2026, 12, 7, 10, 0))  # noqa: DTZ001 - the refused input
 
 
-def test_without_other_attendees_nobody_can_be_told() -> None:
-    item = plan([following(others=False)], at(-5))
-    assert item is not None
-    assert item.can == ["ended", "extend", "mute", "skip"]
+def test_a_block_without_other_people_is_never_ended_late_or_missed() -> None:
+    block = [following(end=120, others=False)]
+    for minute in (-10, -5, -1, 0):
+        item = plan(block, at(minute))
+        assert item is not None
+        assert (item.mode, item.can, item.done) == ("free", ["mute", "skip"], None)
+    assert [plan(block, at(minute)) for minute in (1, 2, 5, 6, 16)] == [None] * 5, "nobody waits: nothing is late"
+    ending = plan(block, at(115))
+    assert ending is not None
+    assert (ending.mode, ending.can) == ("meet-none", ["ended", "extend", "mute", "skip"])
+    after = plan([current(), following(others=False)], at(-2))
+    assert after is not None
+    assert (after.mode, after.can) == ("meet-follow", ["ended", "extend", "mute", "skip"]), "no organiser to tell"
 
 
 def test_state_applies_to_its_own_object_only() -> None:
