@@ -307,8 +307,7 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
     ) -> None:
         """Print a session link to this computer's one web service, installing or starting it first if needed.
 
-        It never serves itself: no second server, no fallback. It also stops web servers older desktop apps left
-        behind. On failure it prints one reason and exits non-zero.
+        It never serves itself: no second server, no fallback. On failure it prints one reason and exits non-zero.
 
         \f
 
