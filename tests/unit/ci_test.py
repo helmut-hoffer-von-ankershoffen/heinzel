@@ -2704,7 +2704,7 @@ def test_sharded_release_acceptance_keeps_one_named_job_receipt_and_verdict_per_
     assert shard["name"].startswith("Acceptance shard (")  # never a name the driver counts as a verdict job
     run = next(step["run"] for step in shard["steps"] if step.get("name") == "Run the acceptance harness")
     assert '--shard "$SHARD"' in run
-    assert "--bridge-quota-wait-seconds 3900" in run
+    assert "--bridge-quota-wait-seconds" not in run
     reduce = jobs["acceptance"]
     assert reduce["name"] == "Acceptance (${{ matrix.os }})"
     assert reduce["needs"] == ["pins", "shard"]

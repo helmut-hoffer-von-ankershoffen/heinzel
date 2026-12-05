@@ -44,8 +44,8 @@ quiescent" and HTTP 403. "Not proven quiescent" is allowed only in the malformed
 Each private case supplies an explicitly fictional name, handle, role, time zone and team through supported `HZ_ORG__*`
 and `HZ_TEAM__NAME` configuration. This is noninteractive setup input; it does not prove interactive onboarding or
 discover a real person's identity. Installed foreground starts read the private prefix's Core distribution metadata,
-require the case's expected version, and use `hz ui` for 0.9.8 through 0.9.15 or `hz ui serve` for the versions with
-explicit entries in `FOREGROUND_UI`. Unknown versions fail before foreground startup. The harness still checks the
+require the case's expected version, and use `hz ui serve` for the versions with explicit entries in `FOREGROUND_UI`
+(0.9.66, the oldest app that can update, and later). Unknown versions fail before foreground startup. The harness still checks the
 installed bytes and running app.
 
 Core release preparation verifies the current CLI command tree and adds the exact version to `FOREGROUND_UI` in the
