@@ -47,7 +47,7 @@ import { placePopover } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { ViewSlot } from "@/plugins/Views";
 import { InstallApp } from "@/pwa/InstallApp";
-import { registerSlot } from "@/sound/dock";
+import { registerDrawerSlot, registerSlot } from "@/sound/dock";
 import { SoundButton } from "@/sound/SoundControls";
 import { Branding } from "./Branding";
 import { BellButton } from "./NotificationCenter";
@@ -244,7 +244,7 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
       {/* The docked sound player sits here, in the flow between the clock line and the account row: the full width of
           the column, never over its neighbours. Empty (and invisible) when the player isn't docked. */}
       {!drawer && <VizStageSlot />}
-      {!drawer && <div ref={registerSlot} data-sound-dock className="-mx-2 shrink-0" />}
+      <div ref={drawer ? registerDrawerSlot : registerSlot} data-sound-dock className="-mx-2 shrink-0" />
       <Footer closeNavigation={drawer ? onToggle : undefined} />
     </div>
   );

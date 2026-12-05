@@ -26,7 +26,7 @@ import { useNoticeStream } from "@/notifications/useNoticeStream";
 import { usePushRegistration } from "@/notifications/usePushRegistration";
 import { Onboarding } from "@/onboarding/OnboardingWizard";
 import { InstalledView, useViews, ViewSlot } from "@/plugins/Views";
-import { registerSlot, useYoutubeDock } from "@/sound/dock";
+import { DRAWER_EVENT, drawerHostsPlayer, registerSlot, useYoutubeDock, useYoutubeDrawer } from "@/sound/dock";
 import { SoundEngine } from "@/sound/SoundEngine";
 import { BrowserPanel, desktopBrowserAvailable } from "./BrowserPanel";
 import { useBrowserAgents, useCommitAttention } from "./browserAgents";
@@ -207,20 +207,50 @@ function Layout() {
   // Window width covers phone rotation and iPad multitasking without reacting to the keyboard.
   const compact = mobile && windowWidth < 960;
   const youtubeDock = useYoutubeDock();
+  const youtubeDrawer = useYoutubeDrawer();
   // A 356px frame fits YouTube's 200px minimum height at 16:9. The sidebar border takes one more pixel.
   const wideNavigation = !mobile && navOpen && youtubeDock && windowWidth >= 640;
   const beside = !compact && fitsBeside(areaWidth, rem);
   const navDrawer = useRef<HTMLDialogElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const openNavigation = () => {
-    navDrawer.current?.showModal();
+  // A modal drawer makes the player in document.body inert and covers it. Holding a docked player, the drawer opens
+  // non-modal, and the shell supplies the backdrop, Escape and the inert workspace itself.
+  const [inlineDrawer, setInlineDrawer] = useState(false);
+  const openNavigation = useCallback(() => {
+    const dialog = navDrawer.current;
+    if (!dialog || dialog.open) return;
+    const inline = drawerHostsPlayer();
+    setInlineDrawer(inline);
+    if (inline) dialog.show();
+    else dialog.showModal();
     setDrawerOpen(true);
-  };
+  }, []);
   const closeNavigation = useCallback(() => {
     navDrawer.current?.close();
     setDrawerOpen(false);
   }, []);
-  const navigationOverlays = useCallback(() => navDrawer.current ?? document.body, []);
+  // Inside a modal drawer overlays must be its children; beside a non-modal one they must stack over the player.
+  const navigationOverlays = useCallback(
+    () => (inlineDrawer ? document.body : (navDrawer.current ?? document.body)),
+    [inlineDrawer],
+  );
+  useEffect(() => {
+    const request = (event: Event) => {
+      if ((event as CustomEvent<boolean>).detail) openNavigation();
+      else closeNavigation();
+    };
+    window.addEventListener(DRAWER_EVENT, request);
+    return () => window.removeEventListener(DRAWER_EVENT, request);
+  }, [openNavigation, closeNavigation]);
+  const inlineOpen = drawerOpen && inlineDrawer;
+  useEffect(() => {
+    if (!inlineOpen) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) closeNavigation();
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [inlineOpen, closeNavigation]);
   useEffect(() => {
     if (!compact) closeNavigation();
   }, [compact, closeNavigation]);
@@ -658,11 +688,21 @@ function Layout() {
       >
         {t("app.skip")}
       </a>
+      {compact && inlineOpen && (
+        <div
+          aria-hidden
+          data-drawer-backdrop=""
+          className="fixed inset-0 z-[calc(var(--layer-popover)-3)] bg-black/35"
+          onClick={closeNavigation}
+        />
+      )}
       {compact ? (
         <dialog
           ref={navDrawer}
           onClose={() => setDrawerOpen(false)}
           aria-label={t("nav.label")}
+          data-inline={inlineDrawer || undefined}
+          data-youtube={youtubeDrawer || undefined}
           className="mobile-navigation m-0 max-h-none max-w-none border-r border-border bg-sidebar p-0 text-foreground backdrop:bg-black/35"
           onPointerDown={(event) => {
             if (event.target !== event.currentTarget) return;
@@ -698,7 +738,7 @@ function Layout() {
           {sidebar}
         </aside>
       )}
-      <div ref={area} className="workspace-area relative flex min-w-0 flex-1 flex-col">
+      <div ref={area} inert={inlineOpen} className="workspace-area relative flex min-w-0 flex-1 flex-col">
         <div ref={belowHeader} hidden={beside || full} className="shrink-0" />
         <div
           ref={scroller}
@@ -906,7 +946,7 @@ function Layout() {
           }
         />
       )}
-      {/* Keep the current stream mounted when the drawer closes. A docked player lives in its controls. */}
+      {/* Marks the phone shell for the player: its visible dock slot is in the drawer, mounted only while open. */}
       {compact && <div ref={registerSlot} hidden data-sound-compact="true" />}
       <ThemeTokens />
       <ViewSlot slot="background" />

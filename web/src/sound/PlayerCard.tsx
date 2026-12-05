@@ -32,7 +32,19 @@ import { t } from "@/i18n";
 import { clampToWindow } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { viewportBounds, watchViewport } from "@/lib/viewport";
-import { nearSlot, setDocked, setFloating, setFloatingWidth, setYoutubeCard, useDockPref, useDockSlot } from "./dock";
+import {
+  mountCard,
+  nearSlot,
+  setDocked,
+  setFloating,
+  setFloatingWidth,
+  setPhoneDocked,
+  setYoutubeCard,
+  showDrawer,
+  useDockPref,
+  useDockSlot,
+  useDrawerSlot,
+} from "./dock";
 import { shareLink } from "./share";
 import { stop } from "./store";
 
@@ -44,6 +56,12 @@ const DRAG_PX = 6;
 const STEP = 16;
 /** The narrowest a floating card is resized to: the provider's 200px minimum plus its borders. */
 export const MIN_WIDTH = 202;
+/** In the phone app, album cards stay this wide where the window allows: narrower, the playback row wraps and the title is lost. */
+export const MIN_ART_WIDTH = 280;
+/** Shorter than this (a landscape phone) the drawer has no room for a player. */
+const PHONE_DOCK_MIN_HEIGHT = 500;
+/** The drawer is wide enough for YouTube's 200px minimum height from this window width. */
+const PHONE_YOUTUBE_MIN_WIDTH = 357;
 /** The widest: beyond this the card covers the content it accompanies. */
 export const MAX_WIDTH = 960;
 /** Media keep their aspect, so height follows width; a resize stops where the card would leave the window. */
@@ -99,9 +117,21 @@ export function PlayerCard({
   useLayoutEffect(() => watchViewport(() => setViewport(viewportBounds())), []);
   const pref = useDockPref();
   const registeredSlot = useDockSlot();
-  const slot = registeredSlot?.hidden ? null : registeredSlot;
-  const docked = pref.docked && slot !== null;
-  const compact = docked && slot?.dataset.soundCompact === "true";
+  const drawerSlot = useDrawerSlot();
+  // The phone shell keeps a hidden slot; its visible one exists only while the drawer is open.
+  const phone = registeredSlot?.hidden === true;
+  const slot = phone ? drawerSlot : registeredSlot;
+  const docked = phone ? pref.phone : pref.docked && slot !== null;
+  const compact = docked && (slot === null || slot.dataset.soundCompact === "true");
+  const dockable = phone
+    ? viewport.height >= PHONE_DOCK_MIN_HEIGHT && (!youtube || viewport.width >= PHONE_YOUTUBE_MIN_WIDTH)
+    : slot !== null;
+  useLayoutEffect(mountCard, []);
+  const dock = () => {
+    if (!phone) return setDocked(true);
+    setPhoneDocked(true);
+    showDrawer(true);
+  };
   const card = useRef<HTMLElement>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
   // While dragging: how far the card is from where it began.
@@ -161,7 +191,7 @@ export function PlayerCard({
   }, [docked, compact, slot]);
 
   useLayoutEffect(() => {
-    if (pref.docked) return;
+    if (pref.docked || (phone && pref.phone)) return;
     const keepVisible = () => {
       const rect = card.current?.getBoundingClientRect();
       if (!rect) return;
@@ -177,7 +207,7 @@ export function PlayerCard({
       unwatch();
       observer?.disconnect();
     };
-  }, [pref.docked]);
+  }, [pref.docked, pref.phone, phone]);
 
   const size = () => {
     const rect = card.current?.getBoundingClientRect();
@@ -222,7 +252,10 @@ export function PlayerCard({
     if (!docked) {
       if (spot && nearSlot(x, y, spot)) setDocked(true);
       else floatAt(x, y);
-    } else floatAt(x, y); // pulled out of the sidebar: it floats where it was dropped
+    } else {
+      floatAt(x, y); // pulled out of the sidebar: it floats where it was dropped
+      if (phone) showDrawer(false);
+    }
   };
   const key = (event: KeyboardEvent<HTMLButtonElement>) => {
     const step = event.shiftKey ? STEP * 4 : STEP;
@@ -244,7 +277,8 @@ export function PlayerCard({
     const rect = card.current?.getBoundingClientRect();
     return { width: rect?.width || geometry.width, height: rect?.height || HEADER };
   };
-  const resizeTo = (wanted: number) => setFloatingWidth(resizedWidth(wanted, cardSize(), viewport));
+  const floor = phone && artwork ? Math.min(MIN_ART_WIDTH, viewport.width) : 0;
+  const resizeTo = (wanted: number) => setFloatingWidth(Math.max(floor, resizedWidth(wanted, cardSize(), viewport)));
   const resizeDown = (edge: "x" | "y" | "xy") => (event: PointerEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();
@@ -263,7 +297,7 @@ export function PlayerCard({
     // Dragging down grows the card by the same proportion as its aspect.
     const byY = Number.isNaN(r.y) ? 0 : ((event.clientY - r.y) * r.width) / Math.max(1, r.height);
     const by = Math.abs(byX) >= Math.abs(byY) ? byX : byY;
-    setFloatingWidth(resizedWidth(r.width + by, { width: r.width, height: r.height }, viewport));
+    setFloatingWidth(Math.max(floor, resizedWidth(r.width + by, { width: r.width, height: r.height }, viewport)));
   };
   const resizeUp = () => {
     resizing.current = null;
@@ -310,7 +344,7 @@ export function PlayerCard({
   // The top bar's lower edge: the floating card stays below it.
   const [bandTop, setBandTop] = useState(0);
   const requested = pref.width ?? WIDTH;
-  const geometry = floatingPlayerGeometry(viewport.width, Math.min(requested, heightCap ?? requested));
+  const geometry = floatingPlayerGeometry(viewport.width, Math.max(floor, Math.min(requested, heightCap ?? requested)));
   useLayoutEffect(() => {
     if (docked) {
       setHeightCap(null);
@@ -364,7 +398,13 @@ export function PlayerCard({
     if (!docked && pref.width !== null && pref.width > geometry.width) setFloatingWidth(geometry.width);
   }, [docked, pref.width, geometry.width]);
   const style = docked
-    ? { left: dockedAt.left + (offset?.dx ?? 0), top: dockedAt.top + (offset?.dy ?? 0), width: dockedAt.width }
+    ? {
+        left: dockedAt.left + (offset?.dx ?? 0),
+        top: dockedAt.top + (offset?.dy ?? 0),
+        width: dockedAt.width,
+        // In the drawer the card scrolls rather than push its controls past the account row.
+        ...(phone ? { maxHeight: "calc(var(--hz-viewport-height, 100dvh) - 11rem)" } : {}),
+      }
     : offset
       ? { left: (pref.x ?? drag.current?.left ?? 0) + offset.dx, top: (pref.y ?? drag.current?.top ?? 0) + offset.dy }
       : floatingStyle;
@@ -404,6 +444,7 @@ export function PlayerCard({
       hidden={compact}
       className={cn(
         "viewport-popover fixed z-(--layer-media) overflow-y-auto bg-popover",
+        docked && phone && "z-[calc(var(--layer-popover)-1)]", // above the drawer, which covers the top bar
         docked
           ? "border-t border-border" // the account row's hairline closes it below, so no band or double line follows
           : "w-[482px] max-w-[calc(var(--hz-viewport-width,100vw)-1rem)] rounded-xl border border-border shadow-xl",
@@ -431,14 +472,26 @@ export function PlayerCard({
         >
           {/* Share and the window controls sit in one row at the top right, on the album title's line; the title wraps
               to their left, and the byline (and the track name below) keep the card's full width (q0h28). */}
-          <div data-player-title-row="" className="flex items-start gap-1">
+          <div data-player-title-row="" className="flex flex-wrap items-start gap-x-1">
             <p
               title={title}
-              className={cn("min-w-0 flex-1 pt-1.5 text-ui-sm font-medium", artwork ? "line-clamp-2" : "truncate")}
+              // Where the actions would squeeze the title (under 9rem floating, 5.5rem docked), they wrap below it.
+              className={cn(
+                "flex-1 pt-1.5 text-ui-sm font-medium",
+                docked ? "min-w-22" : "min-w-36",
+                artwork ? "line-clamp-2" : "truncate",
+              )}
             >
               {title}
             </p>
-            <div data-pane-chrome="" className="flex shrink-0 flex-nowrap items-center gap-0.5">
+            <div
+              data-pane-chrome=""
+              // Album cards are wide enough for one row; a video card at its provider minimum may need two.
+              className={cn(
+                "ml-auto flex max-w-full shrink-0 items-center gap-0.5",
+                artwork ? "flex-nowrap" : "flex-wrap",
+              )}
+            >
               {share && (
                 <PaneAction ghost icon={Share} onClick={() => void shareLink(share)}>
                   {t("sound.share")}
@@ -455,6 +508,10 @@ export function PlayerCard({
                   ghost
                   icon={PanelLeftOpen}
                   onClick={() => {
+                    if (phone) {
+                      setPhoneDocked(false);
+                      return showDrawer(false);
+                    }
                     const rect = card.current?.getBoundingClientRect();
                     if (!rect) return setDocked(false);
                     const at = clampToWindow(rect.right + 16, rect.top, size(), playerBand());
@@ -464,8 +521,8 @@ export function PlayerCard({
                   {t("sound.popOut")}
                 </PaneAction>
               ) : (
-                slot && (
-                  <PaneAction ghost icon={PanelLeftClose} onClick={() => setDocked(true)}>
+                dockable && (
+                  <PaneAction ghost icon={PanelLeftClose} onClick={dock}>
                     {t("sound.dock")}
                   </PaneAction>
                 )
