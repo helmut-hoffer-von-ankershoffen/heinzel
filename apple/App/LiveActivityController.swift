@@ -254,7 +254,7 @@ final class AttentionPhone: ObservableObject {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
         }
         await LiveActivityController.show(next, workspace: link.scope)
-        await AttentionNotifications.sync(next, center: UNUserNotificationCenter.current())
+        await AttentionNotifications.sync(next, center: UNUserNotificationCenter.current(), claims: PushKeyStore.current)
     }
 
     private func current(_ id: String) async -> AttentionObject? {

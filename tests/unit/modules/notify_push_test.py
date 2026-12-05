@@ -19,6 +19,7 @@ from heinzel.modules.system.notify._device_action import PREFIX
 from heinzel.modules.system.notify._device_action import signed_headers as action_headers
 from heinzel.modules.system.notify._native import Native
 from heinzel.modules.system.notify._push import (
+    COUNTDOWN_PER_HOUR,
     FEATURE,
     Pusher,
     RelayAnswer,
@@ -28,12 +29,14 @@ from heinzel.modules.system.notify._push import (
     signed_headers,
 )
 from heinzel.modules.system.notify._push_payload import MAX_PAYLOAD
+from heinzel.services.core._attention import CountdownAlert
 
 pytestmark = pytest.mark.unit
 
 BERLIN = ZoneInfo("Europe/Berlin")
 ORG = {"working_hours": "09-18", "timezone": "Europe/Berlin"}
 TOKEN = "ab" * 32
+MAC = "1a2b3c4d-1d2b-4c3a-9e8f-7a6b5c4d3e2f"
 
 
 class Clock:
@@ -727,3 +730,67 @@ def test_a_device_that_switched_itself_off_is_not_listed_as_removed(make, relay)
     assert service.push_unregister(phone.device, own=True).removed == []
     _register(service, phone)
     assert len(service.push_status().devices) == 1
+
+
+# The meeting countdown's steps ------------------------------------------------------------------------------------
+
+
+def countdown_alert(offset: int = 0, name: str = "a1b2c3d4e5f60718", due: int = 1_796_637_600) -> CountdownAlert:
+    return CountdownAlert(object=name, offset=offset, due=due, title="Mina", body="Secret line", sound="tap")
+
+
+def test_a_step_goes_once_to_iphones_only_and_is_readable_only_there(make, relay) -> None:
+    service, phone = make(), Device()
+    _register(service, phone)
+    _register(service, Device(MAC, "macos"))
+
+    assert (service.push_countdown(countdown_alert()), service.push_countdown(countdown_alert())) == (1, 0)
+
+    (sent,) = relay.pushes
+    assert sent["kind"] == "alert"
+    wire = json.dumps(sent)
+    assert not any(word in wire for word in ("Secret", "Mina", "a1b2c3d4e5f60718", "countdown"))
+    opened = phone.open(str(sent["ciphertext"]))
+    assert opened["body"] == "Secret line"
+    assert opened["id"] == "countdown-a1b2c3d4e5f60718-0"
+    assert opened["countdown"] == {"object": "a1b2c3d4e5f60718", "offset": 0, "due": 1_796_637_600, "sound": "tap"}
+    assert service.recent() == []  # never a notice in the list
+
+
+def test_the_steps_of_one_countdown_collapse_and_a_moved_target_alerts_again(make, relay) -> None:
+    service = make()
+    _register(service, Device())
+    service.push_countdown(countdown_alert(-5))
+    service.push_countdown(countdown_alert(-2))
+    service.push_countdown(countdown_alert(-2, due=1_796_637_900))
+    service.push_countdown(countdown_alert(-5, name="ffffffffffffffff"))
+    first, second, third, other = (push["collapse"] for push in relay.pushes)
+    assert first == second == third != other
+
+
+def test_pushes_are_bounded_per_hour(make, relay) -> None:
+    service = make()
+    _register(service, Device())
+    for number in range(COUNTDOWN_PER_HOUR + 5):
+        service.push_countdown(countdown_alert(name=f"{number:016x}"))
+    assert len(relay.pushes) == COUNTDOWN_PER_HOUR
+
+
+@pytest.mark.parametrize(
+    "off",
+    [{"feature": False}, {"push": False}, {"quiet": True}, {"enabled": False}, {"push_calendar": False}],
+)
+def test_every_switch_stops_the_countdown_push(make, relay, off: dict[str, bool]) -> None:
+    _register(make(), Device())
+    relay.pushes.clear()
+    service = make(**off)
+    assert not service.countdown_push_ready()
+    assert service.push_countdown(countdown_alert()) == 0
+    assert relay.pushes == []
+
+
+def test_without_an_iphone_nothing_is_ready(make) -> None:
+    service = make()
+    assert not service.countdown_push_ready()
+    _register(service, Device(MAC, "macos"))
+    assert not service.countdown_push_ready()

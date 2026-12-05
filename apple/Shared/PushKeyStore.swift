@@ -137,3 +137,52 @@ struct PushKeyStore {
         SecItemDelete(query(service: Self.actionService) as CFDictionary)
     }
 }
+
+/// The countdown steps' claims, in the group the app shares with its extension; adding an item is atomic.
+extension PushKeyStore: CountdownClaimStore {
+    private static let claimService = "team.heinzel.countdown"
+
+    private func attributes(_ value: String) -> [String: Any] {
+        [kSecValueData as String: Data(value.utf8),
+         kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+    }
+
+    private func claim(_ key: String? = nil) -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.claimService,
+            kSecAttrAccessGroup as String: accessGroup, kSecAttrSynchronizable as String: false,
+        ]
+        if let key { query[kSecAttrAccount as String] = key }
+        return query
+    }
+
+    func add(_ key: String, _ value: String) -> Bool {
+        SecItemAdd(claim(key).merging(attributes(value)) { $1 } as CFDictionary, nil) == errSecSuccess
+    }
+
+    func value(_ key: String) -> String? {
+        var request = claim(key)
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &item) == errSecSuccess, let data = item as? Data
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    func set(_ key: String, _ value: String) {
+        SecItemUpdate(claim(key) as CFDictionary, attributes(value) as CFDictionary)
+    }
+
+    func remove(_ key: String) { SecItemDelete(claim(key) as CFDictionary) }
+
+    func keys() -> [String] {
+        var request = claim()
+        request[kSecReturnAttributes as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitAll
+        var items: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &items) == errSecSuccess,
+              let found = items as? [[String: Any]] else { return [] }
+        return found.compactMap { $0[kSecAttrAccount as String] as? String }
+    }
+}

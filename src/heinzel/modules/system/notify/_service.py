@@ -29,6 +29,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from heinzel import (
     Check,
@@ -75,6 +76,9 @@ from heinzel.modules.system.notify._store import Store
 from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
+
+if TYPE_CHECKING:
+    from heinzel.services.core._attention import CountdownAlert
 
 logger = logging.getLogger(__name__)
 _EVENTS = get_logger("system.notify")
@@ -760,6 +764,24 @@ class NotifyService(DeviceActionPort):
         """Push in the background, so recording a notice never waits for the relay; one sender at a time."""
         if self.push_in_background:
             self._push_thread.kick(self.post_push)
+
+    def countdown_push_ready(self) -> bool:
+        """Push on, calendar reminders pushed, not quiet, and an iPhone or iPad registered. Never raises."""
+        settings = self._push_settings()
+        if settings is None or not settings.pushes(NoticeKind.CALENDAR):
+            return False
+        try:
+            return any(device.platform == "ios" for device in self.pusher.devices())
+        except Exception as exc:  # noqa: BLE001 - isolation boundary: unreadable devices get nothing
+            log_event(_EVENTS, "notify.push.unavailable", level=logging.WARNING, problem=type(exc).__name__)
+            return False
+
+    def push_countdown(self, alert: "CountdownAlert") -> int:
+        """Push one step of the meeting countdown to the iPhones, once; kept out of the notice list."""
+        if not self.countdown_push_ready():
+            return 0
+        self.pusher.sync()
+        return self.pusher.send_countdown(alert, self._clock())
 
     def push_status(self) -> _push.PushStatus:
         """Whether notices are pushed, which kinds, to which devices; never a token or key."""

@@ -12,6 +12,10 @@ app is cleared on every device it went to. Every relay request is signed with th
 Each notice is pushed at most once: claimed in the ledger before the relay is called. A failure is logged, not
 retried; a device the relay says is gone is dropped.
 
+The meeting countdown's steps go the same way to iPhones and iPads only (`send_countdown`), once each and at most
+`COUNTDOWN_PER_HOUR`. The phone may have scheduled the same step itself; its notification extension then shows the
+push silently.
+
 A device registered by a paired device may add an Ed25519 action key with its scopes (ADR 0181): it signs the few
 background actions under `/api/_web/device-action/`, checked in `_device_action`. The key lives on the device's
 record, so forgetting the device forgets the key.
@@ -44,10 +48,17 @@ from heinzel import Config, HeinzelError, Notice, NoticeKind, Settings
 from heinzel.kernel import KERNEL_SECTION, feature_enabled
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import SelfChatLedger
-from heinzel.modules.system.notify._push_payload import GrantOffer, clear_payload, device_plaintext, no_offer
+from heinzel.modules.system.notify._push_payload import (
+    GrantOffer,
+    clear_payload,
+    countdown_payload,
+    device_plaintext,
+    no_offer,
+)
 
 if TYPE_CHECKING:
     from heinzel.modules.system.notify._models import NotifySettings
+    from heinzel.services.core._attention import CountdownAlert
 
 _EVENTS = get_logger("system.notify")
 
@@ -57,6 +68,8 @@ INFO = b"heinzel-push-v1"
 WINDOW = timedelta(hours=1)
 """Only notices that became due this recently are pushed, so switching push on doesn't replay a backlog."""
 TIMEOUT = 10.0
+COUNTDOWN_PER_HOUR = 20
+"""Countdown steps pushed in any hour, at most: four countdowns of five steps."""
 SUITE = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.CHACHA20_POLY1305)
 NEEDS_FEATURE = (
     f"Push notifications need the preview feature {FEATURE}: add it to `features` under [hz] in your user "
@@ -344,7 +357,9 @@ class Pusher:
     def __init__(self, directory: Path, relay_url: str = RELAY_URL) -> None:
         """Keep the push state under `directory`; nothing is written until something registers."""
         self.directory = directory
-        self.ledger = SelfChatLedger(directory, "push", ("devices", "sent", "cleared", "install", "routes", "removed"))
+        self.ledger = SelfChatLedger(
+            directory, "push", ("devices", "sent", "cleared", "install", "routes", "removed", "countdown")
+        )
         self.relay_url = relay_url
         self.on: Callable[[], bool] = lambda: False
         """Whether the person switched the relay on; the service sets it. Closed until then."""
@@ -638,6 +653,27 @@ class Pusher:
                     if device.platform == "macos":
                         to_mac.append(notice.id)
         return pushed, sorted(set(to_mac))
+
+    def send_countdown(self, alert: "CountdownAlert", now: datetime) -> int:
+        """Push one countdown step to every iPhone and iPad; how many took it.
+
+        Claimed before the relay is called, like a notice, by object, step and time, so a moved target alerts again.
+        All steps of one countdown share an opaque collapse id. Never raises for the relay.
+        """
+        devices = [d for d in self.devices() if d.platform == "ios"]
+        if not devices:
+            return 0
+        key = f"{alert.object}:{alert.offset}:{alert.due}"
+        with self.ledger.locked() as state:
+            sent = state["countdown"]
+            for old in [k for k, at in sent.items() if now - datetime.fromisoformat(at) > WINDOW]:
+                del sent[old]
+            if key in sent or len(sent) >= COUNTDOWN_PER_HOUR:
+                return 0
+            sent[key] = now.isoformat()
+        relay, collapse = self.relay(), self._collapse(f"countdown:{alert.object}")
+        plaintext = countdown_payload(alert, now)
+        return sum(self._push(relay, d, plaintext, collapse, "alert") is RelayAnswer.SENT for d in devices)
 
     def clear_acted(self, notice_id: str, by: str, now: datetime) -> int:
         """Remove a notice a device acted on from the other devices it went to, once; how many clears were sent."""

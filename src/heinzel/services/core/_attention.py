@@ -25,6 +25,8 @@ MISSED = timedelta(minutes=5)
 JOIN_OPENS = timedelta(minutes=1)
 ALONE = timedelta(minutes=1)  # a block without other people is gone this long after its start: nobody waits
 TEXT_LIMIT = 120
+ALERT_OFFSETS = (-5, -2, -1, 0, 2)  # minutes from the target at which a step alerts, as the apps schedule them
+SHORT_TITLE = 40  # a title as a line shows it
 
 Mode = Literal["free", "meet-none", "meet-follow", "going"]
 Act = Literal["join", "late", "decline", "ended", "gonext", "extend", "mute", "skip"]
@@ -96,6 +98,17 @@ class AttentionRead(BaseModel):
 
     v: Literal[1] = Field(default=1, description="The body's version.")
     object: Object | None = Field(default=None, description="The countdown now; null if there is none.")
+
+
+class CountdownAlert(_Record):
+    """One step's alert as a push: the line and sound the iPhone's own scheduled notification has."""
+
+    object: str = Field(description="The countdown object it belongs to.")
+    offset: int = Field(description="Minutes from the target.")
+    due: int = Field(description="When it alerts, in epoch seconds.")
+    title: str = Field(description="Who speaks the line.")
+    body: str = Field(description="The line.")
+    sound: Literal["standard", "tap"] = Field(description="A sound, or `tap`: the phone only vibrates.")
 
 
 class AttentionAnswer(BaseModel):
@@ -197,6 +210,52 @@ def stage(item: Object, now: datetime) -> int:
     if minutes < 0:
         return 5
     return sum(minutes <= limit for limit in (5, 2, 1, 0))
+
+
+def alerts(item: Object) -> list[CountdownAlert]:
+    """The alerting steps of `item`, as `AttentionNotifications.plan` and `AttentionPresentation` of the apps have them.
+
+    None for a muted, skipped, quiet or finished object, with nothing after the meeting, or once you are going.
+    """
+    if item.done is not None or item.skip or item.muted or item.quiet or item.mode not in {"free", "meet-follow"}:
+        return []
+    return [
+        CountdownAlert(
+            object=item.id,
+            offset=offset,
+            due=item.target + offset * 60,
+            title=item.speaker.name,
+            body=_spoken(item, offset),
+            sound="tap" if item.mode == "meet-follow" or offset == 0 else "standard",
+        )
+        for offset in ALERT_OFFSETS
+    ]
+
+
+def _short(title: str | None) -> str:
+    text = "(no title)" if title is None else title
+    return text if len(text) <= SHORT_TITLE else text[: SHORT_TITLE - 1].strip() + "…"
+
+
+def _spoken(item: Object, offset: int) -> str:
+    """The line of the free or follow-up countdown at an alerting step (`-offset` minutes left)."""
+    current = _short(item.current.title if item.current else None)
+    following_title = _short(item.next.title if item.next else None)
+    if item.mode == "free":
+        return {
+            -5: f"{following_title} in 5 minutes.",
+            -2: "2 minutes. Time to get up.",
+            -1: "One minute. They are waiting.",
+            0: "Now.",
+            2: "2 min late.",
+        }[offset]
+    return {
+        -5: f"5 minutes left here. {following_title} is next.",
+        -2: f"2 minutes, then {following_title}.",
+        -1: f"One minute, then {following_title}.",
+        0: "Time is up. They expect you now." if item.told else f"{following_title} now. {current} is over time.",
+        2: f"2 min late for {following_title}.",
+    }[offset]
 
 
 def _meetings(events: list[Event]) -> list[Event]:

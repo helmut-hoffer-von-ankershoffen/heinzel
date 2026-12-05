@@ -108,6 +108,12 @@ reads it afresh, so no restart is needed. A calendar must be connected.
   its exact text approves it. hz offers them only while the connected mail (message) or calendar (decline) serves
   writes. "Sent" and "declined" are taken from hz's answer alone; if it failed, the draft stays.
 
+- **Pushed steps:** with `push_notices`, `[system.notify] push` and this iPhone's **Push to this device** also on,
+  the computer whose hz holds the calendar pushes the same steps (background service, never early, nothing for muted,
+  skipped, quiet or finished countdowns, at most 20 an hour). The scheduled notification and the push claim each step in
+  the shared Keychain; the extension shows a step already claimed, or one more than 90 seconds late, without sound, so
+  it rings once. Such a silent entry stays in Notification Center beside the scheduled one.
+
 Its probes are `tests/AttentionStateTests.swift` and `tests/CountdownPanelTests.swift`, run with the flag check by
 `tests/integration/apple_attention_test.py`.
 

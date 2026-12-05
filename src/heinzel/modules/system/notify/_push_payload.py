@@ -5,9 +5,13 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from heinzel import Notice, NoticeKind
 from heinzel.kernel._logging import get_logger, log_event
+
+if TYPE_CHECKING:
+    from heinzel.services.core._attention import CountdownAlert
 
 _EVENTS = get_logger("system.notify")
 
@@ -86,6 +90,26 @@ def fitted(notice: Notice, route: str, now: datetime, extra: Mapping[str, object
             raise ValueError(msg)
         body = body[: max(0, len(body) - max(over // 2, 1) - 1)]
         value["body"] = body + "…"
+
+
+def countdown_payload(alert: "CountdownAlert", now: datetime) -> bytes:
+    """One countdown step as a device reads it: a notice, so an app that knows nothing of steps shows its line.
+
+    `countdown` names the step the phone may have scheduled itself, so its extension rings it only once.
+    """
+    value = {
+        "v": 1,
+        "type": "notice",
+        "at": int(now.timestamp()),
+        "id": f"countdown-{alert.object}-{alert.offset}",
+        "kind": NoticeKind.CALENDAR.value,
+        "title": alert.title[:200],
+        "body": alert.body[:200],
+        "route": "/",
+        "actions": [],
+        "countdown": {"object": alert.object, "offset": alert.offset, "due": alert.due, "sound": alert.sound},
+    }
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
 
 
 def clear_payload(ids: Sequence[str], now: datetime) -> bytes:
