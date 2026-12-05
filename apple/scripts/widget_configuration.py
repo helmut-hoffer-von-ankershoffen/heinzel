@@ -25,6 +25,9 @@ APP_ENTITLEMENTS = Path("Shared/PushActivity.entitlements")
 """The app's: the widget groups plus push (ADR 0176)."""
 NOTIFICATIONS = ("HeinzelNotificationService", "NotificationService/Info.plist", "team.heinzel.apple.notifications")
 NOTIFICATIONS_ENTITLEMENTS = Path("NotificationService/NotificationService.entitlements")
+SHARE = ("HeinzelShare", "Share/Info.plist", "team.heinzel.apple.share")
+"""The share extension, checked from the moment its source or its built product exists."""
+SHARE_ENTITLEMENTS = Path("Share/Share.entitlements")
 PUSH_KEYCHAIN = "team.heinzel.push"
 APS = "aps-environment"
 APP_MODES = ["screen-capture", "audio", "remote-notification"]
@@ -136,6 +139,54 @@ def check_source(apple: Path) -> None:
     require(app.get(KEYCHAIN) == [own, shared, push], "Source app Keychain groups differ")
     require(app.get(APS) == "$(HEINZEL_APS_ENVIRONMENT)", "Source app push environment differs")
     check_notifications_source(apple, objects, push)
+    if has_share(apple, objects):
+        check_share_source(apple, objects, push)
+
+
+def has_share(apple: Path, objects: dict[str, Any]) -> bool:
+    """Whether the share extension is in the project or on disk; either one requires all of it."""
+    return (apple / SHARE[1]).parent.exists() or any(
+        obj.get("isa") == "PBXNativeTarget" and obj.get("name") == SHARE[0] for obj in objects.values()
+    )
+
+
+def check_share_source(apple: Path, objects: dict[str, Any], push: str) -> None:
+    """The share extension: its plist, the App Group and push key, embedded once for iOS and Mac."""
+    name, path, identifier = SHARE
+    targets = [obj for obj in objects.values() if obj.get("isa") == "PBXNativeTarget" and obj.get("name") == name]
+    require(len(targets) == 1, f"{name} target is missing")
+    for item in objects[targets[0]["buildConfigurationList"]]["buildConfigurations"]:
+        settings = objects[item]["buildSettings"]
+        require(settings.get("PRODUCT_BUNDLE_IDENTIFIER") == identifier, f"{name} bundle identifier differs")
+        require(
+            settings.get("INFOPLIST_FILE[sdk=iphone*]", settings.get("INFOPLIST_FILE")) == path,
+            f"{name} Info.plist mapping differs",
+        )
+        require(
+            settings.get("CODE_SIGN_ENTITLEMENTS[sdk=iphone*]", settings.get("CODE_SIGN_ENTITLEMENTS"))
+            == str(SHARE_ENTITLEMENTS),
+            f"{name} entitlements differ",
+        )
+    product = targets[0]["productReference"]
+    embedded = [obj for obj in objects.values() if obj.get("isa") == "PBXBuildFile" and obj.get("fileRef") == product]
+    require(len(embedded) == 1 and "platformFilter" not in embedded[0], f"{name} must be embedded for iOS and Mac")
+    info = plist(contained_path(apple, path))
+    require(info.get(SOURCE_REVISION) == "$(HEINZEL_SOURCE_REVISION)", f"{name} source revision mapping differs")
+    check_share_info(info, f"$(AppIdentifierPrefix){PUSH_KEYCHAIN}")
+    entitlements = plist(contained_path(apple, SHARE_ENTITLEMENTS))
+    require(entitlements == {GROUPS: [APP_GROUP], KEYCHAIN: [push]}, "Source share extension entitlements differ")
+
+
+def check_share_info(info: Plist, keychain: str) -> None:
+    """The extension point, its push Keychain group and no background modes."""
+    extension = info.get("NSExtension")
+    require(
+        isinstance(extension, dict)
+        and cast("Plist", extension).get("NSExtensionPointIdentifier") == "com.apple.share-services",
+        "Share extension must use the share services extension point",
+    )
+    require(info.get("HeinzelPushKeychainGroup") == keychain, "Share extension Keychain metadata differs")
+    require("UIBackgroundModes" not in info, "Share extension declares background modes")
 
 
 def check_notifications_source(apple: Path, objects: dict[str, Any], push: str) -> None:
@@ -225,13 +276,15 @@ def check_archive(archive: Path, build: str, revision: str) -> str:
         check_info(info, shared, widget=bundle == widget)
         identities.add((cast("str", team), prefix))
     identities.add(check_notifications_archive(notifications, build, revision))
+    share = app / "PlugIns/HeinzelShare.appex"
+    if (APPLE / SHARE[1]).parent.exists() or share.exists() or share.is_symlink():
+        identities.add(check_share_archive(contained_path(app, "PlugIns/HeinzelShare.appex"), build, revision))
     require(len(identities) == 1, "App and widget must share a signing team and identifier prefix")
     return identities.pop()[0]
 
 
-def check_notifications_archive(bundle: Path, build: str, revision: str) -> tuple[str, str]:
-    """The signed notification service: its identity, its one push Keychain group, nothing else shared."""
-    _, _, identifier = NOTIFICATIONS
+def signed_extension(bundle: Path, identifier: str, build: str, revision: str) -> tuple[Plist, Plist, str, str]:
+    """An extension's info, signed entitlements, team and prefix, once its identity and metadata hold."""
     info = plist(contained_path(bundle, "Info.plist"))
     signed = signed_entitlements(bundle)
     require(info.get("CFBundleVersion") == build, f"{bundle.name} signed build number differs")
@@ -248,11 +301,28 @@ def check_notifications_archive(bundle: Path, build: str, revision: str) -> tupl
         "Archive bundle has an unexpected signed identity",
     )
     require(signed.get("get-task-allow", False) is False, "Archive bundle permits debugger attachment")
+    return info, signed, cast("str", team), prefix
+
+
+def check_notifications_archive(bundle: Path, build: str, revision: str) -> tuple[str, str]:
+    """The signed notification service: its identity, its one push Keychain group, nothing else shared."""
+    info, signed, team, prefix = signed_extension(bundle, NOTIFICATIONS[2], build, revision)
     push = f"{prefix}.{PUSH_KEYCHAIN}"
     require(signed.get(KEYCHAIN) == [push], "Signed notification service Keychain group differs")
     require(GROUPS not in signed and APS not in signed, "Signed notification service shares more than its key")
     check_notifications_info(info, push)
-    return cast("str", team), prefix
+    return team, prefix
+
+
+def check_share_archive(bundle: Path, build: str, revision: str) -> tuple[str, str]:
+    """The signed share extension: its identity, the App Group for its outbox, the push key and no push."""
+    info, signed, team, prefix = signed_extension(bundle, SHARE[2], build, revision)
+    push = f"{prefix}.{PUSH_KEYCHAIN}"
+    require(signed.get(KEYCHAIN) == [push], "Signed share extension Keychain group differs")
+    require(signed.get(GROUPS) == [APP_GROUP], "Signed share extension App Group differs")
+    require(APS not in signed, "Signed share extension receives pushes")
+    check_share_info(info, push)
+    return team, prefix
 
 
 def upload(archive: Path, options: Path, destination: Path, build: str, revision: str) -> None:

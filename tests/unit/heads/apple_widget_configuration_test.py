@@ -367,3 +367,89 @@ def test_source_rejects_members_outside_selected_root(tmp_path, member):
     selected.symlink_to(outside)
     with pytest.raises(ValueError, match="escapes its selected root"):
         guard.check_source(root)
+
+
+def add_share(app, signed):
+    share = app / "PlugIns/HeinzelShare.appex"
+    share.mkdir(parents=True)
+    write_plist(
+        share / "Info.plist",
+        {
+            "CFBundleIdentifier": guard.SHARE[2],
+            "CFBundleVersion": "28",
+            guard.SOURCE_REVISION: REVISION,
+            "NSExtension": {"NSExtensionPointIdentifier": "com.apple.share-services"},
+            "HeinzelPushKeychainGroup": PUSH,
+        },
+    )
+    signed[share] = {
+        "application-identifier": f"ABCDEFGHIJ.{guard.SHARE[2]}",
+        "com.apple.developer.team-identifier": "ABCDEFGHIJ",
+        guard.GROUPS: [guard.APP_GROUP],
+        guard.KEYCHAIN: [PUSH],
+    }
+    return share
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        (guard.KEYCHAIN, [], "share extension Keychain"),
+        (guard.GROUPS, [], "share extension App Group"),
+        (guard.APS, "production", "receives pushes"),
+        ("com.apple.developer.team-identifier", "ZYXWVUTSRQ", "share a signing team"),
+    ],
+)
+def test_archive_checks_the_share_extension(signed_archive, key, value, message):
+    root, app, _, signed = signed_archive
+    share = add_share(app, signed)
+    assert guard.check_archive(root, "28", REVISION) == "ABCDEFGHIJ"
+    signed[share][key] = value
+    with pytest.raises(ValueError, match=message):
+        guard.check_archive(root, "28", REVISION)
+
+
+def test_archive_requires_the_share_extension_once_its_source_exists(signed_archive, tmp_path, monkeypatch):
+    root, _, _, _ = signed_archive
+    (tmp_path / "source/Share").mkdir(parents=True)
+    monkeypatch.setattr(guard, "APPLE", tmp_path / "source")
+    with pytest.raises(FileNotFoundError):
+        guard.check_archive(root, "28", REVISION)
+
+
+def share_source(root):
+    (root / "Share").mkdir()
+    write_plist(
+        root / guard.SHARE[1],
+        {
+            guard.SOURCE_REVISION: "$(HEINZEL_SOURCE_REVISION)",
+            "NSExtension": {"NSExtensionPointIdentifier": "com.apple.share-services"},
+            "HeinzelPushKeychainGroup": "push",
+        },
+    )
+    write_plist(root / guard.SHARE_ENTITLEMENTS, {guard.GROUPS: [guard.APP_GROUP], guard.KEYCHAIN: ["push"]})
+    settings = {
+        "PRODUCT_BUNDLE_IDENTIFIER": guard.SHARE[2],
+        "INFOPLIST_FILE": guard.SHARE[1],
+        "CODE_SIGN_ENTITLEMENTS": str(guard.SHARE_ENTITLEMENTS),
+    }
+    return {
+        "T": {"isa": "PBXNativeTarget", "name": "HeinzelShare", "buildConfigurationList": "L", "productReference": "P"},
+        "L": {"buildConfigurations": ["C"]},
+        "C": {"buildSettings": settings},
+        "E": {"isa": "PBXBuildFile", "fileRef": "P"},
+    }
+
+
+def test_share_source_contract(tmp_path, monkeypatch):
+    objects = share_source(tmp_path)
+    monkeypatch.setattr(guard, "PUSH_KEYCHAIN", "push")
+    monkeypatch.setattr(guard, "check_share_info", lambda _info, _keychain: None)
+    assert guard.has_share(tmp_path, {})
+    guard.check_share_source(tmp_path, objects, "push")
+    objects["E"]["platformFilter"] = "ios"
+    with pytest.raises(ValueError, match="iOS and Mac"):
+        guard.check_share_source(tmp_path, objects, "push")
+    del objects["T"]
+    with pytest.raises(ValueError, match="target is missing"):
+        guard.check_share_source(tmp_path, objects, "push")
