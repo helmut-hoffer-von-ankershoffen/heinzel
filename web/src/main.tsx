@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@/App";
-import { dropStaleSession, pairDevice } from "@/api/device";
+import { dropStaleDevice, dropStaleSession, pairDevice } from "@/api/device";
 import { adoptToken, deviceToken, sessionToken } from "@/api/token";
 import { MenuBarSurface, menuBarSurface } from "@/layout/MenuBarCalendar";
 import { applyTheme } from "@/layout/theme";
@@ -56,7 +56,9 @@ async function startApp() {
   splash.send({ type: "pairing" });
   await dropStaleSession(); // a window that outlived `hz ui` carries a dead session token: use the device token instead
   session = sessionToken();
-  void pairDevice().finally(() => splash.send({ type: "paired" }));
+  void dropStaleDevice()
+    .then(() => pairDevice())
+    .finally(() => splash.send({ type: "paired" }));
   const root = document.getElementById("root");
   if (root) {
     createRoot(root).render(

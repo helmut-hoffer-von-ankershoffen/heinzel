@@ -26,6 +26,36 @@ export function deviceName(agent: string = navigator.userAgent): string {
   return `${browser} on ${system}${installed}`;
 }
 
+/**
+ * A sign-in link next to an older pairing: forget a device token the host refuses, so `pairDevice` pairs again with
+ * the link. Otherwise the next launch, without the link, would only have the refused token. Kept when unreachable.
+ */
+export async function dropStaleDevice(fetcher: typeof fetch = (request) => globalThis.fetch(request)): Promise<void> {
+  const session = sessionToken();
+  const device = deviceToken();
+  if (!session || !device || session === device) return;
+  try {
+    const result = await fetcher(lifecycleRequest(device));
+    if (result.status !== 401 || deviceToken() !== device) return;
+    localStorage.removeItem(DEVICE_KEY);
+    notifyAuthorityChange();
+  } catch {
+    // Not reachable, or storage blocked: keep the pairing.
+  }
+}
+
+/** The authenticated status request that tells whether the host still takes `bearer`. */
+function lifecycleRequest(bearer: string): Request {
+  return new Request(new URL("/api/lifecycle", window.location.origin), {
+    headers: { Authorization: `Bearer ${bearer}`, Accept: "application/json" },
+    mode: "same-origin",
+    redirect: "error",
+    cache: "no-store",
+    credentials: "omit",
+    signal: AbortSignal.timeout(5000),
+  });
+}
+
 /** Pair this browser if it isn't yet and this tab has a session token; whether it is paired afterwards. */
 export async function pairDevice(fetcher: typeof fetch = (request) => globalThis.fetch(request)): Promise<boolean> {
   if (deviceToken()) return true;
@@ -96,16 +126,7 @@ async function verifySession(
 
   const done = (async () => {
     try {
-      const result = await fetcher(
-        new Request(new URL("/api/lifecycle", window.location.origin), {
-          headers: { Authorization: `Bearer ${sent}`, Accept: "application/json" },
-          mode: "same-origin",
-          redirect: "error",
-          cache: "no-store",
-          credentials: "omit",
-          signal: AbortSignal.timeout(5000),
-        }),
-      );
+      const result = await fetcher(lifecycleRequest(sent));
       if (result.status !== 401 || authorityEpoch() !== epoch || deviceToken() !== device) return;
       if (session) {
         dropSessionToken();

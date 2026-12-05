@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deviceName, dropRefusedDevice, forgetDevice, pairDevice } from "@/api/device";
+import { deviceName, dropRefusedDevice, dropStaleDevice, forgetDevice, pairDevice } from "@/api/device";
 import { DEVICE_KEY, deviceToken, token } from "@/api/token";
 import { captureInstallPrompt, install, installState } from "./install";
 
@@ -45,6 +45,29 @@ describe("pairing", () => {
     const fetcher = vi.fn(async () => Response.json({ revoked: ["ab12"] }));
     await forgetDevice(fetcher as unknown as typeof fetch);
     expect(deviceToken()).toBeNull();
+  });
+
+  it("pairs again with a fresh sign-in link when the host refuses the kept device token (jg2t5)", async () => {
+    localStorage.setItem(DEVICE_KEY, "hzd_removed");
+    sessionStorage.setItem("hz.token", "fresh");
+    const fetcher = vi.fn(async (request: Request) =>
+      request.method === "POST" ? Response.json({ token: "hzd_new" }) : new Response(null, { status: 401 }),
+    );
+    await dropStaleDevice(fetcher as unknown as typeof fetch);
+    expect(fetcher.mock.calls[0]?.[0].headers.get("Authorization")).toBe("Bearer hzd_removed");
+    expect(await pairDevice(fetcher as unknown as typeof fetch)).toBe(true);
+    expect(deviceToken()).toBe("hzd_new");
+  });
+
+  it("keeps a pairing the host takes or cannot answer for, and asks nothing without a link", async () => {
+    localStorage.setItem(DEVICE_KEY, "hzd_mine");
+    const taken = vi.fn(async () => new Response(null, { status: 200 }));
+    await dropStaleDevice(taken as unknown as typeof fetch);
+    expect(taken).not.toHaveBeenCalled(); // no session token: nothing to pair with
+    sessionStorage.setItem("hz.token", "fresh");
+    await dropStaleDevice(taken as unknown as typeof fetch);
+    await dropStaleDevice(async () => Promise.reject(new TypeError("offline")));
+    expect(deviceToken()).toBe("hzd_mine");
   });
 
   it("names the device by browser and system only", () => {
