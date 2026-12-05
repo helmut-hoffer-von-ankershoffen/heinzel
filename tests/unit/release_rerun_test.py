@@ -280,20 +280,15 @@ README_LOG = (
 )
 
 
-def test_the_committed_registry_reruns_the_known_omr0c_candidate_flakes(rerun):
-    entries = rerun.load_registry(rerun.REGISTRY.read_text(encoding="utf-8"), dt.date(2026, 11, 29))
+def test_the_committed_registry_leaves_the_former_omr0c_candidate_flakes_red(rerun):
+    entries = rerun.load_registry(rerun.REGISTRY.read_text(encoding="utf-8"), dt.date(2026, 12, 5))
     jobs = [
         _job(1, "Test (macos-latest, Python 3.15, integration 2)", "failure"),
         _job(2, "End-to-end cli (macos-latest)", "failure"),
         _job(5, "CI OK", "failure"),
     ]
     logs = {1: MCP_LOG, 2: README_LOG}
-    decision = rerun.decide(_run(), jobs, entries, logs.__getitem__)
-    assert decision.rerun
-    assert set(decision.known.values()) == {"omr0c"}
-    # Another failing test in the same job is UNKNOWN.
-    other = MCP_LOG + "2026-11-28T10:22:32Z FAILED tests/integration/mcp_http_check_test.py::test_other - boom\n"
-    assert not rerun.decide(_run(), jobs[:1], entries, lambda job: other).rerun
+    assert not rerun.decide(_run(), jobs, entries, logs.__getitem__).rerun
 
 
 def _stepped(number, name, *steps):
