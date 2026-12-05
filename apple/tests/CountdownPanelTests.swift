@@ -16,6 +16,10 @@ final class Host: @unchecked Sendable {
     var object: AttentionObject?
     var acts: [[String: Any]] = []
     var draft: AttentionDraft?
+    /// How `approve` is answered: the status, and what it says was sent.
+    var approval: (status: Int, sent: Bool?) = (200, true)
+
+    var approved: [String] { acts.filter { $0["act"] as? String == "approve" }.compactMap { $0["draft"] as? String } }
 
     func answer(_ request: URLRequest) throws -> (Data, URLResponse) {
         if let body = request.httpBody {
@@ -28,9 +32,14 @@ final class Host: @unchecked Sendable {
                                              skip: mute ? object.skip : on, can: object.can)
             }
         }
-        let asks = ["late", "decline", "extend"].contains(acts.last?["act"] as? String ?? "") && request.httpBody != nil
-        let data = try JSONEncoder().encode(AttentionResponse(v: 1, object: object, draft: asks ? draft : nil))
-        return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        let act = request.httpBody == nil ? "" : acts.last?["act"] as? String ?? ""
+        let approving = act == "approve"
+        let status = approving ? approval.status : 200
+        let asks = ["late", "decline", "extend"].contains(act) || (approving && status != 200)
+        let data = try JSONEncoder().encode(AttentionResponse(
+            v: 1, object: object, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
+            error: status == 502 ? "Not done: invented refusal." : nil))
+        return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
 }
 
@@ -64,18 +73,17 @@ final class Time: @unchecked Sendable {
 struct CountdownPanelTests {
     static let host = Host()
     static let time = Time()
-    @MainActor static var approved: [String] = []
 
     @MainActor
     static func model(_ object: AttentionObject, at minutes: Double) -> CountdownModel {
         host.object = object
         host.acts = []
+        host.approval = (200, true)
         time.at(minutes)
         let client = AttentionClient(origin: URL(string: "https://hz.example.com")!) { try host.answer($0) }!
         let wiring = CountdownWiring(
             connection: { CountdownConnection(client: client, token: "fixture", workspaceID: "fixture") },
             signer: { DeviceActionSigner(device: "fixture", signing: .init()) },
-            approve: { approved.append($0.id); return true },
             open: { _ in })
         let model = CountdownModel(wiring: wiring) { time.now }
         model.apply(object)
@@ -186,24 +194,38 @@ struct CountdownPanelTests {
 
         // A preview comes first; only Send approves it.
         host.draft = AttentionDraft(id: "d-1", to: "organiser", text: "Invented message.", effect: .message)
-        approved = []
         let late = model(Fixture.object(.free), at: -2)
         await late.preview(.late)
         await late.pick(5)
-        precondition(late.draft?.id == "d-1" && approved.isEmpty && host.acts.last?["minutes"] as? Int == 5)
+        precondition(late.draft?.id == "d-1" && host.approved.isEmpty && host.acts.last?["minutes"] as? Int == 5)
         late.dismiss()
         await late.send()
-        precondition(approved.isEmpty, "Cancel sends nothing")
+        precondition(host.approved.isEmpty, "Cancel sends nothing")
         await late.preview(.late)
         await late.send()
-        precondition(approved == ["d-1"] && late.choice == nil)
+        precondition(host.approved == ["d-1"] && late.choice == nil && late.problem == nil)
+
+        // Not sent keeps the draft and says why; an answer that doesn't say sent is never taken as sent.
+        let failing = model(Fixture.object(.free), at: -2)
+        host.approval = (502, false)
+        await failing.preview(.late)
+        await failing.send()
+        precondition(failing.choice == .late && failing.draft?.id == "d-1")
+        precondition(failing.problem == "Not done: invented refusal.")
+        host.approval = (200, nil)
+        await failing.send()
+        precondition(failing.choice == .late && failing.problem?.hasPrefix("Not confirmed") == true)
+        host.approval = (409, nil)
+        await failing.send()
+        precondition(failing.choice == nil && failing.draft == nil && failing.problem == "It changed. Choose again.")
+        host.approval = (200, true)
 
         // Extending with nobody to tell asks nothing of hz until Extend.
         let solo = model(Fixture.object(.meetNone), at: -2)
         await solo.preview(.extend)
         precondition(host.acts.isEmpty && !solo.tells)
         await solo.send()
-        precondition(host.acts.map { $0["act"] as? String } == ["extend"] && solo.choice == nil && approved.count == 1)
+        precondition(host.acts.map { $0["act"] as? String } == ["extend"] && solo.choice == nil && host.approved.isEmpty)
     }
 
     /// Lets AppKit and SwiftUI finish their turn, also when called from an async step.

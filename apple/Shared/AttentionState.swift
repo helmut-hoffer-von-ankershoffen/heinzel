@@ -11,6 +11,8 @@ enum AttentionMode: String, Codable, Sendable {
 
 enum AttentionAct: String, Codable, Sendable, CaseIterable {
     case join, late, decline, ended, gonext, extend, mute, skip
+    /// Sends a draft the person was shown; never listed in `can`.
+    case approve
 }
 
 struct AttentionObject: Codable, Equatable, Sendable {
@@ -68,6 +70,7 @@ struct AttentionDraft: Codable, Equatable, Sendable {
     enum Effect: String, Codable, Sendable { case message, decline }
     let id: String
     let to: String
+    var subject: String? = nil
     let text: String
     let effect: Effect
 }
@@ -77,6 +80,16 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     let v: Int
     var object: AttentionObject? = nil
     var draft: AttentionDraft? = nil
+    /// Answers to `approve`: true only once the adapter confirmed the message or the decline.
+    var sent: Bool? = nil
+    var declined: Bool? = nil
+    /// Why an approved draft was not carried out.
+    var error: String? = nil
+
+    /// Whether this answer says `draft` was carried out. Nothing else may be shown as sent.
+    func confirms(_ draft: AttentionDraft) -> Bool {
+        (draft.effect == .decline ? declined : sent) == true
+    }
 
     static func decode(_ data: Data) -> AttentionResponse? {
         guard let response = try? JSONDecoder().decode(Self.self, from: data), response.v == 1 else { return nil }

@@ -187,6 +187,21 @@ struct AttentionStateTests {
         precondition(String(decoding: extended.httpBody!, as: UTF8.self)
             == #"{"act":"extend","id":"f6d3f0142af40ce4","minutes":5,"rev":0}"#)
 
+        let draft = AttentionDraft(id: "d-0123456789ab", to: "organiser", subject: "s", text: "t", effect: .message)
+        let approving = try client.actRequest(.approve(object, draft), signer: signer)
+        precondition(String(decoding: approving.httpBody!, as: UTF8.self)
+            == #"{"act":"approve","draft":"d-0123456789ab","id":"f6d3f0142af40ce4","rev":0}"#)
+        precondition(approving.timeoutInterval == 30)
+        let refusal = Data(#"{"v":1,"object":null,"sent":false,"error":"Not done: x"}"#.utf8)
+        let failed = AttentionClient(origin: origin, perform: answering(502, refusal))!
+        let notSent = await failed.act(.approve(object, draft), signer: signer)
+        precondition(notSent == .notSent(AttentionResponse.decode(refusal)!))
+        precondition(!AttentionResponse.decode(refusal)!.confirms(draft))
+        precondition(AttentionResponse(v: 1, sent: true).confirms(draft) && !AttentionResponse(v: 1).confirms(draft))
+        let declining = AttentionDraft(id: draft.id, to: "organiser", text: "t", effect: .decline)
+        precondition(AttentionResponse(v: 1, declined: true).confirms(declining))
+        precondition(!AttentionResponse(v: 1, sent: true).confirms(declining))
+
         let response = AttentionResponse.decode(body)!
         func make(_ status: Int) -> AttentionClient {
             AttentionClient(origin: origin, perform: answering(status, body))!

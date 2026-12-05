@@ -268,7 +268,8 @@ final class AttentionPhone: ObservableObject {
         guard let link = await link(), let signer = await signer() else { return .refused(401) }
         let outcome = await link.client.act(action, signer: signer)
         switch outcome {
-        case .done(let response), .stale(let response): await apply(response.object, link: link)
+        case .done(let response), .stale(let response), .notSent(let response):
+            await apply(response.object, link: link)
         case .unknown, .unconfirmed: await refresh()
         case .refused: break
         }
@@ -283,7 +284,7 @@ final class AttentionPhone: ObservableObject {
         case .mute: action = .mute(object, on: on ?? true)
         case .gonext: action = .goNext(object)
         case .ended: action = .ended(object)
-        case .join, .late, .decline, .extend, .skip: return false
+        case .join, .late, .decline, .extend, .skip, .approve: return false
         }
         if case .done = await send(action) { return true }
         return false
@@ -320,20 +321,21 @@ final class AttentionPhone: ObservableObject {
     }
 }
 
-/// The preview behind Running late, Stay longer, Extend and Can't attend. Nothing is sent from here: hz prepares a
-/// draft and `review` opens it on the existing approval path.
+/// The preview behind Running late, Stay longer, Extend and Can't attend. hz prepares a draft; only Send or Decline
+/// under its exact text approves it, and nothing is called sent unless hz's answer says so.
 struct AttentionPreviewSheet: View {
     let phone: AttentionPhone
     let preview: AttentionPhone.Preview
-    let review: (AttentionDraft) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var minutes = AttentionAction.minuteChoices[0]
+    /// The object the next act is for: the preview's, or hz's newer one after it changed.
+    @State private var latest: AttentionObject?
     @State private var draft: AttentionDraft?
-    @State private var failed = false
+    @State private var problem: String?
     @State private var busy = false
 
-    private var object: AttentionObject { preview.object }
-    private var tellsNobody: Bool { preview.act == .extend && object.mode == .meetNone }
+    private var object: AttentionObject { latest ?? preview.object }
+    private var tellsNobody: Bool { preview.act == .extend && !object.allows(.gonext) }
 
     private var title: String {
         switch preview.act {
@@ -341,6 +343,11 @@ struct AttentionPreviewSheet: View {
         case .decline: "Decline \(object.next?.title ?? "the meeting")?"
         default: object.mode == .meetFollow ? "Stay longer by" : "Extend by"
         }
+    }
+
+    private var confirm: String {
+        guard let draft else { return tellsNobody ? "Extend" : "Show message" }
+        return draft.effect == .decline ? "Decline" : "Send"
     }
 
     var body: some View {
@@ -351,28 +358,23 @@ struct AttentionPreviewSheet: View {
                     ForEach(AttentionAction.minuteChoices, id: \.self) { Text("\($0) min").tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .disabled(busy)
                 .onChange(of: minutes) { draft = nil }
             }
             if let draft {
                 Text("To \(draft.to)").font(.caption).foregroundStyle(.secondary)
+                if let subject = draft.subject, !subject.isEmpty { Text(subject).bold() }
                 Text(draft.text)
             } else if tellsNobody {
                 let end = Date(timeIntervalSince1970: max(Double(object.target), Date.now.timeIntervalSince1970))
                     .addingTimeInterval(Double(minutes) * 60)
                 Text("Nobody is told. New end \(end.formatted(date: .omitted, time: .shortened)).")
             }
-            if failed { Text("Not done. Check the countdown and try again.").foregroundStyle(.red) }
+            if let problem { Text(problem).foregroundStyle(.red) }
             HStack {
-                Button(draft != nil ? "Review and send" : tellsNobody ? "Extend" : "Show message") {
-                    if let draft {
-                        review(draft)
-                        dismiss()
-                    } else {
-                        Task { await prepare() }
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(busy)
+                Button(confirm) { Task { await proceed() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy)
                 Button(preview.act == .decline ? "Keep" : "Cancel", role: .cancel) { dismiss() }
             }
         }
@@ -381,19 +383,48 @@ struct AttentionPreviewSheet: View {
         .presentationDetents([.medium])
     }
 
-    private func prepare() async {
+    private func proceed() async {
         busy = true
         defer { busy = false }
-        let action: AttentionAction = switch preview.act {
-        case .late: .late(object, minutes: minutes)
-        case .decline: .decline(object)
-        default: .extend(object, minutes: minutes)
+        problem = nil
+        let shown = draft
+        let action: AttentionAction = if let shown {
+            .approve(object, shown)
+        } else {
+            switch preview.act {
+            case .late: .late(object, minutes: minutes)
+            case .decline: .decline(object)
+            default: .extend(object, minutes: minutes)
+            }
         }
-        guard case .done(let response) = await phone.send(action) else {
-            failed = true
-            return
+        switch await phone.send(action) {
+        case .done(let response):
+            latest = response.object ?? latest
+            if let shown {
+                if response.confirms(shown) { dismiss() } else { fail("Not confirmed. Check, then try again.") }
+            } else if let prepared = response.draft {
+                draft = prepared
+            } else if tellsNobody {
+                dismiss()
+            } else {
+                fail("No message was prepared.")
+            }
+        case .notSent(let response):
+            // hz keeps the draft, so it stays here to be sent again or cancelled.
+            latest = response.object ?? latest
+            draft = response.draft ?? draft
+            problem = response.error ?? "Not sent."
+        case .stale(let response):
+            latest = response.object ?? latest
+            fail("It changed. Choose again.")
+        case .unconfirmed: fail("Not confirmed. Check, then try again.")
+        case .unknown, .refused: fail("Not done.")
         }
-        if let prepared = response.draft { draft = prepared } else { dismiss() }
+    }
+
+    private func fail(_ words: String) {
+        draft = nil
+        problem = words
     }
 }
 #endif

@@ -16,8 +16,6 @@ struct CountdownWiring {
     var connection: @MainActor () async -> CountdownConnection?
     /// The device's action key, or nil while this Mac has none; then no act is sent.
     var signer: @MainActor () async -> DeviceActionSigner?
-    /// Approves a previewed draft on hz's existing approve path; true once it is approved.
-    var approve: @MainActor (AttentionDraft) async -> Bool
     var open: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
 }
 
@@ -248,7 +246,8 @@ final class CountdownModel {
     var tells: Bool {
         switch choice {
         case .late, .decline: true
-        case .extend: object?.mode == .meetFollow
+        // hz offers `gonext` exactly while a next meeting with somebody to tell follows.
+        case .extend: object?.allows(.gonext) == true
         case .hide, nil: false
         }
     }
@@ -275,14 +274,12 @@ final class CountdownModel {
         }
         guard let draft, !busy else { return }
         busy = true
-        let approved = await wiring.approve(draft)
-        busy = false
-        if approved {
-            dismiss()
-            await refresh()
-        } else {
-            problem = "Not sent. Try again."
-        }
+        defer { busy = false }
+        let asked = request
+        guard let response = await act(.approve(object, draft)) else { return }
+        // A choice made meanwhile is not this one's to close.
+        guard asked == request else { return }
+        if response.confirms(draft) { dismiss() } else { problem = "Not confirmed. Check, then choose again." }
     }
 
     @discardableResult
@@ -298,7 +295,14 @@ final class CountdownModel {
             return response
         case .stale(let response):
             apply(response.object)
+            // A draft is for one revision only.
+            dismiss()
             problem = "It changed. Choose again."
+        case .notSent(let response):
+            apply(response.object)
+            // hz keeps the draft: it stays on screen, to be sent again or cancelled.
+            draft = response.draft ?? draft
+            problem = response.error ?? "Not sent."
         case .unknown:
             await refresh()
         case .refused:
@@ -625,7 +629,7 @@ struct CountdownView: View {
                     Text("min").font(.system(size: 12.5)).foregroundStyle(palette.sub)
                 }
                 if model.tells {
-                    message(model.draft.map { "To \($0.to)" } ?? "Preview", model.draft?.text ?? waiting)
+                    message(model.draft.map { Self.heading($0) } ?? "Preview", model.draft?.text ?? waiting)
                 } else {
                     let end = max(Double(object.target), model.now.timeIntervalSince1970) + Double(model.minutes * 60)
                     message("Nobody is told", "New end \(Date(timeIntervalSince1970: end).formatted(date: .omitted, time: .shortened)). The countdown starts again.")
@@ -647,6 +651,11 @@ struct CountdownView: View {
                 }
             }
         }
+    }
+
+    /// Who gets it and under which subject: all of it is sent.
+    private static func heading(_ draft: AttentionDraft) -> String {
+        "To \(draft.to)" + (draft.subject.map { $0.isEmpty ? "" : " · \($0)" } ?? "")
     }
 
     private var waiting: String { model.problem == nil ? "Preparing the message…" : "No message yet." }

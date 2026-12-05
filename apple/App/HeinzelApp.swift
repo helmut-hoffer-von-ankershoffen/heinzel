@@ -365,8 +365,6 @@ private enum PhoneCountdown {
 /// Reads the countdown on foreground, on each poll and once on leaving, and shows the preview its buttons ask for.
 private struct PhoneCountdownHost: ViewModifier {
     @ObservedObject var phone: AttentionPhone
-    /// Opens the workspace's own review of a prepared draft; hz prepares none for the countdown yet.
-    let review: (AttentionDraft) -> Void
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
@@ -383,7 +381,7 @@ private struct PhoneCountdownHost: ViewModifier {
                 }
             }
             .sheet(item: $phone.preview) { preview in
-                AttentionPreviewSheet(phone: phone, preview: preview, review: review)
+                AttentionPreviewSheet(phone: phone, preview: preview)
             }
     }
 }
@@ -472,9 +470,7 @@ private final class MacCountdown {
                 MenuBarWorkspaceLink.shared.navigation.flatMap {
                     DeviceActionSigner.ready(workspace: WorkspaceNotifications.shared.scope(for: $0.countdownEndpoint))
                 }
-            },
-            // hz offers no act that makes a draft yet (late, decline, stay longer), so there is nothing to approve.
-            approve: { _ in false })
+            })
     }
 
     private func connection() async -> CountdownConnection? {
@@ -2009,11 +2005,7 @@ struct ConnectionView: View {
         .task { await LiveActivityController.startDemoIfRequested() }
         #endif
         #if os(iOS)
-        .modifier(PhoneCountdownHost(phone: AttentionPhone.shared!) { _ in
-            if let endpoint {
-                WorkspaceNotifications.shared.open(scope: WorkspaceNotifications.shared.scope(for: endpoint), path: "/")
-            }
-        })
+        .modifier(PhoneCountdownHost(phone: AttentionPhone.shared!))
         #endif
         .onOpenURL { url in
             #if os(iOS)

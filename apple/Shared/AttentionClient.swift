@@ -10,8 +10,11 @@ struct AttentionAction: Encodable, Equatable, Sendable {
     let act: AttentionAct
     var on: Bool? = nil
     var minutes: Int? = nil
+    var draft: String? = nil
 
-    private init(_ object: AttentionObject, _ act: AttentionAct, on: Bool? = nil, minutes: Int? = nil) {
+    private init(_ object: AttentionObject, _ act: AttentionAct, on: Bool? = nil, minutes: Int? = nil,
+                 draft: String? = nil) {
+        self.draft = draft
         id = object.id
         rev = object.rev
         self.act = act
@@ -27,6 +30,10 @@ struct AttentionAction: Encodable, Equatable, Sendable {
     static func decline(_ object: AttentionObject) -> Self { Self(object, .decline) }
     static func extend(_ object: AttentionObject, minutes: Int) -> Self { Self(object, .extend, minutes: minutes) }
     static func late(_ object: AttentionObject, minutes: Int) -> Self { Self(object, .late, minutes: minutes) }
+    /// Send exactly the draft hz showed, at the revision it was made for.
+    static func approve(_ object: AttentionObject, _ draft: AttentionDraft) -> Self {
+        Self(object, .approve, draft: draft.id)
+    }
 }
 
 enum AttentionReadOutcome: Equatable, Sendable {
@@ -42,6 +49,8 @@ enum AttentionActOutcome: Equatable, Sendable {
     case done(AttentionResponse)
     /// The revision was old: the body is the current object, nothing happened.
     case stale(AttentionResponse)
+    /// An approved draft was not carried out: the body says why and keeps the draft.
+    case notSent(AttentionResponse)
     /// No such object, or device actions are off.
     case unknown
     case refused(Int)
@@ -94,6 +103,8 @@ struct AttentionClient: Sendable {
         encoder.outputFormatting = .sortedKeys
         let body = try encoder.encode(action)
         var request = request(Self.actPath)
+        // Approving waits for the mail or calendar service.
+        if action.act == .approve { request.timeoutInterval = 30 }
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -126,6 +137,8 @@ struct AttentionClient: Sendable {
         switch status {
         case 200: return AttentionResponse.decode(data).map(AttentionActOutcome.done) ?? .unconfirmed
         case 409: return AttentionResponse.decode(data).map(AttentionActOutcome.stale) ?? .unconfirmed
+        case 502 where action.act == .approve:
+            return AttentionResponse.decode(data).map(AttentionActOutcome.notSent) ?? .unconfirmed
         case 404: return .unknown
         default: return .refused(status)
         }

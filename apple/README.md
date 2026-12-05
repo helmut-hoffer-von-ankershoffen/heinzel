@@ -83,7 +83,9 @@ reads it afresh, so no restart is needed. A calendar must be connected.
 - **Buttons** are signed with the device's action key (ADR 0181). The app makes one only with push: a push build,
   the feature `push_notices`, and **Push to this device** once in Settings > Notifications. The page registers the
   key with its paired device token. Without a key the countdown is shown but cannot be answered.
-- Running late, Can't attend and Stay longer before a next meeting are not offered: hz has no draft path yet.
+- Running late, Can't attend and Stay longer before a next meeting first show a draft; only Send or Decline under
+  its exact text approves it. hz offers them only while the connected mail (message) or calendar (decline) serves
+  writes. "Sent" and "declined" are taken from hz's answer alone; if it failed, the draft stays.
 
 Its probes are `tests/AttentionStateTests.swift` and `tests/CountdownPanelTests.swift`, run with the flag check by
 `tests/integration/apple_attention_test.py`.
