@@ -107,8 +107,16 @@ struct SoundDock: View {
                     if playback.showingPicker {
                         if tracks.isEmpty { Text("No tracks available.") }
                         ForEach(tracks, id: \.id) { track in
-                            Button(track.title) { performAsync { try await playback.selectApp(track.id) } }
-                                .frame(minHeight: 44)
+                            Button { performAsync { try await playback.selectApp(track.id) } } label: {
+                                HStack {
+                                    Image(systemName: "checkmark")
+                                        .opacity(track.id == playback.selectedID ? 1 : 0)
+                                        .accessibilityHidden(true)
+                                    Text(track.title).frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                            .frame(minHeight: 44)
+                            .accessibilityAddTraits(track.id == playback.selectedID ? .isSelected : [])
                         }
                     }
                 }

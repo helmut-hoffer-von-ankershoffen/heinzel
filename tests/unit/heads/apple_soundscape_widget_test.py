@@ -99,3 +99,11 @@ def test_the_sound_sheet_and_widget_say_the_download_state_in_words() -> None:
     assert "files saved · \\(SoundscapeDownload.status(phase))" in dock
     assert r"· \(phase)" not in dock
     assert "SoundscapeDownload.status(state?.phase)" in SOURCE
+
+
+def test_the_sound_sheet_marks_the_selected_track() -> None:
+    dock = (Path(__file__).resolve().parents[3] / "apple/App/SoundDock.swift").read_text(encoding="utf-8")
+    picker = dock[dock.index("ForEach(tracks, id: \\.id)") : dock.index(".buttonStyle(SoundDockButtonStyle())")]
+    assert 'Image(systemName: "checkmark")' in picker
+    assert ".opacity(track.id == playback.selectedID ? 1 : 0)" in picker
+    assert ".accessibilityAddTraits(track.id == playback.selectedID ? .isSelected : [])" in picker
