@@ -434,11 +434,11 @@ it("shows why the check could not ask", async () => {
 const lookedAt = "2026-01-02T12:00:00Z";
 
 it.each([
-  ["looked", { checked_at: "2026-01-02T12:05:00Z" }, "Checked just now."],
+  ["looked", { checked_at: "2026-01-02T12:05:00Z" }, "Checked a moment ago."],
   [
     "got no answer for plugins",
     { checked_at: "2026-01-02T12:05:00Z", plugins_checked: false },
-    "Checked just now, but not everything answered.",
+    "Checked a moment ago, but not everything answered.",
   ],
   [
     "did not look again",
