@@ -456,6 +456,8 @@ private final class FakeProber: @unchecked Sendable {
         }
         let before = await run(removed, "return localStorage.getItem('hz.device');")
         precondition(before == "hzd_old", "The probe must keep storage between pages")
+        precondition(WorkspaceOriginStorage.allows(removed, within: removed), "The empty page itself must load")
+        precondition(!WorkspaceOriginStorage.allows(sibling, within: removed), "Another origin must be refused")
         await WorkspaceOriginStorage.clear(removed, in: store)
         let cleared = await run(removed, "return localStorage.getItem('hz.device');")
         let kept = await run(sibling, "return localStorage.getItem('hz.device');")

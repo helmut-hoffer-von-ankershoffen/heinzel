@@ -873,7 +873,7 @@ enum WorkspaceSiteData {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store
         let view = WKWebView(frame: .zero, configuration: configuration)
-        let loading = Loading()
+        let loading = Loading(origin: origin)
         view.navigationDelegate = loading
         await withCheckedContinuation { done in
             loading.done = done
@@ -882,8 +882,23 @@ enum WorkspaceSiteData {
         return view
     }
 
+    /// The page holds this workspace's storage, so it never goes anywhere else.
+    static func allows(_ url: URL?, within origin: URL) -> Bool {
+        guard let url else { return false }
+        return url.scheme?.lowercased() == origin.scheme?.lowercased()
+            && url.host?.lowercased() == origin.host?.lowercased() && url.port == origin.port
+    }
+
     private final class Loading: NSObject, WKNavigationDelegate {
+        private let origin: URL
         var done: CheckedContinuation<Void, Never>?
+
+        init(origin: URL) { self.origin = origin }
+
+        func webView(_ webView: WKWebView,
+                     decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+            WorkspaceOriginStorage.allows(navigationAction.request.url, within: origin) ? .allow : .cancel
+        }
 
         private func finish() {
             done?.resume()
