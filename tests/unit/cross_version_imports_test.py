@@ -4,10 +4,10 @@ Two kinds of code run across a version boundary:
 
 - `hz system update` replaces the installed files while the published process keeps its booted modules in
   memory. Each import that process makes later, inside a function, loads a file of the new tree, and that file
-  takes names from the old modules in memory. A release updates only from the one right before it (owner decision
-  2026-11-28: .59 from .58), so `tests/fixtures/published_resident/0.9.58.txt.gz` records that release's modules in
-  memory after boot with their runtime names, the classes each of them defines and the imports made inside
-  functions (`record.py` says how to record one).
+  takes names from the old modules in memory. Updates start from 0.9.66 or later (ADR 0180), so
+  `tests/fixtures/published_resident/0.9.66.txt.gz` records that release's modules in memory after boot with their
+  runtime names, the classes each of them defines and the imports made inside functions (`record.py` says how to
+  record one).
 - A class that moved keeps one identity: a published process that holds it from the old file must never load a
   second definition from the new one, and in the current tree the old path re-exports the very same object.
 """
@@ -30,7 +30,7 @@ REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "src"
 MANIFESTS = REPO / "tests/fixtures/published_resident"
 # What users update from.
-VERSIONS = ("0.9.58",)  # the release users update from (owner decision 2026-11-28)
+VERSIONS = ("0.9.66",)  # the oldest release users update from (ADR 0180)
 DEFINING = VERSIONS  # recorded with their `define` lines
 # Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
 # after a swap bypasses its compatibility facade. Helper and package loads alone are harmless.
@@ -41,10 +41,10 @@ TEST_HARNESS = ("heinzel.testing",)
 
 # Imports inside functions of a published version that already failed after a swap to a newer tree before the
 # check existed (version skew of those heads and renderers, not of the update path). This list may only shrink.
-KNOWN_BROKEN: dict[str, set[str]] = {"0.9.58": set()}
+KNOWN_BROKEN: dict[str, set[str]] = {"0.9.66": set()}
 
 # Classes the published release holds that a fresh file of the current tree defines again. Only shrinks.
-KNOWN_SPLIT: dict[str, set[str]] = {"0.9.58": set()}
+KNOWN_SPLIT: dict[str, set[str]] = {"0.9.66": set()}
 
 # The pre-0.9.66 daemon recovery console, removed with its kernel ports (ADR 0180). No update runs it: only a person
 # did, in a fresh interpreter of the release they asked for.
@@ -344,11 +344,11 @@ def test_a_published_process_can_finish_its_update_on_the_current_tree(version: 
 def test_recent_evidence_loads_without_any_resident_kernel_exports() -> None:
     """A synthetic resident package needs no exports to load the fresh child and its services home.
 
-    Both ancestor packages are already loaded, as Python requires. The published release holds the module itself, so
-    its process never loads it fresh after a swap; this minimal closure pins that it needs no kernel exports either.
+    Both ancestor packages are already loaded, as Python requires. The published release imports the module only
+    when asked, so its process can load it fresh after a swap; this minimal closure pins that it needs no kernel
+    exports.
     """
     target = "heinzel.kernel.recent_clients"
-    assert target in published(VERSIONS[-1]).resident
     old = Published(resident={"heinzel": set(), "heinzel.kernel": set()})
     old.lazy = [("probe", target, ["RecentClient", "RecentUse", "recent_clients"])]
     tree = Tree(SOURCE)
@@ -410,7 +410,7 @@ def test_the_kernel_entry_keeps_every_name_the_published_updater_holds(version: 
 
 def test_a_resident_lazy_hook_serves_only_the_names_the_current_package_has() -> None:
     """The published updater package answers `Activity` through its PEP 562 hook; a name the hook lost is a problem."""
-    tree, old, updater = Tree(SOURCE), published("0.9.58"), "heinzel.modules.system.updater"
+    tree, old, updater = Tree(SOURCE), published("0.9.66"), "heinzel.modules.system.updater"
     # The web head now asks `updater.api`, a file the published release never held; pin the model with a file
     # that asks the package.
     asker = "heinzel.heads.web._auto_update"
@@ -430,7 +430,7 @@ def test_every_published_version_records_its_classes() -> None:
 def test_the_identity_check_catches_a_second_definition() -> None:
     """Pin the model: a class moved to a fresh file that a published process loads after the swap is a split."""
     tree = Tree(SOURCE)
-    old = published("0.9.58")
+    old = published("0.9.66")
     module, names = next((m, n) for m, n in sorted(old.defines.items()) if m in tree.modules and m in old.resident)
     name = min(names)
     renderer = "heinzel.modules.system._render"

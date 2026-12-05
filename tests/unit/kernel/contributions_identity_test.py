@@ -17,12 +17,12 @@ from heinzel.spec import _look_lets as lets
 
 pytestmark = pytest.mark.unit
 
-MANIFEST = Path(__file__).resolve().parents[2] / "fixtures/published_resident/0.9.58.txt.gz"
+MANIFEST = Path(__file__).resolve().parents[2] / "fixtures/published_resident/0.9.66.txt.gz"
 LEAVES = (shapes, items, lets)
 
 
 def _published_classes() -> list[str]:
-    """The classes 0.9.58 defined in the published module, from its resident manifest."""
+    """The classes 0.9.66 defined in the published module, from its resident manifest."""
     for line in gzip.decompress(MANIFEST.read_bytes()).decode().splitlines():
         kind, module, *names = line.split(" ")
         if kind == "define" and module == facade.__name__:
