@@ -82,6 +82,7 @@ class Object(_Record):
     told: bool = Field(description="Whether others were told of a new time.")
     muted: bool = Field(description="Whether sounds are off for this object.")
     skip: bool = Field(description="Whether this object shows no window and makes no sound.")
+    quiet: bool = Field(description="Whether it counts to an unanswered invitation: shown small, without sound.")
     done: Done | None = Field(description="How it ended; null while it counts.")
     can: list[Act] = Field(description="The actions offered now.")
 
@@ -240,6 +241,7 @@ def _object(boundary: _Boundary, state: State | None, target: datetime, now: dat
         told=held.told,
         muted=held.muted,
         skip=held.skip,
+        quiet=current is None and _unanswered(upcoming),
         done=done,
         can=[] if done else _can(mode, boundary, now),
     )
@@ -253,13 +255,19 @@ def _can(mode: Mode, boundary: _Boundary, now: datetime) -> list[Act]:
     joinable = upcoming is not None and _link(upcoming) is not None and now >= upcoming.start - JOIN_OPENS
     if mode in {"free", "going"} and joinable:
         acts.append("join")
+    # Whoever sent an invitation not yet answered gets no message; without `gonext` a stay-longer tells nobody.
+    invited = _unanswered(upcoming)
     if mode == "free":
-        acts.extend(["late", "decline"])
-    elif mode == "meet-none":
+        acts.extend(["decline"] if invited else ["late", "decline"])
+    elif mode == "meet-none" or (mode == "meet-follow" and invited):
         acts.extend(["ended", "extend"])
     elif mode == "meet-follow":
         acts.extend(["gonext", "extend"])
     return [*acts, "mute", "skip"]
+
+
+def _unanswered(event: Event | None) -> bool:
+    return event is not None and event.response == "pending"
 
 
 def _has_others(event: Event) -> bool:

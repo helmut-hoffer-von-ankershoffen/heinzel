@@ -477,6 +477,24 @@ def test_a_draft_goes_stale_with_the_calendar(writable):
     assert writable.mailed == []
 
 
+def test_an_unanswered_invitation_mails_nobody_until_it_is_accepted(writable):
+    invited = _meeting("next", 0, 30).model_copy(update={"response": "pending"})
+    writable.events = [_meeting("current", -30, 0), invited]
+    item = writable.read()
+    assert item["can"] == ["ended", "extend", "mute", "skip"]
+    assert writable.act(item, "late", minutes=5).status_code == 409
+    longer = writable.done(item, "extend", minutes=5)
+    assert (longer["target"] - item["target"], longer["told"], writable.mailed) == (300, False, [])
+    writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
+    accepted = writable.read()
+    assert accepted["can"] == ["gonext", "extend", "mute", "skip"]
+    writable.events = [invited]
+    alone = writable.read()
+    assert (alone["quiet"], alone["can"]) == (True, ["decline", "mute", "skip"])
+    writable.events = [_meeting("next", 0, 30)]
+    assert (writable.read()["quiet"], writable.read()["rev"]) == (False, alone["rev"] + 1)
+
+
 def test_nobody_to_tell_offers_no_drafting_act(writable):
     writable.events = [_meeting("next", 3, 30, mine=True)]
     assert writable.read()["can"] == ["mute", "skip"], "you organise it: no organiser to tell, nothing to decline"

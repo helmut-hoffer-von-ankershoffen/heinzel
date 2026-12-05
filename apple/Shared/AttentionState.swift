@@ -54,12 +54,14 @@ struct AttentionObject: Codable, Equatable, Sendable {
     let told: Bool
     let muted: Bool
     let skip: Bool
+    /// It counts to an invitation not yet answered: shown small, without sound. Nil from an older hz.
+    var quiet: Bool? = nil
     var done: Done? = nil
     /// The acts hz offers now, as it names them; see `allows`.
     let can: [String]
 
     enum CodingKeys: String, CodingKey {
-        case id, rev, mode, target, nextStart = "next_start", current, next, speaker, told, muted, skip, done, can
+        case id, rev, mode, target, nextStart = "next_start", current, next, speaker, told, muted, skip, quiet, done, can
     }
 
     func allows(_ act: AttentionAct) -> Bool { can.contains(act.rawValue) }
@@ -230,7 +232,7 @@ struct AttentionPresentation: Equatable, Sendable {
             }
         }
         if macLocked { mac = .nothing }
-        if object.skip && object.done == nil {
+        if (object.skip && object.done == nil) || object.quiet == true {
             if mac != .nothing { mac = .silent }
             phone = .silent
         }

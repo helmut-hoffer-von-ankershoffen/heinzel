@@ -138,7 +138,7 @@ def _offered(item: Object, event: Event | None, writes: Writes) -> Object:
 
 
 def _seen(item: Object) -> str:
-    return item.model_dump_json(include={"mode", "next_start", "current", "next"})
+    return item.model_dump_json(include={"mode", "next_start", "current", "next", "quiet"})
 
 
 def _applied(item: Object, state: State, request: _Request, now: datetime) -> State:

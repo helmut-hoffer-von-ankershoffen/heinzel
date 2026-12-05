@@ -34,7 +34,9 @@ enum CountdownForm: String, CaseIterable {
     static func of(_ object: AttentionObject, _ shown: AttentionPresentation, now: Date, opened: Bool) -> Self {
         guard shown.live else { return .done }
         let form: Self
-        if object.mode == .going {
+        if object.quiet == true {
+            form = .pill
+        } else if object.mode == .going {
             let start = Double(object.nextStart ?? object.target)
             form = now.timeIntervalSince1970 >= start - 60 ? .grown : .pill
         } else if shown.stage == 0 {
@@ -329,7 +331,7 @@ final class CountdownModel {
 extension AttentionObject {
     fileprivate func with(muted: Bool) -> AttentionObject {
         AttentionObject(id: id, rev: rev, mode: mode, target: target, nextStart: nextStart, current: current,
-                        next: next, speaker: speaker, told: told, muted: muted, skip: skip, done: done, can: can)
+                        next: next, speaker: speaker, told: told, muted: muted, skip: skip, quiet: quiet, done: done, can: can)
     }
 }
 

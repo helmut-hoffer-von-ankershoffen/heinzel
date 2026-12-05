@@ -140,6 +140,10 @@ struct AttentionStateTests {
         precondition(at(0, wordy).line == "\(cut) now. \(cut) is over time.")
         precondition(at(-2, wordy).detail == "next: \(cut) · 11:00")
         precondition(at(0, make(.free)).line == "Now." && at(-5, make(.free)).line == "Supplier review in 5 minutes.")
+        var invited = make(.free)
+        invited.quiet = true
+        precondition((-10...2).allSatisfy { at($0, invited).macSound == .silent && at($0, invited).phoneSound == .silent })
+        precondition(at(-1, invited, locked: true).macSound == .nothing && at(-1, invited).line == at(-1, make(.free)).line)
         let muted = at(-2, make(.free, muted: true))
         precondition(muted.macSound == .muted && muted.phoneSound == .muted)
         let skipped = at(-2, make(.free, skip: true))

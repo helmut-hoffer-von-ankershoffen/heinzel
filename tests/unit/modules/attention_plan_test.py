@@ -188,3 +188,17 @@ def test_an_overdue_end_does_not_return_once_the_later_start_was_missed() -> Non
     after = plan(events, at(1), joined)
     assert after is not None
     assert (after.id, after.done) == (first.id, joined.done)
+
+
+def test_an_unanswered_invitation_is_quiet_and_offers_no_message() -> None:
+    invited = following().model_copy(update={"response": "pending"})
+    before = plan([invited], at(-1))
+    assert before is not None
+    assert (before.quiet, before.can) == (True, ["join", "decline", "mute", "skip"])
+    during = plan([current(), invited], at(-1))
+    assert during is not None
+    assert (during.mode, during.quiet, during.can) == ("meet-follow", False, ["ended", "extend", "mute", "skip"])
+    for answer in ("accepted", "tentative"):
+        answered = plan([following().model_copy(update={"response": answer})], at(-1))
+        assert answered is not None
+        assert (answered.quiet, answered.can) == (False, FREE_JOIN)
