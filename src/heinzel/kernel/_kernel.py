@@ -6,7 +6,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from importlib import import_module
-from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, cast, get_args, get_origin
 
 import pluggy
@@ -55,7 +54,6 @@ from heinzel.kernel._spec import PROJECT_NAME, Spec
 from heinzel.kernel.ai._agent_writes import Caller, current_caller
 from heinzel.kernel.ai._ai_models import AiModelOptions, AiModels, AiModelsSource
 from heinzel.kernel.ai._capabilities import CAPABILITIES, Capability, capability_of, declared_unsupported
-from heinzel.kernel.ai._features import feature_enabled
 from heinzel.kernel.ai._playbooks import PlaybookLet
 from heinzel.kernel.install._installation import CORE_DISTRIBUTION
 from heinzel.kernel.session._self_chat import SelfChat
@@ -106,14 +104,6 @@ class ModuleRecord:
     def path(self) -> tuple[str, ...]:
         """The qualified name split into its parts."""
         return tuple(self.qualname.split("."))
-
-
-def _users_feature(name: str) -> bool:
-    """Whether the person's own files switch the flag on, read afresh; a project's hz.toml can't. Off if unreadable."""
-    try:
-        return feature_enabled(Config.load(Path.home()).settings(Settings, KERNEL_SECTION), name)
-    except (HeinzelError, OSError, ValueError):
-        return False
 
 
 class Kernel:
@@ -220,7 +210,6 @@ class Kernel:
             compiled=self._compiled_requesters,
             # Settings only, not `call`: hosts are read from configuration, never from services or credentials.
             settings_of=self.resolve,
-            feature_on=_users_feature,
         )
         # Modules get a view that reports; handles come only through declarations and injection (ADR 0028).
         self._instances[CapabilityView] = self._capabilities.view
@@ -940,8 +929,6 @@ class Kernel:
                         owners.setdefault(let.provider, module)
                     case SetupLet():
                         owners.setdefault(let.func, module)
-                    case _:
-                        pass
         return requesters, owners
 
     def _own(
