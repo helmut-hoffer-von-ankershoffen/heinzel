@@ -139,8 +139,15 @@ def _acted(state: State) -> bool:
 
 
 def _offered(item: Object, event: Event | None, writes: Writes) -> Object:
-    """The object without the acts that tell someone through a write that isn't served or has nobody to tell."""
-    return item.model_copy(update={"can": [act for act in item.can if offerable(act, item, event, writes)]})
+    """The object without the acts that tell someone through a write that isn't served or has nobody to tell.
+
+    Where a stay-longer can't tell the next meeting's organiser (you organise it, or mail can't be written), the
+    running meeting can still be ended or extended: without `gonext` both change the countdown only.
+    """
+    can = [act for act in item.can if offerable(act, item, event, writes)]
+    if "gonext" in item.can and "extend" not in can:
+        can = ["ended", "extend", *(act for act in can if act != "gonext")]
+    return item.model_copy(update={"can": can})
 
 
 def _seen(item: Object) -> str:

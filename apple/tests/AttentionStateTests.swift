@@ -144,7 +144,10 @@ struct AttentionStateTests {
         invited.quiet = true
         precondition((-10...2).allSatisfy { at($0, invited).macSound == .silent && at($0, invited).phoneSound == .silent })
         precondition((-10...2).allSatisfy { at($0, invited).colour == .none }, "no amber or red for an unanswered one")
-        precondition(at(-1, invited, locked: true).macSound == .nothing && at(-1, invited).line == at(-1, make(.free)).line)
+        precondition(at(-1, invited, locked: true).macSound == .nothing)
+        precondition(at(-1, make(.free)).line == "One minute. They are waiting." && at(-1, invited).line == "One minute.",
+                     "nobody waits for an unanswered invitation or a block of one's own")
+        precondition(at(-2, invited).line == at(-2, make(.free)).line)
         let muted = at(-2, make(.free, muted: true))
         precondition(muted.macSound == .muted && muted.phoneSound == .muted)
         let skipped = at(-2, make(.free, skip: true))

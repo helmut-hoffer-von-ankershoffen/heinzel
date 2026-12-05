@@ -84,7 +84,9 @@ class Object(_Record):
     told: bool = Field(description="Whether others were told of a new time.")
     muted: bool = Field(description="Whether sounds are off for this object.")
     skip: bool = Field(description="Whether this object shows no window and makes no sound.")
-    quiet: bool = Field(description="Whether it counts to an unanswered invitation: shown small, without sound.")
+    quiet: bool = Field(
+        description="Whether nobody waits: an unanswered invitation or a block of one's own. Small, without sound."
+    )
     done: Done | None = Field(description="How it ended; null while it counts.")
     can: list[Act] = Field(description="The actions offered now.")
 
@@ -267,7 +269,7 @@ def _object(boundary: _Boundary, state: State | None, target: datetime, now: dat
         told=held.told,
         muted=held.muted,
         skip=held.skip,
-        quiet=current is None and _unanswered(upcoming),
+        quiet=current is None and (_unanswered(upcoming) or not _has_others(upcoming)),
         done=done,
         can=[] if done else _can(mode, boundary, now),
     )

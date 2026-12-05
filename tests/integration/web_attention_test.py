@@ -222,13 +222,13 @@ def test_mute_skip_stale_unknown_and_malformed(world):
     world.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
     first = world.read()
     assert (first["mode"], first["rev"]) == ("meet-follow", 0)
-    assert first["can"] == ["gonext", "mute", "skip"], "a stay longer would need a draft"
+    assert first["can"] == ["ended", "extend", "mute", "skip"], "mail can't be written: staying longer tells nobody"
     muted = world.done(first, "mute", on=True)
     assert (muted["muted"], muted["rev"]) == (True, 1)
     stale = world.act(first, "skip", on=True)
     assert stale.status_code == 409
     assert stale.json()["object"] == muted == world.read()
-    assert world.act(muted, "extend", minutes=5).status_code == 409, "not offered"
+    assert world.act(muted, "gonext").status_code == 409, "not offered"
     assert world.act(muted, "late", minutes=5).status_code == 409
     assert world.act(muted, "decline").status_code == 409
     assert world.act({**muted, "id": "0" * 16}, "mute", on=True).status_code == 404
@@ -306,7 +306,41 @@ def test_told_survives_a_moved_meeting_and_its_draft_does_not(writable):
     assert len(writable.mailed) == 1
 
 
-def test_gonext_then_join(world):
+@pytest.mark.parametrize(("fixture", "mine"), [("world", False), ("writable", True)])
+def test_without_a_way_to_tell_the_next_meeting_staying_longer_tells_nobody(request, fixture, mine):
+    found = request.getfixturevalue(fixture)  # mail can't be written, or the next meeting is your own
+    found.events = [_meeting("current", -30, 0), _meeting("next", 0, 30, mine=mine)]
+    item = found.read()
+    assert item["can"] == ["ended", "extend", "mute", "skip"]
+    longer = found.done(item, "extend", minutes=5)
+    assert (longer["target"] - item["target"], longer["told"], longer["mode"]) == (300, False, "meet-follow")
+    ended = found.done(longer, "ended")
+    assert (ended["mode"], ended["target"], ended["done"]) == ("free", ended["next_start"], None)
+    assert (found.mailed, found.declined) == ([], [])
+
+
+def test_a_stay_longer_draft_is_void_once_mail_can_not_tell(writable):
+    writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
+    item = writable.read()
+    draft = _drafted(writable, item, "extend", minutes=5)
+    writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30, mine=True)]
+    mine = writable.read()
+    assert mine["can"] == ["ended", "extend", "mute", "skip"]
+    assert writable.act(mine, "approve", draft=draft["id"]).status_code == 409
+    assert writable.mailed == []
+
+
+def test_a_block_of_ones_own_is_quiet(world):
+    world.events = [_meeting("focus", 0, 60, others=False)]
+    block = world.read()
+    assert (block["mode"], block["quiet"], block["can"]) == ("free", True, ["mute", "skip"])
+    world.now = BOUNDARY + timedelta(minutes=55)
+    ending = world.read()
+    assert (ending["mode"], ending["quiet"]) == ("meet-none", False)
+
+
+def test_gonext_then_join(writable):
+    world = writable
     world.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
     going = world.done(world.read(), "gonext")
     assert (going["mode"], going["current"], going["told"]) == ("going", None, False)
@@ -322,7 +356,7 @@ def test_gonext_then_join(world):
 
 def test_ended_before_a_next_meeting_counts_to_its_start(world):
     world.events = [_meeting("current", -30, 0), _meeting("next", 4, 30)]
-    assert "ended" not in world.read()["can"], "with others, going to the next one is the way"
+    assert world.read()["can"] == ["ended", "extend", "mute", "skip"], "mail can't be written: nobody is told"
     world.events = [_meeting("current", -30, 0, others=False), _meeting("next", 4, 30, others=False)]
     ended = world.done(world.read(), "ended")
     assert (ended["mode"], ended["target"]) == ("free", ended["next_start"])

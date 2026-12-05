@@ -54,7 +54,7 @@ struct AttentionObject: Codable, Equatable, Sendable {
     let told: Bool
     let muted: Bool
     let skip: Bool
-    /// It counts to an invitation not yet answered: shown small, without sound. Nil from an older hz.
+    /// Nobody waits: an invitation not yet answered or a block of one's own. Small, without sound. Nil from an older hz.
     var quiet: Bool? = nil
     var done: Done? = nil
     /// The acts hz offers now, as it names them; see `allows`.
@@ -177,7 +177,8 @@ struct AttentionPresentation: Equatable, Sendable {
                 line = "They know: you join at \(clock(object.target))."
             } else {
                 line = ["\(next) at \(clock(object.target)).", "\(next) in \(Self.plural(minutes)).",
-                        "\(Self.plural(minutes)). Time to get up.", "One minute. They are waiting.", "Now.",
+                        "\(Self.plural(minutes)). Time to get up.",
+                        object.quiet == true ? "One minute." : "One minute. They are waiting.", "Now.",
                         "\(-minutes) min late."][stage]
             }
         } else if object.mode == .meetNone {
