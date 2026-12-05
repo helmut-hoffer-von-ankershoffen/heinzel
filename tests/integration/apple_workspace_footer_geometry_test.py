@@ -85,6 +85,7 @@ def test_workspace_versions_follow_the_name_and_unused_actions_release_space(wor
         "PASS: every row state has its mark, words, colour and at most one action",
         "PASS: iCloud rows show the iCloud glyph after the name in every state; others do not",
         "PASS: only the workspace you are in is tinted",
+        "PASS: this Mac's row is marked after the machine name and says so to VoiceOver",
     ):
         assert line in result.stdout
 
@@ -215,10 +216,12 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(
     assert result.returncode == 0, result.stderr
     for line in (
         "PASS: removing a workspace clears its WebKit data and keeps other workspaces' data",
+        "PASS: this Mac is listed once and never matched by name",
         "PASS: removing a workspace clears its own web storage even on a shared domain",
         "PASS: the directory sorts by name, locale-aware and stable, ties by address",
         "PASS: Online comes only from a fresh live probe and turns Not reachable when the host goes away",
         "PASS: the row status shows live reachability and the problem, never Current",
+        "PASS: a refresh updates rows in place and never empties or blanks the list",
         "PASS: a blocked session loses its checkmark and tint and can be removed; recovery uses the row's words",
         "PASS: removing an iCloud workspace deletes its synced item and keeps the row on failure",
         "PASS: pause and resume after a failed first load loads the workspace again",

@@ -74,6 +74,74 @@ private final class FakeProber: @unchecked Sendable {
         print("PASS: Online comes only from a fresh live probe and turns Not reachable when the host goes away")
     }
 
+    /// A refresh never empties the list, changes a row's identity or blanks its words while probes are in flight.
+    static func verifyRefreshKeepsRows() {
+        let rows = ["https://attic.example", "https://lab.example", "https://wren.example"].map {
+            RecentWorkspace(address: $0, hostName: "Studio", lastUsed: .distantPast, source: .iCloud)
+        }
+        let origins = rows.map { URL(string: $0.address)! }
+        var ledger = WorkspaceReachabilityLedger()
+        var cloud = WorkspaceCloudDirectory(rows)
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        var network = WorkspaceNetworkPath()
+        var revisions = 0
+        let online = WorkspaceHostProbe(.online, nil, address: "192.0.2.7")
+        let offline = WorkspaceHostProbe(.offline, .unavailable)
+        let recorded = ["https://attic.example": WorkspaceVersionObservation(version: "0.9.60", observedAt: clock)]
+        func pathUpdate(_ available: Bool?, _ interfaces: [String] = ["en0"]) {
+            let change = network.observe(available: available, interfaces: interfaces)
+            if change.forgetResults { ledger.reset() }
+            if change.probeAgain { revisions += 1 }
+        }
+        func list(_ available: Bool? = true) -> [WorkspaceDirectoryEntry] {
+            WorkspaceDirectoryEntry.list(cloud.workspaces, ledger: ledger, network: available, recorded: recorded,
+                                         now: clock, needsSignIn: { _, _ in false }, session: { _ in nil })
+        }
+        pathUpdate(true)
+        ledger.begin(origins)
+        for (origin, probe) in zip(origins, [online, online, offline]) {
+            ledger.record(probe, for: origin, at: clock)
+        }
+        for origin in origins.prefix(2) { ledger.recordVersion("0.9.67", for: origin, at: clock) }
+        let baseline = list()
+        precondition(baseline.map(\.state) == [.online, .online, .notReachable], "\(baseline.map(\.state))")
+        precondition(baseline.map(\.version) == ["0.9.67", "0.9.67", nil] && baseline[0].versionNote == nil)
+        func unchanged(_ step: String) {
+            precondition(list() == baseline, "\(step): \(list().map { "\($0.id) \($0.state) \($0.version ?? "-")" })")
+        }
+        pathUpdate(true)
+        precondition(revisions == 1, "A repeated path report is no change")
+        unchanged("repeated path report")
+        pathUpdate(true, ["en0", "utun3"])
+        precondition(revisions == 2, "A new interface probes again")
+        unchanged("new interface")
+        // The next round starts late: every result is older than 30 s until its own successor lands.
+        clock += WorkspaceReachabilityLedger.freshness + 8
+        ledger.begin(origins)
+        unchanged("round started")
+        for (origin, probe) in zip(origins, [online, online, offline]) {
+            ledger.record(probe, for: origin, at: clock)
+            unchanged("recorded \(origin)")
+            clock += 5
+        }
+        cloud.update(nil)
+        unchanged("unreadable Keychain")
+        cloud.update(rows)
+        unchanged("same Keychain read")
+        // Real changes still show.
+        precondition(!WorkspaceReachabilityLedger().freshResults(now: clock).keys.contains(origins[0]))
+        clock += WorkspaceReachabilityLedger.freshness + 1
+        precondition(list().allSatisfy { $0.state == .checking }, "Without a probe in flight a result expires")
+        ledger.begin(origins)
+        clock += WorkspaceReachabilityLedger.heldWhileProbing
+        precondition(list().allSatisfy { $0.state == .checking }, "A probe that never answers holds nothing forever")
+        pathUpdate(false, [])
+        precondition(ledger.entries.isEmpty && list(false).allSatisfy { $0.state == .noNetwork })
+        cloud.update(Array(rows.dropFirst()))
+        precondition(list().map(\.id) == Array(rows.dropFirst()).map(\.address), "Only the removed row leaves")
+        print("PASS: a refresh updates rows in place and never empties or blanks the list")
+    }
+
     static func verifyRowStatus() {
         func state(_ probe: WorkspaceHostProbe?, network: Bool? = true, signIn: Bool = false) -> WorkspaceRowState {
             WorkspaceRowStatus.state(network: network, fresh: probe, needsSignIn: signIn)
@@ -339,6 +407,42 @@ private final class FakeProber: @unchecked Sendable {
         print("PASS: removing a workspace clears its WebKit data and keeps other workspaces' data")
     }
 
+    static func verifyThisMacIsListedOnce() {
+        func item(_ address: String, _ name: String, _ source: RecentWorkspace.Source) -> RecentWorkspace {
+            RecentWorkspace(address: address, hostName: name, lastUsed: .now, source: source)
+        }
+        let own = "https://studio.tail0.ts.net", pasted = "https://studio.local:8443"
+        let namesake = "https://studio-2.tail0.ts.net", mini = "https://attic.tail0.ts.net"
+        let rows = [item(own, "Studio", .iCloud), item(pasted, "Studio", .pasted),
+                    item(namesake, "Studio", .iCloud), item(mini, "Attic Mini", .iCloud)]
+        precondition(ThisMacIdentity().others(rows).count == 4, "A name alone never merges two machines")
+        var mac = ThisMacIdentity(publishedOrigin: own)
+        precondition(mac.others(rows).map(\.address) == [mini, namesake, pasted])
+        mac.observe(pasted, remoteAddress: "100.64.0.7", local: ["100.64.0.7"])
+        mac.observe(namesake, remoteAddress: "100.64.0.9", local: ["100.64.0.7"])
+        precondition(mac.others(rows).map(\.address) == [mini, namesake])
+        mac.observe(pasted, remoteAddress: nil, local: ["100.64.0.7"])
+        precondition(mac.contains(pasted), "A silent probe keeps the earlier answer")
+        mac.observe(pasted, remoteAddress: "100.64.0.9", local: ["100.64.0.7"])
+        precondition(!mac.contains(pasted) && !mac.contains(""))
+        precondition(ThisMacIdentity(ownOrigin: own).contains(own), "Sync off: the backend's own report still counts")
+        precondition(!ThisMacIdentity.interfaceAddresses().contains("127.0.0.1"))
+
+        func reported(_ status: Int, _ state: String?, _ desired: Bool?, _ origin: String?) -> String {
+            CloudSharingPlan.ownOrigin(previous: mini, httpStatus: status, state: state, desiredEnabled: desired,
+                                      origin: origin)
+        }
+        precondition(reported(200, "ready", true, own + "/") == own)
+        precondition(reported(200, "off", false, nil).isEmpty)
+        precondition(reported(200, "off", true, nil) == mini && reported(503, "off", false, nil) == mini)
+        precondition(reported(200, "ready", true, "http://127.0.0.1:1") == mini)
+
+        let labels = RecentWorkspace.disambiguatingAddresses(for: [rows[2]], probes: [:], taken: "studio")
+        precondition(labels[namesake] != nil, "A namesake of this Mac shows its address")
+        precondition(RecentWorkspace.disambiguatingAddresses(for: [rows[3]], probes: [:], taken: "Studio").isEmpty)
+        print("PASS: this Mac is listed once and never matched by name")
+    }
+
     @MainActor static func verifyOriginStorageRemoval() async {
         let store = WKWebsiteDataStore.nonPersistent()
         let removed = URL(string: "https://air.tail0.ts.net")!
@@ -362,10 +466,12 @@ private final class FakeProber: @unchecked Sendable {
 
     @MainActor static func main() async {
         verifySiteDataRemoval()
+        verifyThisMacIsListedOnce()
         await verifyOriginStorageRemoval()
         verifyOrder()
         await verifyLiveReachability()
         verifyRowStatus()
+        verifyRefreshKeepsRows()
         verifySelectedRow()
         verifyRemoval()
         verifyPauseAfterFailedFirstLoad()
