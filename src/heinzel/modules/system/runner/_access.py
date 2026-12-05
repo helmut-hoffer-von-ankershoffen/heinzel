@@ -64,7 +64,8 @@ class ClaudeCodeAccess:
                 summary=SUMMARY,
                 installed=False,
                 detail=f"{self._settings.claude_executable} is not on PATH",
-                fix=f"Install Claude Code: {DOCS}",
+                fix=f"Install Claude Code ({DOCS}), or run `hz ai access list` to see other ways to reach an AI "
+                "and `hz ai access use` to pick one",
                 models=models,
                 efforts=list(EFFORTS),
                 runner=NAME,

@@ -726,7 +726,8 @@ def early_guard_commands(changed: list[str]) -> list[list[str]]:
                 ["tests/integration/e2e_lane_partition_test.py", E2E_DIRECTORY, "-m", "integration"],
             ]
         )
-    commands = [["uv", "run", "pytest", *group, "-n", "2", "-x", "-q", "--session-timeout=120"] for group in groups]
+    # Every core: on a loaded host two workers took 127 s for ci_test.py alone, past the session's own limit.
+    commands = [["uv", "run", "pytest", *group, "-n", "auto", "-x", "-q", "--session-timeout=120"] for group in groups]
     return [*commands, *generated_check_commands(changed)]
 
 

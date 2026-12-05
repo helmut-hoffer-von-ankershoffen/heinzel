@@ -131,4 +131,11 @@ describe("the Doctor card's words", () => {
     expect(card?.detail).toBe("ai access, claude-code login");
     expect(card?.id).toContain("system.runner claude-code login");
   });
+
+  it("drops the module id a check carries inside its own name", () => {
+    const [card] = doctorCards(
+      report("degraded", { "system.prerequisite": [{ name: "system.runner: claude", status: "degraded" }] }),
+    );
+    expect(card?.detail).toBe("claude");
+  });
 });

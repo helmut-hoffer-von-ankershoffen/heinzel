@@ -658,7 +658,7 @@ def test_early_ci_guards_use_whole_owning_files_so_test_renames_do_not_break_pre
         ],
         ["tests/integration/e2e_lane_partition_test.py", "tests/e2e", "-m", "integration"],
     ]
-    assert all(command[-5:] == ["-n", "2", "-x", "-q", "--session-timeout=120"] for command in commands)
+    assert all(command[-5:] == ["-n", "auto", "-x", "-q", "--session-timeout=120"] for command in commands)
 
 
 @pytest.mark.parametrize("failed_group", [0, 1, 2])
