@@ -5236,6 +5236,8 @@ $ hz system uninstall [OPTIONS]
 
 **Options**:
 
+* `--dry-run / --no-dry-run`: Show what would go and what would stay; change nothing.  [default: no-dry-run]
+* `--yes / --no-yes`: Do not ask for confirmation at a terminal.  [default: no-yes]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

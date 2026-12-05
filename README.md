@@ -164,7 +164,9 @@ skills:
 Other agents: `hz system agent install` copies the skills into the directories set in `[system.agent] skill_dirs`.
 
 **Uninstall offline:** current verified standard installations support `hz system uninstall`. It keeps your data,
-configuration, agent skills and notifier. See [offline removal and recovery](docs/guides/install.md#uninstall-offline).
+configuration, agent skills and notifier. At a terminal it lists what goes and what stays and asks first;
+`--dry-run` only shows the list. Remove the desktop app with `hz app uninstall` before it. See
+[offline removal and recovery](docs/guides/install.md#uninstall-offline).
 
 For other installations, uninstall with `/hz-uninstall` from Claude Code, or:
 
