@@ -10,7 +10,18 @@ from typing import ClassVar
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 
-from heinzel import Config, Event, Module, NoticeKind, Participant
+from heinzel import (
+    Config,
+    DraftedMail,
+    Event,
+    HeinzelError,
+    MailContent,
+    MailMessage,
+    Module,
+    NoticeKind,
+    Participant,
+    SentMail,
+)
 from heinzel.modules.org import _attention_service
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._reminder_worker import WorkerReads
@@ -39,9 +50,12 @@ class Relay:
         return RelayAnswer.SENT
 
 
-def _meeting(name: str, start: int, end: int, *, others: bool = True) -> Event:
+def _meeting(name: str, start: int, end: int, *, others: bool = True, mine: bool = False) -> Event:
     people = [Participant(email="me@example.com"), Participant(email="other@example.com")] if others else []
+    organiser = "me@example.com" if mine else "other@example.com"
     return Event(
+        organizer=Participant(email=organiser) if others else None,
+        organized_by_user=mine,
         id=name,
         title=name,
         start=BOUNDARY + timedelta(minutes=start),
@@ -55,8 +69,13 @@ def _meeting(name: str, start: int, end: int, *, others: bool = True) -> Event:
 class World:
     """A web head with a fake calendar, a settable clock and one paired device holding both credentials."""
 
-    def __init__(self, make_kernel, monkeypatch, *, scopes=("attention",)) -> None:
+    def __init__(self, make_kernel, monkeypatch, *, scopes=("attention",), writes=False) -> None:
         self.events: list[Event] = []
+        self.declined: list[str] = []
+        self.mailed: list[tuple[list[str], str, str]] = []
+        self.refuse: str | None = None
+        self.drafted = None
+        self.answered: str | None = None
         self.now = BOUNDARY - timedelta(minutes=4)
         monkeypatch.setattr(_push, "HttpRelay", Relay)
         monkeypatch.setattr(_attention_service, "clock", lambda: self.now)
@@ -69,12 +88,55 @@ class World:
             def free_busy(self, people, window):
                 return []
 
+            def create_event(self, event):
+                raise AssertionError
+
+            update_event = cancel_event = create_event
+
+            def respond(self, event, response):
+                if world.refuse:
+                    raise HeinzelError(world.refuse)
+                world.declined.append(event)
+                found = next(e for e in world.events if e.id == event)
+                return found.model_copy(update={"response": world.answered or response})
+
+        class Mail:
+            def messages(self, query, window):
+                raise AssertionError
+
+            read = thread = draft = relabel = messages
+
+            def create_draft(self, draft):
+                world.drafted = draft
+                content = MailContent(
+                    message=MailMessage(
+                        id="m-1",
+                        sender=Participant(email="me@example.com"),
+                        subject=draft.subject,
+                        received_at=BOUNDARY,
+                    ),
+                    text=draft.text,
+                )
+                return DraftedMail(id="draft-1", content=content)
+
+            def send_draft(self, draft, seen):
+                if world.refuse:
+                    raise HeinzelError(world.refuse)
+                assert (draft, seen) == ("draft-1", "m-1")
+                world.mailed.append((world.drafted.to, world.drafted.subject, world.drafted.text))
+                return SentMail(id="sent-1")
+
+        modes = {"read", "write"} if writes else {"read"}
         module = Module("fixturecalendar", "Test calendar")
-        module.provides("calendar", modes={"read"})(Calendar)
+        module.provides("calendar", modes=modes)(Calendar)
+        mail = Module("fixturemail", "Test mail")
+        mail.provides("mail", modes=modes)(Mail)
+        capabilities = {"calendar": "fixturecalendar", "mail": "fixturemail"}
         kernel = make_kernel(
             builtins=True,
             fixturecalendar=module,
-            config=Config(files=(), data={"capabilities": {"calendar": "fixturecalendar"}}),
+            fixturemail=mail,
+            config=Config(files=(), data={"capabilities": capabilities}),
         )
         self.client = WebHarness(kernel, token=TOKEN, port=8000).client()
         session = {"Authorization": f"Bearer {TOKEN}"}
@@ -260,3 +322,110 @@ def test_the_countdown_replaces_the_calendar_notices():
     source = WorkerReads(read, nullcontext, lambda: True)
     run_reminders(source, Notifications(), monotonic=lambda: next(elapsed), sleep=lambda _: None)
     assert (kinds, withdrawn) == ([], [])
+
+
+@pytest.fixture
+def writable(make_kernel, monkeypatch):
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    found = World(make_kernel, monkeypatch, writes=True)
+    found.register()
+    return found
+
+
+def _drafted(world: World, item: dict, act: str, **fields: object) -> dict:
+    answer = world.act(item, act, **fields)
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["object"] == item, "a draft changes nothing until it is approved"
+    assert (world.mailed, world.declined) == ([], [])
+    return body["draft"]
+
+
+def test_running_late_sends_only_the_approved_message(writable):
+    writable.events = [_meeting("next", 3, 30)]
+    item = writable.read()
+    assert item["can"] == ["late", "decline", "mute", "skip"]
+    draft = _drafted(writable, item, "late", minutes=5)
+    assert (draft["to"], draft["effect"]) == ("organiser", "message")
+    assert draft["text"] == "I'm running 5 min late for next. Please start without me."
+    assert writable.read() == item
+    assert writable.act(item, "approve", draft="d-" + "0" * 12).status_code == 409, "only the draft shown"
+    answer = writable.act(item, "approve", draft=draft["id"])
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["sent"] is True
+    assert body["object"]["told"] is True
+    assert body["object"]["target"] - item["target"] == 300
+    assert writable.mailed == [(["other@example.com"], "Running 5 min late: next", draft["text"])]
+    again = writable.act(body["object"], "approve", draft=draft["id"])
+    assert again.status_code == 409, "an approved draft is sent once"
+    assert len(writable.mailed) == 1
+
+
+def test_a_refused_send_claims_nothing_and_keeps_the_draft(writable):
+    writable.events = [_meeting("next", 3, 30)]
+    item = writable.read()
+    draft = _drafted(writable, item, "late", minutes=2)
+    writable.refuse = "the sign-in lacks the write scope"
+    answer = writable.act(item, "approve", draft=draft["id"])
+    assert answer.status_code == 502
+    body = answer.json()
+    assert body["sent"] is False
+    assert "lacks the write scope" in body["error"]
+    assert (body["draft"], body["object"]) == (draft, item)
+    assert writable.mailed == []
+    writable.refuse = None
+    assert writable.act(item, "approve", draft=draft["id"]).json()["sent"] is True
+
+
+def test_cant_attend_declines_only_after_approval(writable, settings):
+    writable.events = [_meeting("next", 3, 30)]
+    item = writable.read()
+    draft = _drafted(writable, item, "decline")
+    assert draft["effect"] == "decline"
+    body = writable.act(item, "approve", draft=draft["id"]).json()
+    assert (body["declined"], body["object"]["done"]["kind"]) == (True, "declined")
+    assert "sent" not in body
+    assert (writable.declined, writable.mailed) == (["next"], [])
+    history = (settings.state_dir / "calendar-reminders/attention-history.jsonl").read_text().splitlines()
+    assert [json.loads(line)["kind"] for line in history] == ["declined"]
+
+
+def test_stay_longer_tells_the_next_organiser_after_approval(writable):
+    writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
+    item = writable.read()
+    assert item["can"] == ["gonext", "extend", "mute", "skip"]
+    draft = _drafted(writable, item, "extend", minutes=10)
+    assert draft["text"] == "current is running over. I'll join next about 10 min late."
+    body = writable.act(item, "approve", draft=draft["id"]).json()
+    assert body["sent"] is True
+    assert (body["object"]["target"] - item["target"], body["object"]["told"]) == (600, True)
+    assert writable.mailed == [(["other@example.com"], "Joining 10 min late: next", draft["text"])]
+
+
+def test_a_draft_goes_stale_with_the_calendar(writable):
+    writable.events = [_meeting("next", 3, 30)]
+    item = writable.read()
+    draft = _drafted(writable, item, "late", minutes=1)
+    writable.events = [_meeting("next", 3, 30).model_copy(update={"location": "Room Linde"})]
+    moved = writable.read()
+    assert (moved["id"], moved["rev"]) == (item["id"], item["rev"] + 1)
+    assert writable.act(moved, "approve", draft=draft["id"]).status_code == 409
+    assert writable.mailed == []
+
+
+def test_nobody_to_tell_offers_no_drafting_act(writable):
+    writable.events = [_meeting("next", 3, 30, mine=True)]
+    assert writable.read()["can"] == ["mute", "skip"], "you organise it: no organiser to tell, nothing to decline"
+
+
+def test_an_unconfirmed_decline_is_not_claimed(writable):
+    writable.events = [_meeting("next", 3, 30)]
+    item = writable.read()
+    draft = _drafted(writable, item, "decline")
+    writable.answered = "accepted"
+    answer = writable.act(item, "approve", draft=draft["id"])
+    assert answer.status_code == 502
+    body = answer.json()
+    assert (body["declined"], body["object"]["done"], body["draft"]) == (False, None, draft)
+    assert "confirm" in body["error"]

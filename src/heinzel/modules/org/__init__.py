@@ -22,18 +22,22 @@ from heinzel import (
     Calendar,
     Check,
     ConfigEditor,
+    Event,
     HeinzelError,
     JobInactive,
     Kernel,
+    Mail,
+    MailDraft,
     Module,
     NoticeKind,
     Notifications,
     Prompter,
     Status,
 )
-from heinzel.kernel import CapabilityView, DaemonAttestation
+from heinzel.kernel import CapabilityView, DaemonAttestation, Requirement
 from heinzel.modules.org._agenda import (
     CALENDAR,
+    CALENDAR_WRITE,
     Agenda,
     CalendarSelection,
     CalendarWeek,
@@ -42,6 +46,7 @@ from heinzel.modules.org._agenda import (
     read_week,
     status_item,
 )
+from heinzel.modules.org._attention_drafts import Draft, Writes
 from heinzel.modules.org._attention_service import countdown_enabled, read_events, serve_act, serve_read
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
@@ -189,19 +194,66 @@ def attention_events(calendar: Calendar, view: CapabilityView) -> CalendarEvents
     return read_events(calendar, view)
 
 
+MAIL_WRITE = Requirement.parse("mail:write")
+
+
+def _writes(view: CapabilityView) -> Writes:
+    """Which writes an approved countdown draft could use now; an act needing another one is not offered."""
+    return Writes(mail=view.serves(MAIL_WRITE)[1] is None, calendar=view.serves(CALENDAR_WRITE)[1] is None)
+
+
 @module.operation(private=True, heads=set())
-def attention(kernel: Kernel) -> AttentionRead:
+def attention(kernel: Kernel, view: CapabilityView) -> AttentionRead:
     """The meeting countdown to show now, if any."""
-    return serve_read(lambda: kernel.call(attention_events))
+    return serve_read(lambda: kernel.call(attention_events), _writes(view))
 
 
 @module.operation(name="attention-act", read_only=False, private=True, heads=set(), agents="never")
 def attention_act(
     kernel: Kernel,
+    view: CapabilityView,
     body: Annotated[str, Field(max_length=2048, description="The signed request body, JSON.")],
 ) -> AttentionAnswer:
-    """Answer the meeting countdown; nothing is sent and the calendar is not written."""
-    return serve_act(lambda: kernel.call(attention_events), body)
+    """Answer the meeting countdown; a message or a decline only for a draft the person approved."""
+
+    def deliver(draft: Draft) -> bool:
+        if draft.effect == "decline":
+            return kernel.call(attention_decline, event=draft.event).response == "declined"
+        if draft.address is None:
+            return False
+        sent = kernel.call(attention_send, to=draft.address, subject=draft.subject, text=draft.text)
+        return bool(sent)
+
+    return serve_act(lambda: kernel.call(attention_events), body, _writes(view), deliver)
+
+
+# What an approved countdown draft does, each with only the write it needs. Only `attention-act` calls them, after
+# the person's signed approval of the exact draft; no head or agent reaches them.
+@module.operation(
+    name="attention-send",
+    read_only=False,
+    private=True,
+    heads=set(),
+    agents="never",
+    requires=["mail:write"],
+)
+def attention_send(mail: Mail, to: str, subject: str, text: str) -> str:
+    """Send the approved countdown message to the meeting's organiser; the sent message's id."""
+    drafted = mail.create_draft(MailDraft(to=[to], subject=subject, text=text))
+    return mail.send_draft(drafted.id, drafted.content.message.id).id
+
+
+@module.operation(
+    name="attention-decline",
+    read_only=False,
+    private=True,
+    heads=set(),
+    agents="never",
+    requires=["calendar:write"],
+)
+def attention_decline(calendar: Calendar, event: str) -> Event:
+    """Decline the approved meeting; its organiser hears from the calendar."""
+    return calendar.respond(event, "declined")
 
 
 # Reminders as a task of the resident background service (ADR 0169): it runs 0126's worker cycle under the same
