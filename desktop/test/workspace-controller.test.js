@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { createWorkspaceController, isPickerFrame, workspaceProblem } from "../src/workspace-controller.js";
+import { createWorkspaceController, isPickerFrame, startupProblem, workspaceProblem } from "../src/workspace-controller.js";
 
 const token = "r".repeat(32);
 const local = { origin: "http://127.0.0.1:1234", token: "l".repeat(32) };
@@ -28,6 +28,27 @@ test("recovery distinguishes TLS, offline, timeout, denied and missing hosts", (
   assert.match(workspaceProblem({ name: "TimeoutError" }), /Still trying/);
   assert.match(workspaceProblem({ status: 403 }), /denied access/);
   assert.match(workspaceProblem({ status: 404 }), /No Heinzel workspace/);
+});
+
+test("a failure names its step: local attach, status check or window load (3zm13)", async () => {
+  const stalled = () => { throw Object.assign(new Error("stalled"), { name: "TimeoutError" }); };
+  const attach = fixture({ local: async () => { throw new Error("Heinzelmännchen took too long to reach its local service."); } });
+  assert.match((await attach.controller.connect({ kind: "local" })).message, /could not attach to the local service/);
+  const probe = fixture({ verify: async () => stalled() });
+  assert.match((await probe.controller.connect(request)).message, /did not answer its status check/);
+  const load = fixture({ replace: async () => stalled() });
+  assert.match((await load.controller.connect(request)).message, /window did not finish loading/);
+  const broken = fixture({ replace: async () => { throw new Error("ERR_ABORTED"); } });
+  assert.match((await broken.controller.connect(request)).message, /window could not load it/);
+  const late = fixture({ replace: async () => { throw Object.assign(new Error("stalled"), { name: "TimeoutError", stage: "probe" }); } });
+  assert.match((await late.controller.connect(request)).message, /did not answer its status check/);
+});
+
+test("a failed start tells the service from its window", () => {
+  assert.match(startupProblem(new Error("it took too long"), false), /did not become ready within 30 seconds/);
+  assert.match(startupProblem(new Error("spawn failed"), false), /could not start/);
+  assert.match(startupProblem(Object.assign(new Error("slow"), { name: "TimeoutError" }), true), /window did not finish loading/);
+  assert.match(startupProblem(new Error("This hz is too old for the app."), false), /too old/);
 });
 
 test("switch verifies the explicit remote before replacing and never starts local", async () => {

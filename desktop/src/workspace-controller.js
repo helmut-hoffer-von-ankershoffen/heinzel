@@ -2,17 +2,36 @@ import { parseSharedWorkspace, parseWorkspaceLink } from "./workspace-directory.
 
 const inputError = (message) => Object.assign(new Error(message), { userMessage: message });
 
-export function workspaceProblem(error) {
+/**
+ * What failed, in the person's words. `stage` names the step a connection was in: "attach" (the app and this
+ * computer's service), "probe" (the workspace's status check) or "load" (its page in the window). An error that knows
+ * its own step says so in `error.stage`.
+ */
+export function workspaceProblem(error, stage = "probe") {
   const code = error?.cause?.code ?? error?.code ?? "";
   if (/CERT|TLS|SSL/.test(code)) return "Secure connection unavailable. Ask the host to check the workspace’s HTTPS certificate.";
   if (["ENETUNREACH", "EHOSTUNREACH"].includes(code)) return "You’re offline. Connect to your network, then try again.";
   if (error?.message === "Heinzelmännchen could not find its installed local service.") return "Reinstall the local service, then select This Mac.";
   if (error?.message?.startsWith("This hz is too old for the app.")) return "Update the local service with hz system update, then select This Mac.";
-  if (error?.name === "TimeoutError") return "Still trying to connect. Check that the host is awake, then try again.";
+  const step = error?.stage ?? stage;
+  if (step === "attach") return "The app could not attach to the local service. Run hz ui status on this computer, then try again.";
+  if (error?.name === "TimeoutError") return step === "load"
+    ? "Still trying to connect: the workspace answers, but its window did not finish loading. Try again."
+    : "Still trying to connect: the workspace did not answer its status check. Check that the host is awake, then try again.";
   if (error?.status === 401) return "Sign-in required. Ask the host for a fresh private sign-in link.";
   if (error?.status === 403) return "This workspace denied access. Check your access to the host’s private network.";
   if (error?.status === 404 || error?.status === 410) return "No Heinzel workspace at this address. Ask the host to share it again.";
+  if (step === "load") return "The workspace answers, but its window could not load it. Try again.";
   return "Workspace out of reach. Check the host, network and HTTPS certificate, then try again.";
+}
+
+/** The message for a failed app start: before the local service attached, or after it while its window opened. */
+export function startupProblem(error, attached) {
+  if (error?.message?.includes("too old")) return error.message;
+  if (attached) return workspaceProblem(error, "load");
+  return error?.message?.includes("too long")
+    ? "The local service did not become ready within 30 seconds. Check that the installed hz command works, then try again."
+    : "The local service could not start. Check that Heinzelmännchen is installed and try again.";
 }
 
 /** Serialize transitions; verification finishes before a working renderer is removed. */
@@ -70,8 +89,10 @@ export function createWorkspaceController({ directory, local, verify, replace, c
     retry = null;
     message = request.kind === "local" ? "Starting the local workspace…" : "Checking workspace connection…";
     changed(state());
+    let stage = request.kind === "local" ? "attach" : "probe";
     try {
       const target = request.kind === "local" ? await resolveTarget(request) : resolveTarget(request);
+      stage = "probe";
       if (!valid()) return state();
       if (!force && !recovering && request.kind !== "link" && target.origin === current()) {
         message = "Connected";
@@ -79,6 +100,7 @@ export function createWorkspaceController({ directory, local, verify, replace, c
         retry = target;
         const facts = await verify(target);
         if (!valid()) return state();
+        stage = "load";
         await replace(target, valid);
         if (!valid()) return state();
         selected(target, facts);
@@ -93,7 +115,7 @@ export function createWorkspaceController({ directory, local, verify, replace, c
         signInOrigin = request.kind === "recent" ? request.origin : sharedOrigin ?? request.origin;
         retry = null;
       }
-      message = error?.userMessage ?? workspaceProblem(error);
+      message = error?.userMessage ?? workspaceProblem(error, stage);
     }
     finally { if (valid()) { busy = false; pending = null; hold(false); changed(state()); } }
     return state();
