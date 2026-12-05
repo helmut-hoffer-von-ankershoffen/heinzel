@@ -642,7 +642,7 @@ struct CountdownView: View {
                     message("Nobody is told", "New end \(Date(timeIntervalSince1970: end).formatted(date: .omitted, time: .shortened)). The countdown starts again.")
                 }
                 HStack(spacing: 6) {
-                    button(choice == .late ? "Send" : follow ? "Send and extend" : "Extend", .go,
+                    button(choice == .late ? "Send" : follow && model.tells ? "Send and extend" : "Extend", .go,
                            enabled: !model.tells || model.draft != nil) { await model.send() }
                     button("Cancel") { model.dismiss() }
                 }
