@@ -8,7 +8,9 @@ out of the store before the effect, so a retry or a second device never sends it
 and the answer says so. The answer says `sent` or `declined` only when the adapter confirmed it.
 """
 
+import math
 import secrets
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -70,24 +72,40 @@ def offerable(act: str, item: Object, event: Event | None, writes: Writes) -> bo
     return writes.mail and _organiser(event) is not None
 
 
-def compose(act: str, minutes: int | None, item: Object, event: Event) -> Draft:
-    """The draft for `act` concerning `event`, the meeting after `item`'s boundary."""
+def _delay(minutes: int | None, item: Object, event: Event, now: datetime) -> int:
+    """Whole minutes after `event` starts at which the person joins once `minutes` are added; never negative."""
+    arrival = max(item.target, int(now.timestamp())) + (minutes or 0) * 60
+    return max(0, math.ceil((arrival - event.start.timestamp()) / 60))
+
+
+def compose(act: str, minutes: int | None, item: Object, event: Event, now: datetime) -> Draft:
+    """The draft for `act` concerning `event`, the meeting after `item`'s boundary, as it reads at `now`.
+
+    A message names the whole delay after the meeting's start, not the minutes just added: time already gone and a
+    delay told before count too.
+    """
     title = item.next.title if item.next else event.title
+    delay = _delay(minutes, item, event, now)
     terms: dict[str, object]
     if act == "decline":
-        terms = {"effect": "decline", "text": f"Decline {title}? The organiser is told."}
+        # Read after "To organiser": what they get, and that it is the calendar's answer only.
+        terms = {
+            "effect": "decline",
+            "text": f'Your answer "declined" to {title}, through the calendar. No message is sent.',
+        }
     elif act == "late":
         terms = {
             "effect": "message",
-            "subject": f"Running {minutes} min late: {title}",
-            "text": f"I'm running {minutes} min late for {title}. Please start without me.",
+            "subject": f"Running {delay} min late: {title}",
+            "text": f"I'm running {delay} min late for {title}. Please start without me.",
         }
     else:
         running = item.current.title if item.current else "My meeting"
+        joining = f"about {delay} min late" if delay else "at the last minute"
         terms = {
             "effect": "message",
-            "subject": f"Joining {minutes} min late: {title}",
-            "text": f"{running} is running over. I'll join {title} about {minutes} min late.",
+            "subject": f"Joining {joining.removeprefix('about ')}: {title}",
+            "text": f"{running} is running over. I'll join {title} {joining}.",
         }
     return Draft.model_validate(
         {

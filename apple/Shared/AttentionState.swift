@@ -150,8 +150,8 @@ struct AttentionPresentation: Equatable, Sendable {
         let missed = before && object.done == nil && minutes <= -5
         let live = object.done == nil && !missed
         let counting = live && object.mode != .going
-        let current = object.current?.title ?? "(no title)"
-        let next = object.next?.title ?? "(no title)"
+        let current = Self.short(object.current?.title ?? "(no title)")
+        let next = Self.short(object.next?.title ?? "(no title)")
         func clock(_ epoch: Int) -> String { time(Date(timeIntervalSince1970: TimeInterval(epoch))) }
         let start = object.nextStart ?? object.target
 
@@ -241,6 +241,14 @@ struct AttentionPresentation: Equatable, Sendable {
         macSound = mac
         phoneSound = phone
         cue = "\(object.id)/\(object.target)/\(stage)\(minutes == -2 ? "/late" : "")"
+    }
+
+    /// A title as the line shows it: hz serves up to 120 characters, which would push the minutes out of view.
+    static let titleLimit = 40
+
+    static func short(_ title: String) -> String {
+        guard title.count > titleLimit else { return title }
+        return title.prefix(titleLimit - 1).trimmingCharacters(in: .whitespaces) + "…"
     }
 
     private static func plural(_ minutes: Int) -> String { "\(minutes) minute\(minutes == 1 ? "" : "s")" }

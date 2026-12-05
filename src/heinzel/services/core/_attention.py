@@ -285,8 +285,12 @@ def _next(event: Event) -> Next:
 
 
 def _select(objects: list[Object], now: datetime) -> Object | None:
-    """Live before done; then a target within `TAKEOVER`, else the latest overdue one, else the earliest ahead."""
-    live = [item for item in objects if item.done is None]
+    """Live before done; then a target within `TAKEOVER`, else the latest overdue one, else the earliest ahead.
+
+    A live object whose target lies before a finished one's is over: an old end never returns after a later start.
+    """
+    closed = max((item.target for item in objects if item.done is not None), default=None)
+    live = [item for item in objects if item.done is None and (closed is None or item.target >= closed)]
     if not live:
         return max(objects, key=lambda item: (item.target, item.id), default=None)
     ordered = sorted(live, key=lambda item: (item.target, item.id))

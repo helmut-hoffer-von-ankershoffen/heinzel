@@ -14,6 +14,7 @@ __lazy_modules__ = [
 import json
 import os
 import secrets
+import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -46,6 +47,8 @@ AROUND = timedelta(hours=1)
 KEEP = timedelta(days=1)
 """An object's record not served this long is dropped."""
 TOUCH = timedelta(hours=1)
+LOCK_WAIT = 2.0
+"""Seconds a request waits for the store while another device's request holds it; each holds it for an instant."""
 
 
 def countdown_enabled() -> bool:
@@ -224,7 +227,7 @@ def _decide(
         records[item.id] = record.model_copy(update={"draft": None})
         return item, taken
     if drafted and event is not None:
-        draft = compose(request.act, request.minutes, item, event)
+        draft = compose(request.act, request.minutes, item, event, now)
         records[item.id] = record.model_copy(update={"draft": draft})
         return AttentionAnswer(status=HTTPStatus.OK, body={**conflict.body, "draft": draft.shown()})
     _change(records, folder, item, _applied(item, record.state, request, now))
@@ -316,6 +319,32 @@ def _current(
 
 
 @contextmanager
+def _locked(path: Path) -> Generator[None]:
+    """Hold the store's lock, waiting up to `LOCK_WAIT` seconds while another request holds it.
+
+    Yields:
+        While the lock is held.
+
+    Raises:
+        HeinzelError: If the lock is foreign, or still held after the wait.
+    """
+    deadline = time.monotonic() + LOCK_WAIT
+    held = MaintenanceLocks([path])
+    while True:
+        try:
+            held.__enter__()
+            break
+        except HeinzelError as exc:
+            if not isinstance(exc.__cause__, BlockingIOError) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        held.__exit__(None, None, None)
+
+
+@contextmanager
 def _records(now: datetime) -> Generator[tuple[dict[str, _Record], Path]]:
     """The stored records by object id, written back when changed.
 
@@ -329,7 +358,7 @@ def _records(now: datetime) -> Generator[tuple[dict[str, _Record], Path]]:
     path = folder / "attention.json"
     try:
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with MaintenanceLocks([folder / "attention.lock"]):
+        with _locked(folder / "attention.lock"):
             before = path.read_bytes() if path.exists() else b"{}"
             records = {
                 key: record for key, record in _RECORDS.validate_json(before).items() if now - record.touched <= KEEP
