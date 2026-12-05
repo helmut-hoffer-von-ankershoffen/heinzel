@@ -144,6 +144,12 @@ final class CountdownModel {
         return .of(object, presentation, now: now, opened: opened || choice != nil)
     }
 
+    /// The Heinzel grows with the stage; for an invitation not yet answered he stays small and still.
+    var heinzel: CGFloat {
+        guard let object, let shown = presentation, shown.live, object.mode != .going, object.quiet != true else { return 22 }
+        return CountdownMotion.size(stage: shown.stage)
+    }
+
     private var hiddenUntilNextStep: Bool {
         guard let hiddenAt, let object else { return false }
         return !AttentionPresentation.alertOffsets.contains { offset in
@@ -485,12 +491,11 @@ struct CountdownView: View {
 
     @ViewBuilder private func content(_ object: AttentionObject, _ shown: AttentionPresentation, _ form: CountdownForm,
                                       time: TimeInterval) -> some View {
-        let counting = shown.live && object.mode != .going
         let gnome = CountdownHeinzel(
-            size: counting ? CountdownMotion.size(stage: shown.stage) : 22,
+            size: model.heinzel,
             hat: .countdownHat(object.speaker.hat),
-            motion: CountdownMotion(time: time, wink: counting && shown.stage >= 1,
-                                    wiggle: counting && shown.stage >= 3, reduced: reduced))
+            motion: CountdownMotion(time: time, wink: model.heinzel > 22 && shown.stage >= 1,
+                                    wiggle: model.heinzel > 22 && shown.stage >= 3, reduced: reduced))
         let digits = Text(shown.countdown)
             .font(.system(size: form == .centre ? 30 : form == .pill ? 15 : 20, weight: .semibold, design: .monospaced))
             .foregroundStyle(shown.colour == .red ? CountdownPalette.red

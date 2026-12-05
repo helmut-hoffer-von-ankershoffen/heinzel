@@ -121,6 +121,8 @@ struct CountdownPanelTests {
         invited.quiet = true
         precondition(steps.dropLast().allSatisfy { model(invited, at: $0).form == .pill })
         precondition(steps.allSatisfy { model(invited, at: $0).presentation!.macSound == .silent })
+        precondition(steps.allSatisfy { model(invited, at: $0).heinzel == 22 }, "and its Heinzel stays small")
+        precondition(model(Fixture.object(.free), at: -1).heinzel == 46)
         let asked = model(invited, at: -1)
         asked.toggleOpen()
         precondition(asked.form == .grown)

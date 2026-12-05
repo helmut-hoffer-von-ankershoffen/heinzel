@@ -160,7 +160,7 @@ struct AttentionPresentation: Equatable, Sendable {
         self.minutes = minutes
         self.stage = stage
         self.live = live
-        colour = !counting ? .none : stage >= 4 ? .red : stage >= 2 ? .amber : .none
+        colour = !counting || object.quiet == true ? .none : stage >= 4 ? .red : stage >= 2 ? .amber : .none
 
         if let done = object.done, done.kind != .missed {
             switch done.kind {
