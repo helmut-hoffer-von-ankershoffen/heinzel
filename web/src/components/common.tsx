@@ -97,9 +97,9 @@ export function CopyCommand({ command }: { command: string }) {
   };
   // On a narrow screen the buttons move below the command, which then wraps: it is never cut to "hz …".
   return (
-    <span className="inline-flex max-w-full flex-wrap items-center justify-end gap-1 rounded-md border border-border bg-muted py-0.5 pr-0.5 pl-2">
+    <span className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-md border border-border bg-muted py-0.5 pr-0.5 pl-2">
       <code className="min-w-0 grow font-mono text-xs wrap-anywhere">{command}</code>
-      <span className="inline-flex shrink-0 items-center gap-1">
+      <span className="ml-auto inline-flex shrink-0 items-center gap-1">
         <Button
           variant="ghost"
           size="sm"
