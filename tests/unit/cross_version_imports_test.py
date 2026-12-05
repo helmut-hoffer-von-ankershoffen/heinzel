@@ -55,6 +55,9 @@ RETIRED_MODULES = (
     "heinzel.modules.system.daemon._interrupted_update_recovery",
     "heinzel.modules.system.daemon._legacy_retirement",
     "heinzel.modules.system.daemon._package_handover_recovery",
+    # The cleanup of servers that apps before 0.9.54 left: only `hz ui attach` and a starting web service asked for
+    # it, each in a fresh process of its own release.
+    "heinzel.modules.system.lifecycle._strays",
 )
 RETIRED_NAMES = {
     "DaemonLegacyRecovery",
