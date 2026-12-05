@@ -189,17 +189,6 @@ def tick(
     return service.tick(dry_run=dry_run, job=job)
 
 
-# Started by a manager-bound tick of a new version (ADR 0169): waits for that tick to end, then installs the resident
-# unit through the ordinary verified install. The CLI only.
-@module.operation(read_only=False, heads={"cli"})
-def migrate(
-    service: DaemonService,
-    after_pid: Annotated[int | None, Field(description="Wait until this process ended first.", ge=1)] = None,
-) -> Restarted:
-    """Move an unchanged tick install to the resident background service."""
-    return service.migrate(after_pid)
-
-
 # What launchd or systemd runs in resident mode (ADR 0169); a person runs it with --foreground. The CLI only: it
 # supervises processes until SIGTERM.
 @module.operation(read_only=False, heads={"cli"})

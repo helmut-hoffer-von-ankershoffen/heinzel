@@ -82,7 +82,6 @@ class QuiescenceChecks:
         def _lifecycle_writer(self) -> Generator[None]: ...
         def _read_state(self, name: str) -> dict[str, str | int]: ...
         def _unit_files(self, executable: Path, minutes: int, mode: str | None = None) -> dict[Path, str]: ...
-        def _released_unit_files(self, executable: Path) -> dict[Path, set[str]]: ...
         def _unit_paths(self) -> list[Path]: ...
         def _write_state(self, name: str, data: dict[str, str | int]) -> None: ...
 
@@ -254,11 +253,7 @@ class QuiescenceChecks:
                 self._quiescence_installation.verify_tool_destination(
                     self._quiescence_installation.prefix.parent, binary
                 )
-            accepted = self._released_unit_files(executable)
-            return all(
-                (text := path.read_text()) == content or text in accepted.get(path, set())
-                for path, content in self._unit_files(executable, minutes).items()
-            )
+            return all(path.read_text() == content for path, content in self._unit_files(executable, minutes).items())
         except (OSError, ValueError, HeinzelError):  # UnicodeError and a marker's impossible interval are ValueErrors
             return False
 
