@@ -12912,6 +12912,18 @@
             "title": "Done",
             "type": "boolean"
           },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a `remove` of a recorded plugin that was not installed: that it was only forgotten.",
+            "title": "Message"
+          },
           "needs": {
             "description": "For a confirmed add or a repair: each plugin it required or recommended, with its result.",
             "items": {
@@ -13901,7 +13913,7 @@
             "type": "string"
           },
           "missing": {
-            "description": "Each recorded plugin that is not installed, in history order.",
+            "description": "Each recorded plugin that is not installed and can be added, in history order.",
             "items": {
               "$ref": "#/components/schemas/RecordedPlugin"
             },
@@ -13920,6 +13932,14 @@
             "description": "Whether a running server must restart to load what was added.",
             "title": "Restart Required",
             "type": "boolean"
+          },
+          "unavailable": {
+            "description": "Each recorded plugin left out because its local path no longer exists.",
+            "items": {
+              "$ref": "#/components/schemas/RecordedPlugin"
+            },
+            "title": "Unavailable",
+            "type": "array"
           }
         },
         "required": [
@@ -33535,7 +33555,7 @@
     },
     "/system/plugin/remove": {
       "post": {
-        "description": "Remove a plugin.",
+        "description": "Remove a plugin; one that is recorded but not installed is only forgotten.",
         "operationId": "system_plugin_remove",
         "parameters": [
           {
@@ -33572,7 +33592,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Remove a plugin.",
+        "summary": "Remove a plugin; one that is recorded but not installed is only forgotten.",
         "tags": [
           "system"
         ]
@@ -33626,7 +33646,7 @@
     },
     "/system/plugin/restore": {
       "post": {
-        "description": "Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.\n\n`uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to\nit. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one\nrun, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. It never signs\nin. Running servers load them after a restart.",
+        "description": "Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.\n\n`uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to\nit. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one\nrun, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. One whose\nlocal path no longer exists is reported and left out; `hz system plugin remove` forgets a plugin you don't want\nback. It never signs in. Running servers load them after a restart.",
         "operationId": "system_plugin_restore",
         "parameters": [
           {

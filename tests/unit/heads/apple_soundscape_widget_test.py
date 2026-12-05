@@ -78,3 +78,15 @@ def test_widget_dock_and_intent_share_the_three_repeat_modes() -> None:
     playback = (root / "apple/Shared/SoundscapePlayback.swift").read_text(encoding="utf-8")
     assert "SoundscapeRepeat.next(after: repeatMode)" in playback
     assert "changeRepeatModeCommand" in playback
+
+
+def test_playback_progress_advances_without_a_widget_re_render() -> None:
+    widgets = Path(__file__).resolve().parents[3] / "apple/Widgets"
+    # WidgetKit does not re-render a TimelineView: a bar drawn inside one stays put while the elapsed time runs.
+    for source in widgets.rglob("*.swift"):
+        assert "TimelineView" not in source.read_text(encoding="utf-8"), source.name
+    progress = view("playbackProgress")
+    assert "ProgressView(timerInterval: running, countsDown: false" in progress
+    assert "running.upperBound > .now" in progress
+    assert "positionBar(seconds: running == nil ? position : duration" in progress
+    assert '.accessibilityLabel("Track playback progress")' in progress

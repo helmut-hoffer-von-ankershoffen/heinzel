@@ -5,7 +5,7 @@ import { shell } from "@/test/fixtures";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { ALBUM_TITLE, type AlbumAction, type AlbumSnapshot } from "./album";
-import { registerSlot, resetDock, setDocked } from "./dock";
+import { DRAWER_EVENT, registerDrawerSlot, registerSlot, resetDock, setDocked } from "./dock";
 import { resetSound, resume, soundState } from "./store";
 
 const downloading: AlbumSnapshot = {
@@ -107,6 +107,33 @@ it("shows an intentional iPhone album pick above the hidden phone dock and refre
   act(() => window.dispatchEvent(new Event("pageshow")));
   expect(screen.queryByRole("region", { name: `${ALBUM_TITLE} player` })).toBeNull();
 });
+it("docks into the phone drawer only on request and pops out again", async () => {
+  vi.stubGlobal("heinzelDesktop", { album: vi.fn(async (_action: AlbumAction) => downloading) });
+  const { user, dialog } = await open();
+  const holder = document.createElement("div");
+  holder.hidden = true;
+  act(() => registerSlot(holder));
+  const requests: boolean[] = [];
+  const record = (event: Event) => requests.push((event as CustomEvent<boolean>).detail);
+  window.addEventListener(DRAWER_EVENT, record);
+  await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
+  const card = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+  expect(card).toHaveAttribute("data-dock", "floating");
+  await user.click(within(card).getByRole("button", { name: "Dock the player in the sidebar" }));
+  // The drawer is asked to open; until its slot is there the docked card is hidden, still mounted.
+  expect(requests).toEqual([true]);
+  expect(card).toHaveAttribute("data-dock", "docked");
+  expect(card).not.toBeVisible();
+  const slot = document.createElement("div");
+  act(() => registerDrawerSlot(slot));
+  expect(card).toBeVisible();
+  await user.click(within(card).getByRole("button", { name: "Pop the player out of the sidebar" }));
+  expect(requests).toEqual([true, false]);
+  expect(card).toHaveAttribute("data-dock", "floating");
+  expect(JSON.parse(localStorage.getItem("hz.sound.player") ?? "null")).toMatchObject({ phone: false });
+  window.removeEventListener(DRAWER_EVENT, record);
+});
+
 it("restores a paused native session and closes on a system Stop without sending a command", async () => {
   let status: AlbumSnapshot = { ...downloading, playing: false, active: true };
   const album = vi.fn(async (_action: AlbumAction) => status);

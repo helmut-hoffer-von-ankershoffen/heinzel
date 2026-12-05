@@ -139,6 +139,23 @@ try {
       await geometry(album);
       assert.equal(await album.getAttribute("data-dock"), "floating");
       assert.equal(await page.locator('[data-sound-compact="true"][hidden]').count(), 1);
+      // The dock control is visible and reachable on a phone, and the drawer then holds a usable player.
+      if (viewport.width === 390) {
+        const dock = album.getByRole("button", { name: "Dock the player in the sidebar", exact: true });
+        await geometry(dock, true);
+        await dock.tap();
+        const drawer = page.getByRole("dialog", { name: "Main", exact: true });
+        await drawer.waitFor();
+        await page.waitForFunction(() => document.querySelector('section[data-dock="docked"]'));
+        const popOut = album.getByRole("button", { name: "Pop the player out of the sidebar", exact: true });
+        await geometry(popOut, true);
+        await geometry(album.getByRole("button", { name: "Pause Album", exact: true }), true);
+        await page.screenshot({ path: join(shots, "phone-mounted-docked-390.png") });
+        await popOut.tap();
+        await drawer.waitFor({ state: "hidden" });
+        await geometry(album);
+        assert.equal(await album.getAttribute("data-dock"), "floating");
+      }
       await page.screenshot({ path: join(shots, `phone-mounted-native-${viewport.width}.png`) });
       for (const action of ["Pause", "Play"]) {
         const button = album.getByRole("button", { name: `${action} Album`, exact: true });

@@ -129,7 +129,6 @@ def render_change(change: PluginChange) -> RenderableType:
         # Keep the receipt token on one pasteable output line even in narrow terminals.
         parts.extend(Text(f"To install: {command}", no_wrap=True, overflow="ignore") for command in change.next)
         return _PasteableGroup(*parts)
-    done = {"add": "Added", "develop": "Added", "remove": "Removed", "enable": "Enabled", "disable": "Disabled"}
     if change.action == "add" and change.candidate is not None:
         version = f" {change.candidate.version}" if change.candidate.version else ""
         parts.extend(_need_lines(change.needs))
@@ -141,11 +140,20 @@ def render_change(change: PluginChange) -> RenderableType:
         parts.extend(Text(line) for line in _brings(change))
         parts.extend(_binding_lines(change.bindings))
     else:
-        parts.append(Text(f"✓ {done[change.action]} {change.distribution or 'the plugin'}.", style="green"))
-        if change.restart is not None or change.restart_required:
-            parts.append(_restart_line(change.restart) or Text(RESTART, style="dim"))
+        parts.extend(_done_lines(change))
     parts.extend(Text(f"Undo with: {command}", style="dim") for command in change.next)
     return Group(*parts)
+
+
+def _done_lines(change: PluginChange) -> list[Text]:
+    """What was carried out, and whether it needs a restart; a change that ran nothing says it in its own words."""
+    if change.message:
+        return [Text(f"✓ {change.message}", style="green")]
+    done = {"add": "Added", "develop": "Added", "remove": "Removed", "enable": "Enabled", "disable": "Disabled"}
+    lines = [Text(f"✓ {done[change.action]} {change.distribution or 'the plugin'}.", style="green")]
+    if change.restart is not None or change.restart_required:
+        lines.append(_restart_line(change.restart) or Text(RESTART, style="dim"))
+    return lines
 
 
 def _restart_line(restart: HeadRefresh | None) -> Text | None:

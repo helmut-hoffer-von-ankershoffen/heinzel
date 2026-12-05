@@ -19,7 +19,7 @@ from heinzel import HeinzelError, Kernel, Module, ModuleRecord, Progress, Settin
 from heinzel.heads.cli._progress import ConsoleProgress
 from heinzel.kernel import DEFAULT_THEME, HeadRefresh, Installation, Origin, WebHeadRefresh
 from heinzel.kernel._logging import record_fields
-from heinzel.modules.system.plugin import _receipts, _service, _sources
+from heinzel.modules.system.plugin import _change_guards, _receipts, _service, _sources
 from heinzel.modules.system.plugin._models import PluginCandidate, PluginInfo, PluginSettings
 from heinzel.modules.system.plugin._receipts import PluginReceipts
 from heinzel.modules.system.plugin._service import PluginService, distributions_in_spec
@@ -2834,8 +2834,89 @@ def test_the_check_names_each_recorded_plugin_missing_from_the_environment_and_t
     assert (check.status, check.detail, check.fix) == (
         "degraded",
         "heinzel-crm is recorded but not installed",
-        "Run `hz system plugin restore`",
+        "Run `hz system plugin restore`, or `hz system plugin remove heinzel-crm` to forget it",
     )
+
+
+def test_remove_forgets_a_recorded_plugin_that_is_not_installed_without_running_uv(make_kernel, tool_env, monkeypatch):
+    service, runs = installing(make_kernel, tool_env, monkeypatch)
+    service._record("add", "heinzel-crm", requirement="heinzel-crm==1.1.0")
+    change = service.remove("Heinzel_CRM")
+    assert (change.done, change.restart_required, change.distribution, runs) == (True, False, "heinzel-crm", [])
+    assert change.message == (
+        "Forgot heinzel-crm: it was recorded but not installed. Nothing was uninstalled and no restart is needed."
+    )
+    assert (service.history()[-1].action, service.recorded(), service.missing_check().status) == ("remove", {}, "up")
+    from heinzel.modules.system.plugin._render import render_change
+
+    console = Console(width=300, record=True, file=io.StringIO())
+    console.print(render_change(change))
+    assert console.export_text().strip() == f"✓ {change.message}"
+    with pytest.raises(HeinzelError, match="is not an installed plugin"):
+        service.remove("heinzel-crm")  # neither installed nor recorded any more
+
+
+def test_forgetting_keeps_the_kept_copy_and_says_where_it_is(make_kernel, tool_env, monkeypatch):
+    service, _runs = installing(make_kernel, tool_env, monkeypatch)
+    wheel = (
+        service._kernel.settings.state_dir / "kept-wheels" / "heinzel-crm" / "0" / "heinzel_crm-1.0-py3-none-any.whl"
+    )
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"wheel")
+    service._record("add", "heinzel-crm", requirement="heinzel-crm")
+    assert f"Its kept copy stays at {wheel}." in service.remove("heinzel-crm").message
+    assert wheel.read_bytes() == b"wheel"
+
+
+def test_nothing_is_forgotten_after_a_keep_that_was_cut_short(make_kernel, tool_env, monkeypatch):
+    service, _runs = installing(make_kernel, tool_env, monkeypatch)
+    service._record("add", "heinzel-crm", requirement="heinzel-crm")
+    monkeypatch.setattr(_change_guards, "cut_short_change", lambda _state_dir: True)
+    with pytest.raises(HeinzelError, match="cut short"):
+        service.remove("heinzel-crm")
+    assert service.recorded() == {"heinzel-crm": "heinzel-crm"}
+
+
+@pytest.mark.parametrize("recorded", ["{uri}", "git+{uri}@v1.0.0"])
+def test_the_check_says_when_a_recorded_local_path_is_gone(make_kernel, tool_env, tmp_path, recorded):
+    service = service_for(make_kernel, tool_env)
+    gone = tmp_path / "heinzel gone"
+    requirement = f"heinzel-lost @ {recorded.format(uri=gone.as_uri())}"
+    service._record("add", "heinzel-lost", requirement=requirement)
+    check = service.missing_check()
+    assert check.detail == (
+        f"heinzel-lost is recorded but not installed; the local path of heinzel-lost no longer exists ({gone})"
+    )
+    assert check.fix == "Run `hz system plugin remove heinzel-lost` to forget it"
+    gone.mkdir()
+    assert "no longer exists" not in service.missing_check().detail
+
+
+def test_restore_leaves_out_a_gone_path_and_adds_the_others(make_kernel, tool_env, tmp_path, monkeypatch):
+    service, runs = installing(make_kernel, tool_env, monkeypatch)
+    gone = tmp_path / "gone"
+    service._record("develop", "heinzel-lost", requirement=str(gone))
+    only_gone = service.restore(confirm=True)
+    assert (only_gone.done, only_gone.missing, only_gone.next, runs) == (False, [], [], [])
+    assert only_gone.message.startswith("Nothing can be restored. Left out: ")
+    service._record("add", "heinzel-crm", requirement="heinzel-crm==1.1.0")
+    preview = service.restore()
+    assert ([p.distribution for p in preview.missing], preview.next) == (
+        ["heinzel-crm"],
+        ["hz system plugin restore --confirm"],
+    )
+    assert service.missing_check().fix == (
+        "Run `hz system plugin restore`, or forget them: `hz system plugin remove heinzel-lost`, "
+        "`hz system plugin remove heinzel-crm`"
+    )
+    result = service.restore(confirm=True)
+    [(command, _environment)] = runs
+    assert str(gone.as_uri()) not in " ".join(command)
+    assert ([p.distribution for p in result.missing], [p.distribution for p in result.unavailable]) == (
+        ["heinzel-crm"],
+        ["heinzel-lost"],
+    )
+    assert "`hz system plugin remove heinzel-lost` forgets it" in result.message
 
 
 def test_restore_without_confirm_installs_nothing_and_names_the_command(make_kernel, tool_env, monkeypatch):

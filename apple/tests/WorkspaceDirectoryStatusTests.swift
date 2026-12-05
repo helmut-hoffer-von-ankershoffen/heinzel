@@ -36,12 +36,12 @@ private final class FakeProber: @unchecked Sendable {
         let prober = FakeProber()
         var ledger = WorkspaceReachabilityLedger()
         var clock = Date(timeIntervalSince1970: 1_000_000)
-        precondition(WorkspaceRowStatus.text(network: true, fresh: ledger.fresh(origin, now: clock), probing: false,
+        precondition(WorkspaceRowStatus.text(network: true, fresh: ledger.fresh(origin, now: clock),
                                              needsSignIn: false) == "Checking…")
         func round() async {
             ledger.begin([origin])
-            precondition(WorkspaceRowStatus.text(network: true, fresh: nil, probing: ledger.probing.contains(origin),
-                                                 needsSignIn: false) == "Checking…")
+            precondition(ledger.probing.contains(origin))
+            precondition(WorkspaceRowStatus.text(network: true, fresh: nil, needsSignIn: false) == "Checking…")
             await WorkspaceReachabilityLedger.probeAll([origin], now: { clock }, prober: { await prober.probe($0) },
                                                       isCurrent: { true }) { origin, probe, at in
                 ledger.record(probe, for: origin, at: at)
@@ -49,7 +49,7 @@ private final class FakeProber: @unchecked Sendable {
         }
         func status() -> String {
             WorkspaceRowStatus.text(network: true, fresh: ledger.fresh(origin, now: clock),
-                                    probing: ledger.probing.contains(origin), needsSignIn: false)
+                                    needsSignIn: false)
         }
         await round()
         precondition(status() == "Online" && ledger.isReachable(origin, now: clock))
@@ -57,7 +57,7 @@ private final class FakeProber: @unchecked Sendable {
         precondition(ledger.liveVersion(origin, now: clock) == "0.9.57")
         // A past success alone never stays Online.
         clock += WorkspaceReachabilityLedger.freshness + 1
-        precondition(status() == "Unknown" || status() == "Checking…", "Stale success: \(status())")
+        precondition(status() == "Checking…", "Stale success: \(status())")
         precondition(!ledger.isReachable(origin, now: clock) && ledger.liveVersion(origin, now: clock) == nil)
         await round()
         precondition(status() == "Online")
@@ -74,16 +74,132 @@ private final class FakeProber: @unchecked Sendable {
     }
 
     static func verifyRowStatus() {
-        let wrong = WorkspaceHostProbe(.unknown, .wrongAddress)
-        precondition(WorkspaceRowStatus.text(network: true, fresh: wrong, probing: false, needsSignIn: false)
-                     == "Not reachable · Check the address")
-        precondition(WorkspaceRowStatus.text(network: false, fresh: nil, probing: false, needsSignIn: false)
-                     == "No network on this device")
-        precondition(WorkspaceRowStatus.text(network: true, fresh: WorkspaceHostProbe(.online, nil), probing: false,
-                                             needsSignIn: true) == "Online · Sign in")
-        precondition(WorkspaceRowStatus.text(network: true, fresh: WorkspaceHostProbe(.online, .denied), probing: false,
-                                             needsSignIn: false) == "Not reachable · Access denied")
+        func state(_ probe: WorkspaceHostProbe?, network: Bool? = true, signIn: Bool = false) -> WorkspaceRowState {
+            WorkspaceRowStatus.state(network: network, fresh: probe, needsSignIn: signIn)
+        }
+        precondition(state(nil) == .checking && state(nil, network: nil) == .checking)
+        precondition(state(nil, network: false) == .noNetwork)
+        precondition(WorkspaceRowStatus.text(network: false, fresh: nil, needsSignIn: false) == "No network")
+        precondition(state(WorkspaceHostProbe(.online, nil)) == .online)
+        precondition(state(WorkspaceHostProbe(.online, nil), signIn: true) == .onlineSignIn)
+        precondition(state(WorkspaceHostProbe(.offline, .unavailable)) == .notReachable)
+        precondition(state(WorkspaceHostProbe(.offline, .slow)) == .notReachable)
+        precondition(state(WorkspaceHostProbe(.unknown, nil)) == .notReachable)
+        // A host that answered says what it answered, never "Not reachable · ...".
+        for (issue, expected) in [(WorkspaceProblem.serviceUnavailable, WorkspaceRowState.serviceUnavailable),
+                                  (.denied, .accessDenied), (.signIn, .onlineSignIn), (.wrongAddress, .checkAddress),
+                                  (.insecure, .certificateProblem), (.offline, .noNetwork)] {
+            let actual = state(WorkspaceHostProbe(.online, issue))
+            precondition(actual == expected, "\(issue): \(actual)")
+            precondition(!actual.text.contains("Not reachable"))
+        }
+        precondition(WorkspaceRowStatus.text(network: true, fresh: WorkspaceHostProbe(.online, .denied),
+                                             needsSignIn: false) == "Access denied")
         print("PASS: the row status shows live reachability and the problem, never Current")
+    }
+
+    /// The workspace you are in: its session decides the row; a blocked session is an ordinary row again.
+    static func verifySelectedRow() {
+        func selected(_ recovery: WorkspaceRemoteRecovery?, failure: WorkspaceProblem? = nil, confirmed: Bool = true,
+                      network: Bool? = true) -> WorkspaceRowState {
+            WorkspaceRowStatus.selected(recovery: recovery, loadFailure: failure, confirmed: confirmed, network: network)
+        }
+        precondition(selected(nil) == .connected)
+        precondition(selected(nil, confirmed: false) == .connecting)
+        var lost = WorkspaceRemoteRecovery(issue: .unavailable)
+        precondition(selected(lost) == .reconnecting && selected(lost, network: false) == .waitingForNetwork)
+        precondition(selected(WorkspaceRemoteRecovery(issue: .serviceUnavailable)) == .reconnecting)
+        lost.togglePause()
+        precondition(selected(lost) == .paused && selected(lost, network: false) == .paused)
+        precondition(selected(nil, failure: .unavailable, confirmed: false) == .reconnecting)
+        precondition(selected(nil, failure: .offline, confirmed: false, network: false) == .waitingForNetwork)
+        for (issue, expected) in [(WorkspaceProblem.signIn, WorkspaceRowState.onlineSignIn), (.denied, .accessDenied),
+                                  (.wrongAddress, .checkAddress), (.insecure, .certificateProblem)] {
+            precondition(issue.blocksSession && !issue.canReconnectAutomatically)
+            // Even with a stale confirmation: no checkmark, no tint, no disconnect; Remove like any other row.
+            for state in [selected(WorkspaceRemoteRecovery(issue: issue)), selected(nil, failure: issue),
+                          selected(nil, failure: issue, confirmed: false)] {
+                precondition(state == expected && !state.isCurrent, "\(issue): \(state)")
+                precondition(state.action(removable: true) == .remove)
+            }
+            // The recovery label uses the row's words.
+            precondition(WorkspaceRemoteRecovery(issue: issue).label(network: true) == expected.text)
+        }
+        for issue in [WorkspaceProblem.offline, .unavailable, .serviceUnavailable, .slow] {
+            precondition(!issue.blocksSession)
+        }
+        var recovery = WorkspaceRemoteRecovery(issue: .serviceUnavailable)
+        precondition(recovery.label(network: true) == WorkspaceRowState.reconnecting.text)
+        precondition(recovery.label(network: false) == WorkspaceRowState.waitingForNetwork.text)
+        recovery.togglePause()
+        precondition(recovery.label(network: true) == WorkspaceRowState.paused.text)
+        print("PASS: a blocked session loses its checkmark and tint and can be removed; recovery uses the row's words")
+    }
+
+    /// Pause, then resume, after a first load that failed: the workspace loads again instead of staying
+    /// "Reconnecting…" with no verified page to watch. A confirmed session resumes its recovery in place.
+    static func verifyPauseAfterFailedFirstLoad() {
+        var recovery: WorkspaceRemoteRecovery?
+        var loadFailure: WorkspaceProblem? = .unavailable
+        var reloads = 0
+        func row() -> WorkspaceRowState {
+            WorkspaceRowStatus.selected(recovery: recovery, loadFailure: loadFailure, confirmed: false, network: true)
+        }
+        func tap() {
+            switch WorkspaceRecoveryToggle.step(recovery: recovery, loadFailure: loadFailure, confirmed: false) {
+            case .startPaused:
+                recovery = WorkspaceRemoteRecovery(issue: loadFailure!)
+                recovery?.togglePause()
+            case .pause, .resume: recovery?.togglePause()
+            case .reload:
+                recovery = nil
+                loadFailure = nil
+                reloads += 1
+            case .none: preconditionFailure("The pause button did nothing")
+            }
+        }
+        precondition(row() == .reconnecting && row().action(removable: true) == .pause)
+        tap()
+        precondition(row() == .paused && row().action(removable: true) == .resume, "\(row())")
+        tap()
+        precondition(reloads == 1 && recovery == nil && row() == .connecting, "Resume left \(row())")
+        // A confirmed session that lost its host resumes its recovery in place.
+        var lost = WorkspaceRemoteRecovery(issue: .unavailable)
+        precondition(WorkspaceRecoveryToggle.step(recovery: lost, loadFailure: nil, confirmed: true) == .pause)
+        lost.togglePause()
+        precondition(WorkspaceRecoveryToggle.step(recovery: lost, loadFailure: nil, confirmed: true) == .resume)
+        precondition(WorkspaceRecoveryToggle.step(recovery: lost, loadFailure: nil, confirmed: false) == .reload)
+        precondition(WorkspaceRecoveryToggle.step(recovery: nil, loadFailure: .signIn, confirmed: false) == .none)
+        precondition(WorkspaceRecoveryToggle.step(recovery: nil, loadFailure: nil, confirmed: true) == .none)
+        print("PASS: pause and resume after a failed first load loads the workspace again")
+    }
+
+    /// Removal: an iCloud entry leaves iCloud Keychain first; a failed delete keeps the row. Fake Keychain only.
+    static func verifyRemoval() {
+        let address = "https://attic.example"
+        let deviceToken = "hzd_" + String(repeating: "a", count: 40)
+        var deleted: [String] = []
+        let removed = WorkspaceRemoval.removeSynced(address: address, token: { _ in deviceToken },
+                                                    delete: { deleted.append($0); return true })
+        precondition(removed == .removed(revoke: deviceToken) && deleted == [address])
+        // Only a named device token is revoked, always (fire and forget); no item at all still removes the row.
+        precondition(WorkspaceRemoval.removeSynced(address: address, token: { _ in "session-token" },
+                                                   delete: { _ in true }) == .removed(revoke: nil))
+        precondition(WorkspaceRemoval.removeSynced(address: address, token: { _ in nil },
+                                                   delete: { _ in true }) == .removed(revoke: nil))
+        precondition(WorkspaceRemoval.removeSynced(address: address, token: { _ in deviceToken },
+                                                   delete: { _ in false }) == .keychainFailed)
+        // The Mac that shares this address: the sync switch is the way, not Remove (it would only rotate the token).
+        precondition(!WorkspaceRemoval.removable(address: address, publishedOrigin: address, syncOn: true))
+        precondition(WorkspaceRemoval.removable(address: address, publishedOrigin: address, syncOn: false))
+        precondition(WorkspaceRemoval.removable(address: address, publishedOrigin: "https://lab.example", syncOn: true))
+        precondition(WorkspaceRemoval.removable(address: address, publishedOrigin: "", syncOn: true))
+        precondition(WorkspaceRowState.online.action(removable: false) == nil)
+        let cloud = WorkspaceRemoval.message(name: "Attic Mini", iCloud: true)
+        precondition(cloud.contains("all your devices") && cloud.contains("still sharing its sign-in"), cloud)
+        precondition(WorkspaceRemoval.message(name: "Lab Server", iCloud: false) == "Remove Lab Server from this device?")
+        precondition(WorkspaceRemoval.keychainFailure.contains("stays"))
+        print("PASS: removing an iCloud workspace deletes its synced item and keeps the row on failure")
     }
 
     static func verifyVersionLabel() {
@@ -144,6 +260,16 @@ private final class FakeProber: @unchecked Sendable {
     }
 
     static func verifyConnectFlow() {
+        // Recovery shows `detail(at:)`; the connect sheet shows it after the title.
+        let tailnet = URL(string: "https://studio.example-net.ts.net")!
+        let other = URL(string: "https://studio.example")!
+        let advice = "Check Tailscale and make sure the host computer is awake. Heinzel will try again."
+        precondition(WorkspaceProblem.unavailable.detail(at: tailnet) == advice)
+        precondition(WorkspaceProblem.unavailable.failureText(at: tailnet) == "Workspace out of reach. " + advice)
+        precondition(WorkspaceProblem.unavailable.detail(at: other) == WorkspaceProblem.unavailable.detail)
+        precondition(WorkspaceProblem.unavailable.failureText(at: other) == "Workspace out of reach")
+        precondition(WorkspaceProblem.denied.detail(at: tailnet) == WorkspaceProblem.denied.detail)
+        print("PASS: an unreachable tailnet host gets the Tailscale advice on both failure screens")
         let flow = WorkspaceConnectFlow(address: "https://wren.example", name: "Wren")
         precondition(WorkspaceConnectFlow.finished(flow, address: flow.address, connected: true, error: nil) == nil)
         let failed = WorkspaceConnectFlow.finished(flow, address: flow.address, connected: false, error: "Timed out")
@@ -217,6 +343,9 @@ private final class FakeProber: @unchecked Sendable {
         verifyOrder()
         await verifyLiveReachability()
         verifyRowStatus()
+        verifySelectedRow()
+        verifyRemoval()
+        verifyPauseAfterFailedFirstLoad()
         verifyVersionLabel()
         verifyOnlineRowReadsItsVersionLive()
         verifyConnectFlow()
