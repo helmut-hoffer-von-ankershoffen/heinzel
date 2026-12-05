@@ -54,12 +54,14 @@ struct AttentionObject: Codable, Equatable, Sendable {
     let told: Bool
     let muted: Bool
     let skip: Bool
+    /// Nobody waits: an invitation not yet answered or a block of one's own. Small, without sound. Nil from an older hz.
+    var quiet: Bool? = nil
     var done: Done? = nil
     /// The acts hz offers now, as it names them; see `allows`.
     let can: [String]
 
     enum CodingKeys: String, CodingKey {
-        case id, rev, mode, target, nextStart = "next_start", current, next, speaker, told, muted, skip, done, can
+        case id, rev, mode, target, nextStart = "next_start", current, next, speaker, told, muted, skip, quiet, done, can
     }
 
     func allows(_ act: AttentionAct) -> Bool { can.contains(act.rawValue) }
@@ -158,7 +160,7 @@ struct AttentionPresentation: Equatable, Sendable {
         self.minutes = minutes
         self.stage = stage
         self.live = live
-        colour = !counting ? .none : stage >= 4 ? .red : stage >= 2 ? .amber : .none
+        colour = !counting || object.quiet == true ? .none : stage >= 4 ? .red : stage >= 2 ? .amber : .none
 
         if let done = object.done, done.kind != .missed {
             switch done.kind {
@@ -173,6 +175,9 @@ struct AttentionPresentation: Equatable, Sendable {
         } else if object.mode == .free {
             if object.told && stage == 0 {
                 line = "They know: you join at \(clock(object.target))."
+            } else if object.quiet == true && (stage == 2 || stage == 3) {
+                // Nobody waits: it says when, and does not press.
+                line = "\(next) in \(Self.plural(minutes))."
             } else {
                 line = ["\(next) at \(clock(object.target)).", "\(next) in \(Self.plural(minutes)).",
                         "\(Self.plural(minutes)). Time to get up.", "One minute. They are waiting.", "Now.",
@@ -230,7 +235,7 @@ struct AttentionPresentation: Equatable, Sendable {
             }
         }
         if macLocked { mac = .nothing }
-        if object.skip && object.done == nil {
+        if (object.skip && object.done == nil) || object.quiet == true {
             if mac != .nothing { mac = .silent }
             phone = .silent
         }

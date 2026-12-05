@@ -90,6 +90,9 @@ struct LiveActivityTests {
                        object(.free, done: .init(kind: .declined, at: target))] {
             precondition(AttentionNotifications.plan(silent, now: at(-10)).isEmpty)
         }
+        var invited = object(.free)
+        invited.quiet = true
+        precondition(AttentionNotifications.plan(invited, now: at(-10)).isEmpty, "an unanswered invitation never notifies")
         let center = Center()
         await AttentionNotifications.sync(object(.meetFollow), center: center, now: at(-10))
         precondition(center.pending.count == 6)

@@ -373,7 +373,7 @@ struct AttentionPreviewSheet: View {
             if let problem { Text(problem).foregroundStyle(.red) }
             HStack {
                 Button(confirm) { Task { await proceed() } }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButtonStyle()
                     .disabled(busy)
                 Button(preview.act == .decline ? "Keep" : "Cancel", role: .cancel) { dismiss() }
             }

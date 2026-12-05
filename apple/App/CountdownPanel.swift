@@ -34,7 +34,9 @@ enum CountdownForm: String, CaseIterable {
     static func of(_ object: AttentionObject, _ shown: AttentionPresentation, now: Date, opened: Bool) -> Self {
         guard shown.live else { return .done }
         let form: Self
-        if object.mode == .going {
+        if object.quiet == true {
+            form = .pill
+        } else if object.mode == .going {
             let start = Double(object.nextStart ?? object.target)
             form = now.timeIntervalSince1970 >= start - 60 ? .grown : .pill
         } else if shown.stage == 0 {
@@ -124,8 +126,13 @@ final class CountdownModel {
         now = clock()
     }
 
+    /// hz serves nothing 15 minutes after a target. One still held a minute later is one hz could not take back:
+    /// the Mac slept, or hz can't be reached.
+    static let stale: TimeInterval = 16 * 60
+
     func tick() {
         now = clock()
+        if let object, now.timeIntervalSince1970 >= Double(object.target) + Self.stale { apply(nil) }
         if hiddenAt != nil && !hiddenUntilNextStep { hiddenAt = nil }
     }
 
@@ -140,6 +147,12 @@ final class CountdownModel {
     var form: CountdownForm? {
         guard let object, let presentation else { return nil }
         return .of(object, presentation, now: now, opened: opened || choice != nil)
+    }
+
+    /// The Heinzel grows with the stage; for an invitation not yet answered he stays small and still.
+    var heinzel: CGFloat {
+        guard let object, let shown = presentation, shown.live, object.mode != .going, object.quiet != true else { return 22 }
+        return CountdownMotion.size(stage: shown.stage)
     }
 
     private var hiddenUntilNextStep: Bool {
@@ -329,7 +342,7 @@ final class CountdownModel {
 extension AttentionObject {
     fileprivate func with(muted: Bool) -> AttentionObject {
         AttentionObject(id: id, rev: rev, mode: mode, target: target, nextStart: nextStart, current: current,
-                        next: next, speaker: speaker, told: told, muted: muted, skip: skip, done: done, can: can)
+                        next: next, speaker: speaker, told: told, muted: muted, skip: skip, quiet: quiet, done: done, can: can)
     }
 }
 
@@ -483,12 +496,11 @@ struct CountdownView: View {
 
     @ViewBuilder private func content(_ object: AttentionObject, _ shown: AttentionPresentation, _ form: CountdownForm,
                                       time: TimeInterval) -> some View {
-        let counting = shown.live && object.mode != .going
         let gnome = CountdownHeinzel(
-            size: counting ? CountdownMotion.size(stage: shown.stage) : 22,
+            size: model.heinzel,
             hat: .countdownHat(object.speaker.hat),
-            motion: CountdownMotion(time: time, wink: counting && shown.stage >= 1,
-                                    wiggle: counting && shown.stage >= 3, reduced: reduced))
+            motion: CountdownMotion(time: time, wink: model.heinzel > 22 && shown.stage >= 1,
+                                    wiggle: model.heinzel > 22 && shown.stage >= 3, reduced: reduced))
         let digits = Text(shown.countdown)
             .font(.system(size: form == .centre ? 30 : form == .pill ? 15 : 20, weight: .semibold, design: .monospaced))
             .foregroundStyle(shown.colour == .red ? CountdownPalette.red
@@ -635,7 +647,7 @@ struct CountdownView: View {
                     message("Nobody is told", "New end \(Date(timeIntervalSince1970: end).formatted(date: .omitted, time: .shortened)). The countdown starts again.")
                 }
                 HStack(spacing: 6) {
-                    button(choice == .late ? "Send" : follow ? "Send and extend" : "Extend", .go,
+                    button(choice == .late ? "Send" : follow && model.tells ? "Send and extend" : "Extend", .go,
                            enabled: !model.tells || model.draft != nil) { await model.send() }
                     button("Cancel") { model.dismiss() }
                 }
