@@ -637,6 +637,25 @@ def resolve_tree() -> str:
     return subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=ROOT, text=True, timeout=30).strip()  # noqa: S607
 
 
+# The generated-file checks of `make check-fast`, which `make check-push` runs on every Python-lane push. They are also
+# an early guard, because `sm check` runs the early guards: a head it passes cannot fail the push on one of them.
+GENERATED_CHECKS = [
+    "docs=env -u HZ_SYSTEM_AGENT__SKILL_DIRS uv run python scripts/generate_docs.py --check",
+    "&design=uv run python scripts/design_tokens.py --check",
+    "&release-policy=uv run --script scripts/release_policy.py --check",
+    "&main-schedule-policy=uv run --no-sync python scripts/main_schedule_policy.py --check",
+    "&demo=uv run --script scripts/demo_tape.py --check",
+    "&attributions=uv run --quiet --script scripts/attributions.py --check",
+]
+
+
+def generated_check_commands(changed: list[str]) -> list[list[str]]:
+    """The generated-file checks, for a change the docs and web steps do not cover; Core only, no generated project."""
+    if not changed or scoped_steps(changed) is not None or not (ROOT / "scripts/main_schedule_policy.py").is_file():
+        return []
+    return [["uv", "run", "--quiet", "--script", "scripts/steps.py", *GENERATED_CHECKS]]
+
+
 def early_guard_commands(changed: list[str]) -> list[list[str]]:
     """Existing owning assertions, before preparation; none replace a full-gate step.
 
@@ -707,7 +726,8 @@ def early_guard_commands(changed: list[str]) -> list[list[str]]:
                 ["tests/integration/e2e_lane_partition_test.py", E2E_DIRECTORY, "-m", "integration"],
             ]
         )
-    return [["uv", "run", "pytest", *group, "-n", "2", "-x", "-q", "--session-timeout=120"] for group in groups]
+    commands = [["uv", "run", "pytest", *group, "-n", "2", "-x", "-q", "--session-timeout=120"] for group in groups]
+    return [*commands, *generated_check_commands(changed)]
 
 
 MODES = ("fast", "preflight", "push", "early-fast", "early-preflight")

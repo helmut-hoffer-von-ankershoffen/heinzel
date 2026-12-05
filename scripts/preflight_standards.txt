@@ -4,6 +4,8 @@ tests/unit/**/standards_test.py
 tests/unit/**/*logging_standards_test.py
 tests/unit/documentation_test.py
 tests/unit/public_api_test.py
+# The push hook's fallback when a change maps to no test (configuration, workflows): it runs this one file.
+tests/unit/scoped_checks_test.py
 # Structure ratchets: the Makefile's PUSH_RATCHETS (a test keeps them listed here).
 tests/unit/contexts_test.py
 tests/unit/cross_version_imports_test.py
