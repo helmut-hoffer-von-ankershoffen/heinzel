@@ -25,8 +25,12 @@ stay?
 Chosen option: **remove it**, because nothing left to upgrade can use it.
 
 - The `heinzel.heads.daemon_recovery` console, its kernel ports and its three recoveries are removed.
+- Also removed: the flag-only `hz ui --port` vectors of older launchers, the cleanup of servers that apps before
+  0.9.54 left, the fold of append-only check-in delivery records, the move of a tick install to the resident
+  service with the 0.9.58 unit text, the workspace menu the apps added for older servers, and the in-place update
+  shims for releases before 0.9.66. The update checks read the manifest of 0.9.66.
 - Updating from 0.9.66 or later, and talking to its servers and apps, stays supported.
-- Data that an older release wrote and nothing has rewritten since is still read where it is.
+- Removing a reader never deletes what it read: such files stay where they are, unread.
 - Recovery of an update interrupted on a current release is unchanged.
 - An installation older than 0.9.66 is not updated in place: uninstall it and install the current release. Settings
   and data stay.
