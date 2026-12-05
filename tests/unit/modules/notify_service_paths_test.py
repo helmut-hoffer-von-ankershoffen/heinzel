@@ -488,6 +488,14 @@ def test_doctor_reports_a_plain_list_beside_the_durable_marker_as_damage(setting
     assert service.resolve_stale(apply=False).resolved == 0
 
 
+def test_the_removed_recovery_stays_importable_for_a_running_older_process_and_only_refuses(settings, clock):
+    from heinzel.modules.system.notify._store import recover
+
+    service = service_for(settings, clock)
+    with pytest.raises(HeinzelError, match="hz system notify resolve"):
+        recover(service.store, clock(), apply=True)
+
+
 def test_doctor_describes_how_notices_reach_you(settings, clock):
     off = service_for(settings, clock, enabled=False)
     assert off.health()[0].detail.startswith("off")

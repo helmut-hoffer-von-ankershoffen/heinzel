@@ -938,7 +938,7 @@ class NotifyService(Notifications):
     def health(self) -> list[Check]:
         """Report durable store integrity and how notices reach you, without changing notification state."""
         if problem := self.store.integrity_problem():
-            return [Check(name="notification store", status=Status.DOWN, detail=problem, fix=integrity_fix())]
+            return [Check(name="notification store", status=Status.DOWN, detail=problem, fix=integrity_fix(problem))]
         settings = self.settings
         if not settings.enabled:
             return [Check(name="notifications", status=Status.UP, detail="off ([system.notify] enabled = false)")]

@@ -29,13 +29,16 @@ Chosen option: **remove it**, because nothing left to upgrade can use it.
   0.9.54 left, the fold of append-only check-in delivery records, the move of a tick install to the resident
   service with the 0.9.58 unit text, the workspace menu the apps added for older servers, and the in-place update
   shims for releases before 0.9.66. The update checks read the manifest of 0.9.66.
-- Also removed: the web launcher grammar of releases before 0.9.16 (the launcher transition stays, for a launcher
+- Also removed: recognising a web launcher of releases before 0.9.16 (the launcher transition stays, for a launcher
   without the recovery binding), the `heinzel.team_repository` setting and the `[workflow]`, `HZ_WORKFLOW__*` and
   `hz workflow` names, the recovery of a notice store a writer from before durable notices overwrote
   (`hz system notify recover` is now `hz system notify resolve`, which only resolves notices whose condition holds),
   the apps' message for an hz without `ui attach`, the Mac app's fallbacks for hosts before 0.9.59, the footer slot
   only apps before 0.9.58 asked for, and the band site's previous address in the apps. The web app's content
   security policy still admits that address: apps from 0.9.66 on stream the film from it.
+- A running 0.9.66 process imports two names from the new files while it finishes its update: the module
+  `lifecycle._historical_launcher` and `notify._store.recover`. Both stay importable and unused until updates no
+  longer start from a release that imports them.
 - Updating from 0.9.66 or later, and talking to its servers and apps, stays supported.
 - Removing a reader never deletes what it read: such files stay where they are, unread.
 - Recovery of an update interrupted on a current release is unchanged.

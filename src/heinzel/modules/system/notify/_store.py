@@ -5,10 +5,6 @@ too), so every change holds an exclusive lock and replaces the file at once; a c
 Notices name contracts and what failed, so the directory is 0700 and the files 0600.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.notify._models",
-]
-
 import fcntl
 import hashlib
 import json
@@ -20,10 +16,11 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import NoReturn
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
-from heinzel import CapabilityState, Notice, ResolveWhen
+from heinzel import CapabilityState, HeinzelError, Notice, ResolveWhen
 from heinzel.kernel._logging import get_logger, log_event
 
 _EVENTS = get_logger("system.notify")
@@ -487,10 +484,26 @@ def _write_private(path: Path, text: str) -> None:
         os.close(directory)
 
 
-def integrity_fix() -> str:
-    """What to do about a store whose integrity check failed: never delete its marker or rebuild replay keys."""
+def integrity_fix(_problem: str) -> str:
+    """What to do about a store whose integrity check failed: never delete its marker or rebuild replay keys.
+
+    The fix is the same for every problem; the argument stays because a running 0.9.66 process passes it.
+    """
     return (
         "Preserve the store for recovery review; "
         "use a coherent trusted backup if replay evidence is damaged. "
         "Do not delete its marker or rebuild replay keys."
     )
+
+
+def recover(*_arguments: object, **_options: object) -> NoReturn:
+    """The removed recovery of a notice list from before durable notices (ADR 0180); it only refuses.
+
+    A running 0.9.66 process imports this name with `Store` when it finishes its in-place update, so the name stays
+    until updates no longer start from such a release (`tests/unit/cross_version_imports_test.py`).
+
+    Raises:
+        HeinzelError: Always.
+    """
+    msg = "This recovery was removed. Update hz, then run `hz system notify resolve` for notices that no longer apply."
+    raise HeinzelError(msg)
