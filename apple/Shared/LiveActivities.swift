@@ -26,6 +26,8 @@ struct MeetingContent: Codable, Equatable, Sendable {
     let start: Double
     var place: String? = nil
     var join: String? = nil
+    /// The countdown object this activity counts for; the views then draw the countdown instead of the meeting.
+    var attention: AttentionObject? = nil
 
     var startDate: Date { Date(timeIntervalSince1970: start) }
 
@@ -159,6 +161,94 @@ struct WorkPresentation: Equatable {
     }
 }
 
+/// What the countdown's Live Activity says and offers (ADR 0182), from hz's object and this device's clock.
+struct CountdownPresentation: Equatable {
+    struct Button: Equatable, Identifiable {
+        let title: String
+        let act: AttentionAct
+        /// Runs from the Lock Screen without unlocking; otherwise it opens the app on a preview.
+        let inPlace: Bool
+        var id: String { act.rawValue }
+    }
+
+    enum Clock: Equatable {
+        case down(Date)
+        /// Past the target: counts up from it.
+        case up(Date)
+        case at(String)
+        case none
+    }
+
+    let shown: AttentionPresentation
+    let headline: String
+    /// Nil once the object is done or missed: then only the line shows.
+    let detail: String?
+    let clock: Clock
+    let buttons: [Button]
+    /// Said where Join will appear.
+    let waiting: String?
+    /// The mute state when hz offers muting.
+    let muted: Bool?
+    let spoken: String
+
+    /// Points of the Heinzel per stage, on the Lock Screen and in the Dynamic Island's compact form.
+    var heinzelSize: Double { counting ? [24, 30, 36, 44, 48, 48][shown.stage] : 22 }
+    var compactSize: Double { counting ? [20, 22, 24, 26, 28, 28][shown.stage] : 20 }
+    private let counting: Bool
+
+    /// Join is offered from one minute before the start.
+    static let joinLead = 60
+
+    init(_ object: AttentionObject, now: Date = .now,
+         time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) {
+        let shown = AttentionPresentation(object, now: now, time: time)
+        let target = Date(timeIntervalSince1970: TimeInterval(object.target))
+        let start = object.nextStart ?? object.target
+        let before = object.mode == .free || object.mode == .going
+        let joinable = shown.live && before && object.next?.joinURL != nil
+        let joinOpen = joinable && now.timeIntervalSince1970 >= Double(start - Self.joinLead)
+        self.shown = shown
+        counting = shown.live && object.mode != .going
+        headline = shown.live ? "\(object.speaker.name) · \(shown.line)" : shown.line
+        detail = shown.live ? shown.detail : nil
+        clock = !shown.live ? .none
+            : object.mode == .going ? .at(time(Date(timeIntervalSince1970: TimeInterval(start))))
+            : now < target ? .down(target) : .up(target)
+
+        var offered: [Button] = []
+        func offer(_ act: AttentionAct, _ title: String, inPlace: Bool = false) {
+            if object.allows(act) { offered.append(Button(title: title, act: act, inPlace: inPlace)) }
+        }
+        if shown.live {
+            if joinOpen { offered.append(Button(title: "Join", act: .join, inPlace: false)) }
+            switch object.mode {
+            case .free:
+                offer(.late, "Running late")
+                offer(.decline, "Can't attend")
+            case .meetNone:
+                offer(.ended, "Ended", inPlace: true)
+                offer(.extend, "Extend")
+            case .meetFollow:
+                if object.allows(.gonext) { offer(.gonext, "Go to next", inPlace: true) }
+                else { offer(.ended, "Ended", inPlace: true) }
+                offer(.extend, "Stay longer")
+            case .going: break
+            }
+        }
+        buttons = offered
+        waiting = joinable && !joinOpen && object.mode == .going
+            ? "Join opens at \(time(Date(timeIntervalSince1970: TimeInterval(start - Self.joinLead))))" : nil
+        muted = shown.live && object.allows(.mute) ? object.muted : nil
+        spoken = headline + (detail.map { ", \($0)" } ?? "")
+    }
+
+    /// When the system should draw the activity once more without the app: at the target, or when Join opens.
+    static func redraw(_ object: AttentionObject) -> Date {
+        let epoch = object.mode == .going ? (object.nextStart ?? object.target) - joinLead : object.target
+        return Date(timeIntervalSince1970: TimeInterval(epoch))
+    }
+}
+
 /// Where a tap on an activity goes. Join carries only the activity's id: the app reads the address from the sealed
 /// state, so no link outside it can make the app open anything.
 enum LiveRoute {
@@ -180,6 +270,21 @@ enum LiveRoute {
               validID(url.pathComponents[2]) else { return nil }
         return url.pathComponents[2]
     }
+
+    /// A countdown button that needs the app: it only ever opens a preview of the act, for the object it names.
+    static func attention(id: String, act: AttentionAct) -> URL? {
+        guard validID(id), opensApp(act) else { return nil }
+        return URL(string: "heinzel://app/attention/\(id)/\(act.rawValue)")
+    }
+
+    static func attentionAct(_ url: URL) -> (id: String, act: AttentionAct)? {
+        guard url.scheme == "heinzel", url.host == "app", url.query == nil, url.fragment == nil,
+              url.pathComponents.count == 4, url.pathComponents[1] == "attention", validID(url.pathComponents[2]),
+              let act = AttentionAct(rawValue: url.pathComponents[3]), opensApp(act) else { return nil }
+        return (url.pathComponents[2], act)
+    }
+
+    private static func opensApp(_ act: AttentionAct) -> Bool { [.join, .late, .extend, .decline].contains(act) }
 
     static func validID(_ id: String) -> Bool { id.wholeMatch(of: /[A-Za-z0-9_-]{1,64}/) != nil }
 }
