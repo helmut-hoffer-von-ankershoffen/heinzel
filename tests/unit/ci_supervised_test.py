@@ -25,8 +25,7 @@ def test_all_e2e_lanes_keep_workers_and_deadlines_and_readme_runs_only_once(suit
         assert command[:5] == ["uv", "run", "pytest", "-m", "e2e"]
         workers = "2" if sys.platform == "darwin" else "3"
         assert command[command.index("-n") + 1] == workers
-        assert command.count("--session-timeout=600") == command.count("--maxfail=50") == 1
-        assert "-x" not in command  # one round reports every failure
+        assert command.count("--session-timeout=600") == command.count("-x") == 1
     if suite in {"", "cli"}:
         assert commands[0][-1] == README
     assert commands[-1][-1] == f"--deselect={README}"
