@@ -47,7 +47,8 @@ MAX_URL = 2048
 KINDS = frozenset({"link", "text", "pdf", "image", "file"})
 FILES = frozenset({"pdf", "image", "file"})
 UNAVAILABLE = "Send to Heinzel is unavailable right now. Your item is saved; try again later."
-UNTRUSTED = "</?untrusted-data>"
+UNTRUSTED = re.compile(r"<\s*/?\s*untrusted[\s_-]*data\s*>", re.IGNORECASE)
+"""The frame's own markers in any spelling a model might read as one: case, spaces, `_` for `-`."""
 
 Answer = tuple[int, dict[str, JsonValue]]
 
@@ -96,8 +97,14 @@ def _limits(item: Manifest) -> Answer | None:
 
 
 def _data(text: str) -> str:
-    """Shared text as it may stand inside the data frame: cleaned, without the frame's own markers."""
-    return re.sub(UNTRUSTED, "", clean_text(text)).strip()
+    """Shared text as it may stand inside the data frame: cleaned, without the frame's own markers.
+
+    Removed until none is left, so a marker split by another (`</untrusted-</untrusted-data>data>`) can't rejoin.
+    """
+    text = clean_text(text)
+    while (stripped := UNTRUSTED.sub("", text)) != text:
+        text = stripped
+    return text.strip()
 
 
 def message(item: Manifest) -> str:
