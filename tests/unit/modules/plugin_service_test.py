@@ -219,6 +219,42 @@ def test_installed_first_party_classification_uses_exact_repository_not_reserved
     assert service.installed()[0].first_party is expected
 
 
+@pytest.mark.parametrize(
+    ("url", "source"),
+    [
+        ("file:///srv/example", "/srv/example#subdirectory=plugins/heinzel-clock (commit 0123456)"),
+        (
+            "https://github.com/acme-example/fork",
+            "https://github.com/acme-example/fork#subdirectory=plugins/heinzel-clock (commit 0123456)",
+        ),
+    ],
+    ids=["local", "fork"],
+)
+def test_a_local_or_fork_install_is_not_first_party_whatever_its_metadata_says(make_kernel, tmp_path, url, source):
+    class Dist:
+        name = "heinzel-clock"
+        version = "1.0.0"
+        metadata = types.MappingProxyType({})
+
+        def read_text(self, _filename):
+            vcs = {"commit_id": "0123456789abcdef"}
+            return json.dumps({"url": url, "vcs_info": vcs, "subdirectory": "plugins/heinzel-clock"})
+
+    origin = Origin("heinzel-clock", "1.0.0", builtin=False, url=_service.REPOSITORY)
+    record = ModuleRecord("clock", Module("clock", "A clock."), origin)
+    service = service_for(make_kernel, tmp_path, kernel=Kernel(make_kernel().settings, [record]))
+    service.distributions = {"heinzel-clock": Dist()}
+    [plugin] = service.installed()
+    assert (plugin.installed_from, plugin.homepage, plugin.first_party) == (source, _service.REPOSITORY, False)
+    from heinzel.modules.system.plugin._render import render_list
+
+    console = Console(record=True, width=300, file=io.StringIO())
+    console.print(render_list([plugin]))
+    shown = console.export_text()
+    assert ("/srv/example" if url.startswith("file:") else "acme-example/fork") in shown
+    assert "first-party" not in shown
+
+
 def test_adding_a_new_plugin_changes_requirements_without_refreshing_every_dependency(make_kernel, tool_env):
     assert service_for(make_kernel, tool_env).add_command("git+https://github.com/org/heinzel-new@v1.0.0") == [
         "uv", "tool", "install", "--python", PYTHON,
@@ -2711,6 +2747,38 @@ def test_git_runs_without_the_callers_git_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_DIR", str(other / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", str(other))
     assert _sources.from_local(_sources.parse(str(repository), origin="user")).revision == commit
+
+
+def test_a_local_repository_without_a_commit_says_to_commit_first(tmp_path):
+    repository = tmp_path / "heinzel-example"
+    repository.mkdir()
+    subprocess.run(["git", "init", "--quiet", str(repository)], check=True, timeout=scaled(10))
+    with pytest.raises(HeinzelError, match=r"has no commit yet.*Commit first: git -C"):
+        _sources.from_local(_sources.parse(str(repository), origin="user"))
+
+
+def test_a_local_repository_with_an_unknown_ref_names_it(tmp_path):
+    repository = tmp_path / "heinzel-example"
+    git_repository(repository, {"a.txt": "x"})
+    with pytest.raises(HeinzelError, match=r"no commit, branch or tag named 'v9\.9\.9'.*leave out @v9\.9\.9"):
+        _sources.from_local(_sources.parse(f"{repository.as_uri()}@v9.9.9", origin="user"))
+
+
+def test_a_local_collection_names_its_plugins_and_how_to_choose_a_local_one(tmp_path):
+    repository = tmp_path / "heinzel-examples"
+    entry = '[project.entry-points."heinzel.modules"]\nexample = "example"\n'
+    git_repository(
+        repository,
+        {
+            f"plugins/{name}/pyproject.toml": f'[project]\nname = "{name}"\nversion = "1.0.0"\n{entry}'
+            for name in ("heinzel-example-one", "heinzel-example-two")
+        },
+    )
+    with pytest.raises(HeinzelError) as caught:
+        _sources.from_local(_sources.parse(str(repository), origin="user"))
+    assert f"`name @ git+{repository.resolve().as_uri()}`" in str(caught.value)
+    assert "https" not in str(caught.value)
+    assert "It holds: heinzel-example-one, heinzel-example-two." in str(caught.value)
 
 
 def test_restart_web_without_a_web_service_restarts_nothing(make_kernel, tmp_path):

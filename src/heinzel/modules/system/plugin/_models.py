@@ -108,6 +108,11 @@ class PluginInfo(BaseModel):
         "(`hz system plugin add /path/to/repository`); none otherwise. It is no link: a browser can't open it.",
     )
     revision: str | None = Field(default=None, description="The git commit installed, for a git source.")
+    installed_from: str | None = Field(
+        default=None,
+        description="What it was installed from, unless from an index: a local path or a repository URL, with "
+        "`#subdirectory=` and the short git commit.",
+    )
     homepage: str | None = Field(default=None, description="Its source repository, from its metadata.")
     first_party: bool = Field(
         default=False, description="Whether its recorded origin is an official maintainer repository."

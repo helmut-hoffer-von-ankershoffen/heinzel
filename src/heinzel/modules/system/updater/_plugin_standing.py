@@ -13,6 +13,8 @@ def standing(update: "PluginUpdate") -> str:
     """
     version = update.after or "version unknown"
     checked = getattr(update, "checked", None)
+    if getattr(update, "status", None) == "skipped":
+        return f"skipped, kept at {version}: its repository was not read"
     if checked is False:
         return f"not updated ({version}): the plugin update stopped before it; newer releases not checked"
     if checked is not True or not hasattr(update, "pinned"):

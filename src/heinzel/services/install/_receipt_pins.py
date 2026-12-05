@@ -318,6 +318,33 @@ def requirements_from(raw: bytes, original: bytes, names: Sequence[str]) -> byte
         return replacement
 
 
+def requirement_replaced(raw: bytes, entry: Mapping[str, object]) -> bytes:
+    """The receipt `raw` with the one plugin requirement of `entry`'s name replaced by it, nothing else changed.
+
+    Raises:
+        HeinzelError: If there isn't exactly one such plugin requirement, or anything else would change.
+    """
+    try:
+        wanted = canonicalize_name(str(entry["name"]))
+        data = tomllib.loads(raw.decode("utf-8"))
+        document = tomlkit.parse(raw.decode("utf-8"))
+        entries = data["tool"]["requirements"]
+        found = [i for i, item in enumerate(entries) if i and canonicalize_name(str(item["name"])) == wanted]
+        if len(found) != 1:
+            raise HeinzelError(RECEIPT_ERROR)
+        table = tomlkit.inline_table()
+        cast("Any", table).update(dict(entry))
+        cast("Any", document)["tool"]["requirements"][found[0]] = table
+        entries[found[0]] = dict(entry)
+        replacement = tomlkit.dumps(document).encode("utf-8")
+        if tomllib.loads(replacement.decode("utf-8")) != data:
+            raise HeinzelError(RECEIPT_ERROR)
+    except (KeyError, IndexError, TypeError, ValueError, UnicodeError) as exc:
+        raise HeinzelError(RECEIPT_ERROR) from exc
+    else:
+        return replacement
+
+
 UNPIN_ERROR = "This plugin does not have one supported exact index pin; no requirement was changed."
 
 

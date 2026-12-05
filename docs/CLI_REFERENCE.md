@@ -2212,6 +2212,7 @@ $ hz system [OPTIONS] COMMAND [ARGS]...
 * `doctor`: Run every module&#x27;s health checks; exits...
 * `expert`: Expert mode: list every command, or just...
 * `info`: (expert) Show versions, interpreter,...
+* `keep`: Keep a plugin from git at its installed...
 * `layer`: (expert) Show the layer plugins installed...
 * `modules`: (expert) List every module and the lets it...
 * `notify`: (expert) Pop up what deserves your...
@@ -3448,6 +3449,24 @@ $ hz system info [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz system keep`
+
+Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
+
+**Usage**:
+
+```console
+$ hz system keep [OPTIONS]
+```
+
+**Options**:
+
+* `--plugin <str>`: The plugin from git to keep as installed; without it, lists the kept ones.
+* `--undo / --no-undo`: Let the plugin update again.  [default: no-undo]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz system layer`
 
 (expert) Show the layer plugins installed and the stack you are in, general to specific.
@@ -3767,7 +3786,7 @@ $ hz system plugin add [OPTIONS] {spec}
 
 **Arguments**:
 
-* `spec <str>`: A first-party plugin by name (`github`, `acme`), a PyPI package named heinzel-&lt;name&gt; (`heinzel-crm==1.2.0`), or a git repository over https (`git+https://github.com/acme-example/heinzel-crm@v1.0.0`), or a git repository on this machine: an absolute path or `~/...` (`~/Code/heinzel-crm`), or `git+file:///abs/path@v1.0.0#subdirectory=dir`; it installs the commit of the ref (else HEAD), not editable, and moving to a newer commit means adding it again. Private GitHub repositories use your gh login. If the repository&#x27;s distribution name cannot be resolved, provide its actual name in a named requirement, such as `heinzel-example @ git+https://example.com/repository`. Pass `requirement` from an earlier answer to install exactly what it showed.  [required]
+* `spec <str>`: A first-party plugin by name (`github`, `acme`), a PyPI package named heinzel-&lt;name&gt; (`heinzel-crm==1.2.0`), or a git repository over https (`git+https://github.com/acme-example/heinzel-crm@v1.0.0`), or a git repository on this machine: an absolute path or `~/...` (`~/Code/heinzel-crm`), or `git+file:///abs/path@v1.0.0#subdirectory=dir`; it installs the commit of the ref (else HEAD), not editable, and moving to a newer commit means adding it again (pull first: only what is committed is installed). A plain path works when the repository holds one plugin; from one that holds several, pick with `&quot;heinzel-&lt;name&gt; @ git+file:///abs/path&quot;` or `&quot;git+file:///abs/path#subdirectory=plugins/heinzel-&lt;name&gt;&quot;`. Private GitHub repositories use your gh login. If the repository&#x27;s distribution name cannot be resolved, provide its actual name in a named requirement, such as `heinzel-example @ git+https://example.com/repository`. Pass `requirement` from an earlier answer to install exactly what it showed.  [required]
 
 **Options**:
 
@@ -5238,6 +5257,7 @@ $ hz system update [OPTIONS]
 * `--plan <str>`: The `token` of the plan that was shown (`--preview`). The update then installs exactly that plan; if a release appeared since, it changes nothing and answers with the new plan.
 * `--preview / --no-preview`: Only show what the update would change (`plan`); nothing is installed.  [default: no-preview]
 * `--keep-pins / --no-keep-pins`: Leave plugins pinned to an exact version or a commit where they are.  [default: no-keep-pins]
+* `--skip <list[str]>`: Skip this plugin from git: it stays at its installed version, installed from its own files, and its repository is not needed; hz and the other plugins update. Repeatable. Once its repository can be read again, an update (automatic ones too) takes it from there. `hz system keep` keeps it for good.
 * `--desktop-app / --no-desktop-app`: Whether to bring an installed desktop app along with `hz app install`; `--no-desktop-app` leaves it.  [default: desktop-app]
 * `--desktop-app-restart / --no-desktop-app-restart`: Whether an open desktop app is quit and reopened so it can be replaced. `--no-desktop-app-restart` never quits it: it then installs when you quit it. The app&#x27;s own service never quits the app, whatever this says.  [default: desktop-app-restart]
 * `--daemon / --no-daemon`: Whether the daemon and the web server are restarted onto what was installed. `--no-daemon` leaves them running and says which version they still run.  [default: daemon]

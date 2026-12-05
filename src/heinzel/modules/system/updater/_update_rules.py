@@ -347,6 +347,8 @@ def plugin_step(update: PluginUpdate) -> tuple[State, str]:
     """How one plugin's step ended: updated, already new, held back at its version or taken out."""
     if update.status == "upgraded":
         return "done", f"Updated {update.before or '?'} → {update.after or '?'}"
+    if update.status == "skipped":
+        return "warn", f"Skipped: kept at {update.after or 'its version'}"
     if update.status == "unchanged":
         return ("done" if update.checked else "warn"), _sentence(standing(update))
     if update.disabled:
@@ -369,7 +371,9 @@ def with_summary(message: str, updates: list[PluginUpdate]) -> str:
     """`message` and a line for each plugin that was upgraded or failed; the unchanged ones are in the plugins."""
     lines: list[str] = []
     for update in updates:
-        if update.status == "upgraded":
+        if update.status == "skipped":
+            lines.append(f"Plugin {update.distribution}: {update.reason}")
+        elif update.status == "upgraded":
             lines.append(f"Plugin {update.distribution}: upgraded {update.before} → {update.after}.")
         elif update.status == "failed":
             lines.append(f"Plugin {update.distribution}: failed. {update.reason}")
