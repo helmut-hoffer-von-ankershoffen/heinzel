@@ -124,8 +124,7 @@ def test_failed_step_cancels_concurrent_group_and_never_starts_later_step(tmp_pa
     )
     result = subprocess.run(
         [sys.executable, str(_RUNNER), f"fail={failure}", f"&slow={slow}", f"later={later}"],
-        # CI's test targets export STEPS_KEEP_GOING, which would let the slow step run on: pin the default here.
-        env=dict(os.environ, VERBOSE="0", STEPS_KEEP_GOING="0"),
+        env=dict(os.environ, VERBOSE="0"),
         capture_output=True,
         text=True,
         timeout=scaled(8),
