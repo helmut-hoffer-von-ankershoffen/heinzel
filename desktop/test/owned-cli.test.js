@@ -201,12 +201,12 @@ test("installed binding selects only a configured absolute executable", (t) => {
   assert.throws(() => installedCli(home), /could not find/);
 });
 
-test("an older hz without `ui attach` gets a clear update message", async () => {
+test("a usage error from hz fails the start like any other failed attach", async () => {
   const child = makeChild();
   const owned = createOwnedCli({ spawn: () => child });
   const started = owned.start();
   child.finish("", 2);
-  await assert.rejects(started, /hz system update/);
+  await assert.rejects(started, error => !/too old/.test(error.message));
 });
 
 test("a service that stops answering (a crash restart: new token, bridge forgotten) settles exited for a re-attach", async () => {

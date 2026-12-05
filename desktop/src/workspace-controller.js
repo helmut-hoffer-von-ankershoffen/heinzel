@@ -12,7 +12,6 @@ export function workspaceProblem(error, stage = "probe") {
   if (/CERT|TLS|SSL/.test(code)) return "Secure connection unavailable. Ask the host to check the workspace’s HTTPS certificate.";
   if (["ENETUNREACH", "EHOSTUNREACH"].includes(code)) return "You’re offline. Connect to your network, then try again.";
   if (error?.message === "Heinzelmännchen could not find its installed local service.") return "Reinstall the local service, then select This Mac.";
-  if (error?.message?.startsWith("This hz is too old for the app.")) return "Update the local service with hz system update, then select This Mac.";
   const step = error?.stage ?? stage;
   if (step === "attach") return "The app could not attach to the local service. Run hz ui status on this computer, then try again.";
   if (error?.name === "TimeoutError") return step === "load"
@@ -27,7 +26,6 @@ export function workspaceProblem(error, stage = "probe") {
 
 /** The message for a failed app start: before the local service attached, or after it while its window opened. */
 export function startupProblem(error, attached) {
-  if (error?.message?.includes("too old")) return error.message;
   if (attached) return workspaceProblem(error, "load");
   return error?.message?.includes("too long")
     ? "The local service did not become ready within 30 seconds. Check that the installed hz command works, then try again."

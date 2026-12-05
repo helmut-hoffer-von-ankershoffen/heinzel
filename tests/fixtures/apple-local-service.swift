@@ -73,14 +73,6 @@ struct LocalServiceProbe {
             try await expectFixture(endpoint)
             return
         }
-        if CommandLine.arguments.last == "outdated" {
-            do {
-                _ = try await service.start()
-            } catch ConnectionError.outdatedCLI {
-                return
-            }
-            throw ProbeFailure.unexpectedStartup
-        }
         if CommandLine.arguments.last == "flaky" {
             // The service fails two probes, then answers again: below the threshold of three, so no loss.
             service.probeInterval = .milliseconds(100)

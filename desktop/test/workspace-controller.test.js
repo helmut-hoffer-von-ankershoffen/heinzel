@@ -48,7 +48,6 @@ test("a failed start tells the service from its window", () => {
   assert.match(startupProblem(new Error("it took too long"), false), /did not become ready within 30 seconds/);
   assert.match(startupProblem(new Error("spawn failed"), false), /could not start/);
   assert.match(startupProblem(Object.assign(new Error("slow"), { name: "TimeoutError" }), true), /window did not finish loading/);
-  assert.match(startupProblem(new Error("This hz is too old for the app."), false), /too old/);
 });
 
 test("switch verifies the explicit remote before replacing and never starts local", async () => {
