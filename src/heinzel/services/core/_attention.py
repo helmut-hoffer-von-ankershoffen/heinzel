@@ -215,11 +215,11 @@ def _can(mode: Mode, boundary: _Boundary, now: datetime) -> list[Act]:
     if mode in {"free", "going"} and joinable:
         acts.append("join")
     if mode == "free":
-        acts += ["late", "decline"]
+        acts.extend(["late", "decline"])
     elif mode == "meet-none":
-        acts += ["ended", "extend"]
+        acts.extend(["ended", "extend"])
     elif mode == "meet-follow":
-        acts += ["gonext", "extend"]
+        acts.extend(["gonext", "extend"])
     return [*acts, "mute", "skip"]
 
 
