@@ -87,7 +87,7 @@ describe("footer system health", () => {
     fireEvent.focus(trigger);
     expect(screen.getByRole("region")).toHaveTextContent("1 healthy · 2 need attention · 0 unavailable");
     expect(screen.getByRole("region")).toHaveTextContent("missing org.handle");
-    expect(screen.getByRole("region")).toHaveTextContent("Run `hz setup`");
+    expect(screen.getByRole("region")).toHaveTextContent("Run hz setup");
     const doctor = screen.getByRole("link", { name: "Open Doctor" });
     expect(doctor).toHaveAttribute("href", "/doctor");
     // Both actions are buttons of one style in the one bottom row under the divider.

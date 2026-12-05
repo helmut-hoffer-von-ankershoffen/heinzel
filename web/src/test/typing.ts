@@ -3,10 +3,10 @@
 // field writes its older state back during that commit and then sees no change: the character is gone.
 import { fireEvent } from "@testing-library/react";
 
-/** Type `value` into `field` the way the browser does, with `commit` (e.g. a rerender) landing before React reads it. */
+/** Type `value` into `field` (or pick it, in a select) the way the browser does, with `commit` (e.g. a rerender) landing before React reads it. */
 export function typeDuringCommit(field: HTMLElement, value: string, commit: () => void): void {
-  const prototype = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(field, value);
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set?.call(field, value);
   commit();
-  fireEvent.input(field);
+  if (field instanceof HTMLSelectElement) fireEvent.change(field);
+  else fireEvent.input(field);
 }

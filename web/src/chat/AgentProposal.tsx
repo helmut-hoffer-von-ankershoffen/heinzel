@@ -1,6 +1,7 @@
 // These endpoints are supplied by the revisioned, inert proposal backend. No execution or approval is implied.
 import { useEffect, useRef, useState } from "react";
 import { api, problem, type SchemaScheduledAgentProposal } from "@/api/client";
+import { StableInput, StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 
@@ -189,18 +190,20 @@ export function AgentProposal({ sessionId }: { sessionId: string }) {
             >
               <label className="block">
                 Instructions
-                <textarea
+                <StableTextarea
+                  key={pending?.request_id ?? "draft"}
                   className="block w-full rounded border bg-background p-2"
                   required
                   maxLength={4000}
                   value={contract}
                   disabled={pending !== null}
-                  onChange={(event) => setContract(event.target.value)}
+                  onValue={setContract}
                 />
               </label>
               <label className="block">
                 Maximum USD per turn
-                <input
+                <StableInput
+                  key={pending?.request_id ?? "draft"}
                   className="ml-2 rounded border bg-background p-1"
                   type="number"
                   min="0.01"
@@ -208,12 +211,13 @@ export function AgentProposal({ sessionId }: { sessionId: string }) {
                   required
                   value={budget}
                   disabled={pending !== null}
-                  onChange={(event) => setBudget(event.target.value)}
+                  onValue={setBudget}
                 />
               </label>
               <label className="block">
                 Timeout in seconds
-                <input
+                <StableInput
+                  key={pending?.request_id ?? "draft"}
                   className="ml-2 rounded border bg-background p-1"
                   type="number"
                   min="1"
@@ -222,7 +226,7 @@ export function AgentProposal({ sessionId }: { sessionId: string }) {
                   required
                   value={timeout}
                   disabled={pending !== null}
-                  onChange={(event) => setTimeoutSeconds(event.target.value)}
+                  onValue={setTimeoutSeconds}
                 />
               </label>
               <Button type="submit" disabled={saving || recovery.blocked || (error && !pending)}>

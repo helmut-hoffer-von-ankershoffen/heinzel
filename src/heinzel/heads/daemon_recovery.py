@@ -38,6 +38,15 @@ def _receipt_identity(info: os.stat_result) -> tuple[int, ...]:
     )
 
 
+def _directory_identity(info: os.stat_result) -> tuple[int, ...]:
+    """Which directory a name selects and who may change it.
+
+    Link count, size and times are left out: they move whenever any process adds or removes an entry, so an
+    ancestor shared with others (a temporary directory) would differ between two reads of the same directory.
+    """
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_uid)
+
+
 def _check_receipt_directory(descriptor: int, *, selected: bool = False) -> None:
     info = os.fstat(descriptor)
     sticky_root = info.st_uid == 0 and bool(info.st_mode & stat.S_ISVTX)
@@ -101,7 +110,7 @@ def _standard_receipt(data: Path) -> bytes:
         for child, parent, name in parents:
             info = os.fstat(child)
             entry = os.stat(name, dir_fd=parent, follow_symlinks=False)
-            if _receipt_identity(info) != _receipt_identity(entry):
+            if _directory_identity(info) != _directory_identity(entry):
                 msg = "The standard receipt directory changed during inspection."
                 raise HeinzelError(msg)
             _check_receipt_directory(child, selected=child == directory)

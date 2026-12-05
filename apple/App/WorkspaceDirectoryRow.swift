@@ -108,6 +108,8 @@ struct WorkspaceDirectoryRow: View {
     var cloud = false
     var address: String? = nil
     var localBackend = false
+    /// This Mac's own row: marked after the machine name.
+    var thisMac = false
     var removable = true
     let busy: Bool
     let open: () -> Void
@@ -121,6 +123,9 @@ struct WorkspaceDirectoryRow: View {
     private var nameLabel: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(name).font(.headline)
+            if thisMac {
+                Text("This Mac").font(.caption).foregroundStyle(.secondary)
+            }
             if cloud {
                 Image(systemName: "icloud").font(.caption2).foregroundStyle(.secondary)
                     .accessibilityLabel("Synced with iCloud")
@@ -137,6 +142,8 @@ struct WorkspaceDirectoryRow: View {
         guard let address else { return name }
         return name + ", " + address
     }
+
+    var accessibilityName: String { thisMac ? accessibleName + ", this Mac" : accessibleName }
 
     /// VoiceOver reads the same words as the row: the mark is hidden, the text carries the state.
     var accessibilityValue: String {
@@ -175,7 +182,7 @@ struct WorkspaceDirectoryRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(accessibleName)
+        .accessibilityLabel(accessibilityName)
         .accessibilityValue(accessibilityValue)
         .accessibilityAddTraits(current ? .isSelected : [])
     }
@@ -230,19 +237,6 @@ struct WorkspaceDirectoryRow: View {
                    role: action == .remove ? .destructive : nil) { perform(action) }
                 .disabled(action == .remove && busy)
         }
-    }
-}
-
-/// A heading above one group of rows: "iCloud" or "Added by you".
-struct WorkspaceDirectoryGroupHeading: View {
-    let title: String
-    var color: Color = WorkspaceRowPalette.color(.muted)
-
-    var body: some View {
-        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(color)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.leading, WorkspaceDirectoryMetrics.leadingInset)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

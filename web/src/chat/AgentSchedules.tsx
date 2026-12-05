@@ -421,6 +421,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
             )}
           </fieldset>
           <ScheduledNotificationConsent
+            key={pending?.request_id ?? "draft"}
             enabled={pending ? !!pending.notification_policy : includeNotifications}
             maxPer24h={pending?.notification_policy?.max_per_24h ?? noticeMax}
             cooldown={pending?.notification_policy?.topic_cooldown_seconds ?? noticeCooldown}

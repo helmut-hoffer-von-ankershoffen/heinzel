@@ -461,7 +461,13 @@ it("opens the inline picker from a widget and displays a routed track without st
   const request = (picker: boolean) => new CustomEvent("heinzel-album-dock", { detail: { picker }, cancelable: true });
   act(() => expect(window.dispatchEvent(request(true))).toBe(false));
   const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-  expect(await within(player).findByRole("button", { name: "Berlin Evening" })).toBeInTheDocument();
+  const row = await within(player).findByRole("button", { name: "Berlin Evening" });
+  // A row grows with a wrapped title instead of overlapping the next one, and every title starts at the same edge.
+  expect(row).toHaveClass("h-auto", "min-h-8", "justify-start", "whitespace-normal");
+  expect(row).not.toHaveClass("h-8", "justify-center");
+  // Only the list scrolls: "Done" stays, and a partly visible row fades out rather than being cut.
+  expect(row.parentElement).toHaveClass("overflow-y-auto", "pb-6");
+  expect(within(player).getByRole("button", { name: "Done" }).closest("[data-track-list]")).toBeNull();
   act(() => expect(window.dispatchEvent(request(false))).toBe(false));
   expect(within(player).queryByRole("group", { name: "Tracks" })).toBeNull();
   expect(within(player).getByText("Berlin Morning", { selector: "p" })).toBeInTheDocument();

@@ -1,5 +1,6 @@
 import { HeartPulse, RefreshCw, Stethoscope } from "lucide-react";
 import { useFooterHealth } from "@/api/resources";
+import { CodeText } from "@/components/common";
 import { FooterItem, type State } from "@/components/FooterItem";
 import { PaneAction } from "@/components/PaneActions";
 import { t } from "@/i18n";
@@ -60,8 +61,14 @@ export function HealthStatus() {
             <p className="font-medium">
               {check.module} · {check.name}
             </p>
-            <p className="break-words text-muted-foreground">{check.detail}</p>
-            {check.fix && check.fix !== check.detail && <p className="mt-0.5 break-words">{check.fix}</p>}
+            <p className="break-words text-muted-foreground">
+              <CodeText text={check.detail} />
+            </p>
+            {check.fix && check.fix !== check.detail && (
+              <p className="mt-0.5 break-words">
+                <CodeText text={check.fix} />
+              </p>
+            )}
           </div>
         ))}
         {more > 0 && <p>{more === 1 ? t("health.more.one") : t("health.more.many", { count: more })}</p>}
