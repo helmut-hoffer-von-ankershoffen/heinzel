@@ -309,11 +309,15 @@ endif
 # CI's macOS cells each run two of four sessions (INTEGRATION_SESSIONS); everything else runs halves 1 and 2.
 INTEGRATION_SESSIONS ?= 1 2
 INTEGRATION_SHARDS ?= 2
+# A CI round shows every failure, not the first one; the bound stops a broken fixture before it spends the session cap.
+MAXFAIL := --maxfail=50
+# And a failing session never keeps the next one from running.
+test-parallel test-e2e: export STEPS_KEEP_GOING = 1
 # The integration level runs as two sequential pytest sessions (--integration-half 1 and 2), each under its own cap,
 # in the one CI job, so the job names and counts stay as they were.
-test-parallel: ## Unit and integration tests on 4 workers (3 on macOS), stopping at the first failure; no coverage (the CI test matrix)
+test-parallel: ## Unit and integration tests on 4 workers (3 on macOS), reporting up to 50 failures; no coverage (the CI test matrix)
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
-	$(PARALLEL_STEPS) $(if $(filter-out integration,$(TEST_LEVELS)),"tests=$(if $(SERIAL_RETIREMENT_TEST),uv run pytest $(SERIAL_RETIREMENT_TEST) -m '($(TEST_LEVELS)) and not perf' -n 1 --max-worker-restart=0 -x -q --session-timeout=420 --durations=20 && )uv run pytest -m '($(TEST_LEVELS)) and not perf' $(if $(SERIAL_RETIREMENT_TEST),--ignore=$(SERIAL_RETIREMENT_TEST) )-n $(PARALLEL_WORKERS) -x -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) -x -q --session-timeout=420 --durations=20"))
+	$(PARALLEL_STEPS) $(if $(filter-out integration,$(TEST_LEVELS)),"tests=$(if $(SERIAL_RETIREMENT_TEST),serial=0; uv run pytest $(SERIAL_RETIREMENT_TEST) -m '($(TEST_LEVELS)) and not perf' -n 1 --max-worker-restart=0 $(MAXFAIL) -q --session-timeout=420 --durations=20 || serial=\$$?; )uv run pytest -m '($(TEST_LEVELS)) and not perf' $(if $(SERIAL_RETIREMENT_TEST),--ignore=$(SERIAL_RETIREMENT_TEST) )-n $(PARALLEL_WORKERS) $(MAXFAIL) -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20$(if $(SERIAL_RETIREMENT_TEST), && exit \$$serial)",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) $(MAXFAIL) -q --session-timeout=420 --durations=20"))
 
 commits: ## Commit messages since BASE, and $$TITLE and $$BRANCH when set: conventional, no confidential terms
 	$(STEPS) \
@@ -385,7 +389,7 @@ E2E_SUPERVISED := tests/e2e/ui_service_test.py tests/e2e/ui_service_browser_test
 E2E_WEB_CANDIDATES := $(sort $(shell grep -lE 'playwright|_browser_ready|_browser_result|_mounted|connector_bindings_test import|web_build' tests/e2e/*_test.py 2>/dev/null))
 E2E_WEB := $(filter-out $(E2E_SUPERVISED),$(E2E_WEB_CANDIDATES))
 E2E_WORKERS := $(if $(filter Darwin,$(shell uname -s)),2,3)
-E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=600 -x
+E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=600 $(MAXFAIL)
 # Keep the mounted app sweep in its existing lane when a supervised journey uses a browser helper.
 # Classifying installed-server journeys first keeps their cold starts apart from unrelated browser builds.
 # Rebalance the measured macOS browser work without changing worker counts or deadlines. A 3-CPU hosted runner needed
