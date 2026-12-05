@@ -805,9 +805,12 @@ def test_update_case_runs_one_update_and_stops_when_it_misses_the_target(monkeyp
     monkeypatch.setattr(harness, "installed_interpreter", lambda _case: "/managed/bin/python3.15")
     monkeypatch.setattr(harness, "snapshot_files", lambda _path: {"config": b"preserved"})
     monkeypatch.setattr(harness, "verify_state", lambda *_args: None)
+    monkeypatch.setattr(harness, "historical_plugin_target", lambda _case: {"version": "0.5.3"})
+    monkeypatch.setattr(harness, "wait_for_release_lookup", lambda _case, version: calls.append(("quota", version)))
+    monkeypatch.setattr(harness, "plugin_map", lambda *_args: {"heinzel-example": {"version": "0.5.2"}})
     with pytest.raises(harness.StepFailed, match=r"installed 0\.9\.69, expected 0\.9\.70"):
         harness.case_update(case)
-    assert calls == [("heinzel-example", "0.5.2", "user-plugin-version"), "hz-system-update"]
+    assert calls == [("heinzel-example", "0.5.2", "user-plugin-version"), ("quota", "0.9.66"), "hz-system-update"]
     assert user_commands == [
         ("system", "plugin", "add", "heinzel-example==0.5.2", "--confirm"),
         ("system", "plugin", "disable", "heinzel-resource"),
@@ -901,7 +904,7 @@ def test_the_update_starts_from_the_oldest_supported_app_and_no_older_command_is
     assert min(harness.FOREGROUND_UI, key=harness.release_key) == "0.9.66"
     assert set(harness.FOREGROUND_UI.values()) == {("ui", "serve")}
     source = Path(harness.__file__).read_text()
-    for removed in ("LEGACY_BRIDGE", "UPGRADES_PLUGINS_ON_ADD", "bridge", "infrastructure_sleep"):
+    for removed in ("LEGACY_BRIDGE", "UPGRADES_PLUGINS_ON_ADD", "bridge"):
         assert removed not in source
 
 
@@ -1156,7 +1159,9 @@ def test_removed_bridge_quota_option_is_refused():
 def test_case_deadline_counts_all_elapsed_time(monkeypatch, work_seconds):
     monkeypatch.setattr(harness.time, "monotonic", lambda: work_seconds)
     monkeypatch.setattr(harness, "manager_gate", lambda: None)
-    case = SimpleNamespace(started=0, steps=[], first_failure=None, check_denied=lambda: None, notes={})
+    case = SimpleNamespace(
+        started=0, infrastructure_sleep=0.0, steps=[], first_failure=None, check_denied=lambda: None, notes={}
+    )
     if work_seconds > harness.CASE_DEADLINE:
         with pytest.raises(harness.StepFailed, match="case deadline"):
             harness.Case.step(case, "original updater", lambda: pytest.fail("must not execute"))
@@ -1171,13 +1176,240 @@ def test_acceptance_dry_run_is_skipped_on_release_pull_requests_and_dispatch_sti
     assert "workflow_call:" in workflow
 
 
-def test_acceptance_workflows_pass_no_bridge_quota_window_and_keep_their_budgets():
+def test_full_acceptance_quota_window_does_not_change_sharded_budget():
     workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/acceptance.yml").read_text()
     shard = (Path(__file__).resolve().parents[2] / ".github/workflows/acceptance-sharded.yml").read_text()
     assert "--bridge-quota-wait-seconds" not in workflow
+    assert "--release-quota-wait-seconds 3900" in workflow
     assert "timeout-minutes: 240" in workflow
-    assert "--bridge-quota-wait-seconds" not in shard
+    assert "--release-quota-wait-seconds" not in shard
     assert "timeout-minutes: 15" in shard
+
+
+@pytest.mark.parametrize(
+    ("responses", "delays", "refusal"),
+    [
+        ([(1, 1010)], [], False),
+        ([(0, 1010), (1, 4610)], [11], False),
+        ([(0, 1120)], [], True),
+        ([(0, 998)], [], True),
+        ([(0, 1010), (0, 4610)], [11], True),
+    ],
+)
+def test_release_quota_wait_is_bounded(monkeypatch, responses, delays, refusal):
+    elapsed = 0
+    waits = []
+    results = iter(responses)
+
+    def sleep(delay):
+        nonlocal elapsed
+        waits.append(delay)
+        elapsed += delay
+
+    def probe(timeout, version):
+        assert 0 < timeout <= harness.RELEASE_PROBE_TIMEOUT
+        assert version == "0.9.66"
+        return next(results)
+
+    clock = SimpleNamespace(monotonic=lambda: elapsed, time=lambda: 1000 + elapsed, sleep=sleep)
+    monkeypatch.setattr(harness, "time", clock)
+    monkeypatch.setattr(harness, "_release_quota", probe)
+    evidence = {}
+    if refusal:
+        with pytest.raises(harness.Refused, match="insufficient anonymous GitHub quota"):
+            harness.verify_release_lookup_readiness("0.9.66", evidence=evidence)
+        assert evidence["remaining_after_probe"] == 0
+        assert evidence["reset_epoch"] == responses[-1][1]
+        assert evidence["sleep_seconds"] == sum(delays)
+    else:
+        result = harness.verify_release_lookup_readiness("0.9.66")
+        assert result["required_requests"] == result["remaining_after_probe"] == 1
+        assert result["sleep_seconds"] == result["elapsed_seconds"] == sum(delays)
+        assert result["reset_epoch"] == responses[-1][1]
+    assert waits == delays
+    assert next(results, None) is None
+
+
+@pytest.mark.parametrize(
+    ("status", "remaining", "content_type", "refusal"),
+    [
+        (200, "1", "application/json; charset=utf-8", None),
+        (200, "0", "application/json", None),
+        (200, "1", "application/vnd.github+json", None),
+        (200, "9", "text/html", "unexpected GitHub release response"),
+        (200, "unknown", "application/json", "quota could not be verified"),
+        (403, "0", "application/json", None),
+        (429, "0", "application/json", None),
+        (403, "9", "application/json", "rejected the anonymous probe"),
+        (302, "9", "application/json", "rejected the anonymous probe"),
+        (None, "9", "application/json", "endpoint unavailable"),
+    ],
+)
+def test_release_quota_probes_only_the_real_anonymous_release_endpoint(
+    monkeypatch, status, remaining, content_type, refusal
+):
+    headers = Message()
+    headers["Content-Type"] = content_type
+    headers["X-RateLimit-Remaining"] = remaining
+    headers["X-RateLimit-Reset"] = "1010"
+    headers["X-RateLimit-Resource"] = "core"
+
+    def open_probe(request, *, timeout):
+        assert request.full_url == (
+            "https://api.github.com/repos/helmut-hoffer-von-ankershoffen/heinzel/releases?per_page=30&page=1"
+        )
+        assert request.get_method() == "GET"
+        assert dict(request.header_items()) == {
+            "Accept": "application/vnd.github+json",
+            "Cache-control": "no-cache",
+            "User-agent": "heinzel/0.9.66",
+        }
+        assert timeout == 5
+        if status is None:
+            message = "private network diagnostic"
+            raise TimeoutError(message)
+        if status != 200:
+            raise urllib.error.HTTPError(request.full_url, status, "private response", headers, None)
+        return contextlib.nullcontext(SimpleNamespace(status=status, headers=headers))
+
+    def build_opener(proxy, redirect):
+        assert proxy.proxies == {}
+        assert redirect.redirect_request(None) is None
+        return SimpleNamespace(open=open_probe)
+
+    monkeypatch.setattr(harness.urllib.request, "build_opener", build_opener)
+    if refusal:
+        with pytest.raises(harness.Refused, match=refusal) as failure:
+            harness._release_quota(5, "0.9.66")
+        assert "private" not in str(failure.value)
+    else:
+        assert harness._release_quota(5, "0.9.66") == (int(remaining), 1010)
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "3901", "1.5", "nan"])
+def test_release_quota_cli_rejects_unbounded_wait(value):
+    with pytest.raises(SystemExit):
+        harness.parse_args(
+            [
+                "--expect-version",
+                "published",
+                "--expect-app-version",
+                "published",
+                "--release-quota-wait-seconds",
+                value,
+            ]
+        )
+
+
+@pytest.mark.parametrize("value", [None, "1", "3900"])
+def test_release_quota_cli_budget(value):
+    argv = ["--expect-version", "published", "--expect-app-version", "published"]
+    if value is not None:
+        argv += ["--release-quota-wait-seconds", value]
+    assert harness.parse_args(argv).release_quota_wait_seconds == (int(value) if value else 120)
+
+
+@pytest.mark.parametrize("oversleep", [False, True])
+def test_release_quota_long_window_records_only_bounded_sleep_credit(monkeypatch, oversleep):
+    elapsed = 0.0
+    calls = []
+
+    def sleep(delay):
+        nonlocal elapsed
+        assert delay == 3601
+        elapsed += 5000 if oversleep else delay
+
+    def probe(timeout, _version):
+        nonlocal elapsed
+        calls.append(timeout)
+        elapsed += 2  # Network work must consume workload time, never sleep credit.
+        return (0, 4602) if len(calls) == 1 else (1, 8202)
+
+    monkeypatch.setattr(
+        harness, "time", SimpleNamespace(monotonic=lambda: elapsed, time=lambda: 1000 + elapsed, sleep=sleep)
+    )
+    monkeypatch.setattr(harness, "_release_quota", probe)
+    case = SimpleNamespace(
+        ctx={"args": SimpleNamespace(release_quota_wait_seconds=3900)}, notes={}, infrastructure_sleep=0.0
+    )
+    if oversleep:
+        with pytest.raises(harness.Refused):
+            harness.wait_for_release_lookup(case, "0.9.66")
+        assert case.infrastructure_sleep == 3900
+        assert len(calls) == 1
+    else:
+        result = harness.wait_for_release_lookup(case, "0.9.66")
+        assert result["reset_epoch"] == 8202
+        assert result["remaining_after_probe"] == 1
+        assert result["elapsed_seconds"] == 3605
+        assert case.infrastructure_sleep == 3601
+        assert len(calls) == 2
+    assert case.notes["release_lookup_quota"]["sleep_seconds"] == case.infrastructure_sleep
+    assert elapsed - case.infrastructure_sleep >= 2
+
+
+@pytest.mark.parametrize("work_seconds", [2400, 2401])
+def test_release_quota_sleep_credit_keeps_original_workload_deadline(monkeypatch, work_seconds):
+    monkeypatch.setattr(harness.time, "monotonic", lambda: 3601 + work_seconds)
+    monkeypatch.setattr(harness, "manager_gate", lambda: None)
+    case = SimpleNamespace(
+        started=0,
+        infrastructure_sleep=3601,
+        steps=[],
+        first_failure=None,
+        check_denied=lambda: None,
+        notes={"release_lookup_quota": {"sleep_seconds": 999999}},
+    )
+    if work_seconds > harness.CASE_DEADLINE:
+        with pytest.raises(harness.StepFailed, match="case deadline"):
+            harness.Case.step(case, "published updater", lambda: pytest.fail("must not execute"))
+    else:
+        assert harness.Case.step(case, "published updater", lambda: "executed") == "executed"
+
+
+@pytest.mark.parametrize(("mode", "waits"), [("published", True), ("candidate", False)])
+def test_release_quota_precedes_only_the_published_update_and_does_not_mask_its_failure(monkeypatch, mode, waits):
+    steps = []
+
+    def step(name, action):
+        steps.append(name)
+        if name == "anonymous GitHub quota for the updater's release lookup":
+            return action()
+        if name == "the update the user runs":
+            message = "the update"
+            raise harness.StepFailed(message)
+        return {}
+
+    case = SimpleNamespace(
+        ctx={
+            "from_app": {"version": "0.9.66", "profile": {}, "accepted": {}, "url": "public"},
+            "update_target": {"mode": mode, "version": "0.9.70"},
+        },
+        env={},
+        provide_uv=lambda: None,
+        step=step,
+    )
+    quota = []
+    monkeypatch.setattr(harness, "app_cycle", lambda *args: None)
+    monkeypatch.setattr(harness, "wait_for_release_lookup", lambda _case, version: quota.append(version))
+    with pytest.raises(harness.StepFailed, match="the update"):
+        harness.case_update(case)
+    assert quota == (["0.9.66"] if waits else [])
+    named = "anonymous GitHub quota for the updater's release lookup"
+    assert (named in steps) is waits
+    if waits:
+        assert steps.index(named) == steps.index("the update the user runs") - 1
+
+
+def test_a_missed_core_target_names_the_release_the_updater_found():
+    def cli(_args, _label, _timeout):
+        return 0, json.dumps({"updated": True, "before": "0.9.66", "after": "0.9.66", "latest": None}), ""
+
+    case = SimpleNamespace(ctx={"update_target": {"mode": "published", "version": "0.9.70"}}, bin=Path("bin"), run=cli)
+    with pytest.raises(
+        harness.StepFailed, match=r"installed 0\.9\.66, expected 0\.9\.70 \(newest release it found: None\)"
+    ):
+        harness.run_update(case, "update", previous="0.9.66")
 
 
 @pytest.mark.parametrize("current", [False, True])
@@ -1505,7 +1737,7 @@ def test_update_serves_and_runs_offline_before_reconciliation_and_strict_noop(mo
     case = SimpleNamespace(
         ctx={
             "from_app": {"version": "0.9.66", "profile": {}, "accepted": {}, "url": "public"},
-            "update_target": {"version": "0.9.55"},
+            "update_target": {"mode": "published", "version": "0.9.55"},
         },
         env={},
         provide_uv=lambda: None,
@@ -1514,14 +1746,85 @@ def test_update_serves_and_runs_offline_before_reconciliation_and_strict_noop(mo
     monkeypatch.setattr(harness, "app_cycle", lambda *args: None)
     harness.case_update(case)
     expected = [
+        "state before the update verified",
+        "bind the current user-plugin release independently",
+        "anonymous GitHub quota for the updater's release lookup",
+        "the update the user runs",
         "installed Core bytes, interpreter, configuration and inventory after the update",
         "updated app serves the target Core's identity and frontend",
         "updated app runs offline without any profile",
-        "bind the current user-plugin release independently",
+        "the current CLI pins the user plugin to its historical version again",
         "the current updater reconciles the historical user plugin",
         "a repeated update is a no-op",
     ]
     assert steps[-len(expected) :] == expected
+
+
+def _pin_move_result(**example):
+    row = {
+        "distribution": "heinzel-example",
+        "status": "upgraded",
+        "before": "0.5.2",
+        "after": "0.5.3",
+        "disabled": False,
+        "reason": None,
+        "pinned": None,
+        "checked": True,
+    }
+    other = {
+        "distribution": "heinzel-clock",
+        "status": "upgraded",
+        "before": "0.9.13",
+        "after": "0.9.14",
+        "disabled": False,
+        "reason": None,
+        "pinned": None,
+        "checked": True,
+    }
+    return {"plugins": [{**row, **example}, other]}
+
+
+@pytest.mark.parametrize(
+    ("example", "error"),
+    [
+        ({}, None),
+        (
+            {"status": "unchanged", "after": "0.5.2"},
+            r"moved heinzel-example 0\.5\.2 -> 0\.5\.2, expected 0\.5\.2 -> 0\.5\.3",
+        ),
+        ({"after": "0.5.4"}, r"expected 0\.5\.2 -> 0\.5\.3"),
+        ({"pinned": "==0.5.3"}, "documented checked pin transition"),
+        ({"checked": False}, "documented checked pin transition"),
+        ({"disabled": True}, "failed or disabled heinzel-example"),
+        ({"reason": "Not updated"}, "failed or disabled heinzel-example"),
+    ],
+)
+def test_the_users_update_moves_the_fixture_pin_to_the_bound_release(example, error):
+    """Pins move by default since 0.9.53: the update from 0.9.66 moves the user plugin to the bound release."""
+    case = SimpleNamespace(plugins_expected={"heinzel-clock": {"enabled": True, "version": "0.9.13"}})
+    before = {"heinzel-example": {"version": "0.5.2"}, "heinzel-clock": {"version": "0.9.13"}}
+    args = (case, _pin_move_result(**example), before, "0.5.2", {"version": "0.5.3"})
+    if error:
+        with pytest.raises(harness.StepFailed, match=error):
+            harness.verify_user_plugin_pin_move(*args)
+    else:
+        harness.verify_user_plugin_pin_move(*args)
+        assert case.plugins_expected["heinzel-example"] == {"enabled": True, "version": "0.5.3"}
+
+
+@pytest.mark.parametrize(
+    ("before", "latest", "error"),
+    [
+        ({"heinzel-example": {"version": "0.5.3"}, "heinzel-clock": {}}, "0.5.3", "was not at 0.5.2 before"),
+        ({"heinzel-example": {"version": "0.5.2"}, "heinzel-clock": {}}, "0.5.2", "must be older than the bound"),
+        ({"heinzel-example": {"version": "0.5.2"}}, "0.5.3", "changed the plugin set"),
+    ],
+)
+def test_the_pin_move_refuses_a_fixture_it_cannot_prove(before, latest, error):
+    case = SimpleNamespace(plugins_expected={})
+    result = _pin_move_result(after=latest)
+    with pytest.raises(harness.StepFailed, match=error):
+        harness.verify_user_plugin_pin_move(case, result, before, "0.5.2", {"version": latest})
 
 
 def test_duplicate_distribution_identity_and_blank_record_are_refused(tmp_path):

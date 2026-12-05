@@ -38,8 +38,10 @@ Chosen option: **remove it**, because nothing left to upgrade can use it.
   security policy still admits that address: apps from 0.9.66 on stream the film from it.
 - Also removed: the token-only form of the pending-mutation marker (0.9.66 writes the process and boot with the
   token) and the update renderer's answers for models older than those of 0.9.66. Release acceptance updates from
-  the 0.9.66 app straight to the release under test: the 0.9.43 bridge and its quota wait are gone, and the harness
-  knows the foreground command of 0.9.66 and later only.
+  the 0.9.66 app straight to the release under test: the 0.9.43 bridge is gone, and the harness knows the foreground
+  command of 0.9.66 and later only. The wait for anonymous GitHub quota stays: the 0.9.66 updater asks GitHub's
+  release list once and, without quota, keeps its Core while it updates the plugins. Since 0.9.53 an update moves a
+  plugin pinned to an exact version to its newest release, so the case expects the user's plugin there.
 - Kept, because they refuse and support nothing older: the installer's answer to an app profile of the earlier
   format, and the start command's "predates this installer".
 - A running 0.9.66 process imports two names from the new files while it finishes its update: the module
