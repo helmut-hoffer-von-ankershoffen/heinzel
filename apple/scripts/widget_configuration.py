@@ -28,6 +28,8 @@ NOTIFICATIONS_ENTITLEMENTS = Path("NotificationService/NotificationService.entit
 SHARE = ("HeinzelShare", "Share/Info.plist", "team.heinzel.apple.share")
 """The share extension, checked from the moment its source or its built product exists."""
 SHARE_ENTITLEMENTS = Path("Share/Share.entitlements")
+SHARE_SWITCH = Path("distribution/ShareExtension.xcconfig")
+"""The one release switch: `HEINZEL_SHARE_IN_RELEASE = NO` leaves the extension out of signed products."""
 PUSH_KEYCHAIN = "team.heinzel.push"
 APS = "aps-environment"
 APP_MODES = ["screen-capture", "audio", "remote-notification"]
@@ -148,6 +150,14 @@ def has_share(apple: Path, objects: dict[str, Any]) -> bool:
     return (apple / SHARE[1]).parent.exists() or any(
         obj.get("isa") == "PBXNativeTarget" and obj.get("name") == SHARE[0] for obj in objects.values()
     )
+
+
+def share_released(apple: Path) -> bool:
+    """Whether signed releases carry the share extension: its source is there and the switch doesn't say NO."""
+    switch = apple / SHARE_SWITCH
+    text = switch.read_text(encoding="utf-8") if switch.is_file() else ""
+    off = re.search(r"^HEINZEL_SHARE_IN_RELEASE\s*=\s*NO\s*$", text, flags=re.MULTILINE)
+    return (apple / SHARE[1]).parent.exists() and off is None
 
 
 def check_share_source(apple: Path, objects: dict[str, Any], push: str) -> None:
@@ -277,7 +287,7 @@ def check_archive(archive: Path, build: str, revision: str) -> str:
         identities.add((cast("str", team), prefix))
     identities.add(check_notifications_archive(notifications, build, revision))
     share = app / "PlugIns/HeinzelShare.appex"
-    if (APPLE / SHARE[1]).parent.exists() or share.exists() or share.is_symlink():
+    if share_released(APPLE) or share.exists() or share.is_symlink():
         identities.add(check_share_archive(contained_path(app, "PlugIns/HeinzelShare.appex"), build, revision))
     require(len(identities) == 1, "App and widget must share a signing team and identifier prefix")
     return identities.pop()[0]

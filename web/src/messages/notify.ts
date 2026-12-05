@@ -172,6 +172,8 @@ export const notify = {
   "push.answerHelp":
     "Reply to a Heinzel from its notification, after unlocking the device. Drafts to approve open Heinzel for review.",
   "push.answers": "Can answer from notifications",
+  "push.share": "Send to Heinzel from this device",
+  "push.shareHelp": "Share a link or text to a Heinzel from the share sheet. Files, PDFs and images can't be sent yet.",
   "push.devices": "Devices",
   "push.none": "No device gets pushes yet.",
   "push.platform.ios": "iPhone or iPad",

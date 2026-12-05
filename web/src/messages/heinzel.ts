@@ -159,6 +159,8 @@ export const heinzel = {
   "durable.unavailable": "This personal conversation could not be loaded.",
   "durable.placeholder": "Message {name}",
   "durable.empty": "Say hello to {name}.",
+  "durable.shared.label": "Shared from a device",
+  "durable.shared.selected": "Selected text",
   "durable.thinking": "{name} is thinking…",
   "durable.speaker.daemon": "Background service",
   "durable.speaker.tool": "Tool activity",

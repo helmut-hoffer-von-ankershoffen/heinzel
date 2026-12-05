@@ -43,6 +43,7 @@ import { dayStarts } from "@/lib/dayTime";
 import { cn } from "@/lib/utils";
 import { AnsweredInChat } from "@/notifications/ChatChannelSettings";
 import { typed } from "@/sound/store";
+import { SharedMessage, sharedItem } from "./SharedMessage";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call;
@@ -137,7 +138,9 @@ export function grownReply(previous: string, event: StreamEvent): string {
 }
 
 /** What a row says: a tool event by a fixed line, a reply as prose, anything else as it was written. */
-function MessageText({ role, text }: { role: string; text: string }) {
+function MessageText({ role, text, id, origin }: { role: string; text: string; id?: string; origin?: string | null }) {
+  const shared = role === "user" ? sharedItem({ id, origin, text }) : null;
+  if (shared) return <SharedMessage item={shared} />;
   if (role === "tool") return <p>{t("durable.toolEvent")}</p>;
   if (role === "assistant") return <Prose>{text}</Prose>;
   return <p className="whitespace-pre-wrap">{text}</p>;
@@ -1080,7 +1083,7 @@ function DurableSessionView({
               <p className={cn("text-xs font-medium", own && "sr-only")}>
                 {speakerLabel(speaker, heinzelName, message.role)}
               </p>
-              <MessageText role={message.role} text={message.text} />
+              <MessageText role={message.role} text={message.text} id={message.id} origin={message.origin} />
               {message.status &&
                 message.status !== "completed" &&
                 !(own && (message.status === "pending" || message.id === pending?.request_id)) && (

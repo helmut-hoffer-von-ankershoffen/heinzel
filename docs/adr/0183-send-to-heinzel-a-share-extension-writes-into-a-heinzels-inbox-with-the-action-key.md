@@ -77,4 +77,8 @@ an unsigned request 401; with the feature off 404.
 ## More Information
 
 Related: [0176](0176-push-notices-through-a-heinzel-relay-end-to-end-encrypted.md) (the push registration that
-carries the key). The share extension, its outbox and the Mac Share menu and Services entry follow in the apps.
+carries the key). The apps carry it: the share extension (`apple/Share`) with an outbox in the App Group that the app
+drains under the same request id, a Mac Services entry and a drop on the menu bar item into the quick entry (sent
+there by the person, through the page), and a card in the chat. The chat does not name the device: the message does
+not carry it. Signed releases leave the extension out until its App ID has the App Group
+(`apple/distribution/ShareExtension.xcconfig`).

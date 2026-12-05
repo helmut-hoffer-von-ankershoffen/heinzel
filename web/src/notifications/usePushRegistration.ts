@@ -4,7 +4,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { keys } from "@/api/keys";
-import { askPush, isRegistration, nativePush, registerPush } from "./PushSettings";
+import { askPush, isRegistration, nativePush, registerPush, tellShares } from "./PushSettings";
 
 export const PUSH_REFRESH = "heinzel-push-refresh";
 
@@ -19,6 +19,7 @@ export function usePushRegistration() {
         const answer = await askPush(bridge, "status");
         if (!active || !isRegistration(answer)) return;
         const status = await registerPush(answer);
+        await tellShares(bridge, status.share === true);
         if (active) client.setQueryData(keys.system.notify.push, status);
       } catch {
         // The feature is off, the relay is down or the page is going: the next load tries again.

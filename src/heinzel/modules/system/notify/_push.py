@@ -280,6 +280,7 @@ class PushStatus(BaseModel):
         default_factory=list[RemovedDevice], description="Devices removed from the list, refused until allowed again."
     )
     detail: str = Field(description="How it stands, in words.")
+    share: bool = Field(default=False, description="Whether Send to Heinzel (`share_to_heinzel`) is on here.")
 
 
 def key_hint(public_key: str) -> str:

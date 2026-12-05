@@ -26,6 +26,15 @@ def require(condition: object, message: str) -> None:
         raise ValueError(message)
 
 
+def share_released() -> bool:
+    """Whether releases carry the share extension: `apple/distribution/ShareExtension.xcconfig`, the one switch."""
+    apple = Path(__file__).resolve().parents[1]
+    switch = apple / "distribution/ShareExtension.xcconfig"
+    text = switch.read_text(encoding="utf-8") if switch.is_file() else ""
+    off = re.search(r"^HEINZEL_SHARE_IN_RELEASE\s*=\s*NO\s*$", text, flags=re.MULTILINE)
+    return (apple / "Share").exists() and off is None
+
+
 def verify_metadata(  # noqa: PLR0913 - independent release and bundle inputs
     bundle_id: str,
     team: str,
@@ -174,7 +183,7 @@ def main() -> None:
         widget_build = verify_bundle(widget, WIDGET, args.team, args.version, args.revision, cloud_sign_in=cloud)
         require(app_build == widget_build, "host and widget build numbers differ")
         share = args.app / "Contents/PlugIns/HeinzelShare.appex"
-        if (Path(__file__).resolve().parents[1] / "Share").exists() or share.exists() or share.is_symlink():
+        if share_released() or share.exists() or share.is_symlink():
             require(
                 not share.is_symlink() and share.resolve(strict=True).is_relative_to(args.app.resolve(strict=True)),
                 "share extension is missing or escapes the app",

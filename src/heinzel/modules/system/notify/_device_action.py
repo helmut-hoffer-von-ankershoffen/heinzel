@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ed25519
@@ -33,7 +34,20 @@ from pydantic import JsonValue, TypeAdapter
 
 from heinzel import CurrentUser, HeinzelError, Kernel
 from heinzel.kernel._logging import get_logger, log_event
-from heinzel.modules.system.notify._push import DEVICE, NEEDS_FEATURE, ActionScope, PushDevice, Pusher, b64, unb64
+from heinzel.modules.system.notify._push import (
+    DEVICE,
+    NEEDS_FEATURE,
+    ActionScope,
+    PushDevice,
+    Pusher,
+    PushStatus,
+    b64,
+    status,
+    unb64,
+)
+
+if TYPE_CHECKING:
+    from heinzel.modules.system.notify._models import NotifySettings
 
 _EVENTS = get_logger("system.notify")
 
@@ -361,6 +375,11 @@ class DeviceActions:
         if action is None:
             return None
         return action if (action.enabled or self.feature)() else None
+
+    def status(self, push: bool, settings: "NotifySettings") -> PushStatus:
+        """How pushes stand, saying whether Send to Heinzel is connected and on here."""
+        stands = status(push, settings, self.pusher.devices(), self.pusher.removed())
+        return stands.model_copy(update={"share": self.has("share")})
 
     def without_push(self, scopes: Sequence[str]) -> list[str]:
         """The asked scopes that work with `push_notices` off: each has an action that is on by itself."""

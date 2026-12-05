@@ -881,6 +881,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             return await PushNotifications.shared.enable(
                 scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true)
         case "push-status":
+            if let on = request["share"] as? Bool { PushNotifications.shared.setShares(on, scope: notices.scope(for: endpoint)) }
             return PushNotifications.shared.status(
                 scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true)
         case "push-disable":

@@ -13613,6 +13613,12 @@ export interface components {
              * @description Devices removed from the list, refused until allowed again.
              */
             removed?: components["schemas"]["RemovedDevice"][];
+            /**
+             * Share
+             * @description Whether Send to Heinzel (`share_to_heinzel`) is on here.
+             * @default false
+             */
+            share: boolean;
         };
         /**
          * Pushed

@@ -44,6 +44,15 @@ def _allows_group(groups: object, expected: str) -> bool:
     )
 
 
+def share_released() -> bool:
+    """Whether releases carry the share extension: `apple/distribution/ShareExtension.xcconfig`, the one switch."""
+    apple = Path(__file__).resolve().parents[1]
+    switch = apple / "distribution/ShareExtension.xcconfig"
+    text = switch.read_text(encoding="utf-8") if switch.is_file() else ""
+    off = re.search(r"^HEINZEL_SHARE_IN_RELEASE\s*=\s*NO\s*$", text, flags=re.MULTILINE)
+    return (apple / "Share").exists() and off is None
+
+
 def verify_metadata(  # noqa: PLR0913 - decoded inputs from the three tools and the expected signing identity
     bundle_id: str,
     team: str,
@@ -186,7 +195,7 @@ def main() -> None:
     prefixes: set[str] = set()
     products = [(app, APP), (widget, WIDGET)]
     share = app / "Contents/PlugIns/HeinzelShare.appex"
-    if (Path(__file__).resolve().parents[1] / "Share").exists() or share.exists() or share.is_symlink():
+    if share_released() or share.exists() or share.is_symlink():
         products.append((share, SHARE))
     for bundle, bundle_id in products:
         try:

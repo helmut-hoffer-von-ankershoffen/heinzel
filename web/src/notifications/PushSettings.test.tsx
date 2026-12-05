@@ -13,6 +13,7 @@ const base: SchemaPushStatus = {
   kinds: KINDS,
   devices: [],
   detail: "No device is registered.",
+  share: false,
 };
 const PHONE = {
   device: "0f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f",
@@ -263,5 +264,28 @@ describe("PushSettings", () => {
     show({ devices: [PHONE] });
     expect(await screen.findByRole("button", { name: "Stop pushing to this device" })).toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: ANSWER })).toBeNull();
+  });
+});
+
+describe("Send to Heinzel from this device", () => {
+  const registration = { ...REGISTRATION, action_key: "B".repeat(43), action_scopes: ["attention", "share.send"] };
+  const name = "Send to Heinzel from this device";
+  const inApp = () => Object.assign(window, { heinzelDesktop: { push: vi.fn(async () => registration) } });
+
+  it("is not offered while the hz feature is off", async () => {
+    inApp();
+    show();
+    expect(await screen.findByRole("switch", { name: "Push to your devices" })).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name })).toBeNull();
+  });
+
+  it("switched off, registers without the share scope", async () => {
+    inApp();
+    const { calls, user, container } = show({ share: true });
+    await user.click(await screen.findByRole("switch", { name }));
+    await waitFor(() => expect(call(calls, "/api/system/notify/push-register")).toBeDefined());
+    const body = await call(calls, "/api/system/notify/push-register")?.clone().json();
+    expect(body?.action_scopes).toEqual(["attention"]);
+    await expectAccessible(container);
   });
 });

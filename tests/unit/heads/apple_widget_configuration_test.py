@@ -26,6 +26,8 @@ SOURCE_FILES = [
     guard.APP_ENTITLEMENTS,
     guard.NOTIFICATIONS_ENTITLEMENTS,
     Path(guard.NOTIFICATIONS[1]),
+    guard.SHARE_ENTITLEMENTS,
+    Path(guard.SHARE[1]),
     *(Path(path) for path, _ in guard.TARGETS.values()),
 ]
 SIGNED_ENTITLEMENTS = guard.signed_entitlements

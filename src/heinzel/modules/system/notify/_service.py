@@ -765,7 +765,7 @@ class NotifyService(DeviceActionPort):
         """Whether notices are pushed, which kinds, to which devices; never a token or key."""
         settings = (self._refresh_chat_settings or self._refresh_settings)()
         self.kick_push()  # Settings asks right after switching: register or remove the routes now
-        return _push.status(self.push_feature(), settings, self.pusher.devices(), self.pusher.removed())
+        return self.actions.status(self.push_feature(), settings)
 
     def push_register(
         self, *, action_key: str | None = None, action_scopes: Sequence[str] = (), **values: str

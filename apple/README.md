@@ -76,12 +76,19 @@ makes its App Store profile; `scripts/apple_devid_profiles.py OUT --only team.he
 ID profile. Assigning `group.team.heinzel.apple.activity` to the App ID is manual (developer account). The secrets are
 `HEINZEL_IOS_SHARE_PROFILE_B64` and `HEINZEL_MAC_SHARE_PROFILE_B64`.
 
-The verifiers require the extension once `apple/Share` exists: target and product `HeinzelShare`, bundle identifier
-`team.heinzel.apple.share`, `Share/Info.plist` (extension point `com.apple.share-services`, `HeinzelPushKeychainGroup`,
-`HeinzelSourceRevision`; on Mac also `HeinzelWidgetGroup` and `HeinzelWidgetEnrollmentEnabled` = NO),
-`Share/Share.entitlements` (the App Group and the push Keychain group), embedded without a platform filter. The Mac
-product is sandboxed with network client access. Mac package signing does not install the share profile yet: the change
-that adds the target must wire `HEINZEL_MAC_SHARE_PROFILE_B64`.
+The target `HeinzelShare` (`apple/Share`) takes one link or text; files, PDFs and images are refused. Debug builds
+embed it. Signed Release builds leave it out while `apple/distribution/ShareExtension.xcconfig` says
+`HEINZEL_SHARE_IN_RELEASE = NO`: it is then neither signed nor embedded, and the verifiers don't ask for it. To ship it:
+
+1. Assign the app group to the App ID in the developer account.
+2. Regenerate both share profiles with the two scripts above and store the two secrets.
+3. Pass `HEINZEL_MAC_SHARE_PROFILE_B64` to the Mac signer: `release-tag.yml`, `publish.yml` and the named list in
+   `tests/unit/macos_signer_admission_test.py` (the packaging scripts already take it; iOS passes its secret already).
+4. Set `HEINZEL_SHARE_IN_RELEASE = YES` in that file.
+
+With YES the verifiers require the extension (`Share/Info.plist`, `Share/Share.entitlements`, embedded without a
+platform filter; on Mac `Share/MacShareCloud.entitlements`, sandboxed with network client access). The Mac Services
+entry is in `App/Info.plist` regardless of the switch; it refuses while the workspace's hz has `share_to_heinzel` off.
 
 ### Meeting countdown (preview, `attention_countdown`)
 

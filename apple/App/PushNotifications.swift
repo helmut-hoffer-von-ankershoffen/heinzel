@@ -33,6 +33,7 @@ final class PushNotifications {
     private let scopesKey = "heinzelPushWorkspaces"
     private let tokenKey = "heinzelPushToken"
     private let installKey = "heinzelPushInstall"
+    private let shareKey = "heinzelShareWorkspaces"
     private var tokenWaiters: [CheckedContinuation<Data?, Never>] = []
     private var replies = PushReplyQueue()
     /// The Mac's own service listens on a new port at each launch: the app says where it is now.
@@ -121,7 +122,7 @@ final class PushNotifications {
         ]
         if paired, let key = PushKeyStore.current?.loadOrCreateActionKey(workspace: identity.workspace) {
             registration["action_key"] = key.publicKey.rawRepresentation.base64URL
-            registration["action_scopes"] = ["attention", "notice.reply", "notice.decide"]
+            registration["action_scopes"] = ["attention", "notice.reply", "notice.decide", "share.send"]
         }
         return registration
     }
@@ -143,6 +144,15 @@ final class PushNotifications {
         scopes.insert(scope)
         return registration(for: identity, token: token.map { String(format: "%02x", $0) }.joined(), paired: paired)
     }
+
+    /// What the page says its hz does with `share_to_heinzel`; off until it says so.
+    func setShares(_ on: Bool, scope: String) {
+        var workspaces = Set(defaults.stringArray(forKey: shareKey) ?? [])
+        if on { workspaces.insert(scope) } else { workspaces.remove(scope) }
+        defaults.set(workspaces.sorted(), forKey: shareKey)
+    }
+
+    func takesShares(scope: String) -> Bool { defaults.stringArray(forKey: shareKey)?.contains(scope) == true }
 
     /// What the page registers again while this workspace is on (each load, a new token); NSNull when it is off.
     func status(scope: String, paired: Bool = false) -> Any {

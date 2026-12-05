@@ -10,7 +10,14 @@ import { deviceToken } from "@/api/token";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { Switch } from "@/layout/SettingControls";
-import { answersFromNotifications, chosenScopes, isNoticeScope, setAnswersFromNotifications } from "./noticeAnswers";
+import {
+  answersFromNotifications,
+  chosenScopes,
+  isNoticeScope,
+  setAnswersFromNotifications,
+  setSharesFromDevice,
+  sharesFromDevice,
+} from "./noticeAnswers";
 
 const KINDS = ["draft", "heinzel", "failed", "doctor", "release", "plugin", "calendar"] as const;
 type Kind = (typeof KINDS)[number];
@@ -27,11 +34,18 @@ type Registration = {
   action_key?: string;
   action_scopes?: ("notice.reply" | "notice.decide" | "share.send" | "attention")[];
 };
-type PushBridge = (request: { action: "enable" | "disable" | "status"; paired?: true }) => Promise<unknown>;
+type PushBridge = (request: {
+  action: "enable" | "disable" | "status";
+  paired?: true;
+  share?: boolean;
+}) => Promise<unknown>;
 
 /** Ask the app what this device registers. A paired browser says so: only then does the app add its action key. */
 export const askPush = (bridge: PushBridge, action: "enable" | "status") =>
   bridge(deviceToken() ? { action, paired: true } : { action });
+
+/** Tell the app whether this hz takes shares, so its Mac Services entry and menu bar drop stay off otherwise. */
+export const tellShares = (bridge: PushBridge, share: boolean) => bridge({ action: "status", share });
 
 /**
  * Register this device. An action key goes with this browser's paired device token, never the session token: hz
@@ -107,7 +121,8 @@ export function PushSettings() {
       const answer = bridge && (await askPush(bridge, "status"));
       if (!isRegistration(answer)) return null;
       const answers = Boolean(answer.action_key && answer.action_scopes?.some(isNoticeScope));
-      return { device: answer.device, answers };
+      const shares = Boolean(answer.action_key && answer.action_scopes?.includes("share.send"));
+      return { device: answer.device, answers, shares };
     },
     enabled: nativePush() !== undefined,
   });
@@ -156,6 +171,25 @@ export function PushSettings() {
       setProblem(error.message);
     },
   });
+  const [shares, setShares] = useState(sharesFromDevice);
+  const share = useMutation({
+    mutationFn: async (on: boolean) => {
+      const bridge = nativePush();
+      if (!bridge) throw new Error(t("push.useApp"));
+      setSharesFromDevice(on);
+      setShares(on);
+      const registration = await askPush(bridge, "status");
+      if (!isRegistration(registration)) throw new Error(problemOf(registration) || t("push.useApp"));
+      return registerPush(registration);
+    },
+    onMutate: () => setProblem(""),
+    onSuccess: update,
+    onError: (error, on) => {
+      setSharesFromDevice(!on);
+      setShares(!on);
+      setProblem(error.message);
+    },
+  });
   const data = status.data;
   if (!data?.feature) return null;
   const toggle = (key: string, on: boolean) =>
@@ -163,7 +197,8 @@ export function PushSettings() {
       { key: `system.notify.${key}`, value: on ? "true" : "false" },
       { onSettled: () => client.invalidateQueries({ queryKey: keys.system.notify.push }) },
     );
-  const busy = save.isPending || register.isPending || forget.isPending || allow.isPending || answer.isPending;
+  const busy =
+    save.isPending || register.isPending || forget.isPending || allow.isPending || answer.isPending || share.isPending;
   return (
     <section aria-labelledby={headingId} className="mt-6 min-w-0">
       <h4 id={headingId} className="mb-1 text-ui-sm text-muted-foreground">
@@ -191,7 +226,24 @@ export function PushSettings() {
           ))}
         </ul>
       )}
-      {data.on && own.data?.answers && <AnswerRow on={answers} disabled={busy} onToggle={(on) => answer.mutate(on)} />}
+      {data.on && own.data?.answers && (
+        <SwitchRow
+          label={t("push.answer")}
+          help={t("push.answerHelp")}
+          on={answers}
+          disabled={busy}
+          onToggle={(on) => answer.mutate(on)}
+        />
+      )}
+      {data.share && own.data?.shares && (
+        <SwitchRow
+          label={t("push.share")}
+          help={t("push.shareHelp")}
+          on={shares}
+          disabled={busy}
+          onToggle={(on) => share.mutate(on)}
+        />
+      )}
       <h5 className="mt-4 text-ui-sm text-muted-foreground">{t("push.devices")}</h5>
       {data.devices.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("push.none")}</p>
@@ -269,17 +321,29 @@ export function PushSettings() {
   );
 }
 
-function AnswerRow({ on, disabled, onToggle }: { on: boolean; disabled: boolean; onToggle: (on: boolean) => void }) {
+function SwitchRow({
+  label,
+  help,
+  on,
+  disabled,
+  onToggle,
+}: {
+  label: string;
+  help: string;
+  on: boolean;
+  disabled: boolean;
+  onToggle: (on: boolean) => void;
+}) {
   const labelId = useId();
   const helpId = useId();
   return (
     <div className="flex items-center gap-6 border-b border-border/70 py-3">
       <div className="min-w-0 flex-1">
         <p id={labelId} className="text-ui">
-          {t("push.answer")}
+          {label}
         </p>
         <p id={helpId} className="mt-0.5 text-sm text-muted-foreground">
-          {t("push.answerHelp")}
+          {help}
         </p>
       </div>
       <Switch labelledBy={labelId} on={on} disabled={disabled} onToggle={() => onToggle(!on)} />
