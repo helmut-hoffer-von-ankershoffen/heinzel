@@ -11,8 +11,6 @@ A step prefixed with `&` runs concurrently with the step before it, so `"a=…" 
 together, then d. Results print in the declared order; the first failure cancels the rest of its group and stops.
 `STEPS_KEEP_GOING=1` lets every step finish and reports all failures in one pass (the pre-push hook sets it).
 Every step is killed after `STEP_TIMEOUT` seconds (default 600). `VERBOSE=1` runs everything in order and streams.
-Every finished step prints its duration, and warns when it took over 85 percent of its cap: the smaller of
-`STEP_TIMEOUT` and the one `--session-timeout` of its command.
 
 Usage: uv run --script scripts/steps.py "name=command" ["&name=command" ...]
 """
@@ -33,8 +31,6 @@ TAIL = 40
 POLL = 0.05
 STOP_GRACE = 0.5
 REAP_TIMEOUT = 2.0
-WARN_SHARE = 0.85
-SESSION_TIMEOUT = re.compile(r"--session-timeout=(\d+)")
 ANSI = re.compile(r"\x1b\x5b[0-9;?]*[A-Za-z]")  # \x5b is `[`: written out so Copier sees none of its delimiters
 # `uv run --script` points VIRTUAL_ENV at this script's own environment; steps run project commands (`uv run ...`),
 # which would warn on every step that it doesn't match the project's .venv.
@@ -85,15 +81,6 @@ class Step:
     def stop(self, note: str, code: int = -1) -> None:
         """Stop this step's owned process group; 124 marks a timeout."""
         stop_steps([self], note, code)
-
-    def warn_near_cap(self, timeout: float) -> None:
-        """Say so while a passing step still has some room, before its cap ends a run with exit 124."""
-        sessions = SESSION_TIMEOUT.findall(self.command)
-        cap = min(timeout, float(sessions[0])) if len(sessions) == 1 else timeout
-        if self.process is None or self.note == "cancelled" or self.seconds <= WARN_SHARE * cap:
-            return
-        prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") == "true" else "WARNING: "
-        print(f"{prefix}{self.name} took {self.seconds:.0f}s, over {WARN_SHARE:.0%} of its {cap:.0f}s cap", flush=True)
 
     def report(self) -> None:
         """One line, plus the tail of the output for a failure."""
@@ -178,14 +165,11 @@ def start_group(group: list[Step], interruption: Interruption, *, verbose: bool)
         step.start(verbose=verbose)
 
 
-def report_finished(group: list[Step], reported: int, timeout: float) -> int:
-    """Report the finished steps in declared order, and return how many have been reported.
-
-    Streamed (`VERBOSE`) steps have no captured output, so their report is the result and duration line alone.
-    """
+def report_finished(group: list[Step], reported: int, *, verbose: bool) -> int:
+    """Report the finished steps in declared order, and return how many have been reported."""
     while reported < len(group) and group[reported].code is not None:
-        group[reported].report()
-        group[reported].warn_near_cap(timeout)
+        if not verbose:
+            group[reported].report()
         reported += 1
     return reported
 
@@ -205,7 +189,7 @@ def run_group(
                 step.poll(timeout)
             if not keep_going and any(step.code for step in group):
                 stop_steps([step for step in group if step.code is None], "cancelled")
-            reported = report_finished(group, reported, timeout)
+            reported = report_finished(group, reported, verbose=verbose)
             time.sleep(POLL)
         return next((step.code for step in group if step.code and step.note != "cancelled"), 0) or 0
     except BaseException:

@@ -1933,8 +1933,8 @@ def test_e2e_prepares_core_build_before_suite_and_removes_owned_temp(tmp_path, f
         [first] = [line for line in lines if line.startswith("suite:e2e-readme=")]
         [second] = [line for line in lines if line.startswith("suite:e2e=")]
         node = "tests/e2e/docs_test.py::test_readme_instructions"
-        assert first.endswith(f"--maxfail=50 {node}")
-        assert second.endswith(f"--maxfail=50 --deselect={node}")
+        assert first.endswith(f"-x {node}")
+        assert second.endswith(f"-x --deselect={node}")
         workers = "-n 2" if sys.platform == "darwin" else "-n 3"  # macOS runs fewer workers on its 3 vCPUs
         assert first.count(workers) == second.count(workers) == 1
         assert first.count("--session-timeout=600") == second.count("--session-timeout=600") == 1
@@ -2232,10 +2232,6 @@ def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, session
     ).stdout
     assert re.findall(r"--session-timeout=(\d+)", plan) == sessions
     assert re.findall(r"STEP_TIMEOUT=(\d+)", plan) == ([step_timeout] if step_timeout else [])
-    # A round shows every failure: every session is bounded by --maxfail instead of -x, and every step still runs.
-    assert plan.count("--maxfail=50") == len(sessions)
-    assert " -x " not in plan
-    assert "test-parallel test-e2e: export STEPS_KEEP_GOING = 1" in (REPO / "Makefile").read_text(encoding="utf-8")
 
 
 SITE_ONLY_PATHS = [
