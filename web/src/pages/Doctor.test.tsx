@@ -16,6 +16,23 @@ describe("Doctor", () => {
     await expectAccessible(container);
   });
 
+  it("lists problems first and stacks each check in a narrow column", async () => {
+    const up = { name: "tick", status: "up", detail: "fine", fix: "" };
+    const down = { name: "runner", status: "down", detail: "gone", fix: "" };
+    const warn = { name: "profile", status: "degraded", detail: "missing", fix: "hz setup" };
+    mockApi({
+      ...shell,
+      "/api/system/doctor": { status: "down", checks: { clock: [up], org: [warn], system: [down] } },
+    });
+    renderAt("/doctor");
+    const rows = (await screen.findAllByRole("row")).slice(1);
+    expect(rows.map((row) => within(row).getAllByRole("cell")[1]?.textContent)).toEqual(["runner", "profile", "tick"]);
+    const table = screen.getByRole("table");
+    expect(table).toHaveClass("@max-3xl:block");
+    expect(table.parentElement).toHaveClass("@container");
+    expect(rows[0]).toHaveClass("@max-3xl:flex-wrap");
+  });
+
   it("copies a fix command to the clipboard", async () => {
     mockApi({ ...shell, "/api/system/doctor": doctor });
     const user = userEvent.setup();
