@@ -69,6 +69,7 @@ from heinzel.heads.web._assets import add_sounds as add_sounds
 from heinzel.heads.web._assets import font_response as font_response
 from heinzel.heads.web._assets import logo_response as logo_response
 from heinzel.heads.web._assets import sound_response as sound_response
+from heinzel.heads.web._attention import add_attention as add_attention
 from heinzel.heads.web._auto_update import AutoUpdater as AutoUpdater
 from heinzel.heads.web._auto_update import add_auto_update
 from heinzel.heads.web._chatgpt_signin import ChatGptSignIn as ChatGptSignIn

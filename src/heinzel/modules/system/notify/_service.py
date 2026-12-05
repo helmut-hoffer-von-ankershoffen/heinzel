@@ -30,6 +30,8 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from pydantic import TypeAdapter
+
 from heinzel import (
     Check,
     Config,
@@ -781,18 +783,37 @@ class NotifyService(Notifications):
     ) -> _push.PushStatus:
         """Register a device for pushes, or rotate its token; with an action key only from a paired device (ADR 0181).
 
+        With `push_notices` off, only a key for actions that are on by themselves is taken, and the relay is not asked.
+
         Raises:
             HeinzelError: If the feature is off, or the registration is malformed or refused.
         """
-        if not self.push_feature():
-            raise HeinzelError(_push.NEEDS_FEATURE)
         actions = self.actions
-        self.pusher.register(values, self._clock(), action_key, action_scopes, actions.parent(), actions.replaceable)
+        push = self.push_feature()
+        if not push and (action_key is None or not actions.without_push(action_scopes)):
+            raise HeinzelError(_push.NEEDS_FEATURE)
+        self.pusher.register(
+            values, self._clock(), action_key, action_scopes, actions.parent(), actions.replaceable, relay=push
+        )
         return self.push_status()
 
     def trust_paired(self, paired: Callable[[str, datetime], bool]) -> None:
         """Learn whether a paired device still stands, from the web head (ADR 0181)."""
         self.actions.paired = paired
+
+    def add_device_action(
+        self,
+        name: str,
+        scope: str,
+        run: Callable[[str, bytes], _device_action.Answer],
+        enabled: Callable[[], bool],
+    ) -> None:
+        """Connect the background action `name`: `run` gets the verified device's id and the signed body."""
+        self.actions.added[name] = _device_action.DeviceAction(
+            TypeAdapter(_push.ActionScope).validate_python(scope),
+            lambda device, body: run(device.device, body),
+            enabled,
+        )
 
     def has_device_action(self, name: str) -> bool:
         """Whether the background action `name` exists and push is on (ADR 0181)."""

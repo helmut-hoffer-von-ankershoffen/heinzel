@@ -6,11 +6,12 @@ colour and sound from it with their own clock.
 
 import hashlib
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from heinzel.spec._calendar import Event
 from heinzel.spec._text import clean_text
@@ -83,6 +84,27 @@ class Object(_Record):
     can: list[Act]
 
 
+class AttentionRead(BaseModel):
+    """What the countdown's read route serves."""
+
+    v: Literal[1] = 1
+    object: Object | None = None
+
+
+class AttentionAnswer(BaseModel):
+    """The HTTP status and body that answer one action."""
+
+    status: int
+    body: dict[str, JsonValue]
+
+
+class CalendarEvents(BaseModel):
+    """The events around now from the connected calendar; `provider` is None while none is connected."""
+
+    provider: str | None = None
+    events: list[Event] = Field(default_factory=list[Event])
+
+
 @dataclass(frozen=True)
 class _Boundary:
     """A meeting's end (`current` set) or a meeting's start (`current` None)."""
@@ -96,7 +118,7 @@ class _Boundary:
 def plan(
     events: list[Event],
     now: datetime,
-    state: State | None = None,
+    state: State | Iterable[State] | None = None,
     *,
     provider: str = "",
     speaker: Speaker | None = None,
@@ -104,7 +126,7 @@ def plan(
     """The one countdown object to show at an aware instant, or None.
 
     `events` must include the meetings that ended within the last `LINGER`. All-day, declined and cancelled events
-    count as absent.
+    count as absent. `state` is one record or several, each for its own object.
 
     Raises:
         ValueError: If now is not timezone-aware.
@@ -113,9 +135,11 @@ def plan(
         msg = "now must have a timezone"
         raise ValueError(msg)
     instant = now.astimezone(UTC)
+    records = [state] if isinstance(state, State) else list(state or ())
+    known = {record.id: record for record in records}
     objects: list[Object] = []
     for boundary in _boundaries(_meetings(events), instant, provider):
-        held = state if state is not None and state.id == boundary.key else None
+        held = known.get(boundary.key)
         target = _target(boundary, held)
         opened = held is not None or instant >= target - HORIZON
         if opened and instant < target + LINGER:

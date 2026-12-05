@@ -6,6 +6,7 @@ for `ProfileService` by type to learn who is acting.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.org._attention_service",
     "heinzel.modules.org._reminder_service",
     "heinzel.modules.org._reminder_worker",
 ]
@@ -41,6 +42,7 @@ from heinzel.modules.org._agenda import (
     read_week,
     status_item,
 )
+from heinzel.modules.org._attention_service import countdown_enabled, read_events, serve_act, serve_read
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
@@ -59,6 +61,7 @@ from heinzel.modules.org._reminder_service import uninstall as uninstall_reminde
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
 from heinzel.modules.org._sync import SyncItem, SyncReport, SyncService, render_sync
+from heinzel.services.core._attention import AttentionAnswer, AttentionRead, CalendarEvents
 
 
 def render_agenda(agenda: Agenda) -> RenderableType:
@@ -178,6 +181,29 @@ def calendar_reminders_status(notifications: Notifications, kernel: Kernel) -> C
     )
 
 
+# The meeting countdown. No head exposes these: the web head's own routes call them, behind the widget credential to
+# read and a device's signed request to act. The events are a read of their own, so the calendar stays optional.
+@module.operation(name="attention-events", private=True, heads=set(), requires=["calendar:read"], optional=True)
+def attention_events(calendar: Calendar, view: CapabilityView) -> CalendarEvents:
+    """The calendar events around now, for the meeting countdown."""
+    return read_events(calendar, view)
+
+
+@module.operation(private=True, heads=set())
+def attention(kernel: Kernel) -> AttentionRead:
+    """The meeting countdown to show now, if any."""
+    return serve_read(lambda: kernel.call(attention_events))
+
+
+@module.operation(name="attention-act", read_only=False, private=True, heads=set(), agents="never")
+def attention_act(
+    kernel: Kernel,
+    body: Annotated[str, Field(max_length=2048, description="The signed request body, JSON.")],
+) -> AttentionAnswer:
+    """Answer the meeting countdown; nothing is sent and the calendar is not written."""
+    return serve_act(lambda: kernel.call(attention_events), body)
+
+
 # Reminders as a task of the resident background service (ADR 0169): it runs 0126's worker cycle under the same
 # consent and maintenance locks, and retires the separate worker unit for this profile when that is unchanged.
 @module.job(resident=True, name="calendar-reminders")
@@ -192,7 +218,9 @@ def calendar_reminders(kernel: Kernel, notifications: Notifications, view: Capab
         return JobInactive(
             reason="The separate reminder service was changed outside Heinzel and still runs; doctor names it."
         )
-    run_reminders(WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected)), notifications)
+    run_reminders(
+        WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected), countdown_enabled), notifications
+    )
     return None
 
 
@@ -203,7 +231,9 @@ def calendar_reminder_worker(kernel: Kernel) -> None:
     with lifecycle(selected):
         verify_binding()
         notifications = kernel.resolve(Notifications)
-    run_reminders(WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected)), notifications)
+    run_reminders(
+        WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected), countdown_enabled), notifications
+    )
 
 
 @module.operation(heads={"cli", "mcp", "web"}, requires=["calendar:read"], optional=True)

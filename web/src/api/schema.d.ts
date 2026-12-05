@@ -13532,7 +13532,7 @@ export interface components {
              * Actions
              * @description What it may do from a notification with its action key; empty: nothing.
              */
-            actions?: ("notice.reply" | "notice.decide" | "share.send")[];
+            actions?: ("notice.reply" | "notice.decide" | "share.send" | "attention")[];
             /**
              * Device
              * @description The device's own id, random, made by the app.
@@ -19659,7 +19659,7 @@ export interface components {
              * Action Scopes
              * @description What the action key may do, each switched on separately.
              */
-            action_scopes?: ("notice.reply" | "notice.decide" | "share.send")[] | null;
+            action_scopes?: ("notice.reply" | "notice.decide" | "share.send" | "attention")[] | null;
             /**
              * Device
              * @description The device's own id, a UUID the app made.
