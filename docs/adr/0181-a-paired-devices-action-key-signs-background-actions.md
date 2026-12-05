@@ -82,8 +82,8 @@ be replayed from a log.
 - Good: the key can do less than its parent: only the switched-on scopes, only the actions registered on the route.
 - Bad: a second credential per device, in the app's Keychain; a page that only holds the session token cannot register
   one, so a Mac app page must pair before it can act from a notification.
-- Bad: the actions themselves (reply, decide with grants and the `direct` rule) still have to be built and amend 0176
-  again; until then the route has no action and answers 404.
+- Bad: a decision is offered only for a notice whose source registers its exact terms (`add_notice_decider`); until a
+  source does, a decision notice still opens the review.
 
 ### Confirmation
 
@@ -93,11 +93,14 @@ malformed or repeated headers, a full or damaged nonce store, one device's full 
 taking a key; an integration test registers a key through the web head with a
 paired device's token, refuses it with the session token, and shows the key dies with unpairing. A shared fixture in
 `apple/tests/fixtures/device-action-signed.json` holds the exact canonical form and a signature the Swift side must
-verify.
+verify. The actions' own tests refuse a second use of a grant, another device's or an expired grant, a reply over
+4,000 characters, Approve with over-long terms (Reject still allowed) and stale terms, and show the other devices'
+notice cleared after an action.
 
 ## More Information
 
 Related: [0068](0068-human-approval-proofs-and-head-parity.md) (a credential is never a human decision: an approval
 from a notification goes through the human approval path) and
 [0121](0121-confirm-each-captured-write-before-one-attempt.md) (decide re-observes the captured write). Dark behind
-`push_notices` with the rest of 0176.
+`push_notices` with the rest of 0176. The actions `reply` and `decide`, their grants and the `direct` rule are
+specified in 0176's Actions section, which this record amends.

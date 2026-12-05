@@ -10,12 +10,14 @@ from heinzel import Notifications
 
 if TYPE_CHECKING:
     from heinzel.modules.system.notify._device_action import DeviceActions
+    from heinzel.modules.system.notify._notice_actions import NoticeActions, NoticeDecider
 
 
 class DeviceActionPort(Notifications):
     """What the web head asks about background actions; the checks themselves are in `_device_action`."""
 
     actions: "DeviceActions"
+    notice_actions: "NoticeActions"
 
     def trust_paired(self, paired: Callable[[str, datetime], bool]) -> None:
         """Learn whether a paired device still stands, from the web head (ADR 0181)."""
@@ -38,3 +40,7 @@ class DeviceActionPort(Notifications):
     def device_action(self, name: str, headers: Mapping[str, str], body: bytes) -> tuple[int, dict[str, JsonValue]]:
         """Run a background action a device's action key signed (ADR 0181); refused unless every check holds."""
         return self.actions.run(name, headers, body)
+
+    def add_notice_decider(self, key_prefix: str, decider: "NoticeDecider") -> None:
+        """Let notices whose key starts with `key_prefix` be decided from a notification, through `decider`."""
+        self.notice_actions.deciders[key_prefix] = decider

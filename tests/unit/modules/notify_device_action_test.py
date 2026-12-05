@@ -495,7 +495,7 @@ def test_without_the_web_heads_word_no_key_is_replaced_or_accepted(world):
     world.service.actions.parent = lambda: "ffffffff"
     with pytest.raises(HeinzelError, match="Another paired device"):
         world.register()
-    assert world.service.device_action("reply", world.headers(), BODY)[0] == 404, "no such action yet"
+    assert world.service.device_action("reply", world.headers(), BODY)[0] == 503, "the service's own reply too"
     world.service.actions.actions = {"reply": DeviceAction("notice.reply", lambda *_: (200, {}))}
     assert world.service.device_action("reply", world.headers(), BODY)[0] == 503
 

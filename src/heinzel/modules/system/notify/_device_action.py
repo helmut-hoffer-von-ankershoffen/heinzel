@@ -303,7 +303,7 @@ class DeviceAction:
 
 
 ACTIONS: dict[str, DeviceAction] = {}
-"""None yet: the reply and decide actions come with their grants (ADR 0181)."""
+"""None by default: the notify service passes its `reply` and `decide`, which check their grants (`_notice_actions`)."""
 
 
 def paired_device(kernel: Kernel) -> str | None:
