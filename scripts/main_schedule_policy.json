@@ -207,6 +207,7 @@
     ],
     "End-to-end supervised (macos-latest)": [
       "Reuse the browsers this lockfile's Playwright installs",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=supervised"
     ],
@@ -214,11 +215,13 @@
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
       "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=supervised"
     ],
     "End-to-end web-1 (macos-latest)": [
       "Reuse the browsers this lockfile's Playwright installs",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-1"
     ],
@@ -226,11 +229,13 @@
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
       "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-1"
     ],
     "End-to-end web-2 (macos-latest)": [
       "Reuse the browsers this lockfile's Playwright installs",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-2"
     ],
@@ -238,11 +243,13 @@
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
       "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-2"
     ],
     "End-to-end web-3 (macos-latest)": [
       "Reuse the browsers this lockfile's Playwright installs",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-3"
     ],
@@ -250,6 +257,7 @@
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
       "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-3"
     ],
@@ -371,5 +379,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "810cd2cf402eed5a44ebf67b2dae093d9ce7c0a2ccdd019031193c4731ca246c"
+  "workflow_sha256": "d3fad49dfe475071808530e7d623476e3a16de9447c9f27727b2628bb2517392"
 }

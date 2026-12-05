@@ -959,3 +959,30 @@ def test_check_push_target_refuses_the_whole_suite_and_keeps_check_fast_for_huma
 )
 def test_owned_homepage_inputs_keep_existing_document_push_plan(path):
     assert scoped.scoped_steps([path]) == scoped.DOCS_STEPS
+
+
+def test_every_push_check_also_runs_the_structure_ratchets_and_sm_check_lists_them():
+    """The import graph relates no change to a whole-tree ratchet, so they failed only in CI."""
+    dry = subprocess.run(
+        ["make", "--no-print-directory", "-n", "check-push", "UNIT_TARGETS=tests/unit/ship_test.py"],
+        cwd=REPO,
+        env=scoped.hook_free_environment(),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=scaled(10),
+    ).stdout
+    [unit] = [line for line in dry.splitlines() if "unit=uv run pytest " in line]
+    listed = (REPO / "scripts/preflight_standards.txt").read_text().splitlines()
+    patterns = [line for line in listed if line and not line.startswith("#")]
+    assert all(list(REPO.glob(pattern)) for pattern in patterns)
+    covered = {path.relative_to(REPO).as_posix() for pattern in patterns for path in REPO.glob(pattern)}
+    for name in ("file_size_test", "kernel/lazy_modules_test", "modules/deferred_render_test", "testing_test"):
+        path = f"tests/unit/{name}.py"
+        assert path in unit.split()
+        assert path in covered
+    ratchets = (REPO / "Makefile").read_text().split("PUSH_RATCHETS := ", 1)[1].split("\ncheck-push", 1)[0]
+    for path in ratchets.replace("\\", " ").split():
+        assert path in unit.split()
+        assert path in covered
+    assert "PUSH_RATCHETS" not in (REPO / "template/Makefile").read_text()

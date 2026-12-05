@@ -163,7 +163,7 @@ try {
       const box = await iframe.boundingBox();
       assert.ok(box.width >= 200 && box.height >= 200, "YouTube minimum geometry");
       const frame = await (await iframe.elementHandle()).contentFrame();
-      await frame.waitForFunction(() => window.commands.includes("playVideo"));
+      await frame.waitForFunction(() => window.commands?.includes("playVideo"));
       for (const [action, command] of [
         ["Pause", "pauseVideo"],
         ["Play", "playVideo"],
