@@ -456,7 +456,7 @@ Find, add, remove, enable, disable, list and scaffold plugins.
 | List plugins changed on this machine since this server started: what a restart would load. | `hz system plugin pending` | `system_plugin_pending` | — | `GET /api/system/plugin/pending` |  | expert |
 | Read the status and result of a plugin add without repeating it. | `hz system plugin operation` | `system_plugin_operation` | — | `GET /api/system/plugin/operation` |  | expert |
 | Add the plugin in a directory on this machine, to try a plugin you are writing. | `hz system plugin develop` | — | — | — | yes | expert |
-| Remove a plugin. | `hz system plugin remove` | `system_plugin_remove` | — | `POST /api/system/plugin/remove` | yes | expert |
+| Remove a plugin; one that is recorded but not installed is only forgotten. | `hz system plugin remove` | `system_plugin_remove` | — | `POST /api/system/plugin/remove` | yes | expert |
 | Switch a plugin off without removing it, in `[hz] disabled_modules` of your user file. | `hz system plugin disable` | `system_plugin_disable` | — | `POST /api/system/plugin/disable` | yes | expert |
 | Switch a disabled plugin on again. | `hz system plugin enable` | `system_plugin_enable` | — | `POST /api/system/plugin/enable` | yes | expert |
 | List plugin changes made on this machine, oldest first: what was installed, from where, by whom. | `hz system plugin history` | `system_plugin_history` | — | `GET /api/system/plugin/history` |  | expert |
