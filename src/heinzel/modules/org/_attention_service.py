@@ -220,6 +220,8 @@ def _decide(
     taken = record.draft if request.act == "approve" else None
     drafted = request.act != "approve" and needs_draft(request.act, item)
     approvable = taken is not None and taken.id == request.draft and taken.rev == item.rev and item.done is None
+    # Who may be told can change without a new revision: the draft's act must still be offered, and still tell.
+    approvable = approvable and taken is not None and taken.act in item.can and needs_draft(taken.act, item)
     # A drafting act without its meeting is never offered; checked again so it can't fall through to a silent change.
     if (
         item.rev != request.rev

@@ -555,6 +555,17 @@ def test_an_unanswered_invitation_mails_nobody_until_it_is_accepted(writable):
     assert (writable.read()["quiet"], writable.read()["rev"]) == (False, alone["rev"] + 1)
 
 
+def test_a_draft_is_void_once_its_act_would_tell_nobody(writable):
+    writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
+    item = writable.read()
+    draft = _drafted(writable, item, "extend", minutes=5)
+    writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30).model_copy(update={"response": "pending"})]
+    unanswered = writable.read()
+    assert (unanswered["rev"], "gonext" in unanswered["can"]) == (item["rev"], False)
+    assert writable.act(unanswered, "approve", draft=draft["id"]).status_code == 409
+    assert writable.mailed == [], "the sender of an unanswered invitation is not mailed"
+
+
 def test_nobody_to_tell_offers_no_drafting_act(writable):
     writable.events = [_meeting("next", 3, 30, mine=True)]
     assert writable.read()["can"] == ["mute", "skip"], "you organise it: no organiser to tell, nothing to decline"
