@@ -149,6 +149,19 @@ def plan(
     return _select(objects, instant)
 
 
+def upcoming(events: list[Event], now: datetime, key: str, *, provider: str = "") -> Event | None:
+    """The meeting that follows the boundary `key` at an aware instant: the one late, decline and extend concern.
+
+    Raises:
+        ValueError: If now is not timezone-aware.
+    """
+    if now.tzinfo is None or now.utcoffset() is None:
+        msg = "now must have a timezone"
+        raise ValueError(msg)
+    found = (b for b in _boundaries(_meetings(events), now.astimezone(UTC), provider) if b.key == key)
+    return next((boundary.upcoming for boundary in found), None)
+
+
 def stage(item: Object, now: datetime) -> int:
     """0 to 5 for more than 5, 2, 1 and 0 minutes left, then zero and overdue; minutes round up."""
     minutes = math.ceil((item.target - now.timestamp()) / 60)
