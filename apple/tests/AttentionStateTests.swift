@@ -1,0 +1,208 @@
+import CryptoKit
+import Foundation
+
+// Standalone probe of the meeting countdown on Apple devices: hz's fixture decodes, every step of the prototype gives
+// its line, colour and sound, a signed action matches the Python fixture and the client reads each answer. No app, no
+// network.
+@main
+struct AttentionStateTests {
+    struct Signed: Decodable {
+        let label, public_key, device, method, path, nonce, body, canonical: String
+        let timestamp: Int
+        let headers: [String: String]
+    }
+
+    static let boundary = 1_796_637_600
+    static let time: @Sendable (Date) -> String = { date in
+        let minutes = 660 + (Int(date.timeIntervalSince1970) - boundary) / 60
+        return "\(minutes / 60):" + String(format: "%02d", minutes % 60)
+    }
+
+    static func main() async throws {
+        let fixtures = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "apple/tests/fixtures"
+        let data = try Data(contentsOf: URL(fileURLWithPath: fixtures + "/attention-state.json"))
+        let object = theFixtureDecodes(data)
+        everyStepOfThePrototype()
+        toldGoingDoneMutedAndSkipped()
+        try theSignedFixtureVerifies(Data(contentsOf: URL(fileURLWithPath: fixtures + "/device-action-signed.json")))
+        try await theClientReadsAndActs(object, data)
+        print("attention probe passed")
+    }
+
+    static func theFixtureDecodes(_ data: Data) -> AttentionObject {
+        let response = AttentionResponse.decode(data)!
+        let object = response.object!
+        precondition(response.draft == nil && object.id == "f6d3f0142af40ce4" && object.rev == 0)
+        precondition(object.mode == .meetFollow && object.target == boundary && object.nextStart == boundary)
+        precondition(object.current?.title == "Roadmap sync" && object.next?.place == "Room Linde")
+        precondition(object.next?.joinURL?.absoluteString == "https://meet.example.com/x")
+        precondition(object.speaker.name == "Mina" && object.done == nil && !object.muted && !object.skip && !object.told)
+        precondition(object.allows(.gonext) && object.allows(.extend) && !object.allows(.join))
+        let empty = AttentionResponse.decode(Data(#"{"v":1,"object":null}"#.utf8))!
+        precondition(empty.object == nil)
+        precondition(AttentionResponse.decode(Data(#"{"v":2,"object":null}"#.utf8)) == nil)
+        let drafted = #"{"v":1,"object":null,"draft":{"id":"d-41","to":"organiser","text":"t","effect":"decline"}}"#
+        precondition(AttentionResponse.decode(Data(drafted.utf8))!.draft?.effect == .decline)
+        return object
+    }
+
+    static func make(_ mode: AttentionMode, told: Bool = false, muted: Bool = false, skip: Bool = false,
+                     done: AttentionObject.Done? = nil, target: Int = boundary) -> AttentionObject {
+        AttentionObject(
+            id: "a1", rev: 1, mode: mode, target: target, nextStart: mode == .meetNone ? nil : boundary,
+            current: mode == .meetNone || mode == .meetFollow ? .init(title: "Roadmap sync") : nil,
+            next: mode == .meetNone ? nil : .init(title: "Supplier review", join: "https://meet.example.com/x"),
+            speaker: .init(name: "Mina", hat: "#0f766e"), told: told, muted: muted, skip: skip, done: done, can: [])
+    }
+
+    static func at(_ minute: Int, _ object: AttentionObject, locked: Bool = false) -> AttentionPresentation {
+        AttentionPresentation(object, now: Date(timeIntervalSince1970: TimeInterval(boundary + minute * 60)),
+                              macLocked: locked, time: time)
+    }
+
+    static func everyStepOfThePrototype() {
+        typealias Row = (Int, String, AttentionColour, AttentionMacSound, AttentionPhoneSound, AttentionPhoneSound)
+        // minute from the boundary, line, colour, Mac sound, iPhone sound, iPhone sound while the Mac is locked
+        let table: [(AttentionMode, [Row])] = [
+            (.free, [
+                (-10, "Supplier review at 11:00.", .none, .silent, .silent, .silent),
+                (-5, "Supplier review in 5 minutes.", .none, .chime, .sound, .sound),
+                (-2, "2 minutes. Time to get up.", .amber, .chime, .soundAndHaptic, .soundAndHaptic),
+                (-1, "One minute. They are waiting.", .amber, .ringRepeating, .sound, .sound),
+                (0, "Now.", .red, .ringOnce, .haptic, .haptic),
+                (1, "1 min late.", .red, .silent, .silent, .silent),
+                (2, "2 min late.", .red, .ringOnce, .sound, .sound),
+                (5, "Missed: Supplier review. Recorded.", .none, .silent, .silent, .silent),
+            ]),
+            (.meetNone, [
+                (-10, "Roadmap sync ends at 11:00.", .none, .silent, .silent, .silent),
+                (-5, "5 minutes left here.", .none, .silent, .silent, .haptic),
+                (-2, "2 minutes left.", .amber, .silent, .silent, .haptic),
+                (-1, "One minute left.", .amber, .silent, .silent, .silent),
+                (0, "Time is up.", .red, .silent, .haptic, .haptic),
+                (1, "1 min over time.", .red, .silent, .silent, .silent),
+                (2, "2 min over time.", .red, .silent, .silent, .silent),
+                (5, "5 min over time.", .red, .silent, .silent, .silent),
+            ]),
+            (.meetFollow, [
+                (-10, "Ends at 11:00, then Supplier review.", .none, .silent, .silent, .silent),
+                (-5, "5 minutes left here. Supplier review is next.", .none, .silent, .haptic, .haptic),
+                (-2, "2 minutes, then Supplier review.", .amber, .silent, .haptic, .haptic),
+                (-1, "One minute, then Supplier review.", .amber, .silent, .haptic, .haptic),
+                (0, "Supplier review now. Roadmap sync is over time.", .red, .silent, .haptic, .haptic),
+                (1, "1 min late for Supplier review.", .red, .silent, .silent, .silent),
+                (2, "2 min late for Supplier review.", .red, .silent, .haptic, .haptic),
+                (5, "5 min late for Supplier review.", .red, .silent, .silent, .silent),
+            ]),
+        ]
+        for (mode, rows) in table {
+            for (minute, line, colour, mac, phone, lockedPhone) in rows {
+                let shown = at(minute, make(mode))
+                precondition(shown.line == line, shown.line)
+                precondition(shown.colour == colour && shown.macSound == mac && shown.phoneSound == phone, line)
+                let locked = at(minute, make(mode), locked: true)
+                precondition(locked.macSound == .nothing && locked.phoneSound == lockedPhone, line)
+            }
+        }
+        precondition([-10, -5, -2, -1, 0, 1].map { at($0, make(.free)).stage } == [0, 1, 2, 3, 4, 5])
+        precondition(at(-5, make(.free)).countdown == "5:00" && at(0, make(.free)).countdown == "Now")
+        precondition(at(0, make(.meetNone)).countdown == "0:00" && at(2, make(.meetNone)).countdown == "+2:00")
+        // One cue per step, not one per minute inside a step.
+        precondition(at(-5, make(.free)).cue == at(-3, make(.free)).cue)
+        precondition(at(1, make(.free)).cue != at(2, make(.free)).cue)
+    }
+
+    static func toldGoingDoneMutedAndSkipped() {
+        let later = boundary + 600
+        precondition(at(0, make(.free, told: true, target: later)).line == "They know: you join at 11:10.")
+        precondition(at(0, make(.meetFollow, told: true)).line == "Time is up. They expect you now.")
+        precondition(at(0, make(.meetFollow, told: true)).detail == "next: Supplier review · 11:00 · told: you join 11:00")
+        precondition(at(0, make(.meetNone)).detail == "Roadmap sync · nothing after")
+        precondition(at(0, make(.free)).detail == "Supplier review · 11:00 · video call")
+        let going = at(-2, make(.going))
+        precondition(going.line == "You are on your way to Supplier review." && going.countdown == "11:00")
+        precondition(going.colour == .none && going.macSound == .silent && going.phoneSound == .silent)
+        precondition(at(0, make(.going)).line == "Supplier review has started.")
+        for (kind, line) in [(AttentionObject.Done.Kind.joined, "Joined Supplier review."),
+                             (.declined, "Declined Supplier review."), (.ended, "Roadmap sync ended 10:58."),
+                             (.missed, "Missed: Supplier review. Recorded.")] {
+            let shown = at(0, make(.meetFollow, done: .init(kind: kind, at: boundary - 120)))
+            precondition(shown.line == line && !shown.live && shown.phoneSound == .silent, shown.line)
+        }
+        let muted = at(-2, make(.free, muted: true))
+        precondition(muted.macSound == .muted && muted.phoneSound == .muted)
+        let skipped = at(-2, make(.free, skip: true))
+        precondition(skipped.macSound == .silent && skipped.phoneSound == .silent && skipped.live)
+    }
+
+    static func theSignedFixtureVerifies(_ data: Data) throws {
+        let fixture = try JSONDecoder().decode(Signed.self, from: data)
+        let key = try Curve25519.Signing.PrivateKey(
+            rawRepresentation: Data(SHA256.hash(data: Data(fixture.label.utf8))))
+        let signer = DeviceActionSigner(device: fixture.device, signing: key)
+        precondition(signer.publicKey == fixture.public_key)
+        let message = DeviceActionSigner.canonical(
+            device: fixture.device, method: fixture.method.lowercased(), path: fixture.path,
+            timestamp: fixture.timestamp, nonce: fixture.nonce, body: Data(fixture.body.utf8))
+        precondition(message == Data(fixture.canonical.utf8))
+        let theirs = Data(base64URL: fixture.headers["Heinzel-Signature"]!)!
+        precondition(key.publicKey.isValidSignature(theirs, for: message))
+        // CryptoKit salts Ed25519 signatures: ours differs in bytes and still verifies.
+        var headers = try signer.headers(
+            method: fixture.method, path: fixture.path, body: Data(fixture.body.utf8),
+            now: Date(timeIntervalSince1970: TimeInterval(fixture.timestamp)), nonce: fixture.nonce)
+        let ours = headers.removeValue(forKey: "Heinzel-Signature")!
+        precondition(ours.count == 86 && key.publicKey.isValidSignature(Data(base64URL: ours)!, for: message))
+        precondition(headers == fixture.headers.filter { $0.key != "Heinzel-Signature" })
+        let nonce = DeviceActionSigner.nonce()
+        precondition(nonce.count == 22 && nonce != DeviceActionSigner.nonce())
+    }
+
+    static func answering(_ status: Int, _ body: Data) -> AttentionClient.Perform {
+        { request in
+            (body, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    static func theClientReadsAndActs(_ object: AttentionObject, _ body: Data) async throws {
+        let origin = URL(string: "https://hz.example")!
+        for refused in ["http://hz.example", "https://a@hz.example", "https://hz.example/x", "file:///x"] {
+            precondition(AttentionClient(origin: URL(string: refused)!) == nil, refused)
+        }
+        precondition(AttentionClient(origin: URL(string: "http://127.0.0.1:8000")!) != nil)
+        precondition(AttentionClient.pollInterval(object) == 15 && AttentionClient.pollInterval(nil) == 60)
+        let client = AttentionClient(origin: origin)!
+        let read = client.readRequest(token: "t", workspaceID: "w")
+        precondition(read.url?.absoluteString == "https://hz.example/api/_web/attention")
+        precondition(read.value(forHTTPHeaderField: "Authorization") == "Bearer t")
+        precondition(read.value(forHTTPHeaderField: "X-Hz-Workspace-Id") == "w")
+
+        let signer = DeviceActionSigner(device: "0f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f", signing: .init())
+        let acted = try client.actRequest(.mute(object, on: true), signer: signer)
+        precondition(acted.url?.path == "/api/_web/device-action/attention" && acted.httpMethod == "POST")
+        precondition(acted.value(forHTTPHeaderField: "Authorization") == nil)
+        precondition(String(decoding: acted.httpBody!, as: UTF8.self)
+            == #"{"act":"mute","id":"f6d3f0142af40ce4","on":true,"rev":0}"#)
+        let extended = try client.actRequest(.extend(object, minutes: 5), signer: signer)
+        precondition(String(decoding: extended.httpBody!, as: UTF8.self)
+            == #"{"act":"extend","id":"f6d3f0142af40ce4","minutes":5,"rev":0}"#)
+
+        let response = AttentionResponse.decode(body)!
+        func make(_ status: Int) -> AttentionClient {
+            AttentionClient(origin: origin, perform: answering(status, body))!
+        }
+        for (status, outcome) in [(200, AttentionReadOutcome.received(response)), (401, .rejected), (404, .off),
+                                  (500, .unavailable)] {
+            let got = await make(status).read(token: "t", workspaceID: "w")
+            precondition(got == outcome, "\(status)")
+        }
+        for (status, outcome) in [(200, AttentionActOutcome.done(response)), (409, .stale(response)), (404, .unknown),
+                                  (401, .refused(401))] {
+            let got = await make(status).act(.goNext(object), signer: signer)
+            precondition(got == outcome, "\(status)")
+        }
+        let offline = AttentionClient(origin: origin, perform: { _ in throw URLError(.notConnectedToInternet) })!
+        let lost = await offline.act(.ended(object), signer: signer)
+        precondition(lost == .unconfirmed)
+    }
+}

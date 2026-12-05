@@ -1,0 +1,238 @@
+import Foundation
+
+/// The meeting countdown as hz serves it (`GET /api/_web/attention`) and what a client shows for it at a given
+/// instant. hz keeps the object with absolute times; stage, line, colour and sound come from this device's clock, so
+/// no per-step push is needed. Lines and the sound table are the ones of the attention prototype.
+enum AttentionMode: String, Codable, Sendable {
+    case free, going
+    case meetNone = "meet-none"
+    case meetFollow = "meet-follow"
+}
+
+enum AttentionAct: String, Codable, Sendable, CaseIterable {
+    case join, late, decline, ended, gonext, extend, mute, skip
+}
+
+struct AttentionObject: Codable, Equatable, Sendable {
+    struct Current: Codable, Equatable, Sendable { let title: String }
+
+    struct Next: Codable, Equatable, Sendable {
+        let title: String
+        var place: String? = nil
+        var join: String? = nil
+
+        /// Only a plain https address is ever offered as a link to join.
+        var joinURL: URL? {
+            guard let join, let url = URL(string: join), url.scheme == "https",
+                  url.host?.isEmpty == false, url.user == nil, url.password == nil else { return nil }
+            return url
+        }
+    }
+
+    struct Speaker: Codable, Equatable, Sendable {
+        let name: String
+        let hat: String
+    }
+
+    struct Done: Codable, Equatable, Sendable {
+        enum Kind: String, Codable, Sendable { case joined, declined, ended, missed }
+        let kind: Kind
+        let at: Int
+    }
+
+    let id: String
+    let rev: Int
+    let mode: AttentionMode
+    /// Epoch seconds the clock counts to.
+    let target: Int
+    var nextStart: Int? = nil
+    var current: Current? = nil
+    var next: Next? = nil
+    let speaker: Speaker
+    let told: Bool
+    let muted: Bool
+    let skip: Bool
+    var done: Done? = nil
+    /// The acts hz offers now, as it names them; see `allows`.
+    let can: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case id, rev, mode, target, nextStart = "next_start", current, next, speaker, told, muted, skip, done, can
+    }
+
+    func allows(_ act: AttentionAct) -> Bool { can.contains(act.rawValue) }
+}
+
+/// A message or calendar answer hz prepared; nothing is sent until it is approved.
+struct AttentionDraft: Codable, Equatable, Sendable {
+    enum Effect: String, Codable, Sendable { case message, decline }
+    let id: String
+    let to: String
+    let text: String
+    let effect: Effect
+}
+
+/// The body of the read route and of every answered act.
+struct AttentionResponse: Codable, Equatable, Sendable {
+    let v: Int
+    var object: AttentionObject? = nil
+    var draft: AttentionDraft? = nil
+
+    static func decode(_ data: Data) -> AttentionResponse? {
+        guard let response = try? JSONDecoder().decode(Self.self, from: data), response.v == 1 else { return nil }
+        return response
+    }
+}
+
+enum AttentionColour: String, Sendable { case none, amber, red }
+
+enum AttentionMacSound: String, Sendable {
+    case silent
+    /// The Mac is locked: its window is hidden too.
+    case nothing
+    case muted
+    case chime = "one chime"
+    case ringOnce = "rings once"
+    /// Repeats every `AttentionPresentation.ringEvery` seconds until answered.
+    case ringRepeating = "ring every 5 s"
+}
+
+enum AttentionPhoneSound: String, Sendable {
+    case silent, muted, sound, haptic
+    case soundAndHaptic = "sound + haptic"
+}
+
+/// What one object looks and sounds like at `now`.
+struct AttentionPresentation: Equatable, Sendable {
+    /// Minutes from the target at which a step alerts: a hidden window returns, the phone notifies.
+    static let alertOffsets = [-5, -2, -1, 0, 2]
+    static let ringEvery: TimeInterval = 5
+
+    /// Whole minutes left, rounded up; negative when overdue.
+    let minutes: Int
+    /// 0 to 5: more than 5, 2, 1 and 0 minutes left, then zero and overdue.
+    let stage: Int
+    /// False once the object is done or missed: then nothing counts, colours or sounds.
+    let live: Bool
+    let line: String
+    let detail: String
+    let countdown: String
+    let colour: AttentionColour
+    let macSound: AttentionMacSound
+    let phoneSound: AttentionPhoneSound
+    /// Play a sound when this changes, not on every tick.
+    let cue: String
+
+    static func stage(minutes: Int) -> Int {
+        minutes < 0 ? 5 : [5, 2, 1, 0].filter { minutes <= $0 }.count
+    }
+
+    init(_ object: AttentionObject, now: Date = .now, macLocked: Bool = false,
+         time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) {
+        let instant = now.timeIntervalSince1970
+        let seconds = Int((Double(object.target) - instant).rounded(.up))
+        let minutes = Int(((Double(object.target) - instant) / 60).rounded(.up))
+        let stage = Self.stage(minutes: minutes)
+        let before = object.mode == .free
+        let missed = before && object.done == nil && minutes <= -5
+        let live = object.done == nil && !missed
+        let counting = live && object.mode != .going
+        let current = object.current?.title ?? "(no title)"
+        let next = object.next?.title ?? "(no title)"
+        func clock(_ epoch: Int) -> String { time(Date(timeIntervalSince1970: TimeInterval(epoch))) }
+        let start = object.nextStart ?? object.target
+
+        self.minutes = minutes
+        self.stage = stage
+        self.live = live
+        colour = !counting ? .none : stage >= 4 ? .red : stage >= 2 ? .amber : .none
+
+        if let done = object.done, done.kind != .missed {
+            switch done.kind {
+            case .joined: line = "Joined \(next)."
+            case .declined: line = "Declined \(next)."
+            case .ended, .missed: line = "\(current) ended \(clock(done.at))."
+            }
+        } else if !live {
+            line = "Missed: \(next). Recorded."
+        } else if object.mode == .going {
+            line = instant >= Double(start) ? "\(next) has started." : "You are on your way to \(next)."
+        } else if object.mode == .free {
+            if object.told && stage == 0 {
+                line = "They know: you join at \(clock(object.target))."
+            } else {
+                line = ["\(next) at \(clock(object.target)).", "\(next) in \(Self.plural(minutes)).",
+                        "\(Self.plural(minutes)). Time to get up.", "One minute. They are waiting.", "Now.",
+                        "\(-minutes) min late."][stage]
+            }
+        } else if object.mode == .meetNone {
+            line = ["\(current) ends at \(clock(object.target)).", "\(Self.plural(minutes)) left here.",
+                    "\(Self.plural(minutes)) left.", "One minute left.", "Time is up.",
+                    "\(-minutes) min over time."][stage]
+        } else {
+            line = ["Ends at \(clock(object.target)), then \(next).",
+                    "\(Self.plural(minutes)) left here. \(next) is next.", "\(Self.plural(minutes)), then \(next).",
+                    "One minute, then \(next).",
+                    object.told ? "Time is up. They expect you now." : "\(next) now. \(current) is over time.",
+                    "\(-minutes) min late for \(next)."][stage]
+        }
+
+        switch object.mode {
+        case .meetNone: detail = "\(current) · nothing after"
+        case .meetFollow:
+            detail = "next: \(next) · \(clock(start))"
+                + (object.told ? " · told: you join \(clock(object.target))" : "")
+        case .free, .going:
+            let place = object.next?.joinURL != nil ? "video call" : object.next?.place
+            detail = "\(next) · \(clock(start))" + (place.map { " · \($0)" } ?? "")
+                + (object.told && object.mode != .going ? " · told" : "")
+        }
+
+        if object.mode == .going {
+            countdown = clock(start)
+        } else if minutes > 0 {
+            countdown = Self.digits(seconds)
+        } else if minutes == 0 && before {
+            countdown = "Now"
+        } else {
+            let over = max(0, -seconds)
+            countdown = (over > 0 ? "+" : "") + Self.digits(over)
+        }
+
+        var mac = AttentionMacSound.silent
+        var phone = AttentionPhoneSound.silent
+        if counting {
+            switch object.mode {
+            case .meetFollow:
+                if (1...4).contains(stage) || minutes == -2 { phone = .haptic }
+            case .meetNone:
+                if stage == 4 || (macLocked && (stage == 1 || stage == 2)) { phone = .haptic }
+            case .free:
+                if stage == 1 { (mac, phone) = (.chime, .sound) }
+                else if stage == 2 { (mac, phone) = (.chime, .soundAndHaptic) }
+                else if stage == 3 { (mac, phone) = (.ringRepeating, .sound) }
+                else if stage == 4 { (mac, phone) = (.ringOnce, .haptic) }
+                else if minutes == -2 { (mac, phone) = (.ringOnce, .sound) }
+            case .going: break
+            }
+        }
+        if macLocked { mac = .nothing }
+        if object.skip && object.done == nil {
+            if mac != .nothing { mac = .silent }
+            phone = .silent
+        }
+        if object.muted {
+            if mac != .silent && mac != .nothing { mac = .muted }
+            if phone != .silent { phone = .muted }
+        }
+        macSound = mac
+        phoneSound = phone
+        cue = "\(object.id)/\(object.target)/\(stage)\(minutes == -2 ? "/late" : "")"
+    }
+
+    private static func plural(_ minutes: Int) -> String { "\(minutes) minute\(minutes == 1 ? "" : "s")" }
+
+    private static func digits(_ seconds: Int) -> String {
+        "\(seconds / 60):" + String(format: "%02d", seconds % 60)
+    }
+}
