@@ -291,11 +291,6 @@ struct Endpoint: Equatable {
         return paired.token
     }
 
-    /// A device token forgets itself (`DELETE /api/_web/device`); best effort when switching sync off or rotating.
-    func revokeDeviceToken() async {
-        _ = try? await readAuthenticatedAPI("api/_web/device", method: "DELETE")
-    }
-
     private struct Paired: Decodable {
         let token: String
     }
@@ -306,6 +301,12 @@ struct Endpoint: Equatable {
         let desired_enabled: Bool?
     }
     #endif
+
+    /// A device token forgets itself (`DELETE /api/_web/device`); best effort when switching sync off, rotating or
+    /// removing an iCloud workspace.
+    func revokeDeviceToken() async {
+        _ = try? await readAuthenticatedAPI("api/_web/device", method: "DELETE")
+    }
 
     private func readAuthenticatedAPI(_ route: String, method: String = "GET", body: Data? = nil) async throws -> (Data, Int) {
         guard let token else { throw ConnectionError.authentication }
@@ -406,16 +407,16 @@ struct WorkspaceRemoteRecovery {
         return min(40, [0.0, 5, 10, 20, 40][interval] * jitter)
     }
 
+    /// The same words as the directory row (WorkspaceRowState).
     func label(network: Bool?) -> String {
-        if paused { return "Paused" }
         switch issue {
-        case .signIn: return "Sign in"
+        case .signIn: return "Online · Sign in"
         case .denied: return "Access denied"
-        case .wrongAddress: return "Check workspace address"
-        case .insecure: return "Secure connection unavailable"
+        case .wrongAddress: return "Check address"
+        case .insecure: return "Certificate problem"
         default:
-            if network == false { return "Waiting for network" }
-            return issue == .serviceUnavailable ? "Unavailable · Reconnecting…" : "Reconnecting…"
+            if paused { return "Paused" }
+            return network == false ? "Waiting for network" : "Reconnecting…"
         }
     }
 }
@@ -424,6 +425,9 @@ enum WorkspaceProblem {
     case offline, unavailable, serviceUnavailable, slow, signIn, denied, wrongAddress, insecure, interrupted
 
     var revokesAccess: Bool { self == .signIn || self == .denied }
+
+    /// The host answered but this session cannot continue without the user: it is no longer the workspace you are in.
+    var blocksSession: Bool { self == .signIn || self == .denied || self == .wrongAddress || self == .insecure }
 
     init(navigationError: Error) {
         switch (navigationError as? URLError)?.code {

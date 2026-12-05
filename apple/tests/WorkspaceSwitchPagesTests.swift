@@ -96,7 +96,7 @@ import WebKit
             })
         precondition(labels == ["healthy", "Reconnecting…", "Reconnecting…", "healthy"])
         precondition(delays == [.seconds(2), .seconds(12), .seconds(2), .zero, .seconds(5), .seconds(12)])
-        for (problem, expected) in [(WorkspaceProblem.signIn, "Sign in"), (.denied, "Access denied")] {
+        for (problem, expected) in [(WorkspaceProblem.signIn, "Online · Sign in"), (.denied, "Access denied")] {
             await WorkspaceRemoteMonitor.run(recovery: nil, network: true, isCurrent: { true },
                 probe: { problem }, report: { event in
                     guard case .lost(let state) = event else { preconditionFailure("Authentication failure treated as healthy") }
@@ -210,7 +210,7 @@ import WebKit
         }
         let recover = CommandLine.arguments[1] == "recover-draft"
         let rotate = CommandLine.arguments[1] == "rotated-lifecycle"
-        precondition(pages.count == (recover || rotate ? 1 : 8))
+        precondition(pages.count == (recover || rotate ? 1 : 9))
         let firstOpen = CommandLine.arguments[1] == "first-open"
         let fixture = SwitchFixture(firstOpen ? nil : pages[0])
         let host = NSHostingView(rootView: FixtureStack(fixture: fixture))
@@ -250,7 +250,7 @@ import WebKit
                     events.append(state.label(network: true))
                 }
             }, jitter: { 1 }, wait: { _ in })
-            precondition(events == ["healthy", "Unavailable · Reconnecting…", "healthy"])
+            precondition(events == ["healthy", "Reconnecting…", "healthy"])
             let restored = try await view.callAsyncJavaScript("""
                 return await Promise.race([window.restoration, new Promise(resolve => setTimeout(() => resolve(false), 2000))]);
                 """, arguments: [:], in: nil, contentWorld: .page) as? Bool
@@ -296,7 +296,11 @@ import WebKit
         let original = fixture.tabs[0]!
         _ = try await original.evaluateJavaScript("document.querySelector('textarea').value = 'Keep draft';")
 
-        for id in (emptyShell ? [5] : [1, 2, 3, 4, 7, 6]) {
+        // Nothing loaded is unreachable, never a wrong address: auto-retry must keep going.
+        let blank = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let nothing = await WorkspaceWebSession.issue(in: blank, for: pages[0].endpoint)
+        precondition(nothing == .unavailable, "A tab with no document: \(String(describing: nothing))")
+        for id in (emptyShell ? [5] : [1, 2, 3, 4, 7, 8, 6]) {
             if id == 6 {
                 // Supersede a signed-in tab before its application shell is ready.
                 let delayed = WorkspacePage(endpoint: pages[5].endpoint, id: pages.count)
@@ -325,6 +329,10 @@ import WebKit
             let candidate = fixture.tabs[id]!
             if id == 4 {
                 precondition(fixture.failed.contains(id))
+                // A host that never answered: unreachable, so recovery keeps retrying.
+                let unreachable = await WorkspaceWebSession.issue(in: candidate, for: pages[id].endpoint)
+                precondition(unreachable == .unavailable && unreachable?.canReconnectAutomatically == true,
+                             "Failed load: \(String(describing: unreachable))")
             } else {
                 if id != 1 {
                     _ = try await candidate.evaluateJavaScript("localStorage.setItem('hz.device', 'fixture-value');")
@@ -351,6 +359,7 @@ import WebKit
                 case 3: precondition(issue == .serviceUnavailable && issue?.revokesAccess == false)
                 case 5: precondition(issue == .unavailable && issue?.revokesAccess == false)
                 case 7: precondition(issue == .denied && issue?.revokesAccess == true)
+                case 8: precondition(issue == .wrongAddress, "404 lifecycle: \(String(describing: issue))")
                 default: precondition(issue == nil)
                 }
             }
@@ -365,6 +374,7 @@ import WebKit
                 precondition(draft as? String == "Keep draft")
             }
         }
+        if !emptyShell { print("PASS: an unreachable host stays retryable; only a host that answered 404 is a wrong address") }
         print("PASS: missing or revoked sign-in, unavailable host, failed navigation, empty shell and a superseded destination retain the draft; the signed-in destination keeps its tab")
     }
 }

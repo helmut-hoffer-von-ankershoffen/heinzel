@@ -49,8 +49,8 @@ import SwiftUI
                         .frame(width: WorkspaceDirectoryMetrics.actionSize, height: WorkspaceDirectoryMetrics.actionSize)
                 }
                 .frame(height: 120)
-                WorkspaceDirectoryRow(name: "Ivy", detail: "Online", version: "0.9.58", symbol: "arrow.up.right",
-                                      session: .other, userAdded: true, busy: false, open: {}, perform: { _ in })
+                WorkspaceDirectoryRow(name: "Ivy", state: .online, version: "0.9.58", busy: false,
+                                      open: {}, perform: { _ in })
                     .foregroundStyle(.black)
                     .frame(height: 140)
             }

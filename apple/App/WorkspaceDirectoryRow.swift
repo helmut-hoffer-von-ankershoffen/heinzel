@@ -1,42 +1,131 @@
 import SwiftUI
 
-struct WorkspaceDirectoryRow: View {
-    enum Action { case disconnect, remove }
+/// The one state a directory row shows: its health mark, its words and the one action beside it. The same words
+/// are the row's status line, its VoiceOver value and the recovery label.
+enum WorkspaceRowState: Equatable, CaseIterable {
+    // The workspace you are in.
+    case connected, reconnecting, paused, waitingForNetwork
+    // Any other workspace.
+    case checking, online, onlineSignIn, notReachable, serviceUnavailable, accessDenied, checkAddress,
+         certificateProblem, noNetwork, connecting
+    // This Mac while it is not the workspace you are in.
+    case localNotRunning, localRunning
 
-    enum Session {
-        case other, connected, needsRecovery
+    /// design/tokens.json light values: color-ok, color-warn, color-bad, color-muted-foreground.
+    enum Tone: Equatable { case ok, warn, bad, muted }
 
-        init(origin: URL?, retained: URL?, confirmed: URL?) {
-            guard let origin, retained == origin else { self = .other; return }
-            self = confirmed == origin ? .connected : .needsRecovery
+    var text: String {
+        switch self {
+        case .connected: "Connected"
+        case .reconnecting: "Reconnecting…"
+        case .paused: "Paused"
+        case .waitingForNetwork: "Waiting for network"
+        case .checking: "Checking…"
+        case .online: "Online"
+        case .onlineSignIn: "Online · Sign in"
+        case .notReachable: "Not reachable"
+        case .serviceUnavailable: "Service unavailable"
+        case .accessDenied: "Access denied"
+        case .checkAddress: "Check address"
+        case .certificateProblem: "Certificate problem"
+        case .noNetwork: "No network"
+        case .connecting: "Connecting…"
+        case .localNotRunning: "Not running"
+        case .localRunning: "Running"
         }
     }
 
+    /// The health mark in the leading slot. A checkmark only when the session is verifiably connected.
+    var symbol: String {
+        switch self {
+        case .connected: "checkmark.circle.fill"
+        case .reconnecting: "arrow.triangle.2.circlepath"
+        case .paused: "pause.circle"
+        case .waitingForNetwork, .noNetwork: "wifi.slash"
+        case .checking: "circle.dotted"
+        case .online, .localRunning: "circle.fill"
+        case .onlineSignIn: "person.crop.circle.badge.exclamationmark"
+        case .notReachable, .localNotRunning: "circle"
+        case .serviceUnavailable: "exclamationmark.circle"
+        case .accessDenied, .checkAddress, .certificateProblem: "exclamationmark.triangle.fill"
+        case .connecting: "progress.indicator"
+        }
+    }
+
+    var tone: Tone {
+        switch self {
+        case .connected, .online, .localRunning: .ok
+        case .reconnecting, .onlineSignIn, .serviceUnavailable: .warn
+        case .accessDenied, .checkAddress, .certificateProblem: .bad
+        case .paused, .waitingForNetwork, .checking, .notReachable, .noNetwork, .connecting, .localNotRunning: .muted
+        }
+    }
+
+    /// The row of the workspace you are in: tinted and selected. A blocked session is never one of these.
+    var isCurrent: Bool { [.connected, .reconnecting, .paused, .waitingForNetwork].contains(self) }
+
+    /// At most one action beside the row.
+    func action(removable: Bool) -> WorkspaceDirectoryRow.Action? {
+        switch self {
+        case .connected: .disconnect
+        case .reconnecting, .waitingForNetwork: .pause
+        case .paused: .resume
+        case .connecting, .localNotRunning, .localRunning: nil
+        default: removable ? .remove : nil
+        }
+    }
+
+    /// The long-press or right-click menu of a row that is still trying: leave it, or remove it.
+    func menuActions(removable: Bool) -> [WorkspaceDirectoryRow.Action] {
+        guard [.reconnecting, .paused, .waitingForNetwork].contains(self) else { return [] }
+        return removable ? [.disconnect, .remove] : [.disconnect]
+    }
+}
+
+enum WorkspaceRowPalette {
+    static func color(_ tone: WorkspaceRowState.Tone) -> Color {
+        switch tone {
+        case .ok: Color(red: 0x1f / 255, green: 0x74 / 255, blue: 0x44 / 255)
+        case .warn: Color(red: 0x8a / 255, green: 0x5c / 255, blue: 0x00 / 255)
+        case .bad: Color(red: 0xb4 / 255, green: 0x37 / 255, blue: 0x2d / 255)
+        case .muted: Color(red: 0x56 / 255, green: 0x67 / 255, blue: 0x5e / 255)
+        }
+    }
+
+    /// The deep green ink at 7%: the row of the workspace you are in.
+    static let selected = Color(red: 0.149, green: 0.231, blue: 0.196).opacity(0.07)
+}
+
+struct WorkspaceDirectoryRow: View {
+    enum Action: Equatable { case disconnect, pause, resume, remove }
+
     let name: String
-    let detail: String
+    let state: WorkspaceRowState
     let version: String?
     /// Set when the version is a recorded one ("last seen 12 Nov"); nil for a live read.
     var versionNote: String? = nil
-    let symbol: String
-    let session: Session
-    private var current: Bool { session == .connected }
+    /// Synced with iCloud: a small glyph after the name.
+    var cloud = false
     var address: String? = nil
-    var available = true
     var localBackend = false
-    let userAdded: Bool
+    var removable = true
     let busy: Bool
-    var recoveryControl: (paused: Bool, toggle: () -> Void)? = nil
     let open: () -> Void
     let perform: (Action) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    var action: Action? {
-        if session != .other { return .disconnect }
-        return userAdded ? .remove : nil
-    }
+    var action: Action? { state.action(removable: removable) }
+    var menuActions: [Action] { state.menuActions(removable: removable) }
+    private var current: Bool { state.isCurrent }
 
     private var nameLabel: some View {
-        Text(name).font(.headline)
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(name).font(.headline)
+            if cloud {
+                Image(systemName: "icloud").font(.caption2).foregroundStyle(.secondary)
+                    .accessibilityLabel("Synced with iCloud")
+            }
+        }
     }
 
     private var versionLabel: some View {
@@ -49,10 +138,17 @@ struct WorkspaceDirectoryRow: View {
         return name + ", " + address
     }
 
+    /// VoiceOver reads the same words as the row: the mark is hidden, the text carries the state.
+    var accessibilityValue: String {
+        (current ? "Selected. " : "") + state.text + ". " + (cloud ? "Synced with iCloud. " : "") +
+            (version.map { "Server version " + $0 + (versionNote.map { ", " + $0 } ?? "") } ?? "Server version unknown")
+    }
+
     private var openButton: some View {
         Button(action: open) {
             HStack(spacing: 8) {
-                Image(systemName: current ? "checkmark.circle.fill" : symbol)
+                Image(systemName: state.symbol)
+                    .foregroundStyle(WorkspaceRowPalette.color(state.tone))
                     .frame(width: 22).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     ViewThatFits(in: .horizontal) {
@@ -68,7 +164,7 @@ struct WorkspaceDirectoryRow: View {
                             versionLabel
                         }
                     }
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(state.text).font(.subheadline).foregroundStyle(.secondary)
                     if let address {
                         Text(verbatim: address).font(.caption.monospaced()).foregroundStyle(.secondary)
                     }
@@ -80,17 +176,33 @@ struct WorkspaceDirectoryRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibleName)
-        .accessibilityValue((current ? "Selected. " : "") + detail + ". " +
-                            (version.map { "Server version " + $0 + (versionNote.map { ", " + $0 } ?? "") }
-                             ?? "Server version unknown"))
+        .accessibilityValue(accessibilityValue)
         .accessibilityAddTraits(current ? .isSelected : [])
+    }
+
+    static func label(_ action: Action, name: String) -> String {
+        switch action {
+        case .disconnect: "Disconnect from " + name
+        case .pause: "Pause reconnecting to " + name
+        case .resume: "Resume reconnecting to " + name
+        case .remove: "Remove " + name
+        }
+    }
+
+    static func symbol(_ action: Action) -> String {
+        switch action {
+        case .disconnect: "rectangle.portrait.and.arrow.right"
+        case .pause: "pause"
+        case .resume: "play"
+        case .remove: "minus.circle"
+        }
     }
 
     private func actionButton(_ action: Action) -> some View {
         let disconnect = action == .disconnect
-        let label = (disconnect ? "Disconnect from " : "Remove ") + accessibleName
+        let label = Self.label(action, name: accessibleName)
         return Button { perform(action) } label: {
-            Image(systemName: disconnect ? "rectangle.portrait.and.arrow.right" : "minus.circle")
+            Image(systemName: Self.symbol(action))
                 .frame(width: WorkspaceDirectoryMetrics.actionSize, height: WorkspaceDirectoryMetrics.actionSize)
                 .contentShape(Rectangle())
         }
@@ -103,21 +215,34 @@ struct WorkspaceDirectoryRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            openButton.disabled(!current && !available)
-            if let recoveryControl {
-                let label = (recoveryControl.paused ? "Resume reconnecting to " : "Pause reconnecting to ") + accessibleName
-                Button(action: recoveryControl.toggle) {
-                    Image(systemName: recoveryControl.paused ? "play" : "pause")
-                        .frame(width: WorkspaceDirectoryMetrics.actionSize, height: WorkspaceDirectoryMetrics.actionSize)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(label)
-                .help(label)
-            } else if let action { actionButton(action) }
+            openButton
+            if let action { actionButton(action) }
         }
         .padding(.leading, WorkspaceDirectoryMetrics.leadingInset)
         .padding(.trailing, WorkspaceDirectoryMetrics.trailingInset).padding(.vertical, 4)
+        .background(current ? WorkspaceRowPalette.selected : .clear)
+    }
+
+    /// The items of the row's long-press or right-click menu; the directory adds them to its own menu.
+    @ViewBuilder var menuItems: some View {
+        ForEach(menuActions, id: \.self) { action in
+            Button(action == .remove ? "Remove" : "Disconnect", systemImage: Self.symbol(action),
+                   role: action == .remove ? .destructive : nil) { perform(action) }
+                .disabled(action == .remove && busy)
+        }
+    }
+}
+
+/// A heading above one group of rows: "iCloud" or "Added by you".
+struct WorkspaceDirectoryGroupHeading: View {
+    let title: String
+    var color: Color = WorkspaceRowPalette.color(.muted)
+
+    var body: some View {
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(color)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.leading, WorkspaceDirectoryMetrics.leadingInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
