@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -644,7 +645,8 @@ def test_direct_make_guards_include_branch_and_uncommitted_inputs(monkeypatch, m
 
 
 def test_early_ci_guards_use_whole_owning_files_so_test_renames_do_not_break_preflight():
-    commands = scoped.early_guard_commands([".github/workflows/ci.yml", "src/heinzel/kernel/example.py"])
+    *commands, generated = scoped.early_guard_commands([".github/workflows/ci.yml", "src/heinzel/kernel/example.py"])
+    assert generated[4:5] == ["scripts/steps.py"]
     assert [command[3:-5] for command in commands] == [
         ["tests/unit/ci_test.py"],
         ["tests/unit/standards_test.py::test_tests_and_template_use_only_variables_something_reads"],
@@ -1009,3 +1011,23 @@ def test_the_desktop_installation_cases_never_run_on_a_local_mac(monkeypatch, pl
 
 def _names(node, name):
     return any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
+
+
+def test_sm_check_and_the_push_hook_run_the_same_generated_file_checks():
+    """`sm check` runs the early guards and the standards list: `make check-push` holds no other generated check."""
+    recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ncheck-fast:", 1)[1].split("\n\n", 1)[0]
+    checks = [step for step in re.findall(r'"(&[^"]+ --check)"', recipe) if not step.startswith("&template=")]
+    assert [step.lstrip("&") for step in checks] == [step.lstrip("&") for step in scoped.GENERATED_CHECKS]
+    [guard] = scoped.generated_check_commands([".github/workflows/ci.yml"])
+    assert guard[-len(scoped.GENERATED_CHECKS) :] == scoped.GENERATED_CHECKS
+    assert guard in scoped.early_guard_commands([".github/workflows/ci.yml"])
+    listed = (REPO / "scripts/preflight_standards.txt").read_text(encoding="utf-8").splitlines()
+    [fallback] = [
+        arg for arg in scoped.python_overrides([".github/workflows/ci.yml"]) if arg.startswith("UNIT_TARGETS=")
+    ]
+    assert fallback.removeprefix("UNIT_TARGETS=") in listed
+
+
+@pytest.mark.parametrize("changed", [[], ["README.md"], ["web/src/app.tsx"], ["plugins/demo/x.py"]])
+def test_the_generated_file_checks_stay_out_of_other_lanes(changed):
+    assert not any("scripts/steps.py" in command for command in scoped.early_guard_commands(changed))
