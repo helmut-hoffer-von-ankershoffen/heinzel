@@ -283,30 +283,26 @@ def calendar_reminders(kernel: Kernel, notifications: Notifications, view: Capab
         return JobInactive(
             reason="The separate reminder service was changed outside Heinzel and still runs; doctor names it."
         )
-    run_reminders(_reminder_reads(kernel, selected, notifications, view), notifications)
-    return None
-
-
-def _reminder_reads(
-    kernel: Kernel, selected: ReminderProfile, notifications: Notifications, view: CapabilityView
-) -> WorkerReads:
-    """What the reminder task and the separate worker read, and the countdown pushes they send."""
-    return WorkerReads(
+    reads = WorkerReads(
         lambda: kernel.call(agenda),
         lambda: lifecycle(selected),
         countdown_enabled,
         lambda: push_due(lambda: kernel.call(attention_events), notifications, _writes(view)),
     )
+    run_reminders(reads, notifications)
+    return None
 
 
 @module.operation(name="calendar-reminder-worker", read_only=False, heads={"cli"})
-def calendar_reminder_worker(kernel: Kernel, view: CapabilityView) -> None:
+def calendar_reminder_worker(kernel: Kernel) -> None:
     """Run the supervised calendar reminder worker until its periodic restart."""
     selected = ReminderProfile.selected()
     with lifecycle(selected):
         verify_binding()
         notifications = kernel.resolve(Notifications)
-    run_reminders(_reminder_reads(kernel, selected, notifications, view), notifications)
+    run_reminders(
+        WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected), countdown_enabled), notifications
+    )
 
 
 @module.operation(heads={"cli", "mcp", "web"}, requires=["calendar:read"], optional=True)
