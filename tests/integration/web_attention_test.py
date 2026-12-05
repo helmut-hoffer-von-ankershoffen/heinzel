@@ -1,7 +1,10 @@
 """The meeting countdown through the web head: widget credential to read, a device's signature to act."""
 
+import fcntl
 import hashlib
 import json
+import os
+import threading
 import time
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
@@ -234,6 +237,29 @@ def test_mute_skip_stale_unknown_and_malformed(world):
     skipped = world.done(muted, "skip", on=True)
     assert (skipped["skip"], skipped["muted"], skipped["rev"]) == (True, True, 2)
     assert world.done(skipped, "mute", on=False)["muted"] is False
+
+
+def test_a_second_device_waits_for_the_store_instead_of_failing(world, settings, monkeypatch):
+    world.events = [_meeting("current", -30, 0)]
+    item = world.read()
+    lock = settings.state_dir / "calendar-reminders/attention.lock"
+    descriptor = os.open(lock, os.O_RDWR)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)  # another device's request holds the store for a moment
+        release = threading.Timer(0.3, fcntl.flock, (descriptor, fcntl.LOCK_UN))
+        release.start()
+        assert world.read() == item
+        release.join()
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        release = threading.Timer(0.3, fcntl.flock, (descriptor, fcntl.LOCK_UN))
+        release.start()
+        assert world.done(item, "mute", on=True)["muted"] is True
+        release.join()
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        monkeypatch.setattr(_attention_service, "LOCK_WAIT", 0.05)
+        assert world.client.get(READ, headers=world.widget).status_code == 503, "a store held for good still refuses"
+    finally:
+        os.close(descriptor)
 
 
 def test_a_calendar_change_raises_the_revision(world):
