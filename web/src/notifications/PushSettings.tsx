@@ -106,16 +106,25 @@ export function PushSettings() {
   const forget = useMutation({
     mutationFn: async (device: string | null) => {
       let target = device;
-      if (device === null || device === own.data) {
+      // This device switching itself off: its app drops the id, so hz doesn't refuse it later.
+      const self = device === null || device === own.data;
+      if (self) {
         const answer = await nativePush()?.({ action: "disable" });
         const problem = problemOf(answer);
         if (problem) throw new Error(problem);
         target = (answer as { device?: string } | undefined)?.device ?? device;
       }
       if (!target) throw new Error(t("push.none"));
-      return unwrap(api.POST("/system/notify/push-unregister", { params: { query: { device: target } } }));
+      const query = self ? { device: target, own: true } : { device: target };
+      return unwrap(api.POST("/system/notify/push-unregister", { params: { query } }));
     },
     onSettled: () => client.invalidateQueries({ queryKey: keys.system.notify.thisDevice }),
+    onSuccess: update,
+    onError: (error) => setProblem(error.message),
+  });
+  const allow = useMutation({
+    mutationFn: (device: string) => unwrap(api.POST("/system/notify/push-allow", { params: { query: { device } } })),
+    onMutate: () => setProblem(""),
     onSuccess: update,
     onError: (error) => setProblem(error.message),
   });
@@ -126,7 +135,7 @@ export function PushSettings() {
       { key: `system.notify.${key}`, value: on ? "true" : "false" },
       { onSettled: () => client.invalidateQueries({ queryKey: keys.system.notify.push }) },
     );
-  const busy = save.isPending || register.isPending || forget.isPending;
+  const busy = save.isPending || register.isPending || forget.isPending || allow.isPending;
   return (
     <section aria-labelledby={headingId} className="mt-6 min-w-0">
       <h4 id={headingId} className="mb-1 text-ui-sm text-muted-foreground">
@@ -178,6 +187,31 @@ export function PushSettings() {
             </li>
           ))}
         </ul>
+      )}
+      {(data.removed?.length ?? 0) > 0 && (
+        <>
+          <h5 className="mt-4 text-ui-sm text-muted-foreground">{t("push.removed")}</h5>
+          <ul>
+            {data.removed?.map((device) => (
+              <li
+                key={device.device}
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/70 py-2"
+              >
+                <span className="min-w-0 flex-1 break-words text-ui">{device.name}</span>
+                <span className="text-sm text-muted-foreground">{t(`push.platform.${device.platform}`)}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  aria-label={t("push.allow", { name: device.name })}
+                  onClick={() => allow.mutate(device.device)}
+                >
+                  {t("push.allowShort")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {nativePush() ? (
         own.data ? (

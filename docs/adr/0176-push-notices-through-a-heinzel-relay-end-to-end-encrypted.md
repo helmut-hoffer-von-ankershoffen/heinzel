@@ -122,14 +122,30 @@ transport error included, answers 500 or 502 without detail.
 - The relay stores no payload, keeps no request logs (observability off, no `console` in its sources) and holds the
   APNs key, its key id and team id as Worker secrets; none of them is in the repository.
 
+**The relay is off until switched on.** `[system.notify] push` (user scope, Settings > Notifications > Push to your
+devices, default off) is the one switch for access to the relay, for new and existing installs alike; the preview
+feature gates it while dark. Off, hz does not enrol, register a route or push. A device may still register with hz over
+the paired connection, so its action key ([0181](0181-a-paired-devices-action-key-signs-background-actions.md)) works;
+it is kept on this machine only. Switched on, hz registers the routes of the devices it holds, without the apps
+registering again. Switched off, hz removes the routes it registered (the only requests sent while off), retrying until
+the relay confirms; this includes routes registered before the switch existed. Both happen when Settings next reads the
+push status or at the daemon's next tick. The install's enrolment is not withdrawn: the relay has no request for that,
+and an unused install key expires after 90 days.
+
 **Token rotation and unregister.** While a workspace is on, its page registers this device again on every load and
 whenever the app reports a new APNs token; the same device id updates its route. "Stop pushing to this device" (or
 removing this device's row) forgets the workspace's key in the app and unregisters the device at hz, which deletes its
 route at the relay; a `410` drops it too. After a reinstall (the Keychain outlives the app, its storage does not) the
 app forgets every key and makes new ones.
 
+**Removal sticks.** A device removed from the list (Settings or `push-unregister`) is remembered by its device id, and
+its registrations are refused, action key included, until the person chooses Allow again (`push-allow`). A device
+switching itself off sends `own`, because its app forgets that id, so it is not listed. The block follows the app's
+device id, not the hardware: switching push off and on again on the device, or reinstalling, makes a new id. It is not
+revocation; unpairing the device is.
+
 **Which notices, when, shown once.** Everything that pops up today is also pushed under the same policy (kinds, quiet
-mode, working hours, rate limit); `[system.notify] push` switches pushing on (off by default while dark) and
+mode, working hours, rate limit); `[system.notify] push` switches the relay and pushing on (off by default) and
 `push_<kind>` each kind (on by default). A notice is pushed when it is due, unless a head watches (the open web app
 shows it) or it was already shown. When the web app shows or acknowledges it, hz sends `clear` to every device it went to, which
 removes it from Notification Center. The Mac app takes the same pushes and posts them itself; it is the app, not the
@@ -156,7 +172,7 @@ existing approval path decides. Nothing acts through the relay or from a locked 
 
 ### Confirmation
 
-Unit tests of the sender fail when a payload leaves hz unencrypted, a switched-off kind or a watched notice is pushed,
+Unit tests of the sender fail when anything is sent to the relay while push is off (other than removing routes), a payload leaves hz unencrypted, a switched-off kind or a watched notice is pushed,
 a shown notice sends no `clear`, or a `410` keeps the device; a Python-made fixture must open in the Swift decryption
 test. The relay's Node test suite fails when an unsigned, stale or foreign request, a sandbox route or another topic is
 accepted, a limit is not enforced, or a body is logged or stored.

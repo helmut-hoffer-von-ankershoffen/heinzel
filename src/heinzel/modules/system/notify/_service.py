@@ -146,14 +146,14 @@ class NotifyService(DeviceActionPort):
         self._chat_again = threading.Event()
         self.pusher = _push.Pusher(settings.state_dir / "notify" / "push")
         """The devices that get pushes, and what went to them (ADR 0176)."""
+        self.pusher.on = lambda: self.push_feature() and (self._refresh_chat_settings or self._refresh_settings)().push
         self.push_feature: Callable[[], bool] = lambda: feature_enabled(settings, _push.FEATURE)
         """Whether the preview feature `push_notices` is on; `for_user` reads the person's files afresh."""
         self.actions = _device_action.DeviceActions(self.pusher, lambda: self.push_feature(), self._clock)  # noqa: PLW0108
         """Background actions a device's action key signs (ADR 0181); `for_user` binds the paired devices."""
         self.push_in_background = True
         """Whether recording a notice pushes it in a thread; tests switch it off and call `post_push`."""
-        self._push_busy = threading.Lock()
-        self._push_again = threading.Event()
+        self._push_thread = _push.Background()
 
     @classmethod
     def for_user(cls, kernel: Kernel) -> "NotifyService":
@@ -737,7 +737,11 @@ class NotifyService(DeviceActionPort):
         return settings if settings.enabled and settings.push and not settings.quiet else None
 
     def post_push(self) -> int:
-        """Push the due notices to the registered devices, and clear the ones shown since; how many pushes went."""
+        """Push the due notices to the registered devices, and clear the ones shown since; how many pushes went.
+
+        First brings the relay's routes in line with the setting: registered when on, removed when off.
+        """
+        self.pusher.sync()
         settings = self._push_settings()
         if settings is None:
             return 0
@@ -755,26 +759,14 @@ class NotifyService(DeviceActionPort):
 
     def kick_push(self) -> None:
         """Push in the background, so recording a notice never waits for the relay; one sender at a time."""
-        if not self.push_in_background:
-            return
-        self._push_again.set()
-        if not self._push_busy.acquire(blocking=False):
-            return
-
-        def run() -> None:
-            try:
-                while self._push_again.is_set():
-                    self._push_again.clear()
-                    self.post_push()
-            finally:
-                self._push_busy.release()
-
-        threading.Thread(target=run, name="hz-notify-push", daemon=True).start()
+        if self.push_in_background:
+            self._push_thread.kick(self.post_push)
 
     def push_status(self) -> _push.PushStatus:
         """Whether notices are pushed, which kinds, to which devices; never a token or key."""
         settings = (self._refresh_chat_settings or self._refresh_settings)()
-        return _push.status(self.push_feature(), settings, self.pusher.devices())
+        self.kick_push()  # Settings asks right after switching: register or remove the routes now
+        return _push.status(self.push_feature(), settings, self.pusher.devices(), self.pusher.removed())
 
     def push_register(
         self, *, action_key: str | None = None, action_scopes: Sequence[str] = (), **values: str
@@ -789,9 +781,9 @@ class NotifyService(DeviceActionPort):
         self.actions.register(values, action_key, action_scopes)
         return self.push_status()
 
-    def push_unregister(self, device: str) -> _push.PushStatus:
-        """Forget a device here and at the relay."""
-        self.pusher.unregister(device)
+    def push_unregister(self, device: str, *, own: bool = False) -> _push.PushStatus:
+        """Forget a device here and at the relay; unless it switched itself off, refuse it until allowed again."""
+        self.pusher.unregister(device, own=own)
         return self.push_status()
 
     def _end_leftover_instances(self, *, install: bool = True) -> None:

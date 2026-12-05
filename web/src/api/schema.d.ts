@@ -3287,6 +3287,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/notify/push-allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let a removed device register for pushes again.
+         * @description Let a removed device register for pushes again.
+         */
+        post: operations["system_notify_push_allow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/notify/push-register": {
         parameters: {
             query?: never;
@@ -3321,8 +3341,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Stop pushing to a device: forget it here and at the relay.
-         * @description Stop pushing to a device: forget it here and at the relay.
+         * Remove a device: forget it here and at the relay, and refuse it until `push-allow`.
+         * @description Remove a device: forget it here and at the relay, and refuse it until `push-allow`.
          */
         post: operations["system_notify_push_unregister"];
         delete?: never;
@@ -13588,6 +13608,11 @@ export interface components {
              * @description Whether `[system.notify] push` is on.
              */
             on: boolean;
+            /**
+             * Removed
+             * @description Devices removed from the list, refused until allowed again.
+             */
+            removed?: components["schemas"]["RemovedDevice"][];
         };
         /**
          * Pushed
@@ -14068,6 +14093,28 @@ export interface components {
              * @description Version of the release.
              */
             version: string;
+        };
+        /**
+         * RemovedDevice
+         * @description A device removed from the list: its registrations are refused until it is allowed again.
+         */
+        RemovedDevice: {
+            /**
+             * Device
+             * @description The device's own id.
+             */
+            device: string;
+            /**
+             * Name
+             * @description What the app called it.
+             */
+            name: string;
+            /**
+             * Platform
+             * @description `ios` (iPhone and iPad) or `macos`.
+             * @enum {string}
+             */
+            platform: "ios" | "macos";
         };
         /**
          * RendererBlock
@@ -20008,6 +20055,7 @@ export type SchemaReleaseFeedBaseline = components['schemas']['ReleaseFeedBaseli
 export type SchemaReleaseFeedIdentity = components['schemas']['ReleaseFeedIdentity'];
 export type SchemaReleaseNotes = components['schemas']['ReleaseNotes'];
 export type SchemaReleaseTime = components['schemas']['ReleaseTime'];
+export type SchemaRemovedDevice = components['schemas']['RemovedDevice'];
 export type SchemaRendererBlock = components['schemas']['RendererBlock'];
 export type SchemaRequirementStatus = components['schemas']['RequirementStatus'];
 export type SchemaResolveWhen = components['schemas']['ResolveWhen'];
@@ -25047,6 +25095,38 @@ export interface operations {
             };
         };
     };
+    system_notify_push_allow: {
+        parameters: {
+            query: {
+                /** @description The removed device's id, from `push`. */
+                device: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     system_notify_push_register: {
         parameters: {
             query?: never;
@@ -25085,6 +25165,8 @@ export interface operations {
             query: {
                 /** @description The device's id, from `push`. */
                 device: string;
+                /** @description The device switched itself off: forget it without refusing its id later. */
+                own?: boolean;
             };
             header?: never;
             path?: never;
