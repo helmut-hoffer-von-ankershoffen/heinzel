@@ -300,6 +300,13 @@ struct HeinzelApp: App {
 
     init() {
         WorkspaceNotifications.shared.install()
+        #if os(macOS)
+        PushNotifications.shared.localOrigin = {
+            guard let endpoint = MenuBarWorkspaceLink.shared.navigation?.countdownEndpoint,
+                  WorkspaceNotifications.shared.scope(for: endpoint) == "local" else { return nil }
+            return endpoint.origin
+        }
+        #endif
         #if os(iOS)
         // At launch: a Lock Screen button or a notification may be what started the app.
         AttentionPhone.install(link: { PhoneCountdown.link() }, signer: { PhoneCountdown.signer() })
