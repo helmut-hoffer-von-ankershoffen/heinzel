@@ -327,9 +327,9 @@ export function TopBar({
             )}
           />
         </Button>
+        {audioSlot && <div ref={audioSlot} className="relative size-11 shrink-0" />}
         {compact && (
           <>
-            {audioSlot && <div ref={audioSlot} className="relative size-11 shrink-0" />}
             <div ref={toolsRef}>
               <Button
                 variant="ghost"

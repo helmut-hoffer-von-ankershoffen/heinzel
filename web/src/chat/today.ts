@@ -45,7 +45,8 @@ export function doctorCards(report: SchemaHealthReport | undefined): TodayCard[]
       Object.values(report.checks)
         .flat()
         .filter((check) => check.status !== "up")
-        .map((check) => check.name),
+        // A prerequisite check is named "owner.module: binary"; the card keeps the binary only (f5cel).
+        .map((check) => check.name.replace(/^[a-z_]+(?:\.[a-z_]+)+: /, "")),
     ),
   ];
   return [

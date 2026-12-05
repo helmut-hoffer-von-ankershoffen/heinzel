@@ -1,6 +1,7 @@
 // A graphic widget with compact rows in real Chromium and WebKit, on a desktop and a phone, in the default theme (light
 // and dark) and Paper (light and dark): the figure, the big value, both lines, then the rows side by side on a desktop
 // and wrapping on a phone, never past the card or the screen; words for every icon, one Ask button, no axe finding.
+// A second card stacks its rows: every row's text is one line and all strips share the same left and right edges.
 // Arguments: the `hz system theme list` JSON to answer with, and optionally a directory for one screenshot per case.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -71,6 +72,51 @@ const widgets = [
     },
   },
 ];
+// Rows of clearly different text lengths, as a world clock has them.
+const cities = [
+  ["Rio", "09:20", null],
+  ["London", "12:20", "+3h"],
+  ["Johannesburg", "14:20", "you"],
+  ["Kathmandu", "18:05", "+3h 45m"],
+  ["Auckland", "Tue 01:20", "+11h"],
+];
+widgets.push({
+  ...widgets[0],
+  id: "clock:at-work",
+  module: "clock",
+  plugin: "heinzel-clock",
+  order: 200,
+  widget: {
+    kind: "graphic",
+    label: "Timezones",
+    value: "14:20",
+    caption: "Johannesburg · you · all at work 14:00-15:00",
+    detail: null,
+    avatar: null,
+    icon: "globe",
+    tone: "neutral",
+    size: null,
+    row_layout: "stacked",
+    rows: cities.map(([label, value, detail], n) => ({
+      label,
+      value,
+      detail,
+      icon: n === 4 ? "moon" : "sun",
+      icon_label: n === 4 ? "Night" : "Day",
+      hint: null,
+      tone: n === 2 ? "ok" : "neutral",
+      timeline: {
+        summary: `Works 09:00 to 17:00 in ${label}`,
+        segments: [
+          { start_minute: 0, end_minute: 180 + n * 60, kind: "night" },
+          { start_minute: 360 + n * 60, end_minute: 840 + n * 60, kind: "work" },
+          { start_minute: 840 + n * 60, end_minute: 1140 + n * 60, kind: "off" },
+        ],
+        now_minute: 860,
+      },
+    })),
+  },
+});
 const THEMES = [
   ["default", "light"],
   ["default", "dark"],
@@ -206,17 +252,49 @@ try {
             `${where}: Ask carries the rows and their strips`,
           );
           await page.evaluate(axe);
-          const report = await card.evaluate((element) =>
-            window.axe.run(element, {
-              runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-            }),
-          );
+          const stacked = page.locator('[data-widget="clock:at-work"]');
+          const stack = await stacked.evaluate((element) => {
+            const list = element.querySelector('[data-graphic-rows="stacked"]').getBoundingClientRect();
+            const card = element.getBoundingClientRect();
+            return {
+              inside: list.left >= card.left && list.right <= card.right,
+              rows: [...element.querySelectorAll("[data-graphic-rows] > li")].map((item) => {
+                const text = item.querySelector("[data-row-text]");
+                const strip = item.querySelector("[data-timeline]").getBoundingClientRect();
+                const parts = [...text.children].map((part) => part.getBoundingClientRect());
+                return {
+                  left: Math.round(strip.left - list.left),
+                  right: Math.round(list.right - strip.right),
+                  oneLine: parts.every((a) => parts.every((b) => a.top < b.bottom && b.top < a.bottom)),
+                  fits: text.scrollWidth <= text.clientWidth,
+                  below: strip.top >= text.getBoundingClientRect().bottom,
+                };
+              }),
+            };
+          });
+          assert.ok(stack.inside, `${where}: the stacked rows inside their card`);
           assert.deepEqual(
-            report.violations.map((item) => `${item.id}: ${item.nodes.map((node) => node.target).join(", ")}`),
-            [],
-            `${where}: accessibility`,
+            stack.rows,
+            cities.map(() => ({ left: 0, right: 0, oneLine: true, fits: true, below: true })),
+            `${where}: stacked strips at full width under one line of text`,
           );
-          if (shots) await card.screenshot({ path: `${shots}/${engineName}-${viewName}-${theme}-${mode}.png` });
+          for (const target of [card, stacked]) {
+            const report = await target.evaluate((element) =>
+              window.axe.run(element, {
+                runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+              }),
+            );
+            assert.deepEqual(
+              report.violations.map((item) => `${item.id}: ${item.nodes.map((node) => node.target).join(", ")}`),
+              [],
+              `${where}: accessibility`,
+            );
+          }
+          if (shots) {
+            const name = `${engineName}-${viewName}-${theme}-${mode}`;
+            await card.screenshot({ path: `${shots}/${name}.png` });
+            await stacked.screenshot({ path: `${shots}/${name}-stacked.png` });
+          }
           assert.deepEqual(pageErrors, [], `${where}: page errors`);
           assert.deepEqual(unknown, [], `${where}: requests outside the fixture`);
           results.push({ browser: engineName, viewport: viewName, theme, mode });

@@ -273,6 +273,7 @@ from heinzel.kernel import (
     plain_addresses,
     redact_emails,
 )
+from heinzel.kernel.look._contributions import ChartStrip, Sparkline, WidgetView, WidgetViews
 
 __all__ = [
     "AI_MODELS_INTERFACE",
@@ -318,6 +319,7 @@ __all__ = [
     "ChannelTarget",
     "ChartPoint",
     "ChartRange",
+    "ChartStrip",
     "ChartWidget",
     "Chat",
     "ChatDraftTemplate",
@@ -488,6 +490,7 @@ __all__ = [
     "Soundscape",
     "SoundscapeLet",
     "SourceFailure",
+    "Sparkline",
     "Status",
     "StatusItem",
     "StatusLet",
@@ -526,6 +529,8 @@ __all__ = [
     "Widget",
     "WidgetAction",
     "WidgetLet",
+    "WidgetView",
+    "WidgetViews",
     "Window",
     "__version__",
     "capability_read_schema",

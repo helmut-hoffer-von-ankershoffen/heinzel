@@ -81,6 +81,27 @@ describe("Shell", () => {
     expect(visualizer).toHaveClass("self-stretch", "min-h-0");
   });
 
+  it("puts the visualizer into the top bar on a narrow screen instead of giving it a column", async () => {
+    const setting = {
+      section: "system.ui",
+      key: "audio_visualizer",
+      value: true,
+      default: false,
+      source: "user" as const,
+      env: "HZ_SYSTEM_UI__AUDIO_VISUALIZER",
+      description: "Show the optional audio sharing visualizer.",
+    };
+    vi.stubGlobal("innerWidth", 375);
+    try {
+      mockApi({ ...answers, "/api/system/config/show": { ...config, settings: [...config.settings, setting] } });
+      renderAt("/doctor");
+      await screen.findByRole("button", { name: /^Audio visualizer/ });
+      expect(screen.queryByRole("region", { name: "Audio visualizer" })).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps one mounted footer and its focus when the side panel moves below and back", async () => {
     mockApi({ ...answers, "/api/system/info": { version: "0.7.12", modules: [] } });
     const initialWidth = window.innerWidth;

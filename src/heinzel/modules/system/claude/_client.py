@@ -278,7 +278,12 @@ class StdioClient:
             raise McpClientError(msg) from None
 
     def _kill_group(self, sig: int = signal.SIGKILL) -> None:
-        """Signal the server's process group, which only hz's own server leads (`start_new_session`)."""
+        """Signal the server's process group, which only hz's own server leads (`start_new_session`).
+
+        The leader may already be reaped here, so in theory its number could belong to a new group. It takes the
+        system to reuse that process id within the stop's few seconds; the risk is accepted, because without the
+        signal a server's children (npx then node) outlive it.
+        """
         process = self._process
         if process is not None:
             with contextlib.suppress(ProcessLookupError, PermissionError):

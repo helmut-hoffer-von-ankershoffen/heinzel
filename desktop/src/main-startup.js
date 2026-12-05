@@ -7,6 +7,7 @@ import { installAppMenu } from "./main-menu.js";
 import { installMenuBar } from "./main-menu-bar.js";
 import { keepDesktopGate, showConnection } from "./main-picker.js";
 import { ctx } from "./main-state.js";
+import { startupProblem } from "./workspace-controller.js";
 
 export function startWhenReady() {
   void app.whenReady().then(() => {
@@ -39,12 +40,10 @@ export function startWhenReady() {
   }).catch((error) => {
     if (ctx.stopping) return;
     try { if (ctx.instance.currentConnection().remote) return; } catch { /* No selected workspace. */ }
-    const message = error instanceof Error && error.message.includes("too long")
-      ? "The local service did not become ready within 30 seconds. Check that the installed hz command works, then try again."
-      : "The local service could not start. Check that Heinzelmännchen is installed and try again.";
+    const message = startupProblem(error, ctx.serviceStarted);
     let failedConnection = null;
     try { failedConnection = ctx.instance.currentConnection(); } catch { /* Service did not start. */ }
-    ctx.workspaceController?.failed(failedConnection, Object.assign(new Error(message), { userMessage: error?.message?.includes("too old") ? error.message : message }));
+    ctx.workspaceController?.failed(failedConnection, Object.assign(new Error(message), { userMessage: message }));
     showConnection();
   });
 }

@@ -4612,6 +4612,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/ui/select": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose which view a Today card with several views shows; the web app remembers it the same way.
+         * @description Choose which view a Today card with several views shows; the web app remembers it the same way.
+         *
+         *     Raises:
+         *         HeinzelError: If no widget has that id, or `view` is no view's name.
+         */
+        post: operations["system_ui_select"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/ui/show": {
         parameters: {
             query?: never;
@@ -6658,9 +6681,9 @@ export interface components {
             at: string;
             /**
              * Value
-             * @description The value at that point, in the chart's unit.
+             * @description The value at that point, in the chart's unit; none is a gap.
              */
-            value: number;
+            value: number | null;
         };
         /**
          * ChartRange
@@ -6677,6 +6700,22 @@ export interface components {
              * @description Bottom of the band, in the chart's unit.
              */
             low: number;
+        };
+        /**
+         * ChartStrip
+         * @description One row of a heat strip: how busy one thing was at each point of the chart, e.g. one processor core.
+         */
+        ChartStrip: {
+            /**
+             * Label
+             * @description What the row is, up to 16 characters, e.g. `Core 1`.
+             */
+            label: string;
+            /**
+             * Values
+             * @description One value from 0 to 1 per point of `series`; none is a gap.
+             */
+            values: (number | null)[];
         };
         /**
          * ChartWidget
@@ -6715,6 +6754,11 @@ export interface components {
              * @description Room in the Today grid; each kind has a default.
              */
             size?: ("small" | "medium" | "wide") | null;
+            /**
+             * Strips
+             * @description Rows of a heat strip over the same points, e.g. one per core; the app draws them in place of the line, and `series` stays the overall figure.
+             */
+            strips?: components["schemas"]["ChartStrip"][] | null;
             /**
              * Summary
              * @description The chart in words for people who can't see it, e.g. `Warms to 18° by 15:00`.
@@ -9662,6 +9706,8 @@ export interface components {
              * @description What the entry is, up to 16 characters, e.g. `Sun`.
              */
             label: string;
+            /** @description A sparkline under the value; the entry is then drawn as a tile with a big value. */
+            spark?: components["schemas"]["Sparkline"] | null;
             /** @description A thin 24-hour strip under the entry, e.g. working hours in its time zone and now. */
             timeline?: components["schemas"]["Timeline"] | null;
             /**
@@ -9709,6 +9755,13 @@ export interface components {
              * @description What it shows, e.g. `Commute home`.
              */
             label: string;
+            /**
+             * Row Layout
+             * @description How the rows sit: `columns` side by side, or `stacked` one below the other, each with its text on one line and its timeline or sparkline below at full card width, so all strips share both edges.
+             * @default columns
+             * @enum {string}
+             */
+            row_layout: "columns" | "stacked";
             /**
              * Rows
              * @description Up to five compact entries under the value, e.g. the next days of a forecast; each label once.
@@ -16126,6 +16179,24 @@ export interface components {
             status: "suggested";
         };
         /**
+         * Sparkline
+         * @description A small line without axes, with a dot on its latest value; `summary` is its text alternative.
+         */
+        Sparkline: {
+            /** @description The bottom and top of the line, e.g. 0 and 100; left out, its own extremes. */
+            scale?: components["schemas"]["ChartRange"] | null;
+            /**
+             * Summary
+             * @description The line in words for people who can't see it, e.g. `12 to 85 % in an hour, now 40 %`.
+             */
+            summary: string;
+            /**
+             * Values
+             * @description Left to right, oldest first; none is a gap.
+             */
+            values: (number | null)[];
+        };
+        /**
          * StackView
          * @description `hz system layer show`: the layers you are in, general to specific, and what they bring together.
          */
@@ -18445,6 +18516,11 @@ export interface components {
              */
             refresh: number;
             /**
+             * Selected
+             * @description The `id` of the view the person last chose.
+             */
+            selected?: string | null;
+            /**
              * Slots
              * @description Each slot it may show in, and whether it does: what the app filters by.
              */
@@ -18452,10 +18528,36 @@ export interface components {
                 [key: string]: boolean;
             };
             /**
+             * Views
+             * @description Every view of a card with several, the first one's widget being `widget`.
+             */
+            views?: components["schemas"]["WidgetView"][] | null;
+            /**
              * Widget
-             * @description What to show; none when there is nothing to show.
+             * @description What to show, the first view of a card with several; none when there is nothing.
              */
             widget?: (components["schemas"]["CardWidget"] | components["schemas"]["ListWidget"] | components["schemas"]["MetricWidget"] | components["schemas"]["ProgressWidget"] | components["schemas"]["GraphicWidget"] | components["schemas"]["ChartWidget"]) | null;
+        };
+        /**
+         * WidgetView
+         * @description One view of a widget card: a widget with a name for its dot.
+         */
+        WidgetView: {
+            /**
+             * Id
+             * @description Stable name of the view, e.g. `cores`; the person's choice is remembered by it.
+             */
+            id: string;
+            /**
+             * Label
+             * @description What the view is called, e.g. `Cores, last hour`.
+             */
+            label: string;
+            /**
+             * Widget
+             * @description What it shows.
+             */
+            widget: components["schemas"]["CardWidget"] | components["schemas"]["ListWidget"] | components["schemas"]["MetricWidget"] | components["schemas"]["ProgressWidget"] | components["schemas"]["GraphicWidget"] | components["schemas"]["ChartWidget"];
         };
         /**
          * WorkspaceDaemonVersion
@@ -19677,6 +19779,7 @@ export type SchemaChannelReport = components['schemas']['ChannelReport'];
 export type SchemaChannelTarget = components['schemas']['ChannelTarget'];
 export type SchemaChartPoint = components['schemas']['ChartPoint'];
 export type SchemaChartRange = components['schemas']['ChartRange'];
+export type SchemaChartStrip = components['schemas']['ChartStrip'];
 export type SchemaChartWidget = components['schemas']['ChartWidget'];
 export type SchemaChatAction = components['schemas']['ChatAction'];
 export type SchemaChatContext = components['schemas']['ChatContext'];
@@ -19948,6 +20051,7 @@ export type SchemaSourceFailure = components['schemas']['SourceFailure'];
 export type SchemaSourceSetItem = components['schemas']['SourceSetItem'];
 export type SchemaSourceSetSuggestion = components['schemas']['SourceSetSuggestion'];
 export type SchemaSourceSuggestion = components['schemas']['SourceSuggestion'];
+export type SchemaSparkline = components['schemas']['Sparkline'];
 export type SchemaStackView = components['schemas']['StackView'];
 export type SchemaStateStatus = components['schemas']['StateStatus'];
 export type SchemaStatus = components['schemas']['Status'];
@@ -20009,6 +20113,7 @@ export type SchemaWakeScheduleView = components['schemas']['WakeScheduleView'];
 export type SchemaWeek = components['schemas']['Week'];
 export type SchemaWidgetAction = components['schemas']['WidgetAction'];
 export type SchemaWidgetEntry = components['schemas']['WidgetEntry'];
+export type SchemaWidgetView = components['schemas']['WidgetView'];
 export type SchemaWorkspaceDaemonVersion = components['schemas']['WorkspaceDaemonVersion'];
 export type SchemaWorkspaceInstalledVersion = components['schemas']['WorkspaceInstalledVersion'];
 export type SchemaWorkspaceMachine = components['schemas']['WorkspaceMachine'];
@@ -26815,6 +26920,40 @@ export interface operations {
             query?: {
                 /** @description Where to bring hidden items back: `today` (default), `footer`, `sidebar` or `header`. */
                 slot?: "footer" | "sidebar" | "header" | "today";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributionInfo"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_ui_select: {
+        parameters: {
+            query: {
+                /** @description The contribution, by id (`<module>:<name>`), e.g. `clock:primary-zone`. */
+                item: string;
+                /** @description The view, by its `id` in `hz system ui widgets`, e.g. `cores`. */
+                view: string;
             };
             header?: never;
             path?: never;

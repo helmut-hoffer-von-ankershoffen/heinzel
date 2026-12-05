@@ -322,7 +322,10 @@ export function guardUiNavigation(contents, connection, openExternal, options = 
 /** Do not open or show a product window after shutdown began, including across asynchronous startup. */
 export async function openProductUi({ connection, lifecycle, createWindow, prepareWindow, cancelled, verifyRenderer = async () => {},
   loadTimeoutMs = 15000, schedule = setTimeout, unschedule = clearTimeout }) {
-  const server = await lifecycle(connection);
+  // The status check's own failure keeps its step; anything later is the window's (3zm13).
+  const server = await lifecycle(connection).catch((error) => {
+    throw error instanceof Object ? Object.assign(error, { stage: "probe" }) : error;
+  });
   if (cancelled()) throw new Error("Desktop startup was cancelled.");
   const window = await createWindow();
   try {

@@ -2985,9 +2985,16 @@
             "type": "string"
           },
           "value": {
-            "description": "The value at that point, in the chart's unit.",
-            "title": "Value",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The value at that point, in the chart's unit; none is a gap.",
+            "title": "Value"
           }
         },
         "required": [
@@ -3017,6 +3024,43 @@
           "high"
         ],
         "title": "ChartRange",
+        "type": "object"
+      },
+      "ChartStrip": {
+        "additionalProperties": false,
+        "description": "One row of a heat strip: how busy one thing was at each point of the chart, e.g. one processor core.",
+        "properties": {
+          "label": {
+            "description": "What the row is, up to 16 characters, e.g. `Core 1`.",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "values": {
+            "description": "One value from 0 to 1 per point of `series`; none is a gap.",
+            "items": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxItems": 60,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "values"
+        ],
+        "title": "ChartStrip",
         "type": "object"
       },
       "ChartWidget": {
@@ -3091,7 +3135,7 @@
             "items": {
               "$ref": "#/components/schemas/ChartPoint"
             },
-            "maxItems": 48,
+            "maxItems": 60,
             "minItems": 2,
             "title": "Series",
             "type": "array"
@@ -3112,6 +3156,23 @@
             ],
             "description": "Room in the Today grid; each kind has a default.",
             "title": "Size"
+          },
+          "strips": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChartStrip"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rows of a heat strip over the same points, e.g. one per core; the app draws them in place of the line, and `series` stays the overall figure.",
+            "title": "Strips"
           },
           "summary": {
             "description": "The chart in words for people who can't see it, e.g. `Warms to 18° by 15:00`.",
@@ -8205,6 +8266,17 @@
             "title": "Label",
             "type": "string"
           },
+          "spark": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sparkline"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sparkline under the value; the entry is then drawn as a tile with a big value."
+          },
           "timeline": {
             "anyOf": [
               {
@@ -8353,6 +8425,16 @@
             "maxLength": 80,
             "minLength": 1,
             "title": "Label",
+            "type": "string"
+          },
+          "row_layout": {
+            "default": "columns",
+            "description": "How the rows sit: `columns` side by side, or `stacked` one below the other, each with its text on one line and its timeline or sparkline below at full card width, so all strips share both edges.",
+            "enum": [
+              "columns",
+              "stacked"
+            ],
+            "title": "Row Layout",
             "type": "string"
           },
           "rows": {
@@ -19101,6 +19183,53 @@
         "title": "SourceSuggestion",
         "type": "object"
       },
+      "Sparkline": {
+        "additionalProperties": false,
+        "description": "A small line without axes, with a dot on its latest value; `summary` is its text alternative.",
+        "properties": {
+          "scale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChartRange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The bottom and top of the line, e.g. 0 and 100; left out, its own extremes."
+          },
+          "summary": {
+            "description": "The line in words for people who can't see it, e.g. `12 to 85 % in an hour, now 40 %`.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "values": {
+            "description": "Left to right, oldest first; none is a gap.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "summary",
+          "values"
+        ],
+        "title": "Sparkline",
+        "type": "object"
+      },
       "StackView": {
         "description": "`hz system layer show`: the layers you are in, general to specific, and what they bring together.",
         "properties": {
@@ -23313,6 +23442,18 @@
             "title": "Refresh",
             "type": "integer"
           },
+          "selected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `id` of the view the person last chose.",
+            "title": "Selected"
+          },
           "slots": {
             "additionalProperties": {
               "type": "boolean"
@@ -23328,6 +23469,21 @@
             },
             "title": "Slots",
             "type": "object"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WidgetView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every view of a card with several, the first one's widget being `widget`.",
+            "title": "Views"
           },
           "widget": {
             "anyOf": [
@@ -23368,7 +23524,7 @@
                 "type": "null"
               }
             ],
-            "description": "What to show; none when there is nothing to show.",
+            "description": "What to show, the first view of a card with several; none when there is nothing.",
             "title": "Widget"
           }
         },
@@ -23381,6 +23537,68 @@
           "slots"
         ],
         "title": "WidgetEntry",
+        "type": "object"
+      },
+      "WidgetView": {
+        "additionalProperties": false,
+        "description": "One view of a widget card: a widget with a name for its dot.",
+        "properties": {
+          "id": {
+            "description": "Stable name of the view, e.g. `cores`; the person's choice is remembered by it.",
+            "maxLength": 32,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "What the view is called, e.g. `Cores, last hour`.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "widget": {
+            "description": "What it shows.",
+            "discriminator": {
+              "mapping": {
+                "card": "#/components/schemas/CardWidget",
+                "chart": "#/components/schemas/ChartWidget",
+                "graphic": "#/components/schemas/GraphicWidget",
+                "list": "#/components/schemas/ListWidget",
+                "metric": "#/components/schemas/MetricWidget",
+                "progress": "#/components/schemas/ProgressWidget"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardWidget"
+              },
+              {
+                "$ref": "#/components/schemas/ListWidget"
+              },
+              {
+                "$ref": "#/components/schemas/MetricWidget"
+              },
+              {
+                "$ref": "#/components/schemas/ProgressWidget"
+              },
+              {
+                "$ref": "#/components/schemas/GraphicWidget"
+              },
+              {
+                "$ref": "#/components/schemas/ChartWidget"
+              }
+            ],
+            "title": "Widget"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "widget"
+        ],
+        "title": "WidgetView",
         "type": "object"
       },
       "WorkspaceDaemonVersion": {
@@ -36067,6 +36285,66 @@
           }
         },
         "summary": "Bring back every contribution you hid from a slot, such as the widgets hidden from Today.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/ui/select": {
+      "post": {
+        "description": "Choose which view a Today card with several views shows; the web app remembers it the same way.\n\nRaises:\n    HeinzelError: If no widget has that id, or `view` is no view's name.",
+        "operationId": "system_ui_select",
+        "parameters": [
+          {
+            "description": "The contribution, by id (`<module>:<name>`), e.g. `clock:primary-zone`.",
+            "in": "query",
+            "name": "item",
+            "required": true,
+            "schema": {
+              "description": "The contribution, by id (`<module>:<name>`), e.g. `clock:primary-zone`.",
+              "title": "Item",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The view, by its `id` in `hz system ui widgets`, e.g. `cores`.",
+            "in": "query",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "description": "The view, by its `id` in `hz system ui widgets`, e.g. `cores`.",
+              "title": "View",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ContributionInfo"
+                  },
+                  "title": "Response System Ui Select",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose which view a Today card with several views shows; the web app remembers it the same way.",
         "tags": [
           "system"
         ]

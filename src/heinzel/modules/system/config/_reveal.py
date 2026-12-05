@@ -1,13 +1,18 @@
 """Show a configuration file in this machine's file manager: Finder, Explorer, or the desktop's own on Linux.
 
 Nothing is created: a file that doesn't exist yet is shown by its nearest existing folder. The file manager is
-started detached, never waited for, with an argument list resolved by `shutil.which`; no shell.
+started detached, with an argument list resolved by `shutil.which`, no shell, and reaped in the background.
 """
 
-import subprocess
+__lazy_modules__ = [
+    "heinzel.modules.system._desktop_opener",
+]
+
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from heinzel.modules.system._desktop_opener import launch_desktop_opener
 
 Opener = Callable[[Sequence[str]], None]
 """Starts a file manager with this command line and returns without waiting for it."""
@@ -17,14 +22,8 @@ _SESSION = ("DISPLAY", "WAYLAND_DISPLAY")
 
 
 def launch(command: Sequence[str]) -> None:
-    """Start `command` detached from hz, its output discarded; it lives on as a window, never waited for."""
-    subprocess.Popen(  # noqa: S603 - an executable resolved with shutil.which, arguments only, no shell
-        list(command),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+    """Start `command` detached from hz, its output discarded; it lives on as a window, reaped in the background."""
+    launch_desktop_opener(command, detached=True)
 
 
 @dataclass(frozen=True, slots=True)

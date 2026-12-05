@@ -65,7 +65,7 @@ import {
 import { token } from "@/api/token";
 import type { AskHeinzel } from "@/chat/askHeinzel";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
-import { ChartBody } from "@/components/ChartBody";
+import { ChartBody, Sparkline } from "@/components/ChartBody";
 import { CommandDialog } from "@/components/CommandDialog";
 import { ContributionToggle } from "@/components/ContributionToggle";
 import { FooterItem, stateOf } from "@/components/FooterItem";
@@ -77,6 +77,7 @@ import { OperationDialog } from "@/components/OperationDialog";
 import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
 import { Progress } from "@/components/Progress";
 import { Button } from "@/components/ui/button";
+import { useViewChoice, ViewSwitcher } from "@/components/WidgetViews";
 import { restartAndApply } from "@/features/runtime/lifecycle/controller";
 import { type MessageKey, t } from "@/i18n";
 import { contributionPath } from "@/lib/navigation";
@@ -864,7 +865,7 @@ export function widgetText(widget: Widget): string {
       const lines = [widget.caption, widget.detail].filter(Boolean).join("; ");
       const rows = (widget.rows ?? []).map(
         (row) =>
-          `${row.label}: ${[row.icon_label, row.value, row.detail && `(${row.detail})`, row.timeline && `[${row.timeline.summary}]`].filter(Boolean).join(" ")}`,
+          `${row.label}: ${[row.icon_label, row.value, row.detail && `(${row.detail})`, row.timeline && `[${row.timeline.summary}]`, row.spark && `[${row.spark.summary}]`].filter(Boolean).join(" ")}`,
       );
       return `${widget.label}: ${widget.value}${lines ? ` (${lines})` : ""}${rows.length ? `. ${rows.join("; ")}` : ""}`;
     }
@@ -915,23 +916,64 @@ function TimelineStrip({ timeline }: { timeline: TimelineData }) {
   );
 }
 
-/** The compact entries under a graphic, e.g. the next days: side by side while they fit, wrapping on a phone. */
-function GraphicRows({ rows }: { rows: NonNullable<GraphicData["rows"]> }) {
-  if (!rows.length) return null;
+type RowData = NonNullable<GraphicData["rows"]>[number];
+
+/** One compact entry. Stacked, its text is one line and its strip or sparkline spans the card below it. */
+function GraphicEntry({ row, stacked }: Readonly<{ row: RowData; stacked: boolean }>) {
+  const name = (
+    <span className={cn("flex items-center gap-1 text-xs text-muted-foreground", stacked && "min-w-0 flex-1")}>
+      <span className="truncate">{row.label}</span>
+      <IconOf icon={row.icon} className="size-4" />
+      {row.icon_label && <span className="sr-only">{row.icon_label}</span>}
+    </span>
+  );
+  const figures = (
+    <>
+      <span
+        className={cn(
+          "font-medium tabular-nums",
+          row.spark && !stacked ? "text-2xl font-semibold" : "text-sm",
+          TONE_TEXT[row.tone ?? "neutral"],
+        )}
+      >
+        {row.value}
+      </span>
+      {row.detail && <span className="text-xs text-muted-foreground tabular-nums">{row.detail}</span>}
+    </>
+  );
   return (
-    <ul data-graphic-rows="" className="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-x-3 gap-y-2 pt-2">
+    <li title={row.hint ?? undefined} className="relative flex min-w-0 flex-col gap-0.5">
+      {stacked ? (
+        <span data-row-text="" className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+          {name}
+          {figures}
+        </span>
+      ) : (
+        <>
+          {name}
+          {figures}
+        </>
+      )}
+      {row.hint && <span className="sr-only">{row.hint}</span>}
+      {row.timeline && <TimelineStrip timeline={row.timeline} />}
+      {row.spark && <Sparkline spark={row.spark} />}
+    </li>
+  );
+}
+
+/** The compact entries under a graphic, e.g. the next days: side by side while they fit, wrapping on a phone, or
+ *  stacked so every row's strip starts and ends at the same edges. */
+function GraphicRows({ rows, layout }: Readonly<{ rows: RowData[]; layout: GraphicData["row_layout"] }>) {
+  if (!rows.length) return null;
+  const stacked = layout === "stacked";
+  const columns = rows.some((row) => row.spark) ? "grid-cols-2" : "grid-cols-[repeat(auto-fit,minmax(5rem,1fr))]";
+  return (
+    <ul
+      data-graphic-rows={stacked ? "stacked" : "columns"}
+      className={cn("grid gap-x-3 pt-2", stacked ? "grid-cols-1 gap-y-3" : cn("gap-y-2", columns))}
+    >
       {rows.map((row) => (
-        <li key={row.label} title={row.hint ?? undefined} className="flex min-w-0 flex-col gap-0.5">
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <span className="truncate">{row.label}</span>
-            <IconOf icon={row.icon} className="size-4" />
-            {row.icon_label && <span className="sr-only">{row.icon_label}</span>}
-          </span>
-          <span className={cn("text-sm font-medium tabular-nums", TONE_TEXT[row.tone ?? "neutral"])}>{row.value}</span>
-          {row.detail && <span className="text-xs text-muted-foreground tabular-nums">{row.detail}</span>}
-          {row.hint && <span className="sr-only">{row.hint}</span>}
-          {row.timeline && <TimelineStrip timeline={row.timeline} />}
-        </li>
+        <GraphicEntry key={row.label} row={row} stacked={stacked} />
       ))}
     </ul>
   );
@@ -1023,7 +1065,7 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
               {widget.detail && <p className="text-xs text-muted-foreground">{widget.detail}</p>}
             </div>
           </div>
-          <GraphicRows rows={widget.rows ?? []} />
+          <GraphicRows rows={widget.rows ?? []} layout={widget.row_layout} />
         </div>
       );
   }
@@ -1060,15 +1102,19 @@ function WidgetCard({
   onHide: (id: string, title: string) => void;
 }) {
   const current = useEntry("widgets", entry, updatedAt);
+  const choice = useViewChoice(current);
   const widget = current.widget;
   if (!widget) return null;
-  const tone = "tone" in widget ? widget.tone : "neutral";
+  // The card is named and sized by its first view; its colour, buttons and "Ask" follow the view showing.
+  const views = current.views ?? [];
+  const shown = views[choice.index]?.widget ?? widget;
+  const tone = "tone" in shown ? shown.tone : "neutral";
   const title = "title" in widget ? widget.title : widget.label;
-  const cardActions = widget.kind === "card" ? (widget.actions ?? []) : [];
+  const cardActions = shown.kind === "card" ? (shown.actions ?? []) : [];
   return (
     <li
       className={cn(
-        "relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm",
+        "group/card relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm",
         TONE_BORDER[tone],
         SIZES[sizeOf(widget)],
       )}
@@ -1080,9 +1126,15 @@ function WidgetCard({
           {t("today.hide", { title })}
         </PaneAction>
       </PaneChrome>
-      <div className="min-w-0 pr-10">
-        <WidgetBody widget={widget} run={run} />
-      </div>
+      {views.length > 1 ? (
+        <ViewSwitcher title={title} views={views} index={choice.index} choose={choice.choose}>
+          {(view) => <WidgetBody widget={view} run={run} />}
+        </ViewSwitcher>
+      ) : (
+        <div className="min-w-0 pr-10">
+          <WidgetBody widget={shown} run={run} />
+        </div>
+      )}
       {(cardActions.length > 0 || ask) && (
         <PaneActions className="mt-auto">
           {ordered(cardActions).map((action) => (
@@ -1099,7 +1151,7 @@ function WidgetCard({
             <PaneAction
               key="ask"
               icon={MessageSquare}
-              onClick={() => ask.ask(t("contrib.says", { module: current.module, text: widgetText(widget) }))}
+              onClick={() => ask.ask(t("contrib.says", { module: current.module, text: widgetText(shown) }))}
             >
               {t("today.askHeinzel", { name: ask.name })}
             </PaneAction>

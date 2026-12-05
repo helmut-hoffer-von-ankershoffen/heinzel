@@ -6,6 +6,7 @@
 
 import itertools
 import json
+import math
 import re
 import sys
 from datetime import timedelta
@@ -95,6 +96,7 @@ __all__ = [
     "MAX_BADGE",
     "MAX_BODY",
     "MAX_CHART_POINTS",
+    "MAX_CHART_STRIPS",
     "MAX_DETAIL",
     "MAX_GRAPHIC_DETAIL",
     "MAX_GRAPHIC_ROWS",
@@ -106,6 +108,7 @@ __all__ = [
     "MAX_TIMELINE_SEGMENTS",
     "MAX_URL",
     "MAX_VALUE",
+    "MAX_VIEWS",
     "MINUTES_PER_DAY",
     "ORDER_DEFAULT",
     "ORDER_MAX",
@@ -192,7 +195,12 @@ SLOTS: dict[str, tuple[Slot, ...]] = {"status": ("footer", "sidebar"), "action":
 """The slots each kind of contribution may appear in."""
 MAX_TEXT = 80
 MAX_BODY = 280
-MAX_CHART_POINTS = 48
+MAX_CHART_POINTS = 60
+"""The points of a chart or sparkline: an hour at one a minute."""
+MAX_CHART_STRIPS = 64
+"""How many rows a chart's heat strip may have, e.g. one per processor core."""
+MAX_VIEWS = 6
+"""How many views one widget card may offer."""
 MAX_VALUE = 16
 MAX_BADGE = 4
 MAX_DETAIL = 8
@@ -318,7 +326,9 @@ class ChartPoint(_Data):
     at: Text = Field(
         description="Where on the axis: an ISO 8601 timestamp such as `2026-11-07T14:00` or a plain label."
     )
-    value: float = Field(allow_inf_nan=False, description="The value at that point, in the chart's unit.")
+    value: float | None = Field(
+        allow_inf_nan=False, description="The value at that point, in the chart's unit; none is a gap."
+    )
 
 
 @_published_data
@@ -332,6 +342,41 @@ class ChartRange(_Data):
     def _ordered(self) -> Self:
         if self.high < self.low:
             msg = f"high ({self.high}) can't be below low ({self.low})"
+            raise ValueError(msg)
+        return self
+
+
+Share = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+
+
+@_published_data
+class ChartStrip(_Data):
+    """One row of a heat strip: how busy one thing was at each point of the chart, e.g. one processor core."""
+
+    label: Value = Field(description="What the row is, up to 16 characters, e.g. `Core 1`.")
+    values: list[Share | None] = Field(
+        max_length=MAX_CHART_POINTS, description="One value from 0 to 1 per point of `series`; none is a gap."
+    )
+
+
+@_published_data
+class Sparkline(_Data):
+    """A small line without axes, with a dot on its latest value; `summary` is its text alternative."""
+
+    summary: Text = Field(
+        description="The line in words for people who can't see it, e.g. `12 to 85 % in an hour, now 40 %`."
+    )
+    values: list[float | None] = Field(
+        min_length=1, max_length=MAX_CHART_POINTS, description="Left to right, oldest first; none is a gap."
+    )
+    scale: ChartRange | None = Field(
+        default=None, description="The bottom and top of the line, e.g. 0 and 100; left out, its own extremes."
+    )
+
+    @model_validator(mode="after")
+    def _finite(self) -> Self:
+        if any(value is not None and not math.isfinite(value) for value in self.values):
+            msg = "values must be finite numbers or none"
             raise ValueError(msg)
         return self
 
@@ -352,6 +397,13 @@ class ChartWidget(_Data):
     range: ChartRange | None = Field(default=None, description="A band across the chart, e.g. the day's low and high.")
     now: Text | None = Field(default=None, description="The `at` of the point to mark as now.")
     tone: Tone = Field(default="neutral", description="How the line reads: neutral, ok, warn or bad.")
+    strips: list[ChartStrip] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_CHART_STRIPS,
+        description="Rows of a heat strip over the same points, e.g. one per core; the app draws them in place of the "
+        "line, and `series` stays the overall figure.",
+    )
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
 
     @model_validator(mode="after")
@@ -366,6 +418,16 @@ class ChartWidget(_Data):
         if self.now is not None and self.now not in {point.at for point in self.series}:
             msg = f"now ({self.now!r}) must be the `at` of one of the points"
             raise ValueError(msg)
+        if all(point.value is None for point in self.series):
+            msg = "series needs a value in at least one point"
+            raise ValueError(msg)
+        if self.strips is not None:
+            if any(len(strip.values) != len(self.series) for strip in self.strips):
+                msg = f"every strip needs one value per point: {len(self.series)}"
+                raise ValueError(msg)
+            if len({strip.label for strip in self.strips}) != len(self.strips):
+                msg = "strips needs a distinct `label` for every row"
+                raise ValueError(msg)
         return self
 
 
@@ -445,6 +507,9 @@ class GraphicRow(_Data):
     timeline: Timeline | None = Field(
         default=None, description="A thin 24-hour strip under the entry, e.g. working hours in its time zone and now."
     )
+    spark: Sparkline | None = Field(
+        default=None, description="A sparkline under the value; the entry is then drawn as a tile with a big value."
+    )
 
     @model_validator(mode="after")
     def _icon_has_words(self) -> Self:
@@ -477,6 +542,11 @@ class GraphicWidget(_Data):
         max_length=MAX_GRAPHIC_ROWS,
         description="Up to five compact entries under the value, e.g. the next days of a forecast; each label once.",
     )
+    row_layout: Literal["columns", "stacked"] = Field(
+        default="columns",
+        description="How the rows sit: `columns` side by side, or `stacked` one below the other, each with its text on "
+        "one line and its timeline or sparkline below at full card width, so all strips share both edges.",
+    )
     tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
 
@@ -494,12 +564,15 @@ __all__ += [
     "Body",
     "ChartPoint",
     "ChartRange",
+    "ChartStrip",
     "ChartWidget",
     "GraphicDetail",
     "GraphicRow",
     "GraphicWidget",
     "MetricWidget",
     "ProgressWidget",
+    "Share",
+    "Sparkline",
     "StatusMeter",
     "Text",
     "Timeline",
