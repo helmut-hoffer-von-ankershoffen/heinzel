@@ -72,7 +72,6 @@ private struct WorkspaceVersionDetails: View {
 
     @Environment(\.workspaceInformationVisible) private var visible
     @State private var facts = WorkspaceInformationFacts()
-    @State private var copiedAll = false
     #if os(macOS)
     @State private var signing: AppSigningFacts?
     #endif
@@ -85,31 +84,12 @@ private struct WorkspaceVersionDetails: View {
     var body: some View {
         let sections = self.sections
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Spacer()
-                Button {
-                    InformationPasteboard.copy(InformationText.copyAll(sections))
-                    copiedAll = true
-                    AccessibilityNotification.Announcement("Information copied").post()
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.5))
-                        copiedAll = false
-                    }
-                } label: {
-                    Label("Copy all", systemImage: copiedAll ? "checkmark" : "doc.on.doc")
-                        .font(.subheadline).frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(ConnectionPalette.accent)
-                #if os(macOS)
-                .keyboardShortcut("c", modifiers: [.command, .shift])
-                #endif
-            }
             InformationList(sections: sections, palette: InformationPalette(
                 ink: ConnectionPalette.ink, muted: ConnectionPalette.muted, accent: ConnectionPalette.accent,
                 ok: ConnectionPalette.ok, attention: Color(red: 0.52, green: 0.32, blue: 0.12),
                 failed: Color(red: 0.65, green: 0.21, blue: 0.20), rule: ConnectionPalette.rule))
         }
+        .preference(key: InformationCopyText.self, value: InformationText.copyAll(sections))
         .task(id: request) { await facts.observe(request, view: document) }
         #if os(macOS)
         .task(id: visible) {
