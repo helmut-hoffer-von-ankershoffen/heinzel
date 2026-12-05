@@ -70,6 +70,31 @@ export function smallPng(buffer) {
   return `data:image/png;base64,${buffer.toString("base64")}`;
 }
 
+// Electron reserves world 999 for the preload's context isolation.
+const FAVICON_WORLD = 1001;
+
+/**
+ * The decoder reads no SVG, so the guest draws it, in an isolated world, onto a 32-pixel canvas. It is loaded as an
+ * image from the bytes already read: an image runs no script and asks the network for nothing.
+ */
+async function rasterSvg(contents, buffer, signal) {
+  const source = JSON.stringify(`data:image/svg+xml;base64,${buffer.toString("base64")}`);
+  const code = `(async () => {
+    const image = new Image();
+    image.src = ${source};
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 32;
+    canvas.getContext("2d").drawImage(image, 0, 0, 32, 32);
+    return canvas.toDataURL("image/png");
+  })()`;
+  const given = new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(new Error("timeout")), { once: true });
+  });
+  const data = await Promise.race([contents.executeJavaScriptInIsolatedWorld(FAVICON_WORLD, [{ code }]), given]);
+  return typeof data === "string" && data.startsWith("data:image/png;base64,") ? data : null;
+}
+
 // The system's default browser, named on the panel's "Open in …"; asked again at most once a minute.
 const DEFAULT_BROWSER_MS = 60_000;
 const MAX_BROWSER_NAME = 80;
@@ -213,7 +238,9 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         if (!response.ok || !type.startsWith("image/") || length > MAX_FAVICON_DOWNLOAD) { abort.abort(); continue; }
         const buffer = await readCapped(response, abort);
         if (!buffer?.length) continue;
-        const image = faviconImage(buffer);
+        const image = type.startsWith("image/svg+xml")
+          ? await rasterSvg(guest.view.webContents, buffer, abort.signal)
+          : faviconImage(buffer);
         if (typeof image !== "string" || !image.startsWith("data:image/") || image.length > MAX_FAVICON_DATA_URL) continue;
         if (icons.size >= MAX_FAVICON_ORIGINS && !icons.has(page)) icons.delete(icons.keys().next().value);
         icons.set(page, image);
