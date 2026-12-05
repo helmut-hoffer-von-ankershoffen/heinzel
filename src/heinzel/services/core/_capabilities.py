@@ -76,6 +76,7 @@ class Capabilities:
         unknown_keys: Iterable[str] = (),
         compiled: Callable[[], Iterable[Requester]] = list,
         settings_of: Callable[[type[ModuleSettings]], ModuleSettings] | None = None,
+        feature_on: Callable[[str], bool] = lambda _: False,
     ) -> None:
         """Hold what the kernel registered.
 
@@ -89,6 +90,7 @@ class Capabilities:
             compiled: Requesters of jobs compiled from data (ADR 0021), asked afresh for every matrix.
             settings_of: The effective settings of a class, e.g. `Kernel.resolve`, for hosts that settings decide;
                 such hosts are unknown without it.
+            feature_on: Whether a preview feature is on now, for requirements that belong to one.
         """
         self.adapters: dict[tuple[str, str], list[Adapter]] = {}
         for adapter in adapters:
@@ -100,6 +102,7 @@ class Capabilities:
         self._compiled = compiled
         self._build = build
         self._settings_of = settings_of
+        self._feature_on = feature_on
         self._instances: dict[tuple[str, str], object] = {}
         # By adapter, not by name: two adapters may share a name (an ambiguous binding) and differ in hosts.
         self._hosts: dict[Adapter, tuple[tuple[str, ...], str | None]] = {}
@@ -134,6 +137,8 @@ class Capabilities:
         """
         rows: list[tuple[Requester, CapabilityUse]] = []
         for requester in (*self.requesters, *(r for r in self._compiled() if r.requires)):
+            if requester.health_feature and not self._feature_on(requester.health_feature):
+                continue
             for requirement in requester.requires:
                 adapter, problem = self.adapter_for(requirement)
                 use = CapabilityUse(
@@ -145,7 +150,7 @@ class Capabilities:
                     adapter=adapter.let.adapter if adapter else None,
                     hosts=self.hosts_of(adapter)[0] if adapter else (),
                     problem=problem,
-                    optional=requester.optional,
+                    optional=requester.optional or bool(requester.health_feature),
                     health_on_demand=(
                         requester.health_on_demand and requirement in requester.requires and requirement.adapter is None
                     ),
@@ -153,6 +158,10 @@ class Capabilities:
                 rows.append((requester, use))
         idle = _idle(rows)
         return [use for requester, use in rows if requester not in idle]
+
+    def offered_only_when_served(self, label: str) -> bool:
+        """Whether the requester `label` belongs to a preview feature, which offers only what is served."""
+        return any(r.health_feature for r in self.requesters if r.label == label)
 
     def hosts_of(self, adapter: Adapter) -> tuple[tuple[str, ...], str | None]:
         """The host names `adapter` reaches, and why they are unknown if its settings decide them and it failed.
@@ -630,6 +639,10 @@ class CapabilityView:
     def unknown_bindings(self) -> list[tuple[str, str]]:
         """Bindings that name an adapter no installed module provides, as (capability, adapter)."""
         return self._capabilities.unknown_bindings()
+
+    def offered_only_when_served(self, requester: str) -> bool:
+        """Whether `requester` belongs to a preview feature: an adapter without the mode it needs is no finding."""
+        return self._capabilities.offered_only_when_served(requester)
 
     def serves(self, requirement: Requirement) -> tuple[str | None, str | None]:
         """The adapter that would serve `requirement` and why it can't, if it can't; builds no adapter."""

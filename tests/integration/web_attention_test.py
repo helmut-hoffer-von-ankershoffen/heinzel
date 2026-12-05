@@ -26,6 +26,7 @@ from heinzel.modules.org import _attention_service
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
+from heinzel.modules.system.capability._service import CapabilityService
 from heinzel.modules.system.notify import _push
 from heinzel.modules.system.notify._device_action import signed_headers
 from heinzel.modules.system.notify._push import RelayAnswer, b64
@@ -429,3 +430,44 @@ def test_an_unconfirmed_decline_is_not_claimed(writable):
     body = answer.json()
     assert (body["declined"], body["object"]["done"], body["draft"]) == (False, None, draft)
     assert "confirm" in body["error"]
+
+
+def _attention_health(make_kernel, **modules) -> dict[str, tuple[str, str]]:
+    """What the Doctor says about the countdown's own requirements, by check name."""
+    bindings = {name: f"fixture{name}" for name in ("calendar", "mail") if f"fixture{name}" in modules}
+    kernel = make_kernel(builtins=True, config=Config(files=(), data={"capabilities": bindings}), **modules)
+    checks = kernel.resolve(CapabilityService).checks()
+    return {c.name: (c.status.value, c.detail) for c in checks if "attention" in c.name}
+
+
+def _read_only_adapters() -> dict[str, Module]:
+    methods = {
+        "calendar": ("events", "free_busy", "create_event", "update_event", "cancel_event", "respond"),
+        "mail": ("messages", "read", "thread", "draft", "relabel", "create_draft", "send_draft"),
+    }
+    found = {}
+    for capability, names in methods.items():
+        module = Module(f"fixture{capability}", f"Test {capability}")
+        module.provides(capability, modes={"read"})(type(capability, (), dict.fromkeys(names, print)))
+        found[f"fixture{capability}"] = module
+    return found
+
+
+@pytest.mark.parametrize("connected", [False, True])
+def test_with_the_feature_off_health_does_not_mention_the_countdown(make_kernel, monkeypatch, connected):
+    monkeypatch.delenv("HZ_FEATURES", raising=False)
+    assert _attention_health(make_kernel, **(_read_only_adapters() if connected else {})) == {}
+
+
+@pytest.mark.parametrize("connected", [False, True])
+def test_with_the_feature_on_a_missing_write_never_degrades(make_kernel, monkeypatch, connected):
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    health = _attention_health(make_kernel, **(_read_only_adapters() if connected else {}))
+    assert sorted(health) == [
+        "calendar:read for org attention-events",
+        "calendar:write for org attention-decline",
+        "mail:write for org attention-send",
+    ]
+    assert {status for status, _ in health.values()} == {"up"}
+    wanted = "serves only read" if connected else "optional: not connected"
+    assert wanted in health["mail:write for org attention-send"][1]

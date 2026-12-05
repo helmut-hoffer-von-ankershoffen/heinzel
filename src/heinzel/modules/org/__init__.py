@@ -188,7 +188,14 @@ def calendar_reminders_status(notifications: Notifications, kernel: Kernel) -> C
 
 # The meeting countdown. No head exposes these: the web head's own routes call them, behind the widget credential to
 # read and a device's signed request to act. The events are a read of their own, so the calendar stays optional.
-@module.operation(name="attention-events", private=True, heads=set(), requires=["calendar:read"], optional=True)
+@module.operation(
+    name="attention-events",
+    private=True,
+    heads=set(),
+    requires=["calendar:read"],
+    optional=True,
+    health_feature="attention_countdown",
+)
 def attention_events(calendar: Calendar, view: CapabilityView) -> CalendarEvents:
     """The calendar events around now, for the meeting countdown."""
     return read_events(calendar, view)
@@ -236,6 +243,7 @@ def attention_act(
     heads=set(),
     agents="never",
     requires=["mail:write"],
+    health_feature="attention_countdown",
 )
 def attention_send(mail: Mail, to: str, subject: str, text: str) -> str:
     """Send the approved countdown message to the meeting's organiser; the sent message's id."""
@@ -250,6 +258,7 @@ def attention_send(mail: Mail, to: str, subject: str, text: str) -> str:
     heads=set(),
     agents="never",
     requires=["calendar:write"],
+    health_feature="attention_countdown",
 )
 def attention_decline(calendar: Calendar, event: str) -> Event:
     """Decline the approved meeting; its organiser hears from the calendar."""
