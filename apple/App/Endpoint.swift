@@ -383,7 +383,7 @@ struct WorkspaceHostProbe {
         issue = WorkspaceProblem(navigationError: error)
     }
 
-    /// Results are discarded on every path change. A response on this path is stronger
+    /// Results are discarded when the network is lost. A response on this path is stronger
     /// evidence for its origin than the system's general internet route.
     static func routeAvailable(networkAvailable: Bool?, probe: Self?) -> Bool? {
         probe?.reachability == .online ? true : networkAvailable

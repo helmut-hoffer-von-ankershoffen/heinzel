@@ -557,11 +557,64 @@ struct ThisMacIdentity: Equatable {
     }
 }
 
+/// What a path update asks of the directory. The system reports the path again and again without a change, so only a
+/// change probes again, and only a lost network drops what was seen: rows keep their words while probes are in flight.
+struct WorkspaceNetworkPath {
+    private var seen: (available: Bool?, interfaces: [String])?
+
+    mutating func observe(available: Bool?, interfaces: [String]) -> (probeAgain: Bool, forgetResults: Bool) {
+        let previous = seen
+        seen = (available, interfaces)
+        guard let previous else { return (true, available == false) }
+        let changed = previous.available != available || previous.interfaces != interfaces
+        return (changed, previous.available != available && available == false)
+    }
+}
+
+/// One listed row as drawn, identified by its address, so a refresh updates it in place.
+struct WorkspaceDirectoryEntry: Identifiable, Equatable {
+    let workspace: RecentWorkspace
+    let state: WorkspaceRowState
+    let version: String?
+    /// Set for a recorded version, nil for a live read.
+    let versionNote: String?
+    let address: String?
+    var id: String { workspace.address }
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.id == b.id && a.workspace.name == b.workspace.name && a.state == b.state && a.version == b.version
+            && a.versionNote == b.versionNote && a.address == b.address
+    }
+
+    /// `session` answers for the workspace you are in or connecting to; every other row follows the live probes.
+    static func list(_ rows: [RecentWorkspace], ledger: WorkspaceReachabilityLedger, network: Bool?,
+                     recorded: [String: WorkspaceVersionObservation], taken: String? = nil, now: Date,
+                     needsSignIn: (RecentWorkspace, URL) -> Bool,
+                     session: (URL) -> WorkspaceRowState?) -> [Self] {
+        let addresses = RecentWorkspace.disambiguatingAddresses(for: rows, probes: ledger.freshResults(now: now),
+                                                                taken: taken)
+        return rows.compactMap { item in
+            guard let origin = Endpoint(item.address)?.origin else { return nil }
+            let live = ledger.liveVersion(origin, now: now)
+            let seen = recorded[item.address]
+            return Self(workspace: item,
+                        state: session(origin) ?? WorkspaceRowStatus.state(
+                            network: network, fresh: ledger.fresh(origin, now: now),
+                            needsSignIn: needsSignIn(item, origin)),
+                        version: live ?? seen?.version,
+                        versionNote: live == nil ? seen.map { WorkspaceVersionLabel.note($0, now: now) } : nil,
+                        address: addresses[item.address])
+        }
+    }
+}
+
 /// Live reachability per workspace. A result counts only while it is younger than `freshness`; an iCloud record,
 /// a saved workspace or an old success never reads as Online.
 struct WorkspaceReachabilityLedger {
     static let freshness: TimeInterval = 30
     static let interval: TimeInterval = 15
+    /// How long a result stays shown while the probe that replaces it is still in flight.
+    static let heldWhileProbing: TimeInterval = 60
 
     struct Entry {
         let probe: WorkspaceHostProbe
@@ -595,15 +648,14 @@ struct WorkspaceReachabilityLedger {
     }
 
     func fresh(_ origin: URL, now: Date) -> WorkspaceHostProbe? {
-        guard let entry = entries[origin], now.timeIntervalSince(entry.at) <= Self.freshness,
-              entry.at <= now.addingTimeInterval(1) else { return nil }
+        guard let entry = entries[origin], entry.at <= now.addingTimeInterval(1),
+              now.timeIntervalSince(entry.at) <= (probing.contains(origin) ? Self.heldWhileProbing : Self.freshness)
+        else { return nil }
         return entry.probe
     }
 
     func freshResults(now: Date) -> [URL: WorkspaceHostProbe] {
-        entries.compactMapValues { entry in
-            now.timeIntervalSince(entry.at) <= Self.freshness ? entry.probe : nil
-        }
+        entries.keys.reduce(into: [:]) { results, origin in results[origin] = fresh(origin, now: now) }
     }
 
     func isReachable(_ origin: URL, now: Date) -> Bool {

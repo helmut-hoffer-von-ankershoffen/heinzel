@@ -74,6 +74,74 @@ private final class FakeProber: @unchecked Sendable {
         print("PASS: Online comes only from a fresh live probe and turns Not reachable when the host goes away")
     }
 
+    /// A refresh never empties the list, changes a row's identity or blanks its words while probes are in flight.
+    static func verifyRefreshKeepsRows() {
+        let rows = ["https://attic.example", "https://lab.example", "https://wren.example"].map {
+            RecentWorkspace(address: $0, hostName: "Studio", lastUsed: .distantPast, source: .iCloud)
+        }
+        let origins = rows.map { URL(string: $0.address)! }
+        var ledger = WorkspaceReachabilityLedger()
+        var cloud = WorkspaceCloudDirectory(rows)
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        var network = WorkspaceNetworkPath()
+        var revisions = 0
+        let online = WorkspaceHostProbe(.online, nil, address: "192.0.2.7")
+        let offline = WorkspaceHostProbe(.offline, .unavailable)
+        let recorded = ["https://attic.example": WorkspaceVersionObservation(version: "0.9.60", observedAt: clock)]
+        func pathUpdate(_ available: Bool?, _ interfaces: [String] = ["en0"]) {
+            let change = network.observe(available: available, interfaces: interfaces)
+            if change.forgetResults { ledger.reset() }
+            if change.probeAgain { revisions += 1 }
+        }
+        func list(_ available: Bool? = true) -> [WorkspaceDirectoryEntry] {
+            WorkspaceDirectoryEntry.list(cloud.workspaces, ledger: ledger, network: available, recorded: recorded,
+                                         now: clock, needsSignIn: { _, _ in false }, session: { _ in nil })
+        }
+        pathUpdate(true)
+        ledger.begin(origins)
+        for (origin, probe) in zip(origins, [online, online, offline]) {
+            ledger.record(probe, for: origin, at: clock)
+        }
+        for origin in origins.prefix(2) { ledger.recordVersion("0.9.67", for: origin, at: clock) }
+        let baseline = list()
+        precondition(baseline.map(\.state) == [.online, .online, .notReachable], "\(baseline.map(\.state))")
+        precondition(baseline.map(\.version) == ["0.9.67", "0.9.67", nil] && baseline[0].versionNote == nil)
+        func unchanged(_ step: String) {
+            precondition(list() == baseline, "\(step): \(list().map { "\($0.id) \($0.state) \($0.version ?? "-")" })")
+        }
+        pathUpdate(true)
+        precondition(revisions == 1, "A repeated path report is no change")
+        unchanged("repeated path report")
+        pathUpdate(true, ["en0", "utun3"])
+        precondition(revisions == 2, "A new interface probes again")
+        unchanged("new interface")
+        // The next round starts late: every result is older than 30 s until its own successor lands.
+        clock += WorkspaceReachabilityLedger.freshness + 8
+        ledger.begin(origins)
+        unchanged("round started")
+        for (origin, probe) in zip(origins, [online, online, offline]) {
+            ledger.record(probe, for: origin, at: clock)
+            unchanged("recorded \(origin)")
+            clock += 5
+        }
+        cloud.update(nil)
+        unchanged("unreadable Keychain")
+        cloud.update(rows)
+        unchanged("same Keychain read")
+        // Real changes still show.
+        precondition(!WorkspaceReachabilityLedger().freshResults(now: clock).keys.contains(origins[0]))
+        clock += WorkspaceReachabilityLedger.freshness + 1
+        precondition(list().allSatisfy { $0.state == .checking }, "Without a probe in flight a result expires")
+        ledger.begin(origins)
+        clock += WorkspaceReachabilityLedger.heldWhileProbing
+        precondition(list().allSatisfy { $0.state == .checking }, "A probe that never answers holds nothing forever")
+        pathUpdate(false, [])
+        precondition(ledger.entries.isEmpty && list(false).allSatisfy { $0.state == .noNetwork })
+        cloud.update(Array(rows.dropFirst()))
+        precondition(list().map(\.id) == Array(rows.dropFirst()).map(\.address), "Only the removed row leaves")
+        print("PASS: a refresh updates rows in place and never empties or blanks the list")
+    }
+
     static func verifyRowStatus() {
         func state(_ probe: WorkspaceHostProbe?, network: Bool? = true, signIn: Bool = false) -> WorkspaceRowState {
             WorkspaceRowStatus.state(network: network, fresh: probe, needsSignIn: signIn)
@@ -403,6 +471,7 @@ private final class FakeProber: @unchecked Sendable {
         verifyOrder()
         await verifyLiveReachability()
         verifyRowStatus()
+        verifyRefreshKeepsRows()
         verifySelectedRow()
         verifyRemoval()
         verifyPauseAfterFailedFirstLoad()

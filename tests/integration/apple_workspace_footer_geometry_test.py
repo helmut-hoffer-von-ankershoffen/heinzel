@@ -221,6 +221,7 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(
         "PASS: the directory sorts by name, locale-aware and stable, ties by address",
         "PASS: Online comes only from a fresh live probe and turns Not reachable when the host goes away",
         "PASS: the row status shows live reachability and the problem, never Current",
+        "PASS: a refresh updates rows in place and never empties or blanks the list",
         "PASS: a blocked session loses its checkmark and tint and can be removed; recovery uses the row's words",
         "PASS: removing an iCloud workspace deletes its synced item and keeps the row on failure",
         "PASS: pause and resume after a failed first load loads the workspace again",
