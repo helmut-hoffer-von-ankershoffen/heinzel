@@ -68,7 +68,7 @@ struct SoundDock: View {
                             .help("Saved on this device, plays without a connection")
                             .accessibilityHint("Saved on this device, plays without a connection")
                     } else if total > 0 {
-                        Text("\(verified) of \(total) files saved · \(phase)")
+                        Text("\(verified) of \(total) files saved · \(SoundscapeDownload.status(phase))")
                         if totalBytes > 0 {
                             ProgressView(value: Double(verifiedBytes), total: Double(totalBytes))
                                 .accessibilityLabel("Saved album download")

@@ -1243,16 +1243,7 @@ private struct SoundscapeWidgetView: View {
         return "\(progress), downloading album \(downloadFraction.formatted(.percent))"
     }
 
-    private var downloadStatus: String {
-        switch state?.phase {
-        case "downloading": "Downloading"
-        case "paused": "Paused"
-        case "cancelled": "Cancelled"
-        case "failed": "Failed"
-        case "ready": "Incomplete"
-        default: "Download status unknown"
-        }
-    }
+    private var downloadStatus: String { SoundscapeDownload.status(state?.phase) }
 
     private var transport: some View {
         HStack(spacing: 0) {

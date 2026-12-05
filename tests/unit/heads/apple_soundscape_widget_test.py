@@ -90,3 +90,12 @@ def test_playback_progress_advances_without_a_widget_re_render() -> None:
     assert "running.upperBound > .now" in progress
     assert "positionBar(seconds: running == nil ? position : duration" in progress
     assert '.accessibilityLabel("Track playback progress")' in progress
+
+
+def test_the_sound_sheet_and_widget_say_the_download_state_in_words() -> None:
+    root = Path(__file__).resolve().parents[3]
+    dock = (root / "apple/App/SoundDock.swift").read_text(encoding="utf-8")
+    # The sheet printed the journal's own phase name ("2 of 9 files saved · idle").
+    assert "files saved · \\(SoundscapeDownload.status(phase))" in dock
+    assert r"· \(phase)" not in dock
+    assert "SoundscapeDownload.status(state?.phase)" in SOURCE

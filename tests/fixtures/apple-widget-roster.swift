@@ -39,6 +39,16 @@ struct WidgetRosterTests {
                                               visibleCount: 3)
             precondition(short.total == 125 && short.remaining == 122)
         }
+        func testDownloadPhasesReadAsWords() {
+            for phase in ["idle", "downloading", "paused", "cancelled", "ready", "failed"] {
+                let words = SoundscapeDownload.status(phase)
+                precondition(words.first?.isUppercase == true && words != "Download status unknown")
+            }
+            precondition(SoundscapeDownload.status("idle") == "Incomplete")
+            precondition(SoundscapeDownload.status("unavailable") == "Download status unknown")
+            precondition(SoundscapeDownload.status(nil) == "Download status unknown")
+        }
+        testDownloadPhasesReadAsWords()
         testLowerThanDeliveredTotalAcrossFittingAlternatives()
         testExtraLargeBoundsAndOverflow()
         testFallbackCountsActualVisibleRows()
