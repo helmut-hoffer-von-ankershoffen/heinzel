@@ -1200,66 +1200,6 @@ Module `heinzel`. Read-only. Result: `HeinzelList {directories: list[Directory],
 }
 ```
 
-## `workflow_list`
-
-Deprecated: use `heinzel_list`, which this runs; goes in the next minor release. List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run.
-
-Read-only.
-
-```json
-{
-  "properties": {
-    "state": {
-      "anyOf": [
-        {
-          "enum": [
-            "scheduled",
-            "manual",
-            "blocked",
-            "broken"
-          ],
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Only Heinzelmännchen in this state: scheduled, manual, blocked, broken.",
-      "title": "State"
-    },
-    "contract": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Only contracts whose name or `<namespace>:<name>` contains this, e.g. `team:` or `weekly`.",
-      "title": "Contract"
-    },
-    "artifact": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Only those that maintain or read this artifact, e.g. `contract:team/weekly-report#report`.",
-      "title": "Artifact"
-    }
-  },
-  "title": "workflow_listArguments",
-  "type": "object"
-}
-```
-
 ## `heinzel_new`
 
 Write a starter contract, or a playbook's template (--template), into your contracts folder.
@@ -1318,64 +1258,6 @@ Module `heinzel`. Changes state. Result: `NewContract {file: string, namespace: 
 }
 ```
 
-## `workflow_new`
-
-Deprecated: use `heinzel_new`, which this runs; goes in the next minor release. Write a starter contract, or a playbook's template (--template), into your contracts folder.
-
-Changes state.
-
-```json
-{
-  "properties": {
-    "name": {
-      "description": "The contract's name: lowercase words joined by dashes, e.g. weekly-digest.",
-      "title": "Name",
-      "type": "string"
-    },
-    "team": {
-      "default": false,
-      "description": "Write it into the team repository's workflows/ instead of your own directory.",
-      "title": "Team",
-      "type": "boolean"
-    },
-    "template": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Start from a playbook's template contract, `<module>:<name>` (`hz heinzel playbooks` lists them), instead of the blank starter.",
-      "title": "Template"
-    },
-    "asset": {
-      "anyOf": [
-        {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Fill a template's artifact placeholder as type=reference, e.g. weekly-report=doc-123 (`hz heinzel discover` finds candidates); repeat for each.",
-      "title": "Asset"
-    }
-  },
-  "required": [
-    "name"
-  ],
-  "title": "workflow_newArguments",
-  "type": "object"
-}
-```
-
 ## `heinzel_playbooks`
 
 List the playbooks plugins contribute: artifact types, template contracts and recommended settings.
@@ -1386,20 +1268,6 @@ Module `heinzel`. Read-only. Result: `PlaybookList {playbooks: list[PlaybookView
 {
   "properties": {},
   "title": "heinzel_playbooksArguments",
-  "type": "object"
-}
-```
-
-## `workflow_playbooks`
-
-Deprecated: use `heinzel_playbooks`, which this runs; goes in the next minor release. List the playbooks plugins contribute: artifact types, template contracts and recommended settings.
-
-Read-only.
-
-```json
-{
-  "properties": {},
-  "title": "workflow_playbooksArguments",
   "type": "object"
 }
 ```
@@ -1432,34 +1300,6 @@ Module `heinzel`. Read-only. Result: `Discovery {playbooks: list[string], candid
 }
 ```
 
-## `workflow_discover`
-
-Deprecated: use `heinzel_discover`, which this runs; goes in the next minor release. Find candidates for each playbook's artifact types through your bound capabilities; reads only.
-
-Read-only.
-
-```json
-{
-  "properties": {
-    "playbook": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Only this module's playbook; every playbook's if omitted.",
-      "title": "Playbook"
-    }
-  },
-  "title": "workflow_discoverArguments",
-  "type": "object"
-}
-```
-
 ## `heinzel_show`
 
 Show a contract as the daemon runs it: schedule, requirements, adapters, readiness, next steps.
@@ -1479,29 +1319,6 @@ Module `heinzel`. Read-only. Result: `CompiledContract {name: string, namespace:
     "name"
   ],
   "title": "heinzel_showArguments",
-  "type": "object"
-}
-```
-
-## `workflow_show`
-
-Deprecated: use `heinzel_show`, which this runs; goes in the next minor release. Show a contract as the daemon runs it: schedule, requirements, adapters, readiness, next steps.
-
-Read-only.
-
-```json
-{
-  "properties": {
-    "name": {
-      "description": "The contract's name, or `<namespace>:<name>` (`team:` or `me:`) when both have it.",
-      "title": "Name",
-      "type": "string"
-    }
-  },
-  "required": [
-    "name"
-  ],
-  "title": "workflow_showArguments",
   "type": "object"
 }
 ```
@@ -1536,40 +1353,6 @@ Module `heinzel`. Read-only. Result: `DraftList {directory: string, drafts: list
     }
   },
   "title": "heinzel_draftsArguments",
-  "type": "object"
-}
-```
-
-## `workflow_drafts`
-
-Deprecated: use `heinzel_drafts`, which this runs; goes in the next minor release. List the drafts runs saved locally, newest first, with their paths and records, or show the newest.
-
-Read-only.
-
-```json
-{
-  "properties": {
-    "name": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Only this contract's drafts; every contract's if omitted.",
-      "title": "Name"
-    },
-    "latest": {
-      "default": false,
-      "description": "Print the newest draft instead of the list.",
-      "title": "Latest",
-      "type": "boolean"
-    }
-  },
-  "title": "workflow_draftsArguments",
   "type": "object"
 }
 ```
@@ -1652,84 +1435,6 @@ Module `heinzel`. Changes state. Result: `Sent {contract: string, draft: string,
 }
 ```
 
-## `workflow_sent`
-
-Deprecated: use `heinzel_sent`, which this runs; goes in the next minor release. Record how much of a draft you changed before sending it; `hz heinzel show` reports it.
-
-Changes state.
-
-```json
-{
-  "properties": {
-    "name": {
-      "description": "The contract's name, or `<namespace>:<name>` (`team:` or `me:`) when both have it.",
-      "title": "Name",
-      "type": "string"
-    },
-    "file": {
-      "anyOf": [
-        {
-          "format": "path",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "What you finally sent, saved as a text or Markdown file; or give --ref.",
-      "title": "File"
-    },
-    "ref": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "The document the approved version lives in, read through the documents capability.",
-      "title": "Ref"
-    },
-    "draft": {
-      "anyOf": [
-        {
-          "format": "path",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "The draft it was edited from; the contract's newest draft if omitted.",
-      "title": "Draft"
-    },
-    "edit_minutes": {
-      "anyOf": [
-        {
-          "minimum": 0,
-          "type": "number"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Your own estimate of the minutes you spent editing; optional.",
-      "title": "Edit Minutes"
-    }
-  },
-  "required": [
-    "name"
-  ],
-  "title": "workflow_sentArguments",
-  "type": "object"
-}
-```
-
 ## `heinzel_graph`
 
 Show the workflow your contracts make: what each maintains and reads, cycles, unmaintained inputs.
@@ -1747,27 +1452,6 @@ Module `heinzel`. Read-only. Result: `ContractGraph {nodes: list[GraphNode], edg
     }
   },
   "title": "heinzel_graphArguments",
-  "type": "object"
-}
-```
-
-## `workflow_graph`
-
-Deprecated: use `heinzel_graph`, which this runs; goes in the next minor release. Show the workflow your contracts make: what each maintains and reads, cycles, unmaintained inputs.
-
-Read-only.
-
-```json
-{
-  "properties": {
-    "mermaid": {
-      "default": false,
-      "description": "Print only the Mermaid flowchart, to paste into a document or a pull request.",
-      "title": "Mermaid",
-      "type": "boolean"
-    }
-  },
-  "title": "workflow_graphArguments",
   "type": "object"
 }
 ```
@@ -1801,35 +1485,6 @@ Module `heinzel`. Read-only. Result: `CheckReport {files: list[string], diagnost
 }
 ```
 
-## `workflow_check`
-
-Deprecated: use `heinzel_check`, which this runs; goes in the next minor release. Check contracts and list every problem with file and line; exits with 1 on errors, so CI can gate.
-
-Read-only.
-
-```json
-{
-  "properties": {
-    "path": {
-      "anyOf": [
-        {
-          "format": "path",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "A contract file, or a directory searched for *.prose.md; every contract found if none.",
-      "title": "Path"
-    }
-  },
-  "title": "workflow_checkArguments",
-  "type": "object"
-}
-```
-
 ## `heinzel_wake`
 
 Wake a Heinzelmännchen now: fetch its inputs, run the agent, save the draft; nothing is published.
@@ -1859,35 +1514,6 @@ Module `heinzel`. Changes state. Result: `RunResult {dry_run: boolean, packet: P
 }
 ```
 
-## `workflow_run`
-
-Deprecated: use `heinzel_wake`, which this runs; goes in the next minor release. Wake a Heinzelmännchen now: fetch its inputs, run the agent, save the draft; nothing is published.
-
-Changes state.
-
-```json
-{
-  "properties": {
-    "name": {
-      "description": "The contract's name, or `<namespace>:<name>` (`team:` or `me:`) when both have it.",
-      "title": "Name",
-      "type": "string"
-    },
-    "dry_run": {
-      "default": false,
-      "description": "Only fetch the inputs and show the packet; run no agent.",
-      "title": "Dry Run",
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "name"
-  ],
-  "title": "workflow_runArguments",
-  "type": "object"
-}
-```
-
 ## `heinzel_prune`
 
 Delete drafts and records older than `[heinzel] retention_days` (default 90); receipts are kept.
@@ -1905,27 +1531,6 @@ Module `heinzel`. Changes state. Result: `PruneReport {dry_run: boolean, retenti
     }
   },
   "title": "heinzel_pruneArguments",
-  "type": "object"
-}
-```
-
-## `workflow_prune`
-
-Deprecated: use `heinzel_prune`, which this runs; goes in the next minor release. Delete drafts and records older than `[heinzel] retention_days` (default 90); receipts are kept.
-
-Changes state.
-
-```json
-{
-  "properties": {
-    "dry_run": {
-      "default": false,
-      "description": "Only list what would be deleted; delete nothing.",
-      "title": "Dry Run",
-      "type": "boolean"
-    }
-  },
-  "title": "workflow_pruneArguments",
   "type": "object"
 }
 ```
@@ -5074,7 +4679,7 @@ Module `team`. Read-only. Result: `TeamShow {repository: string \| null, checkou
 
 ## `team_adopt`
 
-Make an existing checkout your team repository; replaces the deprecated `heinzel.team_repository`.
+Make an existing checkout your team repository.
 
 Module `team`. Changes state. Result: `Adopted {repository: string \| null, checkout: string, written: list[string], next: list[string]}`.
 

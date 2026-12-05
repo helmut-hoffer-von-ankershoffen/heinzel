@@ -627,7 +627,7 @@ Your team's repository: create one (`hz team new`), join one by its URL (`hz tea
 | Clone a team repository with your own access, find you in its roster, and make it your team. | `hz team join` | `team_join` | — | — | yes |  |
 | Add someone to your team's roster, as one of its owners: a pull request the other owners see. | `hz team add` | `team_add` | — | — | yes |  |
 | Show your team: its repository, checkout and members, and what is wrong with them. | `hz team show` | `team_show` | `GET /team/show` | `GET /api/team/show` |  |  |
-| Make an existing checkout your team repository; replaces the deprecated `heinzel.team_repository`. | `hz team adopt` | `team_adopt` | — | — | yes | expert |
+| Make an existing checkout your team repository. | `hz team adopt` | `team_adopt` | — | — | yes | expert |
 
 Settings: [`[team]`](CONFIGURATION.md#team).
 

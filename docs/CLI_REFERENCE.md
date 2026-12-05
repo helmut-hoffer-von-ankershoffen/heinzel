@@ -5396,7 +5396,7 @@ $ hz team add [OPTIONS] {handle}
 
 ### `hz team adopt`
 
-(expert) Make an existing checkout your team repository; replaces the deprecated `heinzel.team_repository`.
+(expert) Make an existing checkout your team repository.
 
 **Usage**:
 

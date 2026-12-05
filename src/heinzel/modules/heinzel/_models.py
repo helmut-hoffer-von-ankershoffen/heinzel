@@ -483,13 +483,6 @@ class HeinzelSettings(ModuleSettings):
         title="Your contracts",
         description="The folder of your own contracts; those with a schedule run on your daemon.",
     )
-    team_repository: Path | None = Field(
-        default=None,
-        description="Deprecated: joining or adopting a team with hz now sets your team's checkout. A checkout of "
-        "your team's state repository, used when no team checkout is set; its contracts are in the workflows "
-        "folder.",
-        json_schema_extra={"deprecated": True},  # the web app's Settings leave it out
-    )
     schedule_team: list[str] = Field(
         default_factory=list,
         title="Team contracts you run",
@@ -548,7 +541,6 @@ class HeinzelSettings(ModuleSettings):
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
         {
             "user_dir",
-            "team_repository",
             "schedule_team",
             "max_usd",
             "session_max_usd",

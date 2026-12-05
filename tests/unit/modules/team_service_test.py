@@ -645,15 +645,15 @@ def test_left_members_are_not_shown(tmp_path, remote):
     assert [m.handle for m in team.show().members] == ["mira", "ana"]
 
 
-def test_adopt_records_a_checkout_and_removes_the_deprecated_setting(tmp_path, remote):
-    editor = Editor({"heinzel.team_repository": str(remote)})
+def test_adopt_records_a_checkout_and_its_origin(tmp_path, remote):
+    editor = Editor()
     (remote / ".git").mkdir()
     fake = Fake(remote)
     fake.origin[str(remote.resolve())] = URL
     adopted = service(tmp_path, fake, editor).adopt(remote)
     assert adopted.repository == URL
     assert editor.values == {"team.checkout": str(remote.resolve()), "team.repository": URL}
-    assert adopted.written == ["set team.checkout", "set team.repository", "removed heinzel.team_repository"]
+    assert adopted.written == ["set team.checkout", "set team.repository"]
     assert adopted.next == []
 
 
@@ -663,8 +663,7 @@ def test_adopt_of_a_legacy_checkout_says_what_is_left(tmp_path, remote):
     adopted = service(tmp_path, Fake(remote), Editor()).adopt(remote)
     assert adopted.repository is None
     assert adopted.written == ["set team.checkout"]
-    assert "HZ_HEINZEL__TEAM_REPOSITORY" in adopted.next[0]
-    assert "has no hz.yaml yet" in adopted.next[1]
+    assert "has no hz.yaml yet" in adopted.next[0]
 
 
 def test_adopt_refuses_what_is_not_a_checkout(tmp_path, remote):

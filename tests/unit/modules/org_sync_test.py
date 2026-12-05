@@ -77,7 +77,7 @@ def make(make_kernel, team):
 
 
 def pin(team: Path, name: str) -> str:
-    """The pin workflow compares: its own SHA-256 of the contract file."""
+    """The pin the heinzel module compares: its own SHA-256 of the contract file."""
     return f"{name}@{read_contract(team / 'workflows' / f'{name}.prose.md', 'team').sha256}"
 
 
@@ -98,7 +98,7 @@ def test_without_a_team_there_is_nothing_to_sync(make_kernel):
 
 def test_each_recommendation_is_shown_beside_what_you_have(make, monkeypatch):
     monkeypatch.setenv("HZ_CREDENTIAL_VAULT_API_TOKEN", "x")
-    report = make(capabilities={"tracker": "jira"}, workflow={"schedule_team": ["weekly-digest", STALE]}).report()
+    report = make(capabilities={"tracker": "jira"}, heinzel={"schedule_team": ["weekly-digest", STALE]}).report()
     assert states(report) == {
         "plugin:heinzel-test": "applied",
         "plugin:heinzel-google": "by-hand",
@@ -121,7 +121,7 @@ def test_each_recommendation_names_its_origin(make):
 
 
 def test_next_accepts_the_pending_ones_and_says_how_to_decide_the_rest(make):
-    report = make(capabilities={"tracker": "jira"}, workflow={"schedule_team": [STALE]}).report()
+    report = make(capabilities={"tracker": "jira"}, heinzel={"schedule_team": [STALE]}).report()
     assert (
         report.next[0] == "Accept them: hz org sync --accept binding:documents,binding:code-host,contract:weekly-digest"
     )
@@ -157,13 +157,13 @@ def test_a_binding_of_a_dashed_capability_uses_the_configuration_key(make):
     assert user_file()["capabilities"] == {"code_host": "github"}
 
 
-def test_accepted_contracts_are_all_pinned_to_the_content_workflow_compares(make, team):
-    make(workflow={"schedule_team": ["other"]}).sync("contract:weekly-digest,contract:monthly")
+def test_accepted_contracts_are_all_pinned_to_the_content_the_module_compares(make, team):
+    make(heinzel={"schedule_team": ["other"]}).sync("contract:weekly-digest,contract:monthly")
     assert user_file()["heinzel"]["schedule_team"] == ["other", pin(team, "weekly-digest"), pin(team, "monthly")]
 
 
 def test_all_takes_only_what_you_have_no_choice_for_yet(make, team):
-    report = make(capabilities={"tracker": "jira"}, workflow={"schedule_team": [STALE]}).sync("all")
+    report = make(capabilities={"tracker": "jira"}, heinzel={"schedule_team": [STALE]}).sync("all")
     assert user_file()["capabilities"] == {"documents": "google", "code_host": "github"}
     assert user_file()["heinzel"]["schedule_team"] == [STALE, pin(team, "weekly-digest")]
     assert states(report)["binding:tracker"] == "differs"
@@ -171,7 +171,7 @@ def test_all_takes_only_what_you_have_no_choice_for_yet(make, team):
 
 
 def test_what_you_chose_otherwise_switches_only_by_its_id(make, team):
-    service = make(capabilities={"tracker": "jira"}, workflow={"schedule_team": [STALE]})
+    service = make(capabilities={"tracker": "jira"}, heinzel={"schedule_team": [STALE]})
     service.sync("binding:tracker,contract:monthly")
     assert user_file()["capabilities"] == {"tracker": "github"}
     assert user_file()["heinzel"]["schedule_team"] == [pin(team, "monthly")]
