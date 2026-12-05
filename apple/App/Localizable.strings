@@ -1,0 +1,3 @@
+/* The fixed alerts of a Live Activity the push relay starts (ADR 0182): the relay names the key, never text. */
+"LIVE_MEETING_ALERT" = "A meeting is starting soon";
+"LIVE_WORK_ALERT" = "A Heinzel is at work";

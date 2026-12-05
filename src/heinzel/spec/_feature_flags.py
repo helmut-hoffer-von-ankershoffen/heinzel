@@ -20,6 +20,8 @@ FEATURES: dict[str, str] = {
     "always work.",
     "push_notices": "Notices also pushed to the iPhone, iPad and Mac apps, end-to-end encrypted through the Heinzel "
     "push relay (ADR 0176); a project's hz.toml can't switch it.",
+    "live_activities": "Live Activities on the iPhone and iPad for the next meeting and a Heinzel at work (ADR 0182); "
+    "nothing starts one yet.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 

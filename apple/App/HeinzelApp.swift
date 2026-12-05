@@ -1907,7 +1907,16 @@ struct ConnectionView: View {
             queueShortcut(shortcut)
         }
         #endif
+        #if os(iOS) && DEBUG
+        .task { await LiveActivityController.startDemoIfRequested() }
+        #endif
         .onOpenURL { url in
+            #if os(iOS)
+            if let id = LiveRoute.joinID(url) {
+                if let join = LiveActivityController.joinURL(id) { openURL(join) }
+                return
+            }
+            #endif
             if url == SoundscapeLink.artist || url == SoundscapeLink.legacyArtist {
                 openURL(SoundscapeLink.artist)
                 return
