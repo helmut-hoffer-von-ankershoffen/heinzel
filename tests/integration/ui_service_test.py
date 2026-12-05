@@ -451,6 +451,33 @@ def test_install_shows_its_steps_like_the_daemon_install(service):
     assert again.events == []  # nothing to do, nothing to show
 
 
+def test_uninstall_shows_its_steps_and_a_second_one_shows_none(service):
+    """`hz ui uninstall` tells its unload and removal as steps (c0z)."""
+    service, manager, port = service
+    service.install(port)
+    manager.fail_stop = True
+    refused = Phased()
+    with pytest.raises(HeinzelError):
+        service.uninstall(progress=refused)
+    told = [(event["id"], event["state"]) for event in refused.events if event["state"] != "pending"]
+    assert told == [("unload", "running"), ("unload", "failed")]
+
+    manager.fail_stop = False
+    phased = Phased()
+    assert service.uninstall(progress=phased).changed
+    assert [(event["id"], event["state"]) for event in phased.events] == [
+        ("unload", "pending"),
+        ("remove", "pending"),
+        ("unload", "running"),
+        ("unload", "done"),
+        ("remove", "running"),
+        ("remove", "done"),
+    ]
+    again = Phased()
+    assert service.uninstall(progress=again).changed is False
+    assert again.events == []
+
+
 def test_a_failed_load_ends_its_step_as_failed(service):
     service, manager, port = service
     manager.fail_load = True

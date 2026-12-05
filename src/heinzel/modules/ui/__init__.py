@@ -144,6 +144,6 @@ def restart(service: WebService) -> WebRestart:
 
 
 @module.operation(read_only=False, heads={"cli"}, audience="everyday")
-def uninstall(service: WebService) -> WebChange:
+def uninstall(service: WebService, progress: Progress) -> WebChange:
     """Remove only the owned web login service, preserving your data and paired devices."""
-    return service.uninstall()
+    return service.uninstall(progress=progress)
