@@ -16,7 +16,7 @@ import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { viewportBounds, watchViewport } from "@/lib/viewport";
 import { ALBUM_TITLE, albumAction, nativeAlbum, useAlbum } from "./album";
-import { setDocked, useDockPref } from "./dock";
+import { setDocked, setPhoneDocked, useDockPref } from "./dock";
 import { effective, isProgramme, pendingResume, useSetSound, useSoundSetting, useSoundscapes } from "./queries";
 import { inDesktop } from "./StreamPlayer";
 import { play, selectAlbum, toggle, useSound } from "./store";
@@ -274,7 +274,7 @@ function Popover({
 
 /** The speaker button and its popover, beside the light/dark toggle; `compact` in the collapsed rail. */
 export function SoundButton({ compact = false, closeNavigation }: { compact?: boolean; closeNavigation?: () => void }) {
-  const { docked } = useDockPref();
+  const { docked, phone } = useDockPref();
   const desktop = !isIOS() && (inDesktop() || nativeAlbum());
   const list = useSoundscapes();
   const sound = useSound();
@@ -351,12 +351,13 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
                   : t("sound.choose")}
               </PaneAction>
             )}
-            {closeNavigation && docked && isProgramme(current) && sound.started && (
+            {closeNavigation && (docked || phone) && isProgramme(current) && sound.started && (
               <PaneAction
                 key="pop-out"
                 icon={PanelLeftOpen}
                 onClick={() => {
                   setDocked(false);
+                  setPhoneDocked(false);
                   closeNavigation();
                 }}
               >

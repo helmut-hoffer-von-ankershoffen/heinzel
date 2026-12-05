@@ -596,6 +596,14 @@ html[data-sidebar-resizing] :is(iframe, canvas, .xterm) {
   padding-bottom: var(--hz-viewport-safe-bottom);
   padding-left: var(--hz-viewport-safe-left);
 }
+.mobile-navigation[data-inline] {
+  /* Over the top bar, under the docked card and then the popovers. */
+  z-index: calc(var(--layer-popover) - 2);
+}
+/* A docked YouTube player needs its 200px minimum height, as the wide desktop sidebar gives it. */
+.mobile-navigation[data-youtube] {
+  width: min(357px, var(--hz-viewport-width, 100vw));
+}
 .mobile-navigation :is(a, button) {
   min-width: 44px;
   min-height: 44px;
