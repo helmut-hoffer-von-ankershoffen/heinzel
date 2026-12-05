@@ -298,6 +298,9 @@ import WebKit
 
         // Nothing loaded is unreachable, never a wrong address: auto-retry must keep going.
         let blank = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let blocked = ScriptOnlyNavigation()
+        blank.navigationDelegate = blocked
+        defer { withExtendedLifetime(blocked) {} }
         let nothing = await WorkspaceWebSession.issue(in: blank, for: pages[0].endpoint)
         precondition(nothing == .unavailable, "A tab with no document: \(String(describing: nothing))")
         for id in (emptyShell ? [5] : [1, 2, 3, 4, 7, 8, 6]) {

@@ -591,15 +591,15 @@ struct WorkspaceReachabilityLedger {
 /// The state of a directory row: the session of the workspace you are in, or live reachability and the one problem
 /// to act on. A host that answered never reads as "Not reachable".
 enum WorkspaceRowStatus {
-    static func state(network: Bool?, fresh: WorkspaceHostProbe?, probing: Bool, needsSignIn: Bool) -> WorkspaceRowState {
+    static func state(network: Bool?, fresh: WorkspaceHostProbe?, needsSignIn: Bool) -> WorkspaceRowState {
         if network == false { return .noNetwork }
         guard let fresh else { return .checking }
         if fresh.reachability == .online && fresh.issue == nil { return needsSignIn ? .onlineSignIn : .online }
         return fresh.issue.map(problem) ?? .notReachable
     }
 
-    static func text(network: Bool?, fresh: WorkspaceHostProbe?, probing: Bool, needsSignIn: Bool) -> String {
-        state(network: network, fresh: fresh, probing: probing, needsSignIn: needsSignIn).text
+    static func text(network: Bool?, fresh: WorkspaceHostProbe?, needsSignIn: Bool) -> String {
+        state(network: network, fresh: fresh, needsSignIn: needsSignIn).text
     }
 
     static func problem(_ issue: WorkspaceProblem) -> WorkspaceRowState {
@@ -619,7 +619,10 @@ enum WorkspaceRowStatus {
     static func selected(recovery: WorkspaceRemoteRecovery?, loadFailure: WorkspaceProblem?, confirmed: Bool,
                          network: Bool?) -> WorkspaceRowState {
         if let blocked = recovery?.issue ?? loadFailure, blocked.blocksSession { return problem(blocked) }
-        if let recovery { return recovery.paused ? .paused : network == false ? .waitingForNetwork : .reconnecting }
+        if let recovery {
+            if recovery.paused { return .paused }
+            return network == false ? .waitingForNetwork : .reconnecting
+        }
         if confirmed { return .connected }
         if loadFailure?.canReconnectAutomatically == true { return network == false ? .waitingForNetwork : .reconnecting }
         return .connecting

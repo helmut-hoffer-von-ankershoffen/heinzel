@@ -4,6 +4,14 @@ import SwiftUI
 private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
 
 @main struct WorkspaceDirectoryRowTests {
+    @MainActor static func ignoreOpen() {
+        // These rows are only drawn and inspected: nothing is ever opened.
+    }
+
+    @MainActor static func ignoreAction(_: WorkspaceDirectoryRow.Action) {
+        // These rows are only drawn and inspected: no action is ever performed.
+    }
+
     @MainActor static func raster(_ view: some View, scale: CGFloat = 2) -> (rgba: [UInt8], width: Int, height: Int) {
         let renderer = ImageRenderer(content: view)
         renderer.scale = scale
@@ -22,8 +30,10 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
     @MainActor static func pixels(name: String, version: String, width: Int, active: Bool, manual: Bool,
                                   state: WorkspaceRowState? = nil) -> [UInt8] {
         let row = WorkspaceDirectoryRow(name: name, state: state ?? (active ? .connected : .online), version: version,
-                                        removable: manual, busy: false, open: {}, perform: { _ in })
-        precondition(row.action == (active ? .disconnect : (manual ? .remove : nil)) || state != nil)
+                                        removable: manual, busy: false, open: ignoreOpen, perform: ignoreAction)
+        var offered: WorkspaceDirectoryRow.Action? = manual ? .remove : nil
+        if active { offered = .disconnect }
+        precondition(row.action == offered || state != nil)
         let view = row.frame(width: CGFloat(width), height: 100)
             .foregroundStyle(.black).background(.white).environment(\.colorScheme, .light)
         return raster(view).rgba
@@ -76,7 +86,7 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
             // A checkmark only when verifiably connected; tint and selection only for the workspace you are in.
             precondition((symbol.contains("checkmark")) == (state == .connected))
             precondition(state.isCurrent == [.connected, .reconnecting, .paused, .waitingForNetwork].contains(state))
-            let row = WorkspaceDirectoryRow(name: "Wren", state: state, version: "0.9.65", busy: false, open: {}, perform: { _ in })
+            let row = WorkspaceDirectoryRow(name: "Wren", state: state, version: "0.9.65", busy: false, open: ignoreOpen, perform: ignoreAction)
             precondition(row.accessibilityValue.hasPrefix((state.isCurrent ? "Selected. " : "") + text + ". "), row.accessibilityValue)
         }
         // Still trying: Disconnect and Remove are in the row's menu.
@@ -100,16 +110,16 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
         for state in [WorkspaceRowState.connected, .reconnecting, .online, .accessDenied] {
             func render(_ cloud: Bool) -> [UInt8] {
                 raster(WorkspaceDirectoryRow(name: "Wren", state: state, version: "0.9.65", cloud: cloud, busy: false,
-                                             open: {}, perform: { _ in })
+                                             open: ignoreOpen, perform: ignoreAction)
                     .frame(width: 390, height: 80).foregroundStyle(.black).background(.white)
                     .environment(\.colorScheme, .light)).rgba
             }
             precondition(render(true) != render(false), "\(state): the iCloud glyph did not render")
             let row = WorkspaceDirectoryRow(name: "Wren", state: state, version: "0.9.65", cloud: true, busy: false,
-                                            open: {}, perform: { _ in })
+                                            open: ignoreOpen, perform: ignoreAction)
             precondition(row.accessibilityValue.contains("Synced with iCloud"))
             let manual = WorkspaceDirectoryRow(name: "Wren", state: state, version: "0.9.65", busy: false,
-                                               open: {}, perform: { _ in })
+                                               open: ignoreOpen, perform: ignoreAction)
             precondition(!manual.accessibilityValue.contains("iCloud"))
         }
         print("PASS: iCloud rows show the iCloud glyph after the name in every state; others do not")
@@ -119,7 +129,7 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
     @MainActor static func verifySelectedTint() {
         func corner(_ state: WorkspaceRowState) -> [UInt8] {
             let image = raster(WorkspaceDirectoryRow(name: "Wren", state: state, version: "0.9.65", busy: false,
-                                                     open: {}, perform: { _ in })
+                                                     open: ignoreOpen, perform: ignoreAction)
                 .frame(width: 390, height: 80).background(.white).environment(\.colorScheme, .light))
             // The leading inset at mid-height: inside the row, clear of its mark and words.
             let offset = (image.height / 2 * image.width + 4) * 4
@@ -148,7 +158,7 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
     }
 
     /// Draw every state with the real row view, laid out like the approved picture.
-    @MainActor static func render(to path: String) {
+    @MainActor static func render(to path: String) throws {
         let page = VStack(alignment: .leading, spacing: 18) {
             ForEach(Array(gallery().enumerated()), id: \.offset) { _, group in
                 VStack(alignment: .leading, spacing: 8) {
@@ -157,7 +167,7 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
                         ForEach(Array(group.1.enumerated()), id: \.offset) { _, row in
                             WorkspaceDirectoryRow(name: row.0, state: row.1, version: "0.9.65", cloud: row.2,
                                                   localBackend: row.0 == "This Mac", removable: row.0 != "This Mac",
-                                                  busy: false, open: {}, perform: { _ in })
+                                                  busy: false, open: ignoreOpen, perform: ignoreAction)
                         }
                     }
                     .background(.white).clipShape(RoundedRectangle(cornerRadius: 14))
@@ -171,15 +181,15 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
         let renderer = ImageRenderer(content: page)
         renderer.scale = 3
         let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
-        try! bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+        try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
         print("RENDERED:", path)
     }
 
-    @MainActor static func main() {
+    @MainActor static func main() throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--render" {
-            render(to: CommandLine.arguments[2])
+            try render(to: CommandLine.arguments[2])
             return
         }
         verifyStates()

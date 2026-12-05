@@ -2622,7 +2622,6 @@ struct ConnectionView: View {
                                                confirmed: confirmedOrigin == url, network: routeAvailable(to: url))
         }
         return WorkspaceRowStatus.state(network: directoryHasNetwork, fresh: directoryLedger.fresh(url, now: directoryClock),
-                                        probing: directoryLedger.probing.contains(url),
                                         needsSignIn: needsSignIn.contains(url) && !hasFreshCloudSignIn(item))
     }
 
@@ -2805,7 +2804,7 @@ struct ConnectionView: View {
             if directoryHasNetwork == false { return (.failed, WorkspaceRowState.noNetwork.text) }
             guard let fresh = directoryLedger.fresh(origin, now: directoryClock) else { return nil }
             if directoryLedger.isReachable(origin, now: directoryClock) { return (.ok, "Online") }
-            return (.failed, WorkspaceRowStatus.text(network: directoryHasNetwork, fresh: fresh, probing: false, needsSignIn: false))
+            return (.failed, WorkspaceRowStatus.text(network: directoryHasNetwork, fresh: fresh, needsSignIn: false))
         }
         let source = origin.flatMap { origin -> String? in
             if origin.scheme == "http" { return "This Mac" }

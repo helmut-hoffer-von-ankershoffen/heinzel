@@ -76,13 +76,17 @@ import UIKit
     @MainActor static func main() {
         let flow = WorkspaceConnectFlow(address: "https://studio.example", name: "Studio",
                                         phase: .failed("Check that the workspace host is running."))
-        let sheet = render(WorkspaceConnectSheet(flow: flow, choose: { _ in }))
+        let sheet = render(WorkspaceConnectSheet(flow: flow, choose: { _ in
+            // The sheet is only drawn: no choice is made.
+        }))
         let enabled = labelContrast(sheet) { near($0, [0.188, 0.282, 0.227]) }
         precondition(enabled >= 4.5, "Retry label contrast \(enabled):1 is below 4.5:1")
         print("PASS: the failed sheet's Retry label contrasts with its fill")
 
         // A disabled button has a light fill: white would vanish on it.
-        let button = render(Button("Retry") {}.prominentButtonStyle().disabled(true).padding())
+        let button = render(Button("Retry") {
+            // Disabled and only drawn: never tapped.
+        }.prominentButtonStyle().disabled(true).padding())
         let background = button.rgb(1, 1)
         let disabled = labelContrast(button) { !near($0, background) && luminance($0) > 0.6 }
         precondition(disabled >= 3, "Disabled label contrast \(disabled):1 is below 3:1")

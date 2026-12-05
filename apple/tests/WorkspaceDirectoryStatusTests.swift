@@ -36,12 +36,12 @@ private final class FakeProber: @unchecked Sendable {
         let prober = FakeProber()
         var ledger = WorkspaceReachabilityLedger()
         var clock = Date(timeIntervalSince1970: 1_000_000)
-        precondition(WorkspaceRowStatus.text(network: true, fresh: ledger.fresh(origin, now: clock), probing: false,
+        precondition(WorkspaceRowStatus.text(network: true, fresh: ledger.fresh(origin, now: clock),
                                              needsSignIn: false) == "Checking…")
         func round() async {
             ledger.begin([origin])
-            precondition(WorkspaceRowStatus.text(network: true, fresh: nil, probing: ledger.probing.contains(origin),
-                                                 needsSignIn: false) == "Checking…")
+            precondition(ledger.probing.contains(origin))
+            precondition(WorkspaceRowStatus.text(network: true, fresh: nil, needsSignIn: false) == "Checking…")
             await WorkspaceReachabilityLedger.probeAll([origin], now: { clock }, prober: { await prober.probe($0) },
                                                       isCurrent: { true }) { origin, probe, at in
                 ledger.record(probe, for: origin, at: at)
@@ -49,7 +49,7 @@ private final class FakeProber: @unchecked Sendable {
         }
         func status() -> String {
             WorkspaceRowStatus.text(network: true, fresh: ledger.fresh(origin, now: clock),
-                                    probing: ledger.probing.contains(origin), needsSignIn: false)
+                                    needsSignIn: false)
         }
         await round()
         precondition(status() == "Online" && ledger.isReachable(origin, now: clock))
@@ -75,11 +75,11 @@ private final class FakeProber: @unchecked Sendable {
 
     static func verifyRowStatus() {
         func state(_ probe: WorkspaceHostProbe?, network: Bool? = true, signIn: Bool = false) -> WorkspaceRowState {
-            WorkspaceRowStatus.state(network: network, fresh: probe, probing: false, needsSignIn: signIn)
+            WorkspaceRowStatus.state(network: network, fresh: probe, needsSignIn: signIn)
         }
         precondition(state(nil) == .checking && state(nil, network: nil) == .checking)
         precondition(state(nil, network: false) == .noNetwork)
-        precondition(WorkspaceRowStatus.text(network: false, fresh: nil, probing: false, needsSignIn: false) == "No network")
+        precondition(WorkspaceRowStatus.text(network: false, fresh: nil, needsSignIn: false) == "No network")
         precondition(state(WorkspaceHostProbe(.online, nil)) == .online)
         precondition(state(WorkspaceHostProbe(.online, nil), signIn: true) == .onlineSignIn)
         precondition(state(WorkspaceHostProbe(.offline, .unavailable)) == .notReachable)
@@ -93,7 +93,7 @@ private final class FakeProber: @unchecked Sendable {
             precondition(actual == expected, "\(issue): \(actual)")
             precondition(!actual.text.contains("Not reachable"))
         }
-        precondition(WorkspaceRowStatus.text(network: true, fresh: WorkspaceHostProbe(.online, .denied), probing: false,
+        precondition(WorkspaceRowStatus.text(network: true, fresh: WorkspaceHostProbe(.online, .denied),
                                              needsSignIn: false) == "Access denied")
         print("PASS: the row status shows live reachability and the problem, never Current")
     }
