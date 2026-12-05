@@ -1,5 +1,6 @@
 """Run the native footer geometry guard on macOS; simulator acceptance remains separate."""
 
+import platform
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +26,7 @@ def test_native_footer_rejects_untrusted_or_stale_geometry(tmp_path: Path) -> No
             "apple/App/BrowserNetwork.swift",
             "apple/App/Endpoint.swift",
             "apple/App/WorkspaceDirectory.swift",
+            "apple/App/WorkspaceDirectoryRow.swift",
             "apple/tests/WorkspaceFooterGeometryTests.swift",
             "-o",
             str(binary),
@@ -79,6 +81,12 @@ def test_workspace_versions_follow_the_name_and_unused_actions_release_space(wor
     for width in (320, 390, 420):
         assert f"PASS: width {width} " in result.stdout
     assert "PASS: rows without an action use the available width" in result.stdout
+    for line in (
+        "PASS: every row state has its mark, words, colour and at most one action",
+        "PASS: iCloud rows show the iCloud glyph after the name in every state; others do not",
+        "PASS: only the workspace you are in is tinted",
+    ):
+        assert line in result.stdout
 
 
 @pytest.fixture(scope="module")
@@ -138,6 +146,39 @@ def test_app_information_reads_signing_from_the_signature(tmp_path: Path) -> Non
     assert "PASS: app signing facts come from the signature, never a guess" in result.stdout
 
 
+@pytest.fixture(scope="module")
+def connect_sheet_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    # Mac Catalyst draws the iPhone's buttons without a simulator.
+    sdk = subprocess.run(
+        ["xcrun", "--sdk", "macosx", "--show-sdk-path"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=scaled(20),
+    ).stdout.strip()
+    return _compile(
+        tmp_path_factory.mktemp("probe"),
+        "connect-sheet",
+        "-target",
+        f"{platform.machine()}-apple-ios18.0-macabi",
+        "-sdk",
+        sdk,
+        "-Fsystem",
+        f"{sdk}/System/iOSSupport/System/Library/Frameworks",
+        "apple/App/WorkspaceDirectoryRow.swift",
+        "apple/tests/WorkspaceConnectSheetTests.swift",
+    )
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI")
+@pytest.mark.timeout(func_only=True)
+def test_prominent_button_labels_are_readable(connect_sheet_probe: Path) -> None:
+    result = subprocess.run([str(connect_sheet_probe)], capture_output=True, text=True, check=False, timeout=scaled(30))
+    assert result.returncode == 0, result.stderr
+    assert "PASS: the failed sheet's Retry label contrasts with its fill" in result.stdout
+    assert "PASS: a disabled prominent button keeps a readable label" in result.stdout
+
+
 def _compile(tmp_path: Path, name: str, *sources: str) -> Path:
     binary = tmp_path / name
     subprocess.run(
@@ -177,9 +218,13 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(
         "PASS: the directory sorts by name, locale-aware and stable, ties by address",
         "PASS: Online comes only from a fresh live probe and turns Not reachable when the host goes away",
         "PASS: the row status shows live reachability and the problem, never Current",
+        "PASS: a blocked session loses its checkmark and tint and can be removed; recovery uses the row's words",
+        "PASS: removing an iCloud workspace deletes its synced item and keeps the row on failure",
+        "PASS: pause and resume after a failed first load loads the workspace again",
         "PASS: a live version wins; a recorded one is labelled last seen",
         "PASS: an online row shows the version read live without a sign-in, a record only as last seen",
         "PASS: the connect sheet offers Retry, Choose another workspace and Close and ends on success",
+        "PASS: an unreachable tailnet host gets the Tailscale advice on both failure screens",
         "PASS: reachable, unreachable, reachable reconnects without user action",
     ):
         assert line in result.stdout

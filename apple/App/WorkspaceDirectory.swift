@@ -588,27 +588,86 @@ struct WorkspaceReachabilityLedger {
     }
 }
 
-/// The status line of a directory row: live reachability first, then the one problem to act on.
+/// The state of a directory row: the session of the workspace you are in, or live reachability and the one problem
+/// to act on. A host that answered never reads as "Not reachable".
 enum WorkspaceRowStatus {
-    static func text(network: Bool?, fresh: WorkspaceHostProbe?, probing: Bool, needsSignIn: Bool) -> String {
-        if network == false { return "No network on this device" }
-        guard let fresh else { return probing || network == true ? "Checking…" : "Unknown" }
-        if fresh.reachability == .online && fresh.issue == nil {
-            return needsSignIn ? "Online · Sign in" : "Online"
-        }
-        return ["Not reachable", fresh.issue.flatMap(problem)].compactMap { $0 }.joined(separator: " · ")
+    static func state(network: Bool?, fresh: WorkspaceHostProbe?, needsSignIn: Bool) -> WorkspaceRowState {
+        if network == false { return .noNetwork }
+        guard let fresh else { return .checking }
+        if fresh.reachability == .online && fresh.issue == nil { return needsSignIn ? .onlineSignIn : .online }
+        return fresh.issue.map(problem) ?? .notReachable
     }
 
-    /// A short instruction for the problem; reachability itself is already in the first part.
-    static func problem(_ issue: WorkspaceProblem) -> String? {
+    static func text(network: Bool?, fresh: WorkspaceHostProbe?, needsSignIn: Bool) -> String {
+        state(network: network, fresh: fresh, needsSignIn: needsSignIn).text
+    }
+
+    static func problem(_ issue: WorkspaceProblem) -> WorkspaceRowState {
         switch issue {
-        case .offline, .unavailable, .slow, .interrupted: nil
-        case .serviceUnavailable: "Service unavailable"
-        case .signIn: "Sign in"
-        case .denied: "Access denied"
-        case .wrongAddress: "Check the address"
-        case .insecure: "Certificate problem"
+        case .offline: .noNetwork
+        case .unavailable, .slow, .interrupted: .notReachable
+        case .serviceUnavailable: .serviceUnavailable
+        case .signIn: .onlineSignIn
+        case .denied: .accessDenied
+        case .wrongAddress: .checkAddress
+        case .insecure: .certificateProblem
         }
+    }
+
+    /// The selected workspace. A blocked session (sign-in, access denied, wrong address, certificate) is shown like
+    /// any other row: no checkmark, no tint, no disconnect.
+    static func selected(recovery: WorkspaceRemoteRecovery?, loadFailure: WorkspaceProblem?, confirmed: Bool,
+                         network: Bool?) -> WorkspaceRowState {
+        if let blocked = recovery?.issue ?? loadFailure, blocked.blocksSession { return problem(blocked) }
+        if let recovery {
+            if recovery.paused { return .paused }
+            return network == false ? .waitingForNetwork : .reconnecting
+        }
+        if confirmed { return .connected }
+        if loadFailure?.canReconnectAutomatically == true { return network == false ? .waitingForNetwork : .reconnecting }
+        return .connecting
+    }
+}
+
+/// Removing a workspace from the directory. An iCloud entry leaves every device: its synchronizable Keychain item is
+/// deleted, and its device token is revoked when the host can be reached. A failed delete keeps the row.
+enum WorkspaceRemoval {
+    enum Outcome: Equatable {
+        case removed(revoke: String?)
+        case keychainFailed
+    }
+
+    static func message(name: String, iCloud: Bool) -> String {
+        iCloud ? "Remove " + name + " from all your devices? It comes back if that Mac is still sharing its sign-in."
+            : "Remove " + name + " from this device?"
+    }
+
+    static let keychainFailure = "Couldn’t remove the workspace from iCloud Keychain. It stays in the list; try again."
+
+    /// The device token is always revoked, fire and forget: an unreachable host simply does not answer.
+    static func removeSynced(address: String, token: (String) -> String?, delete: (String) -> Bool) -> Outcome {
+        let issued = token(address)
+        guard delete(address) else { return .keychainFailed }
+        return .removed(revoke: issued?.hasPrefix("hzd_") == true ? issued : nil)
+    }
+
+    /// A Mac that shares its own sign-in would only rotate the token and the row would return: there the iCloud
+    /// sync switch is the way, not Remove.
+    static func removable(address: String, publishedOrigin: String?, syncOn: Bool) -> Bool {
+        !(syncOn && publishedOrigin == address)
+    }
+}
+
+/// The pause button of the workspace you are in. Resuming a recovery whose workspace was never confirmed (its first
+/// load failed) has no verified page to watch, so it loads the workspace again instead.
+enum WorkspaceRecoveryToggle {
+    enum Step: Equatable { case none, startPaused, pause, resume, reload }
+
+    static func step(recovery: WorkspaceRemoteRecovery?, loadFailure: WorkspaceProblem?, confirmed: Bool) -> Step {
+        guard let recovery else { return loadFailure?.canReconnectAutomatically == true ? .startPaused : .none }
+        guard recovery.issue.canReconnectAutomatically else { return .none }
+        if !recovery.paused { return .pause }
+        return confirmed ? .resume : .reload
     }
 }
 

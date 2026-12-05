@@ -3834,7 +3834,7 @@ Module `system.plugin`. Read-only. Result: `PluginShowcase {title: string, revis
 
 Show what a plugin would install, then add it with `--confirm`; adding it again replaces it.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, message: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
@@ -3949,7 +3949,7 @@ Module `system.plugin`. Changes state. Result: `PluginRepair {needs: list[Plugin
 
 Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.
 
-Module `system.plugin`. Changes state. Result: `PluginRestore {missing: list[RecordedPlugin], done: boolean, restart_required: boolean, next: list[string], message: string}`.
+Module `system.plugin`. Changes state. Result: `PluginRestore {missing: list[RecordedPlugin], unavailable: list[RecordedPlugin], done: boolean, restart_required: boolean, next: list[string], message: string}`.
 
 ```json
 {
@@ -4005,9 +4005,9 @@ Module `system.plugin`. Read-only. Result: `PluginOperation {operation_id: strin
 
 ## `system_plugin_remove`
 
-Remove a plugin.
+Remove a plugin; one that is recorded but not installed is only forgotten.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, message: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
@@ -4030,7 +4030,7 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
 
 Switch a plugin off without removing it, in `[hz] disabled_modules` of your user file.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, message: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
@@ -4053,7 +4053,7 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
 
 Switch a disabled plugin on again.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, message: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {

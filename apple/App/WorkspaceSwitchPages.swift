@@ -137,15 +137,21 @@ enum WorkspaceLegacyProfileMenu {
             """, arguments: ["origin": endpoint.origin.absoluteString], in: nil, in: .page, completionHandler: nil)
     }
 
-    /// A bounded, read-only check of the credentials and document in this particular tab.
+    /// A bounded, read-only check of the credentials and document in this particular tab. Nothing loaded (a failed
+    /// load, no URL, an empty document) is unreachable and keeps retrying; only a host that answered with something
+    /// that is not a workspace (a foreign document, 404 or 410) is a wrong address.
     static func issue(in view: WKWebView, for endpoint: Endpoint,
                       requireRenderedShell: Bool = true) async -> WorkspaceProblem? {
-        guard view.url.map(endpoint.owns) == true else { return .wrongAddress }
+        guard let url = view.url, url.scheme == "http" || url.scheme == "https" else { return .unavailable }
+        guard endpoint.owns(url) else { return .wrongAddress }
         let verdict = try? await view.callAsyncJavaScript("""
-            if (location.origin !== new URL(origin).origin || (requireRenderedShell && !document.getElementById('root'))) return 'wrongAddress';
+            if (!/^https?:$/.test(location.protocol)) return 'unavailable';
+            if (location.origin !== new URL(origin).origin) return 'wrongAddress';
+            const hasRoot = Boolean(document.getElementById('root'));
             const signal = AbortSignal.timeout(5000);
             const shell = () => document.querySelector('#root [data-testid="app-shell"]');
             const rendered = async () => {
+                if (!hasRoot) return false;
                 if (shell()) return true;
                 await new Promise(resolve => {
                     const observer = new MutationObserver(() => { if (shell()) finish(); });

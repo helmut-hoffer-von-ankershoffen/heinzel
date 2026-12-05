@@ -1,15 +1,20 @@
 import AppKit
 import SwiftUI
 
+private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
+
 @main struct WorkspaceDirectoryRowTests {
-    @MainActor static func pixels(name: String, version: String, width: Int, active: Bool, manual: Bool) -> [UInt8] {
-        let row = WorkspaceDirectoryRow(name: name, detail: "Online", version: version, symbol: "network",
-            session: active ? .connected : .other, userAdded: manual, busy: false, open: {}, perform: { _ in })
-        precondition(row.action == (active ? .disconnect : (manual ? .remove : nil)))
-        let view = row.frame(width: CGFloat(width), height: 100)
-            .foregroundStyle(.black).background(.white).environment(\.colorScheme, .light)
+    @MainActor static func ignoreOpen() {
+        // These rows are only drawn and inspected: nothing is ever opened.
+    }
+
+    @MainActor static func ignoreAction(_: WorkspaceDirectoryRow.Action) {
+        // These rows are only drawn and inspected: no action is ever performed.
+    }
+
+    @MainActor static func raster(_ view: some View, scale: CGFloat = 2) -> (rgba: [UInt8], width: Int, height: Int) {
         let renderer = ImageRenderer(content: view)
-        renderer.scale = 2
+        renderer.scale = scale
         let image = renderer.cgImage!
         let stride = image.width * 4
         var rgba = [UInt8](repeating: 255, count: stride * image.height)
@@ -19,7 +24,19 @@ import SwiftUI
                                     bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
             context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         }
-        return rgba
+        return (rgba, image.width, image.height)
+    }
+
+    @MainActor static func pixels(name: String, version: String, width: Int, active: Bool, manual: Bool,
+                                  state: WorkspaceRowState? = nil) -> [UInt8] {
+        let row = WorkspaceDirectoryRow(name: name, state: state ?? (active ? .connected : .online), version: version,
+                                        removable: manual, busy: false, open: ignoreOpen, perform: ignoreAction)
+        var offered: WorkspaceDirectoryRow.Action? = manual ? .remove : nil
+        if active { offered = .disconnect }
+        precondition(row.action == offered || state != nil)
+        let view = row.frame(width: CGFloat(width), height: 100)
+            .foregroundStyle(.black).background(.white).environment(\.colorScheme, .light)
+        return raster(view).rgba
     }
 
     /// Changing one monospaced digit isolates the rendered version from the name, status and action.
@@ -37,17 +54,147 @@ import SwiftUI
         preconditionFailure("Changing the version must change a visible digit stroke")
     }
 
-    @MainActor static func main() {
+    /// The approved picture: every state's mark, words and the one action beside it.
+    static let expected: [(WorkspaceRowState, symbol: String, text: String, tone: WorkspaceRowState.Tone,
+                           removable: WorkspaceDirectoryRow.Action?, fixed: WorkspaceDirectoryRow.Action?)] = [
+        (.connected, "checkmark.circle.fill", "Connected", .ok, .disconnect, .disconnect),
+        (.reconnecting, "arrow.triangle.2.circlepath", "Reconnecting…", .warn, .pause, .pause),
+        (.paused, "pause.circle", "Paused", .muted, .resume, .resume),
+        (.waitingForNetwork, "wifi.slash", "Waiting for network", .muted, .pause, .pause),
+        (.checking, "circle.dotted", "Checking…", .muted, .remove, nil),
+        (.online, "circle.fill", "Online", .ok, .remove, nil),
+        (.onlineSignIn, "person.crop.circle.badge.exclamationmark", "Online · Sign in", .warn, .remove, nil),
+        (.notReachable, "circle", "Not reachable", .muted, .remove, nil),
+        (.serviceUnavailable, "exclamationmark.circle", "Service unavailable", .warn, .remove, nil),
+        (.accessDenied, "exclamationmark.triangle.fill", "Access denied", .bad, .remove, nil),
+        (.checkAddress, "exclamationmark.triangle.fill", "Check address", .bad, .remove, nil),
+        (.certificateProblem, "exclamationmark.triangle.fill", "Certificate problem", .bad, .remove, nil),
+        (.noNetwork, "wifi.slash", "No network", .muted, .remove, nil),
+        (.connecting, "progress.indicator", "Connecting…", .muted, nil, nil),
+        (.localNotRunning, "circle", "Not running", .muted, nil, nil),
+        (.localRunning, "circle.fill", "Running", .ok, nil, nil),
+    ]
+
+    @MainActor static func verifyStates() {
+        precondition(Set(expected.map(\.0)) == Set(WorkspaceRowState.allCases), "A state has no expectation")
+        for (state, symbol, text, tone, removable, fixed) in expected {
+            precondition(state.symbol == symbol, "\(state): \(state.symbol)")
+            precondition(state.text == text, "\(state): \(state.text)")
+            precondition(state.tone == tone, "\(state): \(state.tone)")
+            precondition(state.action(removable: true) == removable, "\(state) removable: \(String(describing: state.action(removable: true)))")
+            precondition(state.action(removable: false) == fixed, "\(state) fixed: \(String(describing: state.action(removable: false)))")
+            // A checkmark only when verifiably connected; tint and selection only for the workspace you are in.
+            precondition((symbol.contains("checkmark")) == (state == .connected))
+            precondition(state.isCurrent == [.connected, .reconnecting, .paused, .waitingForNetwork].contains(state))
+            let row = WorkspaceDirectoryRow(name: "Wren", state: state, version: "0.9.65", busy: false, open: ignoreOpen, perform: ignoreAction)
+            precondition(row.accessibilityValue.hasPrefix((state.isCurrent ? "Selected. " : "") + text + ". "), row.accessibilityValue)
+        }
+        // Still trying: Disconnect and Remove are in the row's menu.
+        precondition(WorkspaceRowState.reconnecting.menuActions(removable: true) == [.disconnect, .remove])
+        precondition(WorkspaceRowState.paused.menuActions(removable: true) == [.disconnect, .remove])
+        precondition(WorkspaceRowState.paused.menuActions(removable: false) == [.disconnect])
+        for state in WorkspaceRowState.allCases where ![.reconnecting, .paused, .waitingForNetwork].contains(state) {
+            precondition(state.menuActions(removable: true).isEmpty, "\(state) has a menu")
+        }
+        // Plain flat glyphs, never emoji; the existing sign-out glyph for Disconnect.
+        precondition(WorkspaceDirectoryRow.symbol(.pause) == "pause" && WorkspaceDirectoryRow.symbol(.resume) == "play")
+        precondition(WorkspaceDirectoryRow.symbol(.disconnect) == "rectangle.portrait.and.arrow.right")
+        precondition(WorkspaceDirectoryRow.symbol(.remove) == "minus.circle")
+        precondition(WorkspaceDirectoryRow.label(.disconnect, name: "Wren") == "Disconnect from Wren")
+        precondition(WorkspaceDirectoryRow.label(.remove, name: "Wren") == "Remove Wren")
+        print("PASS: every row state has its mark, words, colour and at most one action")
+    }
+
+    /// The iCloud glyph follows the name on iCloud rows in every state, and VoiceOver hears it.
+    @MainActor static func verifyCloudGlyph() {
+        for state in [WorkspaceRowState.connected, .reconnecting, .online, .accessDenied] {
+            func render(_ cloud: Bool) -> [UInt8] {
+                raster(WorkspaceDirectoryRow(name: "Wren", state: state, version: "0.9.65", cloud: cloud, busy: false,
+                                             open: ignoreOpen, perform: ignoreAction)
+                    .frame(width: 390, height: 80).foregroundStyle(.black).background(.white)
+                    .environment(\.colorScheme, .light)).rgba
+            }
+            precondition(render(true) != render(false), "\(state): the iCloud glyph did not render")
+            let row = WorkspaceDirectoryRow(name: "Wren", state: state, version: "0.9.65", cloud: true, busy: false,
+                                            open: ignoreOpen, perform: ignoreAction)
+            precondition(row.accessibilityValue.contains("Synced with iCloud"))
+            let manual = WorkspaceDirectoryRow(name: "Wren", state: state, version: "0.9.65", busy: false,
+                                               open: ignoreOpen, perform: ignoreAction)
+            precondition(!manual.accessibilityValue.contains("iCloud"))
+        }
+        print("PASS: iCloud rows show the iCloud glyph after the name in every state; others do not")
+    }
+
+    /// The row you are in is tinted; a blocked or other row is not.
+    @MainActor static func verifySelectedTint() {
+        func corner(_ state: WorkspaceRowState) -> [UInt8] {
+            let image = raster(WorkspaceDirectoryRow(name: "Wren", state: state, version: "0.9.65", busy: false,
+                                                     open: ignoreOpen, perform: ignoreAction)
+                .frame(width: 390, height: 80).background(.white).environment(\.colorScheme, .light))
+            // The leading inset at mid-height: inside the row, clear of its mark and words.
+            let offset = (image.height / 2 * image.width + 4) * 4
+            return Array(image.rgba[offset..<offset + 3])
+        }
+        for state in WorkspaceRowState.allCases {
+            let pixel = corner(state)
+            if state.isCurrent {
+                precondition(pixel.allSatisfy { (225...248).contains($0) }, "\(state): tint \(pixel)")
+            } else {
+                precondition(pixel.allSatisfy { $0 >= 253 }, "\(state): untinted \(pixel)")
+            }
+        }
+        print("PASS: only the workspace you are in is tinted")
+    }
+
+    static func gallery() -> [(String, [(String, WorkspaceRowState, Bool)])] {
+        [
+            ("The workspace you're in", [("Studio Mac", .connected, true), ("Studio Mac", .reconnecting, true),
+                                          ("Studio Mac", .paused, true), ("Studio Mac", .waitingForNetwork, true)]),
+            ("iCloud", [WorkspaceRowState.checking, .online, .onlineSignIn, .notReachable, .serviceUnavailable,
+                        .accessDenied, .checkAddress, .certificateProblem, .noNetwork, .connecting].map { ("Attic Mini", $0, true) }),
+            ("Added by you", [("Lab Server", .online, false), ("Lab Server", .notReachable, false), ("Lab Server", .connected, false)]),
+            ("This Mac (Mac app only)", [("This Mac", .localNotRunning, false), ("This Mac", .localRunning, false)]),
+        ]
+    }
+
+    /// Draw every state with the real row view, laid out like the approved picture.
+    @MainActor static func render(to path: String) throws {
+        let page = VStack(alignment: .leading, spacing: 18) {
+            ForEach(Array(gallery().enumerated()), id: \.offset) { _, group in
+                VStack(alignment: .leading, spacing: 8) {
+                    WorkspaceDirectoryGroupHeading(title: group.0)
+                    VStack(spacing: 0) {
+                        ForEach(Array(group.1.enumerated()), id: \.offset) { _, row in
+                            WorkspaceDirectoryRow(name: row.0, state: row.1, version: "0.9.65", cloud: row.2,
+                                                  localBackend: row.0 == "This Mac", removable: row.0 != "This Mac",
+                                                  busy: false, open: ignoreOpen, perform: ignoreAction)
+                        }
+                    }
+                    .background(.white).clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+            }
+        }
+        .foregroundStyle(ink)
+        .padding(14).frame(width: 402)
+        .background(Color(red: 0.94, green: 0.96, blue: 0.98))
+        .environment(\.colorScheme, .light)
+        let renderer = ImageRenderer(content: page)
+        renderer.scale = 3
+        let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
+        try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+        print("RENDERED:", path)
+    }
+
+    @MainActor static func main() throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
-        let source = URL(string: "https://studio.example")!
-        let destination = URL(string: "https://wren.example")!
-        let revoked = WorkspaceDirectoryRow.Session(origin: source, retained: source, confirmed: nil)
-        precondition(revoked == .needsRecovery)
-        precondition(WorkspaceDirectoryRow.Session(origin: destination, retained: source, confirmed: nil) == .other)
-        let retained = WorkspaceDirectoryRow(name: "Studio", detail: "Sign in", version: nil,
-            symbol: "icloud", session: revoked, userAdded: false, busy: false, open: {}, perform: { _ in })
-        precondition(retained.action == .disconnect)
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--render" {
+            try render(to: CommandLine.arguments[2])
+            return
+        }
+        verifyStates()
+        verifyCloudGlyph()
+        verifySelectedTint()
         var ivyPositions: [Int] = []
         var alderPositions: [Int] = []
         for width in [320, 390, 420] {
@@ -67,7 +214,7 @@ import SwiftUI
         precondition(Set(ivyPositions).count == 1 && Set(alderPositions).count == 1,
                      "Changing the row width moved a version: Ivy \(ivyPositions), Alder Studio \(alderPositions)")
         // The extra 44pt taken by a real action eventually wraps the version after a long name.
-        // An inactive discovered row must be able to use that space.
+        // A row without an action must be able to use that space.
         let usesReleasedSpace = (7...23).contains { length in
             let name = String(repeating: "W", count: length)
             return versionX(name: name, width: 320) > versionX(name: name, width: 320, manual: true) + 60

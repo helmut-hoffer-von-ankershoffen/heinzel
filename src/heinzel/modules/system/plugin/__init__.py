@@ -287,8 +287,9 @@ def restore(
 
     `uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to
     it. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one
-    run, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. It never signs
-    in. Running servers load them after a restart.
+    run, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. One whose
+    local path no longer exists is reported and left out; `hz system plugin remove` forgets a plugin you don't want
+    back. It never signs in. Running servers load them after a restart.
     """
     return service.restore(confirm=confirm)
 
@@ -354,7 +355,7 @@ def develop(
 
 @module.operation(read_only=False, heads=CHANGES, render=render_change, agents="approve")
 def remove(service: PluginService, distribution: Distribution) -> PluginChange:
-    """Remove a plugin."""
+    """Remove a plugin; one that is recorded but not installed is only forgotten."""
     return service.remove(distribution)
 
 

@@ -3629,8 +3629,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Remove a plugin.
-         * @description Remove a plugin.
+         * Remove a plugin; one that is recorded but not installed is only forgotten.
+         * @description Remove a plugin; one that is recorded but not installed is only forgotten.
          */
         post: operations["system_plugin_remove"];
         delete?: never;
@@ -3678,8 +3678,9 @@ export interface paths {
          *
          *     `uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to
          *     it. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one
-         *     run, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. It never signs
-         *     in. Running servers load them after a restart.
+         *     run, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. One whose
+         *     local path no longer exists is reported and left out; `hz system plugin remove` forgets a plugin you don't want
+         *     back. It never signs in. Running servers load them after a restart.
          */
         post: operations["system_plugin_restore"];
         delete?: never;
@@ -12333,6 +12334,11 @@ export interface components {
              */
             done: boolean;
             /**
+             * Message
+             * @description For a `remove` of a recorded plugin that was not installed: that it was only forgotten.
+             */
+            message?: string | null;
+            /**
              * Needs
              * @description For a confirmed add or a repair: each plugin it required or recommended, with its result.
              */
@@ -12871,7 +12877,7 @@ export interface components {
             message: string;
             /**
              * Missing
-             * @description Each recorded plugin that is not installed, in history order.
+             * @description Each recorded plugin that is not installed and can be added, in history order.
              */
             missing: components["schemas"]["RecordedPlugin"][];
             /**
@@ -12884,6 +12890,11 @@ export interface components {
              * @description Whether a running server must restart to load what was added.
              */
             restart_required: boolean;
+            /**
+             * Unavailable
+             * @description Each recorded plugin left out because its local path no longer exists.
+             */
+            unavailable?: components["schemas"]["RecordedPlugin"][];
         };
         /**
          * PluginScreenshot
