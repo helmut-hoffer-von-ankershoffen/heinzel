@@ -805,6 +805,8 @@ def test_update_case_runs_one_update_and_stops_when_it_misses_the_target(monkeyp
     monkeypatch.setattr(harness, "installed_interpreter", lambda _case: "/managed/bin/python3.15")
     monkeypatch.setattr(harness, "snapshot_files", lambda _path: {"config": b"preserved"})
     monkeypatch.setattr(harness, "verify_state", lambda *_args: None)
+    monkeypatch.setattr(harness, "historical_plugin_target", lambda _case: {"version": "0.5.3"})
+    monkeypatch.setattr(harness, "plugin_map", lambda *_args: {"heinzel-example": {"version": "0.5.2"}})
     with pytest.raises(harness.StepFailed, match=r"installed 0\.9\.69, expected 0\.9\.70"):
         harness.case_update(case)
     assert calls == [("heinzel-example", "0.5.2", "user-plugin-version"), "hz-system-update"]
@@ -1514,14 +1516,84 @@ def test_update_serves_and_runs_offline_before_reconciliation_and_strict_noop(mo
     monkeypatch.setattr(harness, "app_cycle", lambda *args: None)
     harness.case_update(case)
     expected = [
+        "state before the update verified",
+        "bind the current user-plugin release independently",
+        "the update the user runs",
         "installed Core bytes, interpreter, configuration and inventory after the update",
         "updated app serves the target Core's identity and frontend",
         "updated app runs offline without any profile",
-        "bind the current user-plugin release independently",
+        "the current CLI pins the user plugin to its historical version again",
         "the current updater reconciles the historical user plugin",
         "a repeated update is a no-op",
     ]
     assert steps[-len(expected) :] == expected
+
+
+def _pin_move_result(**example):
+    row = {
+        "distribution": "heinzel-example",
+        "status": "upgraded",
+        "before": "0.5.2",
+        "after": "0.5.3",
+        "disabled": False,
+        "reason": None,
+        "pinned": None,
+        "checked": True,
+    }
+    other = {
+        "distribution": "heinzel-clock",
+        "status": "upgraded",
+        "before": "0.9.13",
+        "after": "0.9.14",
+        "disabled": False,
+        "reason": None,
+        "pinned": None,
+        "checked": True,
+    }
+    return {"plugins": [{**row, **example}, other]}
+
+
+@pytest.mark.parametrize(
+    ("example", "error"),
+    [
+        ({}, None),
+        (
+            {"status": "unchanged", "after": "0.5.2"},
+            r"moved heinzel-example 0\.5\.2 -> 0\.5\.2, expected 0\.5\.2 -> 0\.5\.3",
+        ),
+        ({"after": "0.5.4"}, r"expected 0\.5\.2 -> 0\.5\.3"),
+        ({"pinned": "==0.5.3"}, "documented checked pin transition"),
+        ({"checked": False}, "documented checked pin transition"),
+        ({"disabled": True}, "failed or disabled heinzel-example"),
+        ({"reason": "Not updated"}, "failed or disabled heinzel-example"),
+    ],
+)
+def test_the_users_update_moves_the_fixture_pin_to_the_bound_release(example, error):
+    """Pins move by default since 0.9.53: the update from 0.9.66 moves the user plugin to the bound release."""
+    case = SimpleNamespace(plugins_expected={"heinzel-clock": {"enabled": True, "version": "0.9.13"}})
+    before = {"heinzel-example": {"version": "0.5.2"}, "heinzel-clock": {"version": "0.9.13"}}
+    args = (case, _pin_move_result(**example), before, "0.5.2", {"version": "0.5.3"})
+    if error:
+        with pytest.raises(harness.StepFailed, match=error):
+            harness.verify_user_plugin_pin_move(*args)
+    else:
+        harness.verify_user_plugin_pin_move(*args)
+        assert case.plugins_expected["heinzel-example"] == {"enabled": True, "version": "0.5.3"}
+
+
+@pytest.mark.parametrize(
+    ("before", "latest", "error"),
+    [
+        ({"heinzel-example": {"version": "0.5.3"}, "heinzel-clock": {}}, "0.5.3", "was not at 0.5.2 before"),
+        ({"heinzel-example": {"version": "0.5.2"}, "heinzel-clock": {}}, "0.5.2", "must be older than the bound"),
+        ({"heinzel-example": {"version": "0.5.2"}}, "0.5.3", "changed the plugin set"),
+    ],
+)
+def test_the_pin_move_refuses_a_fixture_it_cannot_prove(before, latest, error):
+    case = SimpleNamespace(plugins_expected={})
+    result = _pin_move_result(after=latest)
+    with pytest.raises(harness.StepFailed, match=error):
+        harness.verify_user_plugin_pin_move(case, result, before, "0.5.2", {"version": latest})
 
 
 def test_duplicate_distribution_identity_and_blank_record_are_refused(tmp_path):

@@ -1678,9 +1678,16 @@ def case_update(case):
 
     case.step("user state before the update: extra plugin, disabled default, configuration", prepare)
     case.step("state before the update verified", lambda: verify_state(case, "before"))
-    case.step(
-        "the update the user runs", lambda: _summarize(run_update(case, "hz-system-update", previous=old["version"]))
-    )
+    plugin_target = case.step("bind the current user-plugin release independently", lambda: historical_plugin_target(case))
+
+    def update():
+        before = plugin_map(case, "plugins-before-update")
+        result = run_update(case, "hz-system-update", previous=old["version"])
+        verify_user_plugin_pin_move(case, result, before, UPDATE_FIXTURE_PLUGIN.split("==")[1], plugin_target)
+        return _summarize(result)
+
+    case.step("the update the user runs", update)
+
     def after():
         case.expect_version, case.core_wheel_override = target["version"], target["wheel"]
         profile = post_update_profile(case)
@@ -1700,6 +1707,10 @@ def case_update(case):
                     entry["version"] = None  # PyPI may be ahead of the app profile; versions are recorded, not compared
         evidence.update(verify_state(case, "after"))
         evidence["plugin_versions_after"] = {p: v["version"] for p, v in plugin_map(case, "versions-after").items()}
+        prefix = case.prefix.resolve(strict=True)
+        evidence["user_plugin_runtime_files"] = compare_wheel(
+            Path(plugin_target["wheel"]), site_packages(prefix), EXAMPLE_PLUGIN, plugin_target["version"], prefix
+        )
         return evidence
 
     case.step("installed Core bytes, interpreter, configuration and inventory after the update", after)
@@ -1726,13 +1737,41 @@ def case_update(case):
         return {"offline_continuity": True}
 
     case.step("updated app runs offline without any profile", offline)
-    plugin_target = case.step("bind the current user-plugin release independently", lambda: historical_plugin_target(case))
+
+    def repin():
+        # The update moved the fixture's pin; the current CLI pins it back so its own pin move is proven, too.
+        hz(case, "system", "plugin", "add", UPDATE_FIXTURE_PLUGIN, "--confirm", label="user-plugin-repin")
+        check_installed_version(case, EXAMPLE_PLUGIN, UPDATE_FIXTURE_PLUGIN.split("==")[1], "user-plugin-repinned")
+        return {"user_plugin": UPDATE_FIXTURE_PLUGIN}
+
+    case.step("the current CLI pins the user plugin to its historical version again", repin)
     case.step(
         "the current updater reconciles the historical user plugin",
         lambda: reconcile_historical_plugin(case, target, plugin_target),
     )
     case.step("a repeated update is a no-op", lambda: _second_update(case, target))
 
+
+
+def verify_user_plugin_pin_move(case, result, before, pinned, plugin_target):
+    """The user's update moves the exact pin `hz system plugin add` wrote to the bound newest release (pins move by
+    default since 0.9.53), keeps every other plugin installed and enabled, and fails or drops none.
+    """
+    latest = plugin_target["version"]
+    check(before.get(EXAMPLE_PLUGIN, {}).get("version") == pinned, f"The user plugin was not at {pinned} before")
+    check(release_key(pinned) < release_key(latest), "The update fixture must be older than the bound release")
+    rows = {row["distribution"]: row for row in result.get("plugins", [])}
+    check(len(rows) == len(result.get("plugins", [])) and set(rows) == set(before), "The update changed the plugin set")
+    for name, row in rows.items():
+        check(row.get("disabled") is False and row.get("reason") is None, f"The update failed or disabled {name}")
+    row = rows[EXAMPLE_PLUGIN]
+    check(
+        row["status"] == "upgraded" and row["before"] == pinned and row["after"] == latest,
+        f"The update moved {EXAMPLE_PLUGIN} {row['before']} -> {row['after']}, expected {pinned} -> {latest}",
+    )
+    check(row.get("pinned") is None and row.get("checked") is True,
+          "The user plugin did not make the documented checked pin transition")
+    expect_plugins(case, **{EXAMPLE_PLUGIN: {"enabled": True, "version": latest}})
 
 
 def historical_plugin_target(case):
