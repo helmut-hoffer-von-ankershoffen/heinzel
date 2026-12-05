@@ -66,7 +66,7 @@ export const ALBUM_TITLE = "Dreaming of Electric Snow";
 
 let snapshot: AlbumSnapshot | null = null;
 export const albumState = (): AlbumSnapshot | null => snapshot;
-/** When the current snapshot's position was taken (a `performance.now()` time): its answer's arrival, not a render. */
+/** When the current snapshot's position was taken (a `performance.now()` time): never as late as a render. */
 let snapshotAt = 0;
 export const albumStateAt = (): number => snapshotAt;
 let generation = 0;
@@ -104,11 +104,14 @@ export async function albumAction(action: AlbumAction, geometry?: AlbumOptions):
     emit();
   }
   const request = ++generation;
+  const sentAt = performance.now();
   try {
     const answer = await (geometry ? desktop.album(action, geometry) : desktop.album(action));
     if (request === generation && desktop === bridge()) {
       snapshot = dismissed ? { ...answer, playing: false, active: false } : answer;
-      snapshotAt = performance.now();
+      // A status read takes the position as the host receives it; a busy page may process the answer much later.
+      // An action's answer follows the host's own work (loading, seeking), so its position is the later one.
+      snapshotAt = action === "status" ? sentAt : performance.now();
       emit();
     }
     return request === generation ? (snapshot ?? undefined) : undefined;
