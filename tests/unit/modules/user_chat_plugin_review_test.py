@@ -165,7 +165,9 @@ def test_probe_r4_a_hung_models_call_does_not_leak_a_thread_per_listing():
 def test_probe_r5_a_huge_answer_is_capped(tmp_path):
     def huge(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return ModelResponse(
-            parts=[ToolCallPart(info.output_tools[0].name, {"report": "x", "summary": "A" * (4 * 1024 * 1024)})]
+            parts=[
+                ToolCallPart(info.output_tools[0].name, {"report": "x", "summary": "A" * (1024 * 1024)})
+            ]  # eight times the cap, quick on a busy runner
         )
 
     current = CurrentUser(tmp_path / "identity")

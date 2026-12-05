@@ -96,6 +96,11 @@ jobs:
             ~/.cache/ms-playwright
             ~/Library/Caches/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: Fetch the pinned pnpm for the browser installer
+        if: inputs.kind == 'e2e' && inputs.selector != 'cli'
+        run: make web-pnpm
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only, for the gh release-asset fallback only
       - name: Install browser runtimes and host dependencies
         if: inputs.kind == 'e2e' && inputs.selector != 'cli'
         run: make test-browser-deps
