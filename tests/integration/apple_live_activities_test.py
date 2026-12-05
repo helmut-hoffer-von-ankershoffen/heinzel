@@ -52,6 +52,8 @@ def test_live_activity_state_opens_only_for_its_activity(tmp_path: Path) -> None
             str(ROOT / "apple/Shared/LiveDisplayKey.swift"),
             str(ROOT / "apple/Shared/NativeRoute.swift"),
             str(ROOT / "apple/Shared/PushPayload.swift"),
+            str(ROOT / "apple/Shared/AttentionState.swift"),
+            str(ROOT / "apple/App/AttentionNotifications.swift"),
             str(ROOT / "apple/tests/LiveActivityTests.swift"),
             "-o",
             str(probe),
