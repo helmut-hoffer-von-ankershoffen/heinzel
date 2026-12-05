@@ -31,23 +31,34 @@ No dependencies: Web APIs (WebCrypto Ed25519 and ECDSA P-256, `fetch`) and, in t
 
 ## Where it runs
 
-APNs accepts HTTP/2 only. Cloudflare documents Worker subrequests to an origin over HTTP/1.1
-([Workers changelog, 2019-09-19](https://developers.cloudflare.com/workers/platform/changelog/historical-changelog/)),
-and its "HTTP/2 to Origin" setting covers proxied zones' origins, not a Worker's `fetch` to a third-party host. Until
-a test push from a deployed Worker shows APNs accepting it, plan on the container:
+**Worker** (supported; `wrangler.toml`, `src/worker.js`, `src/object.js`, `src/store.js`) at `push.heinzel.team`. A
+throwaway Worker deployed on 2026-12-05 reached APNs: 4 of 4 requests answered `403 InvalidProviderToken`, APNs' own
+answer to a test token, so a Worker's `fetch` gets through to APNs despite Cloudflare documenting subrequests over
+HTTP/1.1. The Worker only caps the body (read as a stream, cancelled past 4 KB) and passes the request, with the
+caller's `cf-connecting-ip`, to one SQLite-backed Durable Object named `relay`. That object runs `handle` against its
+own SQLite table: all state in one place, each storage call synchronous, so the replay check and the rate limits are
+exact. Enrolments are counted per IPv4 address or per IPv6 /64. An hourly alarm deletes expired rows. Only the custom
+domain serves it (`workers_dev` and preview URLs off); observability, logs, Logpush and Issues are off, and the
+sources contain no `console`.
 
-- **Container** (`Dockerfile`, `src/node.js`): the same `handle` and `createApns`, with `node:http2` for APNs and a
-  private JSON file for routing and limits (`RELAY_STATE`, default `/data/relay.json`, on a volume). Put TLS in front
-  of it for `push.heinzel.team`; set `TRUST_PROXY=1` only when that proxy sets `X-Forwarded-For`.
-- **Worker** (`wrangler.toml`, `src/worker.js`): not supported. Besides the HTTP/2 question, KV is eventually
-  consistent, so its rate limits and replay check are approximate. The container is the supported deployment.
+It fits the Workers Free plan, which offers only SQLite-backed Durable Objects
+([pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/): 100,000 Durable Object requests,
+100,000 rows written and 5 million rows read a day, 5 GB stored). One push writes five rows (request count, seen
+signature, three push counters) and deletes them later, about ten billed row writes, so the free plan carries
+roughly 10,000 pushes a day.
+
+**Container** (`Dockerfile`, `src/node.js`), the fallback: the same `handle` and `createApns`, with `node:http2` for
+APNs and a private JSON file for routing (`RELAY_STATE`, default `/data/relay.json`, on a volume), counters in memory.
+Put TLS in front of it; set `TRUST_PROXY=1` only when that proxy sets `X-Forwarded-For`.
 
 ## Deploy (the owner, once)
 
-1. The APNs auth key (Production, topic `team.heinzel.apple`) exists on the Mini, outside this repository; never
-   commit it.
-2. Container: build the image, run it with the secrets `APNS_KEY` (the `.p8` contents), `APNS_KEY_ID`,
-   `APNS_TEAM_ID`, `APNS_TOPIC=team.heinzel.apple` and a volume at `/data`, behind TLS at `push.heinzel.team`.
-   Worker instead: create a KV namespace, put its id into `wrangler.toml`, `wrangler secret put` the three secrets,
-   `wrangler deploy`.
-3. Send one push to a TestFlight build and check it arrives.
+1. The APNs auth key (Production, topic `team.heinzel.apple`) stays in `~/.appstoreconnect/apns` on the Mini, next to
+   `apns.env`; never commit it.
+2. `push.heinzel.team` must have no DNS record of its own: a Custom Domain can't be created over a CNAME. Delete any
+   record and any Redirect Rule or Page Rule for that host in the `heinzel.team` zone first.
+3. `npx wrangler@4 login`, then `./deploy.sh`: runs the tests, `wrangler deploy` (creates the Worker, the Durable
+   Object class through its migration, and the Custom Domain with its DNS record and certificate), then sets
+   `APNS_KEY`, `APNS_KEY_ID` and `APNS_TEAM_ID` from `~/.appstoreconnect/apns`, piped on stdin, never printed.
+   `./deploy.sh deploy` and `./deploy.sh secrets` run one half.
+4. Send one push to a TestFlight build and check it arrives.
