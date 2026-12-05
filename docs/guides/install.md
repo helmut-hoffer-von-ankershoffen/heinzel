@@ -208,8 +208,8 @@ and does not impose a new limit on durable writes. Preserve the full history for
 
 Preserve the existing notification store and its `durable-notices` marker. Recovery requires a coherent, trusted
 backup of the same profile: the notification state must include both its notices and complete durable replay-key set,
-with the corresponding marker. A legacy list of notices alone is insufficient; display history is bounded and cannot
-reconstruct missing replay keys. Do not delete the marker, reset the store or convert a legacy list to an empty-key
+with the corresponding marker. A plain list of notices alone is insufficient; display history is bounded and cannot
+reconstruct missing replay keys. Do not delete the marker, reset the store or convert a plain list to an empty-key
 record to silence the warning.
 
 Before any restoration, stop writers using that profile through their supported controls and ensure they use the
@@ -217,17 +217,8 @@ current hz version. Have the backup and restoration procedure reviewed before ch
 `hz system doctor` again before resuming notification delivery. If no coherent backup is available, keep the store
 unchanged and ask for recovery help.
 
-One shape has a supported recovery when no backup exists: doctor says *a legacy notice list replaced its replay
-keys*. A writer from before durable notices replaced the key-bearing state with a plain list, so the lost keys cannot
-come back from this store. `hz system notify recover` reports what it found and changes nothing. With `--apply` it
-archives every original file under the state directory's `notify-recovery` with its SHA-256, mode and time, writes a
-`receipt.json`, keeps the old notices without popping them up again, and starts a new replay-key set taken only from
-those notices' own keys. Any other damage is refused untouched and exits 1.
-
-Run it after updating hz, so no writer from before durable notices is still running. The receipt names the new state's SHA-256; the recovery completed when
-`notices.json` has that digest. A Heinzel's interrupted delivery from before the overwrite stays uncertain or
-abandoned, as it already was, and recovery itself posts nothing. One check-in slot per session may be recorded once
-more if its notice was recorded right before a crash and the legacy writer then dropped it.
+A notice that no longer applies, such as *hz X is available* once X is installed, is a different matter:
+`hz system notify resolve` counts such notices, and with `--apply` marks them resolved.
 
 
 On first interactive setup, provide your real name, team and required profile details. Existing values are kept.

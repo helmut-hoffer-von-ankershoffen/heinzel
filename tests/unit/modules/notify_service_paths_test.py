@@ -317,7 +317,7 @@ def test_clean_reports_what_ended_what_runs_and_what_was_unregistered(settings, 
     assert (cleaned.ended, cleaned.running, cleaned.unregistered) == (0, 0, 0)
 
 
-def test_recover_on_a_healthy_store_resolves_what_no_longer_applies(settings, clock):
+def test_resolve_marks_what_no_longer_applies(settings, clock):
     service = service_for(settings, clock)
     service.installed = lambda: "9.9.9"
     service.emit(
@@ -340,10 +340,10 @@ def test_recover_on_a_healthy_store_resolves_what_no_longer_applies(settings, cl
     )
     service.installed = lambda: "9.9.9"
     assert service.recent() == []  # hidden at read already
-    preview = service.recover(apply=False)
+    preview = service.resolve_stale(apply=False)
     assert preview.resolved == 1
     assert "--apply" in preview.detail
-    applied = service.recover(apply=True)
+    applied = service.resolve_stale(apply=True)
     assert applied.resolved == 1
     assert service.store.read()[0].resolved_at is not None
 
@@ -476,13 +476,16 @@ def test_doctor_reports_a_damaged_store_with_the_way_back(settings, clock):
     assert "Preserve the store" in check.fix
 
 
-def test_doctor_names_a_legacy_overwritten_store_and_the_recover_command(settings, clock):
+def test_doctor_reports_a_plain_list_beside_the_durable_marker_as_damage(settings, clock):
     service = service_for(settings, clock)
     service.emit_once(NoticeKind.HEINZEL, "t", "b", **CALENDAR)
-    service.store.path.write_text("[]", encoding="utf-8")  # a legacy writer overwrote the durable shape
+    service.store.path.write_text("[]", encoding="utf-8")  # the key-bearing shape was overwritten
     [check] = service.health()
     assert check.status is Status.DOWN
-    assert "recover --apply" in check.fix
+    assert "Preserve the store" in check.fix
+    assert not service.emit_once(NoticeKind.HEINZEL, "t2", "b", **(CALENDAR | {"key": "other"}))  # fails closed
+    assert service.store.path.read_text(encoding="utf-8") == "[]"
+    assert service.resolve_stale(apply=False).resolved == 0
 
 
 def test_doctor_describes_how_notices_reach_you(settings, clock):

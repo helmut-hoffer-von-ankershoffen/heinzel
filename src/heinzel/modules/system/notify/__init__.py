@@ -27,7 +27,7 @@ from heinzel.modules.system.notify._models import (
     NoticeList,
     NotifySettings,
     Opened,
-    Recovered,
+    Resolved,
     SelfChatStatus,
     Tested,
 )
@@ -167,26 +167,19 @@ def clean(service: NotifyService) -> Cleaned:
     return service.clean()
 
 
-def _recovered_exit_code(result: Recovered) -> int:
-    return 1 if result.state == "refused" else 0
-
-
-# Replaces the notification store after archiving it: for the person at the terminal who read doctor's finding.
-@module.operation(read_only=False, exit_code=_recovered_exit_code, heads={"cli"})
-def recover(
+# Marks notices as resolved: for the person at the terminal, who sees the count first.
+@module.operation(name="resolve", read_only=False, heads={"cli"})
+def resolve(
     service: NotifyService,
     apply: Annotated[
-        bool, Field(description="Archive the store and start a new replay-key set; without it only report.")
+        bool, Field(description="Resolve the notices whose condition holds; without it only report how many.")
     ] = False,
-) -> Recovered:
-    """Recover a durable notification store whose replay keys a legacy notice list replaced.
+) -> Resolved:
+    """Resolve shown notices whose condition holds, such as "hz X is available" once X is installed.
 
-    Without --apply it only reports. With it, it archives every original file (SHA-256, mode and time kept) and a
-    receipt under the state directory's `notify-recovery`, keeps the old notices without popping them up again, and
-    starts a new replay-key set from their own keys; lost keys are never rebuilt. Any other damage is refused untouched
-    and exits 1: restore a trusted backup instead.
+    Without --apply it only reports. With it, each such notice is marked resolved with its reason and disappears.
     """
-    return service.recover(apply=apply)
+    return service.resolve_stale(apply=apply)
 
 
 # Opens a window on the machine hz runs on, for the person who clicked: the CLI and the web app, not agents.
@@ -273,7 +266,7 @@ __all__ = [
     "NotifySettings",
     "Opened",
     "PushStatus",
-    "Recovered",
+    "Resolved",
     "SelfChatStatus",
     "Tested",
     "module",

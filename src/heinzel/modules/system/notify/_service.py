@@ -66,13 +66,13 @@ from heinzel.modules.system.notify._models import (
     NoticeList,
     NotifySettings,
     Opened,
-    Recovered,
+    Resolved,
     SelfChatStatus,
     SelfChatUse,
     Tested,
 )
 from heinzel.modules.system.notify._native import ALLOW, HEINZEL, ICON_CACHE, Native, native
-from heinzel.modules.system.notify._store import Store, integrity_fix, recover
+from heinzel.modules.system.notify._store import Store, integrity_fix
 from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
@@ -794,25 +794,19 @@ class NotifyService(Notifications):
         """End Heinzel Notifier processes that outlived any notification, after putting the bundled app in place."""
         look_after(self.notifier, self.store.directory, self._clock(), install=install)
 
-    def recover(self, *, apply: bool) -> Recovered:
-        """Archive and restart a durable store a legacy writer overwrote; refuse every other shape untouched.
+    def resolve_stale(self, *, apply: bool) -> Resolved:
+        """Find the notices whose condition holds, such as a stale "hz X is available" once X is installed.
 
-        On a store that verifies (afterwards), it also finds the notices whose condition holds, such as a stale "hz X
-        is available" once X is installed, and with `apply` resolves them, so they disappear with a reason.
+        With `apply` they are resolved, so they disappear with a reason; without it nothing is written.
         """
-        result = recover(self.store, self._clock(), apply=apply)
-        if result.state not in {"healthy", "recovered"}:
-            return result
-        resolved = self.resolve() if apply else len(self._resolvable(self.store.read()))
+        try:
+            resolved = self.resolve() if apply else len(self._resolvable(self.store.read()))
+        except OSError:
+            return Resolved(detail="The notification store cannot be read; `hz system doctor` says why.")
         if not resolved:
-            return result
+            return Resolved(detail="No shown notice has a condition that holds; there is nothing to resolve.")
         verb = "Resolved" if apply else "Run again with --apply to resolve"
-        return result.model_copy(
-            update={
-                "resolved": resolved,
-                "detail": f"{result.detail} {verb} {resolved} notice(s) whose condition holds.",
-            }
-        )
+        return Resolved(resolved=resolved, detail=f"{verb} {resolved} notice(s) whose condition holds.")
 
     def clean(self) -> Cleaned:
         """End every leftover Heinzel Notifier process (ones that ran longer than five minutes)."""
@@ -944,7 +938,7 @@ class NotifyService(Notifications):
     def health(self) -> list[Check]:
         """Report durable store integrity and how notices reach you, without changing notification state."""
         if problem := self.store.integrity_problem():
-            return [Check(name="notification store", status=Status.DOWN, detail=problem, fix=integrity_fix(problem))]
+            return [Check(name="notification store", status=Status.DOWN, detail=problem, fix=integrity_fix())]
         settings = self.settings
         if not settings.enabled:
             return [Check(name="notifications", status=Status.UP, detail="off ([system.notify] enabled = false)")]
