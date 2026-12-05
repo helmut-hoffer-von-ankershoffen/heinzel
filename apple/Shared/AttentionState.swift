@@ -175,10 +175,12 @@ struct AttentionPresentation: Equatable, Sendable {
         } else if object.mode == .free {
             if object.told && stage == 0 {
                 line = "They know: you join at \(clock(object.target))."
+            } else if object.quiet == true && (stage == 2 || stage == 3) {
+                // Nobody waits: it says when, and does not press.
+                line = "\(next) in \(Self.plural(minutes))."
             } else {
                 line = ["\(next) at \(clock(object.target)).", "\(next) in \(Self.plural(minutes)).",
-                        "\(Self.plural(minutes)). Time to get up.",
-                        object.quiet == true ? "One minute." : "One minute. They are waiting.", "Now.",
+                        "\(Self.plural(minutes)). Time to get up.", "One minute. They are waiting.", "Now.",
                         "\(-minutes) min late."][stage]
             }
         } else if object.mode == .meetNone {
