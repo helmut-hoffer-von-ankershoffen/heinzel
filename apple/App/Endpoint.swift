@@ -281,6 +281,15 @@ struct Endpoint: Equatable {
         return .ready(target)
     }
 
+    /// The private address this Mac's own backend reports, folded into what was remembered (read only).
+    func ownSharingOrigin(previous: String) async -> String {
+        guard origin.scheme == "http", token != nil,
+              let (body, status) = try? await readAuthenticatedAPI("api/tailscale/status") else { return previous }
+        let sharing = try? JSONDecoder().decode(Sharing.self, from: body)
+        return CloudSharingPlan.ownOrigin(previous: previous, httpStatus: status, state: sharing?.state,
+                                         desiredEnabled: sharing?.desired_enabled, origin: sharing?.origin)
+    }
+
     /// Ask this Mac's host for a named device token with the session token (`POST /api/_web/device`, ADR 0046).
     /// The token survives restarts of the host; the host stores only its SHA-256.
     func mintDeviceToken(name: String) async throws -> String {
@@ -617,5 +626,18 @@ enum CloudSharingPlan {
         guard httpStatus == 200 else { return .keep }
         if state == "ready" { return .publish }
         return state == "off" && desiredEnabled == false ? .remove : .keep
+    }
+
+    /// The private address this Mac answers on, published or not. Only a definite answer changes what is remembered.
+    static func ownOrigin(previous: String, httpStatus: Int, state: String?, desiredEnabled: Bool?,
+                          origin: String?) -> String {
+        switch decide(httpStatus: httpStatus, state: state, desiredEnabled: desiredEnabled) {
+        case .remove: return ""
+        case .keep: return previous
+        case .publish:
+            guard let origin, let target = Endpoint(origin), target.token == nil,
+                  target.origin.scheme == "https" else { return previous }
+            return target.origin.absoluteString
+        }
     }
 }

@@ -146,13 +146,56 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
         print("PASS: only the workspace you are in is tinted")
     }
 
+    /// This Mac's row carries its marker and says so to VoiceOver; no other row does.
+    @MainActor static func verifyThisMacMarker() {
+        func row(_ thisMac: Bool) -> WorkspaceDirectoryRow {
+            WorkspaceDirectoryRow(name: "Studio Mac", state: .connected, version: "0.9.65", cloud: true,
+                                  thisMac: thisMac, removable: false, busy: false, open: ignoreOpen, perform: ignoreAction)
+        }
+        func render(_ thisMac: Bool) -> [UInt8] {
+            raster(row(thisMac).frame(width: 390, height: 80).foregroundStyle(.black).background(.white)
+                .environment(\.colorScheme, .light)).rgba
+        }
+        precondition(render(true) != render(false), "The This Mac marker did not render")
+        precondition(row(true).accessibilityName == "Studio Mac, this Mac")
+        precondition(row(false).accessibilityName == "Studio Mac")
+        precondition(row(true).action == .disconnect)
+        print("PASS: this Mac's row is marked after the machine name and says so to VoiceOver")
+    }
+
+    /// The one list as the Mac shows it: this Mac first, then every other machine by name.
+    @MainActor static func renderList(to path: String) throws {
+        func row(_ name: String, _ state: WorkspaceRowState, cloud: Bool, thisMac: Bool = false) -> WorkspaceDirectoryRow {
+            WorkspaceDirectoryRow(name: name, state: state, version: "0.9.67", cloud: cloud, localBackend: thisMac,
+                                  thisMac: thisMac, removable: !thisMac, busy: false, open: ignoreOpen, perform: ignoreAction)
+        }
+        let page = VStack(alignment: .leading, spacing: 8) {
+            WorkspaceDirectoryHeading { Image(systemName: "plus").frame(width: 44, height: 44) }
+            VStack(spacing: 0) {
+                row("Studio MacBook Air", .connected, cloud: true, thisMac: true)
+                row("Attic Mini", .online, cloud: true)
+                row("Lab Server", .notReachable, cloud: false)
+            }
+            .background(.white).clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .foregroundStyle(ink)
+        .padding(14).frame(width: 402)
+        .background(Color(red: 0.94, green: 0.96, blue: 0.98))
+        .environment(\.colorScheme, .light)
+        let renderer = ImageRenderer(content: page)
+        renderer.scale = 3
+        let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
+        try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+        print("RENDERED:", path)
+    }
+
     static func gallery() -> [(String, [(String, WorkspaceRowState, Bool)])] {
         [
             ("The workspace you're in", [("Studio Mac", .connected, true), ("Studio Mac", .reconnecting, true),
                                           ("Studio Mac", .paused, true), ("Studio Mac", .waitingForNetwork, true)]),
-            ("iCloud", [WorkspaceRowState.checking, .online, .onlineSignIn, .notReachable, .serviceUnavailable,
+            ("Another machine", [WorkspaceRowState.checking, .online, .onlineSignIn, .notReachable, .serviceUnavailable,
                         .accessDenied, .checkAddress, .certificateProblem, .noNetwork, .connecting].map { ("Attic Mini", $0, true) }),
-            ("Added by you", [("Lab Server", .online, false), ("Lab Server", .notReachable, false), ("Lab Server", .connected, false)]),
+            ("Added by a link", [("Lab Server", .online, false), ("Lab Server", .notReachable, false), ("Lab Server", .connected, false)]),
             ("This Mac (Mac app only)", [("This Mac", .localNotRunning, false), ("This Mac", .localRunning, false)]),
         ]
     }
@@ -162,7 +205,7 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
         let page = VStack(alignment: .leading, spacing: 18) {
             ForEach(Array(gallery().enumerated()), id: \.offset) { _, group in
                 VStack(alignment: .leading, spacing: 8) {
-                    WorkspaceDirectoryGroupHeading(title: group.0)
+                    Text(group.0).font(.subheadline.weight(.semibold))
                     VStack(spacing: 0) {
                         ForEach(Array(group.1.enumerated()), id: \.offset) { _, row in
                             WorkspaceDirectoryRow(name: row.0, state: row.1, version: "0.9.65", cloud: row.2,
@@ -192,7 +235,12 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
             try render(to: CommandLine.arguments[2])
             return
         }
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--render-list" {
+            try renderList(to: CommandLine.arguments[2])
+            return
+        }
         verifyStates()
+        verifyThisMacMarker()
         verifyCloudGlyph()
         verifySelectedTint()
         var ivyPositions: [Int] = []

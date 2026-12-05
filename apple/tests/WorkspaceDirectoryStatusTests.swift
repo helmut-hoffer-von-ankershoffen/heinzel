@@ -338,8 +338,45 @@ private final class FakeProber: @unchecked Sendable {
         print("PASS: removing a workspace clears its WebKit data and keeps other workspaces' data")
     }
 
+    static func verifyThisMacIsListedOnce() {
+        func item(_ address: String, _ name: String, _ source: RecentWorkspace.Source) -> RecentWorkspace {
+            RecentWorkspace(address: address, hostName: name, lastUsed: .now, source: source)
+        }
+        let own = "https://studio.tail0.ts.net", pasted = "https://studio.local:8443"
+        let namesake = "https://studio-2.tail0.ts.net", mini = "https://attic.tail0.ts.net"
+        let rows = [item(own, "Studio", .iCloud), item(pasted, "Studio", .pasted),
+                    item(namesake, "Studio", .iCloud), item(mini, "Attic Mini", .iCloud)]
+        precondition(ThisMacIdentity().others(rows).count == 4, "A name alone never merges two machines")
+        var mac = ThisMacIdentity(publishedOrigin: own)
+        precondition(mac.others(rows).map(\.address) == [mini, namesake, pasted])
+        mac.observe(pasted, remoteAddress: "100.64.0.7", local: ["100.64.0.7"])
+        mac.observe(namesake, remoteAddress: "100.64.0.9", local: ["100.64.0.7"])
+        precondition(mac.others(rows).map(\.address) == [mini, namesake])
+        mac.observe(pasted, remoteAddress: nil, local: ["100.64.0.7"])
+        precondition(mac.contains(pasted), "A silent probe keeps the earlier answer")
+        mac.observe(pasted, remoteAddress: "100.64.0.9", local: ["100.64.0.7"])
+        precondition(!mac.contains(pasted) && !mac.contains(""))
+        precondition(ThisMacIdentity(ownOrigin: own).contains(own), "Sync off: the backend's own report still counts")
+        precondition(!ThisMacIdentity.interfaceAddresses().contains("127.0.0.1"))
+
+        func reported(_ status: Int, _ state: String?, _ desired: Bool?, _ origin: String?) -> String {
+            CloudSharingPlan.ownOrigin(previous: mini, httpStatus: status, state: state, desiredEnabled: desired,
+                                      origin: origin)
+        }
+        precondition(reported(200, "ready", true, own + "/") == own)
+        precondition(reported(200, "off", false, nil).isEmpty)
+        precondition(reported(200, "off", true, nil) == mini && reported(503, "off", false, nil) == mini)
+        precondition(reported(200, "ready", true, "http://127.0.0.1:1") == mini)
+
+        let labels = RecentWorkspace.disambiguatingAddresses(for: [rows[2]], probes: [:], taken: "studio")
+        precondition(labels[namesake] != nil, "A namesake of this Mac shows its address")
+        precondition(RecentWorkspace.disambiguatingAddresses(for: [rows[3]], probes: [:], taken: "Studio").isEmpty)
+        print("PASS: this Mac is listed once and never matched by name")
+    }
+
     @MainActor static func main() async {
         verifySiteDataRemoval()
+        verifyThisMacIsListedOnce()
         verifyOrder()
         await verifyLiveReachability()
         verifyRowStatus()
