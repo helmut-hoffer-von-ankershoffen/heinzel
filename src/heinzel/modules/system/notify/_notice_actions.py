@@ -35,8 +35,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from heinzel import CurrentUser, HeinzelError, Kernel, Notice, OperationLet
-from heinzel.kernel import CallIdentity
-from heinzel.kernel._identity import PRIVATE_READ, PRIVATE_WRITE
+from heinzel.kernel import PRIVATE_WRITE, CallIdentity
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system.notify._device_action import Answer, DeviceAction
 from heinzel.modules.system.notify._push import CHAT_ROUTE, GrantOffer, PushDevice, actions
@@ -415,7 +414,7 @@ def kernel_replier(kernel: Kernel, start: Callable[[Callable[[], None]], None] |
             return _answer(HTTPStatus.SERVICE_UNAVAILABLE, "unavailable", UNAVAILABLE)
         try:
             user = kernel.resolve(CurrentUser)
-            permissions = frozenset({PRIVATE_READ, PRIVATE_WRITE})
+            permissions = frozenset({PRIVATE_WRITE})  # the two write operations it runs, nothing to read
             identity = CallIdentity(user.owner(), "web-device", device.parent or device.device, AUDIENCE, permissions)
             with user.using(identity):
                 kernel.invoke(accept, session_id=session, request_id=request, message=text, when_busy="follow_up")
