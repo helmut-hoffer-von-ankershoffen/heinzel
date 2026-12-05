@@ -871,6 +871,7 @@ struct ConnectionView: View {
     @State private var directoryClock = Date()
     @State private var recoveryRestart = WorkspaceRecoveryRestart()
     @State private var connectFlow: WorkspaceConnectFlow?
+    @State private var siteDataRemoval: Task<Void, Never>?
     private var directoryResults: [URL: WorkspaceHostProbe] { directoryLedger.freshResults(now: directoryClock) }
     @State private var directoryHasNetwork: Bool?
     @State private var directoryRevision = 0
@@ -1264,8 +1265,15 @@ struct ConnectionView: View {
         attemptedCloudSignIns.removeValue(forKey: item.address)
         if connectFlow?.address == item.address { connectFlow = nil }
         let others = recentWorkspaces.compactMap { URL(string: $0.address)?.host() }
-        if let host = URL(string: item.address)?.host() {
-            Task { await Self.removeSiteData(host: host, keeping: others) }
+        if let removed = Endpoint(item.address), let host = removed.origin.host() {
+            _ = PushNotifications.shared.disable(scope: WorkspaceNotifications.shared.scope(for: removed))
+            let earlier = siteDataRemoval
+            siteDataRemoval = Task {
+                await earlier?.value
+                await Self.removeSiteData(host: host, keeping: others)
+                // The record above stays when another workspace shares its domain (two Macs on one tailnet).
+                await WorkspaceOriginStorage.clear(removed.origin)
+            }
         }
         if item.source == .iCloud { refreshSyncedWorkspaces() }
     }
@@ -2974,6 +2982,8 @@ struct ConnectionView: View {
     private func connect(_ input: String, remember: Bool = true, checkHost: Bool = true,
                          fallBackToWorkspace: Bool = false, source: RecentWorkspace.Source? = nil,
                          initialStartup: Bool = false) async {
+        // A removal still clearing storage must not erase the sign-in this attempt is about to store.
+        await siteDataRemoval?.value
         guard !connecting else { return }
         #if os(macOS)
         service.pauseRecovery()

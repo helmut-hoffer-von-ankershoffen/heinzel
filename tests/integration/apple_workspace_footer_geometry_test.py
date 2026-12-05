@@ -217,6 +217,7 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(
     for line in (
         "PASS: removing a workspace clears its WebKit data and keeps other workspaces' data",
         "PASS: this Mac is listed once and never matched by name",
+        "PASS: removing a workspace clears its own web storage even on a shared domain",
         "PASS: the directory sorts by name, locale-aware and stable, ties by address",
         "PASS: Online comes only from a fresh live probe and turns Not reachable when the host goes away",
         "PASS: the row status shows live reachability and the problem, never Current",

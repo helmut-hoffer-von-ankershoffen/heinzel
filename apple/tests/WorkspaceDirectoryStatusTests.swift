@@ -1,4 +1,5 @@
 import Foundation
+import WebKit
 
 /// A prober whose answers the test flips: reachable, then the host goes away, then it comes back.
 private final class FakeProber: @unchecked Sendable {
@@ -374,9 +375,31 @@ private final class FakeProber: @unchecked Sendable {
         print("PASS: this Mac is listed once and never matched by name")
     }
 
+    @MainActor static func verifyOriginStorageRemoval() async {
+        let store = WKWebsiteDataStore.nonPersistent()
+        let removed = URL(string: "https://air.tail0.ts.net")!
+        let sibling = URL(string: "https://mini.tail0.ts.net")!
+        func run(_ origin: URL, _ script: String) async -> String? {
+            let view = await WorkspaceOriginStorage.page(origin, in: store)
+            return try! await view.callAsyncJavaScript(script, contentWorld: .page) as? String
+        }
+        for origin in [removed, sibling] {
+            _ = await run(origin, "localStorage.setItem('hz.device', 'hzd_old'); return null;")
+        }
+        let before = await run(removed, "return localStorage.getItem('hz.device');")
+        precondition(before == "hzd_old", "The probe must keep storage between pages")
+        await WorkspaceOriginStorage.clear(removed, in: store)
+        let cleared = await run(removed, "return localStorage.getItem('hz.device');")
+        let kept = await run(sibling, "return localStorage.getItem('hz.device');")
+        precondition(cleared == nil, "The removed workspace's device token survived")
+        precondition(kept == "hzd_old", "A sibling on the same domain must stay signed in")
+        print("PASS: removing a workspace clears its own web storage even on a shared domain")
+    }
+
     @MainActor static func main() async {
         verifySiteDataRemoval()
         verifyThisMacIsListedOnce()
+        await verifyOriginStorageRemoval()
         verifyOrder()
         await verifyLiveReachability()
         verifyRowStatus()
