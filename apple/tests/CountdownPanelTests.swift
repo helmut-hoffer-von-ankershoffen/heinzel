@@ -191,6 +191,15 @@ struct CountdownPanelTests {
         time.at(-2); hidden.tick()
         precondition(hidden.windowShown && hidden.menuBarText == nil)
 
+        // hz unreachable or the Mac asleep: the clock counts on, but nothing is shown longer than hz would serve it.
+        for mode in [AttentionMode.free, .meetNone, .meetFollow, .going] {
+            let kept = model(Fixture.object(mode), at: -1)
+            time.at(15.9); kept.tick()
+            precondition(kept.object != nil && kept.windowShown, "\(mode)")
+            time.at(16); kept.tick()
+            precondition(kept.object == nil && !kept.windowShown && kept.presentation == nil, "\(mode) stayed after hz was gone")
+        }
+
         let skipped = model(Fixture.object(.free), at: -4)
         skipped.close()
         await skipped.skip()

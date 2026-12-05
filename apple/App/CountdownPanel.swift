@@ -126,8 +126,13 @@ final class CountdownModel {
         now = clock()
     }
 
+    /// hz serves nothing 15 minutes after a target. One still held a minute later is one hz could not take back:
+    /// the Mac slept, or hz can't be reached.
+    static let stale: TimeInterval = 16 * 60
+
     func tick() {
         now = clock()
+        if let object, now.timeIntervalSince1970 >= Double(object.target) + Self.stale { apply(nil) }
         if hiddenAt != nil && !hiddenUntilNextStep { hiddenAt = nil }
     }
 
