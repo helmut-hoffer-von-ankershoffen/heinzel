@@ -1765,7 +1765,9 @@ try {
       await topPage.goto(url);
       await topPage.getByRole("heading", { name: "Today" }).waitFor();
       await topPage.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
-      await topPage.getByRole("region", { name: "Audio visualizer" }).waitFor();
+      // A narrow screen gives the visualizer no column (8h41): it is a button in the top bar.
+      const audio = topPage.locator(".workspace-topbar").getByRole("button", { name: /^Audio visualizer/ });
+      await audio.waitFor();
       await topPage.getByRole("button", { name: /^Hidden widgets/ }).waitFor();
       const top = await topPage.evaluate(() => {
         const title = document.querySelector('.workspace-topbar button[aria-haspopup="menu"] > span');
@@ -1817,9 +1819,19 @@ try {
         false,
         `${width}px: the hidden-widgets count touches the mascot: ${JSON.stringify(top)}`,
       );
+      const target = await audio.boundingBox();
+      assert.ok(
+        target && target.width >= 44 && target.height >= 44 && target.x >= 0 && target.x + target.width <= width,
+        `${width}px: the audio visualizer is not a touchable target on screen: ${JSON.stringify(target)}`,
+      );
+      await audio.tap();
+      const controls = topPage.getByRole("region", { name: "Audio visualizer controls" });
+      await controls.waitFor();
+      await assertContained(topPage, controls, `${width}px audio visualizer controls`);
+      await topPage.screenshot({ path: join(shots, `mobile-topbar-audio-${width}.png`) });
       await topPage.close();
     }
-    result.topbar = { titleWhole: true, countClearOfMascot: true };
+    result.topbar = { titleWhole: true, countClearOfMascot: true, audioReachable: true };
   }
 } catch (error) {
   stage("failure-diagnostics");
