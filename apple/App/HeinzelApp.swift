@@ -692,8 +692,8 @@ private struct MacStatusMenuView: View {
             Button { open(.chat(workspace: scope, id: heinzel.id)) } label: {
                 VStack(alignment: .leading) {
                     Text("\(heinzel.name) · \(heinzel.status)")
-                    if let wake = heinzel.nextWake, wake.isFinite {
-                        Text("Next wake \(Date(timeIntervalSince1970: wake), style: .relative)").font(.caption)
+                    if let wake = heinzel.upcomingWake(after: .now) {
+                        Text(WidgetHeinzel.scheduleText(wake, now: .now)).font(.caption)
                     }
                 }
             }

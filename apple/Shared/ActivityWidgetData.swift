@@ -59,6 +59,19 @@ struct WidgetHeinzel: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
+    /// The scheduled wake while it is still ahead; a passed or unusable time says nothing.
+    func upcomingWake(after now: Date) -> Date? {
+        guard let nextWake, nextWake.isFinite, nextWake > now.timeIntervalSince1970 else { return nil }
+        return Date(timeIntervalSince1970: nextWake)
+    }
+
+    /// "Scheduled 14:30" today, with the weekday on another day, as the pinned widget says it.
+    static func scheduleText(_ wake: Date, now: Date, calendar: Calendar = .current) -> String {
+        calendar.isDate(wake, inSameDayAs: now)
+            ? "Scheduled \(wake.formatted(date: .omitted, time: .shortened))"
+            : "Scheduled \(wake.formatted(.dateTime.weekday(.abbreviated).hour().minute()))"
+    }
+
     var status: String {
         if state == "retired" { return "Retired" }
         if state == "proposed", activity == nil || activity == "idle" { return "New" }
