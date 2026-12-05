@@ -80,6 +80,7 @@ from heinzel.modules.system.updater._schedule_plan import (
     postpone,
     settle,
     step,
+    success_message,
 )
 from heinzel.modules.system.updater._schedule_plan import plan_phase as _phase
 from heinzel.modules.system.updater._schedule_policy import (
@@ -215,7 +216,7 @@ class Schedule(SchedulePluginNews):
         if self.plan.restarting_to is not None:
             with self._editing() as plan:
                 if plan.restarting_to == version:
-                    done(plan, f"hz is up to date: {version}, updated automatically.")
+                    done(plan, success_message(version))
                 elif plan.restarting_to is not None:
                     failed(plan, failure_message(version), now, version)
         with self._editing() as plan:
