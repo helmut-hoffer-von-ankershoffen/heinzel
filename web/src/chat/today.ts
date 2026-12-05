@@ -43,7 +43,7 @@ export function doctorCards(report: SchemaHealthReport | undefined): TodayCard[]
     {
       id: `doctor:${report.status}:${failing.join(",")}`,
       tone: report.status === "down" ? "bad" : "warn",
-      title: t("today.doctor", { count: failing.length }),
+      title: failing.length === 1 ? t("today.doctor.one") : t("today.doctor.many", { count: failing.length }),
       detail: failing.slice(0, 3).join(", ") + (failing.length > 3 ? "…" : ""),
       route: "/doctor",
     },

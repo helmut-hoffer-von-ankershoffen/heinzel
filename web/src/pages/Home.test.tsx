@@ -89,7 +89,7 @@ describe("Home", () => {
     });
     renderAt("/?onboarding");
     await screen.findByRole("dialog", { name: "Set up hz" });
-    expect(await screen.findByRole("heading", { name: "Doctor: 1 checks need attention" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Doctor: 1 check needs attention" })).toBeInTheDocument();
   });
 
   it("shows the warn Doctor card while setup is closed", async () => {
