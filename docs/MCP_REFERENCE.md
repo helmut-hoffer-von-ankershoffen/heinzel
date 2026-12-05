@@ -4643,7 +4643,7 @@ Module `system.ui`. Read-only. Result: `list[ActionEntry] {id: string, module: s
 
 List the widgets modules add to the web app's Today screen, with what each shows now.
 
-Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: string, plugin: string \| null, order: integer, refresh: integer, slots: dict[string, boolean], problem: string \| null, widget: CardWidget \| ListWidget \| MetricWidget \| ProgressWidget \| GraphicWidget \| ChartWidget \| null}`.
+Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: string, plugin: string \| null, order: integer, refresh: integer, slots: dict[string, boolean], problem: string \| null, widget: CardWidget \| ListWidget \| MetricWidget \| ProgressWidget \| GraphicWidget \| ChartWidget \| null, views: list[WidgetView] \| null, selected: string \| null}`.
 
 ```json
 {
@@ -4777,6 +4777,35 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
     "item"
   ],
   "title": "system_ui_hideArguments",
+  "type": "object"
+}
+```
+
+## `system_ui_select`
+
+Choose which view a Today card with several views shows; the web app remembers it the same way.
+
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
+
+```json
+{
+  "properties": {
+    "item": {
+      "description": "The contribution, by id (`<module>:<name>`), e.g. `clock:primary-zone`.",
+      "title": "Item",
+      "type": "string"
+    },
+    "view": {
+      "description": "The view, by its `id` in `hz system ui widgets`, e.g. `cores`.",
+      "title": "View",
+      "type": "string"
+    }
+  },
+  "required": [
+    "item",
+    "view"
+  ],
+  "title": "system_ui_selectArguments",
   "type": "object"
 }
 ```

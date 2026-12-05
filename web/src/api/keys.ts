@@ -150,6 +150,8 @@ export const keys = {
     },
     navigation: ["ui", "navigation"],
     status: ["ui", "status"],
+    widget: (id: string) => ["ui", "widgets", id] as const,
+    widgets: ["ui", "widgets"],
   },
   web: {
     autoUpdate: ["web", "auto-update"],

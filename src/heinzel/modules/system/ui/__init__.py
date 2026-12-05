@@ -120,6 +120,7 @@ def _widget_line(widget: object) -> str:
                         row.value,
                         row.detail and f"({row.detail})",
                         f"[{row.timeline.summary}]" if row.timeline else None,
+                        f"[{row.spark.summary}]" if row.spark else None,
                     ),
                 )
             )
@@ -137,9 +138,14 @@ def _widget_line(widget: object) -> str:
     return "(nothing now)"
 
 
+def _entry_line(entry: WidgetEntry) -> str:
+    line = _widget_line(entry.widget)
+    return f"{line} [views: {', '.join(view.label for view in entry.views)}]" if entry.views else line
+
+
 def render_widgets(entries: list[WidgetEntry]) -> RenderableType:
     """Each widget's kind and title, or its problem."""
-    return _table(entries, lambda entry: _widget_line(entry.widget))
+    return _table(entries, _entry_line)
 
 
 @module.operation(render=render_status, heads=HEADS)
@@ -246,6 +252,19 @@ def hide(service: UiService, item: ItemId, slot: Slot = None) -> list[Contributi
         HeinzelError: If no contribution has that id, or it can't show in that slot.
     """
     return service.show(item, slot, shown=False)
+
+
+ViewId = Annotated[str, Field(description="The view, by its `id` in `hz system ui widgets`, e.g. `cores`.")]
+
+
+@module.operation(read_only=False, render=render_listing, heads=HEADS, agents="direct")
+def select(service: UiService, item: ItemId, view: ViewId) -> list[ContributionInfo]:
+    """Choose which view a Today card with several views shows; the web app remembers it the same way.
+
+    Raises:
+        HeinzelError: If no widget has that id, or `view` is no view's name.
+    """
+    return service.select(item, view)
 
 
 RestoreSlot = Annotated[

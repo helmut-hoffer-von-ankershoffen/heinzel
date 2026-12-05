@@ -5061,6 +5061,7 @@ $ hz system ui [OPTIONS] COMMAND [ARGS]...
 * `list`: (expert) List every contribution to the...
 * `navigation`: (expert) List active providers&#x27; navigation...
 * `restore`: (expert) Bring back every contribution you...
+* `select`: (expert) Choose which view a Today card...
 * `show`: (expert) Show a contribution in a slot of...
 * `status`: (expert) List the status items modules add...
 * `views`: (expert) List active installed views,...
@@ -5149,6 +5150,27 @@ $ hz system ui restore [OPTIONS]
 **Options**:
 
 * `--slot <footer|sidebar|header|today>`: Where to bring hidden items back: `today` (default), `footer`, `sidebar` or `header`.  [default: today]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system ui select`
+
+(expert) Choose which view a Today card with several views shows; the web app remembers it the same way.
+
+**Usage**:
+
+```console
+$ hz system ui select [OPTIONS] {item} {view}
+```
+
+**Arguments**:
+
+* `item <str>`: The contribution, by id (`&lt;module&gt;:&lt;name&gt;`), e.g. `clock:primary-zone`.  [required]
+* `view <str>`: The view, by its `id` in `hz system ui widgets`, e.g. `cores`.  [required]
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
