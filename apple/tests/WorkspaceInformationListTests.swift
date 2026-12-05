@@ -19,7 +19,7 @@ import SwiftUI
                 .technical("Revision", sha, display: InformationText.revision(sha)),
                 .plain("First seen", nil),
             ]),
-            InformationSection(title: "This device", rows: [
+            InformationSection(title: "Device", rows: [
                 .status("Internet", .ok, "Passed", detail: "A public HTTPS site answered"),
                 .status("Microphone", .off, "Off", detail: "Off"),
             ]),

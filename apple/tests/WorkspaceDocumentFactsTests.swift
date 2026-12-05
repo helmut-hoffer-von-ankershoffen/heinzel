@@ -66,6 +66,10 @@ import WebKit
                 if (path === '/api/system/info') return new Response(JSON.stringify({version: name}));
                 return new Response(JSON.stringify({
                     installed: {version: name + '-installed'}, observed_at: '2026-01-02T03:04:05Z',
+                    machine: name === 'first' ? {os_name: 'macOS', os_version: '27.0.1', os_build: '26A434',
+                        architecture: 'arm64', cpu_cores: 8, memory_total: 17179869184, memory_available: 5200000000,
+                        disk_total: 494000000000, disk_free: 212000000000, load_1m: null,
+                        install_dir: '~/.local/share/uv/tools/heinzel'} : undefined,
                     web: {version: name, backend_ip: name === 'first' ? '192.0.2.7' : '2001:db8::7',
                           running_since: name === 'first' ? '2026-01-02T02:04:05Z' : '2026-01-02T03:03:05Z'}
                 }), {status: 200});
@@ -80,6 +84,10 @@ import WebKit
         defer { showing.cancel() }
         try await wait { model.snapshot?.version.installedVersion == "first-installed" }
         precondition(model.snapshot?.version.uptimeAtObservation == 3600 && model.snapshot?.version.backendIP == "192.0.2.7")
+        let machine = model.snapshot?.version.machine
+        precondition(machine?.operatingSystem == "macOS 27.0.1 (26A434)" && machine?.processor == "arm64 · 8 cores")
+        precondition(machine?.memory == "5.2 GB free of 17 GB" && machine?.disk == "212 GB free of 494 GB")
+        precondition(machine?.loadText == nil && machine?.installDirectory == "~/.local/share/uv/tools/heinzel")
 
         let _: Any? = try await script("held = 'first';")
         let delayed = Task { await WorkspaceDocumentFacts.version(in: view, origin: origin, authority: authority) }
@@ -97,6 +105,7 @@ import WebKit
         try await wait { model.snapshot?.version.version == "second" }
         precondition(model.snapshot?.version.installedVersion == "second-installed" &&
                      model.snapshot?.version.backendIP == "2001:db8::7" && model.snapshot?.version.uptimeAtObservation == 60)
+        precondition(model.snapshot?.version.machine == nil, "A server without machine facts reports none")
 
         let _: Any? = try await script("sessionStorage.removeItem('hz.token');")
         try await wait { model.snapshot == nil }

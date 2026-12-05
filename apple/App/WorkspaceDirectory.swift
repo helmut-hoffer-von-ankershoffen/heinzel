@@ -80,6 +80,58 @@ struct AppBuildObservation: Codable, Equatable {
     }
 }
 
+/// The workspace computer's facts as its server reported them; a fact it could not read is nil.
+struct WorkspaceMachine: Codable, Equatable {
+    var osName, osVersion, osBuild, architecture, installDirectory: String?
+    var cpuCores: Int?
+    var memoryTotal, memoryAvailable, diskTotal, diskFree: Int64?
+    var load: Double?
+
+    var operatingSystem: String? {
+        guard let osName else { return nil }
+        return [osName, osVersion].compactMap { $0 }.joined(separator: " ") + (osBuild.map { " (" + $0 + ")" } ?? "")
+    }
+
+    var processor: String? {
+        let parts = [architecture, cpuCores.map { "\($0) cores" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    var memory: String? { Self.free(memoryAvailable, of: memoryTotal) }
+    var disk: String? { Self.free(diskFree, of: diskTotal) }
+    var loadText: String? { load.map { String(format: "%.1f", $0) } }
+
+    /// Decimal gigabytes: one decimal below 10, none above.
+    static func gigabytes(_ bytes: Int64) -> String {
+        let value = Double(bytes) / 1e9
+        return String(format: value < 9.95 ? "%.1f" : "%.0f", value)
+    }
+
+    private static func free(_ left: Int64?, of total: Int64?) -> String? {
+        guard let left, let total else { return nil }
+        return gigabytes(left) + " GB free of " + gigabytes(total) + " GB"
+    }
+
+    static func fromPayload(_ value: Any?) -> Self? {
+        guard let data = value as? [String: Any] else { return nil }
+        func text(_ key: String, limit: Int = 64) -> String? {
+            guard let value = data[key] as? String, !value.isEmpty, value.count <= limit,
+                  value.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+            return value
+        }
+        func number(_ key: String) -> NSNumber? {
+            guard let value = data[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+                  value.doubleValue.isFinite, value.doubleValue >= 0, value.doubleValue < 1e18 else { return nil }
+            return value
+        }
+        return Self(osName: text("os_name"), osVersion: text("os_version"), osBuild: text("os_build"),
+                    architecture: text("architecture"), installDirectory: text("install_dir", limit: 512),
+                    cpuCores: number("cpu_cores")?.intValue, memoryTotal: number("memory_total")?.int64Value,
+                    memoryAvailable: number("memory_available")?.int64Value, diskTotal: number("disk_total")?.int64Value,
+                    diskFree: number("disk_free")?.int64Value, load: number("load_1m")?.doubleValue)
+    }
+}
+
 struct WorkspaceVersionObservation: Codable, Equatable {
     let version: String
     let observedAt: Date
@@ -100,6 +152,7 @@ struct WorkspaceVersionObservation: Codable, Equatable {
     var daemonStatusObservedAt: Date?
     var installedSource: String?
     var installedChannel: String?
+    var machine: WorkspaceMachine?
 
     /// The receipt kind the backend reported, in words; an unknown kind stays unknown.
     var installSourceLabel: String? {
@@ -188,6 +241,7 @@ struct WorkspaceVersionObservation: Codable, Equatable {
         observation.daemonOwned = flag("daemonOwned")
         // The backend obtains daemon status after it timestamps the start of this request.
         observation.daemonStatusObservedAt = timestamp(data["daemonStatusObservedAt"])
+        observation.machine = WorkspaceMachine.fromPayload(data["machine"])
         return observation
     }
 

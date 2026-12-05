@@ -159,7 +159,7 @@ private struct WorkspaceVersionDetails: View {
         for (label, check) in checks {
             rows.append(.status(label, check.state, InformationText.stateWord(check.state), detail: check.detail))
         }
-        return InformationSection(title: "This device", rows: rows)
+        return InformationSection(title: "Device", rows: rows)
     }
 
     private var workspaceSection: InformationSection? {
@@ -185,16 +185,28 @@ private struct WorkspaceVersionDetails: View {
         case "Loaded": .ok
         default: .off
         }
+        let machine = live?.machine
+        section.rows.append(.plain("Install source", live?.installSourceLabel))
+        if let machine { section.rows.append(.technical("Directory", machine.installDirectory)) }
         section.rows += [
-            .plain("Install source", live?.installSourceLabel),
             .plain("Update channel", live?.channelLabel),
             .plain("Installed", InformationText.date(live?.installedUpdatedAt)),
             .status("Background service", serviceState, service),
             .plain("Server running since", InformationText.date(live?.webRunningSince)),
             .plain("Uptime", live?.uptimeAtObservation.map(uptime)),
             .technical("IP address", live?.backendIP),
-            .plain("Found via", source),
         ]
+        // A server older than these facts reports none, and then there are no rows to call unavailable.
+        if let machine {
+            section.rows += [
+                .plain("Operating system", machine.operatingSystem),
+                .plain("Processor", machine.processor),
+                .plain("Memory", machine.memory),
+                .plain("Disk", machine.disk),
+                .plain("Load", machine.loadText),
+            ]
+        }
+        section.rows.append(.plain("Found via", source))
         guard let live else {
             if request != nil { section.placeholder = "No report from this workspace yet" }
             return section
