@@ -163,6 +163,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0176](0176-push-notices-through-a-heinzel-relay-end-to-end-encrypted.md) Notices also reach your Apple devices as pushes, end-to-end encrypted, through a Heinzel relay | proposed · 28 Nov<br>partial |  |
 | [0177](0177-modules-offer-the-known-values-of-a-setting-looked-up-when-settings-shows-it.md) Modules offer the known values of a setting, looked up when Settings shows it | proposed · 28 Nov<br>built |  |
 | [0178](0178-a-tracker-issue-is-created-with-its-fields-in-one-call.md) A tracker issue is created with its fields in one call | proposed · 29 Nov<br>built |  |
+| [0179](0179-the-shared-link-is-shown-with-its-token-masked.md) The shared link is shown with its token masked | proposed · 5 Dec<br>built |  |
 
 </div>
 <!-- adr-index:end -->
