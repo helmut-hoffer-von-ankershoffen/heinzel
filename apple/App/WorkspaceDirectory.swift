@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import Network
 import Security
+import WebKit
 
 enum WorkspaceFooterGeometry {
     /// Until the web slot is accepted, the native switcher and safe area sit outside the web view.
@@ -739,5 +740,49 @@ enum WorkspaceSiteData {
         }
         let kept = others.filter { $0.lowercased() != host.lowercased() }
         return Set(records.filter { name in covers(name, host) && !kept.contains { covers(name, $0) } })
+    }
+}
+
+/// One origin's own web storage. Shared WebKit records stay when a sibling workspace is listed, so the removed
+/// workspace's tokens are cleared from inside an empty page of its exact origin; nothing is requested from it.
+@MainActor enum WorkspaceOriginStorage {
+    static func clear(_ origin: URL, in store: WKWebsiteDataStore = .default()) async {
+        let view = await page(origin, in: store)
+        // The tokens go first; caches, workers and databases are best effort where WebKit offers them.
+        _ = try? await view.callAsyncJavaScript("""
+            localStorage.clear(); sessionStorage.clear();
+            try { for (const key of await caches.keys()) await caches.delete(key); } catch {}
+            try { for (const worker of await navigator.serviceWorker.getRegistrations()) await worker.unregister(); } catch {}
+            try { for (const db of await indexedDB.databases()) indexedDB.deleteDatabase(db.name); } catch {}
+            """, contentWorld: .defaultClient)
+    }
+
+    /// An empty local document at `origin`, ready for scripts.
+    static func page(_ origin: URL, in store: WKWebsiteDataStore) async -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = store
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        let loading = Loading()
+        view.navigationDelegate = loading
+        await withCheckedContinuation { done in
+            loading.done = done
+            view.loadSimulatedRequest(URLRequest(url: origin), responseHTML: "<!doctype html>")
+        }
+        return view
+    }
+
+    private final class Loading: NSObject, WKNavigationDelegate {
+        var done: CheckedContinuation<Void, Never>?
+
+        private func finish() {
+            done?.resume()
+            done = nil
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish() }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish() }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) { finish() }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish() }
     }
 }
