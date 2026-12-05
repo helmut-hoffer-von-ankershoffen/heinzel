@@ -99,7 +99,7 @@ export function UpdateStatus() {
   const check = useMutation({
     mutationFn: async () => {
       console.info(JSON.stringify({ event: "web.update.check", outcome: "start" }));
-      const lookedBefore = queryClient.getQueryData<AutoUpdateStatus>(KEY)?.checked_at;
+      const lookedBefore = plan?.checked_at;
       const result = await checkNow();
       return { ...result, outcome: checkOutcome(result, lookedBefore) };
     },
