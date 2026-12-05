@@ -36,6 +36,12 @@ Chosen option: **remove it**, because nothing left to upgrade can use it.
   the apps' message for an hz without `ui attach`, the Mac app's fallbacks for hosts before 0.9.59, the footer slot
   only apps before 0.9.58 asked for, and the band site's previous address in the apps. The web app's content
   security policy still admits that address: apps from 0.9.66 on stream the film from it.
+- Also removed: the token-only form of the pending-mutation marker (0.9.66 writes the process and boot with the
+  token) and the update renderer's answers for models older than those of 0.9.66. Release acceptance updates from
+  the 0.9.66 app straight to the release under test: the 0.9.43 bridge and its quota wait are gone, and the harness
+  knows the foreground command of 0.9.66 and later only.
+- Kept, because they refuse and support nothing older: the installer's answer to an app profile of the earlier
+  format, and the start command's "predates this installer".
 - A running 0.9.66 process imports two names from the new files while it finishes its update: the module
   `lifecycle._historical_launcher` and `notify._store.recover`. Both stay importable and unused until updates no
   longer start from a release that imports them.

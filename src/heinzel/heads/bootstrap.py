@@ -619,7 +619,7 @@ def _verify_setup(executable: Path, environment: dict[str, str]) -> None:
 
 def _prepare_profile(executable: Path, environment: dict[str, str], workspace: list[str], *, interactive: bool) -> None:
     if workspace != ["ui", "open"]:
-        return  # Published older applications keep their existing prompt-free compatibility path.
+        return  # Only the web workspace is prepared here: the Mac app opens without these prompts.
     if interactive:
         _complete_profile(executable, environment)
         _configure_ai(executable, environment)

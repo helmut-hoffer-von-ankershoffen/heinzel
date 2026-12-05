@@ -101,9 +101,9 @@ def _marker(service: DaemonService) -> Path:
     return service.state_dir / "mutation-pending.json"
 
 
-def _legacy(service: DaemonService) -> Path:
-    """The token-only marker every released version wrote, as an auto-update that died left it."""
-    service._write_state("mutation-pending.json", {"token": TOKEN})
+def _unbooted(service: DaemonService) -> Path:
+    """A marker without a boot identity, as a host that reports none leaves it; its owner here is still running."""
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": os.getppid()})
     return _marker(service)
 
 
@@ -118,8 +118,8 @@ def _dead_pid() -> int:
     return child.pid
 
 
-def test_reboot_recovers_a_legacy_token_only_marker_at_the_next_tick(service, host):
-    marker = _legacy(service)
+def test_reboot_recovers_a_marker_without_boot_identity_at_the_next_tick(service, host):
+    marker = _unbooted(service)
     original = marker.read_bytes()
     assert service.tick().locked  # same boot: nothing proves the writer is gone
     assert marker.exists()
@@ -130,7 +130,8 @@ def test_reboot_recovers_a_legacy_token_only_marker_at_the_next_tick(service, ho
     (receipt,) = _receipts(service)
     assert receipt["evidence"] == "previous-boot"
     assert receipt["status"] == "archived"
-    assert receipt["marker_form"] == "legacy-token"
+    assert receipt["marker_form"] == "owner"
+    assert receipt["recorded_boot"] is None
     assert receipt["current_boot"] == BOOT_AFTER
     archive = Path(receipt["archive"])
     assert archive.parent == service.state_dir
@@ -163,7 +164,7 @@ def test_restart_recovers_a_same_boot_marker_whose_process_exited(service):
     assert [receipt["evidence"] for receipt in _receipts(service)] == ["owner-exited"]
 
 
-@pytest.mark.parametrize("changed", [None, "request", "generation", "token", "legacy"])
+@pytest.mark.parametrize("changed", [None, "request", "generation", "token", "token-only"])
 def test_active_handover_survives_owner_killed_before_scope_commit(service, tmp_path, host, changed):
     service.install(timedelta(minutes=5), notifier=False)
     settings_file = tmp_path / "settings.json"
@@ -195,13 +196,13 @@ def test_active_handover_survives_owner_killed_before_scope_commit(service, tmp_
         tool = service._quiescence_installation
         (tool.prefix / "bin/hz").write_text("another verified generation")
         tool.record_startup_state(expected=tool.startup_fingerprint())
-    elif changed in {"token", "legacy"}:
+    elif changed in {"token", "token-only"}:
         stamp = marker.stat().st_mtime_ns
         data = json.loads(original_marker)
         replacement = data | {"token": "c" * 64} if changed == "token" else {"token": data["token"]}
         service._write_state(marker.name, replacement)
         os.utime(marker, ns=(stamp, stamp))
-        if changed == "legacy":
+        if changed == "token-only":  # the form releases before 0.9.66 wrote: no longer a marker (ADR 0180)
             host.reboot(marker)
     request_bytes = request_path.read_bytes()
 
@@ -250,7 +251,7 @@ def test_unknown_or_contradictory_boot_evidence_keeps_the_marker(service, host, 
 
 
 def test_a_held_lifecycle_lock_keeps_the_marker_even_after_reboot(service, host):
-    marker = _legacy(service)
+    marker = _unbooted(service)
     host.reboot(marker)
     with lock(service.state_dir / "lifecycle.lock") as acquired:
         assert acquired
@@ -264,7 +265,7 @@ def test_an_older_handover_request_from_a_completed_handover_does_not_block(serv
     service._write_state("handover-request.json", {"request_id": "d" * 64})
     earlier = (service.state_dir / "handover-request.json").stat().st_mtime_ns - 1_000_000_000
     os.utime(service.state_dir / "handover-request.json", ns=(earlier, earlier))
-    marker = _legacy(service)
+    marker = _unbooted(service)
     host.reboot(marker)
     assert not service.tick().locked
     assert not marker.exists()
@@ -273,7 +274,7 @@ def test_an_older_handover_request_from_a_completed_handover_does_not_block(serv
 def test_a_marker_replaced_before_the_move_stays_and_no_error_escapes(service, host, monkeypatch):
     from heinzel.modules.system.daemon import _abandoned_mutation
 
-    marker = _legacy(service)
+    marker = _unbooted(service)
     host.reboot(marker)
 
     def changed(*_args, **_kwargs):
@@ -287,7 +288,7 @@ def test_a_marker_replaced_before_the_move_stays_and_no_error_escapes(service, h
 
 
 def test_an_unverified_installation_keeps_the_marker(service, host):
-    marker = _legacy(service)
+    marker = _unbooted(service)
     host.reboot(marker)
     (service._quiescence_installation.prefix / "bin/hz").write_text("half-written by a dead uv")
     assert service.tick().locked
@@ -297,7 +298,7 @@ def test_an_unverified_installation_keeps_the_marker(service, host):
 
 @pytest.mark.parametrize("gate", ["before-update", "standard-install", "handover-pending", "newer-request"])
 def test_another_gate_from_the_attempt_keeps_the_marker(service, host, gate):
-    marker = _legacy(service)
+    marker = _unbooted(service)
     state = service.state_dir.parent
     if gate == "before-update":
         (state / "auto-update/before-update").mkdir(parents=True)
@@ -322,6 +323,7 @@ def test_another_gate_from_the_attempt_keeps_the_marker(service, host, gate):
         (json.dumps({"token": TOKEN, "pid": 0}, indent=2) + "\n").encode(),
         (json.dumps({"token": TOKEN, "pid": 1, "boot": "not-a-uuid"}, indent=2) + "\n").encode(),
         (json.dumps({"token": TOKEN, "extra": 1}, indent=2) + "\n").encode(),
+        (json.dumps({"token": TOKEN}, indent=2) + "\n").encode(),  # what releases before 0.9.66 wrote (ADR 0180)
     ],
 )
 def test_an_unrecognized_marker_is_never_recovered(service, host, content):
@@ -335,9 +337,9 @@ def test_an_unrecognized_marker_is_never_recovered(service, host, content):
 
 
 def test_marker_forms_match_only_their_own_token():
-    legacy = (json.dumps({"token": TOKEN}, indent=2) + "\n").encode()
+    token_only = (json.dumps({"token": TOKEN}, indent=2) + "\n").encode()
     owner = (json.dumps({"token": TOKEN, "pid": 7, "boot": BOOT_BEFORE}, indent=2) + "\n").encode()
-    assert marker_token_matches(legacy, TOKEN)
+    assert not marker_token_matches(token_only, TOKEN)
     assert marker_token_matches(owner, TOKEN)
     assert not marker_token_matches(owner, "b" * 64)
 
@@ -374,7 +376,7 @@ def test_linux_boot_evidence_is_unknown_when_kernel_read_fails(monkeypatch):
 
 
 def test_archiving_a_marker_logs_one_event_with_the_reason_and_receipt(service, host, caplog):
-    marker = _legacy(service)
+    marker = _unbooted(service)
     host.reboot(marker)
     service.tick()
     (event,) = [r for r in caplog.records if getattr(r, "event", "") == "daemon.mutation.archived"]
