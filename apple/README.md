@@ -69,6 +69,25 @@ the Mac verifiers require both. Nothing is pushed until the workspace switches o
 Create the App IDs, the Push capability and the App Store profiles with `scripts/apple_push_profiles.py`, then refresh
 the Developer ID profiles with `scripts/apple_devid_profiles.py`.
 
+### Meeting countdown (preview, `attention_countdown`)
+
+Off by default. Switch it on in Settings under the feature flags (`[hz] features`), like every preview feature; hz
+reads it afresh, so no restart is needed. A calendar must be connected.
+
+- **Mac:** the window and the menu bar time need the local or selected workspace open in the app. The app asks hz,
+  without a credential, whether the feature is on (404 off, 401 on). Only then the paired page issues the widget
+  read credential, which the app keeps in memory.
+- **iPhone:** the countdown is read with the widgets' credential (a signed build and an https workspace), on
+  foreground, on each poll, on leaving the app and on a background push. Without a relay it can lag until the app
+  runs.
+- **Buttons** are signed with the device's action key (ADR 0181). The app makes one only with push: a push build,
+  the feature `push_notices`, and **Push to this device** once in Settings > Notifications. The page registers the
+  key with its paired device token. Without a key the countdown is shown but cannot be answered.
+- Running late, Can't attend and Stay longer before a next meeting are not offered: hz has no draft path yet.
+
+Its probes are `tests/AttentionStateTests.swift` and `tests/CountdownPanelTests.swift`, run with the flag check by
+`tests/integration/apple_attention_test.py`.
+
 In the local macOS workspace, system audio uses a private Core Audio tap and macOS audio recording permission. On iOS/iPadOS 27 or later, it uses the system ScreenCaptureKit picker where available. iOS Simulator builds omit system audio because their SDK does not expose ScreenCaptureKit. The microphone uses WebKit’s permission prompt in the workspace.
 
 Electron also offers **Workspace audio**, which is still unavailable in Swift. In a macOS 27.0.1 playback probe,

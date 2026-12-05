@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 import { api, type SchemaPushStatus, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { useSetSetting } from "@/api/queries";
+import { deviceToken } from "@/api/token";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { Switch } from "@/layout/SettingControls";
@@ -23,9 +24,28 @@ type Registration = {
   public_key: string;
   /** The app's Ed25519 key for this workspace and what it may do (ADR 0181); passed on as the app gives them. */
   action_key?: string;
-  action_scopes?: ("notice.reply" | "notice.decide" | "share.send")[];
+  action_scopes?: ("notice.reply" | "notice.decide" | "share.send" | "attention")[];
 };
-type PushBridge = (request: { action: "enable" | "disable" | "status" }) => Promise<unknown>;
+type PushBridge = (request: { action: "enable" | "disable" | "status"; paired?: true }) => Promise<unknown>;
+
+/** Ask the app what this device registers. A paired browser says so: only then does the app add its action key. */
+export const askPush = (bridge: PushBridge, action: "enable" | "status") =>
+  bridge(deviceToken() ? { action, paired: true } : { action });
+
+/**
+ * Register this device. An action key goes with this browser's paired device token, never the session token: hz
+ * takes a key only from a paired device (ADR 0181), also while this tab was opened with `hz ui`'s link.
+ */
+export function registerPush(body: Registration) {
+  const device = body.action_key ? deviceToken() : null;
+  const asPaired = {
+    onRequest({ request }: { request: Request }) {
+      request.headers.set("Authorization", `Bearer ${device}`);
+      return request;
+    },
+  };
+  return unwrap(api.POST("/system/notify/push-register", { body, ...(device && { middleware: [asPaired] }) }));
+}
 
 /** Whether the app answered with what this device registers (and not a problem, or null while it is off). */
 export function isRegistration(value: unknown): value is Registration {
@@ -63,9 +83,9 @@ export function PushSettings() {
     mutationFn: async () => {
       const bridge = nativePush();
       if (!bridge) throw new Error(t("push.useApp"));
-      const answer = await bridge({ action: "enable" });
+      const answer = await askPush(bridge, "enable");
       if (!isRegistration(answer)) throw new Error(problemOf(answer) || t("push.useApp"));
-      return unwrap(api.POST("/system/notify/push-register", { body: answer }));
+      return registerPush(answer);
     },
     onMutate: () => setProblem(""),
     onSuccess: (next) => {

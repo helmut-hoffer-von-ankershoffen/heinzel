@@ -103,6 +103,32 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
     #endif
 
+    #if os(macOS)
+    /// The read credential of this Mac's countdown, issued over the page's paired connection by the route widgets
+    /// use. The device token stays in the page; only the widget credential crosses, and the app keeps it in memory.
+    func countdownCredential() async -> (token: String, workspaceID: String)? {
+        guard isSelected(), let workspace, workspace.url.map(endpoint.owns) == true else { return nil }
+        let value = try? await workspace.callAsyncJavaScript("""
+            if (location.origin !== new URL(origin).origin) return null;
+            const device = localStorage.getItem('hz.device');
+            if (!device) return null;
+            const response = await fetch('/api/_web/widget-credential', {
+                method: 'POST', headers: { Authorization: `Bearer ${device}` }, redirect: 'error',
+                credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(5000)
+            });
+            if (!response.ok) return null;
+            const { token, workspace_id } = await response.json();
+            return [token, workspace_id];
+            """, arguments: ["origin": endpoint.origin.absoluteString], in: nil, contentWorld: .defaultClient)
+        guard self.workspace === workspace, let pair = value as? [String], pair.count == 2,
+              pair[0].wholeMatch(of: /hzw_[A-Za-z0-9_-]{32,128}/) != nil,
+              pair[1].wholeMatch(of: /[a-f0-9]{64}/) != nil else { return nil }
+        return (pair[0], pair[1])
+    }
+
+    var countdownEndpoint: Endpoint { endpoint }
+    #endif
+
     func openChat(_ request: HeinzelChatRequest) {
         guard NativeRoute.isSessionID(request.id),
               let ready = chatLink.offer(request, ready: chatDestination(for: request) != nil) else { return }

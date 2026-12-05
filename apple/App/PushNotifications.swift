@@ -79,6 +79,10 @@ final class PushNotifications {
             UNNotificationCategory(identifier: PushCategory.reply, actions: [reply], intentIdentifiers: []),
             UNNotificationCategory(identifier: PushCategory.decide, actions: [approve, reject], intentIdentifiers: []),
         ])
+        #if os(iOS)
+        // Setting replaces every category: the countdown's go back beside these.
+        Task { await AttentionNotifications.register() }
+        #endif
     }
 
     /// `action_key` goes only to a page that sends its paired device token: hz refuses it from any other (ADR 0181),
@@ -264,6 +268,8 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate {
     ) async -> UIBackgroundFetchResult {
         guard let sealed = userInfo["e"] as? String, let hint = userInfo["k"] as? String else { return .noData }
         await PushNotifications.shared.received(remote: sealed, hint: hint)
+        // A background push is also a chance to bring the countdown up to date.
+        await AttentionPhone.shared?.refresh()
         return .newData
     }
 }

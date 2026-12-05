@@ -1,11 +1,10 @@
 // While the Heinzel app shows this workspace with push on (ADR 0176), its page registers this device again on every
 // load and whenever the app says APNs gave a new token, so a rotated token or a lapsed relay route heals by itself.
-// The registration travels in the JSON body over this page's own paired connection; the app never calls hz itself.
+// The registration travels in the JSON body over this page's own connection (an action key only paired); the app never calls hz itself.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
-import { isRegistration, nativePush } from "./PushSettings";
+import { askPush, isRegistration, nativePush, registerPush } from "./PushSettings";
 
 export const PUSH_REFRESH = "heinzel-push-refresh";
 
@@ -17,9 +16,9 @@ export function usePushRegistration() {
     let active = true;
     const refresh = async () => {
       try {
-        const answer = await bridge({ action: "status" });
+        const answer = await askPush(bridge, "status");
         if (!active || !isRegistration(answer)) return;
-        const status = await unwrap(api.POST("/system/notify/push-register", { body: answer }));
+        const status = await registerPush(answer);
         if (active) client.setQueryData(keys.system.notify.push, status);
       } catch {
         // The feature is off, the relay is down or the page is going: the next load tries again.

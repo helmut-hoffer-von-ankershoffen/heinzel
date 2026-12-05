@@ -249,6 +249,10 @@ final class AttentionPhone: ObservableObject {
 
     private func apply(_ next: AttentionObject?, link: AttentionLink) async {
         object = next
+        // Asked only once there is a countdown to sound, so nothing shows while the feature is off.
+        if next != nil, UIApplication.shared.applicationState == .active {
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        }
         await LiveActivityController.show(next, workspace: link.scope)
         await AttentionNotifications.sync(next, center: UNUserNotificationCenter.current())
     }

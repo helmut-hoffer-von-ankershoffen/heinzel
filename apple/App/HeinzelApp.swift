@@ -298,7 +298,13 @@ struct HeinzelApp: App {
     @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
     #endif
 
-    init() { WorkspaceNotifications.shared.install() }
+    init() {
+        WorkspaceNotifications.shared.install()
+        #if os(iOS)
+        // At launch: a Lock Screen button or a notification may be what started the app.
+        AttentionPhone.install(link: { PhoneCountdown.link() }, signer: { PhoneCountdown.signer() })
+        #endif
+    }
 
     var body: some Scene {
         #if os(macOS)
@@ -334,6 +340,54 @@ struct HeinzelApp: App {
         #endif
     }
 }
+
+#if os(iOS)
+/// The iPhone countdown's connection: the widgets' read credential and the workspace's action key. Both are kept
+/// readable after the first unlock, so a Lock Screen button works while the phone is locked.
+@MainActor
+private enum PhoneCountdown {
+    static func link() -> AttentionLink? {
+        guard let capture = WidgetCredentialStore.configured()?.capture(),
+              let origin = URL(string: capture.credential.endpoint),
+              let client = AttentionClient(origin: origin) else { return nil }
+        return AttentionLink(client: client, token: capture.credential.token,
+                             workspaceID: capture.credential.workspaceID,
+                             scope: ActivityWidgetData.currentScope(for: origin) ?? capture.credential.workspaceID)
+    }
+
+    static func signer() -> DeviceActionSigner? {
+        guard let capture = WidgetCredentialStore.configured()?.capture(),
+              let endpoint = Endpoint(capture.credential.endpoint) else { return nil }
+        return DeviceActionSigner.ready(workspace: WorkspaceNotifications.shared.scope(for: endpoint))
+    }
+}
+
+/// Reads the countdown on foreground, on each poll and once on leaving, and shows the preview its buttons ask for.
+private struct PhoneCountdownHost: ViewModifier {
+    @ObservedObject var phone: AttentionPhone
+    /// Opens the workspace's own review of a prepared draft; hz prepares none for the countdown yet.
+    let review: (AttentionDraft) -> Void
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: scenePhase) {
+                if scenePhase == .background {
+                    let task = UIApplication.shared.beginBackgroundTask()
+                    await phone.refresh()
+                    UIApplication.shared.endBackgroundTask(task)
+                }
+                while scenePhase == .active, !Task.isCancelled {
+                    let object = await phone.refresh()
+                    do { try await Task.sleep(for: .seconds(AttentionClient.pollInterval(object))) } catch { return }
+                }
+            }
+            .sheet(item: $phone.preview) { preview in
+                AttentionPreviewSheet(phone: phone, preview: preview, review: review)
+            }
+    }
+}
+#endif
 
 extension Notification.Name {
     static let showHeinzelConnection = Notification.Name("showHeinzelConnection")
@@ -403,15 +457,60 @@ private struct MacWorkspaceHost: NSViewRepresentable {
     }
 }
 
+/// The Mac countdown's connection to the selected workspace's hz.
+///
+/// The feature `attention_countdown` gates it: without a credential hz answers 404 while it is off and 401 while it is
+/// on, and nothing is issued or shown while it is off. The credential lives in memory only.
+@MainActor
+private final class MacCountdown {
+    private var held: (origin: URL, token: String, workspaceID: String)?
+
+    var wiring: CountdownWiring {
+        CountdownWiring(
+            connection: { await self.connection() },
+            signer: {
+                MenuBarWorkspaceLink.shared.navigation.flatMap {
+                    DeviceActionSigner.ready(workspace: WorkspaceNotifications.shared.scope(for: $0.countdownEndpoint))
+                }
+            },
+            // hz offers no act that makes a draft yet (late, decline, stay longer), so there is nothing to approve.
+            approve: { _ in false })
+    }
+
+    private func connection() async -> CountdownConnection? {
+        guard let navigation = MenuBarWorkspaceLink.shared.navigation else { return nil }
+        let origin = navigation.countdownEndpoint.origin
+        if held?.origin != origin {
+            held = nil
+            guard await Self.countdownOn(origin), let issued = await navigation.countdownCredential() else { return nil }
+            held = (origin, issued.token, issued.workspaceID)
+        }
+        guard let held, let client = AttentionClient(origin: origin, perform: { [weak self] request in
+            let (data, response) = try await AttentionClient.session(request)
+            // An expired or replaced credential, or the feature switched off: start over at the next poll.
+            if request.httpBody == nil, [401, 403, 404].contains((response as? HTTPURLResponse)?.statusCode ?? 0) {
+                await self?.forget()
+            }
+            return (data, response)
+        }) else { return nil }
+        return CountdownConnection(client: client, token: held.token, workspaceID: held.workspaceID)
+    }
+
+    private func forget() { held = nil }
+
+    private static func countdownOn(_ origin: URL) async -> Bool {
+        guard let client = AttentionClient(origin: origin) else { return false }
+        return await client.read(token: "", workspaceID: "") == .rejected
+    }
+}
+
 private struct MacStatusLabel: View {
     let menu: MacStatusMenu
     let service: LocalService
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         // A template image: macOS draws it for light, dark and tinted menu bars. The status stays in its label.
-        Image("MenuBarIcon")
-            .renderingMode(.template)
-            .accessibilityLabel("Heinzelmännchen, \(menu.status.label)")
+        MenuBarCountdownLabel(countdown: menu.countdown.menuBarText, status: menu.status.label)
             .task {
                 _ = menu.host(service: service)
                 menu.preferences.start {
@@ -425,6 +524,7 @@ private struct MacStatusLabel: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                 menu.preferences.stop()
+                menu.stopCountdown()
             }
     }
 }
@@ -432,6 +532,9 @@ private struct MacStatusLabel: View {
 @MainActor @Observable
 private final class MacStatusMenu {
     let preferences = MenuPreferences()
+    let countdown = CountdownModel(wiring: MacCountdown().wiring)
+    @ObservationIgnored private var countdownPanel: CountdownPanelController?
+    func stopCountdown() { countdownPanel?.stop() }
     @ObservationIgnored private var workspaceHost: NSHostingView<AnyView>?
     @ObservationIgnored private var backgroundWindow: NSWindow?
     @ObservationIgnored private var parkingObserver: NSObjectProtocol?
@@ -453,6 +556,8 @@ private final class MacStatusMenu {
             }
         }
         host.layoutSubtreeIfNeeded()
+        countdownPanel = CountdownPanelController(model: countdown)
+        countdownPanel?.start()
         return host
     }
     var snapshot: ActivityWidgetData?
@@ -588,6 +693,9 @@ private struct MacStatusMenuView: View {
     var body: some View {
         ScrollView {
         VStack(alignment: .leading, spacing: 12) {
+            if let countdown = menu.countdown.menuBarText {
+                MenuBarCountdownRow(countdown: countdown) { Task { await menu.countdown.show() } }
+            }
             if let composer = menu.quickChat, let scope = menu.snapshot?.workspaceScope {
                 MenuBarQuickEntry(composer: composer, scope: scope, openChat: { request in
                     open(.chat(workspace: request.workspaceScope, id: request.recipientID))
@@ -1900,8 +2008,16 @@ struct ConnectionView: View {
         #if os(iOS) && DEBUG
         .task { await LiveActivityController.startDemoIfRequested() }
         #endif
+        #if os(iOS)
+        .modifier(PhoneCountdownHost(phone: AttentionPhone.shared!) { _ in
+            if let endpoint {
+                WorkspaceNotifications.shared.open(scope: WorkspaceNotifications.shared.scope(for: endpoint), path: "/")
+            }
+        })
+        #endif
         .onOpenURL { url in
             #if os(iOS)
+            if AttentionPhone.shared?.open(url) == true { return }
             if let id = LiveRoute.joinID(url) {
                 if let join = LiveActivityController.joinURL(id) { openURL(join) }
                 return
