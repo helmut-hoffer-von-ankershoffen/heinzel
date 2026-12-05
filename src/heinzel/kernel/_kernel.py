@@ -57,6 +57,7 @@ from heinzel.kernel.ai._capabilities import CAPABILITIES, Capability, capability
 from heinzel.kernel.ai._playbooks import PlaybookLet
 from heinzel.kernel.install._installation import CORE_DISTRIBUTION
 from heinzel.kernel.session._self_chat import SelfChat
+from heinzel.services.core._operation_requester import operation_requester
 from heinzel.spec._signatures import parameter_signature
 
 if TYPE_CHECKING:
@@ -905,17 +906,7 @@ class Kernel:
             for let in lets:
                 match let:
                     case OperationLet():
-                        requester = Requester(
-                            record.qualname,
-                            "operation",
-                            let.name,
-                            let.requires,
-                            own,
-                            publishes=not let.read_only,
-                            optional=let.optional,
-                            health_on_demand=let.health_on_demand,
-                            inspects=record.module.inspects,
-                        )
+                        requester = operation_requester(record.qualname, let, own, record.module.inspects)
                         requesters.append(requester)
                         self._own(owners, let.func, requester, record)
                     case JobLet():

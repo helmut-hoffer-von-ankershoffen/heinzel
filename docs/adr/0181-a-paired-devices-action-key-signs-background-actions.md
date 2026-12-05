@@ -57,6 +57,9 @@ be replayed from a log.
   off, a key that asks for such a scope registers with only those of its asked scopes, without asking the relay. Otherwise the route answers 404 while
   `push_notices` is off and for any name without an action; each action
   names the one scope it needs. No action reads chats, settings or lists.
+  The countdown's requirements (calendar read and write, mail write) are declared with
+  `health_feature="attention_countdown"`: health lists them only while the feature is on, and a missing adapter or write
+  mode is no finding, because that act is then not offered. A binding to a connector that isn't installed stays one.
 - The web head tells the injected `Notifications` once how to ask its paired devices whether a parent still stands
   (`trust_paired`); until it has, no key is accepted or replaced. Per request it first asks whether the action exists
   and push is on (404 otherwise, before reading anything), then reads the request (no query, at most 16 KB, each

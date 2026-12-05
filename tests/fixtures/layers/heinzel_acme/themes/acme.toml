@@ -7,6 +7,7 @@ radius = "0.75rem"
 border_width = "1px"
 font_size = "14px"
 heading_tracking = "-0.5px"
+mark_beside_team_name = true
 
 # A made-up font file: only its woff2 signature is real, enough for the checks and for the web head to serve it.
 [[fonts]]

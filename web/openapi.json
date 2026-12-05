@@ -20577,6 +20577,12 @@
             ],
             "description": "The logo the theme ships (`[logo]` in its file), SVG files beside it; none if not."
           },
+          "mark_beside_team_name": {
+            "default": false,
+            "description": "Show the logo's square `mark` beside the team name in the sidebar. Nothing without a `mark`.",
+            "title": "Mark Beside Team Name",
+            "type": "boolean"
+          },
           "name": {
             "description": "Lowercase words joined by dashes, e.g. `acme`.",
             "maxLength": 64,
@@ -21747,6 +21753,12 @@
               }
             ],
             "description": "The theme's logo; none if it ships none."
+          },
+          "mark_beside_team_name": {
+            "default": false,
+            "description": "Whether to show the logo's square mark beside the team name in the sidebar.",
+            "title": "Mark Beside Team Name",
+            "type": "boolean"
           },
           "module": {
             "anyOf": [

@@ -119,6 +119,9 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
   const legacyHeinzel =
     theme?.name === "default" || (theme?.name === "heinzelmaennchen" && theme.plugin === "heinzel-theme");
   const showThemeBrand = theme && (theme.show_branding_bar ?? !legacyHeinzel);
+  // The theme may ask for its square mark beside the team name. Decorative: the link is already named by the team.
+  // The collapsed rail shows no name, and its own mark only once.
+  const nameMark = theme?.mark_beside_team_name ? theme.logo?.mark : undefined;
   const brand = (teamName || showThemeBrand) && (
     <Link
       to="/"
@@ -126,7 +129,10 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
       className="ml-0.5 flex min-w-0 items-center rounded-lg px-1 py-1 transition-colors hover:bg-accent/70"
     >
       {teamName ? (
-        <span className="truncate px-1 text-ui font-medium">{teamName}</span>
+        <>
+          {nameMark && <img src={nameMark} alt="" className="ml-1 size-6 shrink-0 object-contain" />}
+          <span className="truncate px-1 text-ui font-medium">{teamName}</span>
+        </>
       ) : (
         <Branding theme={theme} dark={dark} />
       )}

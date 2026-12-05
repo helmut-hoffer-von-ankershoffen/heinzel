@@ -1,7 +1,10 @@
 """The meeting countdown through the web head: widget credential to read, a device's signature to act."""
 
+import fcntl
 import hashlib
 import json
+import os
+import threading
 import time
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
@@ -26,6 +29,7 @@ from heinzel.modules.org import _attention_service
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
+from heinzel.modules.system.capability._service import CapabilityService
 from heinzel.modules.system.notify import _push
 from heinzel.modules.system.notify._device_action import signed_headers
 from heinzel.modules.system.notify._push import RelayAnswer, b64
@@ -244,6 +248,29 @@ def test_mute_skip_stale_unknown_and_malformed(world):
     assert world.done(skipped, "mute", on=False)["muted"] is False
 
 
+def test_a_second_device_waits_for_the_store_instead_of_failing(world, settings, monkeypatch):
+    world.events = [_meeting("current", -30, 0)]
+    item = world.read()
+    lock = settings.state_dir / "calendar-reminders/attention.lock"
+    descriptor = os.open(lock, os.O_RDWR)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)  # another device's request holds the store for a moment
+        release = threading.Timer(0.3, fcntl.flock, (descriptor, fcntl.LOCK_UN))
+        release.start()
+        assert world.read() == item
+        release.join()
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        release = threading.Timer(0.3, fcntl.flock, (descriptor, fcntl.LOCK_UN))
+        release.start()
+        assert world.done(item, "mute", on=True)["muted"] is True
+        release.join()
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        monkeypatch.setattr(_attention_service, "LOCK_WAIT", 0.05)
+        assert world.client.get(READ, headers=world.widget).status_code == 503, "a store held for good still refuses"
+    finally:
+        os.close(descriptor)
+
+
 def test_a_calendar_change_raises_the_revision(world):
     world.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
     first = world.read()
@@ -350,6 +377,13 @@ def _drafted(world: World, item: dict, act: str, **fields: object) -> dict:
     return body["draft"]
 
 
+def _drafted_again(world: World, item: dict, act: str, **fields: object) -> dict:
+    answer = world.act(item, act, **fields)
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["object"] == item
+    return answer.json()["draft"]
+
+
 def test_running_late_sends_only_the_approved_message(writable):
     writable.events = [_meeting("next", 3, 30)]
     item = writable.read()
@@ -392,6 +426,7 @@ def test_cant_attend_declines_only_after_approval(writable, settings):
     item = writable.read()
     draft = _drafted(writable, item, "decline")
     assert draft["effect"] == "decline"
+    assert draft["text"] == 'Your answer "declined" to next, through the calendar. No message is sent.'
     body = writable.act(item, "approve", draft=draft["id"]).json()
     assert (body["declined"], body["object"]["done"]["kind"]) == (True, "declined")
     assert "sent" not in body
@@ -410,6 +445,34 @@ def test_stay_longer_tells_the_next_organiser_after_approval(writable):
     assert body["sent"] is True
     assert (body["object"]["target"] - item["target"], body["object"]["told"]) == (600, True)
     assert writable.mailed == [(["other@example.com"], "Joining 10 min late: next", draft["text"])]
+
+
+def test_the_message_names_the_whole_delay_after_the_start(writable):
+    writable.events = [_meeting("next", 0, 30)]
+    writable.now = BOUNDARY + timedelta(minutes=3)
+    item = writable.read()
+    draft = _drafted(writable, item, "late", minutes=5)
+    assert draft["subject"] == "Running 8 min late: next", "three minutes are gone already"
+    assert draft["text"] == "I'm running 8 min late for next. Please start without me."
+    told = writable.act(item, "approve", draft=draft["id"]).json()["object"]
+    assert told["target"] - told["next_start"] == 480
+    again = _drafted_again(writable, told, "late", minutes=2)
+    assert again["text"] == "I'm running 10 min late for next. Please start without me."
+
+
+def test_staying_into_a_gap_does_not_claim_a_delay(writable):
+    writable.events = [_meeting("current", -30, -5), _meeting("next", 0, 30)]
+    writable.now = BOUNDARY - timedelta(minutes=8)
+    item = writable.read()
+    assert (item["mode"], item["next_start"] - item["target"]) == ("meet-follow", 300)
+    draft = _drafted(writable, item, "extend", minutes=5)
+    assert (draft["subject"], draft["text"]) == (
+        "Joining at the last minute: next",
+        "current is running over. I'll join next at the last minute.",
+    )
+    assert _drafted(writable, item, "extend", minutes=10)["text"] == (
+        "current is running over. I'll join next about 5 min late."
+    )
 
 
 def test_a_draft_goes_stale_with_the_calendar(writable):
@@ -438,3 +501,44 @@ def test_an_unconfirmed_decline_is_not_claimed(writable):
     body = answer.json()
     assert (body["declined"], body["object"]["done"], body["draft"]) == (False, None, draft)
     assert "confirm" in body["error"]
+
+
+def _attention_health(make_kernel, **modules) -> dict[str, tuple[str, str]]:
+    """What the Doctor says about the countdown's own requirements, by check name."""
+    bindings = {name: f"fixture{name}" for name in ("calendar", "mail") if f"fixture{name}" in modules}
+    kernel = make_kernel(builtins=True, config=Config(files=(), data={"capabilities": bindings}), **modules)
+    checks = kernel.resolve(CapabilityService).checks()
+    return {c.name: (c.status.value, c.detail) for c in checks if "attention" in c.name}
+
+
+def _read_only_adapters() -> dict[str, Module]:
+    methods = {
+        "calendar": ("events", "free_busy", "create_event", "update_event", "cancel_event", "respond"),
+        "mail": ("messages", "read", "thread", "draft", "relabel", "create_draft", "send_draft"),
+    }
+    found = {}
+    for capability, names in methods.items():
+        module = Module(f"fixture{capability}", f"Test {capability}")
+        module.provides(capability, modes={"read"})(type(capability, (), dict.fromkeys(names, print)))
+        found[f"fixture{capability}"] = module
+    return found
+
+
+@pytest.mark.parametrize("connected", [False, True])
+def test_with_the_feature_off_health_does_not_mention_the_countdown(make_kernel, monkeypatch, connected):
+    monkeypatch.delenv("HZ_FEATURES", raising=False)
+    assert _attention_health(make_kernel, **(_read_only_adapters() if connected else {})) == {}
+
+
+@pytest.mark.parametrize("connected", [False, True])
+def test_with_the_feature_on_a_missing_write_never_degrades(make_kernel, monkeypatch, connected):
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    health = _attention_health(make_kernel, **(_read_only_adapters() if connected else {}))
+    assert sorted(health) == [
+        "calendar:read for org attention-events",
+        "calendar:write for org attention-decline",
+        "mail:write for org attention-send",
+    ]
+    assert {status for status, _ in health.values()} == {"up"}
+    wanted = "serves only read" if connected else "optional: not connected"
+    assert wanted in health["mail:write for org attention-send"][1]

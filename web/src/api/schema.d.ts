@@ -16958,6 +16958,12 @@ export interface components {
             /** @description The logo the theme ships (`[logo]` in its file), SVG files beside it; none if not. */
             logo?: components["schemas"]["ThemeLogo"] | null;
             /**
+             * Mark Beside Team Name
+             * @description Show the logo's square `mark` beside the team name in the sidebar. Nothing without a `mark`.
+             * @default false
+             */
+            mark_beside_team_name: boolean;
+            /**
              * Name
              * @description Lowercase words joined by dashes, e.g. `acme`.
              */
@@ -17598,6 +17604,12 @@ export interface components {
             light: components["schemas"]["ThemeColours"];
             /** @description The theme's logo; none if it ships none. */
             logo?: components["schemas"]["ThemeLogoView"] | null;
+            /**
+             * Mark Beside Team Name
+             * @description Whether to show the logo's square mark beside the team name in the sidebar.
+             * @default false
+             */
+            mark_beside_team_name: boolean;
             /**
              * Module
              * @description The qualified name of the module offering it; none for the built-in one.

@@ -90,6 +90,9 @@ class ThemeView(BaseModel):
     show_branding_bar: bool | None = Field(
         default=None, description="Whether to show the branding row in the expanded sidebar."
     )
+    mark_beside_team_name: bool = Field(
+        default=False, description="Whether to show the logo's square mark beside the team name in the sidebar."
+    )
     heinzel: ThemeHeinzel | None = Field(default=None, description="Core avatar colours and decorations.")
     heinzel_assets: dict[str, str] = Field(
         default_factory=dict[str, str], description="Available checked avatar layers as versioned same-origin URLs."

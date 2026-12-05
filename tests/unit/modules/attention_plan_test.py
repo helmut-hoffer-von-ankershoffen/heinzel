@@ -171,3 +171,20 @@ def test_stage_rounds_minutes_up() -> None:
     assert item is not None
     seconds = (-301, -300, -61, -60, -1, 0, 59, 60)
     assert [stage(item, ELEVEN + timedelta(seconds=s)) for s in seconds] == [0, 1, 2, 3, 3, 4, 4, 5]
+
+
+def test_an_overdue_end_does_not_return_once_the_later_start_was_missed() -> None:
+    events = [event("earlier", -30, -6), following()]
+    missed = plan(events, at(5))
+    assert missed is not None
+    assert (missed.mode, missed.target, missed.done) == (
+        "free",
+        int(ELEVEN.timestamp()),
+        Done(kind="missed", at=int(at(5).timestamp())),
+    )
+    first = plan(events, at(-2))
+    assert first is not None
+    joined = State(id=first.id, done=Done(kind="joined", at=int(at(-1).timestamp())))
+    after = plan(events, at(1), joined)
+    assert after is not None
+    assert (after.id, after.done) == (first.id, joined.done)

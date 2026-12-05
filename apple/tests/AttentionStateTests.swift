@@ -129,6 +129,17 @@ struct AttentionStateTests {
             let shown = at(0, make(.meetFollow, done: .init(kind: kind, at: boundary - 120)))
             precondition(shown.line == line && !shown.live && shown.phoneSound == .silent, shown.line)
         }
+        // A long title is cut in the line and the detail, so the window keeps its size and the minutes stay in view.
+        let long = "Quarterly cross-functional supplier and logistics alignment review (EMEA)"
+        let cut = "Quarterly cross-functional supplier and…"
+        let wordy = AttentionObject(
+            id: "a1", rev: 1, mode: .meetFollow, target: boundary, nextStart: boundary, current: .init(title: long),
+            next: .init(title: long), speaker: .init(name: "Mina", hat: "#0f766e"), told: false, muted: false,
+            skip: false, can: [])
+        precondition(at(-2, wordy).line == "2 minutes, then \(cut).", at(-2, wordy).line)
+        precondition(at(0, wordy).line == "\(cut) now. \(cut) is over time.")
+        precondition(at(-2, wordy).detail == "next: \(cut) · 11:00")
+        precondition(at(0, make(.free)).line == "Now." && at(-5, make(.free)).line == "Supplier review in 5 minutes.")
         let muted = at(-2, make(.free, muted: true))
         precondition(muted.macSound == .muted && muted.phoneSound == .muted)
         let skipped = at(-2, make(.free, skip: true))
