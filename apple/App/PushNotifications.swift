@@ -15,6 +15,8 @@ import UIKit
 /// the workspace is on, and when APNs gives this device a new token. Turning it off forgets the key here and the page
 /// unregisters the device at hz. After a reinstall (the Keychain outlives the app) every key is made anew.
 ///
+/// A paired page also registers the workspace's action key (ADR 0181), for background actions: `DeviceActionSigner.ready`.
+///
 /// The extension shows iOS pushes; on a Mac the app opens them itself and posts the notice. Every action needs unlock
 /// and opens the app: Reply sends its text through the v1 `compose` envelope (ADR 0170), Approve and Reject open the
 /// notice's review. Nothing goes back through the relay.
@@ -79,7 +81,11 @@ final class PushNotifications {
         ])
     }
 
-    private func registration(for identity: PushKeyStore.Identity, token: String) -> [String: Any] {
+    /// `action_key` goes only to a page that sends its paired device token: hz refuses it from any other (ADR 0181),
+    /// and the refusal would take the push registration with it.
+    private func registration(
+        for identity: PushKeyStore.Identity, token: String, paired: Bool
+    ) -> [String: Any] {
         #if DEBUG
         let environment = "sandbox"
         #else
@@ -90,15 +96,20 @@ final class PushNotifications {
         #else
         let platform = "ios", name = UIDevice.current.model
         #endif
-        return [
+        var registration: [String: Any] = [
             "device": identity.device, "name": name, "platform": platform, "environment": environment,
             "topic": Bundle.main.bundleIdentifier ?? "", "token": token,
             "public_key": identity.agreement.publicKey.rawRepresentation.base64URL,
         ]
+        if paired, let key = PushKeyStore.current?.loadOrCreateActionKey(workspace: identity.workspace) {
+            registration["action_key"] = key.publicKey.rawRepresentation.base64URL
+            registration["action_scopes"] = ["attention"]
+        }
+        return registration
     }
 
     /// What the page registers, or `["problem": …]` in words: the person turned push on for this workspace.
-    func enable(scope: String) async -> [String: Any] {
+    func enable(scope: String, paired: Bool = false) async -> [String: Any] {
         guard Self.enabledInBuild, let store = PushKeyStore.current else {
             return ["problem": "This build of Heinzel can't receive pushes."]
         }
@@ -112,14 +123,14 @@ final class PushNotifications {
             return ["problem": "The device key could not be kept."]
         }
         scopes.insert(scope)
-        return registration(for: identity, token: token.map { String(format: "%02x", $0) }.joined())
+        return registration(for: identity, token: token.map { String(format: "%02x", $0) }.joined(), paired: paired)
     }
 
     /// What the page registers again while this workspace is on (each load, a new token); NSNull when it is off.
-    func status(scope: String) -> Any {
+    func status(scope: String, paired: Bool = false) -> Any {
         guard Self.enabledInBuild, scopes.contains(scope), let token,
               let identity = PushKeyStore.current?.load(workspace: scope) else { return NSNull() }
-        return registration(for: identity, token: token)
+        return registration(for: identity, token: token, paired: paired)
     }
 
     /// Turn push off for this workspace: its key is forgotten here, and the page unregisters the device id at hz.

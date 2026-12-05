@@ -8,6 +8,8 @@ import Security
 /// unlock, so the extension can open a push that arrives while the device is locked.
 struct PushKeyStore {
     static let service = "team.heinzel.push"
+    /// The action keys (ADR 0181) go by their own service, so `all()` stays the push identities only.
+    static let actionService = "team.heinzel.action-key"
     let accessGroup: String
 
     /// The store of this build, from `HeinzelPushKeychainGroup`; nil when the build has no push keychain group.
@@ -52,9 +54,9 @@ struct PushKeyStore {
         "identity:" + SHA256.hash(data: Data(workspace.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    private func query(_ account: String? = nil) -> [String: Any] {
+    private func query(_ account: String? = nil, service: String = PushKeyStore.service) -> [String: Any] {
         var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service,
+            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
             kSecAttrAccessGroup as String: accessGroup, kSecAttrSynchronizable as String: false,
         ]
         if let account { query[kSecAttrAccount as String] = account }
@@ -100,9 +102,38 @@ struct PushKeyStore {
         return status == errSecSuccess ? identity : nil
     }
 
-    /// Forget a workspace's identity: pushes sealed for it can no longer be opened.
-    func delete(workspace: String) { SecItemDelete(query(Self.account(for: workspace)) as CFDictionary) }
+    /// The workspace's Ed25519 action key (ADR 0181), if one was made.
+    func actionKey(workspace: String) -> Curve25519.Signing.PrivateKey? {
+        var request = query(Self.account(for: workspace), service: Self.actionService)
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &item) == errSecSuccess, let data = item as? Data
+        else { return nil }
+        return try? Curve25519.Signing.PrivateKey(rawRepresentation: data)
+    }
 
-    /// Forget every identity; after a reinstall (the Keychain outlives the app) so each key is made anew.
-    func deleteAll() { SecItemDelete(query() as CFDictionary) }
+    /// The workspace's action key, made once; never synced and never on another device, like the identity.
+    func loadOrCreateActionKey(workspace: String) -> Curve25519.Signing.PrivateKey? {
+        if let key = actionKey(workspace: workspace) { return key }
+        let key = Curve25519.Signing.PrivateKey()
+        var attributes = query(Self.account(for: workspace), service: Self.actionService)
+        attributes[kSecValueData as String] = key.rawRepresentation
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(attributes as CFDictionary, nil)
+        if status == errSecDuplicateItem { return actionKey(workspace: workspace) }
+        return status == errSecSuccess ? key : nil
+    }
+
+    /// Forget a workspace's keys: pushes sealed for it can no longer be opened, and nothing signs for it.
+    func delete(workspace: String) {
+        SecItemDelete(query(Self.account(for: workspace)) as CFDictionary)
+        SecItemDelete(query(Self.account(for: workspace), service: Self.actionService) as CFDictionary)
+    }
+
+    /// Forget every key; after a reinstall (the Keychain outlives the app) so each key is made anew.
+    func deleteAll() {
+        SecItemDelete(query() as CFDictionary)
+        SecItemDelete(query(service: Self.actionService) as CFDictionary)
+    }
 }
