@@ -475,6 +475,19 @@ enum WorkspaceProblem {
         }
     }
 
+    /// `detail`, with Tailscale advice for an unreachable host on a tailnet.
+    func detail(at origin: URL) -> String {
+        self == .unavailable && origin.host()?.hasSuffix(".ts.net") == true
+            ? "Check Tailscale and make sure the host computer is awake. Heinzel will try again."
+            : detail
+    }
+
+    /// What a failed connection check says: the title, followed by the advice when the address calls for its own.
+    func failureText(at origin: URL) -> String {
+        let advice = detail(at: origin)
+        return advice == detail ? title : title + ". " + advice
+    }
+
     var icon: String {
         switch self {
         case .offline: "wifi.slash"

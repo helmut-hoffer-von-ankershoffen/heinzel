@@ -144,6 +144,16 @@ private final class FakeProber: @unchecked Sendable {
     }
 
     static func verifyConnectFlow() {
+        // Recovery shows `detail(at:)`; the connect sheet shows it after the title.
+        let tailnet = URL(string: "https://studio.example-net.ts.net")!
+        let other = URL(string: "https://studio.example")!
+        let advice = "Check Tailscale and make sure the host computer is awake. Heinzel will try again."
+        precondition(WorkspaceProblem.unavailable.detail(at: tailnet) == advice)
+        precondition(WorkspaceProblem.unavailable.failureText(at: tailnet) == "Workspace out of reach. " + advice)
+        precondition(WorkspaceProblem.unavailable.detail(at: other) == WorkspaceProblem.unavailable.detail)
+        precondition(WorkspaceProblem.unavailable.failureText(at: other) == "Workspace out of reach")
+        precondition(WorkspaceProblem.denied.detail(at: tailnet) == WorkspaceProblem.denied.detail)
+        print("PASS: an unreachable tailnet host gets the Tailscale advice on both failure screens")
         let flow = WorkspaceConnectFlow(address: "https://wren.example", name: "Wren")
         precondition(WorkspaceConnectFlow.finished(flow, address: flow.address, connected: true, error: nil) == nil)
         let failed = WorkspaceConnectFlow.finished(flow, address: flow.address, connected: false, error: "Timed out")

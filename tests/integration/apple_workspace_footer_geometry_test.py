@@ -1,5 +1,6 @@
 """Run the native footer geometry guard on macOS; simulator acceptance remains separate."""
 
+import platform
 import subprocess
 import sys
 from pathlib import Path
@@ -138,6 +139,39 @@ def test_app_information_reads_signing_from_the_signature(tmp_path: Path) -> Non
     assert "PASS: app signing facts come from the signature, never a guess" in result.stdout
 
 
+@pytest.fixture(scope="module")
+def connect_sheet_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    # Mac Catalyst draws the iPhone's buttons without a simulator.
+    sdk = subprocess.run(
+        ["xcrun", "--sdk", "macosx", "--show-sdk-path"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=scaled(20),
+    ).stdout.strip()
+    return _compile(
+        tmp_path_factory.mktemp("probe"),
+        "connect-sheet",
+        "-target",
+        f"{platform.machine()}-apple-ios18.0-macabi",
+        "-sdk",
+        sdk,
+        "-Fsystem",
+        f"{sdk}/System/iOSSupport/System/Library/Frameworks",
+        "apple/App/WorkspaceDirectoryRow.swift",
+        "apple/tests/WorkspaceConnectSheetTests.swift",
+    )
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI")
+@pytest.mark.timeout(func_only=True)
+def test_prominent_button_labels_are_readable(connect_sheet_probe: Path) -> None:
+    result = subprocess.run([str(connect_sheet_probe)], capture_output=True, text=True, check=False, timeout=scaled(30))
+    assert result.returncode == 0, result.stderr
+    assert "PASS: the failed sheet's Retry label contrasts with its fill" in result.stdout
+    assert "PASS: a disabled prominent button keeps a readable label" in result.stdout
+
+
 def _compile(tmp_path: Path, name: str, *sources: str) -> Path:
     binary = tmp_path / name
     subprocess.run(
@@ -180,6 +214,7 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(
         "PASS: a live version wins; a recorded one is labelled last seen",
         "PASS: an online row shows the version read live without a sign-in, a record only as last seen",
         "PASS: the connect sheet offers Retry, Choose another workspace and Close and ends on success",
+        "PASS: an unreachable tailnet host gets the Tailscale advice on both failure screens",
         "PASS: reachable, unreachable, reachable reconnects without user action",
     ):
         assert line in result.stdout

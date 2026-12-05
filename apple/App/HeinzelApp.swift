@@ -1413,7 +1413,7 @@ struct ConnectionView: View {
                             retryWorkspace()
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButtonStyle()
                     #else
                     Text("Open your current workspace to load its Heinzels.")
                         .font(.callout).foregroundStyle(ConnectionPalette.muted)
@@ -1423,7 +1423,7 @@ struct ConnectionView: View {
                             Task { await connectRecent(serverOrigin) }
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButtonStyle()
                     #endif
                 } else if pickerRoster.isEmpty && pickerSearch.isEmpty && pickerPage == 0 {
                     if pickerHasSnapshot {
@@ -1431,7 +1431,7 @@ struct ConnectionView: View {
                     } else if pickerTimedOut {
                         Text("Heinzels are unavailable right now.")
                             .font(.callout).foregroundStyle(ConnectionPalette.muted)
-                        Button("Try Again") { widgetRefreshRevision += 1 }.buttonStyle(.borderedProminent)
+                        Button("Try Again") { widgetRefreshRevision += 1 }.prominentButtonStyle()
                     } else {
                         ProgressView("Loading Heinzels…").controlSize(.small)
                     }
@@ -2123,7 +2123,7 @@ struct ConnectionView: View {
                     sharedWorkspace = nil
                     Task { await connect(target.origin.absoluteString) }
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButtonStyle()
                 .controlSize(.large)
                 Button("Cancel", role: .cancel) { sharedWorkspace = nil }
                     .buttonStyle(.borderless)
@@ -2234,9 +2234,7 @@ struct ConnectionView: View {
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(ConnectionPalette.accent)
             } else {
-                Text(problem == .unavailable && endpoint.origin.host?.hasSuffix(".ts.net") == true
-                    ? "Check Tailscale and make sure the host computer is awake. Heinzel will try again."
-                    : problem.detail)
+                Text(problem.detail(at: endpoint.origin))
                     .font(.callout)
                     .foregroundStyle(ConnectionPalette.muted)
             }
@@ -2245,16 +2243,16 @@ struct ConnectionView: View {
             }
             if problem == .signIn {
                 Button("Sign In", systemImage: "person.crop.circle") { showWorkspaceEntry(.signIn(endpoint.origin)) }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButtonStyle()
                 Button(workspaceSwitchTitle, systemImage: workspaceSwitchSymbol, action: chooseAnotherWorkspace)
                     .buttonStyle(.borderless)
             } else if problem.shouldEnterLink {
                 Button("Enter Workspace Link", action: chooseAnotherWorkspace)
-                    .buttonStyle(.borderedProminent)
+                    .prominentButtonStyle()
                     .controlSize(.large)
             } else {
                 Button("Try Again") { retryWorkspace() }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButtonStyle()
                     .controlSize(.large)
                 Button(workspaceSwitchTitle, systemImage: workspaceSwitchSymbol, action: chooseAnotherWorkspace)
                     .buttonStyle(.bordered)
@@ -2884,8 +2882,8 @@ struct ConnectionView: View {
             guard connectionAttempt == attempt, !Task.isCancelled else { return }
             directoryLedger.record(probe, for: target.origin, at: .now)
             directoryClock = .now
-            if let title = probe.issue?.title {
-                error = title
+            if let failure = probe.issue?.failureText(at: target.origin) {
+                error = failure
                 if workspaceEntry == nil && endpoint != nil && loadFailure != .signIn && !choosingWorkspace { showConnection = true }
                 return
             }
@@ -3034,7 +3032,7 @@ struct ConnectionView: View {
                     error = "\(name) needs sign-in. Paste a fresh sign-in link from that host."
                 }
             } else {
-                error = "\(name): \(issue.detail)"
+                error = "\(name): \(issue.detail(at: candidate.page.endpoint.origin))"
             }
             return
         }
@@ -3405,7 +3403,7 @@ private struct NativePromptSheet: View {
                 if composer.scope == nil {
                     ContentUnavailableView("Open a workspace first", systemImage: "link",
                                            description: Text(composer.message ?? "Connect to your workspace to choose a Heinzel."))
-                    Button("Open Workspace", action: openWorkspace).buttonStyle(.borderedProminent)
+                    Button("Open Workspace", action: openWorkspace).prominentButtonStyle()
                 } else {
                     recipient
                     if !composer.catalogAvailable {
@@ -3447,7 +3445,7 @@ private struct NativePromptSheet: View {
                     if composer.accepted {
                         if let request = composer.pending {
                             Button("Open Chat", systemImage: "bubble.left.and.bubble.right") { openChat(request) }
-                                .buttonStyle(.borderedProminent).controlSize(.large)
+                                .prominentButtonStyle().controlSize(.large)
                         }
                         Button("Write Another Prompt") { composer.newPrompt(); editing = true }
                             .buttonStyle(.bordered)
@@ -3463,7 +3461,7 @@ private struct NativePromptSheet: View {
                             }
                             .frame(maxWidth: .infinity, minHeight: 30)
                         }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .prominentButtonStyle().controlSize(.large)
                         .disabled(!composer.canSend)
                         .accessibilityIdentifier("nativePromptSend")
                         .keyboardShortcut(.return, modifiers: .command)
@@ -3944,11 +3942,11 @@ private struct ConnectionHelp: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if origin == nil {
                     Button("Enter Workspace Link") { dismiss() }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButtonStyle()
                         .controlSize(.large)
                 } else if workspace.status == .passed {
                     Button(activeWorkspace == nil ? "Back to Connect" : "Back to Workspace") { dismiss() }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButtonStyle()
                         .controlSize(.large)
                 }
             }
