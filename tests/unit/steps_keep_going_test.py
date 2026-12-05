@@ -42,3 +42,27 @@ def test_keep_going_runs_every_step_and_reports_each_failure():
     assert "✓ b" in result.stdout
     assert "cancelled" not in result.stdout
     assert "✓ d" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("command", "step_timeout", "cap"),
+    [
+        ("sleep 2", "2.2", "2s"),
+        (": --session-timeout=1; sleep 0.9", "600", "1s"),  # pytest's own session cap is the nearer one
+        ("sleep 0.1", "600", None),
+    ],
+)
+def test_a_streamed_step_reports_its_duration_and_warns_near_its_cap(command, step_timeout, cap):
+    env = {**os.environ, "VERBOSE": "1", "STEP_TIMEOUT": step_timeout, "GITHUB_ACTIONS": "false"}
+    result = subprocess.run(
+        [sys.executable, str(_RUNNER), f"half={command}"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=scaled(4),
+        check=False,
+    )
+    assert result.returncode == 0
+    assert "✓ half " in result.stdout
+    assert ("WARNING: half took" in result.stdout) is (cap is not None)
+    assert cap is None or f"over 85% of its {cap} cap" in result.stdout
