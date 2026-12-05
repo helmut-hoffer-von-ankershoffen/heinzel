@@ -41,7 +41,8 @@ const LINES: Record<Exclude<Phase, "error">, MessageKey> = {
   ready: "splash.ready",
 };
 
-export type ProbeResult = { kind: "ok"; info: unknown } | { kind: "refused" } | { kind: "unreachable" };
+/** `slow`: the question ran out of time instead of failing, as on a busy machine (or a dead connection). */
+export type ProbeResult = { kind: "ok"; info: unknown } | { kind: "refused" } | { kind: "unreachable"; slow?: true };
 
 /** How long one question to hz may take. A phone on a VPN can hold a request on a dead connection without ever
  * failing it: the splash then waited on that one request and said "Connecting" for good. A question that takes longer
@@ -91,7 +92,8 @@ export async function probeServer(timeoutMs = PROBE_TIMEOUT_MS): Promise<ProbeRe
     if (unreachableError({ status: response.status })) return done({ kind: "unreachable" }, "gateway");
     return done({ kind: "ok", info: response.ok ? data : undefined });
   } catch (error) {
-    return done({ kind: "unreachable" }, controller.signal.aborted ? "timeout" : "network", error);
+    if (controller.signal.aborted) return done({ kind: "unreachable", slow: true }, "timeout", error);
+    return done({ kind: "unreachable" }, "network", error);
   } finally {
     clearTimeout(timer);
   }
@@ -220,6 +222,7 @@ export function isLocalLoopback(hostname: string): boolean {
 function Fix({
   problem,
   offline,
+  slow,
   checking,
   seconds,
   retry,
@@ -227,6 +230,7 @@ function Fix({
 }: {
   problem: Problem;
   offline: boolean;
+  slow: boolean;
   checking: boolean;
   seconds: number | null;
   retry: () => void;
@@ -237,9 +241,15 @@ function Fix({
     return (
       <div role="alert" className="flex max-w-md flex-col items-center gap-3 text-sm">
         <SleepingUnderTree />
-        <h1 className="text-lg font-semibold text-foreground">Connection unavailable</h1>
+        <h1 className="text-lg font-semibold text-foreground">
+          {slow && !offline ? "Waiting for an answer" : "Connection unavailable"}
+        </h1>
         <p className="text-muted-foreground">
-          {offline ? "Your browser reports that this device is offline." : "This page could not reach its server."}
+          {offline
+            ? "Your browser reports that this device is offline."
+            : slow
+              ? "The server has not answered in time. It may be busy; this page keeps trying."
+              : "This page could not reach its server."}
         </p>
         <p className="text-muted-foreground">
           {local
@@ -427,6 +437,7 @@ export function Splash({
   const asking = polling(state);
   const waits = waiting(state);
   const [offline, setOffline] = useState(() => navigator.onLine === false);
+  const [slow, setSlow] = useState(false);
   const [checking, setChecking] = useState(false);
   const [seconds, setSeconds] = useState<number | null>(null);
   const retryNow = useRef<() => void>(() => undefined);
@@ -467,6 +478,7 @@ export function Splash({
         store.send({ type: "refused" });
         return false;
       }
+      setSlow(answer.slow === true);
       if (!store.get().booted) forgetShownVersion();
       store.send({ type: "unreachable", at: now() });
       return polling(store.get());
@@ -594,6 +606,7 @@ export function Splash({
           <Fix
             problem={state.problem}
             offline={offline}
+            slow={slow}
             checking={checking}
             seconds={seconds}
             retry={() => retryNow.current()}
