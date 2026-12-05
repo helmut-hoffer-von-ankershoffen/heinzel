@@ -1,13 +1,17 @@
 """Looking after Heinzel Notifier on macOS: the bundled app in place, no leftover processes, no stray copies."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system._desktop_opener",
+]
+
 import logging
 import shutil
-import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from heinzel import HeinzelError
 from heinzel.kernel._logging import get_logger, log_event
+from heinzel.modules.system._desktop_opener import launch_desktop_opener
 from heinzel.modules.system.notify._macos import NotifierApp
 from heinzel.modules.system.notify._models import Cleaned
 from heinzel.modules.system.notify._native import HEINZEL, Native
@@ -109,4 +113,4 @@ def open_command(command: list[str]) -> None:
     if executable is None:
         msg = f"{command[0]} isn't on this machine's PATH"
         raise HeinzelError(msg)
-    subprocess.Popen([executable, *command[1:]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603 - a fixed program and URL, no shell
+    launch_desktop_opener([executable, *command[1:]])
