@@ -635,7 +635,7 @@ def prepare_calendar_workers(selected, environment):
 def installed_uninstall(selected, environment, change):
     interpreter = selected.root / "tools/heinzel/bin/python"
     # Execute the installed isolated module, even when the public hz script itself is the negative target.
-    command = [str(interpreter), "-I", "-m", "offline_uninstall_fixture", "system", "uninstall", "--json"]
+    command = [str(interpreter), "-I", "-m", "offline_uninstall_fixture", "system", "uninstall", "--json", "--yes"]
     poisoned = selected.root / "poisoned-bin"
     poisoned.mkdir()
     (poisoned / "uv").write_text("#!/bin/sh\necho unsafe-PATH-uv >&2\nexit 98\n")

@@ -126,3 +126,15 @@ owned web service is still serving 0.9.21, and check `hz ui status --json` for 0
 
 If confirmation was interrupted, check the archive and status. An existing archive records the move. Only the
 daemon's own fresh tick proves the handover. Leave other pending markers in place.
+
+## Inspect an interrupted 0.9.54 update
+
+On macOS, an update of 0.9.54 that was interrupted after its rollback copy was used up can leave the startup checkpoint
+unverifiable, so later updates stop. This command inspects that state and changes nothing:
+
+```bash
+uv run --no-project --with heinzel python -I -m heinzel.heads.daemon_recovery interrupted-update
+```
+
+It prints the dead update owner, the unverified checkpoint and the installed package versions as JSON with a digest, or
+refuses when it cannot verify them. It does not repair the installation. Keep the output and the recovery files.

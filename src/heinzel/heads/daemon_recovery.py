@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import stat
+import subprocess
 import sys
 from contextlib import ExitStack
 from pathlib import Path
@@ -21,6 +22,7 @@ from heinzel.kernel import (
     Kernel,
     boot,
 )
+from heinzel.kernel._daemon_recovery import DaemonInterruptedUpdateRecovery
 
 _RECEIPT_LIMIT = 16 * 1024
 
@@ -146,6 +148,18 @@ def recovery() -> DaemonLegacyRecovery:
     return _selected_recovery_kernel().resolve(DaemonLegacyRecovery)
 
 
+def _interrupted_update_recovery() -> DaemonInterruptedUpdateRecovery:
+    uv = install.uv_executable()
+    target = resolve_target(uv, create=False)
+    home = Path.home()
+    settings = Config.load(home).settings(Settings, "hz")
+    installation = Installation(Progress(), prefix=target.prefix, uv=uv)
+    installation.verify_tool_destination(target.store, target.binary)
+    kernel = boot(settings, builtin_only=True, cwd=home)
+    kernel.bind(Installation, installation)
+    return kernel.resolve(DaemonInterruptedUpdateRecovery)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Parse only explicit recovery commands; help and malformed input never resolve authority."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -163,8 +177,13 @@ def main(argv: list[str] | None = None) -> int:
     handover.add_argument("--incident-request", required=True, metavar="SHA256")
     handover.add_argument("--incident-failure", required=True, metavar="SHA256")
     handover.add_argument("--confirm", metavar="PLAN_SHA256")
+    commands.add_parser("interrupted-update", help="Inspect a legacy 0.9.54 interruption and its package selection.")
     args = parser.parse_args(argv)
     try:
+        if args.command == "interrupted-update":
+            assessment = _interrupted_update_recovery().plan()
+            sys.stdout.write(json.dumps(assessment, indent=2) + "\n")
+            return 0
         if args.command == "package-handover":
             handover_service = _selected_recovery_kernel().resolve(DaemonPackageHandoverRecovery)
             incident = (args.incident_mutation, args.incident_request, args.incident_failure)
@@ -186,13 +205,18 @@ def main(argv: list[str] | None = None) -> int:
         else:
             result = service.restore(args.transaction, args.confirm)
         sys.stdout.write(result.model_dump_json(indent=2) + "\n")
-    except (HeinzelError, OSError, ValueError, TypeError, KeyError):
-        sys.stderr.write(
-            "Package handover recovery refused: the required evidence is unavailable or changed. "
-            "If a confirmation was interrupted, inspect daemon status and preserved evidence.\n"
-            if args.command == "package-handover"
-            else "Legacy daemon recovery refused: authority is unknown, changed or requires explicit recovery.\n"
-        )
+    except (HeinzelError, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        messages = {
+            "interrupted-update": (
+                "Interrupted update assessment refused: the required evidence is unavailable or changed.\n"
+            ),
+            "package-handover": (
+                "Package handover recovery refused: the required evidence is unavailable or changed. "
+                "If a confirmation was interrupted, inspect daemon status and preserved evidence.\n"
+            ),
+        }
+        default = "Legacy daemon recovery refused: authority is unknown, changed or requires explicit recovery.\n"
+        sys.stderr.write(messages.get(args.command, default))
         return 1
     return 0
 

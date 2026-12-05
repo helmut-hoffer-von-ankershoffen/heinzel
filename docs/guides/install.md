@@ -245,7 +245,15 @@ the same serving implementation with a deprecation hint. New scripts and applica
 
 ## Uninstall offline
 
-For a verified standard installation, run `hz system uninstall`.
+For a verified standard installation, run `hz system uninstall`. At a terminal it first lists what it removes and
+what stays, with the folders of your data, state, logs, cache and configuration, and asks before it stops anything;
+`--yes` skips the question. `hz system uninstall --dry-run` shows the same list and changes nothing. Scripts, agents and
+`--json` or `--format json` calls are never asked and print only the observed result on stdout. Add `--yes` to
+scripts now: without it they get a notice on stderr, and from 0.10 they are refused.
+
+The desktop app is not removed and stops working without the tool: run `hz app uninstall` first. Agent skills go with
+`hz system agent uninstall`, also before the tool. Afterwards the summary names each folder that was kept.
+
 It needs no network or running web UI. Your logged-in user service manager must be available: it stops only the installation's verified owned web, daemon and calendar-reminder jobs across all recorded profiles, then removes its uv tool
 and command scripts. Your data, configuration, agent skills, notifier and private recovery history stay.
 
