@@ -65,7 +65,6 @@ tests = [
     "tests/unit/heads/standard_install_lifecycle_test.py",
     "tests/unit/heads/launcher_test.py",
     "tests/unit/heads/web_supervision_test.py",
-    "tests/fixtures/web-launcher-history/**",
 ]
 package = "heinzel.modules.system.lifecycle"
 adapters_only = true
