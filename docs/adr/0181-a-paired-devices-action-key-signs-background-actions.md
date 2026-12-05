@@ -48,6 +48,9 @@ be replayed from a log.
   own token (not the session token, not the CLI, and only for the web head's audience), and records that paired
   device as the key's parent. A registration without the key removes it. A key another paired device registered is
   replaced only once its parent no longer stands or the key expired.
+- Settings > Notifications has one switch on a registered device, "Answer from notifications on this device" (on by
+  default, kept by the page on that device): off, the page registers without `notice.reply` and `notice.decide`, and
+  without the key when no other scope is left.
 - Signed requests go to `POST /api/_web/device-action/{name}`, outside the API's bearer middleware; a bearer neither
   helps nor hurts. An action with a preview feature of its own (the meeting countdown, scope `attention`,
   `attention_countdown`) is switched by that feature instead of `push_notices`, under the same checks; with `push_notices`

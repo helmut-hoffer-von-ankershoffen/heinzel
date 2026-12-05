@@ -10,6 +10,7 @@ import { deviceToken } from "@/api/token";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { Switch } from "@/layout/SettingControls";
+import { answersFromNotifications, chosenScopes, isNoticeScope, setAnswersFromNotifications } from "./noticeAnswers";
 
 const KINDS = ["draft", "heinzel", "failed", "doctor", "release", "plugin", "calendar"] as const;
 type Kind = (typeof KINDS)[number];
@@ -37,6 +38,7 @@ export const askPush = (bridge: PushBridge, action: "enable" | "status") =>
  * takes a key only from a paired device (ADR 0181), also while this tab was opened with `hz ui`'s link.
  */
 export function registerPush(body: Registration) {
+  // Decided by what the app gave: removing a key hz holds needs the paired token that registered it, too.
   const device = body.action_key ? deviceToken() : null;
   const asPaired = {
     onRequest({ request }: { request: Request }) {
@@ -44,7 +46,9 @@ export function registerPush(body: Registration) {
       return request;
     },
   };
-  return unwrap(api.POST("/system/notify/push-register", { body, ...(device && { middleware: [asPaired] }) }));
+  return unwrap(
+    api.POST("/system/notify/push-register", { body: chosenScopes(body), ...(device && { middleware: [asPaired] }) }),
+  );
 }
 
 /** Whether the app answered with what this device registers (and not a problem, or null while it is off). */
@@ -94,12 +98,16 @@ export function PushSettings() {
     },
     onError: (error) => setProblem(error.message),
   });
-  // This device's own id while push is on here: removing it also forgets its key in the app.
+  // This device's own id while push is on here (removing it also forgets its key in the app), and whether the app
+  // offers to answer from notifications: only with an action key, which it gives a paired page alone.
   const own = useQuery({
     queryKey: keys.system.notify.thisDevice,
     queryFn: async () => {
-      const answer = await nativePush()?.({ action: "status" });
-      return isRegistration(answer) ? answer.device : null;
+      const bridge = nativePush();
+      const answer = bridge && (await askPush(bridge, "status"));
+      if (!isRegistration(answer)) return null;
+      const answers = Boolean(answer.action_key && answer.action_scopes?.some(isNoticeScope));
+      return { device: answer.device, answers };
     },
     enabled: nativePush() !== undefined,
   });
@@ -107,7 +115,7 @@ export function PushSettings() {
     mutationFn: async (device: string | null) => {
       let target = device;
       // This device switching itself off: its app drops the id, so hz doesn't refuse it later.
-      const self = device === null || device === own.data;
+      const self = device === null || device === own.data?.device;
       if (self) {
         const answer = await nativePush()?.({ action: "disable" });
         const problem = problemOf(answer);
@@ -128,6 +136,26 @@ export function PushSettings() {
     onSuccess: update,
     onError: (error) => setProblem(error.message),
   });
+  const [answers, setAnswers] = useState(answersFromNotifications);
+  const answer = useMutation({
+    mutationFn: async (on: boolean) => {
+      const bridge = nativePush();
+      if (!bridge) throw new Error(t("push.useApp"));
+      setAnswersFromNotifications(on);
+      setAnswers(on);
+      const registration = await askPush(bridge, "status");
+      if (!isRegistration(registration)) throw new Error(problemOf(registration) || t("push.useApp"));
+      return registerPush(registration);
+    },
+    onMutate: () => setProblem(""),
+    onSuccess: update,
+    // hz still holds what it had: show that.
+    onError: (error, on) => {
+      setAnswersFromNotifications(!on);
+      setAnswers(!on);
+      setProblem(error.message);
+    },
+  });
   const data = status.data;
   if (!data?.feature) return null;
   const toggle = (key: string, on: boolean) =>
@@ -135,7 +163,7 @@ export function PushSettings() {
       { key: `system.notify.${key}`, value: on ? "true" : "false" },
       { onSettled: () => client.invalidateQueries({ queryKey: keys.system.notify.push }) },
     );
-  const busy = save.isPending || register.isPending || forget.isPending || allow.isPending;
+  const busy = save.isPending || register.isPending || forget.isPending || allow.isPending || answer.isPending;
   return (
     <section aria-labelledby={headingId} className="mt-6 min-w-0">
       <h4 id={headingId} className="mb-1 text-ui-sm text-muted-foreground">
@@ -163,6 +191,7 @@ export function PushSettings() {
           ))}
         </ul>
       )}
+      {data.on && own.data?.answers && <AnswerRow on={answers} disabled={busy} onToggle={(on) => answer.mutate(on)} />}
       <h5 className="mt-4 text-ui-sm text-muted-foreground">{t("push.devices")}</h5>
       {data.devices.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("push.none")}</p>
@@ -173,7 +202,12 @@ export function PushSettings() {
               key={device.device}
               className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/70 py-2"
             >
-              <span className="min-w-0 flex-1 break-words text-ui">{device.name}</span>
+              <span className="min-w-0 flex-1 break-words text-ui">
+                {device.name}
+                {device.actions?.some(isNoticeScope) && (
+                  <span className="block text-sm text-muted-foreground">{t("push.answers")}</span>
+                )}
+              </span>
               <span className="text-sm text-muted-foreground">{t(`push.platform.${device.platform}`)}</span>
               <Button
                 variant="ghost"
@@ -232,6 +266,24 @@ export function PushSettings() {
         </p>
       )}
     </section>
+  );
+}
+
+function AnswerRow({ on, disabled, onToggle }: { on: boolean; disabled: boolean; onToggle: (on: boolean) => void }) {
+  const labelId = useId();
+  const helpId = useId();
+  return (
+    <div className="flex items-center gap-6 border-b border-border/70 py-3">
+      <div className="min-w-0 flex-1">
+        <p id={labelId} className="text-ui">
+          {t("push.answer")}
+        </p>
+        <p id={helpId} className="mt-0.5 text-sm text-muted-foreground">
+          {t("push.answerHelp")}
+        </p>
+      </div>
+      <Switch labelledBy={labelId} on={on} disabled={disabled} onToggle={() => onToggle(!on)} />
+    </div>
   );
 }
 

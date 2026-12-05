@@ -168,6 +168,10 @@ export const notify = {
   "push.kind.release": "New releases",
   "push.kind.plugin": "Plugin notices",
   "push.kind.calendar": "Calendar reminders",
+  "push.answer": "Answer from notifications on this device",
+  "push.answerHelp":
+    "Reply to a Heinzel from its notification, after unlocking the device. Drafts to approve open Heinzel for review.",
+  "push.answers": "Can answer from notifications",
   "push.devices": "Devices",
   "push.none": "No device gets pushes yet.",
   "push.platform.ios": "iPhone or iPad",

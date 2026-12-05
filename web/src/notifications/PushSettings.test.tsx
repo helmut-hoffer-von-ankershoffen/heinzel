@@ -68,6 +68,7 @@ const call = (calls: Request[], path: string) => calls.find((request) => new URL
 
 afterEach(() => {
   delete (window as Window & { heinzelDesktop?: unknown }).heinzelDesktop;
+  localStorage.clear();
 });
 
 describe("PushSettings", () => {
@@ -199,5 +200,68 @@ describe("PushSettings", () => {
     await user.click(await screen.findByRole("button", { name: "Push to this device" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Notifications are off.");
     expect(call(calls, "/api/system/notify/push-register")).toBeUndefined();
+  });
+
+  const KEYED = {
+    ...REGISTRATION,
+    device: PHONE.device,
+    action_key: "B".repeat(43),
+    action_scopes: ["attention", "notice.reply", "notice.decide"],
+  };
+  const ANSWER = "Answer from notifications on this device";
+  const sentScopes = async (calls: Request[]) => {
+    const sent = calls.filter((request) => new URL(request.url).pathname === "/api/system/notify/push-register");
+    return Promise.all(sent.map(async (request) => (await request.clone().json()).action_scopes));
+  };
+
+  it("switches answering from notifications off and on for this device, keeping the countdown's scope", async () => {
+    localStorage.setItem("hz.device", "hzd_paired");
+    Object.assign(window, { heinzelDesktop: { push: vi.fn(async () => KEYED) } });
+    const { calls, user, container } = show({ devices: [{ ...PHONE, actions: ["attention", "notice.reply"] }] });
+    const toggle = await screen.findByRole("switch", { name: ANSWER });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Can answer from notifications")).toBeInTheDocument();
+    expect(screen.getByText(/Drafts to approve open Heinzel for review/)).toBeInTheDocument();
+    await expectAccessible(container);
+    await user.click(toggle);
+    await waitFor(async () => expect(await sentScopes(calls)).toEqual([["attention"]]));
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    const sent = call(calls, "/api/system/notify/push-register");
+    expect(sent?.headers.get("Authorization")).toBe("Bearer hzd_paired");
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await user.click(toggle);
+    await waitFor(async () => expect(await sentScopes(calls)).toEqual([["attention"], KEYED.action_scopes]));
+  });
+
+  it("sends no action key when answering is off and no other scope is left", async () => {
+    localStorage.setItem("hz.device", "hzd_paired");
+    const only = { ...KEYED, action_scopes: ["notice.reply"] };
+    Object.assign(window, { heinzelDesktop: { push: vi.fn(async () => only) } });
+    const { calls, user } = show();
+    await user.click(await screen.findByRole("switch", { name: ANSWER }));
+    await waitFor(() => expect(call(calls, "/api/system/notify/push-register")).toBeDefined());
+    const sent = call(calls, "/api/system/notify/push-register");
+    const body = sent && (await sent.clone().json());
+    expect(body).not.toHaveProperty("action_key");
+    expect(body).not.toHaveProperty("action_scopes");
+    expect(sent?.headers.get("Authorization")).toBe("Bearer hzd_paired");
+  });
+
+  it("keeps the switch as it was when this device can't register", async () => {
+    let asked = 0;
+    const push = vi.fn(async () => (asked++ === 0 ? KEYED : { problem: "Notifications are off." }));
+    Object.assign(window, { heinzelDesktop: { push } });
+    const { user } = show();
+    await user.click(await screen.findByRole("switch", { name: ANSWER }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Notifications are off.");
+    expect(screen.getByRole("switch", { name: ANSWER })).toHaveAttribute("aria-checked", "true");
+    expect(localStorage.getItem("hz.push.answer")).toBeNull();
+  });
+
+  it("offers no answering switch while the app gives no action key", async () => {
+    Object.assign(window, { heinzelDesktop: { push: vi.fn(async () => ({ ...REGISTRATION, device: PHONE.device })) } });
+    show({ devices: [PHONE] });
+    expect(await screen.findByRole("button", { name: "Stop pushing to this device" })).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: ANSWER })).toBeNull();
   });
 });
