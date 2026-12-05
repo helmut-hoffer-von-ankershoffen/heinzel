@@ -224,7 +224,7 @@ def _decide(
         records[item.id] = record.model_copy(update={"draft": None})
         return item, taken
     if drafted and event is not None:
-        draft = compose(request.act, request.minutes, item, event)
+        draft = compose(request.act, request.minutes, item, event, now)
         records[item.id] = record.model_copy(update={"draft": draft})
         return AttentionAnswer(status=HTTPStatus.OK, body={**conflict.body, "draft": draft.shown()})
     _change(records, folder, item, _applied(item, record.state, request, now))

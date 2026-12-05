@@ -342,6 +342,13 @@ def _drafted(world: World, item: dict, act: str, **fields: object) -> dict:
     return body["draft"]
 
 
+def _drafted_again(world: World, item: dict, act: str, **fields: object) -> dict:
+    answer = world.act(item, act, **fields)
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["object"] == item
+    return answer.json()["draft"]
+
+
 def test_running_late_sends_only_the_approved_message(writable):
     writable.events = [_meeting("next", 3, 30)]
     item = writable.read()
@@ -402,6 +409,34 @@ def test_stay_longer_tells_the_next_organiser_after_approval(writable):
     assert body["sent"] is True
     assert (body["object"]["target"] - item["target"], body["object"]["told"]) == (600, True)
     assert writable.mailed == [(["other@example.com"], "Joining 10 min late: next", draft["text"])]
+
+
+def test_the_message_names_the_whole_delay_after_the_start(writable):
+    writable.events = [_meeting("next", 0, 30)]
+    writable.now = BOUNDARY + timedelta(minutes=3)
+    item = writable.read()
+    draft = _drafted(writable, item, "late", minutes=5)
+    assert draft["subject"] == "Running 8 min late: next", "three minutes are gone already"
+    assert draft["text"] == "I'm running 8 min late for next. Please start without me."
+    told = writable.act(item, "approve", draft=draft["id"]).json()["object"]
+    assert told["target"] - told["next_start"] == 480
+    again = _drafted_again(writable, told, "late", minutes=2)
+    assert again["text"] == "I'm running 10 min late for next. Please start without me."
+
+
+def test_staying_into_a_gap_does_not_claim_a_delay(writable):
+    writable.events = [_meeting("current", -30, -5), _meeting("next", 0, 30)]
+    writable.now = BOUNDARY - timedelta(minutes=8)
+    item = writable.read()
+    assert (item["mode"], item["next_start"] - item["target"]) == ("meet-follow", 300)
+    draft = _drafted(writable, item, "extend", minutes=5)
+    assert (draft["subject"], draft["text"]) == (
+        "Joining at the last minute: next",
+        "current is running over. I'll join next at the last minute.",
+    )
+    assert _drafted(writable, item, "extend", minutes=10)["text"] == (
+        "current is running over. I'll join next about 5 min late."
+    )
 
 
 def test_a_draft_goes_stale_with_the_calendar(writable):
