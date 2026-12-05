@@ -6,6 +6,7 @@ import type { SchemaAccessList, SchemaAccessOption } from "@/api/client";
 import { config, shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
+import { plainModelName } from "./AiAccessSetting";
 
 // The restart itself is the lifecycle controller's, tested on its own: here it runs the install and tells its phases.
 vi.mock("@/features/runtime/lifecycle/controller", async (importOriginal) => ({
@@ -301,6 +302,13 @@ describe("AI access", () => {
       "anthropic:claude-opus-5-5",
       "openai:gpt-5",
     ]);
+    expect([...(list?.querySelectorAll("option") ?? [])].map((entry) => entry.getAttribute("label"))).toEqual([
+      "Claude Opus 5.5",
+      "GPT-5",
+    ]);
+    expect(plainModelName("anthropic:claude-sonnet-4-5-20250929")).toBe("Claude Sonnet 4.5 (20250929)");
+    expect(plainModelName("openai:gpt-5-mini")).toBe("GPT-5 mini");
+    expect(plainModelName("team/llama3.1:8b")).toBeUndefined();
     await user.type(field, "openai:my-own-model");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await within(dialog).findByText("Saved. Restart Heinzel before testing these settings.");
