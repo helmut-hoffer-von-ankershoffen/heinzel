@@ -272,6 +272,40 @@ def test_a_calendar_change_raises_the_revision(world):
     assert world.act(first, "mute", on=True).status_code == 409
 
 
+def test_mute_and_not_for_this_event_survive_a_meeting_moved_by_minutes(world):
+    world.events = [_meeting("next", 3, 30)]
+    quiet = world.done(world.done(world.read(), "mute", on=True), "skip", on=True)
+    world.events = [_meeting("next", 5, 30)]
+    moved = world.read()
+    assert moved["id"] != quiet["id"]
+    assert (moved["muted"], moved["skip"], moved["target"] - quiet["target"]) == (True, True, 120)
+    assert world.read() == moved
+    assert world.done(moved, "skip", on=False)["skip"] is False
+    world.events = [_meeting("next", 3, 30)]
+    back = world.read()
+    assert (back["id"], back["muted"], back["skip"]) == (quiet["id"], True, False), "the latest answer travels"
+    assert back["rev"] > quiet["rev"], "a device holding the first object's revision is stale"
+    world.events = [_meeting("next", 25, 60)]
+    world.now = BOUNDARY + timedelta(minutes=16)
+    assert world.read()["muted"] is False, "moved far: a new meeting"
+    world.events = [_meeting("other", 25, 60)]
+    assert world.read()["muted"] is False
+
+
+def test_told_survives_a_moved_meeting_and_its_draft_does_not(writable):
+    writable.events = [_meeting("next", 3, 30)]
+    item = writable.read()
+    draft = _drafted(writable, item, "late", minutes=5)
+    told = writable.act(item, "approve", draft=draft["id"]).json()["object"]
+    pending = _drafted_again(writable, told, "late", minutes=2)
+    writable.events = [_meeting("next", 1, 30)]
+    moved = writable.read()
+    assert moved["id"] != told["id"]
+    assert (moved["told"], moved["target"], moved["next_start"]) == (True, told["target"], told["next_start"] - 120)
+    assert writable.act(moved, "approve", draft=pending["id"]).status_code == 409
+    assert len(writable.mailed) == 1
+
+
 def test_gonext_then_join(world):
     world.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
     going = world.done(world.read(), "gonext")

@@ -37,6 +37,7 @@ from heinzel.services.core._attention import (
     Done,
     Object,
     State,
+    anchor,
     plan,
     upcoming,
 )
@@ -47,6 +48,8 @@ AROUND = timedelta(hours=1)
 KEEP = timedelta(days=1)
 """An object's record not served this long is dropped."""
 TOUCH = timedelta(hours=1)
+MOVED = 15 * 60
+"""A meeting whose start moved by at most this many seconds is still the same meeting to the person."""
 LOCK_WAIT = 2.0
 """Seconds a request waits for the store while another device's request holds it; each holds it for an instant."""
 
@@ -122,6 +125,9 @@ class _Record(BaseModel):
     touched: datetime
     draft: Draft | None = None
     """What the person was shown and may approve; taken out before it is carried out."""
+    anchor: str = ""
+    """A digest of the meeting without its start time, and that start: what finds the record of a moved meeting."""
+    start: int = 0
 
 
 _RECORDS = TypeAdapter(dict[str, _Record])
@@ -303,11 +309,16 @@ def _current(
     seen = _seen(item)
     record = records.get(item.id)
     if record is None:
-        record = _Record(state=State(id=item.id), seen=seen, touched=now)
+        name, start = anchor(found.events, now, item.id, provider=found.provider) or ("", 0)
+        records[item.id] = _Record(state=State(id=item.id), seen=seen, touched=now, anchor=name, start=start)
+        if _inherited(records, item.id):
+            return _current(found, records, folder, now, writes)  # planned again, with what the person had set
+        record = records[item.id]
     elif record.seen != seen:
         # An empty `seen` follows an action, which has raised `rev` itself. A draft is for one revision only.
         rev = record.state.rev + bool(record.seen)
-        record = _Record(state=record.state.model_copy(update={"rev": rev}), seen=seen, touched=now)
+        state = record.state.model_copy(update={"rev": rev})
+        record = record.model_copy(update={"state": state, "seen": seen, "touched": now, "draft": None})
     elif now - record.touched > TOUCH:
         record = record.model_copy(update={"touched": now})
     if item.done is not None and record.state.done is None:  # missed: the planner's word, kept once
@@ -316,6 +327,34 @@ def _current(
     records[item.id] = record
     event = upcoming(found.events, now, item.id, provider=found.provider)
     return _offered(item.model_copy(update={"rev": record.state.rev}), event, writes), event
+
+
+def _inherited(records: dict[str, _Record], key: str) -> bool:
+    """Move mute, skip and a told time to the new record `key` from the record of the same meeting before it moved.
+
+    An object's id holds its meeting's start, so a moved meeting is a new object. Its draft and anything it finished
+    stay behind: the old record is dropped, so the latest answer is the one that travels.
+    """
+    new = records[key]
+    old = next(
+        (
+            name
+            for name, record in records.items()
+            if name != key
+            and new.anchor
+            and record.anchor == new.anchor
+            and abs(record.start - new.start) <= MOVED
+            and record.state.done is None
+            and _acted(record.state)
+        ),
+        None,
+    )
+    if old is None:
+        return False
+    state = records.pop(old).state
+    kept = {"id": key, "rev": state.rev + 1, "target": state.target if state.told else None}
+    records[key] = new.model_copy(update={"state": state.model_copy(update=kept)})
+    return True
 
 
 @contextmanager

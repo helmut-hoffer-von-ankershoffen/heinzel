@@ -158,11 +158,30 @@ def upcoming(events: list[Event], now: datetime, key: str, *, provider: str = ""
     Raises:
         ValueError: If now is not timezone-aware.
     """
+    found = _boundary(events, now, key, provider)
+    return None if found is None else found.upcoming
+
+
+def anchor(events: list[Event], now: datetime, key: str, *, provider: str = "") -> tuple[str, int] | None:
+    """A name for the boundary `key` that a new start time doesn't change, and its meeting's start in epoch seconds.
+
+    Raises:
+        ValueError: If now is not timezone-aware.
+    """
+    found = _boundary(events, now, key, provider)
+    own = found and (found.current or found.upcoming)
+    if not found or not own:
+        return None
+    identity = f"{provider}\0{own.id}\0{'end' if found.current else 'start'}"
+    return hashlib.sha256(identity.encode()).hexdigest()[:16], int(own.start.timestamp())
+
+
+def _boundary(events: list[Event], now: datetime, key: str, provider: str) -> _Boundary | None:
     if now.tzinfo is None or now.utcoffset() is None:
         msg = "now must have a timezone"
         raise ValueError(msg)
     found = (b for b in _boundaries(_meetings(events), now.astimezone(UTC), provider) if b.key == key)
-    return next((boundary.upcoming for boundary in found), None)
+    return next(found, None)
 
 
 def stage(item: Object, now: datetime) -> int:
