@@ -179,7 +179,7 @@ useless without the device's key. A device without the key or scope gets the not
   same message). Acceptance is the answer; the turn runs after it.
 - Decide (`{grant, decision, digest}`): offered only when the notice's source can show exact terms. The payload carries
   `digest` and `direct`, and the complete `terms` only when they fit in 1,400 bytes; terms are never cut. **The
-  `direct` rule** (owner, 2026-12-05): Approve acts from the notification, after device unlock, only with a `direct`
+  `direct` rule** (owner): Approve acts from the notification, after device unlock, only with a `direct`
   grant; otherwise it opens the review. Reject is always allowed. hz reads the terms again before acting: a digest other
   than the one granted and sent answers `refused` (409) and nothing is decided; the decision goes through the source's
   own human approval path with the actor "paired device NAME, from a notification".
