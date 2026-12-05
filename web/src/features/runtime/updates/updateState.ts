@@ -27,6 +27,9 @@ export type Row = {
   logs?: boolean;
 };
 
+/** How a check the person asked for ended: it looked, only partly got answers, or the server did not look again. */
+export type Checked = "done" | "partial" | "skipped";
+
 export type Inputs = {
   status: UpdateStatus | undefined;
   /** The release-status request failed, as opposed to not having answered yet. */
@@ -38,6 +41,8 @@ export type Inputs = {
   phase: string | null;
   message: string | null;
   problem: string | null;
+  /** The check the person just asked for, until it is old news. */
+  checked?: Checked | null;
 };
 
 export type View = {
@@ -73,6 +78,13 @@ export function whenText(date: Date, now: Date): string {
   const time = date.toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   if (date.toDateString() === now.toDateString()) return time;
   return `${date.toLocaleDateString("en", { month: "short", day: "numeric" })}, ${time}`;
+}
+
+/** The pane's first line after "Check for updates". */
+function checkedText(checked: Checked, plan: AutoUpdateStatus | undefined, now: Date): string {
+  if (checked !== "skipped") return t(checked === "done" ? "updates.checkedNow" : "updates.checkedPartly");
+  const last = parse(plan?.checked_at);
+  return last ? t("updates.checkSkipped", { when: whenText(last, now) }) : t("updates.checkNotRun");
 }
 
 const wherePhrase = (hold: PluginHold): string =>
@@ -213,6 +225,7 @@ export function describe(input: Inputs): View {
     plugins.length === 0 &&
     holds.length === 0;
   if (allCurrent && rows.length === 1 && rows[0]?.id === "core") rows[0].tone = "ok";
+  if (input.checked) rows.unshift({ id: "checked", tone: "off", text: checkedText(input.checked, plan, now) });
 
   // Heinzel is confirmed current but something else is not: the Heinzel line keeps its own, honest colour.
   const tone: State = input.problem ? "bad" : count > 0 ? "warn" : allCurrent ? "ok" : "off";

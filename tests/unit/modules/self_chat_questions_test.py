@@ -270,7 +270,7 @@ def test_the_wait_for_a_hung_adapter_is_bounded_in_real_time_on_a_slow_runner(wo
     channel = SelfChat(adapter="acmechat", notifies=True, asks=True, build=lambda: inbox)
 
     def slow(*_args):  # a slow runner: reading the app's events takes far longer than one poll
-        time.sleep(scaled(0.15))
+        time.sleep(relay_module.POLL * 7)  # in polls, not runner time: scaled, one overshoot ate the bound's margin
         return False
 
     monkeypatch.setattr(relay, "answered_after", slow)

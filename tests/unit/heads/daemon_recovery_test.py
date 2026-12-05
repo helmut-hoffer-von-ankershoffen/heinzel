@@ -291,6 +291,49 @@ def test_directory_entry_replacement_during_read_is_refused(monkeypatch, tmp_pat
         head._standard_receipt(data)
 
 
+@pytest.mark.parametrize("level", ["ancestor", "data"])
+@pytest.mark.parametrize("change", ["sibling", "writable", "link"])
+def test_directory_revalidation_ignores_new_entries_and_refuses_a_changed_directory(
+    monkeypatch, tmp_path, level, change
+):
+    """The change lands between the descriptor and the name reading of the directory under revalidation."""
+    import os
+
+    from heinzel import HeinzelError
+
+    parent = tmp_path / "parent"
+    parent.mkdir(mode=0o755)
+    data = parent / "data"
+    data.mkdir(mode=0o755)
+    receipt = data / "standard-app.json"
+    receipt.write_bytes(b"secret")
+    receipt.chmod(0o600)
+    changed = parent if level == "ancestor" else data
+    original = os.stat
+    applied = []
+
+    def change_before_name_reading(path, *args, **kwargs):
+        if path == changed.name and kwargs.get("dir_fd") is not None and not applied:
+            applied.append(change)
+            if change == "sibling":
+                (changed / "sibling").mkdir()
+            elif change == "writable":
+                changed.chmod(0o777)
+            else:
+                moved = changed.with_name("moved")
+                changed.rename(moved)
+                changed.symlink_to(moved, target_is_directory=True)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(head.os, "stat", change_before_name_reading)
+    if change == "sibling":
+        assert head._standard_receipt(data) == b"secret"
+    else:
+        with pytest.raises(HeinzelError, match="directory changed"):
+            head._standard_receipt(data)
+    assert applied == [change]
+
+
 def test_package_handover_uses_only_its_candidate_recovery_port(monkeypatch, capsys):
     from types import SimpleNamespace
 

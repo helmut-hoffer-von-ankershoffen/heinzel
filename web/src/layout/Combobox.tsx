@@ -3,6 +3,7 @@
 // it holds is always shown as it is, listed or not, and nothing is handed back until the person takes something.
 import { useId, useMemo, useRef, useState } from "react";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
+import { StableInput } from "@/components/StableInput";
 import { cn } from "@/lib/utils";
 
 export type ComboOption = { value: string; label?: string };
@@ -86,7 +87,7 @@ export function Combobox({
   };
   return (
     <div className={cn("relative min-w-0", className)}>
-      <input
+      <StableInput
         ref={input}
         id={id}
         role="combobox"
@@ -103,9 +104,9 @@ export function Combobox({
         disabled={disabled}
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}
-        onChange={(event) => {
-          setText(event.target.value);
-          onInput?.(event.target.value);
+        onValue={(typed) => {
+          setText(typed);
+          onInput?.(typed);
           setOpen(true);
           setActive(-1);
         }}

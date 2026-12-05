@@ -492,6 +492,8 @@ private final class MacStatusMenu {
     var pending: NativeRoute?
     var workspaces: [RecentWorkspace] = []
     var selectedWorkspace: String?
+    var thisMacSelected = false
+    var thisMacTitle = "This Mac"
     var canSwitchWorkspace = false
     var connectionAvailable = false
     var pendingWorkspace: MacWorkspaceChoice?
@@ -516,8 +518,7 @@ private struct MacWorkspaceSwitcher: View {
 
     var body: some View {
         Button { select(.local) } label: {
-            Label("This Mac", systemImage: menu.selectedWorkspace.flatMap({ URL(string: $0) })?.scheme == "http"
-                  ? "checkmark" : "desktopcomputer")
+            Label(menu.thisMacTitle, systemImage: menu.thisMacSelected ? "checkmark" : "desktopcomputer")
         }
         ForEach(menu.workspaces.filter { URL(string: $0.address)?.scheme != "http" }) { item in
             Button { select(.recent(item.address)) } label: {
@@ -668,8 +669,7 @@ private struct MacStatusMenuView: View {
         }
         .padding(16)
         }
-        .frame(width: 380)
-        .frame(maxHeight: 640)
+        .menuBarPanelFrame()
         .onAppear { MacMenuHostSource.scheduler.setVisible(true, surface: visibilityID); menu.restart(); menu.prepareQuickChat?(); menu.preferences.refreshLogin() }
         .onDisappear { MacMenuHostSource.scheduler.setVisible(false, surface: visibilityID) }
     }
@@ -832,6 +832,8 @@ struct ConnectionView: View {
     @AppStorage(CloudSyncPreference.key) private var syncWorkspaceSignIn = true
     @AppStorage("cloudPublishNoticeShown") private var cloudPublishNoticeShown = false
     @AppStorage("publishedWorkspaceOrigin") private var publishedWorkspaceOrigin = ""
+    @AppStorage(ThisMacIdentity.ownOriginKey) private var ownWorkspaceOrigin = ""
+    @State private var originsReachedHere: Set<String> = []
     @State private var syncStatus: String?
     private let offersCloudSignIn = CloudSignInCapability.enabled(Bundle.main.infoDictionary)
     #endif
@@ -868,6 +870,7 @@ struct ConnectionView: View {
     @State private var directoryClock = Date()
     @State private var recoveryRestart = WorkspaceRecoveryRestart()
     @State private var connectFlow: WorkspaceConnectFlow?
+    @State private var siteDataRemoval: Task<Void, Never>?
     private var directoryResults: [URL: WorkspaceHostProbe] { directoryLedger.freshResults(now: directoryClock) }
     @State private var directoryHasNetwork: Bool?
     @State private var directoryRevision = 0
@@ -1008,8 +1011,10 @@ struct ConnectionView: View {
     }
 
     private func refreshWorkspaceMenu() {
-        statusMenu.workspaces = recentWorkspaces
+        statusMenu.workspaces = thisMac.others(recentWorkspaces)
         statusMenu.selectedWorkspace = confirmedOrigin?.absoluteString
+        statusMenu.thisMacSelected = confirmedOrigin.map { $0.scheme == "http" || thisMac.contains($0.absoluteString) } ?? false
+        statusMenu.thisMacTitle = Self.machineName.map { $0 + " (This Mac)" } ?? "This Mac"
         statusMenu.canSwitchWorkspace = canSwitchWorkspaceFromMenu
     }
 
@@ -1028,6 +1033,8 @@ struct ConnectionView: View {
         switch choice {
         case .local:
             if endpoint?.origin.scheme == "http", loadFailure == nil, service.recovery == nil { return }
+            // A working session through this Mac's own address is not switched under the user.
+            if let own = ownAddressSession, confirmedOrigin == own, loadFailure == nil, remoteRecovery == nil { return }
             showConnection = false
             if await startLocal() == false {
                 var presentation = MacWorkspaceSwitchState(
@@ -1114,6 +1121,9 @@ struct ConnectionView: View {
         }, isCurrent: { probe == directoryProbe }) { origin, result, at in
             directoryLedger.record(result, for: origin, at: at)
             directoryClock = at
+            #if os(macOS)
+            observeThisMac(origin, probe: result)
+            #endif
         }
         directoryClock = .now
         await readLiveVersions(probe.origins, using: session, force: forceVersions)
@@ -1254,8 +1264,15 @@ struct ConnectionView: View {
         attemptedCloudSignIns.removeValue(forKey: item.address)
         if connectFlow?.address == item.address { connectFlow = nil }
         let others = recentWorkspaces.compactMap { URL(string: $0.address)?.host() }
-        if let host = URL(string: item.address)?.host() {
-            Task { await Self.removeSiteData(host: host, keeping: others) }
+        if let removed = Endpoint(item.address), let host = removed.origin.host() {
+            _ = PushNotifications.shared.disable(scope: WorkspaceNotifications.shared.scope(for: removed))
+            let earlier = siteDataRemoval
+            siteDataRemoval = Task {
+                await earlier?.value
+                await Self.removeSiteData(host: host, keeping: others)
+                // The record above stays when another workspace shares its domain (two Macs on one tailnet).
+                await WorkspaceOriginStorage.clear(removed.origin)
+            }
         }
         if item.source == .iCloud { refreshSyncedWorkspaces() }
     }
@@ -1698,6 +1715,15 @@ struct ConnectionView: View {
             }
         }
         #if os(macOS)
+        .task(id: service.publishingSession) {
+            guard let session = service.publishingSession else { return }
+            while !Task.isCancelled {
+                let origin = await session.ownSharingOrigin(previous: ownWorkspaceOrigin)
+                guard !Task.isCancelled else { return }
+                if origin != ownWorkspaceOrigin { ownWorkspaceOrigin = origin }
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
+        }
         .task(id: syncWorkspaceSignIn ? service.publishingSession : nil) {
             await publishLocalSignIn()
         }
@@ -1764,21 +1790,24 @@ struct ConnectionView: View {
     var body: some View {
         lifecycleContent
         .task(id: scenePhase == .active) {
+            // Older results expire by age, so coming back keeps what is still fresh instead of blanking the list.
             directoryHasNetwork = nil
-            directoryLedger.reset()
             guard scenePhase == .active else { return }
+            var network = WorkspaceNetworkPath()
             let monitor = NWPathMonitor()
             defer { monitor.cancel() }
             for await path in monitor {
                 guard !Task.isCancelled else { return }
-                directoryLedger.reset()
-                switch path.status {
-                case .satisfied: directoryHasNetwork = true
-                case .unsatisfied: directoryHasNetwork = false
-                case .requiresConnection: directoryHasNetwork = nil
-                @unknown default: directoryHasNetwork = nil
+                let available: Bool? = switch path.status {
+                case .satisfied: true
+                case .unsatisfied: false
+                case .requiresConnection: nil
+                @unknown default: nil
                 }
-                directoryRevision &+= 1
+                let change = network.observe(available: available, interfaces: path.availableInterfaces.map(\.name))
+                if change.forgetResults { directoryLedger.reset() }
+                directoryHasNetwork = available
+                if change.probeAgain { directoryRevision &+= 1 }
             }
         }
         #if os(macOS)
@@ -1802,7 +1831,7 @@ struct ConnectionView: View {
                 first = false
                 // With no default path, make one bounded check per destination on
                 // discovery or path change. While the list is visible, check every 15 s:
-                // Online means a probe answered within the last 30 s.
+                // Online means a probe answered within the last 30 s, or its successor is still in flight.
                 guard directoryHasNetwork == true else { return }
                 do { try await Task.sleep(for: .seconds(WorkspaceReachabilityLedger.interval)) } catch { return }
             }
@@ -2493,24 +2522,25 @@ struct ConnectionView: View {
         }
     }
 
+    /// One list, each machine once: on the Mac this Mac first, then every other workspace by name.
     @ViewBuilder
     private var workspaceDirectoryRows: some View {
-        let rows = orderedWorkspaces
-        let addresses = RecentWorkspace.disambiguatingAddresses(for: rows, probes: directoryResults)
-        let cloudRows = rows.filter { $0.source == .iCloud }
-        let addedRows = rows.filter { $0.source != .iCloud }
+        #if os(macOS)
+        let rows = directoryEntries(thisMac.others(recentWorkspaces), taken: Self.machineName)
+        #else
+        let rows = directoryEntries(orderedWorkspaces)
+        #endif
         VStack(alignment: .leading, spacing: 8) {
             #if os(macOS)
-            directoryCard { localDirectoryRow }
+            directoryCard {
+                localDirectoryRow
+                ForEach(rows) { remoteDirectoryRow($0) }
+            }
+            #else
+            if !rows.isEmpty {
+                directoryCard { ForEach(rows) { remoteDirectoryRow($0) } }
+            }
             #endif
-            if !cloudRows.isEmpty {
-                WorkspaceDirectoryGroupHeading(title: "iCloud").padding(.top, 6)
-                directoryCard { ForEach(cloudRows) { remoteDirectoryRow($0, addresses: addresses) } }
-            }
-            if !addedRows.isEmpty {
-                WorkspaceDirectoryGroupHeading(title: "Added by you").padding(.top, 6)
-                directoryCard { ForEach(addedRows) { remoteDirectoryRow($0, addresses: addresses) } }
-            }
             #if os(iOS)
             if orderedWorkspaces.isEmpty && !cloudDirectoryUnavailable {
                 directoryCard {
@@ -2576,19 +2606,47 @@ struct ConnectionView: View {
         }
     }
 
+    private static let machineName = Host.current().localizedName
+
+    private var thisMac: ThisMacIdentity {
+        ThisMacIdentity(publishedOrigin: publishedWorkspaceOrigin, ownOrigin: ownWorkspaceOrigin,
+                        reachedHere: originsReachedHere)
+    }
+
+    /// The session or attempt that reaches this Mac through its private address instead of loopback.
+    private var ownAddressSession: URL? {
+        if let url = connectingOrigin, thisMac.contains(url.absoluteString) { return url }
+        guard let url = endpoint?.origin, url.scheme == "https", thisMac.contains(url.absoluteString) else { return nil }
+        return url
+    }
+
+    private func observeThisMac(_ origin: URL, probe: WorkspaceHostProbe) {
+        var identity = thisMac
+        identity.observe(origin.absoluteString, remoteAddress: probe.address, local: ThisMacIdentity.interfaceAddresses())
+        if originsReachedHere != identity.reachedHere { originsReachedHere = identity.reachedHere }
+    }
+
     @ViewBuilder
     private var localDirectoryRow: some View {
         let versions = recordedVersions
-        let localVersion = if let origin = endpoint?.origin, origin.scheme == "http" {
+        let remote = ownAddressSession
+        let localVersion = if let origin = remote ?? (endpoint?.origin.scheme == "http" ? endpoint?.origin : nil) {
             versions[origin.absoluteString]
         } else {
             WorkspaceVersionObservation.lastLocal(in: versions)
         }
-        let state = localRowState
-        let row = WorkspaceDirectoryRow(name: "This Mac", state: state,
+        let state: WorkspaceRowState = if let remote {
+            connectingOrigin == remote ? .connecting
+                : WorkspaceRowStatus.selected(recovery: remoteRecovery, loadFailure: loadFailure,
+                                              confirmed: confirmedOrigin == remote, network: routeAvailable(to: remote))
+        } else {
+            localRowState
+        }
+        let row = WorkspaceDirectoryRow(name: Self.machineName ?? "This Mac", state: state,
             version: localBackend?.version ?? localVersion?.version,
             versionNote: localBackend == nil ? localVersion.map(WorkspaceVersionLabel.note) : nil,
-            localBackend: true, removable: false, busy: connecting, open: {
+            cloud: syncWorkspaceSignIn && !publishedWorkspaceOrigin.isEmpty,
+            localBackend: remote == nil, thisMac: Self.machineName != nil, removable: false, busy: connecting, open: {
                 endConnectionAttempt(supersedeShortcut: true)
                 if state == .connected {
                     choosingWorkspace = false
@@ -2598,7 +2656,7 @@ struct ConnectionView: View {
                 }
             }, perform: { action in
                 switch action {
-                case .pause, .resume: localRecoveryControl?.toggle()
+                case .pause, .resume: if remote == nil { localRecoveryControl?.toggle() } else { toggleRecovery() }
                 case .disconnect, .remove: disconnect()
                 }
             })
@@ -2615,27 +2673,27 @@ struct ConnectionView: View {
         #endif
     }
 
-    private func remoteRowState(_ item: RecentWorkspace, origin url: URL) -> WorkspaceRowState {
-        if connectingOrigin == url { return .connecting }
-        if endpoint?.origin == url {
-            return WorkspaceRowStatus.selected(recovery: remoteRecovery, loadFailure: loadFailure,
-                                               confirmed: confirmedOrigin == url, network: routeAvailable(to: url))
-        }
-        return WorkspaceRowStatus.state(network: directoryHasNetwork, fresh: directoryLedger.fresh(url, now: directoryClock),
-                                        needsSignIn: needsSignIn.contains(url) && !hasFreshCloudSignIn(item))
+    private func directoryEntries(_ rows: [RecentWorkspace], taken: String? = nil) -> [WorkspaceDirectoryEntry] {
+        WorkspaceDirectoryEntry.list(rows, ledger: directoryLedger, network: directoryHasNetwork,
+            recorded: recordedVersions, taken: taken, now: directoryClock,
+            needsSignIn: { item, url in needsSignIn.contains(url) && !hasFreshCloudSignIn(item) },
+            session: { url in
+                if connectingOrigin == url { return .connecting }
+                guard endpoint?.origin == url else { return nil }
+                return WorkspaceRowStatus.selected(recovery: remoteRecovery, loadFailure: loadFailure,
+                                                   confirmed: confirmedOrigin == url, network: routeAvailable(to: url))
+            })
     }
 
     @ViewBuilder
-    private func remoteDirectoryRow(_ item: RecentWorkspace, addresses: [String: String]) -> some View {
+    private func remoteDirectoryRow(_ entry: WorkspaceDirectoryEntry) -> some View {
+        let item = entry.workspace
         if let target = Endpoint(item.address) {
             let url = target.origin
-            let state = remoteRowState(item, origin: url)
-            let live = directoryLedger.liveVersion(url, now: directoryClock)
-            let recorded = recordedVersions[item.address]
+            let state = entry.state
             let row = WorkspaceDirectoryRow(name: item.name, state: state,
-                version: live ?? recorded?.version,
-                versionNote: live == nil ? recorded.map { WorkspaceVersionLabel.note($0, now: directoryClock) } : nil,
-                cloud: item.source == .iCloud, address: addresses[item.address], removable: isRemovable(item),
+                version: entry.version, versionNote: entry.versionNote,
+                cloud: item.source == .iCloud, address: entry.address, removable: isRemovable(item),
                 busy: connecting,
                 open: { openDirectoryRow(item, origin: url, state: state) },
                 perform: { action in
@@ -2923,6 +2981,8 @@ struct ConnectionView: View {
     private func connect(_ input: String, remember: Bool = true, checkHost: Bool = true,
                          fallBackToWorkspace: Bool = false, source: RecentWorkspace.Source? = nil,
                          initialStartup: Bool = false) async {
+        // A removal still clearing storage must not erase the sign-in this attempt is about to store.
+        await siteDataRemoval?.value
         guard !connecting else { return }
         #if os(macOS)
         service.pauseRecovery()

@@ -1,6 +1,7 @@
 // Private skill drafts are inert. A requested scope is neither verified nor a grant.
 import { useEffect, useRef, useState } from "react";
 import { api, type SchemaHeinzelProposeSkillDraftInput, type SchemaSkillDraft } from "@/api/client";
+import { StableInput, StableSelect, StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { Combobox } from "@/layout/Combobox";
@@ -308,11 +309,11 @@ export function SkillDraftPanel({ sessionId, team = "" }: { sessionId: string; t
             <div className="space-y-1 border-b border-border pb-2">
               <label className="block text-sm">
                 Open a saved draft by ID
-                <input
+                <StableInput
                   className="block w-full rounded border bg-background p-2"
                   value={lookupId}
                   maxLength={128}
-                  onChange={(event) => setLookupId(event.target.value)}
+                  onValue={setLookupId}
                 />
               </label>
               <Button
@@ -358,27 +359,27 @@ export function SkillDraftPanel({ sessionId, team = "" }: { sessionId: string; t
             </div>
             <label className="block text-sm">
               Skill name
-              <input
+              <StableInput
                 className="block w-full rounded border bg-background p-2"
                 value={name}
                 maxLength={64}
                 required
-                onChange={(event) => setName(event.target.value)}
+                onValue={setName}
               />
             </label>
             <label className="block text-sm">
               Requested sharing scope
-              <select
+              <StableSelect
                 className="block w-full rounded border bg-background p-2"
                 value={scope}
-                onChange={(event) => setScope(event.target.value as Scope)}
+                onValue={(value) => setScope(value as Scope)}
               >
                 {scopes.map((item) => (
                   <option key={item} value={item}>
                     {item}
                   </option>
                 ))}
-              </select>
+              </StableSelect>
             </label>
             {scope !== "personal" && (
               <div className="block text-sm">
@@ -401,28 +402,24 @@ export function SkillDraftPanel({ sessionId, team = "" }: { sessionId: string; t
                 <legend className="text-sm">File {index + 1}</legend>
                 <label className="block text-sm">
                   Path
-                  <input
+                  <StableInput
                     className="block w-full rounded border bg-background p-2"
                     value={file.path}
                     readOnly={index === 0}
                     required
-                    onChange={(event) =>
-                      setFiles((current) =>
-                        current.map((item) => (item.id === file.id ? { ...item, path: event.target.value } : item)),
-                      )
+                    onValue={(path) =>
+                      setFiles((current) => current.map((item) => (item.id === file.id ? { ...item, path } : item)))
                     }
                   />
                 </label>
                 <label className="block text-sm">
                   Contents
-                  <textarea
+                  <StableTextarea
                     className="block w-full rounded border bg-background p-2 font-mono"
                     value={file.text}
                     required={index === 0}
-                    onChange={(event) =>
-                      setFiles((current) =>
-                        current.map((item) => (item.id === file.id ? { ...item, text: event.target.value } : item)),
-                      )
+                    onValue={(text) =>
+                      setFiles((current) => current.map((item) => (item.id === file.id ? { ...item, text } : item)))
                     }
                   />
                 </label>

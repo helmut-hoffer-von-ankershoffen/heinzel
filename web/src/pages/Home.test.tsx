@@ -76,7 +76,7 @@ describe("Home", () => {
     const card = (await screen.findByRole("heading", { name: "Doctor: 11 checks need attention" })).closest(
       "li",
     ) as HTMLElement;
-    expect(within(card).getByText(/system\.doctor check0/)).toBeInTheDocument();
+    expect(within(card).getByText(/check0, check1, check2/)).toBeInTheDocument();
   });
 
   it("keeps a down Doctor card visible while setup is open", async () => {
@@ -232,7 +232,7 @@ describe("Home", () => {
     const card = (await screen.findByRole("heading", { name: "Doctor: 2 checks need attention" })).closest(
       "li",
     ) as HTMLElement;
-    expect(within(card).getByText("system.doctor uv, org profile")).toBeInTheDocument();
+    expect(within(card).getByText("uv, profile")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/doctor");
   });
 

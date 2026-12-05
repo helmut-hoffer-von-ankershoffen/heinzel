@@ -113,25 +113,33 @@ export function AlbumControls({
         </PaneAction>
       </fieldset>
       {showTrackPicker && (
-        <fieldset aria-label="Tracks" className="max-h-40 min-w-0 overflow-auto rounded border border-border">
+        <fieldset aria-label="Tracks" className="min-w-0 rounded border border-border">
           <div className="flex items-center justify-between px-2 py-1">
             <span className="text-sm font-semibold">Tracks</span>
             <Button type="button" variant="ghost" size="sm" onClick={onDismissTrackPicker}>
               Done
             </Button>
           </div>
-          {album?.media?.tracks.map((track) => (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="flex w-full whitespace-normal px-2 text-left text-sm"
-              key={track.id}
-              type="button"
-              onClick={() => choose(track.id)}
-            >
-              {track.title}
-            </Button>
-          ))}
+          {/* The list alone scrolls and fades out at its lower edge, so a row there reads as "more below", not as
+              cut off; the padding lets the last track scroll clear of the fade. */}
+          <div
+            data-track-list
+            className="max-h-56 overflow-y-auto pb-6 [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]"
+          >
+            {album?.media?.tracks.map((track) => (
+              // A row is as tall as its title: a long one wraps onto more lines.
+              <Button
+                variant="ghost"
+                size="sm"
+                className="flex h-auto min-h-8 w-full justify-start whitespace-normal px-2 py-1.5 text-left text-sm"
+                key={track.id}
+                type="button"
+                onClick={() => choose(track.id)}
+              >
+                {track.title}
+              </Button>
+            ))}
+          </div>
         </fieldset>
       )}
       <span className="sr-only" role="status">{`Repeat: ${album?.repeatMode ?? "Off"}`}</span>

@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import Network
 import Security
+import WebKit
 
 enum WorkspaceFooterGeometry {
     /// Until the web slot is accepted, the native switcher and safe area sit outside the web view.
@@ -272,9 +273,12 @@ struct RecentWorkspace: Codable, Identifiable {
     var name: String { Self.displayName(for: address, hostName: hostName) }
 
     /// Distinct HTTPS origins can share both their display name and their resolved address.
-    static func disambiguatingAddresses(for rows: [Self], probes: [URL: WorkspaceHostProbe]) -> [String: String] {
+    /// `taken` is the name of this Mac's own row: a listed namesake shows its address.
+    static func disambiguatingAddresses(for rows: [Self], probes: [URL: WorkspaceHostProbe],
+                                        taken: String? = nil) -> [String: String] {
         var labels: [String: String] = [:]
-        for group in Dictionary(grouping: rows, by: { $0.name.lowercased() }).values where group.count > 1 {
+        for (name, group) in Dictionary(grouping: rows, by: { $0.name.lowercased() })
+        where group.count > 1 || name == taken?.lowercased() {
             let origins = group.compactMap { Endpoint($0.address) }
             let addresses = origins.map { $0.displayAddress(observedIP: probes[$0.origin]?.address) }
             let useHostNames = Set(addresses).count != addresses.count
@@ -497,11 +501,120 @@ enum WorkspaceDirectoryOrder {
     }
 }
 
+/// Which listed addresses are this Mac, so that the list shows each machine once. Never decided by name: two Macs may
+/// share one.
+struct ThisMacIdentity: Equatable {
+    static let ownOriginKey = "ownWorkspaceOrigin"
+
+    /// The origin this Mac published to iCloud; empty while sync is off.
+    var publishedOrigin = ""
+    /// The private address this Mac's own backend last reported, whether or not it is published.
+    var ownOrigin = ""
+    /// Listed origins whose probe reached an address of this Mac, such as its own link pasted while sharing was off.
+    var reachedHere: Set<String> = []
+
+    func contains(_ address: String) -> Bool {
+        guard !address.isEmpty else { return false }
+        return address == publishedOrigin || address == ownOrigin || reachedHere.contains(address)
+    }
+
+    /// The rows listed beside this Mac's own: every other machine, in directory order.
+    func others(_ rows: [RecentWorkspace]) -> [RecentWorkspace] {
+        WorkspaceDirectoryOrder.sorted(rows.filter { !contains($0.address) })
+    }
+
+    /// One probe's evidence. A reply without a remote address (a proxy, a failure) keeps the earlier answer.
+    mutating func observe(_ origin: String, remoteAddress: String?, local: Set<String>) {
+        guard let remoteAddress else { return }
+        if local.contains(Self.normalized(remoteAddress)) {
+            reachedHere.insert(origin)
+        } else {
+            reachedHere.remove(origin)
+        }
+    }
+
+    static func normalized(_ address: String) -> String {
+        String(address.prefix { $0 != "%" }).lowercased()
+    }
+
+    /// This Mac's interface addresses. Loopback and link-local are left out: a tunnel on loopback can lead anywhere.
+    static func interfaceAddresses() -> Set<String> {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0 else { return [] }
+        defer { freeifaddrs(first) }
+        var addresses: Set<String> = []
+        for entry in sequence(first: first, next: { $0?.pointee.ifa_next }) {
+            guard let interface = entry?.pointee, let address = interface.ifa_addr,
+                  interface.ifa_flags & UInt32(IFF_LOOPBACK) == 0,
+                  [AF_INET, AF_INET6].contains(Int32(address.pointee.sa_family)) else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count),
+                              nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            let value = normalized(String(decoding: host.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self))
+            if !value.hasPrefix("fe80:") && !value.hasPrefix("169.254.") { addresses.insert(value) }
+        }
+        return addresses
+    }
+}
+
+/// What a path update asks of the directory. The system reports the path again and again without a change, so only a
+/// change probes again, and only a lost network drops what was seen: rows keep their words while probes are in flight.
+struct WorkspaceNetworkPath {
+    private var seen: (available: Bool?, interfaces: [String])?
+
+    mutating func observe(available: Bool?, interfaces: [String]) -> (probeAgain: Bool, forgetResults: Bool) {
+        let previous = seen
+        seen = (available, interfaces)
+        guard let previous else { return (true, available == false) }
+        let changed = previous.available != available || previous.interfaces != interfaces
+        return (changed, previous.available != available && available == false)
+    }
+}
+
+/// One listed row as drawn, identified by its address, so a refresh updates it in place.
+struct WorkspaceDirectoryEntry: Identifiable, Equatable {
+    let workspace: RecentWorkspace
+    let state: WorkspaceRowState
+    let version: String?
+    /// Set for a recorded version, nil for a live read.
+    let versionNote: String?
+    let address: String?
+    var id: String { workspace.address }
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.id == b.id && a.workspace.name == b.workspace.name && a.state == b.state && a.version == b.version
+            && a.versionNote == b.versionNote && a.address == b.address
+    }
+
+    /// `session` answers for the workspace you are in or connecting to; every other row follows the live probes.
+    static func list(_ rows: [RecentWorkspace], ledger: WorkspaceReachabilityLedger, network: Bool?,
+                     recorded: [String: WorkspaceVersionObservation], taken: String? = nil, now: Date,
+                     needsSignIn: (RecentWorkspace, URL) -> Bool,
+                     session: (URL) -> WorkspaceRowState?) -> [Self] {
+        let addresses = RecentWorkspace.disambiguatingAddresses(for: rows, probes: ledger.freshResults(now: now),
+                                                                taken: taken)
+        return rows.compactMap { item in
+            guard let origin = Endpoint(item.address)?.origin else { return nil }
+            let live = ledger.liveVersion(origin, now: now)
+            let seen = recorded[item.address]
+            return Self(workspace: item,
+                        state: session(origin) ?? WorkspaceRowStatus.state(
+                            network: network, fresh: ledger.fresh(origin, now: now),
+                            needsSignIn: needsSignIn(item, origin)),
+                        version: live ?? seen?.version,
+                        versionNote: live == nil ? seen.map { WorkspaceVersionLabel.note($0, now: now) } : nil,
+                        address: addresses[item.address])
+        }
+    }
+}
+
 /// Live reachability per workspace. A result counts only while it is younger than `freshness`; an iCloud record,
 /// a saved workspace or an old success never reads as Online.
 struct WorkspaceReachabilityLedger {
     static let freshness: TimeInterval = 30
     static let interval: TimeInterval = 15
+    /// How long a result stays shown while the probe that replaces it is still in flight.
+    static let heldWhileProbing: TimeInterval = 60
 
     struct Entry {
         let probe: WorkspaceHostProbe
@@ -535,15 +648,14 @@ struct WorkspaceReachabilityLedger {
     }
 
     func fresh(_ origin: URL, now: Date) -> WorkspaceHostProbe? {
-        guard let entry = entries[origin], now.timeIntervalSince(entry.at) <= Self.freshness,
-              entry.at <= now.addingTimeInterval(1) else { return nil }
+        guard let entry = entries[origin], entry.at <= now.addingTimeInterval(1),
+              now.timeIntervalSince(entry.at) <= (probing.contains(origin) ? Self.heldWhileProbing : Self.freshness)
+        else { return nil }
         return entry.probe
     }
 
     func freshResults(now: Date) -> [URL: WorkspaceHostProbe] {
-        entries.compactMapValues { entry in
-            now.timeIntervalSince(entry.at) <= Self.freshness ? entry.probe : nil
-        }
+        entries.keys.reduce(into: [:]) { results, origin in results[origin] = fresh(origin, now: now) }
     }
 
     func isReachable(_ origin: URL, now: Date) -> Bool {
@@ -739,5 +851,64 @@ enum WorkspaceSiteData {
         }
         let kept = others.filter { $0.lowercased() != host.lowercased() }
         return Set(records.filter { name in covers(name, host) && !kept.contains { covers(name, $0) } })
+    }
+}
+
+/// One origin's own web storage. Shared WebKit records stay when a sibling workspace is listed, so the removed
+/// workspace's tokens are cleared from inside an empty page of its exact origin; nothing is requested from it.
+@MainActor enum WorkspaceOriginStorage {
+    static func clear(_ origin: URL, in store: WKWebsiteDataStore = .default()) async {
+        let view = await page(origin, in: store)
+        // The tokens go first; caches, workers and databases are best effort where WebKit offers them.
+        _ = try? await view.callAsyncJavaScript("""
+            localStorage.clear(); sessionStorage.clear();
+            try { for (const key of await caches.keys()) await caches.delete(key); } catch {}
+            try { for (const worker of await navigator.serviceWorker.getRegistrations()) await worker.unregister(); } catch {}
+            try { for (const db of await indexedDB.databases()) indexedDB.deleteDatabase(db.name); } catch {}
+            """, contentWorld: .defaultClient)
+    }
+
+    /// An empty local document at `origin`, ready for scripts.
+    static func page(_ origin: URL, in store: WKWebsiteDataStore) async -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = store
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        let loading = Loading(origin: origin)
+        view.navigationDelegate = loading
+        await withCheckedContinuation { done in
+            loading.done = done
+            view.loadSimulatedRequest(URLRequest(url: origin), responseHTML: "<!doctype html>")
+        }
+        return view
+    }
+
+    /// The page holds this workspace's storage, so it never goes anywhere else.
+    static func allows(_ url: URL?, within origin: URL) -> Bool {
+        guard let url else { return false }
+        return url.scheme?.lowercased() == origin.scheme?.lowercased()
+            && url.host?.lowercased() == origin.host?.lowercased() && url.port == origin.port
+    }
+
+    private final class Loading: NSObject, WKNavigationDelegate {
+        private let origin: URL
+        var done: CheckedContinuation<Void, Never>?
+
+        init(origin: URL) { self.origin = origin }
+
+        func webView(_ webView: WKWebView,
+                     decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+            WorkspaceOriginStorage.allows(navigationAction.request.url, within: origin) ? .allow : .cancel
+        }
+
+        private func finish() {
+            done?.resume()
+            done = nil
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish() }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish() }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) { finish() }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish() }
     }
 }
