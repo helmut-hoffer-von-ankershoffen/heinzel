@@ -1,6 +1,6 @@
 """Register UI commands and preserve the serving exports used by older launchers."""
 
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING
 
 import typer
 from rich.console import Console
@@ -41,30 +41,11 @@ __all__ = [
 
 
 def register_ui_commands(ui: typer.Typer, kernel: "_head_view.HeadKernel", error: Console) -> None:
-    """Bind current commands and keep the published legacy flag vectors working."""
+    """Bind the web commands; bare `hz ui` shows its help."""
 
     @ui.callback(invoke_without_command=True, no_args_is_help=False, help=UI_HELP)
-    def group(
-        ctx: typer.Context,
-        port: Annotated[int | None, typer.Option(hidden=True)] = None,
-        browser: Annotated[bool, typer.Option("--browser/--no-browser", hidden=True)] = True,
-        supervised: Annotated[str | None, typer.Option(hidden=True)] = None,
-    ) -> None:
-        # Published service launchers retain this exact legacy vector until explicitly reinstalled.
-        if supervised is not None:
-            if ctx.invoked_subcommand is not None or port is None or browser:
-                problem = "Use `hz ui serve` for foreground serving."
-                raise typer.BadParameter(problem)
-            error.print("The legacy foreground flags are deprecated; use `hz ui serve`.")
-            ui_command(kernel, error)(ctx, port=port, browser=False, supervised=supervised)
-        elif port is not None or getattr(ctx.get_parameter_source("browser"), "name", None) == "COMMANDLINE":
-            # Published updaters trial and exec the older foreground vector; socket handoff still validates in web.
-            if ctx.invoked_subcommand is not None:
-                problem = "Use `hz ui serve` for foreground serving."
-                raise typer.BadParameter(problem)
-            error.print("The legacy foreground flags are deprecated; use `hz ui serve`.")
-            ui_command(kernel, error)(ctx, port=port, browser=browser)
-        elif ctx.invoked_subcommand is None:
+    def group(ctx: typer.Context) -> None:
+        if ctx.invoked_subcommand is None:
             typer.echo(ctx.get_help())
 
     ui.command("serve", help="Run the web server in the foreground; Ctrl-C stops it.")(ui_command(kernel, error))

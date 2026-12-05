@@ -3,7 +3,7 @@
 `record.py` boots a published wheel and records resident names, class definitions and lazy imports. The
 cross-version tests use these manifests to check what a process can still import after updating in place.
 
-Updates start from 0.9.66 or later ([ADR 0180](../../../docs/adr/0180-updates-start-from-0-9-66.md)), so the update
+Updates start from 0.9.66 or later ([ADR 0180](../../../docs/adr/0180-updates-start-from-0-9-66-or-later.md)), so the update
 checks read the manifest of that release.
 
 ## Core 0.9.66

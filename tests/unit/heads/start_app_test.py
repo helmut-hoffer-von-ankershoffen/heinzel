@@ -118,7 +118,7 @@ def test_a_bare_start_without_a_terminal_starts_the_foreground_app_without_the_d
     monkeypatch.setattr(bootstrap, "_app_environment", lambda _e: {})
     monkeypatch.setattr(bootstrap, "_install_app", lambda *_a: pytest.fail("No desktop app without --yes"))
     monkeypatch.setattr(bootstrap, "_human_console", lambda: pytest.fail("Nothing is asked without a terminal"))
-    monkeypatch.setattr(bootstrap, "_workspace_command", lambda *_a: calls.append(("app", _a[3])) or ["ui", "open"])
+    monkeypatch.setattr(bootstrap, "_workspace_command", lambda *_a: calls.append(("app", _a[2])) or ["ui", "open"])
     monkeypatch.setattr(bootstrap, "_prepare_profile", lambda *_a, **k: calls.append(("profile", k["interactive"])))
     monkeypatch.setattr(bootstrap, "_install_services", lambda _e, choices, _env: calls.append(("services", choices)))
     launched: list[list[str]] = []
@@ -138,7 +138,7 @@ def test_yes_installs_services_and_app_but_does_not_open_without_a_terminal(monk
     monkeypatch.setattr(bootstrap, "_ensure_app", lambda **_k: executable)
     monkeypatch.setattr(bootstrap, "_app_environment", lambda _e: {})
     monkeypatch.setattr(bootstrap, "_install_app", lambda *_a: calls.append("app") or True)
-    monkeypatch.setattr(bootstrap, "_workspace_command", lambda *_a: calls.append(_a[3]) or ["app", "open"])
+    monkeypatch.setattr(bootstrap, "_workspace_command", lambda *_a: calls.append(_a[2]) or ["app", "open"])
     monkeypatch.setattr(bootstrap, "_install_services", lambda _e, choices, _env: calls.append(len(choices)))
     monkeypatch.setattr(bootstrap, "_prepare_profile", lambda *_a, **_k: pytest.fail("Names are left to the app"))
     monkeypatch.setattr(bootstrap.os, "execve", lambda *_a: pytest.fail("No open without a terminal"))

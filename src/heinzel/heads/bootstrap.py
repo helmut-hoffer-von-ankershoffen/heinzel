@@ -424,7 +424,6 @@ def _has_command(children: list[JsonValue], group: str, command: str) -> bool:
 def _workspace_command(
     executable: Path,
     environment: dict[str, str],
-    choices: list[tuple[str, ...]],
     app: bool = False,
 ) -> list[str]:
     discovery = subprocess.run(  # noqa: S603 - read-only offline discovery in the verified managed interpreter
@@ -457,10 +456,8 @@ def _workspace_command(
     commands = {name for item in subcommands if isinstance(item, dict) and isinstance(name := item.get("command"), str)}
     if {"hz ui open", "hz ui serve"}.issubset(commands):
         return ["ui", "open"]
-    if choices:
-        msg = "The installed standard app predates these service choices. Update it before installing services."
-        raise HeinzelError(msg)
-    return ["ui"]  # A verified older standard app retains its published foreground entry point.
+    msg = "The installed standard app predates this installer. Update it first."
+    raise HeinzelError(msg)
 
 
 def _managed_command(executable: Path, environment: dict[str, str], arguments: list[str]) -> str:
@@ -682,7 +679,7 @@ def _start(arguments: list[str], flags: set[str]) -> None:
     executable = _ensure_app(interactive=interactive)
     environment = _app_environment(executable)
     app_ready = want_app and _install_app(executable, environment)
-    workspace = arguments or _workspace_command(executable, environment, choices, app_ready)
+    workspace = arguments or _workspace_command(executable, environment, app_ready)
     if not arguments and not unattended:
         _prepare_profile(executable, environment, workspace, interactive=interactive)
     _install_services(executable, choices, environment)
