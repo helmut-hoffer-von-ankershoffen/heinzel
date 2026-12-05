@@ -1,20 +1,29 @@
 """The device-action part of `Notifications` (ADR 0181), over the service's `_device_action.DeviceActions`.
 
 It also holds the notice actions `reply` and `decide` (`_notice_actions`): the grants a push carries, and the clear to
-the other devices once a device acted.
+the other devices once a device acted, and the meeting countdown's pushes (ADR 0176).
 """
 
+import logging
 import threading
 from collections.abc import Callable, Mapping
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from pydantic import JsonValue
 
-from heinzel import Kernel, Notice, Notifications
+from heinzel import Kernel, Notice, NoticeKind, Notifications
+from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system.notify._device_action import DeviceActions
 from heinzel.modules.system.notify._notice_actions import NoticeActions, NoticeDecider, kernel_replier
 from heinzel.modules.system.notify._push import PushDevice, Pusher
 from heinzel.modules.system.notify._push_payload import GrantOffer
+
+if TYPE_CHECKING:
+    from heinzel.modules.system.notify._models import NotifySettings
+    from heinzel.services.core._attention import CountdownAlert
+
+_EVENTS = get_logger("system.notify")
 
 
 class DeviceActionPort(Notifications):
@@ -27,6 +36,29 @@ class DeviceActionPort(Notifications):
     pusher: Pusher
     push_feature: Callable[[], bool]
     push_in_background: bool
+    _clock: Callable[[], datetime]
+
+    def _push_settings(self) -> "NotifySettings | None":
+        """The settings if pushes may go out now; None otherwise."""
+        raise NotImplementedError
+
+    def countdown_push_ready(self) -> bool:
+        """Push on, calendar reminders pushed, not quiet, and an iPhone or iPad registered. Never raises."""
+        settings = self._push_settings()
+        if settings is None or not settings.pushes(NoticeKind.CALENDAR):
+            return False
+        try:
+            return any(device.platform == "ios" for device in self.pusher.devices())
+        except Exception as exc:  # noqa: BLE001 - isolation boundary: unreadable devices get nothing
+            log_event(_EVENTS, "notify.push.unavailable", level=logging.WARNING, problem=type(exc).__name__)
+            return False
+
+    def push_countdown(self, alert: "CountdownAlert") -> int:
+        """Push one step of the meeting countdown to the iPhones, once; kept out of the notice list."""
+        if not self.countdown_push_ready():
+            return 0
+        self.pusher.sync()
+        return self.pusher.send_countdown(alert, self._clock())
 
     def start_actions(self, notices: Callable[[], list[Notice]], clock: Callable[[], datetime]) -> None:
         """Make the notice actions and the check in front of every action; nothing is bound to a caller yet."""

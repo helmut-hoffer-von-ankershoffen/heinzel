@@ -97,7 +97,7 @@ def countdown_payload(alert: "CountdownAlert", now: datetime) -> bytes:
 
     `countdown` names the step the phone may have scheduled itself, so its extension rings it only once.
     """
-    value = {
+    value: dict[str, object] = {
         "v": 1,
         "type": "notice",
         "at": int(now.timestamp()),
