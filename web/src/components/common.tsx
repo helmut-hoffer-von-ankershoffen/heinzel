@@ -95,23 +95,26 @@ export function CopyCommand({ command }: { command: string }) {
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1500);
   };
+  // On a narrow screen the buttons move below the command, which then wraps: it is never cut to "hz …".
   return (
-    <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-muted py-0.5 pr-0.5 pl-2">
-      <code className="truncate font-mono text-xs">{command}</code>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-6 px-1.5"
-        onClick={copy}
-        aria-label={t("copy.aria", { command })}
-        title={copied ? t("copy.done") : t("copy.label")}
-      >
-        {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-        <span className="sr-only" aria-live="polite">
-          {copied ? t("copy.done") : ""}
-        </span>
-      </Button>
-      <RunCommandButton command={command} />
+    <span className="inline-flex max-w-full flex-wrap items-center justify-end gap-1 rounded-md border border-border bg-muted py-0.5 pr-0.5 pl-2">
+      <code className="min-w-0 grow font-mono text-xs wrap-anywhere">{command}</code>
+      <span className="inline-flex shrink-0 items-center gap-1">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 px-1.5"
+          onClick={copy}
+          aria-label={t("copy.aria", { command })}
+          title={copied ? t("copy.done") : t("copy.label")}
+        >
+          {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+          <span className="sr-only" aria-live="polite">
+            {copied ? t("copy.done") : ""}
+          </span>
+        </Button>
+        <RunCommandButton command={command} />
+      </span>
     </span>
   );
 }
