@@ -148,9 +148,11 @@ def test_done_closes_the_object_until_a_live_one_exists() -> None:
     first = plan(events, at(-1))
     assert first is not None
     joined = State(id=first.id, done=Done(kind="joined", at=int(at(-1).timestamp())))
-    closed = plan(events, at(0), joined)
+    closed = plan(events, at(-1) + timedelta(seconds=29), joined)
     assert closed is not None
     assert (closed.done, closed.can) == (joined.done, [])
+    assert plan(events, at(-1) + timedelta(seconds=30), joined) is None, "answered: gone, as in the prototype"
+    assert plan(events, at(14), joined) is None
     later = plan(events, at(50), joined)
     assert later is not None
     assert (later.mode, later.done) == ("meet-none", None)
@@ -194,9 +196,11 @@ def test_an_overdue_end_does_not_return_once_the_later_start_was_missed() -> Non
     first = plan(events, at(-2))
     assert first is not None
     joined = State(id=first.id, done=Done(kind="joined", at=int(at(-1).timestamp())))
-    after = plan(events, at(1), joined)
+    after = plan(events, at(-1) + timedelta(seconds=10), joined)
     assert after is not None
     assert (after.id, after.done) == (first.id, joined.done)
+    assert plan(events, at(1), joined) is None, "the old end stays away once the joined line is gone"
+    assert plan(events, at(14)) == missed.model_copy(update={"rev": 0}), "a missed start stays to be seen"
 
 
 def test_an_unanswered_invitation_is_quiet_and_offers_no_message() -> None:

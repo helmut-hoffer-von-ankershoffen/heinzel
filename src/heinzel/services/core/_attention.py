@@ -18,6 +18,7 @@ from heinzel.spec._text import clean_text
 
 HORIZON = timedelta(minutes=10)  # an untouched object appears this long before its target
 LINGER = timedelta(minutes=15)  # and is gone this long after it
+ANSWERED = timedelta(seconds=30)  # a joined, declined or ended one is gone this soon; a missed one stays to be seen
 FOLLOW_GAP = timedelta(minutes=5)  # a start this soon after an end makes both one boundary
 TAKEOVER = timedelta(minutes=5)  # an upcoming target this close replaces an overdue one
 MISSED = timedelta(minutes=5)
@@ -149,7 +150,11 @@ def plan(
         alone = boundary.current is None and not _has_others(boundary.upcoming)
         if opened and instant < target + (ALONE if alone else LINGER):
             objects.append(_object(boundary, held, target, instant, speaker or Speaker()))
-    return _select(objects, instant)
+    item = _select(objects, instant)
+    # Hidden only after the choice, so a finished object still keeps an older overdue one from returning.
+    if item and item.done and item.done.kind != "missed" and instant.timestamp() >= item.done.at + ANSWERED.seconds:
+        return None
+    return item
 
 
 def upcoming(events: list[Event], now: datetime, key: str, *, provider: str = "") -> Event | None:

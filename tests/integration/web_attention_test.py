@@ -315,6 +315,9 @@ def test_gonext_then_join(world):
     assert going["can"] == ["join", "mute", "skip"]
     joined = world.done(going, "join")
     assert (joined["done"]["kind"], joined["can"]) == ("joined", [])
+    assert world.read() == joined
+    world.now += timedelta(seconds=31)
+    assert world.read() is None, "joined: the countdown is gone on every device"
 
 
 def test_ended_before_a_next_meeting_counts_to_its_start(world):
