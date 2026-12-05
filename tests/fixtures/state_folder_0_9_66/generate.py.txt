@@ -1,14 +1,14 @@
 import os, shutil, sys
 from pathlib import Path
 import pathlib
-from heinzel.modules.system._announced import MOVED_ASIDE, ToolSnapshot
+from heinzel.modules.system.updater._announced import MOVED_ASIDE, ToolSnapshot
 import heinzel
-assert heinzel.__version__ == "0.9.53"
+assert heinzel.__version__ == "0.9.66"
 
 def make_prefix(root: Path) -> Path:
     tool = root / "tool"
     (tool / "lib/site").mkdir(parents=True)
-    (tool / "lib/site/heinzel.py").write_bytes(b"version = '0.9.53'\n")
+    (tool / "lib/site/heinzel.py").write_bytes(b"version = '0.9.66'\n")
     (tool / "pyvenv.cfg").write_bytes(b"home = /usr/bin\n")
     (tool / "bin").mkdir()
     (tool / "bin/hz").symlink_to("../lib/site/heinzel.py")
@@ -21,7 +21,7 @@ for name in ("after_take", "interrupted"):
     folder = work / name / "state"
     snap = ToolSnapshot.take(prefix, folder)
     if name == "interrupted":
-        (prefix / "lib/site/heinzel.py").write_bytes(b"version = '0.9.54'\n")
+        (prefix / "lib/site/heinzel.py").write_bytes(b"version = '0.9.67'\n")
         real = pathlib.Path.rename
         calls = []
         def boom(self, target):

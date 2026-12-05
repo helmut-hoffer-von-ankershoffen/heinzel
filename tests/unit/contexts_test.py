@@ -254,7 +254,7 @@ def test_owning_upgrade_test_and_fixture_inventory_is_selected():
             r"^tests/(?:integration/(?:.*update|(?:web_)?lifecycle|(?:durable_)?daemon)"
             r"|unit/(?:runtime/(?:updater|lifecycle)/|heads/(?:daemon|.*update|launcher|web_supervision|standard_install_lifecycle)"
             r"|modules/(?:daemon|lifecycle|system/daemon/))|e2e/(?:auto_update|daemon)"
-            r"|fixtures/(?:auto_update/|state_folder_0_9_53/|daemon))",
+            r"|fixtures/(?:auto_update/|state_folder_0_9_66/|daemon))",
             p,
         )
     ]

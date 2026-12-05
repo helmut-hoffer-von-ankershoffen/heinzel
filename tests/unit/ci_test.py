@@ -3573,7 +3573,7 @@ def test_the_macos_jobs_wait_for_a_native_path_on_ordinary_pull_requests():
         "web/src/App.tsx",
         "tests/integration/update_test.py",
         "tests/integration/supervised_update_recovery_test.py",
-        "tests/fixtures/state_folder_0_9_53/interrupted/before-update/pyvenv.cfg",
+        "tests/fixtures/state_folder_0_9_66/interrupted/before-update/pyvenv.cfg",
         "tests/unit/heads/golden/app_install/update.txt",
         "tests/integration/chat_test.py",
     ],

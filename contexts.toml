@@ -35,7 +35,7 @@ tests = [
     "tests/unit/heads/golden/app_install/update.txt",
     "tests/e2e/auto_update_test.py",
     "tests/fixtures/auto_update/**",
-    "tests/fixtures/state_folder_0_9_53/**",
+    "tests/fixtures/state_folder_0_9_66/**",
 ]
 package = "heinzel.modules.system.updater"
 adapters_only = true

@@ -34,7 +34,6 @@ import { CalendarPanel } from "./CalendarPanel";
 import { ChatPanel } from "./ChatPanel";
 import { InfoDialog, type Panel } from "./InfoDialog";
 import { NotificationPanel } from "./NotificationCenter";
-import { useNativeFooter } from "./nativeFooter";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar, VizStageSlot } from "./Sidebar";
@@ -114,7 +113,6 @@ function CloseNavigationOnOperation({ close }: { close: () => void }) {
 }
 
 function Layout() {
-  const nativeFooter = useNativeFooter();
   const config = useConfig();
   const audioVisualizer = config.data?.settings.find(
     (setting) => setting.section === "system.ui" && setting.key === "audio_visualizer",
@@ -679,10 +677,7 @@ function Layout() {
     <div
       data-testid="app-shell"
       style={{ "--nav-expanded-width": wideNavigation ? "357px" : "16rem" } as CSSProperties}
-      className={cn(
-        "relative box-border flex h-[min(100dvh,var(--hz-layout-height,100dvh))] overflow-clip pt-[var(--hz-safe-area-top,env(safe-area-inset-top,0px))] pr-[var(--hz-safe-area-right,env(safe-area-inset-right,0px))] pl-[var(--hz-safe-area-left,env(safe-area-inset-left,0px))]",
-        !nativeFooter && "pb-[var(--hz-safe-area-bottom,env(safe-area-inset-bottom,0px))]",
-      )}
+      className="relative box-border flex h-[min(100dvh,var(--hz-layout-height,100dvh))] overflow-clip pt-[var(--hz-safe-area-top,env(safe-area-inset-top,0px))] pr-[var(--hz-safe-area-right,env(safe-area-inset-right,0px))] pb-[var(--hz-safe-area-bottom,env(safe-area-inset-bottom,0px))] pl-[var(--hz-safe-area-left,env(safe-area-inset-left,0px))]"
     >
       <a
         href="#content"
