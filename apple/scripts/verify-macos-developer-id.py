@@ -1,5 +1,5 @@
 # ruff: noqa: INP001 - standalone script run by macOS packaging
-"""Verify the Developer ID-signed Mac host and its bundled WidgetKit extension."""
+"""Verify the Developer ID-signed Mac host and its bundled extensions (WidgetKit and, once it exists, share)."""
 
 import argparse
 import plistlib
@@ -9,6 +9,7 @@ from pathlib import Path
 
 APP = "team.heinzel.apple"
 WIDGET = f"{APP}.widgets"
+SHARE = f"{APP}.share"
 GROUPS = "com.apple.security.application-groups"
 KEYCHAIN = "keychain-access-groups"
 APS = "com.apple.developer.aps-environment"
@@ -84,7 +85,28 @@ def verify_metadata(  # noqa: PLR0913 - independent release and bundle inputs
             "not a WidgetKit extension",
         )
         require(signed.get("com.apple.security.app-sandbox") is True, "WidgetKit extension is not sandboxed")
+    if bundle_id == SHARE:
+        verify_share(info, signed, cloud_sign_in=cloud_sign_in)
     return build
+
+
+def verify_share(info: dict[str, object], signed: dict[str, object], *, cloud_sign_in: bool) -> None:
+    """The share extension is sandboxed, can upload, and holds the push key only in a profiled build."""
+    extension = info.get("NSExtension")
+    require(
+        isinstance(extension, dict) and extension.get("NSExtensionPointIdentifier") == "com.apple.share-services",
+        "not a share extension",
+    )
+    require(signed.get("com.apple.security.app-sandbox") is True, "share extension is not sandboxed")
+    require(signed.get("com.apple.security.network.client") is True, "share extension has no network access")
+    require(APS not in signed, "share extension receives pushes")
+    identifier = signed.get("com.apple.application-identifier")
+    prefix = identifier.partition(".")[0] if isinstance(identifier, str) else ""
+    own = isinstance(identifier, str) and identifier.endswith(f".{SHARE}")
+    require(
+        own and signed.get(KEYCHAIN) == [f"{prefix}.{PUSH_GROUP}"] if cloud_sign_in else KEYCHAIN not in signed,
+        "share extension Keychain group differs from iCloud sign-in",
+    )
 
 
 def verify_bundle(  # noqa: PLR0913 - independent release and bundle inputs
@@ -151,6 +173,14 @@ def main() -> None:
         app_build = verify_bundle(args.app, APP, args.team, args.version, args.revision, cloud_sign_in=cloud)
         widget_build = verify_bundle(widget, WIDGET, args.team, args.version, args.revision, cloud_sign_in=cloud)
         require(app_build == widget_build, "host and widget build numbers differ")
+        share = args.app / "Contents/PlugIns/HeinzelShare.appex"
+        if (Path(__file__).resolve().parents[1] / "Share").exists() or share.exists() or share.is_symlink():
+            require(
+                not share.is_symlink() and share.resolve(strict=True).is_relative_to(args.app.resolve(strict=True)),
+                "share extension is missing or escapes the app",
+            )
+            share_build = verify_bundle(share, SHARE, args.team, args.version, args.revision, cloud_sign_in=cloud)
+            require(app_build == share_build, "host and share extension build numbers differ")
     except (OSError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError) as exc:
         parser.exit(1, f"Mac Developer ID verification failed: {exc}\n")
 

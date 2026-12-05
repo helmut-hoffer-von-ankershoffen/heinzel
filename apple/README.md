@@ -69,6 +69,20 @@ the Mac verifiers require both. Nothing is pushed until the workspace switches o
 Create the App IDs, the Push capability and the App Store profiles with `scripts/apple_push_profiles.py`, then refresh
 the Developer ID profiles with `scripts/apple_devid_profiles.py`.
 
+### Share extension provisioning (Send to Heinzel)
+
+`scripts/apple_push_profiles.py OUT --only team.heinzel.apple.share` registers the App ID, switches App Groups on and
+makes its App Store profile; `scripts/apple_devid_profiles.py OUT --only team.heinzel.apple.share` makes its Developer
+ID profile. Assigning `group.team.heinzel.apple.activity` to the App ID is manual (developer account). The secrets are
+`HEINZEL_IOS_SHARE_PROFILE_B64` and `HEINZEL_MAC_SHARE_PROFILE_B64`.
+
+The verifiers require the extension once `apple/Share` exists: target and product `HeinzelShare`, bundle identifier
+`team.heinzel.apple.share`, `Share/Info.plist` (extension point `com.apple.share-services`, `HeinzelPushKeychainGroup`,
+`HeinzelSourceRevision`; on Mac also `HeinzelWidgetGroup` and `HeinzelWidgetEnrollmentEnabled` = NO),
+`Share/Share.entitlements` (the App Group and the push Keychain group), embedded without a platform filter. The Mac
+product is sandboxed with network client access. Mac package signing does not install the share profile yet: the change
+that adds the target must wire `HEINZEL_MAC_SHARE_PROFILE_B64`.
+
 ### Meeting countdown (preview, `attention_countdown`)
 
 Off by default. Switch it on in Settings under the feature flags (`[hz] features`), like every preview feature; hz
