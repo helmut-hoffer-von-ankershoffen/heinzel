@@ -13,16 +13,17 @@ Dark behind the feature `push_notices`, like the rest of push.
 import hashlib
 import logging
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
-from typing import Protocol
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ed25519
+from pydantic import JsonValue
 
+from heinzel import CurrentUser, HeinzelError, Kernel
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import SelfChatLedger
 from heinzel.modules.system.notify._push import DEVICE, ActionScope, PushDevice, Pusher, b64, unb64
@@ -52,14 +53,6 @@ HEADER_NONCE = "heinzel-nonce"
 HEADER_SIGNATURE = "heinzel-signature"
 SIGNED_HEADERS = (HEADER_DEVICE, HEADER_TIMESTAMP, HEADER_NONCE, HEADER_SIGNATURE)
 """The request headers the check reads, each at most once."""
-
-
-class Paired(Protocol):
-    """A paired device as the check needs it."""
-
-    id: str
-    created: datetime
-    last_used: datetime
 
 
 class DeviceActionRefusedError(Exception):
@@ -140,18 +133,15 @@ def _verify_signature(device: PushDevice, message: bytes, signature: str) -> Non
         raise DeviceActionRefusedError(HTTPStatus.UNAUTHORIZED, "signature") from None
 
 
-def _parent_paired(device: PushDevice, paired: Sequence[Paired], now: datetime) -> bool:
-    return any(
-        p.id == device.parent and p.created <= device.registered and now - p.last_used <= UNUSED_FOR for p in paired
-    )
-
-
 @dataclass(frozen=True, slots=True)
 class DeviceActionCheck:
-    """Everything one check reads: the push devices, the paired devices, the nonces and the clock."""
+    """Everything one check reads: the push devices, whether a parent is still paired, the nonces and the clock.
+
+    `paired(device, since)`: whether the paired device is paired, was paired by `since`, and is not expired.
+    """
 
     pusher: Pusher
-    paired: Callable[[], Sequence[Paired]]
+    paired: Callable[[str, datetime], bool]
     nonces: NonceStore
     clock: Callable[[], datetime]
 
@@ -198,7 +188,7 @@ class DeviceActionCheck:
         if now - last > UNUSED_FOR:
             self.pusher.update_action(device, None)
             raise DeviceActionRefusedError(HTTPStatus.UNAUTHORIZED, "expired")
-        if not _parent_paired(device, self.paired(), now):
+        if device.parent is None or not self.paired(device.parent, device.registered):
             self.pusher.update_action(device, None)
             raise DeviceActionRefusedError(HTTPStatus.UNAUTHORIZED, "unpaired")
         self.nonces.claim(name, nonce, stamp, now)
@@ -209,3 +199,64 @@ class DeviceActionCheck:
         if now - last > TOUCH_EVERY:
             self.pusher.update_action(device, now)
         return device
+
+
+Answer = tuple[int, dict[str, JsonValue]]
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceAction:
+    """One background action: the one scope it needs and what it does for the verified device with the body."""
+
+    scope: ActionScope
+    run: Callable[[PushDevice, bytes], Answer]
+
+
+ACTIONS: dict[str, DeviceAction] = {}
+"""None yet: the reply and decide actions come with their grants (ADR 0181)."""
+
+
+def paired_device(kernel: Kernel) -> str | None:
+    """The paired device this call authenticated as; None for a session token, the CLI, or no identity."""
+    try:
+        context = kernel.resolve(CurrentUser).context()
+    except HeinzelError:
+        return None
+    return context.credential_id if context.authentication == "web-device" else None
+
+
+class DeviceActions:
+    """The registered actions and the check in front of them; dark while `feature()` is off (ADR 0181)."""
+
+    def __init__(
+        self,
+        pusher: Pusher,
+        feature: Callable[[], bool],
+        clock: Callable[[], datetime],
+        actions: Mapping[str, DeviceAction] = ACTIONS,
+    ) -> None:
+        """No caller until `bind`: no registration gets an action key."""
+        self.pusher = pusher
+        self.feature = feature
+        self.clock = clock
+        self.actions = actions
+        self.parent: Callable[[], str | None] = lambda: None
+        """The paired device the current call came from, the parent of a key it registers."""
+
+    def bind(self, kernel: Kernel) -> None:
+        """Know the caller through `kernel`."""
+        self.parent = lambda: paired_device(kernel)
+
+    def run(
+        self, name: str, headers: Mapping[str, str], body: bytes, paired: Callable[[str, datetime], bool]
+    ) -> Answer:
+        """The action `name` for a request every check accepts, or the refusal."""
+        action = self.actions.get(name)
+        if action is None or not self.feature():
+            return HTTPStatus.NOT_FOUND, {"error": "Not found"}
+        check = DeviceActionCheck(self.pusher, paired, NonceStore(self.pusher.directory), self.clock)
+        try:
+            device = check.verify(method="POST", path=PREFIX + name, headers=headers, body=body, scope=action.scope)
+        except DeviceActionRefusedError as refused:
+            return refused.status, {"error": refused.message}
+        return action.run(device, body)

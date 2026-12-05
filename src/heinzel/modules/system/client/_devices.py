@@ -449,6 +449,11 @@ class Devices:
             raise HeinzelError(msg)
         return value
 
+    def still_paired(self, device_id: str, since: datetime) -> bool:
+        """Whether `device_id` is paired, was paired by `since` and is not expired: what it registered then stands."""
+        now = self._clock()
+        return any(d.id == device_id and d.created <= since and now - d.last_used <= UNUSED_FOR for d in self.paired())
+
     def revoke(self, which: str) -> list[Device]:
         """Remove the device `which` (an id), or every one with `all`; the ones removed."""
         with self._locked() as folder:

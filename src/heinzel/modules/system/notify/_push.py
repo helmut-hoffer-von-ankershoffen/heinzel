@@ -237,7 +237,7 @@ class PushDevice(BaseModel):
     registered: datetime
     action_key: str | None = Field(default=None, pattern=ACTION_KEY)
     """The device's Ed25519 public key for signed background actions (ADR 0181); None: it has none."""
-    action_scopes: list[ActionScope] = Field(default_factory=list, max_length=3)
+    action_scopes: list[ActionScope] = Field(default_factory=list[ActionScope], max_length=3)
     parent: str | None = Field(default=None, max_length=64)
     """The paired device (ADR 0046) that registered the action key: unpaired, the key stops working."""
     action_used: datetime | None = None
@@ -252,7 +252,8 @@ class PushDeviceView(BaseModel):
     platform: Platform = Field(description="`ios` (iPhone and iPad) or `macos`.")
     registered: datetime = Field(description="When it last registered.")
     actions: list[ActionScope] = Field(
-        default_factory=list, description="What it may do from a notification with its action key; empty: nothing."
+        default_factory=list[ActionScope],
+        description="What it may do from a notification with its action key; empty: nothing.",
     )
 
 

@@ -9,20 +9,21 @@ from zoneinfo import ZoneInfo
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse, Response
 from fastapi.testclient import TestClient
 
 from heinzel import HeinzelError
-from heinzel.heads.web._device_action import DeviceAction, add_device_actions
+from heinzel.heads.web._device_action import MAX_BODY, add_device_actions
 from heinzel.modules.system.client import Devices
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._device_action import (
-    MAX_BODY,
     MAX_NONCES,
+    Answer,
+    DeviceAction,
     DeviceActionCheck,
     DeviceActionRefusedError,
     NonceStore,
     canonical,
+    paired_device,
     signed_headers,
 )
 from heinzel.modules.system.notify._native import Native
@@ -78,11 +79,11 @@ class World:
         self.service.push_in_background = False
         self.paired = Devices(tmp_path / "web", clock=self.clock)
         self.parent, _ = self.paired.pair("iPhone app")
-        self.service.paired_device = lambda: self.parent.id
+        self.service.actions.parent = lambda: self.parent.id
         self.key = ed25519.Ed25519PrivateKey.generate()
         self.nonce = 0
         directory = self.service.pusher.directory
-        self.check = DeviceActionCheck(Pusher(directory), self.paired.paired, NonceStore(directory), self.clock)
+        self.check = DeviceActionCheck(Pusher(directory), self.paired.still_paired, NonceStore(directory), self.clock)
 
     @property
     def action_key(self) -> str:
@@ -143,7 +144,7 @@ def test_a_paired_device_registers_its_action_key_with_its_scopes(world):
 
 
 def test_only_a_paired_device_may_register_an_action_key(world):
-    world.service.paired_device = lambda: None  # the session token, the CLI
+    world.service.actions.parent = lambda: None  # the session token, the CLI
     with pytest.raises(HeinzelError, match="paired device"):
         world.register()
     assert world.service.pusher.devices() == []
@@ -208,7 +209,7 @@ def test_a_replay_is_refused_even_by_a_new_check(world):
     world.verify(headers)
     assert _refused(world, headers).reason == "replay"
     again = DeviceActionCheck(
-        Pusher(world.service.pusher.directory), world.paired.paired, world.check.nonces, world.clock
+        Pusher(world.service.pusher.directory), world.paired.still_paired, world.check.nonces, world.clock
     )
     with pytest.raises(DeviceActionRefusedError, match="replay"):
         again.verify(method="POST", path=PATH, headers=headers, body=BODY, scope="notice.reply")
@@ -239,8 +240,11 @@ def test_a_new_pairing_never_inherits_an_old_key(world):
     world.paired.revoke(world.parent.id)
     world.clock.now += timedelta(minutes=1)
     newer, _ = world.paired.pair("iPhone app")
-    world.check = DeviceActionCheck(
-        world.check.pusher, lambda: [newer.model_copy(update={"id": world.parent.id})], world.check.nonces, world.clock
+    world.check = DeviceActionCheck(  # as if the new pairing had the old id
+        world.check.pusher,
+        lambda device, since: device == world.parent.id and newer.created <= since,
+        world.check.nonces,
+        world.clock,
     )
     assert _refused(world, world.headers()).reason == "unpaired"
 
@@ -256,7 +260,7 @@ def test_a_key_unused_for_thirty_days_is_dropped(world):
     world.clock.now += timedelta(days=29)
     world.check = DeviceActionCheck(  # the parent stays paired: the app opened the page meanwhile
         world.check.pusher,
-        lambda: [world.parent.model_copy(update={"last_used": world.clock.now})],
+        lambda device, since: device == world.parent.id and world.parent.created <= since,
         world.check.nonces,
         world.clock,
     )
@@ -307,7 +311,7 @@ def test_a_full_nonce_store_refuses_instead_of_forgetting(world):
 def test_a_check_that_cannot_be_made_refuses(world):
     world.register()
 
-    def broken() -> list:
+    def broken(device: str, since: datetime) -> bool:
         raise OSError
 
     world.check = DeviceActionCheck(world.check.pusher, broken, world.check.nonces, world.clock)
@@ -335,12 +339,14 @@ def test_the_shared_fixture_verifies_here_as_the_apps_sign_it():
 def _app(world: World, *, feature: bool = True) -> tuple[TestClient, list[PushDevice]]:
     ran: list[PushDevice] = []
 
-    def run(device: PushDevice, body: bytes) -> Response:
+    def run(device: PushDevice, body: bytes) -> Answer:
         ran.append(device)
-        return JSONResponse({"ok": True, "body": body.decode()})
+        return 200, {"ok": True, "body": body.decode()}
 
+    world.service.push_feature = lambda: feature
+    world.service.actions.actions = {"reply": DeviceAction("notice.reply", run)}
     app = FastAPI()
-    add_device_actions(app, lambda: world.check, lambda: feature, {"reply": DeviceAction("notice.reply", run)})
+    add_device_actions(app, lambda: world.service, world.paired.still_paired)
     return TestClient(app), ran
 
 
@@ -370,6 +376,9 @@ def test_the_route_is_dark_and_has_only_the_registered_actions(world):
     assert client.post("/api/_web/device-action/decide", content=BODY, headers=world.headers()).status_code == 404
     assert client.get(PATH).status_code == 405
     assert ran == []
+    app = FastAPI()
+    add_device_actions(app, lambda: None, world.paired.still_paired)  # no system.notify
+    assert TestClient(app).post(PATH, content=BODY, headers=world.headers()).status_code == 404
 
 
 def test_the_route_refuses_a_query_a_repeated_header_and_a_large_body(world):
@@ -383,21 +392,26 @@ def test_the_route_refuses_a_query_a_repeated_header_and_a_large_body(world):
     assert ran == []
 
 
-def test_the_route_refuses_when_the_check_cannot_be_built(world):
+def test_the_route_refuses_when_the_service_cannot_be_had(world):
     world.register()
 
-    def broken() -> DeviceActionCheck:
+    def broken() -> NotifyService:
         raise OSError
 
     app = FastAPI()
-    add_device_actions(app, broken, lambda: True, {"reply": DeviceAction("notice.reply", lambda *_: Response())})
+    add_device_actions(app, broken, world.paired.still_paired)
     assert TestClient(app).post(PATH, content=BODY, headers=world.headers()).status_code == 503
+
+
+def test_without_system_notify_the_port_has_no_action():
+    from heinzel import Notifications
+
+    assert Notifications().device_action("reply", {}, b"", lambda *_: True)[0] == 404
 
 
 def test_the_parent_is_the_paired_device_the_call_authenticated_as(tmp_path):
     from heinzel.kernel import CurrentUser
     from heinzel.kernel._identity import CallIdentity
-    from heinzel.modules.system.notify._service import _paired_device
 
     user = CurrentUser(tmp_path / "user")
 
@@ -406,9 +420,18 @@ def test_the_parent_is_the_paired_device_the_call_authenticated_as(tmp_path):
             return user
 
     kernel = Kernel()
-    assert _paired_device(kernel) is None, "no identity: no parent"  # type: ignore[arg-type]
+    assert paired_device(kernel) is None, "no identity: no parent"  # type: ignore[arg-type]
     owner = user.owner()
     with user.using(CallIdentity(owner, "web-device", "ab12cd34", "hz-web")):
-        assert _paired_device(kernel) == "ab12cd34"  # type: ignore[arg-type]
+        assert paired_device(kernel) == "ab12cd34"  # type: ignore[arg-type]
     with user.using(CallIdentity(owner, "web-session", "session", "hz-web")):
-        assert _paired_device(kernel) is None  # type: ignore[arg-type]
+        assert paired_device(kernel) is None  # type: ignore[arg-type]
+
+
+def test_a_parent_counts_only_while_paired_current_and_paired_before_the_key(world):
+    since = world.clock.now
+    assert world.paired.still_paired(world.parent.id, since)
+    assert not world.paired.still_paired(world.parent.id, since - timedelta(seconds=1))
+    assert not world.paired.still_paired("00000000", since)
+    world.clock.now += timedelta(days=31)
+    assert not world.paired.still_paired(world.parent.id, since)

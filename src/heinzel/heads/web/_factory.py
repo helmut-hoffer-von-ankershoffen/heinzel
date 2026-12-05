@@ -19,7 +19,7 @@ from heinzel.heads.web import _terminal
 from heinzel.heads.web._auto_update import Activity, as_work, counts_as_work
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._shutdown import Stopping
-from heinzel.kernel import DaemonLifecycleWait, LocalWebRuntime, Progress
+from heinzel.kernel import DaemonLifecycleWait, LocalWebRuntime, Notifications, Progress
 
 if TYPE_CHECKING:
     from heinzel.heads import web
@@ -245,7 +245,9 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     web.add_recent_clients(endpoints)
     endpoints.state.chatgpt_sign_in.add_callback(app)
     web.add_widget(app, endpoints, paired, kernel)
-    web.add_device_actions(app, lambda: web.device_action_check(paired))  # signed only, dark (ADR 0181)
+    web.add_device_actions(  # signed only, dark (ADR 0181)
+        app, lambda: kernel.resolve(Notifications) if kernel.provides(Notifications) else None, paired.still_paired
+    )
     web.add_public_workspace_version(app)  # before the mount: the version alone, without the token
     app.state.auto_update = web.AutoUpdater(kernel, restart=restart, activity=activity)
     web.add_update_routes(endpoints, kernel, static, app.state.auto_update, restartable=restart is not None)

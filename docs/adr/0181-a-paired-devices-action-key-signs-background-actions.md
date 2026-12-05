@@ -50,6 +50,9 @@ be replayed from a log.
 - Signed requests go to `POST /api/_web/device-action/{name}`, outside the API's bearer middleware; a bearer neither
   helps nor hurts. The route answers 404 while `push_notices` is off and for any name without an action; each action
   names the one scope it needs. No action reads chats, settings or lists.
+- The web head only reads the request (no query, at most 16 KB, each `Heinzel-*` header once) and hands it to the
+  injected `Notifications` (`device_action`), with a question it answers from its own paired devices: is this parent
+  still paired, and was it paired before the key was registered. Without `system.notify` the answer is 404.
 - The app signs, with no bearer, the UTF-8 lines `heinzel-device-action-v1`, the push device id, the method, the exact
   path without a query, the Unix timestamp, the nonce and the body's hex SHA-256, joined by `\n`. It sends
   `Heinzel-Device`, `Heinzel-Timestamp`, `Heinzel-Nonce` (22 to 64 base64url characters) and `Heinzel-Signature`

@@ -5,15 +5,11 @@ import time
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
-from fastapi.responses import JSONResponse, Response
-from fastapi.testclient import TestClient
 
-from heinzel.heads import web
-from heinzel.heads.web import _device_action as routes
-from heinzel.modules.system.client._devices import Devices
-from heinzel.modules.system.notify import _push
-from heinzel.modules.system.notify._device_action import signed_headers
+from heinzel.modules.system.notify import _device_action, _push
+from heinzel.modules.system.notify._device_action import Answer, DeviceAction, signed_headers
 from heinzel.modules.system.notify._push import FEATURE, RelayAnswer, b64
+from heinzel.testing.transports import WebHarness
 
 pytestmark = pytest.mark.integration
 TOKEN = "device-action-test-session"
@@ -50,20 +46,17 @@ def _signed(key: ed25519.Ed25519PrivateKey, body: bytes, nonce: str) -> dict[str
     return signed_headers(key, DEVICE, "POST", PATH, body, int(time.time()), nonce)
 
 
-def test_a_paired_device_registers_a_key_whose_signature_alone_reaches_an_action(make_kernel, tmp_path, monkeypatch):
+def test_a_paired_device_registers_a_key_whose_signature_alone_reaches_an_action(make_kernel, monkeypatch):
     monkeypatch.setenv("HZ_FEATURES", FEATURE)
     monkeypatch.setattr(_push, "HttpRelay", Relay)
     ran: list[str] = []
 
-    def run(device: _push.PushDevice, body: bytes) -> Response:
+    def run(device: _push.PushDevice, body: bytes) -> Answer:
         ran.append(device.device)
-        return JSONResponse({"body": body.decode()})
+        return 200, {"body": body.decode()}
 
-    monkeypatch.setitem(routes.ACTIONS, "reply", routes.DeviceAction("notice.reply", run))  # type: ignore[index]
-    client = TestClient(
-        web.build(make_kernel(builtins=True), port=8000, token=TOKEN, devices=Devices(tmp_path / "d"), static=None),
-        base_url="http://127.0.0.1:8000",
-    )
+    monkeypatch.setitem(_device_action.ACTIONS, "reply", DeviceAction("notice.reply", run))
+    client = WebHarness(make_kernel(builtins=True), token=TOKEN, port=8000).client()
     session = {"Authorization": f"Bearer {TOKEN}"}
     key = ed25519.Ed25519PrivateKey.generate()
     registration = _registration(b64(key.public_key().public_bytes_raw()))
@@ -89,10 +82,7 @@ def test_a_paired_device_registers_a_key_whose_signature_alone_reaches_an_action
     assert ran == [DEVICE]
 
 
-def test_without_the_feature_the_route_is_not_there(make_kernel, tmp_path, monkeypatch):
+def test_without_the_feature_the_route_is_not_there(make_kernel, monkeypatch):
     monkeypatch.delenv("HZ_FEATURES", raising=False)
-    client = TestClient(
-        web.build(make_kernel(builtins=True), port=8000, token=TOKEN, devices=Devices(tmp_path / "d"), static=None),
-        base_url="http://127.0.0.1:8000",
-    )
+    client = WebHarness(make_kernel(builtins=True), token=TOKEN, port=8000).client()
     assert client.post(PATH, content=b"{}").status_code == 404
