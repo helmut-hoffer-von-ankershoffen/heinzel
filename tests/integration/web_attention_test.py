@@ -201,13 +201,22 @@ def test_read_needs_the_widget_credential_and_the_action_a_signature(world):
     assert world.client.post(ACT, content=b"{}", headers=world.device).status_code == 401
 
 
-def test_with_push_off_the_relay_is_not_asked_and_other_scopes_are_refused(world):
+def test_with_push_off_a_key_gets_only_the_countdown_scope_and_the_relay_is_not_asked(world):
     assert Relay.asked == []
-    for scopes in (["notice.reply"], ["attention", "notice.reply"]):
-        body = {**world.registration, "action_scopes": scopes}
-        answer = world.client.post("/api/system/notify/push-register", headers=world.device, json=body)
-        assert answer.status_code >= 400
-        assert "push_notices" in answer.text
+    body = {**world.registration, "action_scopes": ["attention", "notice.reply", "notice.decide"]}
+    answer = world.client.post("/api/system/notify/push-register", headers=world.device, json=body)
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["devices"][0]["actions"] == ["attention"], "only what is on, never the notice scopes"
+    body = {**world.registration, "action_scopes": ["notice.reply"]}
+    answer = world.client.post("/api/system/notify/push-register", headers=world.device, json=body)
+    assert answer.status_code >= 400, "nothing available among what is asked"
+    assert "push_notices" in answer.text
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    body = {**world.registration, "action_scopes": ["attention", "notice.reply"]}
+    answer = world.client.post("/api/system/notify/push-register", headers=session, json=body)
+    assert answer.status_code >= 400
+    assert "paired device" in answer.text
+    assert Relay.asked == []
     world.events = [_meeting("current", -30, 0)]
     item = world.read()
     world.client.delete("/api/_web/device", headers=world.device)  # unpaired: the key goes with its parent

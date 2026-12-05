@@ -50,8 +50,8 @@ be replayed from a log.
   replaced only once its parent no longer stands or the key expired.
 - Signed requests go to `POST /api/_web/device-action/{name}`, outside the API's bearer middleware; a bearer neither
   helps nor hurts. An action with a preview feature of its own (the meeting countdown, scope `attention`,
-  `attention_countdown`) is switched by that feature instead of `push_notices`, under the same checks; a key for such
-  scopes alone registers with `push_notices` off, without asking the relay. Otherwise the route answers 404 while
+  `attention_countdown`) is switched by that feature instead of `push_notices`, under the same checks; with `push_notices`
+  off, a key that asks for such a scope registers with only those of its asked scopes, without asking the relay. Otherwise the route answers 404 while
   `push_notices` is off and for any name without an action; each action
   names the one scope it needs. No action reads chats, settings or lists.
 - The web head tells the injected `Notifications` once how to ask its paired devices whether a parent still stands

@@ -362,10 +362,10 @@ class DeviceActions:
             return None
         return action if (action.enabled or self.feature)() else None
 
-    def without_push(self, scopes: Sequence[str]) -> bool:
-        """Whether a key with these scopes works with `push_notices` off: each has an action that is on by itself."""
+    def without_push(self, scopes: Sequence[str]) -> list[str]:
+        """The asked scopes that work with `push_notices` off: each has an action that is on by itself."""
         own = {action.scope for action in self.added.values() if action.enabled is not None and action.enabled()}
-        return bool(scopes) and set(scopes) <= own
+        return [scope for scope in scopes if scope in own]
 
     def has(self, name: str) -> bool:
         """Whether `name` is an action and its features are on."""
@@ -377,14 +377,17 @@ class DeviceActions:
         self.added[name] = DeviceAction(checked, lambda device, body: run(device.device, body), enabled)
 
     def register(self, values: dict[str, str], action_key: str | None, action_scopes: Sequence[str]) -> None:
-        """Register a device for pushes; with push off, only for a key whose actions work without it.
+        """Register a device for pushes; with push off, only a key, with just the asked scopes that work without it.
 
         Raises:
-            HeinzelError: If the feature is off, or the registration is malformed or refused.
+            HeinzelError: If the feature is off and no asked scope works without it, or the registration is
+                malformed or refused.
         """
         push = self.feature()
-        if not push and (action_key is None or not self.without_push(action_scopes)):
-            raise HeinzelError(NEEDS_FEATURE)
+        if not push:
+            action_scopes = self.without_push(action_scopes)
+            if action_key is None or not action_scopes:
+                raise HeinzelError(NEEDS_FEATURE)
         self.pusher.register(
             values, self.clock(), action_key, action_scopes, self.parent(), self.replaceable, relay=push
         )

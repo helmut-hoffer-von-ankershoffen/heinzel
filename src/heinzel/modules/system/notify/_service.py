@@ -772,7 +772,8 @@ class NotifyService(DeviceActionPort):
     ) -> _push.PushStatus:
         """Register a device for pushes, or rotate its token; with an action key only from a paired device (ADR 0181).
 
-        With `push_notices` off, only a key for actions that are on by themselves is taken, and the relay is not asked.
+        With `push_notices` off, only a key is taken, with those of its scopes whose actions are on by themselves, and
+        the relay is not asked.
 
         Raises:
             HeinzelError: If the feature is off, or the registration is malformed or refused.
