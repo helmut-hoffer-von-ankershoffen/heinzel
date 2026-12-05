@@ -42,15 +42,14 @@ from heinzel import (
     Notifications,
     ResolveWhen,
     Settings,
-    Status,
     clean_text,
 )
 from heinzel.kernel import KERNEL_SECTION, feature_enabled
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat
-from heinzel.modules.system.notify import _chat, _push, _resolve
+from heinzel.modules.system.notify import _chat, _device_action, _push, _resolve
 from heinzel.modules.system.notify import _policy as policy
-from heinzel.modules.system.notify._app_health import app_checks
+from heinzel.modules.system.notify._app_health import notify_checks
 from heinzel.modules.system.notify._channels import (
     SHOWN,
     DaemonState,
@@ -72,7 +71,7 @@ from heinzel.modules.system.notify._models import (
     Tested,
 )
 from heinzel.modules.system.notify._native import ALLOW, HEINZEL, ICON_CACHE, Native, native
-from heinzel.modules.system.notify._store import Store, integrity_fix
+from heinzel.modules.system.notify._store import Store
 from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
@@ -149,6 +148,8 @@ class NotifyService(Notifications):
         """The devices that get pushes, and what went to them (ADR 0176)."""
         self.push_feature: Callable[[], bool] = lambda: feature_enabled(settings, _push.FEATURE)
         """Whether the preview feature `push_notices` is on; `for_user` reads the person's files afresh."""
+        self.actions = _device_action.DeviceActions(self.pusher, lambda: self.push_feature(), self._clock)  # noqa: PLW0108
+        """Background actions a device's action key signs (ADR 0181); `for_user` binds the paired devices."""
         self.push_in_background = True
         """Whether recording a notice pushes it in a thread; tests switch it off and call `post_push`."""
         self._push_busy = threading.Lock()
@@ -180,6 +181,7 @@ class NotifyService(Notifications):
         service.problems = lambda: doctor_problems(kernel)
         service.self_chat = kernel.self_chat
         service.push_feature = _push.user_feature
+        service.actions.bind(kernel)
         return service
 
     @property
@@ -774,16 +776,31 @@ class NotifyService(Notifications):
         settings = (self._refresh_chat_settings or self._refresh_settings)()
         return _push.status(self.push_feature(), settings, self.pusher.devices())
 
-    def push_register(self, **values: str) -> _push.PushStatus:
-        """Register a device for pushes, or rotate its token.
+    def push_register(
+        self, *, action_key: str | None = None, action_scopes: Sequence[str] = (), **values: str
+    ) -> _push.PushStatus:
+        """Register a device for pushes, or rotate its token; with an action key only from a paired device (ADR 0181).
 
         Raises:
             HeinzelError: If the feature is off, or the registration is malformed or refused.
         """
         if not self.push_feature():
             raise HeinzelError(_push.NEEDS_FEATURE)
-        self.pusher.register(values, self._clock())
+        actions = self.actions
+        self.pusher.register(values, self._clock(), action_key, action_scopes, actions.parent(), actions.replaceable)
         return self.push_status()
+
+    def trust_paired(self, paired: Callable[[str, datetime], bool]) -> None:
+        """Learn whether a paired device still stands, from the web head (ADR 0181)."""
+        self.actions.paired = paired
+
+    def has_device_action(self, name: str) -> bool:
+        """Whether the background action `name` exists and push is on (ADR 0181)."""
+        return self.actions.has(name)
+
+    def device_action(self, name: str, headers: Mapping[str, str], body: bytes) -> _device_action.Answer:
+        """Run a background action a device's action key signed (ADR 0181); refused unless every check holds."""
+        return self.actions.run(name, headers, body)
 
     def push_unregister(self, device: str) -> _push.PushStatus:
         """Forget a device here and at the relay."""
@@ -937,34 +954,7 @@ class NotifyService(Notifications):
 
     def health(self) -> list[Check]:
         """Report durable store integrity and how notices reach you, without changing notification state."""
-        if problem := self.store.integrity_problem():
-            return [Check(name="notification store", status=Status.DOWN, detail=problem, fix=integrity_fix(problem))]
-        settings = self.settings
-        if not settings.enabled:
-            return [Check(name="notifications", status=Status.UP, detail="off ([system.notify] enabled = false)")]
-        notifier = self.notifier
-        if not settings.native:
-            detail = "the web app only; the daemon pops up nothing ([system.notify] native = false)"
-        else:
-            detail = f"the web app while it is open; otherwise {notifier.detail}"
-        if settings.quiet:
-            detail += "; quiet mode is on"
-        if settings.working_hours:
-            hours = self.hours
-            detail += f"; outside {hours.start:02d}-{hours.end:02d} Monday to Friday ({hours.zone}) only urgent ones"
-        checks = [Check(name="notifications", status=Status.UP, detail=detail)]
-        if settings.native and (problem := self.store.native_problem()) is not None:
-            checks.append(
-                Check(
-                    name="native notifications",
-                    status=Status.DEGRADED,
-                    detail=f"the last pop-up failed: {problem}",
-                    fix="Run `hz system notify install` in your own terminal; the next tick tries again",
-                )
-            )
-        if settings.native and notifier.name == HEINZEL and notifier.app is not None:
-            checks.extend(app_checks(notifier.app))
-        return checks
+        return notify_checks(self.store, self.settings, self.notifier, self.hours)
 
 
 def event_route(notice: Notice) -> str:

@@ -46,6 +46,13 @@ describe("usePushRegistration", () => {
     expect(await registers(calls)[0]?.clone().json()).toEqual(REGISTRATION);
   });
 
+  it("passes the app's action key and scopes on unchanged (ADR 0181)", async () => {
+    const registration = { ...REGISTRATION, action_key: "B".repeat(43), action_scopes: ["notice.reply"] };
+    const { calls } = mount(registration);
+    await waitFor(() => expect(registers(calls)).toHaveLength(1));
+    expect(await registers(calls)[0]?.clone().json()).toEqual(registration);
+  });
+
   it("registers again when the app says APNs gave a new token", async () => {
     const { calls } = mount(REGISTRATION);
     await waitFor(() => expect(registers(calls)).toHaveLength(1));

@@ -72,6 +72,7 @@ from heinzel.heads.web._assets import sound_response as sound_response
 from heinzel.heads.web._auto_update import AutoUpdater as AutoUpdater
 from heinzel.heads.web._auto_update import add_auto_update
 from heinzel.heads.web._chatgpt_signin import ChatGptSignIn as ChatGptSignIn
+from heinzel.heads.web._device_action import add_device_actions as add_device_actions
 from heinzel.heads.web._factory import build as build
 from heinzel.heads.web._lifecycle import CANT_RESTART as CANT_RESTART
 from heinzel.heads.web._lifecycle import add_lifecycle as add_lifecycle

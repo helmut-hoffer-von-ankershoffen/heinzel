@@ -5,6 +5,7 @@ implementation: partial
 decision-makers: owner (transport, content, events, actions), architect (shape)
 amends: 0043
 amends-0043: notices may also reach the person's iPhone, iPad and Mac as end-to-end encrypted pushes
+amended-by: 0181
 related: 0027, 0046, 0068, 0115, 0120, 0160, 0170
 ---
 

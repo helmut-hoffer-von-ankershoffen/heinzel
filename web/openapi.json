@@ -14965,6 +14965,19 @@
       "PushDeviceView": {
         "description": "A registered device as listed: no token, no key.",
         "properties": {
+          "actions": {
+            "description": "What it may do from a notification with its action key; empty: nothing.",
+            "items": {
+              "enum": [
+                "notice.reply",
+                "notice.decide",
+                "share.send"
+              ],
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
           "device": {
             "description": "The device's own id, random, made by the app.",
             "title": "Device",
@@ -25665,6 +25678,40 @@
       "system_notify_push_register_Input": {
         "additionalProperties": false,
         "properties": {
+          "action_key": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The device's Ed25519 public key for this workspace, base64url: it signs background actions from a notification (ADR 0181). Only a paired device may register one; leaving it out removes it.",
+            "title": "Action Key"
+          },
+          "action_scopes": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "notice.reply",
+                    "notice.decide",
+                    "share.send"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the action key may do, each switched on separately.",
+            "title": "Action Scopes"
+          },
           "device": {
             "description": "The device's own id, a UUID the app made.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
@@ -33091,7 +33138,7 @@
     },
     "/system/notify/push-register": {
       "post": {
-        "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nRaises:\n    HeinzelError: If the feature is off, or the relay refused the device.",
+        "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nRaises:\n    HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay\n        refused the device.",
         "operationId": "system_notify_push_register",
         "requestBody": {
           "content": {
