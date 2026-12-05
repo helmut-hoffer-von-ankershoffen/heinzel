@@ -649,6 +649,7 @@ describe("Graphic widget rows", () => {
       detail: "Partly cloudy · feels like -7°C, wear a scarf",
       avatar: { accessories: ["scarf" as const] },
       tone: "neutral" as const,
+      row_layout: "columns" as const,
       rows: [
         {
           label: "Sun",
@@ -715,12 +716,45 @@ describe("Graphic widget rows", () => {
     await expectAccessible(card.parentElement as HTMLElement);
   });
 
+  it("stacks the rows: each row's text on one line and its strip below it, outside that line", async () => {
+    const stacked = { ...merged, widget: { ...merged.widget, row_layout: "stacked" as const } };
+    mockApi({ ...answers, "/api/system/ui/widgets": [stacked] });
+    renderAt("/");
+    const card = (await screen.findByText("-3°C")).closest("li") as HTMLElement;
+    const rows = card.querySelector("[data-graphic-rows]") as HTMLElement;
+    expect(rows).toHaveAttribute("data-graphic-rows", "stacked");
+    expect(rows).toHaveClass("grid-cols-1");
+    const items = within(rows).getAllByRole("listitem");
+    expect(items.map((item) => item.querySelector("[data-row-text]")?.textContent)).toEqual([
+      "SunSnow-4 to 0°C0% rain",
+      "MonSunny-2 to 3°C",
+      "Tue1 to 4°C",
+    ]);
+    const strip = within(items[2] as HTMLElement).getByRole("img", {
+      name: "Works 09:00 to 17:00; now 14:20, at work",
+    });
+    expect(strip.parentElement).toBe(items[2]);
+    expect(strip).toHaveClass("w-full");
+    await expectAccessible(card.parentElement as HTMLElement);
+  });
+
+  it("keeps the side-by-side layout for data without a row layout", async () => {
+    const { row_layout: _, ...older } = merged.widget;
+    mockApi({ ...answers, "/api/system/ui/widgets": [{ ...merged, widget: older }] });
+    renderAt("/");
+    const card = (await screen.findByText("-3°C")).closest("li") as HTMLElement;
+    expect(card.querySelector("[data-graphic-rows]")).toHaveAttribute("data-graphic-rows", "columns");
+    expect(card.querySelector("[data-row-text]")).toBeNull();
+  });
+
   it("puts the rows into the one Ask text and draws nothing extra without rows", () => {
     expect(widgetText(merged.widget)).toBe(
       "Weather today: -3°C (Woodtown; Partly cloudy · feels like -7°C, wear a scarf). " +
         "Sun: Snow -4 to 0°C (0% rain); Mon: Sunny -2 to 3°C; Tue: 1 to 4°C [Works 09:00 to 17:00; now 14:20, at work]",
     );
-    expect(widgetText({ kind: "graphic", label: "Commute", value: "12 min", tone: "neutral" })).toBe("Commute: 12 min");
+    expect(
+      widgetText({ kind: "graphic", label: "Commute", value: "12 min", tone: "neutral", row_layout: "columns" }),
+    ).toBe("Commute: 12 min");
   });
 });
 

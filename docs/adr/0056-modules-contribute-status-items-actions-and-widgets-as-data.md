@@ -207,4 +207,5 @@ data.
   plugins are unaffected. The choice is a write, `hz system ui select <id> <view>`, kept in `[system.ui] views` in the
   user file beside the shown and hidden choices. Existing shapes grow instead of new kinds: a `GraphicRow` may carry a
   `Sparkline`, a `ChartWidget` may carry heat strips, a chart point may be `None` (a gap), and a chart holds up to 60
-  points, an hour at one a minute.
+  points, an hour at one a minute. A `GraphicWidget` may set `row_layout` to `stacked` (default `columns`): rows one
+  below the other, each strip at full card width, so strips of different rows can be compared.

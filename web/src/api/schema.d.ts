@@ -9756,6 +9756,13 @@ export interface components {
              */
             label: string;
             /**
+             * Row Layout
+             * @description How the rows sit: `columns` side by side, or `stacked` one below the other, each with its text on one line and its timeline or sparkline below at full card width, so all strips share both edges.
+             * @default columns
+             * @enum {string}
+             */
+            row_layout: "columns" | "stacked";
+            /**
              * Rows
              * @description Up to five compact entries under the value, e.g. the next days of a forecast; each label once.
              */

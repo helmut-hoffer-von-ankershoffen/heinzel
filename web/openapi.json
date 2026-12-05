@@ -8427,6 +8427,16 @@
             "title": "Label",
             "type": "string"
           },
+          "row_layout": {
+            "default": "columns",
+            "description": "How the rows sit: `columns` side by side, or `stacked` one below the other, each with its text on one line and its timeline or sparkline below at full card width, so all strips share both edges.",
+            "enum": [
+              "columns",
+              "stacked"
+            ],
+            "title": "Row Layout",
+            "type": "string"
+          },
           "rows": {
             "description": "Up to five compact entries under the value, e.g. the next days of a forecast; each label once.",
             "items": {

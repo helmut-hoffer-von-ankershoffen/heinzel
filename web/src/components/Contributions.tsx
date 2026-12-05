@@ -916,39 +916,64 @@ function TimelineStrip({ timeline }: { timeline: TimelineData }) {
   );
 }
 
-/** The compact entries under a graphic, e.g. the next days: side by side while they fit, wrapping on a phone. */
-function GraphicRows({ rows }: { rows: NonNullable<GraphicData["rows"]> }) {
+type RowData = NonNullable<GraphicData["rows"]>[number];
+
+/** One compact entry. Stacked, its text is one line and its strip or sparkline spans the card below it. */
+function GraphicEntry({ row, stacked }: Readonly<{ row: RowData; stacked: boolean }>) {
+  const name = (
+    <span className={cn("flex items-center gap-1 text-xs text-muted-foreground", stacked && "min-w-0 flex-1")}>
+      <span className="truncate">{row.label}</span>
+      <IconOf icon={row.icon} className="size-4" />
+      {row.icon_label && <span className="sr-only">{row.icon_label}</span>}
+    </span>
+  );
+  const figures = (
+    <>
+      <span
+        className={cn(
+          "font-medium tabular-nums",
+          row.spark && !stacked ? "text-2xl font-semibold" : "text-sm",
+          TONE_TEXT[row.tone ?? "neutral"],
+        )}
+      >
+        {row.value}
+      </span>
+      {row.detail && <span className="text-xs text-muted-foreground tabular-nums">{row.detail}</span>}
+    </>
+  );
+  return (
+    <li title={row.hint ?? undefined} className="relative flex min-w-0 flex-col gap-0.5">
+      {stacked ? (
+        <span data-row-text="" className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+          {name}
+          {figures}
+        </span>
+      ) : (
+        <>
+          {name}
+          {figures}
+        </>
+      )}
+      {row.hint && <span className="sr-only">{row.hint}</span>}
+      {row.timeline && <TimelineStrip timeline={row.timeline} />}
+      {row.spark && <Sparkline spark={row.spark} />}
+    </li>
+  );
+}
+
+/** The compact entries under a graphic, e.g. the next days: side by side while they fit, wrapping on a phone, or
+ *  stacked so every row's strip starts and ends at the same edges. */
+function GraphicRows({ rows, layout }: Readonly<{ rows: RowData[]; layout: GraphicData["row_layout"] }>) {
   if (!rows.length) return null;
-  const tiles = rows.some((row) => row.spark);
+  const stacked = layout === "stacked";
+  const columns = rows.some((row) => row.spark) ? "grid-cols-2" : "grid-cols-[repeat(auto-fit,minmax(5rem,1fr))]";
   return (
     <ul
-      data-graphic-rows=""
-      className={cn(
-        "grid gap-x-3 gap-y-2 pt-2",
-        tiles ? "grid-cols-2" : "grid-cols-[repeat(auto-fit,minmax(5rem,1fr))]",
-      )}
+      data-graphic-rows={stacked ? "stacked" : "columns"}
+      className={cn("grid gap-x-3 pt-2", stacked ? "grid-cols-1 gap-y-3" : cn("gap-y-2", columns))}
     >
       {rows.map((row) => (
-        <li key={row.label} title={row.hint ?? undefined} className="flex min-w-0 flex-col gap-0.5">
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <span className="truncate">{row.label}</span>
-            <IconOf icon={row.icon} className="size-4" />
-            {row.icon_label && <span className="sr-only">{row.icon_label}</span>}
-          </span>
-          <span
-            className={cn(
-              "font-medium tabular-nums",
-              row.spark ? "text-2xl font-semibold" : "text-sm",
-              TONE_TEXT[row.tone ?? "neutral"],
-            )}
-          >
-            {row.value}
-          </span>
-          {row.detail && <span className="text-xs text-muted-foreground tabular-nums">{row.detail}</span>}
-          {row.hint && <span className="sr-only">{row.hint}</span>}
-          {row.timeline && <TimelineStrip timeline={row.timeline} />}
-          {row.spark && <Sparkline spark={row.spark} />}
-        </li>
+        <GraphicEntry key={row.label} row={row} stacked={stacked} />
       ))}
     </ul>
   );
@@ -1040,7 +1065,7 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
               {widget.detail && <p className="text-xs text-muted-foreground">{widget.detail}</p>}
             </div>
           </div>
-          <GraphicRows rows={widget.rows ?? []} />
+          <GraphicRows rows={widget.rows ?? []} layout={widget.row_layout} />
         </div>
       );
   }

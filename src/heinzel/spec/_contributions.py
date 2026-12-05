@@ -542,6 +542,11 @@ class GraphicWidget(_Data):
         max_length=MAX_GRAPHIC_ROWS,
         description="Up to five compact entries under the value, e.g. the next days of a forecast; each label once.",
     )
+    row_layout: Literal["columns", "stacked"] = Field(
+        default="columns",
+        description="How the rows sit: `columns` side by side, or `stacked` one below the other, each with its text on "
+        "one line and its timeline or sparkline below at full card width, so all strips share both edges.",
+    )
     tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
 

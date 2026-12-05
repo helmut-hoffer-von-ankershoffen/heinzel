@@ -114,6 +114,10 @@ row has a `label` and `value` of up to 16 characters, an optional `detail` and `
 ordered `TimelineSegment`s (`start_minute`, `end_minute`, `kind` of `work`, `off` or `night`), an optional
 `now_minute` and a required `summary`, its text alternative. Kinds differ in shape as well as colour. The rows sit
 side by side while they fit and wrap on a phone; the CLI, MCP and the web head return the same data.
+With `GraphicWidget(row_layout="stacked")` the rows sit one below the other: each row's text is one line and its
+timeline or sparkline spans the card below it, so the strips of all rows share the same left and right edges. The
+default is `columns`. An older Heinzel refuses the unknown field, so a plugin that also runs there passes it only when
+`"row_layout" in GraphicWidget.model_fields`.
 
 A card may offer several views the person flips between (swipe, dots, arrow keys). Return `WidgetViews` instead of a
 single widget: up to six `WidgetView(id=..., label=..., widget=...)`, each any widget shape, each `id` once. Older

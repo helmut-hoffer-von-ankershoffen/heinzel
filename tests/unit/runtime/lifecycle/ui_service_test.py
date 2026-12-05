@@ -431,6 +431,8 @@ def test_a_graphic_widget_keeps_its_old_shape_and_adds_a_detail_and_compact_rows
 
     old = GraphicWidget.model_validate({"kind": "graphic", "label": "Commute", "value": "12 min", "caption": "Light"})
     assert (old.rows, old.detail) == ([], None)  # a plugin built before rows still validates unchanged
+    assert old.row_layout == "columns"  # data without a layout keeps the layout it was drawn with
+    assert GraphicWidget(label="Timezones", value="14:20", row_layout="stacked").row_layout == "stacked"
     detail = "Partly cloudy · feels like -7°C, wear a scarf, the wind picks up after noon and the roads may be icy"
     graphic = GraphicWidget(
         label="Weather today",
@@ -462,6 +464,7 @@ def test_a_graphic_widget_keeps_its_old_shape_and_adds_a_detail_and_compact_rows
         {"rows": [_row(value="from -4 up to 0 °C today")]},
         {"rows": [_row(hint="h" * 81)]},
         {"rows": [_row(icon="snowman")]},
+        {"row_layout": "sideways"},
     ]
     for fields in refused:
         with pytest.raises(ValidationError):
