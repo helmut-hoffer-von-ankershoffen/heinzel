@@ -139,5 +139,8 @@ xcrun swiftc -parse-as-library -swift-version 6 apple/App/NativePrompt.swift app
 apple/.build/menubar-panel-harness "${TMPDIR:-/tmp}/menubar-snapshots-$(uuidgen)"
 ```
 
+`tests/integration/apple_menu_bar_panel_frame_test.py` measures the panel's frame offscreen: it keeps its content's
+height (at most 640 pt) for every size proposal, so the menu bar extra never opens as an empty bar.
+
 The harness binary has no app icon, so the snapshots show a generic icon where the app shows its own. The status item,
 the panel's placement under it and VoiceOver still need a signed build.

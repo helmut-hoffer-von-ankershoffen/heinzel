@@ -668,8 +668,7 @@ private struct MacStatusMenuView: View {
         }
         .padding(16)
         }
-        .frame(width: 380)
-        .frame(maxHeight: 640)
+        .menuBarPanelFrame()
         .onAppear { MacMenuHostSource.scheduler.setVisible(true, surface: visibilityID); menu.restart(); menu.prepareQuickChat?(); menu.preferences.refreshLogin() }
         .onDisappear { MacMenuHostSource.scheduler.setVisible(false, surface: visibilityID) }
     }
