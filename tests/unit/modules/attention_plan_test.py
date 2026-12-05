@@ -95,10 +95,19 @@ def test_nothing_outside_the_window() -> None:
         plan([], datetime(2026, 12, 7, 10, 0))  # noqa: DTZ001 - the refused input
 
 
-def test_without_other_attendees_nobody_can_be_told() -> None:
-    item = plan([following(others=False)], at(-5))
-    assert item is not None
-    assert item.can == ["ended", "extend", "mute", "skip"]
+def test_a_block_without_other_people_is_never_ended_late_or_missed() -> None:
+    block = [following(end=120, others=False)]
+    for minute in (-10, -5, -1, 0):
+        item = plan(block, at(minute))
+        assert item is not None
+        assert (item.mode, item.can, item.done) == ("free", ["mute", "skip"], None)
+    assert [plan(block, at(minute)) for minute in (1, 2, 5, 6, 16)] == [None] * 5, "nobody waits: nothing is late"
+    ending = plan(block, at(115))
+    assert ending is not None
+    assert (ending.mode, ending.can) == ("meet-none", ["ended", "extend", "mute", "skip"])
+    after = plan([current(), following(others=False)], at(-2))
+    assert after is not None
+    assert (after.mode, after.can) == ("meet-follow", ["ended", "extend", "mute", "skip"]), "no organiser to tell"
 
 
 def test_state_applies_to_its_own_object_only() -> None:
@@ -139,9 +148,11 @@ def test_done_closes_the_object_until_a_live_one_exists() -> None:
     first = plan(events, at(-1))
     assert first is not None
     joined = State(id=first.id, done=Done(kind="joined", at=int(at(-1).timestamp())))
-    closed = plan(events, at(0), joined)
+    closed = plan(events, at(-1) + timedelta(seconds=29), joined)
     assert closed is not None
     assert (closed.done, closed.can) == (joined.done, [])
+    assert plan(events, at(-1) + timedelta(seconds=30), joined) is None, "answered: gone, as in the prototype"
+    assert plan(events, at(14), joined) is None
     later = plan(events, at(50), joined)
     assert later is not None
     assert (later.mode, later.done) == ("meet-none", None)
@@ -185,6 +196,22 @@ def test_an_overdue_end_does_not_return_once_the_later_start_was_missed() -> Non
     first = plan(events, at(-2))
     assert first is not None
     joined = State(id=first.id, done=Done(kind="joined", at=int(at(-1).timestamp())))
-    after = plan(events, at(1), joined)
+    after = plan(events, at(-1) + timedelta(seconds=10), joined)
     assert after is not None
     assert (after.id, after.done) == (first.id, joined.done)
+    assert plan(events, at(1), joined) is None, "the old end stays away once the joined line is gone"
+    assert plan(events, at(14)) == missed.model_copy(update={"rev": 0}), "a missed start stays to be seen"
+
+
+def test_an_unanswered_invitation_is_quiet_and_offers_no_message() -> None:
+    invited = following().model_copy(update={"response": "pending"})
+    before = plan([invited], at(-1))
+    assert before is not None
+    assert (before.quiet, before.can) == (True, ["join", "decline", "mute", "skip"])
+    during = plan([current(), invited], at(-1))
+    assert during is not None
+    assert (during.mode, during.quiet, during.can) == ("meet-follow", False, ["ended", "extend", "mute", "skip"])
+    for answer in ("accepted", "tentative"):
+        answered = plan([following().model_copy(update={"response": answer})], at(-1))
+        assert answered is not None
+        assert (answered.quiet, answered.can) == (False, FREE_JOIN)

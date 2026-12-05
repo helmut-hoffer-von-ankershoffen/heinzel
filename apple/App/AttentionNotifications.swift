@@ -53,7 +53,7 @@ enum AttentionNotifications {
 
     static func plan(_ object: AttentionObject?, now: Date = .now,
                      time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) -> [AttentionNotice] {
-        guard let object, object.done == nil, !object.skip,
+        guard let object, object.done == nil, !object.skip, object.quiet != true,
               object.mode == .free || object.mode == .meetFollow else { return [] }
         return AttentionPresentation.alertOffsets.compactMap { offset in
             let date = Date(timeIntervalSince1970: TimeInterval(object.target + offset * 60))

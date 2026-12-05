@@ -116,6 +116,16 @@ struct CountdownPanelTests {
             precondition(forms == [.pill, .grown, .top, .top, .top, .top, .top, .top], "\(forms)")
         }
         precondition(model(Fixture.object(.going), at: -5).form == .pill)
+        // An invitation not yet answered never grows by itself and never rings; opened, it offers its choices.
+        var invited = Fixture.object(.free, can: ["decline", "mute", "skip"])
+        invited.quiet = true
+        precondition(steps.dropLast().allSatisfy { model(invited, at: $0).form == .pill })
+        precondition(steps.allSatisfy { model(invited, at: $0).presentation!.macSound == .silent })
+        precondition(steps.allSatisfy { model(invited, at: $0).heinzel == 22 }, "and its Heinzel stays small")
+        precondition(model(Fixture.object(.free), at: -1).heinzel == 46)
+        let asked = model(invited, at: -1)
+        asked.toggleOpen()
+        precondition(asked.form == .grown)
         precondition(model(Fixture.object(.going), at: -1).form == .grown)
         let pill = model(Fixture.object(.free), at: -10)
         pill.close()
