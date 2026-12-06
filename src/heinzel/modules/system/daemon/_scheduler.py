@@ -588,8 +588,8 @@ class ProcessChild:
             total = 0.0
             for process in [parent, *parent.children(recursive=True)]:
                 with contextlib.suppress(psutil.Error):  # one that ended meanwhile counts nothing
-                    times = process.cpu_times()
-                    total += times.user + times.system
+                    times = cast("tuple[float, ...]", process.cpu_times())  # user and system are the first two
+                    total += times[0] + times[1]
         except psutil.Error:
             return None
         return total

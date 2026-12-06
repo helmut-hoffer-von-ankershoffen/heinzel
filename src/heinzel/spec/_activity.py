@@ -99,10 +99,14 @@ class ActivityWindow(_Model):
     )
     cpu_percent: float = Field(ge=0, description="The process's CPU, percent of one core over what was covered.")
     buckets: list[ActivityBucket] = Field(
-        default_factory=list, max_length=MAX_BUCKETS, description="The busiest kinds of work, largest first."
+        default_factory=list[ActivityBucket],
+        max_length=MAX_BUCKETS,
+        description="The busiest kinds of work, largest first.",
     )
     heads: list[HeadShare] = Field(
-        default_factory=list, max_length=len(get_args(HeadName)), description="Who asked: the share per head."
+        default_factory=list[HeadShare],
+        max_length=len(get_args(HeadName)),
+        description="Who asked: the share per head.",
     )
 
     @model_validator(mode="after")
@@ -157,7 +161,7 @@ class ProcessActivity(_Model):
 
     facts: ProcessFacts = Field(description="Process id, role, memory and children.")
     windows: list[ActivityWindow] = Field(
-        default_factory=list, max_length=len(WINDOWS), description="One entry per kept time window."
+        default_factory=list[ActivityWindow], max_length=len(WINDOWS), description="One entry per kept time window."
     )
     sampler: SamplerState = Field(description="How the sampler is doing.")
     sampled_at: AwareDatetime = Field(description="When the process last wrote its snapshot.")
@@ -175,7 +179,9 @@ class ProcessActivity(_Model):
 class ActivityReport(_Model):
     """Every long-lived hz process on this computer, and what kept the report from being complete."""
 
-    processes: list[ProcessActivity] = Field(default_factory=list, description="The reporting hz processes.")
+    processes: list[ProcessActivity] = Field(
+        default_factory=list[ProcessActivity], description="The reporting hz processes."
+    )
     problems: list[str] = Field(
         default_factory=list,
         max_length=MAX_PROBLEMS,
