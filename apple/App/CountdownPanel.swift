@@ -274,6 +274,7 @@ final class CountdownModel {
         case "extend": await preview(.extend)
         case "ended": await ended()
         case "gonext": await goNext()
+        case "show": await show()
         default: break
         }
     }

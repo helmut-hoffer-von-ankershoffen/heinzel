@@ -786,7 +786,7 @@ enum MenuBarPageMessage: Equatable {
     case openURL(URL)
     case attention(act: String)
 
-    static let acts: Set<String> = ["late", "extend", "ended", "gonext"]
+    static let acts: Set<String> = ["late", "extend", "ended", "gonext", "show"]
 
     static func parse(_ body: Any) -> MenuBarPageMessage? {
         guard let body = body as? [String: Any], let type = body["type"] as? String else { return nil }
