@@ -1351,6 +1351,48 @@ def test_explicit_install_migrates_an_unbound_launcher_and_both_shell_fences(ser
     assert cold.returncode == 75
 
 
+def _seed_background_unit(service_factory):
+    """A macOS registration written by 0.9.73 or earlier: the throttled launchd Background job."""
+    selected, manager, port = service_factory("darwin")
+    selected.install(port)
+    record = json.loads(selected.marker.read_text())
+    assert plistlib.loads(record["content"].encode())["ProcessType"] == "Standard"
+    legacy = selected._content("Background")
+    record["content"] = legacy
+    private_write(selected.unit, legacy)
+    private_write(selected.marker, json.dumps(record))
+    manager.calls.clear()
+    return selected, manager, port, record
+
+
+def test_a_background_registration_is_owned_but_outdated_and_is_rewritten_by_install(service_factory):
+    selected, manager, port, old = _seed_background_unit(service_factory)
+    assert selected.status().installed
+    assert selected.historical_record(old)
+    assert selected.install(port, dry_run=True).dry_run
+    assert selected.unit.read_text() == old["content"]
+    assert selected.install(port).changed
+    new = json.loads(selected.marker.read_text())
+    assert not selected.historical_record(new)
+    assert plistlib.loads(selected.unit.read_bytes())["ProcessType"] == "Standard"
+    assert new["content"] == selected.unit.read_text()
+    assert new["generation"] != old["generation"]
+    assert new["profile"] == old["profile"]
+    assert manager_effects(manager)
+    assert selected.status().installed
+    assert not selected.install(port).changed
+
+
+def test_a_background_registration_is_rewritten_when_the_app_attaches(service_factory, monkeypatch):
+    selected, _manager, port, _old = _seed_background_unit(service_factory)
+    selected.recovery = UNBOUND_RECOVERY
+    monkeypatch.setattr("heinzel.modules.system.lifecycle._service.interpreter_matches", lambda *_: True)
+    migrated = []
+    monkeypatch.setattr(selected, "_transition", lambda action, **kw: migrated.append((action, kw["port"])))
+    selected._prepare_attachment(port)
+    assert migrated == [("migrate", port)]
+
+
 def test_explicit_restart_migrates_before_requesting_any_old_runtime_restart(service):
     selected, manager, _port, old = seed_unbound_service(service)
     control = start_control(selected, int(old["port"]), restart=lambda: pytest.fail("The old runtime must not restart"))

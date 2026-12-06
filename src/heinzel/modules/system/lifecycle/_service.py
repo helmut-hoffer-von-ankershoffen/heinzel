@@ -206,7 +206,8 @@ class WebService(WebRegistration):
         )
         recovery = recover_config(str(record["launcher"]))
         return profile is not None and (
-            (recovery is None and self.recovery is not None)
+            self.outdated_content(record)
+            or (recovery is None and self.recovery is not None)
             or (
                 recovery is not None
                 and self.recovery is not None
@@ -537,7 +538,7 @@ class WebService(WebRegistration):
             self._manager(old)
             new = None
             if action == "migrate":
-                new = old | {"generation": secrets.token_hex(16), "uv": str(self.uv)}
+                new = old | {"generation": secrets.token_hex(16), "uv": str(self.uv), "content": self._content()}
                 new["launcher"] = self._launch_content(
                     int(str(old["port"])), str(new["generation"]), profile, recovery=self.recovery
                 )
@@ -742,7 +743,9 @@ class WebService(WebRegistration):
         if self.recovery is None or not interpreter_matches(self.recovery, self.prefix):
             return
         transition = LauncherTransition(self.directory, self.prefix, self.executable)
-        if not os.path.lexists(transition.path) and self._pre_recovery_port(self._record()) is None:
+        record = self._record()
+        outdated = record is not None and self.outdated_content(record)
+        if not os.path.lexists(transition.path) and not outdated and self._pre_recovery_port(record) is None:
             return
         with MaintenanceLocks(transition.lock_paths) as locks:
             transition = LauncherTransition(self.directory, self.prefix, self.executable, locks)
@@ -752,7 +755,10 @@ class WebService(WebRegistration):
 
     def _attachment_migration_port(self, transition: LauncherTransition) -> int | None:
         if not os.path.lexists(transition.path):
-            return self._pre_recovery_port(self._record())
+            record = self._record()
+            if record is not None and self.outdated_content(record):
+                return int(str(record["port"]))
+            return self._pre_recovery_port(record)
         pending = transition.load()
         if (
             pending.kind == "web-launcher-migrate"
