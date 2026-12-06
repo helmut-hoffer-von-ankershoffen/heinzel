@@ -23,6 +23,8 @@ export type Row = {
   unpin?: string;
   /** A plugin the person keeps as installed: the line offers to let it update again. */
   keep?: string;
+  /** A plugin installed from a checkout or folder: the line offers an Update button, or says why it can't. */
+  refresh?: string;
   /** The row offers the update log (a failed automatic update). */
   logs?: boolean;
 };
@@ -160,31 +162,16 @@ export function describe(input: Inputs): View {
   // Plugins: only the ones that differ from "current" get a line.
   for (const [name, version] of plugins)
     rows.push({ id: `plugin:${name}`, tone: "warn", text: t("updates.pluginAvailable", { name, version }) });
-  // Several plugins from the same kind of source share one line; their names and the command go to its detail.
-  const bySource = new Map<string, PluginHold[]>();
+  // Each plugin held back gets its own line: one from a git checkout or a folder can be updated by a person here.
   for (const hold of holds)
-    if (hold.why === "source") bySource.set(hold.how ?? "link", [...(bySource.get(hold.how ?? "link") ?? []), hold]);
-  for (const hold of holds) {
-    const group = hold.why === "source" ? (bySource.get(hold.how ?? "link") ?? [hold]) : [hold];
-    if (group.length > 1) {
-      if (group[0] !== hold) continue;
-      rows.push({
-        id: `hold:${hold.how ?? "link"}`,
-        tone: "off",
-        text: t("updates.bySourceMany", { count: String(group.length), where: wherePhrase(hold) }),
-        detail: t("updates.bySourceManyDetail", { names: group.map((entry) => entry.name).join(", ") }),
-        unpin: undefined,
-      });
-      continue;
-    }
     rows.push({
       id: `hold:${hold.name}`,
       tone: "off",
       text: holdText(hold),
       keep: hold.why === "kept" ? hold.name : undefined,
       unpin: hold.why === "pinned" ? hold.name : undefined,
+      refresh: hold.why === "source" ? hold.name : undefined,
     });
-  }
   let pluginsUnknown = false;
   if (plan === undefined) {
     pluginsUnknown = status !== undefined;
