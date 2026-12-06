@@ -8,6 +8,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.lifecycle._profile",
     "heinzel.modules.system.lifecycle._recovery_launcher",
     "heinzel.modules.system.lifecycle._user_web",
+    "heinzel.modules.system.lifecycle._uv_hint",
     "heinzel.modules.system.lifecycle._web_removal",
 ]
 

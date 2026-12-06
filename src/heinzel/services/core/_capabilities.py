@@ -57,11 +57,6 @@ _ISSUED = 4096
 """How many ids given out by adapters are remembered, to route a later call naming one without a link."""
 
 
-def _plugin(adapter: Adapter) -> str | None:
-    """The plugin distribution an adapter's CPU time is charged to; None for the core's own (ADR 0184)."""
-    return None if adapter.distribution == CORE_DISTRIBUTION else adapter.distribution
-
-
 class Capabilities:
     """The adapters, the requirements and the bindings; resolves a capability for a requester (ADR 0028).
 
@@ -436,8 +431,19 @@ class Capabilities:
         else:
             instance = partial(self._instance, adapter, capability)
         return self._handle(
-            requester, capability, requirement, modes, instance, source=adapter.let.adapter, plugin=_plugin(adapter)
+            requester,
+            capability,
+            requirement,
+            modes,
+            instance,
+            source=adapter.let.adapter,
+            plugin=self._plugin(adapter),
         )
+
+    @staticmethod
+    def _plugin(adapter: Adapter) -> str | None:
+        """The plugin distribution an adapter's CPU time is charged to; None for the core's own (ADR 0184)."""
+        return None if adapter.distribution == CORE_DISTRIBUTION else adapter.distribution
 
     def handles(self, capability: Capability, func: Callable[..., Any]) -> "Adapters[Any]":
         """Read handles on every installed adapter of `capability` for `func`, by adapter name (ADR 0057).
@@ -479,7 +485,7 @@ class Capabilities:
                 instance,
                 inspection=inspection,
                 source=name,
-                plugin=_plugin(adapter),
+                plugin=self._plugin(adapter),
             )
         return Adapters(handles)
 
@@ -506,7 +512,7 @@ class Capabilities:
                     modes & adapter.let.modes,
                     partial(self._instance, adapter, capability),
                     source=adapter.let.adapter,
-                    plugin=_plugin(adapter),
+                    plugin=self._plugin(adapter),
                 ),
             )
             for adapter in serving
