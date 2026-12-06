@@ -309,7 +309,7 @@ INTEGRATION_SESSIONS ?= 1 2
 INTEGRATION_SHARDS ?= 2
 # The integration level runs as two sequential pytest sessions (--integration-half 1 and 2), each under its own cap,
 # in the one CI job, so the job names and counts stay as they were.
-test-parallel: ## Unit and integration tests on 4 workers (3 on macOS), stopping at the first failure; no coverage (the CI test matrix)
+test-parallel: ## Unit and integration tests on 4 workers (3 on macOS), stopping after 25 failures; no coverage (the CI test matrix)
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
 	$(PARALLEL_STEPS) $(if $(filter-out integration,$(TEST_LEVELS)),"tests=uv run pytest -m '($(TEST_LEVELS)) and not perf' -n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=420 --durations=20"))
 
