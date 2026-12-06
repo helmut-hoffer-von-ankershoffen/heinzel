@@ -24,6 +24,7 @@ from heinzel.modules.system.plugin._models import (
     PluginLayer,
     PluginOperation,
     PluginPending,
+    PluginRefresh,
     PluginRepair,
     PluginRestore,
     PluginSearch,
@@ -55,6 +56,13 @@ def render_unpin(result: PluginUnpin) -> RenderableType:
     from heinzel.modules.system.plugin._render import render_unpin  # noqa: PLC0415 - CLI presentation is loaded only when rendered
 
     return render_unpin(result)
+
+
+def render_refresh(result: PluginRefresh) -> RenderableType:
+    """What updating a plugin from its checkout did or would do, with the fix when it can't."""
+    from heinzel.modules.system.plugin._render import render_refresh  # noqa: PLC0415 - CLI presentation is loaded only when rendered
+
+    return render_refresh(result)
 
 
 def render_list(plugins: list[PluginInfo]) -> RenderableType:
@@ -315,6 +323,24 @@ def unpin(
     only its version requirement, so future ordinary updates may move it. Git, local and constrained sources refuse.
     """
     return service.unpin(distribution, confirm=confirm)
+
+
+@module.operation(read_only=False, heads=CHANGES, render=render_refresh, agents="approve")
+def refresh(
+    service: PluginService,
+    distribution: Distribution,
+    preview: Annotated[bool, Field(description="Only say whether the update would work; change nothing.")] = False,
+) -> PluginRefresh:
+    """Update a plugin installed from a git checkout or a folder on this machine; automatic updates never do.
+
+    A git checkout is fetched and fast-forwarded only when its tree is clean and its branch tracks a remote branch;
+    otherwise this refuses and says why and what to do. Then the plugin is installed again from the checkout. A folder
+    is installed again as it is. Restart hz afterwards to load the new code.
+
+    Raises:
+        HeinzelError: If the plugin is not installed from such a source, or the update is blocked.
+    """
+    return service.refresh(distribution, preview=preview)
 
 
 @module.operation(heads=CHANGES)

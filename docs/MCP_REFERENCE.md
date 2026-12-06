@@ -3571,6 +3571,35 @@ Module `system.plugin`. Changes state. Result: `PluginRestore {missing: list[Rec
 }
 ```
 
+## `system_plugin_refresh`
+
+Update a plugin installed from a git checkout or a folder on this machine; automatic updates never do.
+
+Module `system.plugin`. Changes state. Result: `PluginRefresh {distribution: string, state: 'ready' \| 'blocked' \| 'current' \| 'updated', source: 'git' \| 'folder' \| 'other', message: string, reason: string \| null, fix: string \| null, installed: string \| null, available: string \| null, restart_required: boolean}`.
+
+```json
+{
+  "properties": {
+    "distribution": {
+      "description": "Distribution name, as `hz system plugin list` shows it.",
+      "title": "Distribution",
+      "type": "string"
+    },
+    "preview": {
+      "default": false,
+      "description": "Only say whether the update would work; change nothing.",
+      "title": "Preview",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "distribution"
+  ],
+  "title": "system_plugin_refreshArguments",
+  "type": "object"
+}
+```
+
 ## `system_plugin_pending`
 
 List plugins changed on this machine since this server started: what a restart would load.

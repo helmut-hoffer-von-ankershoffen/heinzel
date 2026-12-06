@@ -3768,6 +3768,7 @@ $ hz system plugin [OPTIONS] COMMAND [ARGS]...
 * `new`: (expert) Scaffold a plugin repository from...
 * `operation`: (expert) Read the status and result of a...
 * `pending`: (expert) List plugins changed on this...
+* `refresh`: (expert) Update a plugin installed from a...
 * `remove`: (expert) Remove a plugin; one that is...
 * `repair`: (expert) Install every plugin an installed...
 * `restore`: (expert) Add back the recorded plugins the...
@@ -4075,6 +4076,27 @@ $ hz system plugin pending [OPTIONS]
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system plugin refresh`
+
+(expert) Update a plugin installed from a git checkout or a folder on this machine; automatic updates never do.
+
+**Usage**:
+
+```console
+$ hz system plugin refresh [OPTIONS] {distribution}
+```
+
+**Arguments**:
+
+* `distribution <str>`: Distribution name, as `hz system plugin list` shows it.  [required]
+
+**Options**:
+
+* `--preview / --no-preview`: Only say whether the update would work; change nothing.  [default: no-preview]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

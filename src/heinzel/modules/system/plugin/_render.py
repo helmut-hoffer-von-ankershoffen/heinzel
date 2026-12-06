@@ -16,6 +16,7 @@ from heinzel.modules.system.plugin._models import (
     PluginChange,
     PluginInfo,
     PluginNeed,
+    PluginRefresh,
     PluginRepair,
     PluginSearch,
     PluginUnpin,
@@ -41,6 +42,16 @@ def render_unpin(result: PluginUnpin) -> RenderableType:
         Text(result.message),
         *(Text(command, no_wrap=True, overflow="ignore") for command in result.next),
     )
+
+
+def render_refresh(result: PluginRefresh) -> RenderableType:
+    """The state in one line, then the reason and the fix of a refusal."""
+    lines = [Text(result.message)]
+    if result.reason and result.reason != result.message:
+        lines.append(Text(result.reason))
+    if result.fix:
+        lines.append(Text(result.fix, no_wrap=True, overflow="ignore"))
+    return _PasteableGroup(*lines)
 
 
 def render_search(result: PluginSearch) -> RenderableType:
