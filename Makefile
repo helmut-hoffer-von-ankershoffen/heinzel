@@ -126,7 +126,9 @@ PUSH_RATCHETS := tests/unit/contexts_test.py \
 	tests/unit/modules/deferred_render_test.py \
 	tests/unit/modules/system/render_import_test.py \
 	tests/unit/real_system_test.py \
-	tests/unit/testing_test.py
+	tests/unit/release_pins_test.py \
+	tests/unit/testing_test.py \
+	tests/unit/tools_reference_test.py
 check-push: ## Pre-push gate: check-fast without the web and managed suites, unit tests of the changed contexts only (UNIT_TARGETS)
 	@test -n "$(UNIT_TARGETS)" || { echo "check-push needs UNIT_TARGETS (the hook passes the related tests); make check-fast runs everything" >&2; exit 2; }
 	@$(MAKE) --no-print-directory check-fast WEB_TESTS= MANAGED_CHECK= UNIT_STOP= STEPS_KEEP_GOING=1 \
@@ -309,7 +311,7 @@ INTEGRATION_SHARDS ?= 2
 # in the one CI job, so the job names and counts stay as they were.
 test-parallel: ## Unit and integration tests on 4 workers (3 on macOS), stopping at the first failure; no coverage (the CI test matrix)
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
-	$(PARALLEL_STEPS) $(if $(filter-out integration,$(TEST_LEVELS)),"tests=uv run pytest -m '($(TEST_LEVELS)) and not perf' -n $(PARALLEL_WORKERS) -x -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) -x -q --session-timeout=420 --durations=20"))
+	$(PARALLEL_STEPS) $(if $(filter-out integration,$(TEST_LEVELS)),"tests=uv run pytest -m '($(TEST_LEVELS)) and not perf' -n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=420 --durations=20"))
 
 commits: ## Commit messages since BASE, and $$TITLE and $$BRANCH when set: conventional, no confidential terms
 	$(STEPS) \
@@ -381,7 +383,7 @@ E2E_SUPERVISED := tests/e2e/ui_service_test.py tests/e2e/ui_service_browser_test
 E2E_WEB_CANDIDATES := $(sort $(shell grep -lE 'playwright|_browser_ready|_browser_result|_mounted|connector_bindings_test import|web_build' tests/e2e/*_test.py 2>/dev/null))
 E2E_WEB := $(filter-out $(E2E_SUPERVISED),$(E2E_WEB_CANDIDATES))
 E2E_WORKERS := $(if $(filter Darwin,$(shell uname -s)),2,3)
-E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=600 -x
+E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=600 --maxfail=25
 # Keep the mounted app sweep in its existing lane when a supervised journey uses a browser helper.
 # Classifying installed-server journeys first keeps their cold starts apart from unrelated browser builds.
 # Rebalance the measured macOS browser work without changing worker counts or deadlines. A 3-CPU hosted runner needed
