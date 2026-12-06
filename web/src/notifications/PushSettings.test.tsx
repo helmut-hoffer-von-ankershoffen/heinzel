@@ -110,6 +110,12 @@ describe("PushSettings", () => {
     expect(screen.queryByRole("switch", { name: "Failed runs" })).toBeNull();
   });
 
+  it("says what a connected phone must do to be listed", async () => {
+    show();
+    expect(await screen.findByText("No device gets pushes yet.")).toBeInTheDocument();
+    expect(screen.getByText(/allow notifications for Heinzel, and turn on Push to this device/)).toBeInTheDocument();
+  });
+
   it("lists the devices without tokens and forgets one", async () => {
     const { calls, user } = show({ devices: [PHONE] });
     expect(await screen.findByText("iPhone")).toBeInTheDocument();

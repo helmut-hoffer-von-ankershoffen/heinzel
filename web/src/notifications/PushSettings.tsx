@@ -255,7 +255,10 @@ export function PushSettings() {
       )}
       <h5 className="mt-4 text-ui-sm text-muted-foreground">{t("push.devices")}</h5>
       {data.devices.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("push.none")}</p>
+        <div className="text-sm text-muted-foreground">
+          <p>{t("push.none")}</p>
+          <p className="mt-1">{t("push.noneHelp")}</p>
+        </div>
       ) : (
         <ul>
           {data.devices.map((device) => (
