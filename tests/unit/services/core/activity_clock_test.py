@@ -11,6 +11,7 @@ import pytest
 from heinzel.services.core import _activity_clock as clocks
 from heinzel.services.core._activity import NATIVE, Sampler
 from heinzel.services.core._activity_clock import EstimatedClock, LinuxClock, MachClock, thread_clock
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -54,7 +55,7 @@ def test_the_exact_clock_tells_a_busy_thread_from_a_waiting_one() -> None:
         worker.start()
     try:
         before = [clock.cpu(worker.ident or 0) for worker in workers]
-        time.sleep(0.3)
+        time.sleep(scaled(0.3))
         after = [clock.cpu(worker.ident or 0) for worker in workers]
     finally:
         stop.set()
