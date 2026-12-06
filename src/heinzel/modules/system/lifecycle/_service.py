@@ -62,6 +62,7 @@ from heinzel.modules.system.lifecycle._profile import (
 )
 from heinzel.modules.system.lifecycle._recovery_launcher import interpreter_matches, recover_config
 from heinzel.modules.system.lifecycle._user_web import user_web_service
+from heinzel.modules.system.lifecycle._uv_hint import removal_uv_hint
 from heinzel.modules.system.lifecycle._web_models import (
     UpdateSchedule,
     WebChange,
@@ -167,20 +168,8 @@ class WebService(WebRegistration):
 
     @staticmethod
     def removal_uv_hint(state: Path) -> Path:
-        """Read only the historical launcher's uv spelling; removal never executes or resolves this path.
-
-        Raises:
-            HeinzelError: If an existing integration has no bounded absolute historical spelling.
-        """
-        try:
-            record = TypeAdapter(dict[str, JsonValue]).validate_json(private_read(state / "ui/service.json"))
-        except FileNotFoundError:
-            return Path("/usr/bin/uv")  # No record: only absent-integration inspection uses this inert value.
-        value = record.get("uv")
-        if not isinstance(value, str) or not Path(value).is_absolute() or len(value) > 4 * 1024 or "\x00" in value:
-            msg = "The recorded web installation identity changed; it was left untouched."
-            raise HeinzelError(msg)
-        return Path(value)
+        """The historical launcher's uv spelling for removal; see `_uv_hint.removal_uv_hint`."""
+        return removal_uv_hint(state)
 
     def _commands(self) -> "LaunchdWebCommands | SystemdWebCommands":
         """The platform's argument vectors for the web job; the manager is looked up on every call.
