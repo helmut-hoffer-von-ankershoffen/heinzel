@@ -167,6 +167,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0180](0180-updates-start-from-0-9-66-or-later.md) Updates start from 0.9.66 or later | accepted · 5 Dec<br>built |  |
 | [0181](0181-a-paired-devices-action-key-signs-background-actions.md) A paired device's action key signs background actions | proposed · 5 Dec<br>partial |  |
 | [0182](0182-live-activities-show-the-next-meeting-and-a-heinzel-at-work-sealed.md) Live Activities show the next meeting and a Heinzel at work, sealed, started by hz through the relay | proposed · 5 Dec<br>partial |  |
+| [0184](0184-the-process-shows-where-its-time-goes.md) The process shows where its time goes | proposed · 6 Dec<br>partial |  |
 
 </div>
 <!-- adr-index:end -->
