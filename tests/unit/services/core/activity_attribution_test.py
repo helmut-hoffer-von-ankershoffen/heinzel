@@ -199,3 +199,18 @@ def test_a_thread_that_ended_is_forgotten(sampler: tuple[Sampler, FakeClock], fa
     run.tick()
 
     assert run._last == {}
+
+
+def test_a_thread_born_between_samples_is_counted_from_its_start(
+    sampler: tuple[Sampler, FakeClock], fakes: Fakes
+) -> None:
+    run, clock = sampler
+    fakes.frames = {31: stack("heinzel.kernel._kernel")}
+    clock.cpu_of = {31: 9.0}
+    run.tick()  # the baseline: a thread already running is counted only from here
+    fakes.frames[32] = stack("heinzel.kernel._kernel")
+    clock.cpu_of = {31: 9.0, 32: 0.25}
+    fakes.now, fakes.process = 1.0, 0.25
+    run.tick()
+
+    assert [(b.name, b.share) for b in run.ring.window(60, 1.0).buckets] == [("hz kernel", 1.0)]

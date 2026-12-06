@@ -294,6 +294,7 @@ class Sampler:
         self.recorder = SamplingRecorder(lambda key, seconds: self.ring.credit(self._monotonic(), key, seconds))
         self._keys: dict[Label, BucketKey] = {}
         self._last: dict[int, float] = {}
+        self._ticked = False
         self._own_ident: int | None = None
         self._own_start = 0.0
         self._own_last = 0.0
@@ -341,7 +342,8 @@ class Sampler:
             cpu = self.clock.cpu(ident)
             if cpu is None:
                 continue
-            last = self._last.get(ident)
+            # A thread first seen after the first sample started since the last one: all its time is from now.
+            last = self._last.get(ident, 0.0 if self._ticked else None)
             self._last[ident] = cpu
             if last is None or cpu <= last:
                 continue
@@ -357,6 +359,7 @@ class Sampler:
         if process_delta > attributed:
             work.append((NATIVE, None, process_delta - attributed))
         self.ring.record(now, work, process_delta, covered)
+        self._ticked = True
 
     def state(self) -> SamplerState:
         """How the sampler runs now."""
@@ -389,6 +392,7 @@ class Sampler:
     def _run(self) -> None:
         self._own_ident = threading.get_ident()
         self._own_start = self._own_last = self._own_time()
+        self.tick()  # the baseline: every thread born after it is counted from its start
         while not self._stop.wait(self.guard.interval):
             if self.guard.mode != "paused":
                 self.tick()
