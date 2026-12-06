@@ -9,7 +9,7 @@ import json
 import shlex
 from importlib.metadata import Distribution
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, cast
 from urllib.parse import unquote, urlsplit
 
 from packaging.requirements import Requirement
@@ -136,8 +136,8 @@ class RefreshesPlugins:
             return _refresh.Blocked(f"{folder} has no pyproject.toml any more.", "Put the plugin's files back.")
         for dist in self._host_distributions():
             if canonicalize_name(dist.name) == name:
-                info = json.loads(dist.read_text("direct_url.json") or "{}").get("dir_info") or {}
-                if info.get("editable") is True:
+                record = cast("dict[str, Any]", json.loads(dist.read_text("direct_url.json") or "{}"))
+                if cast("dict[str, Any]", record.get("dir_info") or {}).get("editable") is True:
                     return _refresh.Blocked(
                         f"{name} is installed editable from {folder}: it already runs that folder's files.",
                         "Restart hz to load your changes.",

@@ -21,9 +21,6 @@ __all__ = ["isolated_python", "tool_env"]
 pytestmark = pytest.mark.unit
 NAME = "heinzel-sample"
 
-if shutil.which("git") is None:  # pragma: no cover - git is a build requirement
-    pytest.skip("git is required", allow_module_level=True)
-
 
 def run(*args: str, cwd: Path) -> str:
     done = subprocess.run(
