@@ -15,7 +15,6 @@ from typing import Protocol, cast
 _PUBLISHED_MODULE = "heinzel.kernel.ai._features"
 
 FEATURES: dict[str, str] = {
-    "native_audio": "Music tracks from media.heinzel.team in the sound player; a project's hz.toml can't switch it.",
     "push_notices": "Notices also pushed to the iPhone, iPad and Mac apps, end-to-end encrypted through the Heinzel "
     "push relay (ADR 0176); a project's hz.toml can't switch it.",
     "live_activities": "Live Activities on the iPhone and iPad for the next meeting and a Heinzel at work (ADR 0182); "
@@ -38,11 +37,13 @@ RETIRED_FEATURES = frozenset(
         "connected_channels",
         "captured_writes",
         "managed_mcp",
+        "native_audio",
     }
 )
 """Flags that shipped or were removed (one_chat: the one kind of chat, ADR 0157; connected_channels: deleted, notices
 and questions go to the owner's own chat, ADR 0160; captured_writes: deleted, ADR 0121 was not built;
-managed_mcp: shipped, Start is always on, ADR 0175); a setting still naming one is ignored, not reported."""
+managed_mcp: shipped, Start is always on, ADR 0175; native_audio: shipped, ADR 0166); a setting still naming one is
+ignored, not reported."""
 
 
 class _Flagged(Protocol):

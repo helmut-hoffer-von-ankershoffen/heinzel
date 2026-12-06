@@ -868,7 +868,7 @@ def report_mobile_time(capfd, section, begun):
 def prepare_mobile_section(env, section):
     """Set the section's server up; return its fixture check and whether it runs in WebKit."""
     if section in NATIVE_AUDIO_SECTIONS:
-        env |= {"HZ_FEATURES": "native_audio", "HZ_SYSTEM_SOUND__NAME": "fixture-album"}
+        env |= {"HZ_SYSTEM_SOUND__NAME": "fixture-album"}
         return verify_tracks_fixture, section.endswith("webkit")
     engine = os.environ.get("PLAYWRIGHT_BROWSER")
     return verify_stream_fixture, section == "share-webkit" or (section != "share-chromium" and engine == "webkit")

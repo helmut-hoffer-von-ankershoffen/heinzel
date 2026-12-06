@@ -15,7 +15,7 @@ module.soundscape(
         }
     )
 )
-# Dark unless the preview `native_audio` is on (ADR 0166). Nothing is at these addresses: tests serve their own tone.
+# Tracks (ADR 0166). Nothing is at these addresses: tests serve their own tone.
 module.soundscape(
     Soundscape.model_validate(
         {

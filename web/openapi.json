@@ -19543,7 +19543,7 @@
             "type": "string"
           },
           "tracks": {
-            "description": "Tracks to play in order, before the stream; empty while the feature `native_audio` is off.",
+            "description": "Tracks to play in order, before the stream.",
             "items": {
               "$ref": "#/components/schemas/SoundTrackView"
             },

@@ -16411,7 +16411,7 @@ export interface components {
             title: string;
             /**
              * Tracks
-             * @description Tracks to play in order, before the stream; empty while the feature `native_audio` is off.
+             * @description Tracks to play in order, before the stream.
              */
             tracks?: components["schemas"]["SoundTrackView"][];
         };

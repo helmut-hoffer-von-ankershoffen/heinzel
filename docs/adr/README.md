@@ -150,7 +150,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0162](0162-agents-control-the-built-in-browser.md) Agents control the built-in browser | proposed · 15 Nov<br>built |  |
 | [0164](0164-discover-external-chat-tools-on-demand.md) Discover external chat tools on demand | proposed · 15 Nov<br>built |  |
 | [0165](0165-electron-workspace-switching-and-remote-isolation.md) Electron workspace switching and remote isolation | accepted · 15 Nov<br>partial |  |
-| [0166](0166-soundscapes-may-play-native-tracks-from-an-allowlisted-media-host.md) Soundscapes may play native tracks from an allowlisted media host | proposed · 22 Nov<br>partial | [#950](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/950) |
+| [0166](0166-soundscapes-may-play-native-tracks-from-an-allowlisted-media-host.md) Soundscapes may play native tracks from an allowlisted media host | proposed · 22 Nov<br>built | [#950](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/950), [#1085](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1085) |
 | [0167](0167-sonar-ratings-judge-pr-new-code-main-carries-the-overall-bar.md) Sonar ratings judge a pull request's new code; main carries the overall bar | proposed · 28 Nov<br>built |  |
 | [0168](0168-tagged-plugins-install-their-attested-release-wheel.md) Tagged plugins install their attested release wheel | proposed · 28 Nov<br>planned |  |
 | [0169](0169-the-background-service-is-a-resident-scheduler.md) The background service is a resident scheduler | accepted · 28 Nov<br>partial |  |
