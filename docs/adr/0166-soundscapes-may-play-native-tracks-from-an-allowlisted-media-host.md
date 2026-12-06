@@ -109,7 +109,7 @@ eight-hour day of listening transfers 0.69 GB.
 
 **Left to the maintainer**
 
-The flag `native_audio` was deleted on 2026-12-06 once the album shipped ([ADR 0115](0115-merge-unfinished-work-dark-behind-named-feature-flags.md)); the owner decided it. Before `media.heinzel.team` serves audio: approve R2 and its checkout, the hostname and the DNS change; make "no cookies on that
+The flag `native_audio` was deleted once the album shipped ([ADR 0115](0115-merge-unfinished-work-dark-behind-named-feature-flags.md)); the owner decided it. Before `media.heinzel.team` serves audio: approve R2 and its checkout, the hostname and the DNS change; make "no cookies on that
 host or its parent domain, no Network Error Logging" true there and complete the privacy notice; confirm the right to
 publish and publish the encodes; listen on a locked physical iPhone, through a call too. This decision creates no
 infrastructure and no content.

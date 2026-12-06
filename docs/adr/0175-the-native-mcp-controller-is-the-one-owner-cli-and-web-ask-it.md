@@ -61,7 +61,7 @@ owner and the CLI and web app become thin clients that can only ask it.
   confirmation. Clients check the folder and socket owner and mode before connecting and validate every answer
   against the receipt schema; anything else is `unverified`. No host answering is `unavailable`.
 - **Availability**: Start, Check and Stop are always on, from CLI and web. The `managed_mcp` preview flag was retired
-  (owner decision 2026-12-06); a stored `features = ["managed_mcp"]` is ignored.
+  (an owner decision); a stored `features = ["managed_mcp"]` is ignored.
 - **Lifetime**: the server runs with `--exit-with-stdin` on a pipe only the app holds, so it ends when the app quits,
   crashes or is killed. A quit whose stop is unconfirmed is asked three times. Each verified stop removes that
   generation's private profile. While a server runs, the owner keeps `mcp-owner/running.json` (0600): its pid, start
