@@ -1,7 +1,7 @@
 """The Mac menu bar panel's parts: palette contrast, opaque surfaces and PNG snapshots, from a plain Swift probe.
 
 The probe is a plain binary: no app bundle, no network, nothing shown on screen. It renders into an unordered window
-and writes PNGs to a fresh directory it is given.
+and writes images to a fresh directory it is given.
 """
 
 import subprocess
