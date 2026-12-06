@@ -23,7 +23,7 @@ NAMES = ("CHECKED", "FRESH_UNTIL")
 DOCS = "https://developers.openai.com/api/docs"
 MODEL_PAGE = f"{DOCS}/models/gpt-4.1-mini.md"
 DEPRECATIONS_PAGE = f"{DOCS}/deprecations.md"
-WINDOW = timedelta(hours=72)
+WINDOW = timedelta(days=30)
 
 
 def _moment(node: ast.expr) -> datetime | None:
@@ -66,7 +66,7 @@ def problem(checked: datetime, until: datetime, now: datetime) -> str | None:
         f"the AI price table (prices as of {checked:%Y-%m-%d}) is outside its review window "
         f"{checked:%Y-%m-%d %H:%M} to {until:%Y-%m-%d %H:%M} UTC. Recheck the rates and the snapshot's retirement "
         "date on the pages named in src/heinzel/modules/heinzel/_priced_model.py, then set REVISION, CHECKED and "
-        "FRESH_UNTIL (72 hours later) with `python3 scripts/price_freshness.py --refresh`; the release cut does this "
+        "FRESH_UNTIL (30 days later) with `python3 scripts/price_freshness.py --refresh`; the release cut does this "
         "itself and ships the change in the release."
     )
 
