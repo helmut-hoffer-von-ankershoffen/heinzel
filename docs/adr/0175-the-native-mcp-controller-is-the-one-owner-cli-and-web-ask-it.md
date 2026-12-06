@@ -3,6 +3,7 @@ status: proposed
 date: 2026-11-28
 implementation: partial
 decision-makers: owner, orchestrator, security reviewer
+implemented-by: 1085
 related: 0019, 0087, 0142, 0171
 ---
 
@@ -59,8 +60,8 @@ owner and the CLI and web app become thin clients that can only ask it.
   server (routes under `/api/_web/mcp/owned`, not operations, so no MCP head offers them). Start and Stop ask for
   confirmation. Clients check the folder and socket owner and mode before connecting and validate every answer
   against the receipt schema; anything else is `unverified`. No host answering is `unavailable`.
-- **Preview**: the `managed_mcp` flag, off by default, gates Start from CLI and web; Check and Stop stay available
-  so a running server can always be stopped.
+- **Availability**: Start, Check and Stop are always on, from CLI and web. The `managed_mcp` preview flag was retired
+  (owner decision 2026-12-06); a stored `features = ["managed_mcp"]` is ignored.
 - **Lifetime**: the server runs with `--exit-with-stdin` on a pipe only the app holds, so it ends when the app quits,
   crashes or is killed. A quit whose stop is unconfirmed is asked three times. Each verified stop removes that
   generation's private profile. While a server runs, the owner keeps `mcp-owner/running.json` (0600): its pid, start

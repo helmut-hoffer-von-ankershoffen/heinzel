@@ -16,7 +16,6 @@ const REASONS = {
   busy: "mcp.ownedBusy",
   "not-running": "mcp.ownedNotRunning",
   invalid: "mcp.ownedFailed",
-  "preview-off": "mcp.ownedPreview",
 } as const;
 
 function said(answer: OwnedAnswer): string {

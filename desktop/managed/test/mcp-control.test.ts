@@ -295,9 +295,7 @@ test("the real Core client asks this socket and shows only the receipt", { timeo
   const client = [
     "import sys",
     "from heinzel.heads import _mcp_owner as owner",
-    "from heinzel.kernel import Settings",
-    "settings = Settings(features=frozenset({'managed_mcp'}))",
-    "print(owner.ask(sys.argv[1], settings).model_dump_json(exclude_none=True))",
+    "print(owner.ask(sys.argv[1]).model_dump_json(exclude_none=True))",
   ].join("\n");
   const ask = (op: string) =>
     new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -363,7 +361,6 @@ test("the desktop owner runs the real Core server for the real hz CLI", { timeou
             PATH: "/usr/bin:/bin",
             HOME: home,
             HZ_CONFIG_HOME: config,
-            HZ_FEATURES: "managed_mcp",
             HZ_UPDATE_CHECK: "false",
           },
           cwd: home,
