@@ -26338,13 +26338,20 @@
             "type": "string"
           },
           "environment": {
-            "description": "The APNs environment of the app's build.",
-            "enum": [
-              "production",
-              "sandbox"
+            "anyOf": [
+              {
+                "enum": [
+                  "production",
+                  "sandbox"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Environment",
-            "type": "string"
+            "description": "The APNs environment of the app's build.",
+            "title": "Environment"
           },
           "name": {
             "description": "What the device is called, such as `iPhone`.",
@@ -26362,32 +26369,49 @@
             "type": "string"
           },
           "public_key": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "The device's X25519 public key, base64url.",
-            "pattern": "^[A-Za-z0-9_-]{43}$",
-            "title": "Public Key",
-            "type": "string"
+            "title": "Public Key"
           },
           "token": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64,200}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "The device's APNs token, hexadecimal.",
-            "pattern": "^[0-9a-f]{64,200}$",
-            "title": "Token",
-            "type": "string"
+            "title": "Token"
           },
           "topic": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9.-]{3,155}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "The app's bundle id.",
-            "pattern": "^[A-Za-z0-9.-]{3,155}$",
-            "title": "Topic",
-            "type": "string"
+            "title": "Topic"
           }
         },
         "required": [
           "device",
           "name",
-          "platform",
-          "environment",
-          "topic",
-          "token",
-          "public_key"
+          "platform"
         ],
         "title": "system_notify_push_register_Input",
         "type": "object"
@@ -33908,7 +33932,7 @@
     },
     "/system/notify/push-register": {
       "post": {
-        "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nRaises:\n    HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay\n        refused the device.",
+        "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nWithout `token`, `public_key`, `topic` and `environment` it is a key-only registration (ADR 0181): the device\ngets an action key for the countdown, never a push, and nothing goes to the relay.\n\nRaises:\n    HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay\n        refused the device.",
         "operationId": "system_notify_push_register",
         "requestBody": {
           "content": {

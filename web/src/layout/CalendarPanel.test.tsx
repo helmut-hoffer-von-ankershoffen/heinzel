@@ -243,14 +243,15 @@ it("shows every calendar by default and keeps a calendar switched off on the ser
   expect(await screen.findByRole("checkbox", { name: "Family" })).not.toBeChecked();
 });
 
+function Footer() {
+  const pane = useCalendarPane(Date.now());
+  return <CalendarPaneBody pane={pane} now={Date.now()} />;
+}
+
 it("makes the footer pane and the sidebar read the same selection", async () => {
   const { state } = serverWithChoice();
   const user = userEvent.setup();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  function Footer() {
-    const pane = useCalendarPane(Date.now());
-    return <CalendarPaneBody pane={pane} now={Date.now()} />;
-  }
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>

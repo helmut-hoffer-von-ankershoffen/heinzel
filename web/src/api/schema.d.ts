@@ -3363,6 +3363,9 @@ export interface paths {
          * Register this device for pushes, or give it a new APNs token; the same device keeps its route.
          * @description Register this device for pushes, or give it a new APNs token; the same device keeps its route.
          *
+         *     Without `token`, `public_key`, `topic` and `environment` it is a key-only registration (ADR 0181): the device
+         *     gets an action key for the countdown, never a push, and nothing goes to the relay.
+         *
          *     Raises:
          *         HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay
          *             refused the device.
