@@ -20,7 +20,9 @@ class _Kernel:
     """Just enough of a booted kernel for the serve paths: settings and a recording resolver."""
 
     def __init__(self, directory: Path) -> None:
-        self.settings = SimpleNamespace(api_allowed_hosts=("fixture.host",))
+        self.settings = SimpleNamespace(
+            api_allowed_hosts=("fixture.host",), state_dir=directory / "state", activity_sampling=False
+        )
         self.resolved: list[object] = []
         self._user = SimpleNamespace(owner=lambda: "owner", directory=directory / "identity")
 
@@ -421,10 +423,10 @@ def test_mcp_chat_tool_resolves_content_and_signature_hooks(monkeypatch):
     assert seen == [str]
 
 
-def test_mcp_serve_resolves_boot_build_and_http_server(monkeypatch):
+def test_mcp_serve_resolves_boot_build_and_http_server(monkeypatch, tmp_path):
     from heinzel.heads import mcp
 
-    kernel, ran = object(), []
+    kernel, ran = SimpleNamespace(settings=SimpleNamespace(state_dir=tmp_path, activity_sampling=False)), []
     monkeypatch.setattr(mcp, "boot", lambda: kernel)
     monkeypatch.setattr(
         mcp,
@@ -631,7 +633,7 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
     monkeypatch.setattr(web, "WebPublication", Publication)
     monkeypatch.setattr(web.threading, "Thread", lambda target, daemon: SimpleNamespace(start=target))
     monkeypatch.setattr(sys, "argv", ["hz", "ui", "serve"])
-    kernel = SimpleNamespace(settings=SimpleNamespace(state_dir=tmp_path))
+    kernel = SimpleNamespace(settings=SimpleNamespace(state_dir=tmp_path, activity_sampling=False))
     web.serve(kernel, static=None, base="b", execute=lambda *args: executed.append(args))
     assert seen == [
         ("build", "restart-server"),

@@ -1,0 +1,170 @@
+{
+  "expected": {
+    "countdown": null,
+    "countdown_target": null,
+    "first": {
+      "can": [],
+      "event": {
+        "all_day": false,
+        "attendees": [
+          {
+            "email": "mira@example.com",
+            "name": "Mira Chen",
+            "optional": false,
+            "response": null
+          },
+          {
+            "email": "tom@example.com",
+            "name": "Tom Okafor",
+            "optional": false,
+            "response": null
+          }
+        ],
+        "conference_id": null,
+        "conference_url": "https://meet.example.com/standup",
+        "description": null,
+        "end": "2026-12-07T14:15:00Z",
+        "id": "o1",
+        "location": "Room 2",
+        "organized_by_user": false,
+        "organizer": {
+          "email": "mira@example.com",
+          "name": "Mira Chen"
+        },
+        "private": false,
+        "response": null,
+        "rooms": [],
+        "start": "2026-12-07T14:00:00Z",
+        "status": "confirmed",
+        "title": "Standup",
+        "url": null,
+        "withheld": []
+      },
+      "guests": {
+        "accepted": [],
+        "declined": [],
+        "pending": [],
+        "tentative": [],
+        "unknown": [
+          "Mira Chen",
+          "Tom Okafor"
+        ],
+        "you": null
+      },
+      "kind": "next",
+      "late": false,
+      "relation": null
+    },
+    "fix": null,
+    "now": "2026-12-07T13:20:00Z",
+    "problem": null,
+    "then": null,
+    "timezone": "UTC",
+    "v": 1,
+    "web_label": "Calendar",
+    "web_today": "https://calendar.example.com/day/2026/12/7"
+  },
+  "inputs": {
+    "agenda": {
+      "calendar": "fake",
+      "current": null,
+      "fix": null,
+      "next": {
+        "all_day": false,
+        "attendees": [
+          {
+            "email": "mira@example.com",
+            "name": "Mira Chen",
+            "optional": false,
+            "response": null
+          },
+          {
+            "email": "tom@example.com",
+            "name": "Tom Okafor",
+            "optional": false,
+            "response": null
+          }
+        ],
+        "conference_id": null,
+        "conference_url": "https://meet.example.com/standup",
+        "description": null,
+        "end": "2026-12-07T14:15:00Z",
+        "id": "o1",
+        "location": "Room 2",
+        "organized_by_user": false,
+        "organizer": {
+          "email": "mira@example.com",
+          "name": "Mira Chen"
+        },
+        "private": false,
+        "response": null,
+        "rooms": [],
+        "start": "2026-12-07T14:00:00Z",
+        "status": "confirmed",
+        "title": "Standup",
+        "url": null,
+        "withheld": []
+      },
+      "now": "2026-12-07T13:20:00Z",
+      "problem": null,
+      "timezone": "UTC",
+      "web_label": "Calendar",
+      "web_today": "https://calendar.example.com/day/2026/12/7",
+      "writable": null
+    },
+    "attention": null,
+    "now": "2026-12-07T13:20:00+00:00",
+    "owner_email": "me@example.com",
+    "week": {
+      "adapter": null,
+      "calendars": null,
+      "events": [
+        {
+          "all_day": false,
+          "attendees": [
+            {
+              "email": "mira@example.com",
+              "name": "Mira Chen",
+              "optional": false,
+              "response": null
+            },
+            {
+              "email": "tom@example.com",
+              "name": "Tom Okafor",
+              "optional": false,
+              "response": null
+            }
+          ],
+          "calendar_id": null,
+          "conference_id": null,
+          "conference_url": "https://meet.example.com/standup",
+          "description": null,
+          "end": "2026-12-07T14:15:00Z",
+          "id": "o1",
+          "location": "Room 2",
+          "organized_by_user": false,
+          "organizer": {
+            "email": "mira@example.com",
+            "name": "Mira Chen"
+          },
+          "private": false,
+          "response": null,
+          "rooms": [],
+          "start": "2026-12-07T14:00:00Z",
+          "status": "confirmed",
+          "title": "Standup",
+          "url": null,
+          "withheld": []
+        }
+      ],
+      "excluded": [],
+      "fix": null,
+      "problem": null,
+      "since": "2026-12-07T00:00:00Z",
+      "timezone": "UTC",
+      "until": "2026-12-14T00:00:00Z",
+      "warnings": [],
+      "web": null
+    }
+  }
+}

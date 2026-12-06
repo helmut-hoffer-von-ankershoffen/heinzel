@@ -27,6 +27,7 @@ from heinzel import (
     WidgetLet,
 )
 from heinzel.kernel import Badge, ChartPoint, ChartRange, Widget, link_problem
+from heinzel.spec._contributions import ShareBar, ShareSegment
 
 pytestmark = pytest.mark.unit
 
@@ -459,3 +460,16 @@ def test_rendered_spec_resident_reload():
         "TimelineSegment",
     ):
         assert getattr(loaded, name) is getattr(leaf, name)
+
+
+def test_a_share_bar_needs_distinct_labels_and_no_more_than_the_whole():
+    part = ShareSegment(label="a", share=0.5, detail="core")
+    assert ShareBar(summary="a 50%", segments=[part]).segments == [part]
+    with pytest.raises(ValidationError, match="distinct"):
+        ShareBar(summary="s", segments=[part, part])
+    with pytest.raises(ValidationError, match="more than the whole"):
+        ShareBar(summary="s", segments=[part, ShareSegment(label="b", share=0.6)])
+    with pytest.raises(ValidationError):
+        ShareBar(summary="s", segments=[ShareSegment(label=str(n), share=0.1) for n in range(7)])
+    with pytest.raises(ValidationError):
+        ShareSegment(label="a", share=1.5)

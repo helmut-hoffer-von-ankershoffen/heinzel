@@ -74,6 +74,8 @@ def test_without_a_calendar_the_agenda_says_what_to_run(make_kernel):
         "next": None,
         "calendar": None,
         "writable": None,  # unknown without a usable calendar (rx0d)
+        "web_label": None,
+        "web_today": None,
         "problem": "No calendar connected (calendar:read: no adapter bound).",
         "fix": "hz system config set capabilities.calendar diary",
     }

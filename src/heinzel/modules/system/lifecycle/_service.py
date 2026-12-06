@@ -8,6 +8,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.lifecycle._profile",
     "heinzel.modules.system.lifecycle._recovery_launcher",
     "heinzel.modules.system.lifecycle._user_web",
+    "heinzel.modules.system.lifecycle._uv_hint",
     "heinzel.modules.system.lifecycle._web_removal",
 ]
 
@@ -62,6 +63,7 @@ from heinzel.modules.system.lifecycle._profile import (
 )
 from heinzel.modules.system.lifecycle._recovery_launcher import interpreter_matches, recover_config
 from heinzel.modules.system.lifecycle._user_web import user_web_service
+from heinzel.modules.system.lifecycle._uv_hint import removal_uv_hint
 from heinzel.modules.system.lifecycle._web_models import (
     UpdateSchedule,
     WebChange,
@@ -167,20 +169,8 @@ class WebService(WebRegistration):
 
     @staticmethod
     def removal_uv_hint(state: Path) -> Path:
-        """Read only the historical launcher's uv spelling; removal never executes or resolves this path.
-
-        Raises:
-            HeinzelError: If an existing integration has no bounded absolute historical spelling.
-        """
-        try:
-            record = TypeAdapter(dict[str, JsonValue]).validate_json(private_read(state / "ui/service.json"))
-        except FileNotFoundError:
-            return Path("/usr/bin/uv")  # No record: only absent-integration inspection uses this inert value.
-        value = record.get("uv")
-        if not isinstance(value, str) or not Path(value).is_absolute() or len(value) > 4 * 1024 or "\x00" in value:
-            msg = "The recorded web installation identity changed; it was left untouched."
-            raise HeinzelError(msg)
-        return Path(value)
+        """The historical launcher's uv spelling for removal; see `_uv_hint.removal_uv_hint`."""
+        return removal_uv_hint(state)
 
     def _commands(self) -> "LaunchdWebCommands | SystemdWebCommands":
         """The platform's argument vectors for the web job; the manager is looked up on every call.
@@ -197,8 +187,11 @@ class WebService(WebRegistration):
             return LaunchdWebCommands(executable, self.uid, LABEL)
         return SystemdWebCommands(executable, UNIT)
 
-    def historical_record(self, record: dict[str, JsonValue] | None) -> bool:
-        """A valid record whose launcher lacks this installation's recovery binding needs the launcher transition."""
+    def historical_record(self, record: dict[str, JsonValue] | None, /, *, content: bool = True) -> bool:
+        """A valid record whose launcher lacks this installation's recovery binding needs the launcher transition.
+
+        With `content=False` a unit that is only superseded (0.9.73 and earlier) does not count.
+        """
         if record is None:
             return False
         profile = validated_profile(
@@ -206,7 +199,8 @@ class WebService(WebRegistration):
         )
         recovery = recover_config(str(record["launcher"]))
         return profile is not None and (
-            (recovery is None and self.recovery is not None)
+            (content and self.outdated_content(record))
+            or (recovery is None and self.recovery is not None)
             or (
                 recovery is not None
                 and self.recovery is not None
@@ -537,7 +531,7 @@ class WebService(WebRegistration):
             self._manager(old)
             new = None
             if action == "migrate":
-                new = old | {"generation": secrets.token_hex(16), "uv": str(self.uv)}
+                new = old | {"generation": secrets.token_hex(16), "uv": str(self.uv), "content": self._content()}
                 new["launcher"] = self._launch_content(
                     int(str(old["port"])), str(new["generation"]), profile, recovery=self.recovery
                 )
@@ -742,7 +736,9 @@ class WebService(WebRegistration):
         if self.recovery is None or not interpreter_matches(self.recovery, self.prefix):
             return
         transition = LauncherTransition(self.directory, self.prefix, self.executable)
-        if not os.path.lexists(transition.path) and self._pre_recovery_port(self._record()) is None:
+        record = self._record()
+        outdated = record is not None and self.outdated_content(record)
+        if not os.path.lexists(transition.path) and not outdated and self._pre_recovery_port(record) is None:
             return
         with MaintenanceLocks(transition.lock_paths) as locks:
             transition = LauncherTransition(self.directory, self.prefix, self.executable, locks)
@@ -752,7 +748,10 @@ class WebService(WebRegistration):
 
     def _attachment_migration_port(self, transition: LauncherTransition) -> int | None:
         if not os.path.lexists(transition.path):
-            return self._pre_recovery_port(self._record())
+            record = self._record()
+            if record is not None and self.outdated_content(record):
+                return int(str(record["port"]))
+            return self._pre_recovery_port(record)
         pending = transition.load()
         if (
             pending.kind == "web-launcher-migrate"

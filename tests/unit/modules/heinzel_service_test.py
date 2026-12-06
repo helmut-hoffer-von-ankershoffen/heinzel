@@ -661,7 +661,7 @@ def test_the_packet_keeps_peoples_names_and_drops_their_emails():
     )
     minimised = service_module._without_emails([event, {"last": transcript}, "text", 3])
     assert minimised[0].organizer == Participant(name="Mira")
-    assert minimised[0].attendees == [Participant(name="Mira"), Participant(name="Jo")]
+    assert [(guest.name, guest.email) for guest in minimised[0].attendees] == [("Mira", None), ("Jo", None)]
     assert minimised[1]["last"].meeting.participants == [Participant(name="Mira")]
     assert minimised[1]["last"].segments[0].speaker == "Mira"
     assert minimised[2:] == ["text", 3]

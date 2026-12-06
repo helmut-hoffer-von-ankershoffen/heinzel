@@ -2,14 +2,16 @@
 // is docked and where it floats are remembered per viewer in this browser (storage may be unavailable, which is fine).
 // Both sidebar widths offer a dock slot. The collapsed rail keeps the stream mounted while its compact controls
 // replace the full card; expanding restores the card without restarting playback.
-// The phone app's navigation is a drawer. Docking there is a choice of its own (`phone`), off until asked for, so a pick
-// keeps showing the player over the page; docked, the card is hidden while the drawer is closed.
+// The phone app's navigation is a drawer. Docking there is a choice of its own (`phone`): it starts docked, so the player
+// is attached from the first pick, and only a viewer's own detach (stored with `phoneChosen`) keeps it floating. A card
+// saved before the choice existed was never a choice, so it follows the default. Docked, the card is hidden while the
+// drawer is closed.
 import { useSyncExternalStore } from "react";
 
 const KEY = "hz.sound.player";
 
 export type DockPref = { docked: boolean; phone: boolean; x: number | null; y: number | null; width: number | null };
-const DEFAULT: DockPref = { docked: true, phone: false, x: null, y: null, width: null };
+const DEFAULT: DockPref = { docked: true, phone: true, x: null, y: null, width: null };
 
 function load(): DockPref {
   try {
@@ -19,7 +21,7 @@ function load(): DockPref {
     const width = coordinate(raw.width);
     return {
       docked: raw.docked !== false,
-      phone: raw.phone === true,
+      phone: (raw as { phoneChosen?: unknown }).phoneChosen === true ? raw.phone !== false : true,
       x: coordinate(raw.x),
       y: coordinate(raw.y),
       width: width && width > 0 ? width : null,
@@ -29,7 +31,15 @@ function load(): DockPref {
   }
 }
 
+let phoneChosen = false;
 let pref = load();
+phoneChosen = ((): boolean => {
+  try {
+    return (JSON.parse(localStorage.getItem(KEY) ?? "null") as { phoneChosen?: unknown } | null)?.phoneChosen === true;
+  } catch {
+    return false;
+  }
+})();
 let slot: HTMLElement | null = null;
 let drawerSlot: HTMLElement | null = null;
 let cards = 0;
@@ -46,7 +56,7 @@ const subscribe = (listener: () => void) => {
 function save(next: DockPref): void {
   pref = next;
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(KEY, JSON.stringify({ ...next, phoneChosen }));
   } catch {
     // Not remembered; it still holds for this tab.
   }
@@ -71,7 +81,10 @@ export const setFloating = (x: number, y: number): void =>
   save({ docked: false, phone: false, x, y, width: floatingWidth() });
 
 /** Dock into, or take out of, the phone drawer; where a floating card was stays remembered. */
-export const setPhoneDocked = (phone: boolean): void => save({ ...pref, phone });
+export const setPhoneDocked = (phone: boolean): void => {
+  phoneChosen = true;
+  save({ ...pref, phone });
+};
 
 /** Asks the shell to open or close its phone drawer. */
 export const DRAWER_EVENT = "heinzel-player-drawer";
@@ -117,6 +130,7 @@ export const useDrawerSlot = (): HTMLElement | null => useSyncExternalStore(subs
 /** For tests: forget the remembered choice and the slot. */
 export function resetDock(): void {
   pref = DEFAULT;
+  phoneChosen = false;
   slot = null;
   drawerSlot = null;
   youtubeCard = false;

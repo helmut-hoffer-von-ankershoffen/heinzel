@@ -227,6 +227,56 @@ def test_with_push_off_a_key_gets_only_the_countdown_scope_and_the_relay_is_not_
     assert world.act(item, "mute", on=True).status_code == 401
 
 
+PUSH_FIELDS = ("environment", "topic", "token", "public_key")
+
+
+def _key_only(world, headers=None, **changes):
+    body = {k: v for k, v in world.registration.items() if k not in PUSH_FIELDS}
+    return world.client.post(
+        "/api/system/notify/push-register", headers=headers or world.device, json={**body, **changes}
+    )
+
+
+def test_a_key_alone_answers_the_countdown_with_push_off_and_nothing_goes_to_the_relay(make_kernel, monkeypatch):
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)  # push_notices off
+    world = World(make_kernel, monkeypatch)
+    answer = _key_only(world)
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["devices"] == [], "a key-only device is no push device"
+    world.events = [_meeting("current", -30, 0)]
+    assert world.done(world.read(), "mute", on=True)["muted"]
+    answer = _key_only(world, action_scopes=["notice.reply", "notice.decide"])
+    assert answer.status_code >= 400, "notice scopes are never given to a key alone"
+    assert "attention_countdown" in answer.text
+    assert world.done(world.read(), "mute", on=False), "the registered key still stands"
+    answer = _key_only(world, headers={"Authorization": f"Bearer {TOKEN}"})
+    assert answer.status_code >= 400, "only a paired device registers a key"
+    assert Relay.asked == []
+
+
+def test_a_key_alone_with_push_on_keeps_no_notice_scope_and_pushes_nothing(make_kernel, monkeypatch):
+    monkeypatch.setenv("HZ_FEATURES", f"{_push.FEATURE},{FEATURE}")
+    world = World(make_kernel, monkeypatch)
+    answer = _key_only(world, action_scopes=["attention", "notice.reply"])
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["devices"] == []
+    assert Relay.asked == []
+
+
+def test_a_key_alone_never_takes_a_push_devices_route(make_kernel, monkeypatch):
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    world = World(make_kernel, monkeypatch)
+    world.register()
+    assert _key_only(world).json()["devices"][0]["actions"] == ["attention"]
+
+
+def test_a_key_alone_with_the_countdown_off_is_refused_and_the_route_is_404(make_kernel, monkeypatch):
+    monkeypatch.setenv("HZ_FEATURES", "")
+    world = World(make_kernel, monkeypatch)
+    assert _key_only(world).status_code >= 400
+    assert world.client.post(ACT, content=b"{}").status_code == 404
+
+
 def test_mute_skip_stale_unknown_and_malformed(world):
     world.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
     first = world.read()

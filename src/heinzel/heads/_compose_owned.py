@@ -21,7 +21,6 @@ from heinzel.kernel import HeinzelError
 
 if TYPE_CHECKING:
     from heinzel.heads._mcp_owner import Op, OwnedAnswer
-    from heinzel.kernel import _head_view
 
 YES = "Don't ask; for scripts."
 EXIT_WITH_STDIN = "Stop when stdin ends: the app that owns this server keeps it open and closes it by going away."
@@ -54,9 +53,7 @@ def watch_parent_when(enabled: bool) -> None:
         watch_parent(sys.stdin.fileno())
 
 
-def add_owned_commands(
-    serve: typer.Typer, footer: str | None, kernel: "_head_view.HeadKernel", err_console: Console
-) -> None:
+def add_owned_commands(serve: typer.Typer, footer: str | None, err_console: Console) -> None:
     """Register the three commands that ask the app's MCP owner."""
 
     def run(op: "Op", *, yes: bool = True, json_output: bool = False) -> None:
@@ -65,7 +62,7 @@ def add_owned_commands(
         if not yes and not typer.confirm(f"Ask the Heinzel app to {op} its MCP server?", err=True):
             raise typer.Exit(1)
         try:
-            answer = owner.ask(op, kernel.settings)
+            answer = owner.ask(op)
         except HeinzelError as exc:
             err_console.print(message(f"Can't {op}:", str(exc)))
             raise typer.Exit(1) from None
@@ -106,8 +103,6 @@ def show(answer: "OwnedAnswer", err_console: Console, *, json_output: bool) -> N
         typer.echo(line)
     if answer.state == "unavailable":
         err_console.print(f"No Heinzel app answers in {answer.folder}; open the app, or check HZ_CONFIG_HOME.")
-    elif answer.reason == "preview-off":
-        err_console.print("Starting it is a preview: switch on the feature `managed_mcp` first.")
     if answer.state not in {"ready", "stopped"}:
         raise typer.Exit(1)
 

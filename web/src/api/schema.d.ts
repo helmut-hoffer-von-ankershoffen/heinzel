@@ -502,6 +502,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/calendar-heinzel-choose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.
+         * @description Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.
+         *
+         *     Raises:
+         *         HeinzelError: If the choice is not a Heinzel that can speak.
+         */
+        post: operations["heinzel_calendar_heinzel_choose"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/chat": {
         parameters: {
             query?: never;
@@ -1907,12 +1930,32 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show the meeting you are in now and your next one, from your calendar, or how to connect one.
-         * @description Show the meeting you are in now and your next one, from your calendar, or how to connect one.
+         * Show the meeting you are in now and your next one, from your selected calendars (all by default).
+         * @description Show the meeting you are in now and your next one, from your selected calendars (all by default).
          */
         get: operations["org_agenda"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/attention-web-act": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer the meeting countdown from a signed-in web session, under a paired device's rules.
+         * @description Answer the meeting countdown from a signed-in web session, under a paired device's rules.
+         */
+        post: operations["org_attention_web_act"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1927,8 +1970,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show a week from your connected calendar.
-         * @description Show a week from your connected calendar.
+         * Show a week from your selected calendars (all by default; `selection` overrides for this read).
+         * @description Show a week from your selected calendars (all by default; `selection` overrides for this read).
          *
          *     Raises:
          *         HeinzelError: If the calendar selection is invalid.
@@ -1936,6 +1979,26 @@ export interface paths {
         get: operations["org_calendar"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/calendar-choose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose which calendars every surface reads; calendars not listed, also later ones, are read.
+         * @description Choose which calendars every surface reads; calendars not listed, also later ones, are read.
+         */
+        post: operations["org_calendar_choose"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1995,10 +2058,30 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Read a calendar week with the browser's current calendar exclusions.
-         * @description Read a calendar week with the browser's current calendar exclusions.
+         * Read a calendar week; exclusions in the request win, else the selection kept on the server applies.
+         * @description Read a calendar week; exclusions in the request win, else the selection kept on the server applies.
          */
         post: operations["org_calendar_selection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/meetings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the meeting cards: what runs now or comes next, what follows, and what may be done.
+         * @description Show the meeting cards: what runs now or comes next, what follows, and what may be done.
+         */
+        get: operations["org_meetings"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3030,6 +3113,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/doctor/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
+         * @description Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
+         *
+         *     Raises:
+         *         HeinzelError: If the window is not 60, 300 or 3600 seconds.
+         */
+        get: operations["system_doctor_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/expert": {
         parameters: {
             query?: never;
@@ -3319,6 +3425,9 @@ export interface paths {
         /**
          * Register this device for pushes, or give it a new APNs token; the same device keeps its route.
          * @description Register this device for pushes, or give it a new APNs token; the same device keeps its route.
+         *
+         *     Without `token`, `public_key`, `topic` and `environment` it is a key-only registration (ADR 0181): the device
+         *     gets an action key for the countdown, never a push, and nothing goes to the relay.
          *
          *     Raises:
          *         HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay
@@ -5479,6 +5588,105 @@ export interface components {
             turn_id: string;
         };
         /**
+         * ActivityBucket
+         * @description CPU time of one kind of work in a window.
+         */
+        ActivityBucket: {
+            /**
+             * Cpu Percent
+             * @description Percent of one core over the window; can exceed 100.
+             */
+            cpu_percent: number;
+            /**
+             * Kind
+             * @description What the bucket counts.
+             * @enum {string}
+             */
+            kind: "connector" | "job" | "operation" | "internal" | "library" | "native" | "other";
+            /**
+             * Name
+             * @description The connector, job (`<module>:<job>`), operation, core area, library package, or `native/unattributed`, `diagnostics (this view)` or `other`.
+             */
+            name: string;
+            /**
+             * Plugin
+             * @description The plugin distribution that owns it; none for the core.
+             */
+            plugin?: string | null;
+            /**
+             * Share
+             * @description Fraction of the process's CPU time in the window, 0 to 1.
+             */
+            share: number;
+        };
+        /**
+         * ActivityOverview
+         * @description Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.
+         */
+        ActivityOverview: {
+            /** @description The processes, each with the chosen window only. */
+            report: components["schemas"]["ActivityReport"];
+            /**
+             * Verdict
+             * @description One plain sentence about the busiest process.
+             */
+            verdict: string;
+            /**
+             * Window
+             * @description Which window the buckets and heads show, in seconds.
+             * @enum {integer}
+             */
+            window: 60 | 300 | 3600;
+        };
+        /**
+         * ActivityReport
+         * @description Every long-lived hz process on this computer, and what kept the report from being complete.
+         */
+        ActivityReport: {
+            /**
+             * Problems
+             * @description What could not be read, in plain words (a stale snapshot, a clock that failed).
+             */
+            problems?: string[];
+            /**
+             * Processes
+             * @description The reporting hz processes.
+             */
+            processes?: components["schemas"]["ProcessActivity"][];
+        };
+        /**
+         * ActivityWindow
+         * @description One window of a process: its CPU time and how it splits, the busiest first.
+         */
+        ActivityWindow: {
+            /**
+             * Buckets
+             * @description The busiest kinds of work, largest first.
+             */
+            buckets?: components["schemas"]["ActivityBucket"][];
+            /**
+             * Covered Seconds
+             * @description How much of the window the sampler saw; less than `seconds` right after the process started.
+             */
+            covered_seconds: number;
+            /**
+             * Cpu Percent
+             * @description The process's CPU, percent of one core over what was covered.
+             */
+            cpu_percent: number;
+            /**
+             * Heads
+             * @description Who asked: the share per head.
+             */
+            heads?: components["schemas"]["HeadShare"][];
+            /**
+             * Seconds
+             * @description How far the window reaches back.
+             * @enum {integer}
+             */
+            seconds: 60 | 300 | 3600;
+        };
+        /**
          * AdapterCandidate
          * @description An adapter that can serve a capability, and the state of its connector.
          */
@@ -5617,6 +5825,16 @@ export interface components {
              * @description Your IANA time zone when known.
              */
             timezone?: string | null;
+            /**
+             * Web Label
+             * @description The calendar's name for "Open in ...", e.g. Google Calendar; none without one.
+             */
+            web_label?: string | null;
+            /**
+             * Web Today
+             * @description The https address of today's day view in the calendar's web app; none without one.
+             */
+            web_today?: string | null;
             /**
              * Writable
              * @description Whether the bound calendar adapter declares write: true when it does, false when it is read-only; none when no usable calendar is bound. Says nothing about the granted sign-in scope.
@@ -5862,6 +6080,24 @@ export interface components {
              * @enum {string}
              */
             state: "retained" | "expired";
+        };
+        /**
+         * AttentionAnswer
+         * @description The HTTP status and body that answer one action.
+         */
+        AttentionAnswer: {
+            /**
+             * Body
+             * @description The JSON body.
+             */
+            body: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Status
+             * @description The HTTP status.
+             */
+            status: number;
         };
         /**
          * AutomaticUpdates
@@ -6124,6 +6360,22 @@ export interface components {
             restorable?: string[];
         };
         /**
+         * CalendarChosen
+         * @description The calendars switched off for one adapter, as now kept.
+         */
+        CalendarChosen: {
+            /**
+             * Adapter
+             * @description The adapter whose calendar ids these are.
+             */
+            adapter: string;
+            /**
+             * Excluded
+             * @description Ids of the calendars that are not read; all others are.
+             */
+            excluded: string[];
+        };
+        /**
          * CalendarReminderStatus
          * @description Whether calendar reads are enabled and what the supervisor reports.
          */
@@ -6172,6 +6424,41 @@ export interface components {
             title: string;
         };
         /**
+         * CalendarSpeaker
+         * @description The personal Heinzel that keeps the owner's calendar: who speaks the countdown, and how it looks.
+         */
+        CalendarSpeaker: {
+            /** Hat */
+            hat?: string | null;
+            /** Name */
+            name: string;
+            /** Session */
+            session: string;
+        };
+        /**
+         * CalendarWeb
+         * @description Where the calendar's own web app shows the days of a week, for "Open in <Calendar>".
+         */
+        CalendarWeb: {
+            /**
+             * Days
+             * @description The https address of the day view for each day asked about.
+             */
+            days: {
+                [key: string]: string;
+            };
+            /**
+             * Label
+             * @description The calendar's name, e.g. `Google Calendar`; the button reads `Open in <label>`.
+             */
+            label: string;
+            /**
+             * Week
+             * @description The https address of the week view for the week asked about.
+             */
+            week: string;
+        };
+        /**
          * CalendarWeek
          * @description A bounded week of calendar events or an explanation why it could not be read.
          */
@@ -6191,6 +6478,11 @@ export interface components {
              * @description Non-cancelled events overlapping the week.
              */
             events?: components["schemas"]["CalendarWeekEvent"][];
+            /**
+             * Excluded
+             * @description Ids of the calendars switched off for this adapter; the rest are read.
+             */
+            excluded?: string[];
             /**
              * Fix
              * @description A command to connect a calendar, if available.
@@ -6223,6 +6515,8 @@ export interface components {
              * @description Selected calendars that could not be read.
              */
             warnings?: string[];
+            /** @description Where the calendar's own web app shows this week and each of its days; none when the adapter has no web app or doesn't say. */
+            web?: components["schemas"]["CalendarWeb"] | null;
         };
         /**
          * CalendarWeekEvent
@@ -6237,9 +6531,9 @@ export interface components {
             all_day: boolean;
             /**
              * Attendees
-             * @description Who is invited, the user included.
+             * @description Who is invited, the user included, rooms not; a plain `Participant` is a guest whose answer is not known.
              */
-            attendees?: components["schemas"]["Participant"][];
+            attendees?: components["schemas"]["Invitee"][];
             /**
              * Calendar Id
              * @description Source calendar id, when reading several calendars.
@@ -6255,6 +6549,11 @@ export interface components {
              * @description Link to join the conference; none without one.
              */
             conference_url?: string | null;
+            /**
+             * Description
+             * @description The invitation's notes as plain text, up to 2000 characters; none if there are none, and always none when `private` is set. Written by whoever sent the invitation (contract 2).
+             */
+            description?: string | null;
             /**
              * End
              * Format: date-time
@@ -6280,10 +6579,21 @@ export interface components {
             /** @description Who organizes it; none if the vendor doesn't say. */
             organizer?: components["schemas"]["Participant"] | null;
             /**
+             * Private
+             * @description Whether the vendor marks the event private or confidential (contract 2).
+             * @default false
+             */
+            private: boolean;
+            /**
              * Response
              * @description The user's own answer to the invitation: one of `RESPONSES`, or `pending` while unanswered; none when the user is not among the attendees.
              */
             response?: ("accepted" | "declined" | "tentative" | "pending") | null;
+            /**
+             * Rooms
+             * @description Booked rooms and other resources, by display name; none if there are none or the vendor doesn't say (contract 2).
+             */
+            rooms?: string[];
             /**
              * Start
              * Format: date-time
@@ -6306,6 +6616,11 @@ export interface components {
              * @description Where people open it; none if it has no web address.
              */
             url?: string | null;
+            /**
+             * Withheld
+             * @description Fields the connector left out on purpose, so a window can say so (contract 2).
+             */
+            withheld?: ("description" | "attendees" | "location" | "rooms" | "conference")[];
         };
         /**
          * CalendarWeekSelection
@@ -8310,6 +8625,32 @@ export interface components {
             skipped: number;
         };
         /**
+         * CountdownRef
+         * @description The meeting countdown's object a web action names (`attention-web-act`): its id, revision and switches.
+         */
+        CountdownRef: {
+            /**
+             * Id
+             * @description The countdown object's id.
+             */
+            id: string;
+            /**
+             * Muted
+             * @description Whether sounds are off for it.
+             */
+            muted: boolean;
+            /**
+             * Rev
+             * @description Its revision; an action names the one it saw.
+             */
+            rev: number;
+            /**
+             * Skip
+             * @description Whether it shows no window and makes no sound.
+             */
+            skip: boolean;
+        };
+        /**
          * CredentialDoc
          * @description A credential a module needs: its name and purpose, never a value (ADR 0030).
          */
@@ -9231,9 +9572,9 @@ export interface components {
             all_day: boolean;
             /**
              * Attendees
-             * @description Who is invited, the user included.
+             * @description Who is invited, the user included, rooms not; a plain `Participant` is a guest whose answer is not known.
              */
-            attendees?: components["schemas"]["Participant"][];
+            attendees?: components["schemas"]["Invitee"][];
             /**
              * Conference Id
              * @description Identifier of the conference it is held in, in the meeting tool's notation (a Zoom meeting number taken from the conferencing data, location or description; a Meet code), so that the `Meeting` with the same `conference_id` and an overlapping time is this event's meeting; none without conferencing.
@@ -9244,6 +9585,11 @@ export interface components {
              * @description Link to join the conference; none without one.
              */
             conference_url?: string | null;
+            /**
+             * Description
+             * @description The invitation's notes as plain text, up to 2000 characters; none if there are none, and always none when `private` is set. Written by whoever sent the invitation (contract 2).
+             */
+            description?: string | null;
             /**
              * End
              * Format: date-time
@@ -9269,10 +9615,21 @@ export interface components {
             /** @description Who organizes it; none if the vendor doesn't say. */
             organizer?: components["schemas"]["Participant"] | null;
             /**
+             * Private
+             * @description Whether the vendor marks the event private or confidential (contract 2).
+             * @default false
+             */
+            private: boolean;
+            /**
              * Response
              * @description The user's own answer to the invitation: one of `RESPONSES`, or `pending` while unanswered; none when the user is not among the attendees.
              */
             response?: ("accepted" | "declined" | "tentative" | "pending") | null;
+            /**
+             * Rooms
+             * @description Booked rooms and other resources, by display name; none if there are none or the vendor doesn't say (contract 2).
+             */
+            rooms?: string[];
             /**
              * Start
              * Format: date-time
@@ -9295,6 +9652,11 @@ export interface components {
              * @description Where people open it; none if it has no web address.
              */
             url?: string | null;
+            /**
+             * Withheld
+             * @description Fields the connector left out on purpose, so a window can say so (contract 2).
+             */
+            withheld?: ("description" | "attendees" | "location" | "rooms" | "conference")[];
         };
         /**
          * ExpertMode
@@ -9815,6 +10177,8 @@ export interface components {
              * @description Up to five compact entries under the value, e.g. the next days of a forecast; each label once.
              */
             rows?: components["schemas"]["GraphicRow"][];
+            /** @description A stacked bar with a legend under the rows. */
+            shares?: components["schemas"]["ShareBar"] | null;
             /**
              * Size
              * @description Room in the Today grid; each kind has a default.
@@ -9832,6 +10196,42 @@ export interface components {
              * @description The big figure as shown, up to 16 characters, e.g. `12 min`.
              */
             value: string;
+        };
+        /**
+         * GuestGroups
+         * @description The guests of an event by their answer, as display names; the owner is first in their group, as `You`.
+         */
+        GuestGroups: {
+            /**
+             * Accepted
+             * @description Who said yes.
+             */
+            accepted?: string[];
+            /**
+             * Declined
+             * @description Who said no; the windows show the count, the names are a tooltip.
+             */
+            declined?: string[];
+            /**
+             * Pending
+             * @description Who has not answered.
+             */
+            pending?: string[];
+            /**
+             * Tentative
+             * @description Who said maybe.
+             */
+            tentative?: string[];
+            /**
+             * Unknown
+             * @description Everyone, filled instead of the four when no guest has an answer.
+             */
+            unknown?: string[];
+            /**
+             * You
+             * @description Where the owner is in their group: 0, as they come first there (named `You`); none when the owner is not among the guests.
+             */
+            you?: number | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -9891,6 +10291,28 @@ export interface components {
              * @description The desktop app only: whether it was open before.
              */
             was_running?: boolean | null;
+        };
+        /**
+         * HeadShare
+         * @description CPU time of the work one head asked for in a window.
+         */
+        HeadShare: {
+            /**
+             * Cpu Percent
+             * @description Percent of one core over the window; can exceed 100.
+             */
+            cpu_percent: number;
+            /**
+             * Head
+             * @description The head the work came through.
+             * @enum {string}
+             */
+            head: "mcp" | "rest" | "scheduler" | "cli" | "other";
+            /**
+             * Share
+             * @description Fraction of the process's CPU time in the window, 0 to 1.
+             */
+            share: number;
         };
         /**
          * HealthReport
@@ -10398,6 +10820,33 @@ export interface components {
              * @description Directory the skill was copied to or removed from.
              */
             target: string;
+        };
+        /**
+         * Invitee
+         * @description A guest of an event: who they are and, when the vendor says, how they answered.
+         */
+        Invitee: {
+            /**
+             * Email
+             * @description Email address, the key a directory of record joins on; none if the vendor hides it.
+             */
+            email?: string | null;
+            /**
+             * Name
+             * @description Display name as the vendor shows it; none if it doesn't.
+             */
+            name?: string | null;
+            /**
+             * Optional
+             * @description Whether they are invited as optional.
+             * @default false
+             */
+            optional: boolean;
+            /**
+             * Response
+             * @description This guest's answer: one of `RESPONSES`; none when the vendor doesn't say.
+             */
+            response?: ("accepted" | "declined" | "tentative" | "pending") | null;
         };
         /**
          * ItemNotificationPolicy
@@ -10923,6 +11372,11 @@ export interface components {
              */
             effect?: (components["schemas"]["Navigate"] | components["schemas"]["OpenUrl"] | components["schemas"]["RunOperation"] | components["schemas"]["RunCommand"]) | null;
             /**
+             * Live
+             * @description A time the app renders after `text` and keeps current.
+             */
+            live?: (components["schemas"]["LiveClock"] | components["schemas"]["LiveTime"] | components["schemas"]["LiveUntil"]) | null;
+            /**
              * Text
              * @description The line, e.g. `Review the Acme roadmap`.
              */
@@ -11128,6 +11582,93 @@ export interface components {
              * @description Sum of your editing estimates; none if you gave none.
              */
             total_edit_minutes: number | null;
+        };
+        /**
+         * MeetingCard
+         * @description One card: a meeting, how it stands now and what may be done about it.
+         */
+        MeetingCard: {
+            /**
+             * Can
+             * @description What the meeting countdown offers for this meeting now: join, late, decline, extend, ended, gonext. Empty when the countdown is off.
+             */
+            can?: ("join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip")[];
+            /** @description The meeting, as the calendar connector gave it. */
+            event: components["schemas"]["Event"];
+            /** @description Its guests by answer. */
+            guests: components["schemas"]["GuestGroups"];
+            /**
+             * Kind
+             * @description `now` while it runs, `ended` just after, `next` before it, `then` for the second.
+             * @enum {string}
+             */
+            kind: "now" | "next" | "ended" | "then";
+            /**
+             * Late
+             * @description `now` only: it started under 15 minutes ago and join is offered.
+             * @default false
+             */
+            late: boolean;
+            /**
+             * Relation
+             * @description `then` only: `back_to_back` when it starts within a minute of the first card's end, `overlap` when it starts before that.
+             */
+            relation?: ("back_to_back" | "overlap") | null;
+        };
+        /**
+         * MeetingCards
+         * @description The cards of every surface, and what they need to say so in words.
+         */
+        MeetingCards: {
+            /** @description The countdown object to act on; none when the countdown is off or finished. */
+            countdown?: components["schemas"]["CountdownRef"] | null;
+            /**
+             * Countdown Target
+             * @description The epoch second the countdown counts to, while one runs.
+             */
+            countdown_target?: number | null;
+            /** @description NOW, ENDED or NEXT; none when nothing is running or coming. */
+            first: components["schemas"]["MeetingCard"] | null;
+            /**
+             * Fix
+             * @description The command that connects a calendar, when none is.
+             */
+            fix?: string | null;
+            /**
+             * Now
+             * Format: date-time
+             * @description When it was read.
+             */
+            now: string;
+            /**
+             * Problem
+             * @description Why there are no cards: no calendar, or it can't be read.
+             */
+            problem?: string | null;
+            /** @description THEN: the meeting after the first, until the end of tomorrow. */
+            then: components["schemas"]["MeetingCard"] | null;
+            /**
+             * Timezone
+             * @description Your IANA time zone when known.
+             */
+            timezone?: string | null;
+            /**
+             * V
+             * @description The body's version.
+             * @default 1
+             * @constant
+             */
+            v: 1;
+            /**
+             * Web Label
+             * @description The calendar's name for `Open in ...`, e.g. Google Calendar.
+             */
+            web_label?: string | null;
+            /**
+             * Web Today
+             * @description The https address of today in the calendar's web app.
+             */
+            web_today?: string | null;
         };
         /**
          * MemberView
@@ -13450,6 +13991,100 @@ export interface components {
             ready: boolean;
         };
         /**
+         * ProcessActivity
+         * @description One long-lived hz process: its facts, its three windows and its sampler.
+         */
+        ProcessActivity: {
+            /** @description Process id, role, memory and children. */
+            facts: components["schemas"]["ProcessFacts"];
+            /**
+             * Sampled At
+             * Format: date-time
+             * @description When the process last wrote its snapshot.
+             */
+            sampled_at: string;
+            /** @description How the sampler is doing. */
+            sampler: components["schemas"]["SamplerState"];
+            /**
+             * Windows
+             * @description One entry per kept time window.
+             */
+            windows?: components["schemas"]["ActivityWindow"][];
+        };
+        /**
+         * ProcessFacts
+         * @description What the operating system says about the process; read on request, not by the sampler.
+         */
+        ProcessFacts: {
+            /**
+             * Children
+             * @description Child processes, all levels.
+             */
+            children: number;
+            /**
+             * Name
+             * @description The process name as the operating system shows it.
+             */
+            name: string;
+            /**
+             * Open Files
+             * @description Open file descriptors, where the system says.
+             */
+            open_files?: number | null;
+            /**
+             * Parent Name
+             * @description The parent's process name only.
+             */
+            parent_name?: string | null;
+            /**
+             * Parent Pid
+             * @description The parent process id, if known.
+             */
+            parent_pid?: number | null;
+            /**
+             * Peak Rss Mb
+             * @description Peak resident memory, where the system says.
+             */
+            peak_rss_mb?: number | null;
+            /**
+             * Pid
+             * @description The process id.
+             */
+            pid: number;
+            /**
+             * Role
+             * @description Which hz process this is.
+             * @enum {string}
+             */
+            role: "web" | "daemon" | "mcp" | "job";
+            /**
+             * Rss Mb
+             * @description Resident memory now, in megabytes.
+             */
+            rss_mb: number;
+            /**
+             * Started At
+             * Format: date-time
+             * @description When the process started.
+             */
+            started_at: string;
+            /**
+             * Threads
+             * @description Threads in the process.
+             */
+            threads: number;
+            /**
+             * Top Children
+             * @description Names of the busiest children, never commands.
+             */
+            top_children?: string[];
+            /**
+             * Uptime Seconds
+             * @description Seconds since the process started.
+             */
+            uptime_seconds: number;
+        };
+        /**
          * Profile
          * @description Your profile as hz knows it, and what is still missing.
          */
@@ -14533,6 +15168,34 @@ export interface components {
             operation: string;
         };
         /**
+         * SamplerState
+         * @description How the sampler runs: its rate, its own cost and how exact its shares are.
+         */
+        SamplerState: {
+            /**
+             * Interval Ms
+             * @description Time between samples; 0 when paused or off.
+             */
+            interval_ms: number;
+            /**
+             * Overhead Percent
+             * @description The sampler's own CPU, percent of one core over 60 seconds.
+             */
+            overhead_percent: number;
+            /**
+             * Precision
+             * @description Whether per-thread CPU is measured or estimated.
+             * @enum {string}
+             */
+            precision: "exact" | "estimated";
+            /**
+             * State
+             * @description Whether the sampler is running, paused or off.
+             * @enum {string}
+             */
+            state: "running" | "slowed" | "paused" | "off";
+        };
+        /**
          * Scene
          * @description What one recording shows: a CLI scene is command lines, a UI scene is steps in the web app.
          */
@@ -15482,6 +16145,43 @@ export interface components {
             summary: string;
         };
         /**
+         * ShareBar
+         * @description One full-width stacked bar of how a whole divides, with a legend; `summary` says it in words.
+         */
+        ShareBar: {
+            /**
+             * Segments
+             * @description Up to six parts.
+             */
+            segments: components["schemas"]["ShareSegment"][];
+            /**
+             * Summary
+             * @description The bar in words for people who can't see it, e.g. `mail 61%, 3 others 39%`.
+             */
+            summary: string;
+        };
+        /**
+         * ShareSegment
+         * @description One part of a share bar: a label, its fraction of the whole, and a short second figure.
+         */
+        ShareSegment: {
+            /**
+             * Detail
+             * @description A short second figure, e.g. `46% of one core`.
+             */
+            detail?: string | null;
+            /**
+             * Label
+             * @description What the part is, up to 16 characters, e.g. `calendar:sync`.
+             */
+            label: string;
+            /**
+             * Share
+             * @description Its fraction of the whole, 0 to 1.
+             */
+            share: number;
+        };
+        /**
          * SignInFlow
          * @description A sign-in hz runs for the person through the vendor's tool; the consent click on the vendor's page is theirs.
          */
@@ -16187,7 +16887,7 @@ export interface components {
             title: string;
             /**
              * Tracks
-             * @description Tracks to play in order, before the stream; empty while the feature `native_audio` is off.
+             * @description Tracks to play in order, before the stream.
              */
             tracks?: components["schemas"]["SoundTrackView"][];
         };
@@ -18643,6 +19343,11 @@ export interface components {
              */
             id: string;
             /**
+             * Menu Bar
+             * @description The room it asks in the Mac's menu bar window; none: not offered there.
+             */
+            menu_bar?: ("small" | "medium" | "wide") | null;
+            /**
              * Module
              * @description The qualified name of the contributing module, e.g. `clock`.
              */
@@ -18679,6 +19384,12 @@ export interface components {
             slots: {
                 [key: string]: boolean;
             };
+            /**
+             * Title
+             * @description What people know it by: its own title, else its name in words.
+             * @default
+             */
+            title: string;
             /**
              * Views
              * @description Every view of a card with several, the first one's widget being `widget`.
@@ -19104,6 +19815,14 @@ export interface components {
              * @description The stable personal session id returned by new-chat or sessions.
              */
             session_id: string;
+        };
+        /** heinzel_calendar_heinzel_choose_Input */
+        heinzel_calendar_heinzel_choose_Input: {
+            /**
+             * Session Id
+             * @description The personal Heinzel that keeps your calendar; none returns to the first one created.
+             */
+            session_id?: string | null;
         };
         /** heinzel_chat_Input */
         heinzel_chat_Input: {
@@ -19723,6 +20442,27 @@ export interface components {
              */
             session_id: string;
         };
+        /** org_attention_web_act_Input */
+        org_attention_web_act_Input: {
+            /**
+             * Body
+             * @description The action, JSON, as the signed route takes it.
+             */
+            body: string;
+        };
+        /** org_calendar_choose_Input */
+        org_calendar_choose_Input: {
+            /**
+             * Adapter
+             * @description The calendar adapter.
+             */
+            adapter: string;
+            /**
+             * Excluded
+             * @description Ids of the calendars to leave out; an empty list reads every calendar.
+             */
+            excluded: string[];
+        };
         /** org_calendar_selection_Input */
         org_calendar_selection_Input: {
             selection: components["schemas"]["CalendarWeekSelection"];
@@ -19814,9 +20554,8 @@ export interface components {
             /**
              * Environment
              * @description The APNs environment of the app's build.
-             * @enum {string}
              */
-            environment: "production" | "sandbox";
+            environment?: ("production" | "sandbox") | null;
             /**
              * Name
              * @description What the device is called, such as `iPhone`.
@@ -19832,17 +20571,17 @@ export interface components {
              * Public Key
              * @description The device's X25519 public key, base64url.
              */
-            public_key: string;
+            public_key?: string | null;
             /**
              * Token
              * @description The device's APNs token, hexadecimal.
              */
-            token: string;
+            token?: string | null;
             /**
              * Topic
              * @description The app's bundle id.
              */
-            topic: string;
+            topic?: string | null;
         };
         /** system_runner_chat_propose_release_draft_share_Input */
         system_runner_chat_propose_release_draft_share_Input: {
@@ -19904,6 +20643,10 @@ export type SchemaAccessUse = components['schemas']['AccessUse'];
 export type SchemaActionEntry = components['schemas']['ActionEntry'];
 export type SchemaActionPreview = components['schemas']['ActionPreview'];
 export type SchemaActionProposal = components['schemas']['ActionProposal'];
+export type SchemaActivityBucket = components['schemas']['ActivityBucket'];
+export type SchemaActivityOverview = components['schemas']['ActivityOverview'];
+export type SchemaActivityReport = components['schemas']['ActivityReport'];
+export type SchemaActivityWindow = components['schemas']['ActivityWindow'];
 export type SchemaAdapterCandidate = components['schemas']['AdapterCandidate'];
 export type SchemaAdapterDoc = components['schemas']['AdapterDoc'];
 export type SchemaAdapterInfo = components['schemas']['AdapterInfo'];
@@ -19914,6 +20657,7 @@ export type SchemaAgentWrites = components['schemas']['AgentWrites'];
 export type SchemaAssetTypeDoc = components['schemas']['AssetTypeDoc'];
 export type SchemaAssetView = components['schemas']['AssetView'];
 export type SchemaAttachmentRef = components['schemas']['AttachmentRef'];
+export type SchemaAttentionAnswer = components['schemas']['AttentionAnswer'];
 export type SchemaAutomaticUpdates = components['schemas']['AutomaticUpdates'];
 export type SchemaAvailablePlugin = components['schemas']['AvailablePlugin'];
 export type SchemaAvatar = components['schemas']['Avatar'];
@@ -19922,8 +20666,11 @@ export type SchemaBackendBinding = components['schemas']['BackendBinding'];
 export type SchemaBindingResult = components['schemas']['BindingResult'];
 export type SchemaBookmark = components['schemas']['Bookmark'];
 export type SchemaBookmarkList = components['schemas']['BookmarkList'];
+export type SchemaCalendarChosen = components['schemas']['CalendarChosen'];
 export type SchemaCalendarReminderStatus = components['schemas']['CalendarReminderStatus'];
 export type SchemaCalendarSource = components['schemas']['CalendarSource'];
+export type SchemaCalendarSpeaker = components['schemas']['CalendarSpeaker'];
+export type SchemaCalendarWeb = components['schemas']['CalendarWeb'];
 export type SchemaCalendarWeek = components['schemas']['CalendarWeek'];
 export type SchemaCalendarWeekEvent = components['schemas']['CalendarWeekEvent'];
 export type SchemaCalendarWeekSelection = components['schemas']['CalendarWeekSelection'];
@@ -19982,6 +20729,7 @@ export type SchemaCookieImportResult = components['schemas']['CookieImportResult
 export type SchemaCookieRemoval = components['schemas']['CookieRemoval'];
 export type SchemaCookieSite = components['schemas']['CookieSite'];
 export type SchemaCookieSites = components['schemas']['CookieSites'];
+export type SchemaCountdownRef = components['schemas']['CountdownRef'];
 export type SchemaCredentialDoc = components['schemas']['CredentialDoc'];
 export type SchemaCredentialInfo = components['schemas']['CredentialInfo'];
 export type SchemaCrossHistoryPage = components['schemas']['CrossHistoryPage'];
@@ -20024,8 +20772,10 @@ export type SchemaGraphMetadata = components['schemas']['GraphMetadata'];
 export type SchemaGraphNode = components['schemas']['GraphNode'];
 export type SchemaGraphicRow = components['schemas']['GraphicRow'];
 export type SchemaGraphicWidget = components['schemas']['GraphicWidget'];
+export type SchemaGuestGroups = components['schemas']['GuestGroups'];
 export type SchemaHttpValidationError = components['schemas']['HTTPValidationError'];
 export type SchemaHeadRefresh = components['schemas']['HeadRefresh'];
+export type SchemaHeadShare = components['schemas']['HeadShare'];
 export type SchemaHealthReport = components['schemas']['HealthReport'];
 export type SchemaHeinzelAppearance = components['schemas']['HeinzelAppearance'];
 export type SchemaHeinzelList = components['schemas']['HeinzelList'];
@@ -20043,6 +20793,7 @@ export type SchemaInputSnapshotView = components['schemas']['InputSnapshotView']
 export type SchemaInstalled = components['schemas']['Installed'];
 export type SchemaInstalledPlugin = components['schemas']['InstalledPlugin'];
 export type SchemaInstalledSkill = components['schemas']['InstalledSkill'];
+export type SchemaInvitee = components['schemas']['Invitee'];
 export type SchemaItemNotificationPolicy = components['schemas']['ItemNotificationPolicy'];
 export type SchemaJobDoc = components['schemas']['JobDoc'];
 export type SchemaJobInfo = components['schemas']['JobInfo'];
@@ -20070,6 +20821,8 @@ export type SchemaLogLine = components['schemas']['LogLine'];
 export type SchemaLogin = components['schemas']['Login'];
 export type SchemaManualInstall = components['schemas']['ManualInstall'];
 export type SchemaMeasurements = components['schemas']['Measurements'];
+export type SchemaMeetingCard = components['schemas']['MeetingCard'];
+export type SchemaMeetingCards = components['schemas']['MeetingCards'];
 export type SchemaMemberView = components['schemas']['MemberView'];
 export type SchemaMessageAccepted = components['schemas']['MessageAccepted'];
 export type SchemaMetricWidget = components['schemas']['MetricWidget'];
@@ -20132,6 +20885,8 @@ export type SchemaPrerequisiteCheck = components['schemas']['PrerequisiteCheck']
 export type SchemaPrerequisiteDefinition = components['schemas']['PrerequisiteDefinition'];
 export type SchemaPrerequisiteDoc = components['schemas']['PrerequisiteDoc'];
 export type SchemaPrerequisiteReport = components['schemas']['PrerequisiteReport'];
+export type SchemaProcessActivity = components['schemas']['ProcessActivity'];
+export type SchemaProcessFacts = components['schemas']['ProcessFacts'];
 export type SchemaProfile = components['schemas']['Profile'];
 export type SchemaProfileProposal = components['schemas']['ProfileProposal'];
 export type SchemaProgressWidget = components['schemas']['ProgressWidget'];
@@ -20167,6 +20922,7 @@ export type SchemaRowAction = components['schemas']['RowAction'];
 export type SchemaRunCommand = components['schemas']['RunCommand'];
 export type SchemaRunMeasure = components['schemas']['RunMeasure'];
 export type SchemaRunOperation = components['schemas']['RunOperation'];
+export type SchemaSamplerState = components['schemas']['SamplerState'];
 export type SchemaScene = components['schemas']['Scene'];
 export type SchemaSceneStep = components['schemas']['SceneStep'];
 export type SchemaScheduleBinding = components['schemas']['ScheduleBinding'];
@@ -20191,6 +20947,8 @@ export type SchemaSettingInfo = components['schemas']['SettingInfo'];
 export type SchemaSettingRevealed = components['schemas']['SettingRevealed'];
 export type SchemaSetupBind = components['schemas']['SetupBind'];
 export type SchemaSetupDoc = components['schemas']['SetupDoc'];
+export type SchemaShareBar = components['schemas']['ShareBar'];
+export type SchemaShareSegment = components['schemas']['ShareSegment'];
 export type SchemaSignInFlow = components['schemas']['SignInFlow'];
 export type SchemaSignInProgress = components['schemas']['SignInProgress'];
 export type SchemaSignInStatus = components['schemas']['SignInStatus'];
@@ -20294,6 +21052,7 @@ export type SchemaHeinzelApproveConnectedReadInput = components['schemas']['hein
 export type SchemaHeinzelApproveConnectedReadSetInput = components['schemas']['heinzel_approve_connected_read_set_Input'];
 export type SchemaHeinzelApproveModelGrantInput = components['schemas']['heinzel_approve_model_grant_Input'];
 export type SchemaHeinzelAssociateArtifactInput = components['schemas']['heinzel_associate_artifact_Input'];
+export type SchemaHeinzelCalendarHeinzelChooseInput = components['schemas']['heinzel_calendar_heinzel_choose_Input'];
 export type SchemaHeinzelChatInput = components['schemas']['heinzel_chat_Input'];
 export type SchemaHeinzelIndexedConversationSearchInput = components['schemas']['heinzel_indexed_conversation_search_Input'];
 export type SchemaHeinzelNewChatInput = components['schemas']['heinzel_new_chat_Input'];
@@ -20325,6 +21084,8 @@ export type SchemaHeinzelSearchAgentConversationsInput = components['schemas']['
 export type SchemaHeinzelSearchConversationInput = components['schemas']['heinzel_search_conversation_Input'];
 export type SchemaHeinzelSetLevelInput = components['schemas']['heinzel_set_level_Input'];
 export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_share_draft_link_Input'];
+export type SchemaOrgAttentionWebActInput = components['schemas']['org_attention_web_act_Input'];
+export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
 export type SchemaOrgCalendarSelectionInput = components['schemas']['org_calendar_selection_Input'];
 export type SchemaSystemClaudeAcknowledgeInput = components['schemas']['system_claude_acknowledge_Input'];
 export type SchemaSystemClaudeDisableInput = components['schemas']['system_claude_disable_Input'];
@@ -21072,6 +21833,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonalArtifact"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_calendar_heinzel_choose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_calendar_heinzel_choose_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarSpeaker"] | null;
                 };
             };
             /** @description Validation Error */
@@ -23376,6 +24170,39 @@ export interface operations {
             };
         };
     };
+    org_attention_web_act: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["org_attention_web_act_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttentionAnswer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     org_calendar: {
         parameters: {
             query?: {
@@ -23397,6 +24224,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarWeek"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_calendar_choose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["org_calendar_choose_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarChosen"];
                 };
             };
             /** @description Validation Error */
@@ -23491,6 +24351,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_meetings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingCards"];
                 };
             };
         };
@@ -24897,6 +25777,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthReport"];
+                };
+            };
+        };
+    };
+    system_doctor_activity: {
+        parameters: {
+            query?: {
+                /** @description How far back to look, in seconds: 60, 300 or 3600. */
+                window?: number;
+                /** @description Show only the hz process with this process id. */
+                pid?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

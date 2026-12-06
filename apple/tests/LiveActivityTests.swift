@@ -108,7 +108,7 @@ struct LiveActivityTests {
         }
         func titles(_ countdown: CountdownPresentation) -> [String] { countdown.buttons.map(\.title) }
         let free = shown(object(.free), -10)
-        precondition(free.headline == "Mina · Supplier review at 11:00." && titles(free) == ["Running late", "Can't attend"])
+        precondition(free.headline == "Mina · Up next." && titles(free) == ["Running late", "Can't attend"])
         precondition(free.clock == .down(at(0)) && free.buttons.allSatisfy { !$0.inPlace } && free.muted == false)
         precondition(titles(shown(object(.free), -1)) == ["Join", "Running late", "Can't attend"])
         precondition(shown(object(.free), 1).clock == .up(at(0)) && shown(object(.free), 1).shown.colour == .red)
@@ -154,9 +154,13 @@ struct LiveActivityTests {
         precondition(plan.map(\.sound) == [.standard, .standard, .standard, .tap, .standard])
         precondition(plan.map(\.category) == ["free", "free", "join", "join", "join"].map { "heinzel.attention." + $0 })
         let follow = AttentionNotifications.plan(object(.meetFollow), now: at(-3), time: { _ in "11:00" })
-        precondition(follow.count == 4 && follow.allSatisfy { $0.sound == .tap && $0.category == AttentionNotifications.followCategory })
+        precondition(follow.count == 4 && follow.allSatisfy { $0.category == AttentionNotifications.followCategory })
+        precondition(follow.map(\.sound) == [.tap, .tap, .standard, .tap], "00:00 rings, the other steps tap")
+        let ending = AttentionNotifications.plan(object(.meetNone), now: at(-10), time: { _ in "11:00" })
+        precondition(ending.map(\.date) == [at(0)] && ending.map(\.sound) == [.standard] && ending.map(\.body) == ["Time is up."])
+        precondition(AttentionNotifications.plan(object(.meetNone, muted: true), now: at(-10)).allSatisfy { $0.sound == .none })
         precondition(AttentionNotifications.plan(object(.free, muted: true), now: at(-10)).allSatisfy { $0.sound == .none })
-        for silent in [object(.meetNone), object(.going), object(.free, skip: true),
+        for silent in [object(.going), object(.free, skip: true),
                        object(.free, done: .init(kind: .declined, at: target))] {
             precondition(AttentionNotifications.plan(silent, now: at(-10)).isEmpty)
         }

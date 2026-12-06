@@ -48,6 +48,14 @@ export type ProbeResult = { kind: "ok"; info: unknown } | { kind: "refused" } | 
  * failing it: the splash then waited on that one request and said "Connecting" for good. A question that takes longer
  * is given up, and the next one opens a new connection. */
 export const PROBE_TIMEOUT_MS = 5_000;
+/** The longest one question may take once earlier ones ran out of time. */
+export const PROBE_TIMEOUT_MAX_MS = 20_000;
+
+/** A busy machine (a status read of 10 s and more) answers after the first 5 s: each question that ran out of time
+ * is followed by one that waits twice as long, up to PROBE_TIMEOUT_MAX_MS, so the answer is not thrown away. */
+export function probeTimeout(timeouts: number): number {
+  return Math.min(PROBE_TIMEOUT_MAX_MS, PROBE_TIMEOUT_MS * 2 ** Math.max(0, timeouts));
+}
 
 /** Ask hz who it is (`/system/info`, with the token): answered, refused the token, or not there. */
 export async function probeServer(timeoutMs = PROBE_TIMEOUT_MS): Promise<ProbeResult> {
@@ -406,7 +414,7 @@ function useSplashElement(state: SplashState, now: () => number) {
 
 type Props = {
   store?: SplashStore;
-  probe?: () => Promise<ProbeResult>;
+  probe?: (timeoutMs?: number) => Promise<ProbeResult>;
   now?: () => number;
   reload?: () => void;
   hostname?: string;
@@ -490,6 +498,8 @@ export function Splash({
   const asked = useRef(0);
   const applied = useRef(0);
   const inFlight = useRef<Promise<boolean> | null>(null);
+  /** Questions in a row that ran out of time: the next one waits longer. */
+  const timeouts = useRef(0);
   /** Ask hz once and tell the machine; whether to ask again. `confirm` asks twice before calling hz gone. */
   const ask = useCallback(
     (confirm = false): Promise<boolean> => {
@@ -498,10 +508,15 @@ export function Splash({
         setChecking(true);
         setSeconds(null);
         const number = ++asked.current;
-        let answer = await probe();
+        const question = async () => {
+          const result = await probe(probeTimeout(timeouts.current));
+          timeouts.current = result.kind === "unreachable" && result.slow ? timeouts.current + 1 : 0;
+          return result;
+        };
+        let answer = await question();
         if (confirm && answer.kind === "unreachable") {
           await new Promise((resolve) => setTimeout(resolve, CONFIRM_MS));
-          answer = await probe();
+          answer = await question();
         }
         if (number < applied.current) return false;
         applied.current = number;

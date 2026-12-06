@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from heinzel.spec._calendar import Event
+from heinzel.spec._org import CalendarSpeaker
 from heinzel.spec._text import clean_text
 
 HORIZON = timedelta(minutes=10)  # an untouched object appears this long before its target
@@ -50,6 +51,29 @@ class Next(_Record):
 class Speaker(_Record):
     name: str = Field(default="Heinzel", description="Who speaks the countdown's lines.")
     hat: str = Field(default="#0f766e", description="The speaker's hat colour.")
+    session: str | None = Field(
+        default=None, description="The speaking Heinzel's session id, so clients draw its own look; null if unknown."
+    )
+
+
+HATS = {
+    "red": "#E8572A",
+    "rust": "#B5532F",
+    "ochre": "#B7841C",
+    "green": "#43A047",
+    "teal": "#1F9488",
+    "blue": "#1E88E5",
+    "purple": "#8E5BD8",
+    "slate": "#64748B",
+}
+"""The hat names and their colours, as `web/src/components/heinzel.ts` draws them."""
+
+
+def speaker_of(found: CalendarSpeaker | None) -> Speaker | None:
+    """The countdown's speaker for the Heinzel that keeps the calendar; None keeps the generic one."""
+    if found is None:
+        return None
+    return Speaker(name=found.name, hat=HATS.get(found.hat or "", HATS["red"]), session=found.session)
 
 
 class Done(_Record):
@@ -215,10 +239,19 @@ def stage(item: Object, now: datetime) -> int:
 def alerts(item: Object) -> list[CountdownAlert]:
     """The alerting steps of `item`, as `AttentionNotifications.plan` and `AttentionPresentation` of the apps have them.
 
-    None for a muted, skipped, quiet or finished object, with nothing after the meeting, or once you are going.
+    None for a muted, skipped, quiet or finished object, or once you are going.
+    With nothing after the meeting only its end alerts.
     """
-    if item.done is not None or item.skip or item.muted or item.quiet or item.mode not in {"free", "meet-follow"}:
+    if (
+        item.done is not None
+        or item.skip
+        or item.muted
+        or item.quiet
+        or item.mode not in {"free", "meet-none", "meet-follow"}
+    ):
         return []
+    # Nothing after the meeting: only its end is worth a push.
+    offsets = (0,) if item.mode == "meet-none" else ALERT_OFFSETS
     return [
         CountdownAlert(
             object=item.id,
@@ -226,10 +259,17 @@ def alerts(item: Object) -> list[CountdownAlert]:
             due=item.target + offset * 60,
             title=item.speaker.name,
             body=_spoken(item, offset),
-            sound="tap" if item.mode == "meet-follow" or offset == 0 else "standard",
+            sound=_sound(item, offset),
         )
-        for offset in ALERT_OFFSETS
+        for offset in offsets
     ]
+
+
+def _sound(item: Object, offset: int) -> Literal["standard", "tap"]:
+    """00:00 of a meeting that ends rings; the free 00:00 and the other follow-up steps tap as before."""
+    if item.mode == "free":
+        return "tap" if offset == 0 else "standard"
+    return "standard" if offset == 0 else "tap"
 
 
 def _short(title: str | None) -> str:
@@ -239,6 +279,8 @@ def _short(title: str | None) -> str:
 
 def _spoken(item: Object, offset: int) -> str:
     """The line of the free or follow-up countdown at an alerting step (`-offset` minutes left)."""
+    if item.mode == "meet-none":
+        return "Time is up."
     current = _short(item.current.title if item.current else None)
     following_title = _short(item.next.title if item.next else None)
     if item.mode == "free":

@@ -176,6 +176,8 @@ export const notify = {
   "push.shareHelp": "Share a link or text to a Heinzel from the share sheet. Files, PDFs and images can't be sent yet.",
   "push.devices": "Devices",
   "push.none": "No device gets pushes yet.",
+  "push.noneHelp":
+    "A phone connected to this workspace is listed here only after it registered for pushes. On the phone: use a TestFlight or App Store build, allow notifications for Heinzel, and turn on Push to this device in Settings > Notifications of this workspace.",
   "push.platform.ios": "iPhone or iPad",
   "push.platform.macos": "Mac",
   "push.forget": "Stop pushing to {name}",

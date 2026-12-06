@@ -843,6 +843,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `answer-chat`: Answer one authenticated user&#x27;s accepted...
 * `approve-release-draft`: Review the current edited section and...
 * `associate-artifact`: Associate a Google file locally; no...
+* `calendar-heinzel-choose`: (expert) Choose which personal Heinzel...
 * `chat`: Durably queue a message for this Heinzel;...
 * `chat-turn-state`: Read the recorded turn state; unresolved...
 * `check`: (expert) Check contracts and list every...
@@ -991,6 +992,23 @@ $ hz heinzel associate-artifact [OPTIONS] {session_id} {request_id} {kind} {ref}
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel calendar-heinzel-choose`
+
+(expert) Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.
+
+**Usage**:
+
+```console
+$ hz heinzel calendar-heinzel-choose [OPTIONS]
+```
+
+**Options**:
+
+* `--session-id <str>`: The personal Heinzel that keeps your calendar; none returns to the first one created.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1827,7 +1845,8 @@ $ hz org [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `agenda`: (expert) Show the meeting you are in now...
-* `calendar`: (expert) Show a week from your connected...
+* `calendar`: (expert) Show a week from your selected...
+* `calendar-contract`: (expert) Read this week through your...
 * `calendar-reminder-worker`: (expert) Run the supervised calendar...
 * `calendar-reminders-install`: (expert) Install a supervised worker;...
 * `calendar-reminders-status`: (expert) Show calendar reminder consent...
@@ -1837,7 +1856,7 @@ $ hz org [OPTIONS] COMMAND [ARGS]...
 
 ### `hz org agenda`
 
-(expert) Show the meeting you are in now and your next one, from your calendar, or how to connect one.
+(expert) Show the meeting you are in now and your next one, from your selected calendars (all by default).
 
 **Usage**:
 
@@ -1853,7 +1872,7 @@ $ hz org agenda [OPTIONS]
 
 ### `hz org calendar`
 
-(expert) Show a week from your connected calendar.
+(expert) Show a week from your selected calendars (all by default; `selection` overrides for this read).
 
 **Usage**:
 
@@ -1865,6 +1884,22 @@ $ hz org calendar [OPTIONS]
 
 * `--offset <int>`: Weeks before or after this week.  [default: 0]
 * `--selection <str>`: Calendar exclusions and their adapter as JSON.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz org calendar-contract`
+
+(expert) Read this week through your calendar connector; report what fills contract 2 and what is wrong.
+
+**Usage**:
+
+```console
+$ hz org calendar-contract [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -2209,7 +2244,7 @@ $ hz system [OPTIONS] COMMAND [ARGS]...
 * `connector`: (expert) Show whether each connector is...
 * `credential`: (expert) Store and check the credentials...
 * `daemon`: (expert) Run modules&#x27; jobs in the...
-* `doctor`: Run every module&#x27;s health checks; exits...
+* `doctor`: Check that Heinzelmännchen and its modules...
 * `expert`: Expert mode: list every command, or just...
 * `info`: (expert) Show versions, interpreter,...
 * `keep`: Keep a plugin from git at its installed...
@@ -3348,16 +3383,38 @@ $ hz system daemon uninstall [OPTIONS]
 
 ### `hz system doctor`
 
-Run every module&#x27;s health checks; exits with 1 if anything is down.
+Check that Heinzelmännchen and its modules are healthy.
 
 **Usage**:
 
 ```console
-$ hz system doctor [OPTIONS]
+$ hz system doctor [OPTIONS] COMMAND [ARGS]...
 ```
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `activity`: (expert) Show where the long-lived hz...
+
+#### `hz system doctor activity`
+
+(expert) Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
+
+**Usage**:
+
+```console
+$ hz system doctor activity [OPTIONS]
+```
+
+**Options**:
+
+* `--window <int>`: How far back to look, in seconds: 60, 300 or 3600.  [default: 300]
+* `--pid <int>`: Show only the hz process with this process id.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

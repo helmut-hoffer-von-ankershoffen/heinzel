@@ -48,7 +48,7 @@ class DeviceActionPort(Notifications):
         if settings is None or not settings.pushes(NoticeKind.CALENDAR):
             return False
         try:
-            return any(device.platform == "ios" for device in self.pusher.devices())
+            return any(device.platform == "ios" for device in self.pusher.pushable())
         except Exception as exc:  # noqa: BLE001 - isolation boundary: unreadable devices get nothing
             log_event(_EVENTS, "notify.push.unavailable", level=logging.WARNING, problem=type(exc).__name__)
             return False

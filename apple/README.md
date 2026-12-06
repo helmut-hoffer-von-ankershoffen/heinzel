@@ -34,7 +34,28 @@ Add **Workspace**, **Active Heinzels**, **Heinzel Status**, **Heinzel Picker**, 
 
 **Live Activities** (iPhone and iPad, [ADR 0182](../docs/adr/0182-live-activities-show-the-next-meeting-and-a-heinzel-at-work-sealed.md)) are dark behind the feature `live_activities`: the views exist, and no release build starts one. To see them from a Debug build, launch it with `-HeinzelDemoActivity meeting` or `work`; add `-HeinzelDemoPhase now`, `generic`, `done`, `waiting` or `end` for another state, and `-HeinzelDemoStartIn 60` to schedule the start on iOS 26 or newer.
 
-On Mac, the Heinzel in the menu bar opens a panel with a quick entry, the calendar and your Heinzels. Type into **What can I help you with?** and press Return to send it to the Heinzel shown beside it: the last one you sent to from this Mac, otherwise the most recently approved one. Choose another from its menu. Shift-Return adds a line and Escape closes the panel. **Sent** appears once the Heinzel's inbox has your message; **Open chat** shows the reply. The calendar is the same pane as the footer calendar and needs the workspace on Heinzel 0.9.59 or later. While the menu bar item is on, closing the window keeps Heinzel running without a Dock icon. Turn the item off under **Heinzelmännchen → Show in Menu Bar** or in the panel's **Menu bar settings**, which also set the global shortcut that opens the panel (⌥Space by default; you can change it or turn it off).
+On Mac, the Heinzel in the menu bar has a large window and a short menu.
+
+**Click the icon** for the window: 1000 pt wide with three columns on a normal screen. At the left, **Chat with** names the Heinzel your message goes to (its portrait, name and state; click to choose another, or click a row of the list below), then the message field (Return sends, Shift-Return adds a line, Escape closes), **Needs you** and the Heinzels. A check-in schedule a Heinzel proposes, and a countdown message waiting for your approval, show under **Needs you** with Approve and Not now; a question a Heinzel asks stays in its chat. In the middle, the meeting now or next and the one after it (room and place first, a big Join, who accepted, "Open in Google Calendar"), and your day or week. At the right, one section for each plugin widget that offers one (the world clock, the weather). The middle and right columns are one page of the workspace in one web view, so they need the workspace on Heinzel 0.9.73 or later (an older one shows its calendar pane). Under 1040 pt of screen width, or with no plugin section on, the window has two columns (760 pt); under 800 pt it has one (440 pt). It is one solid surface in the Mac's light or dark appearance. While the countdown window is put away, a row under the header shows its time and **Show countdown window**.
+
+| Key | Does |
+| --- | --- |
+| ⌘O, or a click on the Heinzel at the top left | Open Heinzel (the main window) |
+| ⌘G | Open the shown day or week in Google Calendar |
+| ⌘, | Settings |
+| Return, Shift-Return, Escape | Send, new line, close |
+
+**Right-click the icon** (also Control-click or a two-finger tap) for the menu: Open Heinzel with the state of the workspace, the workspaces, Add or remove workspaces…, Settings… and Quit Heinzel. If a right click does nothing on some macOS version, Settings is also in the window's header.
+
+**Settings** (one window; ⌘, or the menu or the Dock menu) holds the icon in the menu bar, the time beside the icon, the order and switches of the window's sections (drag a row, or use Move Up and Move Down), the global shortcut that opens the window (⌥Space by default; you can change it or turn it off), starting Heinzel at login, and **Open Workspace Settings…** for the workspace's own settings. It works while the workspace is offline. While the menu bar item is on, closing the window keeps Heinzel running without a Dock icon.
+
+**Getting a hidden icon back.** Hiding the icon asks first; Heinzel then shows in the Dock. Right-click Heinzel in the Dock and choose **Show Icon in Menu Bar**, or open Settings (⌘,) and switch it on, or choose Heinzelmännchen > **Show Icon in Menu Bar**. Starting Heinzel from Finder with the icon hidden opens Settings once with the switch marked. From Terminal:
+
+```sh
+defaults write team.heinzel.apple showMenuBarStatusItem -bool true
+```
+
+If the running app does not pick that up at once, open Heinzel again.
 
 On Mac, the app starts and signs in to its local workspace automatically. When the local workspace is not running, is older than the app, or the installer still holds it, the app starts or restarts it itself (`hz ui attach`, then `hz ui restart` for a stale or unresponsive one), shows each attempt and the wait before the next on the start screen, and after 8 attempts names the exact cause. It never needs `hz app install --restart`. To open a remote workspace, choose **Heinzelmännchen → Workspaces…** or open the profile menu and select **Workspaces…** below Settings, then select the workspace. The activity widgets show the local workspace while the app is running. Shared widget data requires an app and extension signed by the same Apple Developer team. For a signed local package, run `HEINZEL_MAC_SIGNING_TEAM=TEAM_ID apple/scripts/package-macos VERSION`. The teamless package supports the workspace and help launchers.
 
@@ -101,9 +122,35 @@ reads it afresh, so no restart is needed. A calendar must be connected.
 - **iPhone:** the countdown is read with the widgets' credential (a signed build and an https workspace), on
   foreground, on each poll, on leaving the app and on a background push. Without a relay it can lag until the app
   runs.
-- **Buttons** are signed with the device's action key (ADR 0181). The app makes one only with push: a push build,
-  the feature `push_notices`, and **Push to this device** once in Settings > Notifications. The page registers the
-  key with its paired device token. Without a key the countdown is shown but cannot be answered.
+- **Buttons** are signed with the device's action key (ADR 0181). With `attention_countdown` on, a paired page asks
+  the app for the key alone (bridge action `key`) and registers it with its paired device token: no push build,
+  `push_notices`, notification permission, APNs token or **Push to this device** is needed, and nothing goes to the
+  push relay. The key carries only the countdown scope (`attention`, and `share.send` while sharing is on), never a
+  notice scope. It ends with the paired device, after 30 days unused, or when the feature is switched off. It
+  needs the build's push keychain group; a build without it shows the countdown but cannot answer it. The Mac window
+  works out before any click whether it can answer. While the page has not registered the key yet it says
+  "Getting ready to answer…"; if the key is still missing after a few seconds, or hz refuses it (401 or 403), one
+  line and a **Reload workspace** button replace the buttons. A build without the push keychain group says so and
+  has no button. Choices that only affect this Mac work at once without a key and stay in effect for that countdown: the sound icon (it appears only where
+  this Mac sounds, before a meeting, or where a key lets hz silence the iPhone; without a key the line says
+  "Muted on this Mac only."), Meeting ended, Hide for now and Hide for this meeting. hz is told too where a key
+  exists. Choices that need hz (running late, can't attend, stay longer, send) stay blocked until it can answer.
+- **Wording:** the window's first line leaves out what the second line names ("5 minutes left here." above
+  "Next: Test 2 · 14:30"); the notification, push and the small done pill keep the full sentence. The small line
+  under the buttons goes after 8 seconds or when the countdown changes. In a meeting with a next one, the first
+  late minute moves the window to the middle of the screen and rings once on this Mac (not when muted, quiet,
+  skipped, done, in a call or with the Mac locked); the iPhone keeps its tap.
+- **Mac window, size and place:** the Heinzel grows with the minutes. Quiet, going and the done pill show the bust (22
+  pt). 5 minutes before: the full body, small (56 pt, grown window). 2 minutes: bigger (96 pt, at the top, hand
+  raised). From 1 minute before, in the middle of the screen in free and meet-follow modes (180 pt, the body above the
+  timer and text, wiggling and hopping unless Reduce Motion is on; worried from the time on). A meeting with nothing
+  after it stays at the top with a 120 pt body and no worried face.
+- **Whose Heinzel:** the person's own personal Heinzel as styled in Settings. The drawing is the web app's
+  (`HeinzelArtwork.js`, made into the app by the build, drawn with JavaScriptCore and the system's SVG reader and kept
+  as bitmaps). Name and look come from hz's widget snapshot (version 2) with the credential the countdown already
+  holds: the Heinzel named like the countdown's speaker, else the first one created. Read once per countdown and every
+  5 minutes. Without a look, an old hz or a failed read: the default look and hz's speaker name; without the script:
+  the small drawn head. A hat or shirt left on "theme default" is drawn in the default colours.
 - Running late, Can't attend and Stay longer before a next meeting first show a draft; only Send or Decline under
   its exact text approves it. hz offers them only while the connected mail (message) or calendar (decline) serves
   writes. "Sent" and "declined" are taken from hz's answer alone; if it failed, the draft stays.

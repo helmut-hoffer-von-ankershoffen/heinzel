@@ -13,6 +13,7 @@ set of modules truly needs a restart.
 
 | Setting | Restart | Why |
 | --- | --- | --- |
+| `hz.activity_sampling` | yes | The sampler starts once when the process starts and stops when it ends. |
 | `hz.data_dir` | yes | Folders are opened and created once when the server starts. |
 | `hz.cache_dir` | yes | Folders are opened and created once when the server starts. |
 | `hz.state_dir` | yes | Folders are opened and created once when the server starts. |

@@ -422,3 +422,21 @@ adapters are first-party plugins, not separate repositories:
 - **Calendar and mail write; three reads join them**: [ADR 0059](0059-the-calendar-and-the-mail-write-through-hz-after-a-confirmation.md)
   amends the mail and calendar decisions above with a `write` mode for both and the reads `free_busy`, `thread` and
   `draft`.
+
+- Amendment (0.9.73): **calendar contract 2** (`heinzel.CALENDAR_CONTRACT`; version 1 has no such name). Additions
+  only, every new field optional with a safe default, so a connector written for version 1, including a private one we
+  cannot read, keeps working unchanged and a window leaves out a row whose field is absent. `Event` gains `rooms` (at
+  most 8 display names), `description` (the invitation's notes as plain text, at most 2000 characters), `private`
+  (the vendor marks the event private or confidential) and `withheld` (fields the connector left out on purpose:
+  `description`, `attendees`, `location`, `rooms`, `conference`); `attendees` becomes `list[Invitee]`, an `Invitee` being
+  a `Participant` with an optional `response` and `optional`, and a plain `Participant` is still accepted as a guest
+  with no known answer. Whatever a connector sends, `Event` drops `description` and records it in `withheld` when
+  `private` is true, refuses a longer description, and keeps only `https` links in `url` and `conference_url`.
+  `web(days)` is an optional method of the adapter, outside the protocol's methods like `CalendarSources`, so an
+  adapter without it stays valid and is asked nothing; it returns `CalendarWeb` (the label of
+  "Open in <Calendar>", the week address and a day address per day, https only) and `hz org agenda` and the week read
+  carry it. An old hz ignores the new keys of a new connector (no `extra="forbid"`), which the connector imports
+  behind a guard. `hz org calendar-contract` reads this week through the bound connector, prints per field how many
+  events fill and withhold it, and exits 1 on a problem (an attendee that is a room, HTML or too long notes, notes of a
+  private event, a link that is not https, an answer outside the four, more than 8 rooms). The meeting cards of every
+  surface are one server answer, `GET /api/org/meetings` (module `org`, web head, private).

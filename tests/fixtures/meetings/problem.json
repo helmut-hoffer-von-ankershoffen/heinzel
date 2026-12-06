@@ -1,0 +1,45 @@
+{
+  "expected": {
+    "countdown": null,
+    "countdown_target": null,
+    "first": null,
+    "fix": "hz google sign-in",
+    "now": "2026-12-07T13:20:00Z",
+    "problem": "Calendar unavailable: sign-in expired.",
+    "then": null,
+    "timezone": "UTC",
+    "v": 1,
+    "web_label": null,
+    "web_today": null
+  },
+  "inputs": {
+    "agenda": {
+      "calendar": "fake",
+      "current": null,
+      "fix": "hz google sign-in",
+      "next": null,
+      "now": "2026-12-07T13:20:00Z",
+      "problem": "Calendar unavailable: sign-in expired.",
+      "timezone": "UTC",
+      "web_label": null,
+      "web_today": null,
+      "writable": null
+    },
+    "attention": null,
+    "now": "2026-12-07T13:20:00+00:00",
+    "owner_email": "me@example.com",
+    "week": {
+      "adapter": null,
+      "calendars": null,
+      "events": [],
+      "excluded": [],
+      "fix": null,
+      "problem": null,
+      "since": "2026-12-07T00:00:00Z",
+      "timezone": "UTC",
+      "until": "2026-12-14T00:00:00Z",
+      "warnings": [],
+      "web": null
+    }
+  }
+}

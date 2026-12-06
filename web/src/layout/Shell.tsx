@@ -39,6 +39,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar, VizStageSlot } from "./Sidebar";
 import { SidebarResizer } from "./SidebarResizer";
 import { StatusBar } from "./StatusBar";
+import type { ShellContext } from "./shellContext";
 import { TerminalPanel } from "./TerminalPanel";
 import { ThemeTokens } from "./ThemeTokens";
 import { TopBar } from "./TopBar";
@@ -766,7 +767,7 @@ function Layout() {
                 !flowingWorkspace && "min-h-0 overflow-y-auto",
               )}
             >
-              <Outlet />
+              <Outlet context={{ calendarOpen, openCalendar } satisfies ShellContext} />
             </main>
             <div ref={besideFooter} hidden={!beside} className="shrink-0" />
           </div>

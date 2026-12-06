@@ -270,7 +270,7 @@ final class AttentionPhone: ObservableObject {
         switch outcome {
         case .done(let response), .stale(let response), .notSent(let response):
             await apply(response.object, link: link)
-        case .unknown, .unconfirmed: await refresh()
+        case .unknown, .unconfirmed, .unreachable: await refresh()
         case .refused: break
         }
         return outcome
@@ -417,8 +417,9 @@ struct AttentionPreviewSheet: View {
         case .stale(let response):
             latest = response.object ?? latest
             fail("It changed. Choose again.")
-        case .unconfirmed: fail("Not confirmed. Check, then try again.")
-        case .unknown, .refused: fail("Not done.")
+        case .unconfirmed, .unreachable: fail("Not confirmed. Check, then try again.")
+        case .unknown: fail("That meeting is over. Nothing was changed.")
+        case .refused(let status): fail("hz refused that (\(status)). Open Heinzel to check.")
         }
     }
 

@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 from heinzel.kernel._logging import log_event
 from heinzel.kernel._progress import Advance
 from heinzel.kernel.ai._agent_writes import Caller, calling, person_caller
+from heinzel.services.core import _activity_recorder as activity
 
 log = logging.getLogger(__name__)
 _SINK: contextvars.ContextVar[Emit | None] = contextvars.ContextVar("hz_stream_sink", default=None)
@@ -110,7 +111,8 @@ def streamed(
         _SINK.set(emit)
         try:
             mark_authenticated_presence(kernel, module)
-            with calling(caller):
+            # The stream endpoint's work runs here, on the worker thread its CPU time is read from (ADR 0184).
+            with calling(caller), activity.head("rest"):
                 result = kernel.invoke(operation, **arguments)
             emit("result", {"data": to_jsonable_python(result, fallback=str)})
         except HeinzelError as exc:

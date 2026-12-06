@@ -38,6 +38,7 @@ function branches(branch: Branch, path: string[] = []): [string[], Branch][] {
 describe("query keys", () => {
   it.each([
     ["doctor", keys.system.doctor, ["system", "doctor"]],
+    ["doctor activity", keys.system.doctorActivity(300), ["system", "doctor", "activity", 300]],
     ["config show", keys.system.config.show, ["system", "config", "show"]],
     ["org show", keys.org.show, ["org", "show"]],
     ["team show", keys.team.show, ["team", "show"]],

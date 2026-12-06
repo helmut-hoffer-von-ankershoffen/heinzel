@@ -88,9 +88,15 @@ export const keys = {
     },
   },
   org: {
+    all: ["org"],
     show: ["org", "show"],
+    meetings: ["org", "meetings"],
+    reminders: ["org", "calendar-reminders-status"],
+    calendar: (offset: number) => ["org", "calendar", offset] as const,
+    agenda: ["org", "agenda"],
   },
   system: {
+    bookmark: { list: ["system", "bookmark", "list"] },
     capability: { list: ["system", "capability", "list"] },
     changelog: (newer: boolean) => ["system", "changelog", newer] as const,
     config: { show: ["system", "config", "show"] },
@@ -104,6 +110,7 @@ export const keys = {
       status: ["system", "daemon", "status"],
     },
     doctor: ["system", "doctor"],
+    doctorActivity: (window: number) => ["system", "doctor", "activity", window] as const,
     expert: ["system", "expert"],
     info: ["system", "info"],
     notify: {
@@ -140,6 +147,9 @@ export const keys = {
   },
   team: {
     show: ["team", "show"],
+  },
+  menubar: {
+    needs: ["menubar", "needs"],
   },
   ui: {
     all: ["ui"],

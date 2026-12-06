@@ -16,6 +16,7 @@ import pytest
 
 from heinzel.heads import _mcp_owner as owner
 from heinzel.kernel import HeinzelError, Settings
+from heinzel.kernel.ai._features import FEATURES, unknown_features
 from heinzel.testing import scaled
 from heinzel.testing.transports import CliHarness
 
@@ -38,8 +39,6 @@ STOPPED = {
     "forced": False,
     "termination": "graceful",
 }
-ON = Settings(features=frozenset({"managed_mcp"}))
-OFF = Settings(features=frozenset())
 
 
 @pytest.fixture
@@ -96,20 +95,20 @@ def start_owner(serve: list[Owner], answers: list[bytes]) -> Owner:
 
 
 def test_nothing_answering_is_unavailable(config):
-    assert owner.ask("check", ON).state == "unavailable"
+    assert owner.ask("check").state == "unavailable"
     (config / "mcp-owner").mkdir(mode=0o700)
-    assert owner.ask("stop", ON).state == "unavailable"
+    assert owner.ask("stop").state == "unavailable"
     # A socket whose owner died: it is there but refuses.
     dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     dead.bind(str(owner.control_path()))
     dead.close()
     owner.control_path().chmod(0o600)
-    assert owner.ask("check", ON).as_json() == {"op": "check", "state": "unavailable", "folder": str(config)}
+    assert owner.ask("check").as_json() == {"op": "check", "state": "unavailable", "folder": str(config)}
 
 
 def test_start_sends_only_the_operation_and_shows_the_receipt(serve):
     running = start_owner(serve, [line({"version": 1, "op": "start", "receipt": READY})])
-    answer = owner.ask("start", ON)
+    answer = owner.ask("start")
     assert running.received == [b'{"version": 1, "op": "start"}\n']
     assert answer.as_json() == {"op": "start", "state": "ready", "receipt": READY}
     assert "token" not in json.dumps(answer.as_json())
@@ -117,15 +116,22 @@ def test_start_sends_only_the_operation_and_shows_the_receipt(serve):
 
 def test_stop_says_descendants_are_not_verified(serve):
     start_owner(serve, [line({"version": 1, "op": "stop", "receipt": STOPPED})])
-    answer = owner.ask("stop", OFF)
+    answer = owner.ask("stop")
     assert answer.state == "stopped"
     assert answer.as_json()["receipt"]["descendants"] == "unverified"
 
 
-def test_start_waits_for_the_preview_but_check_and_stop_do_not(serve):
+def test_start_needs_no_feature_and_a_stale_managed_mcp_entry_is_ignored(serve):
+    running = start_owner(serve, [line({"version": 1, "op": "start", "receipt": READY})])
+    assert owner.ask("start").state == "ready"
+    assert running.received == [b'{"version": 1, "op": "start"}\n']
+    assert unknown_features(Settings(features=frozenset({"managed_mcp"}))) == []
+    assert "managed_mcp" not in FEATURES
+
+
+def test_check_asks_the_owner_whatever_it_answers(serve):
     running = start_owner(serve, [line({"version": 1, "op": "check", "refused": "not-running"})])
-    assert owner.ask("start", OFF).as_json() == {"op": "start", "state": "refused", "reason": "preview-off"}
-    assert owner.ask("check", OFF).as_json() == {"op": "check", "state": "refused", "reason": "not-running"}
+    assert owner.ask("check").as_json() == {"op": "check", "state": "refused", "reason": "not-running"}
     assert running.received == [b'{"version": 1, "op": "check"}\n']
 
 
@@ -148,7 +154,7 @@ def test_start_waits_for_the_preview_but_check_and_stop_do_not(serve):
 )
 def test_an_answer_outside_the_schema_is_unverified_and_never_echoed(serve, raw):
     start_owner(serve, [raw])
-    assert owner.ask("start", ON).as_json() == {"op": "start", "state": "unverified"}
+    assert owner.ask("start").as_json() == {"op": "start", "state": "unverified"}
 
 
 def test_a_loose_or_linked_owner_folder_or_socket_is_refused(config, serve):
@@ -156,18 +162,18 @@ def test_a_loose_or_linked_owner_folder_or_socket_is_refused(config, serve):
     folder.mkdir(mode=0o700)
     folder.chmod(0o755)
     with pytest.raises(HeinzelError, match="not private"):
-        owner.ask("check", ON)
+        owner.ask("check")
     folder.chmod(0o700)
     elsewhere = config / "elsewhere.sock"
     elsewhere.write_text("")
     owner.control_path().symlink_to(elsewhere)
     with pytest.raises(HeinzelError, match="not private"):
-        owner.ask("stop", ON)
+        owner.ask("stop")
     owner.control_path().unlink()
     start_owner(serve, [])
     owner.control_path().chmod(0o666)
     with pytest.raises(HeinzelError, match="not private"):
-        owner.ask("check", ON)
+        owner.ask("check")
 
 
 def test_an_owner_that_does_not_answer_in_time_leaves_the_state_unknown(serve, monkeypatch):
@@ -180,14 +186,13 @@ def test_an_owner_that_does_not_answer_in_time_leaves_the_state_unknown(serve, m
     silent.listen()
     try:
         with pytest.raises(HeinzelError, match="unknown"):
-            owner.ask("check", ON)
+            owner.ask("check")
     finally:
         silent.close()
 
 
 def test_cli_commands_ask_the_owner_and_confirm_start_and_stop(make_kernel, settings, serve):
-    flagged = settings.model_copy(update={"features": frozenset({"managed_mcp"})})
-    cli = CliHarness(make_kernel(builtins=True, settings_=flagged))
+    cli = CliHarness(make_kernel(builtins=True, settings_=settings))
     running = start_owner(
         serve,
         [
@@ -225,12 +230,9 @@ def test_cli_exits_non_zero_when_the_owner_is_unavailable_or_refuses(make_kernel
     assert unavailable.exit_code == 1
     assert json.loads(unavailable.stdout)["state"] == "unavailable"
     assert "No Heinzel app answers in" in unavailable.stderr
-    off = cli.invoke(["system", "serve", "mcp-owned-start", "--yes", "--json"])
-    assert off.exit_code == 1
-    assert json.loads(off.stdout)["reason"] == "preview-off"
-    plain = cli.invoke(["system", "serve", "mcp-owned-start", "--yes"])
-    assert (plain.exit_code, plain.stdout) == (1, "")
-    assert "Starting it is a preview" in plain.stderr
+    start = cli.invoke(["system", "serve", "mcp-owned-start", "--yes", "--json"])
+    assert start.exit_code == 1
+    assert json.loads(start.stdout)["state"] == "unavailable"
 
 
 @pytest.mark.parametrize(
@@ -256,7 +258,7 @@ def test_the_owner_folder_is_hz_s_configuration_folder_or_none(monkeypatch, tmp_
     assert (None if found is None else str(found)) == (None if expected is None else expected.format(home=tmp_path))
     if expected is None:
         with pytest.raises(HeinzelError, match="absolute"):
-            owner.ask("check", ON)
+            owner.ask("check")
 
 
 def test_by_default_the_owner_folder_is_the_platform_s_hz_folder(monkeypatch, tmp_path):

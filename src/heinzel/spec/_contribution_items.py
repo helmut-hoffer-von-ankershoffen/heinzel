@@ -243,6 +243,7 @@ class ListEntry(_Data):
     detail: Text | None = Field(default=None, description="A second, quieter line.")
     tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
     effect: Effect | None = Field(default=None, description="What a click does.")
+    live: Live | None = Field(default=None, description="A time the app renders after `text` and keeps current.")
 
 
 @_published_data

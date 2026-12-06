@@ -3,6 +3,8 @@
 The probes are plain binaries: no app bundle, no network, no sound, no window on screen.
 """
 
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -41,8 +43,25 @@ def test_apple_countdown_probe(tmp_path: Path, name: str) -> None:
     command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", *files, "-o", str(probe)]
     subprocess.run(command, check=True, timeout=scaled(150))
     arguments = [str(probe)] if name == "panel" else [str(probe), str(ROOT / "apple/tests/fixtures")]
-    done = subprocess.run(arguments, check=True, capture_output=True, text=True, timeout=scaled(60))
+    environment = os.environ.copy()
+    if name == "panel" and shutil.which("node"):
+        # The drawing of the personal Heinzel is the web app's own, made into a script as the Xcode build does.
+        artwork = tmp_path / "HeinzelArtwork.js"
+        subprocess.run(
+            [
+                str(ROOT / "apple/scripts/update-widget-artwork"),
+                str(ROOT / "web/src/components/heinzel.ts"),
+                str(artwork),
+            ],
+            check=True,
+            timeout=scaled(60),
+        )
+        environment["HEINZEL_ARTWORK"] = str(artwork)
+    done = subprocess.run(arguments, check=True, capture_output=True, text=True, timeout=scaled(60), env=environment)
     assert passed in done.stdout
+    if name == "panel" and "HEINZEL_ARTWORK" not in environment:
+        assert "ART SKIPPED" in done.stdout
+        pytest.skip("The drawing part of the panel probe needs node (ART SKIPPED); the rest passed")
 
 
 @pytest.mark.parametrize("on", [False, True])

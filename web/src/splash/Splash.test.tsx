@@ -12,6 +12,7 @@ import {
   PROBE_TIMEOUT_MS,
   type ProbeResult,
   probeServer,
+  probeTimeout,
   Splash,
   SplashGone,
   START,
@@ -150,6 +151,22 @@ describe("the splash", () => {
     answer = ok;
     await passes(POLL_MAX_MS);
     expect(store.get().phase).toBe("ready");
+  });
+
+  it("waits longer for each question after one ran out of time, and starts over once hz answers", async () => {
+    const waited: (number | undefined)[] = [];
+    let answer: ProbeResult = { kind: "unreachable", slow: true };
+    mount(
+      vi.fn(async (timeoutMs?: number): Promise<ProbeResult> => {
+        waited.push(timeoutMs);
+        return answer;
+      }),
+    );
+    await passes(60_000);
+    expect(waited.slice(0, 4)).toEqual([5_000, 10_000, 20_000, 20_000]);
+    answer = ok;
+    await passes(POLL_MAX_MS);
+    expect(probeTimeout(0)).toBe(5_000);
   });
 
   it("hides splash illustrations when playful art is disabled and keeps recovery words", async () => {

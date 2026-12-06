@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
+import { FIXTURES } from "@/calendar/fixtures";
 import { doctorCards, eventCards, jobCards, type TodayCard } from "@/chat/today";
 import { assertActionStructure } from "@/components/PaneActions";
 import { base } from "@/test/chat";
@@ -90,6 +91,24 @@ describe("Home", () => {
     renderAt("/?onboarding");
     await screen.findByRole("dialog", { name: "Set up hz" });
     expect(await screen.findByRole("heading", { name: "Doctor: 1 check needs attention" })).toBeInTheDocument();
+  });
+
+  it("starts the grid with the meeting tile, which opens the sidebar and goes away while it is open", async () => {
+    mockApi({ ...base, "/api/org/meetings": FIXTURES["now-on-time-then"] });
+    const user = userEvent.setup();
+    renderAt("/");
+    const tile = (await screen.findByRole("region", { name: /^Now/ })).closest("li") as HTMLElement;
+    expect(tile.parentElement?.firstElementChild).toBe(tile);
+    await user.click(within(tile).getByRole("button", { name: "Open calendar" }));
+    expect(await screen.findByRole("region", { name: "Calendar" })).toBeInTheDocument();
+    expect(document.querySelector('[data-widget="meeting-tile"]')).toBeNull();
+  });
+
+  it("leaves the tile out when there is no meeting", async () => {
+    mockApi({ ...base, "/api/org/meetings": FIXTURES.nothing });
+    renderAt("/");
+    await screen.findByRole("heading", { level: 1, hidden: true });
+    expect(document.querySelector('[data-widget="meeting-tile"]')).toBeNull();
   });
 
   it("shows the warn Doctor card while setup is closed", async () => {

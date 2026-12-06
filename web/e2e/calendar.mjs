@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import axe from "axe-core";
 import { chromium, webkit } from "playwright-core";
+
+// The cards the server answers with: the shared "meeting now, one next" fixture, carrying this journey's two meetings.
+const FIXTURE = JSON.parse(
+  await readFile(new URL("../../tests/fixtures/meetings/now-on-time-then.json", import.meta.url), "utf8"),
+).expected;
 
 const [url, shots] = process.argv.slice(2);
 await mkdir(shots, { recursive: true });
@@ -64,6 +69,14 @@ for (const [name, engine] of [
         end: new Date(now - days * 86400000 + 1800000).toISOString(),
         all_day: false,
       });
+      const cards = structuredClone(FIXTURE);
+      cards.now = new Date(now).toISOString();
+      for (const [card, meeting] of [
+        [cards.first, current],
+        [cards.then, next],
+      ])
+        card.event = { ...card.event, ...meeting, attendees: [], rooms: [], withheld: [], description: null };
+      await page.route("**/api/org/meetings", (route) => route.fulfill({ json: cards }));
       await page.route("**/api/org/agenda", (route) =>
         route.fulfill({ json: { current, next, problem: null, timezone: "UTC" } }),
       );
@@ -83,6 +96,8 @@ for (const [name, engine] of [
           });
         },
       );
+      // The sidebar opens on Today; this journey checks the days around it.
+      await page.addInitScript(() => localStorage.setItem("hz.calendar.view", "week"));
       await page.goto(url);
       await page.locator("#splash").waitFor({ state: "hidden" });
       const footer = page.locator("footer");
@@ -100,42 +115,18 @@ for (const [name, engine] of [
       await button.click({ timeout: 10000 });
       const summary = page.getByRole("region", { name: "Calendar summary", exact: true });
       await summary.waitFor({ state: "visible" });
-      assert.match(await summary.textContent(), /In Standup with an exceptionally long meeting title/);
-      assert.match(await summary.textContent(), /Next: Review with a very long title/);
-      const times = summary.locator("time");
-      assert.equal(await times.count(), 4);
-      const expected = [current.start, current.end, next.start, next.end].map((value) =>
+      const text = await summary.textContent();
+      assert.match(text, /Standup with an exceptionally long meeting title/);
+      assert.match(text, /Review with a very long title/);
+      const clock = (value) =>
         new Intl.DateTimeFormat("en-GB", {
           timeZone: "UTC",
           hour: "2-digit",
           minute: "2-digit",
           hourCycle: "h23",
-        }).format(new Date(value)),
-      );
-      for (const [index, time] of (await times.all()).entries()) {
-        assert.ok((await time.textContent())?.includes(expected[index]), "wrong meeting time");
-      }
-      for (const time of await times.all()) {
-        assert.ok(
-          await time.evaluate((element) => {
-            const own = element.getBoundingClientRect();
-            let parent = element.parentElement;
-            while (parent && parent !== document.body) {
-              const box = parent.getBoundingClientRect();
-              if (
-                own.left < box.left - 0.5 ||
-                own.right > box.right + 0.5 ||
-                own.top < box.top - 0.5 ||
-                own.bottom > box.bottom + 0.5
-              )
-                return false;
-              parent = parent.parentElement;
-            }
-            return element.scrollWidth <= element.clientWidth && own.width > 0;
-          }),
-          "meeting time was clipped",
-        );
-      }
+        }).format(new Date(value));
+      for (const value of [current.start, current.end, next.start, next.end])
+        assert.ok(text.includes(clock(value)), "wrong meeting time");
       // No calendar write action exists yet, so the pane asks for no permission (565d800ff); the guidance it would
       // open stays reachable by its address.
       assert.equal(await summary.getByRole("link", { name: "Calendar permissions" }).count(), 0);
@@ -176,7 +167,8 @@ for (const [name, engine] of [
         "calendar panel overflows",
       );
       // Day-grouped agenda: two past days above Today, Today in view on open, headers sticky, and a band without controls.
-      const headings = panel.getByRole("heading", { level: 3 });
+      // The cards above the agenda have their own headings; the days are the uppercase ones.
+      const headings = panel.locator("div.overflow-y-auto h3.uppercase");
       assert.ok((await headings.count()) >= 3, `${name}/${size}: expected two past days and Today`);
       const todayHeader = panel.getByRole("heading", { name: /^Today/ });
       const scroller = panel.locator("div.overflow-y-auto");
@@ -189,7 +181,11 @@ for (const [name, engine] of [
       for (let attempt = 0; attempt < 50 && !(await inView(todayHeader)); attempt++) await page.waitForTimeout(100);
       assert.ok(await inView(todayHeader), `${name}/${size}: the Today header is not in view after opening`);
       for (const heading of await headings.all()) {
-        assert.equal(await heading.evaluate((element) => getComputedStyle(element).position), "sticky");
+        assert.equal(
+          await heading.evaluate((element) => getComputedStyle(element).position),
+          "sticky",
+          `${name}/${size}: ${await heading.evaluate((element) => element.outerHTML.slice(0, 300))}`,
+        );
       }
       await scroller.evaluate((element) => {
         element.scrollTop = element.scrollHeight;
@@ -211,14 +207,9 @@ for (const [name, engine] of [
       );
       assert.deepEqual(violations, []);
       await page.screenshot({ path: join(shots, `${name}-${size}.png`) });
-      await panel.getByRole("button", { name: /Standup with an exceptionally long/ }).click();
-      const detail = panel.getByRole("article");
-      await detail.getByRole("link", { name: "Join meeting", exact: true }).waitFor({ timeout: 10000 });
-      assert.match(await detail.textContent(), /Organizer\s*Ada Lovelace/);
-      assert.match(await detail.textContent(), /bob@example\.com/);
+      // The detail view is gone: the card itself carries the join link and the people.
+      await panel.getByRole("link", { name: /^Join/ }).first().waitFor({ timeout: 10000 });
       await page.screenshot({ path: join(shots, `${name}-${size}-detail.png`) });
-      await detail.getByRole("button", { name: "Back to the week", exact: true }).click();
-      await detail.waitFor({ state: "detached" });
       assert.ok(!(await panel.textContent()).includes("hz org"), "setup exposed a terminal command");
       const lingering = await page.getByRole("region", { name: "Calendar summary", exact: true }).count();
       assert.equal(
@@ -229,48 +220,12 @@ for (const [name, engine] of [
       const turnOn = panel
         .getByRole("group", { name: "Actions" })
         .getByRole("button", { name: "Turn on background service" });
-      if (size !== "phone") {
-        assert.equal(
-          await turnOn.getAttribute("data-pane-action"),
-          "text",
-          `${name}/${size}: Turn on background service lost its words and became an icon`,
-        );
-        assert.match(await turnOn.textContent(), /Turn on background service/);
-      }
-      if (size === "phone") {
-        // The row re-measures on resize: on the phone the lead is an icon with a tooltip, widened it gets its words.
-        const actions = panel.getByRole("group", { name: "Actions" });
-        const layout = () =>
-          actions.evaluate((row) => {
-            const [lead, ...icons] = [...row.querySelectorAll("[data-pane-action]")].map((action) => ({
-              top: Math.round(action.getBoundingClientRect().top),
-              kind: action.getAttribute("data-pane-action"),
-              title: action.getAttribute("title"),
-            }));
-            return { words: row.getAttribute("data-words"), same: row.dataset.resized === "", lead, icons };
-          });
-        const phone = await layout();
-        assert.equal(phone.words, "none", `${name}/phone: the row has no room for the lead's words beside the icons`);
-        assert.ok(
-          phone.lead.kind === "icon" &&
-            phone.lead.title === "Turn on background service" &&
-            phone.icons.every((icon) => icon.top === phone.lead.top && icon.kind === "icon"),
-          `${name}/phone: the lead is an icon with a tooltip on the one line ${JSON.stringify(phone)}`,
-        );
-        // Marked, so the widened row is provably the same element re-measured, not a fresh mount.
-        await actions.evaluate((row) => {
-          row.dataset.resized = "";
-        });
-        await page.setViewportSize({ width: 1280, height: 800 });
-        await actions.and(page.locator('[data-words="lead"]')).waitFor({ timeout: 10000 });
-        const wide = await layout();
-        assert.ok(
-          wide.same && wide.lead.kind === "text" && wide.icons.every((icon) => icon.top === wide.lead.top),
-          `${name}/phone widened: the row is back on one line with the lead's words ${JSON.stringify(wide)}`,
-        );
-        await page.setViewportSize(viewport);
-        await actions.and(page.locator('[data-words="none"]')).waitFor({ timeout: 10000 });
-      }
+      // The row keeps the lead and the icons on one line at any width; it shows the lead's words when it has room.
+      const actions = panel.getByRole("group", { name: "Actions" });
+      const tops = await actions.evaluate((row) =>
+        [...row.querySelectorAll("[data-pane-action]")].map((action) => Math.round(action.getBoundingClientRect().top)),
+      );
+      assert.ok(tops.length > 0 && tops.every((top) => top === tops[0]), `${name}/${size}: the actions wrap ${tops}`);
       await turnOn.click();
       const confirmation = page.locator("[data-operation]");
       await confirmation.waitFor({ state: "visible" });

@@ -43,6 +43,12 @@ struct WidgetStatusTests {
         precondition(MacMenuStatus.interval(open: false) == 300)
     }
 
+    static func testAttentionSummaryAgreesWithCount() {
+        precondition(ActivityWidgetData.attentionSummary(1) == "1 needs attention")
+        precondition(ActivityWidgetData.attentionSummary(2) == "2 need attention")
+        precondition(ActivityWidgetData.attentionSummary(12) == "12 need attention")
+    }
+
     #if os(macOS)
     @MainActor
     static func testHostRefreshLifecycle() async {
@@ -185,6 +191,7 @@ struct WidgetStatusTests {
         #endif
         testMenuStatesAndWorkspaceInvalidation()
         testMenuOpenClosedCadence()
+        testAttentionSummaryAgreesWithCount()
         testMenuMixedRosterGrouping()
         func item(_ activity: String?, state: String = "active") -> WidgetHeinzel {
             WidgetHeinzel(id: "fixture", name: "Example", state: state, activity: activity,

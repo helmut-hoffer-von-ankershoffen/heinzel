@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, Valid
 
 from heinzel import Calendar, Config, Event, HeinzelError, Notifications, Settings, Window
 from heinzel.kernel import KERNEL_SECTION, CapabilityView, MaintenanceLocks, feature_enabled
-from heinzel.modules.org._agenda import CALENDAR
+from heinzel.modules.org._agenda import CALENDAR, Chosen, effective_selection, read_selected
 from heinzel.modules.org._attention_drafts import Draft, Writes, compose, needs_draft, offerable
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import (
@@ -39,6 +39,7 @@ from heinzel.services.core._attention import (
     CalendarEvents,
     Done,
     Object,
+    Speaker,
     State,
     alerts,
     anchor,
@@ -71,6 +72,8 @@ def countdown_enabled() -> bool:
 
 
 Source = Callable[[], CalendarEvents]
+Via = Literal["device", "web"]
+"""Who asked for an action: a paired device with its signature, or a signed-in web session (ADR 0181)."""
 Deliver = Callable[[Draft], bool]
 """Carry out an approved draft; True only when the adapter confirmed it. Raises `HeinzelError` when it refused."""
 
@@ -80,7 +83,7 @@ def clock() -> datetime:
     return datetime.now(UTC)
 
 
-def read_events(calendar: Calendar, view: CapabilityView) -> CalendarEvents:
+def read_events(calendar: Calendar, view: CapabilityView, choice: Chosen | None = None) -> CalendarEvents:
     """Read the connected calendar around `now`.
 
     Raises:
@@ -91,12 +94,15 @@ def read_events(calendar: Calendar, view: CapabilityView) -> CalendarEvents:
         return CalendarEvents()
     try:
         now = clock()
-        events = calendar.events(Window(since=now - AROUND, until=now + AROUND))
+        window = Window(since=now - AROUND, until=now + AROUND)
+        events, warnings, chosen = read_selected(calendar, window, adapter, effective_selection(adapter, None, choice))
     except HeinzelError:
         raise
     except Exception as exc:  # noqa: BLE001 - a broken adapter is a refusal, never a free calendar
         msg = f"Reading your {adapter} calendar failed: {type(exc).__name__}"
         raise HeinzelError(msg) from None
+    if warnings and not events and chosen:
+        raise HeinzelError(warnings[0])
     return CalendarEvents(provider=adapter, events=events)
 
 
@@ -186,7 +192,7 @@ def _applied(item: Object, state: State, request: _Request, now: datetime) -> St
     return state.model_copy(update=changes)
 
 
-def serve_read(source: Source, writes: Writes | None = None) -> AttentionRead:
+def serve_read(source: Source, writes: Writes | None = None, speaker: Speaker | None = None) -> AttentionRead:
     """The countdown now; none while the feature is off or no calendar is connected.
 
     Raises:
@@ -197,10 +203,12 @@ def serve_read(source: Source, writes: Writes | None = None) -> AttentionRead:
     now = clock()
     found = source()
     with _records(now) as (records, folder):
-        return AttentionRead(object=_current(found, records, folder, now, writes or Writes())[0])
+        return AttentionRead(object=_current(found, records, folder, now, writes or Writes(), speaker)[0])
 
 
-def push_due(source: Source, notifications: Notifications, writes: Writes | None = None) -> timedelta:
+def push_due(
+    source: Source, notifications: Notifications, writes: Writes | None = None, speaker: Speaker | None = None
+) -> timedelta:
     """Push the countdown's step that is due now to the iPhones; how long until this should be asked again.
 
     Reads the calendar only while a push could go out. Never early: a phone that scheduled the step itself must have
@@ -211,7 +219,7 @@ def push_due(source: Source, notifications: Notifications, writes: Writes | None
     """
     if not countdown_enabled() or not notifications.countdown_push_ready():
         return PUSH_POLL
-    item = serve_read(source, writes).object
+    item = serve_read(source, writes, speaker).object
     if item is None:
         return PUSH_POLL
     now = clock().timestamp()
@@ -225,10 +233,18 @@ def push_due(source: Source, notifications: Notifications, writes: Writes | None
     return wait
 
 
-def serve_act(
-    source: Source, body: str, writes: Writes | None = None, deliver: Deliver | None = None
+def serve_act(  # noqa: PLR0913, PLR0917 - the request's parts, who speaks and who asked
+    source: Source,
+    body: str,
+    writes: Writes | None = None,
+    deliver: Deliver | None = None,
+    speaker: Speaker | None = None,
+    via: Via = "device",
 ) -> AttentionAnswer:
     """Apply one action to the object it names, at the revision it saw; tell someone only on an approved draft.
+
+    `via` says who asked and is kept in the history line of an object the action finished: a paired device's signed
+    request, or a signed-in web session (ADR 0181). Everything else behaves the same either way.
 
     Raises:
         HeinzelError: If the calendar or the stored state can't be read or written.
@@ -241,19 +257,25 @@ def serve_act(
         return AttentionAnswer(status=HTTPStatus.BAD_REQUEST, body={"error": "The action is malformed"})
     found = source()
     with _records(clock()) as (records, folder):
-        decided = _decide(found, records, folder, request, writes or Writes())
+        decided = _decide(found, records, folder, request, writes or Writes(), speaker, via)
     if isinstance(decided, AttentionAnswer):
         return decided
     item, taken = decided
-    return _carry(found, item, taken, deliver, writes)
+    return _carry(found, item, taken, deliver, writes, speaker, via)
 
 
-def _decide(
-    found: CalendarEvents, records: dict[str, _Record], folder: Path, request: _Request, writes: Writes
+def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
+    found: CalendarEvents,
+    records: dict[str, _Record],
+    folder: Path,
+    request: _Request,
+    writes: Writes,
+    speaker: Speaker | None,
+    via: Via = "device",
 ) -> AttentionAnswer | tuple[Object, Draft]:
     """Answer `request` under the store's lock, or take out the approved draft it names to be carried out."""
     now = clock()
-    item, event = _current(found, records, folder, now, writes)
+    item, event = _current(found, records, folder, now, writes, speaker)
     if item is None or item.id != request.id:
         return AttentionAnswer(status=HTTPStatus.NOT_FOUND, body={"error": "Not found"})
     record = records[item.id]
@@ -279,12 +301,18 @@ def _decide(
         draft = compose(request.act, request.minutes, item, event, now)
         records[item.id] = record.model_copy(update={"draft": draft})
         return AttentionAnswer(status=HTTPStatus.OK, body={**conflict.body, "draft": draft.shown()})
-    _change(records, folder, item, _applied(item, record.state, request, now))
-    return AttentionAnswer(status=HTTPStatus.OK, body=_body(found, records, folder, now, writes))
+    _change(records, folder, item, _applied(item, record.state, request, now), via)
+    return AttentionAnswer(status=HTTPStatus.OK, body=_body(found, records, folder, now, writes, speaker))
 
 
-def _carry(
-    found: CalendarEvents, item: Object, draft: Draft, deliver: Deliver | None, writes: Writes | None
+def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speaks
+    found: CalendarEvents,
+    item: Object,
+    draft: Draft,
+    deliver: Deliver | None,
+    writes: Writes | None,
+    speaker: Speaker | None,
+    via: Via = "device",
 ) -> AttentionAnswer:
     """Carry out an approved draft, then record what became of it; claim it done only when the adapter said so."""
     done, error = False, "Not done: this machine can't carry out the draft."
@@ -300,10 +328,10 @@ def _carry(
     with _records(now) as (records, folder):
         record = records.get(item.id)
         if record is not None and done:
-            _change(records, folder, item, _approved(item, record.state, draft, now))
+            _change(records, folder, item, _approved(item, record.state, draft, now), via)
         elif record is not None and record.draft is None:
             records[item.id] = record.model_copy(update={"draft": draft})
-        body = {**_body(found, records, folder, now, writes), outcome: done}
+        body = {**_body(found, records, folder, now, writes, speaker), outcome: done}
     if done:
         return AttentionAnswer(status=HTTPStatus.OK, body=body)
     return AttentionAnswer(status=HTTPStatus.BAD_GATEWAY, body={**body, "error": error, "draft": draft.shown()})
@@ -317,7 +345,7 @@ def _approved(item: Object, state: State, draft: Draft, now: datetime) -> State:
     return state.model_copy(update={"target": max(item.target, instant) + (draft.minutes or 0) * 60, "told": True})
 
 
-def _change(records: dict[str, _Record], folder: Path, item: Object, state: State) -> None:
+def _change(records: dict[str, _Record], folder: Path, item: Object, state: State, via: Via | None = None) -> None:
     """Keep `state` for `item`, raising its revision, when it differs; a finished object leaves a history line."""
     record = records[item.id]
     if state == record.state:
@@ -326,27 +354,34 @@ def _change(records: dict[str, _Record], folder: Path, item: Object, state: Stat
         update={"state": state.model_copy(update={"rev": state.rev + 1}), "seen": "", "draft": None}
     )
     if state.done is not None:
-        _history(folder, item.id, state.done)
+        _history(folder, item.id, state.done, via)
 
 
-def _body(
-    found: CalendarEvents, records: dict[str, _Record], folder: Path, now: datetime, writes: Writes | None
+def _body(  # noqa: PLR0913, PLR0917 - what `_current` takes
+    found: CalendarEvents,
+    records: dict[str, _Record],
+    folder: Path,
+    now: datetime,
+    writes: Writes | None,
+    speaker: Speaker | None,
 ) -> dict[str, JsonValue]:
-    return AttentionRead(object=_current(found, records, folder, now, writes or Writes())[0]).model_dump(mode="json")
+    current = _current(found, records, folder, now, writes or Writes(), speaker)[0]
+    return AttentionRead(object=current).model_dump(mode="json")
 
 
-def _current(
+def _current(  # noqa: PLR0913, PLR0917 - the planner's inputs and who speaks
     found: CalendarEvents,
     records: dict[str, _Record],
     folder: Path,
     now: datetime,
     writes: Writes,
+    speaker: Speaker | None = None,
 ) -> tuple[Object | None, Event | None]:
     """The object to serve and the meeting after its boundary, with its record brought up to date in `records`."""
     if found.provider is None:
         return None, None
     held = [record.state for record in records.values() if _acted(record.state)]
-    item = plan(found.events, now, held, provider=found.provider)
+    item = plan(found.events, now, held, provider=found.provider, speaker=speaker)
     if item is None:
         return None, None
     seen = _seen(item)
@@ -355,7 +390,7 @@ def _current(
         name, start = anchor(found.events, now, item.id, provider=found.provider) or ("", 0)
         records[item.id] = _Record(state=State(id=item.id), seen=seen, touched=now, anchor=name, start=start)
         if _inherited(records, item.id):
-            return _current(found, records, folder, now, writes)  # planned again, with what the person had set
+            return _current(found, records, folder, now, writes, speaker)  # planned again, with what the person had set
         record = records[item.id]
     elif record.seen != seen:
         # An empty `seen` follows an action, which has raised `rev` itself. A draft is for one revision only.
@@ -458,8 +493,10 @@ def _records(now: datetime) -> Generator[tuple[dict[str, _Record], Path]]:
         raise HeinzelError(msg) from None
 
 
-def _history(folder: Path, key: str, done: Done) -> None:
-    """One line per finished object: its digest, how it ended and when; no titles."""
+def _history(folder: Path, key: str, done: Done, via: Via | None = None) -> None:
+    """One line per finished object: its digest, how it ended and when, and who asked; no titles."""
     descriptor = os.open(folder / "attention-history.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(json.dumps({"id": key, "kind": done.kind, "at": done.at}) + "\n")
+        handle.write(
+            json.dumps({"id": key, "kind": done.kind, "at": done.at, **({} if via is None else {"via": via})}) + "\n"
+        )
