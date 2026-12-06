@@ -77,6 +77,19 @@ struct BrowserClearProbe {
         }
         let otherPort = Endpoint("https://workspace.example.com:8443")!
         precondition(!IntegratedBrowser.permits(URL(string: "https://workspace.example.com/")!, excluding: otherPort))
+        // A click that asks for a new window (target=_blank, window.open) loads in the pane instead of vanishing.
+        func window(_ value: String?) -> URL? {
+            IntegratedBrowser.newWindowDestination(value.flatMap { URL(string: $0) }, excluding: endpoint)
+        }
+        precondition(window("https://hardfelt.substack.com/p/post") == URL(string: "https://hardfelt.substack.com/p/post"))
+        for value in [nil, "about:blank", "https://workspace.example.com/a", "http://example.com/", "javascript:alert(1)",
+                      "file:///etc/passwd", "https://localhost/a", "https://example.com:8443/a"] {
+            precondition(window(value) == nil, "\(value ?? "nil") must not open")
+        }
+        precondition(IntegratedBrowser.newWindowDestination(URL(string: "https://example.com/"), excluding: nil) == nil)
+        // It opens a new tab (the page being read stays) until the pane's eight tabs are used.
+        precondition(IntegratedBrowser.opensNewTab(tabCount: 1) && IntegratedBrowser.opensNewTab(tabCount: 7))
+        precondition(!IntegratedBrowser.opensNewTab(tabCount: 8))
         await tabCommands(endpoint)
         let dns = BoundedGuestDNS()
         let unblock = DispatchSemaphore(value: 0)
