@@ -461,9 +461,9 @@ final class CountdownModel {
             say(response.error ?? "Not sent.")
         case .unknown:
             // hz answers 404 when this meeting is no longer the current one, e.g. after Ended.
-            problem = "That meeting is over. Nothing was changed."
             dismiss()
             await refresh()
+            say("That meeting is over. Nothing was changed.")
         case .refused(let status):
             switch status {
             case 401, 403:
