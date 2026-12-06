@@ -58,6 +58,14 @@ class Bindings(Protocol):
         ...
 
 
+class Chosen(Protocol):
+    """Which calendars are switched off; `heinzel.modules.org._selection.CalendarChoice` keeps it on the server."""
+
+    def excluded(self, adapter: str) -> list[str]:
+        """The ids of `adapter`'s calendars that are switched off."""
+        ...
+
+
 class Agenda(BaseModel):
     """The meeting you are in now and your next one, or why they can't be read."""
 
@@ -108,6 +116,23 @@ class CalendarSelection(BaseModel):
     excluded: list[Annotated[str, Field(max_length=1024)]] = Field(default_factory=list, max_length=MAX_CALENDARS)
 
 
+def effective_selection(adapter: str, explicit: CalendarSelection | None, choice: Chosen | None) -> CalendarSelection:
+    """What a request names, else what is chosen on the server, else all calendars."""
+    if explicit is not None and explicit.adapter:
+        return explicit
+    return CalendarSelection(adapter=adapter, excluded=choice.excluded(adapter) if choice is not None else [])
+
+
+def read_selected(
+    calendar: Calendar, window: Window, adapter: str, selection: CalendarSelection
+) -> tuple[list[Event], list[str], bool]:
+    """Plain events of every selected calendar, the warnings of those that failed, and whether any was selected."""
+    events, sources, warnings = _week_sources(calendar, window, adapter, selection)
+    ignored = set(selection.excluded) if adapter == selection.adapter else set()
+    chosen = sources is None or any(source.id not in ignored for source in sources)
+    return [Event.model_validate(e.model_dump(exclude={"calendar_id"})) for e in events], warnings, chosen
+
+
 def _week_sources(
     calendar: Calendar, window: Window, adapter: str, selection: CalendarSelection
 ) -> tuple[list[CalendarWeekEvent], list[CalendarSource] | None, list[str]]:
@@ -154,13 +179,21 @@ class CalendarWeek(BaseModel):
         default=None, description="Readable calendars, or none for a single-calendar adapter."
     )
     adapter: str | None = Field(default=None, description="The bound adapter whose calendar ids these are.")
+    excluded: list[str] = Field(
+        default_factory=list[str], description="Ids of the calendars switched off for this adapter; the rest are read."
+    )
     warnings: list[str] = Field(default_factory=list[str], description="Selected calendars that could not be read.")
     problem: str | None = Field(default=None, description="Why the calendar could not be read, if unavailable.")
     fix: str | None = Field(default=None, description="A command to connect a calendar, if available.")
 
 
-def read_week(
-    calendar: Calendar, bindings: Bindings, now: datetime, offset: int, selection: CalendarSelection | None = None
+def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection comes from
+    calendar: Calendar,
+    bindings: Bindings,
+    now: datetime,
+    offset: int,
+    selection: CalendarSelection | None = None,
+    choice: Chosen | None = None,
 ) -> CalendarWeek:
     """Read one local calendar week through the bound calendar capability."""
     monday = now.date() - timedelta(days=now.weekday()) + timedelta(weeks=offset)
@@ -186,7 +219,8 @@ def read_week(
         )
     try:
         window = Window(since=since, until=until)
-        events, sources, warnings = _week_sources(calendar, window, adapter, selection or CalendarSelection())
+        used = effective_selection(adapter, selection, choice)
+        events, sources, warnings = _week_sources(calendar, window, adapter, used)
     except HeinzelError as exc:
         return CalendarWeek(timezone=zone, since=since, until=until, problem=str(exc))
     except Exception as exc:  # noqa: BLE001 - isolate a broken calendar adapter from the web view
@@ -199,6 +233,7 @@ def read_week(
         until=until,
         calendars=sources,
         adapter=adapter,
+        excluded=used.excluded,
         warnings=warnings,
         events=sorted(
             (
@@ -223,8 +258,12 @@ def local_now(timezone: str | None) -> datetime:
     return datetime.now(ZoneInfo(name)) if name else datetime.now().astimezone()
 
 
-def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime) -> Agenda:
-    """The event in progress at `now` and the next one, read from `calendar` if a calendar adapter serves it."""
+def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime, choice: Chosen | None = None) -> Agenda:
+    """The event in progress at `now` and the next one, read from the selected calendars if an adapter serves them.
+
+    Every calendar is read unless `choice` switched it off, so the footer, the menu bar and the reminders agree with
+    the sidebar.
+    """
     adapter, problem = bindings.serves(CALENDAR)
     if adapter is None or problem is not None:
         bound = bindings.bound(CALENDAR.capability)
@@ -246,7 +285,17 @@ def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime) -> Agenda
     writable = bindings.serves(CALENDAR_WRITE)[1] is None
     midnight = datetime.combine(now.date() + timedelta(days=LOOKAHEAD_DAYS), time(), tzinfo=now.tzinfo)
     try:
-        events = calendar.events(Window(since=now, until=midnight))
+        events, warnings, chosen = read_selected(
+            calendar, Window(since=now, until=midnight), adapter, effective_selection(adapter, None, choice)
+        )
+        if warnings and not events and chosen:
+            return Agenda(
+                now=now,
+                timezone=getattr(now.tzinfo, "key", None),
+                calendar=adapter,
+                problem=warnings[0],
+                writable=writable,
+            )
     except HeinzelError as exc:
         return Agenda(
             now=now, timezone=getattr(now.tzinfo, "key", None), calendar=adapter, problem=str(exc), writable=writable

@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, Valid
 
 from heinzel import Calendar, Config, Event, HeinzelError, Notifications, Settings, Window
 from heinzel.kernel import KERNEL_SECTION, CapabilityView, MaintenanceLocks, feature_enabled
-from heinzel.modules.org._agenda import CALENDAR
+from heinzel.modules.org._agenda import CALENDAR, Chosen, effective_selection, read_selected
 from heinzel.modules.org._attention_drafts import Draft, Writes, compose, needs_draft, offerable
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import (
@@ -80,7 +80,7 @@ def clock() -> datetime:
     return datetime.now(UTC)
 
 
-def read_events(calendar: Calendar, view: CapabilityView) -> CalendarEvents:
+def read_events(calendar: Calendar, view: CapabilityView, choice: Chosen | None = None) -> CalendarEvents:
     """Read the connected calendar around `now`.
 
     Raises:
@@ -91,12 +91,15 @@ def read_events(calendar: Calendar, view: CapabilityView) -> CalendarEvents:
         return CalendarEvents()
     try:
         now = clock()
-        events = calendar.events(Window(since=now - AROUND, until=now + AROUND))
+        window = Window(since=now - AROUND, until=now + AROUND)
+        events, warnings, chosen = read_selected(calendar, window, adapter, effective_selection(adapter, None, choice))
     except HeinzelError:
         raise
     except Exception as exc:  # noqa: BLE001 - a broken adapter is a refusal, never a free calendar
         msg = f"Reading your {adapter} calendar failed: {type(exc).__name__}"
         raise HeinzelError(msg) from None
+    if warnings and not events and chosen:
+        raise HeinzelError(warnings[0])
     return CalendarEvents(provider=adapter, events=events)
 
 

@@ -7,13 +7,12 @@ import * as browser from "@/lib/browser";
 import { shell } from "@/test/fixtures";
 import { eventStream, expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
+import { CalendarPaneBody, useCalendarPane } from "./CalendarPane";
 import { CalendarPanel } from "./CalendarPanel";
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  localStorage.removeItem("hz.calendar.adapter");
-  localStorage.removeItem("hz.calendar.excluded.google");
 });
 
 function panel(local: boolean, service = "not installed", owner: string | null = null, unit: string | null = null) {
@@ -166,35 +165,50 @@ it("shows how to connect when there is no calendar", async () => {
   expect(screen.getByTestId("calendar-settings-location")).toHaveTextContent("?settings=connectors");
 });
 
-it("combines readable calendars and preserves an explicit exclusion on reopen", async () => {
-  const calendars = [
-    { id: "personal", title: "Personal", primary: true },
-    { id: "family", title: "Family", primary: false },
-  ];
+const personal = { id: "personal", title: "Personal", primary: true };
+const family = { id: "family", title: "Family", primary: false };
+
+/** A server that keeps the one calendar choice: the week, the agenda and the choice operation all follow it. */
+function serverWithChoice(start: string[] = []) {
+  const state = { excluded: start };
   const entries = [
-    { ...baseEvent, calendar_id: "personal", title: "Personal meeting" },
-    { ...baseEvent, calendar_id: "family", title: "Family meeting" },
+    { ...baseEvent, id: "p", calendar_id: "personal", title: "Personal meeting" },
+    { ...baseEvent, id: "f", calendar_id: "family", title: "Family meeting" },
   ];
-  let finishSelection: (() => void) | undefined;
-  const { calls } = mockApi({
-    "/api/org/calendar": { ...weekOf(entries), calendars, adapter: "google" },
-    "/api/stream/org/calendar-selection": async (request: Request) => {
-      const { selection } = (await request.clone().json()) as { selection: { excluded: string[] } };
-      const week = {
-        ...weekOf(entries.filter((event) => !selection.excluded.includes(event.calendar_id))),
-        calendars,
-        adapter: "google",
+  const chosen = () => entries.filter((event) => !state.excluded.includes(event.calendar_id));
+  const api = mockApi({
+    "/api/org/calendar": () => ({
+      ...weekOf(chosen()),
+      calendars: [personal, family],
+      adapter: "google",
+      excluded: state.excluded,
+    }),
+    "/api/org/agenda": () => {
+      const first = chosen()[0];
+      const soon = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+      return {
+        current: null,
+        next: first ? { id: first.id, title: first.title, start: soon(30), end: soon(60) } : null,
+        problem: null,
+        timezone: "Europe/Berlin",
       };
-      if (finishSelection) return eventStream([], week);
-      return new Promise<Response>((resolve) => {
-        finishSelection = () => resolve(eventStream([], week));
-      });
+    },
+    "/api/stream/org/calendar-choose": async (request: Request) => {
+      const body = (await request.clone().json()) as { adapter: string; excluded: string[] };
+      state.excluded = body.excluded;
+      return eventStream([], body);
     },
     "/api/org/calendar-reminders-status": { enabled: false, service: "not installed" },
   });
+  return { ...api, state };
+}
+
+it("shows every calendar by default and keeps a calendar switched off on the server", async () => {
+  const { calls, state } = serverWithChoice();
   const user = userEvent.setup();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <CalendarPanel onClose={vi.fn()} />
       </MemoryRouter>
@@ -205,16 +219,19 @@ it("combines readable calendars and preserves an explicit exclusion on reopen", 
   expect(await screen.findByRole("checkbox", { name: "Family" })).toBeChecked();
   expect(await screen.findByRole("button", { name: /Family meeting/ })).toBeInTheDocument();
   await expectAccessible(view.container);
-  const family = screen.getByRole("checkbox", { name: "Family" });
-  await user.click(family);
-  expect(family).toHaveFocus();
-  expect(family).not.toBeChecked();
-  expect(screen.queryByRole("button", { name: /Family meeting/ })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("checkbox", { name: "Family" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Family meeting/ })).not.toBeInTheDocument());
   expect(screen.getByRole("button", { name: /Personal meeting/ })).toBeInTheDocument();
-  await waitFor(() => expect(finishSelection).toBeDefined());
-  await act(async () => finishSelection?.());
-  expect(JSON.parse(localStorage.getItem("hz.calendar.excluded.google") ?? "[]")).toEqual(["family"]);
+  expect(screen.getByRole("checkbox", { name: "Family" })).not.toBeChecked();
+  expect(state.excluded).toEqual(["family"]);
+  const choose = calls.filter((call) => new URL(call.url).pathname === "/api/stream/org/calendar-choose").at(-1);
+  expect(choose?.method).toBe("POST");
+  expect(new URL(choose?.url ?? "").search).toBe("");
+  expect(await choose?.json()).toEqual({ adapter: "google", excluded: ["family"] });
+  expect(localStorage.getItem("hz.calendar.adapter")).toBeNull();
   view.unmount();
+  // Another browser or device reads the same choice: nothing is kept in this one.
+  localStorage.clear();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
@@ -224,52 +241,31 @@ it("combines readable calendars and preserves an explicit exclusion on reopen", 
   );
   await user.click(await screen.findByText("Calendars (2)"));
   expect(await screen.findByRole("checkbox", { name: "Family" })).not.toBeChecked();
-  const last = calls.filter((call) => new URL(call.url).pathname === "/api/stream/org/calendar-selection").at(-1);
-  expect(last?.method).toBe("POST");
-  expect(new URL(last?.url ?? "").search).toBe("");
-  expect(await last?.json()).toEqual({
-    selection: { offset: 0, adapter: "google", excluded: ["family"] },
-  });
 });
 
-it("keeps visible exclusions when the saved list is full of calendars that disappeared", async () => {
-  const old = ["personal", ...Array.from({ length: 99 }, (_, index) => `removed-${index}`)];
-  localStorage.setItem("hz.calendar.adapter", "google");
-  localStorage.setItem("hz.calendar.excluded.google", JSON.stringify(old));
-  const week = {
-    ...weekOf([]),
-    adapter: "google",
-    calendars: [
-      { id: "personal", title: "Personal", primary: true },
-      { id: "family", title: "Family", primary: false },
-    ],
-  };
-  const { calls } = mockApi({
-    "/api/stream/org/calendar-selection": () => eventStream([], week),
-    "/api/org/calendar-reminders-status": { enabled: false, service: "not installed" },
-  });
+it("makes the footer pane and the sidebar read the same selection", async () => {
+  const { state } = serverWithChoice();
+  const user = userEvent.setup();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  function Footer() {
+    const pane = useCalendarPane(Date.now());
+    return <CalendarPaneBody pane={pane} now={Date.now()} />;
+  }
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <CalendarPanel onClose={vi.fn()} />
+        <Footer />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  const user = userEvent.setup();
+  const next = () => screen.getByRole("region", { name: "Next" });
+  await waitFor(() => expect(next()).toHaveTextContent("Next: Personal meeting"));
   await user.click(await screen.findByText("Calendars (2)"));
-  const personal = screen.getByRole("checkbox", { name: "Personal (primary)" });
-  const family = screen.getByRole("checkbox", { name: "Family" });
-  expect(personal).not.toBeChecked();
-  await user.click(family);
-  expect(personal).not.toBeChecked();
-  expect(family).not.toBeChecked();
-  const expected = ["personal", "family"];
-  expect(JSON.parse(localStorage.getItem("hz.calendar.excluded.google") ?? "[]")).toEqual(expected);
-  await waitFor(() => expect(calls.filter((call) => call.method === "POST")).toHaveLength(2));
-  const last = calls.filter((call) => call.method === "POST").at(-1);
-  expect(await last?.json()).toEqual({
-    selection: { offset: 0, adapter: "google", excluded: expected },
-  });
+  await user.click(await screen.findByRole("checkbox", { name: "Personal (primary)" }));
+  await waitFor(() => expect(state.excluded).toEqual(["personal"]));
+  await waitFor(() => expect(next()).toHaveTextContent("Next: Family meeting"));
+  expect(next()).not.toHaveTextContent("Personal meeting");
 });
 
 it("keeps the picker and other meetings available when one calendar fails", async () => {
@@ -277,16 +273,12 @@ it("keeps the picker and other meetings available when one calendar fails", asyn
     "/api/org/calendar": {
       ...weekOf([{ ...baseEvent, calendar_id: "personal", title: "Personal meeting" }]),
       adapter: "google",
-      calendars: [
-        { id: "personal", title: "Personal", primary: true },
-        { id: "family", title: "Family", primary: false },
-      ],
+      calendars: [personal, family],
+      excluded: [],
       warnings: ["Family: Access expired"],
     },
-    "/api/org/calendar-selection": () => ({ ...weekOf([]), adapter: "google", calendars: [] }),
     "/api/org/calendar-reminders-status": { enabled: false, service: "not installed" },
   });
-  const user = userEvent.setup();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
@@ -296,10 +288,8 @@ it("keeps the picker and other meetings available when one calendar fails", asyn
   );
   await waitFor(() => expect(screen.getByText("Family: Access expired")).toBeInTheDocument());
   expect(await screen.findByRole("button", { name: /Personal meeting/ })).toBeInTheDocument();
-  await user.click(screen.getByText("Calendars (2)"));
+  await userEvent.setup().click(screen.getByText("Calendars (2)"));
   expect(await screen.findByRole("checkbox", { name: "Family" })).toBeChecked();
-  await user.click(screen.getByRole("checkbox", { name: "Family" }));
-  expect(JSON.parse(localStorage.getItem("hz.calendar.excluded.google") ?? "[]")).toEqual(["family"]);
 });
 
 it("Refresh aborts the older calendar read, so a stale response never overwrites the edited meeting", async () => {

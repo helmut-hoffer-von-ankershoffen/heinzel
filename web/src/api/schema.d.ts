@@ -1907,8 +1907,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show the meeting you are in now and your next one, from your calendar, or how to connect one.
-         * @description Show the meeting you are in now and your next one, from your calendar, or how to connect one.
+         * Show the meeting you are in now and your next one, from your selected calendars (all by default).
+         * @description Show the meeting you are in now and your next one, from your selected calendars (all by default).
          */
         get: operations["org_agenda"];
         put?: never;
@@ -1927,8 +1927,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show a week from your connected calendar.
-         * @description Show a week from your connected calendar.
+         * Show a week from your selected calendars (all by default; `selection` overrides for this read).
+         * @description Show a week from your selected calendars (all by default; `selection` overrides for this read).
          *
          *     Raises:
          *         HeinzelError: If the calendar selection is invalid.
@@ -1936,6 +1936,26 @@ export interface paths {
         get: operations["org_calendar"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/calendar-choose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose which calendars every calendar surface reads; calendars not listed, also later ones, are read.
+         * @description Choose which calendars every calendar surface reads; calendars not listed, also later ones, are read.
+         */
+        post: operations["org_calendar_choose"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1995,8 +2015,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Read a calendar week with the browser's current calendar exclusions.
-         * @description Read a calendar week with the browser's current calendar exclusions.
+         * Read a calendar week; exclusions in the request win, else the selection kept on the server applies.
+         * @description Read a calendar week; exclusions in the request win, else the selection kept on the server applies.
          */
         post: operations["org_calendar_selection"];
         delete?: never;
@@ -6219,6 +6239,22 @@ export interface components {
             restorable?: string[];
         };
         /**
+         * CalendarChosen
+         * @description The calendars switched off for one adapter, as now kept.
+         */
+        CalendarChosen: {
+            /**
+             * Adapter
+             * @description The adapter whose calendar ids these are.
+             */
+            adapter: string;
+            /**
+             * Excluded
+             * @description Ids of the calendars that are not read; all others are.
+             */
+            excluded: string[];
+        };
+        /**
          * CalendarReminderStatus
          * @description Whether calendar reads are enabled and what the supervisor reports.
          */
@@ -6286,6 +6322,11 @@ export interface components {
              * @description Non-cancelled events overlapping the week.
              */
             events?: components["schemas"]["CalendarWeekEvent"][];
+            /**
+             * Excluded
+             * @description Ids of the calendars switched off for this adapter; the rest are read.
+             */
+            excluded?: string[];
             /**
              * Fix
              * @description A command to connect a calendar, if available.
@@ -19947,6 +19988,19 @@ export interface components {
              */
             session_id: string;
         };
+        /** org_calendar_choose_Input */
+        org_calendar_choose_Input: {
+            /**
+             * Adapter
+             * @description The calendar adapter.
+             */
+            adapter: string;
+            /**
+             * Excluded
+             * @description Ids of the calendars to leave out; an empty list reads every calendar.
+             */
+            excluded: string[];
+        };
         /** org_calendar_selection_Input */
         org_calendar_selection_Input: {
             selection: components["schemas"]["CalendarWeekSelection"];
@@ -20150,6 +20204,7 @@ export type SchemaBackendBinding = components['schemas']['BackendBinding'];
 export type SchemaBindingResult = components['schemas']['BindingResult'];
 export type SchemaBookmark = components['schemas']['Bookmark'];
 export type SchemaBookmarkList = components['schemas']['BookmarkList'];
+export type SchemaCalendarChosen = components['schemas']['CalendarChosen'];
 export type SchemaCalendarReminderStatus = components['schemas']['CalendarReminderStatus'];
 export type SchemaCalendarSource = components['schemas']['CalendarSource'];
 export type SchemaCalendarWeek = components['schemas']['CalendarWeek'];
@@ -20558,6 +20613,7 @@ export type SchemaHeinzelSearchAgentConversationsInput = components['schemas']['
 export type SchemaHeinzelSearchConversationInput = components['schemas']['heinzel_search_conversation_Input'];
 export type SchemaHeinzelSetLevelInput = components['schemas']['heinzel_set_level_Input'];
 export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_share_draft_link_Input'];
+export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
 export type SchemaOrgCalendarSelectionInput = components['schemas']['org_calendar_selection_Input'];
 export type SchemaSystemClaudeAcknowledgeInput = components['schemas']['system_claude_acknowledge_Input'];
 export type SchemaSystemClaudeDisableInput = components['schemas']['system_claude_disable_Input'];
@@ -23630,6 +23686,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarWeek"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_calendar_choose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["org_calendar_choose_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarChosen"];
                 };
             };
             /** @description Validation Error */

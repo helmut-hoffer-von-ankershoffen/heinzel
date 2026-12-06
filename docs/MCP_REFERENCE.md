@@ -1551,7 +1551,7 @@ Module `org`. Read-only. Result: `Profile {handle: string \| null, role: string 
 
 ## `org_agenda`
 
-Show the meeting you are in now and your next one, from your calendar, or how to connect one.
+Show the meeting you are in now and your next one, from your selected calendars (all by default).
 
 Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null}`.
 
@@ -1565,9 +1565,9 @@ Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null,
 
 ## `org_calendar`
 
-Show a week from your connected calendar.
+Show a week from your selected calendars (all by default; `selection` overrides for this read).
 
-Module `org`. Read-only. Result: `CalendarWeek {timezone: string \| null, since: string, until: string, events: list[CalendarWeekEvent], calendars: list[CalendarSource] \| null, adapter: string \| null, warnings: list[string], problem: string \| null, fix: string \| null}`.
+Module `org`. Read-only. Result: `CalendarWeek {timezone: string \| null, since: string, until: string, events: list[CalendarWeekEvent], calendars: list[CalendarSource] \| null, adapter: string \| null, excluded: list[string], warnings: list[string], problem: string \| null, fix: string \| null}`.
 
 ```json
 {

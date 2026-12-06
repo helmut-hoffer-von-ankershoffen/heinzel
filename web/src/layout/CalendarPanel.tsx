@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Bell,
@@ -67,6 +67,8 @@ type Week = {
   problem: string | null;
   fix: string | null;
   calendars?: { id: string; title: string; primary: boolean }[] | null;
+  /** Ids of the calendars switched off on the server; every other calendar is read. */
+  excluded?: string[];
   adapter?: string | null;
   warnings?: string[];
 };
@@ -74,21 +76,6 @@ type Week = {
 type ReminderStatus = { enabled: boolean; service: string; owner?: string | null; unit?: string | null };
 /** The separate reminder service was changed outside Heinzel: Heinzel leaves it alone, Doctor says what to do. */
 const changedOutside = (service: string) => service === "changed" || service === "unverified";
-type CalendarSelection = { adapter: string; excluded: string[] };
-
-function savedSelection(adapter?: string): CalendarSelection {
-  try {
-    const selectedAdapter = adapter ?? localStorage.getItem("hz.calendar.adapter") ?? "";
-    const raw: unknown = JSON.parse(localStorage.getItem(`hz.calendar.excluded.${selectedAdapter}`) ?? "[]");
-    const ids = Array.isArray(raw)
-      ? raw.filter((id): id is string => typeof id === "string" && id.length > 0 && [...id].length <= 1024)
-      : [];
-    return { adapter: selectedAdapter, excluded: [...new Set(ids)].slice(0, 100) };
-  } catch {
-    return { adapter: adapter ?? "", excluded: [] };
-  }
-}
-
 const eventKey = (event: Event) => JSON.stringify([event.calendar_id ?? null, event.id, event.start]);
 
 /** The client clock at `interval` resolution; the agenda re-derives Now from it. */
@@ -117,18 +104,14 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
-  const [selection, setSelection] = useState<CalendarSelection>(() => savedSelection());
+  const queries = useQueryClient();
   const [showCalendars, setShowCalendars] = useState(false);
   const now = useNow(60_000);
   const week = useQuery<Week>({
-    queryKey: ["org", "calendar", offset, selection],
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[2] === offset && previous?.adapter === selection.adapter ? previous : undefined,
+    // The selection lives on the server: every surface reads the same filtered week and agenda.
+    queryKey: ["org", "calendar", offset],
     // The query aborts its older read when it is cancelled or superseded, so a stale response never overwrites newer data.
     queryFn: async ({ signal }): Promise<Week> => {
-      if (selection.adapter && selection.excluded.length) {
-        return stream<Week>("/org/calendar-selection", {}, () => {}, signal, { selection: { offset, ...selection } });
-      }
       const url = new URL("/api/org/calendar", window.location.origin);
       url.searchParams.set("offset", String(offset));
       const response = await fetch(
@@ -144,29 +127,22 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
     refetchInterval: 60_000,
     retry: false,
   });
-  useEffect(() => {
-    const adapter = week.data?.adapter;
-    if (adapter && selection.adapter !== adapter) {
-      const saved = savedSelection(adapter);
-      if (saved.excluded.length) setSelection(saved);
-    }
-  }, [week.data?.adapter, selection.adapter]);
-  const toggleCalendar = (id: string, checked: boolean) => {
+  const excluded = week.data?.excluded ?? [];
+  const toggleCalendar = async (id: string, checked: boolean) => {
     const { adapter, calendars } = week.data ?? {};
     if (!adapter || !calendars) return;
-    const previous = new Set(selection.adapter === adapter ? selection.excluded : savedSelection(adapter).excluded);
-    const excluded = calendars.flatMap((calendar) =>
+    const previous = new Set(excluded);
+    const next = calendars.flatMap((calendar) =>
       (calendar.id === id ? !checked : previous.has(calendar.id)) ? [calendar.id] : [],
     );
-    const next = { adapter, excluded };
-    try {
-      localStorage.setItem("hz.calendar.adapter", adapter);
-      localStorage.setItem(`hz.calendar.excluded.${adapter}`, JSON.stringify(excluded));
-    } catch {
-      /* The choice still applies for this open pane. */
-    }
     setSelected(null);
-    setSelection(next);
+    try {
+      await stream("/org/calendar-choose", {}, () => {}, undefined, { adapter, excluded: next });
+    } catch {
+      /* The server keeps the old choice; the refetch below shows it. */
+    }
+    // The footer, the menu bar panel, the Today widgets and this pane read the one server-side choice.
+    await queries.invalidateQueries({ queryKey: ["org"] });
   };
   const reminders = useQuery({
     queryKey: ["org", "calendar-reminders-status"],
@@ -184,9 +160,7 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
     retry: false,
   });
   const data = week.data && !week.data.problem ? week.data : undefined;
-  const events = week.isPlaceholderData
-    ? data?.events.filter((event) => !event.calendar_id || !selection.excluded.includes(event.calendar_id))
-    : data?.events;
+  const events = data?.events;
   const chosen = events?.find((event) => eventKey(event) === selected);
   const days = data
     ? groupWeek({ events: events ?? [], since: data.since, until: data.until, now, tz: data.timezone })
@@ -249,8 +223,8 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
               <label key={calendar.id} className="mr-4 inline-flex items-center gap-2">
                 <input
                   type="checkbox"
-                  checked={selection.adapter !== week.data?.adapter || !selection.excluded.includes(calendar.id)}
-                  onChange={(event) => toggleCalendar(calendar.id, event.target.checked)}
+                  checked={!excluded.includes(calendar.id)}
+                  onChange={(event) => void toggleCalendar(calendar.id, event.target.checked)}
                 />
                 {calendar.title}
                 {calendar.primary ? t("calendar.primarySuffix") : ""}

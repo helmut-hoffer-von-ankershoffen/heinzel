@@ -204,14 +204,15 @@ Your profile, and the team, org and company you work with.
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
 | Show your profile: who you are, your role, time zone and working hours, and what is still missing. | `hz org show` | `org_show` | — | `GET /api/org/show` |  |  |
-| Show the meeting you are in now and your next one, from your calendar, or how to connect one. | `hz org agenda` | `org_agenda` | — | `GET /api/org/agenda` |  | expert |
+| Show the meeting you are in now and your next one, from your selected calendars (all by default). | `hz org agenda` | `org_agenda` | — | `GET /api/org/agenda` |  | expert |
 | Install a supervised worker; separately enable calendar reminders to consent to background reads. | `hz org calendar-reminders-install` | — | — | — | yes | expert |
 | Stop and remove the supervised calendar reminder worker. | `hz org calendar-reminders-uninstall` | — | — | `POST /api/org/calendar-reminders-uninstall` | yes | expert |
 | Show calendar reminder consent and who delivers them: the background service or the separate worker. | `hz org calendar-reminders-status` | — | — | `GET /api/org/calendar-reminders-status` |  | expert |
 | Run the supervised calendar reminder worker until its periodic restart. | `hz org calendar-reminder-worker` | — | — | — | yes | expert |
-| Show a week from your connected calendar. | `hz org calendar` | `org_calendar` | — | `GET /api/org/calendar` |  | expert |
+| Show a week from your selected calendars (all by default; `selection` overrides for this read). | `hz org calendar` | `org_calendar` | — | `GET /api/org/calendar` |  | expert |
 | Show what your team recommends beside what you have; apply only what you accept, to your user file. | `hz org sync` | `org_sync` | — | — | yes |  |
-| Read a calendar week with the browser's current calendar exclusions. | — | — | — | `POST /api/org/calendar-selection` |  | expert |
+| Read a calendar week; exclusions in the request win, else the selection kept on the server applies. | — | — | — | `POST /api/org/calendar-selection` |  | expert |
+| Choose which calendars every calendar surface reads; calendars not listed, also later ones, are read. | — | — | — | `POST /api/org/calendar-choose` | yes | expert |
 
 Settings: [`[org]`](CONFIGURATION.md#org).
 

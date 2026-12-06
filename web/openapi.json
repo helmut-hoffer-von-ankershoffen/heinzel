@@ -2073,6 +2073,30 @@
         "title": "BookmarkList",
         "type": "object"
       },
+      "CalendarChosen": {
+        "description": "The calendars switched off for one adapter, as now kept.",
+        "properties": {
+          "adapter": {
+            "description": "The adapter whose calendar ids these are.",
+            "title": "Adapter",
+            "type": "string"
+          },
+          "excluded": {
+            "description": "Ids of the calendars that are not read; all others are.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded",
+            "type": "array"
+          }
+        },
+        "required": [
+          "adapter",
+          "excluded"
+        ],
+        "title": "CalendarChosen",
+        "type": "object"
+      },
       "CalendarReminderStatus": {
         "description": "Whether calendar reads are enabled and what the supervisor reports.",
         "properties": {
@@ -2185,6 +2209,14 @@
               "$ref": "#/components/schemas/CalendarWeekEvent"
             },
             "title": "Events",
+            "type": "array"
+          },
+          "excluded": {
+            "description": "Ids of the calendars switched off for this adapter; the rest are read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded",
             "type": "array"
           },
           "fix": {
@@ -26086,6 +26118,35 @@
         "title": "heinzel_share_draft_link_Input",
         "type": "object"
       },
+      "org_calendar_choose_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "adapter": {
+            "description": "The calendar adapter.",
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "title": "Adapter",
+            "type": "string"
+          },
+          "excluded": {
+            "description": "Ids of the calendars to leave out; an empty list reads every calendar.",
+            "items": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Excluded",
+            "type": "array"
+          }
+        },
+        "required": [
+          "adapter",
+          "excluded"
+        ],
+        "title": "org_calendar_choose_Input",
+        "type": "object"
+      },
       "org_calendar_selection_Input": {
         "additionalProperties": false,
         "properties": {
@@ -30905,7 +30966,7 @@
     },
     "/org/agenda": {
       "get": {
-        "description": "Show the meeting you are in now and your next one, from your calendar, or how to connect one.",
+        "description": "Show the meeting you are in now and your next one, from your selected calendars (all by default).",
         "operationId": "org_agenda",
         "responses": {
           "200": {
@@ -30919,7 +30980,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Show the meeting you are in now and your next one, from your calendar, or how to connect one.",
+        "summary": "Show the meeting you are in now and your next one, from your selected calendars (all by default).",
         "tags": [
           "org"
         ]
@@ -30927,7 +30988,7 @@
     },
     "/org/calendar": {
       "get": {
-        "description": "Show a week from your connected calendar.\n\nRaises:\n    HeinzelError: If the calendar selection is invalid.",
+        "description": "Show a week from your selected calendars (all by default; `selection` overrides for this read).\n\nRaises:\n    HeinzelError: If the calendar selection is invalid.",
         "operationId": "org_calendar",
         "parameters": [
           {
@@ -30977,7 +31038,49 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show a week from your connected calendar.",
+        "summary": "Show a week from your selected calendars (all by default; `selection` overrides for this read).",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/org/calendar-choose": {
+      "post": {
+        "description": "Choose which calendars every calendar surface reads; calendars not listed, also later ones, are read.",
+        "operationId": "org_calendar_choose",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/org_calendar_choose_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarChosen"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose which calendars every calendar surface reads; calendars not listed, also later ones, are read.",
         "tags": [
           "org"
         ]
@@ -31054,7 +31157,7 @@
     },
     "/org/calendar-selection": {
       "post": {
-        "description": "Read a calendar week with the browser's current calendar exclusions.",
+        "description": "Read a calendar week; exclusions in the request win, else the selection kept on the server applies.",
         "operationId": "org_calendar_selection",
         "requestBody": {
           "content": {
@@ -31088,7 +31191,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Read a calendar week with the browser's current calendar exclusions.",
+        "summary": "Read a calendar week; exclusions in the request win, else the selection kept on the server applies.",
         "tags": [
           "org"
         ]

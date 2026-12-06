@@ -1827,7 +1827,7 @@ $ hz org [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `agenda`: (expert) Show the meeting you are in now...
-* `calendar`: (expert) Show a week from your connected...
+* `calendar`: (expert) Show a week from your selected...
 * `calendar-reminder-worker`: (expert) Run the supervised calendar...
 * `calendar-reminders-install`: (expert) Install a supervised worker;...
 * `calendar-reminders-status`: (expert) Show calendar reminder consent...
@@ -1837,7 +1837,7 @@ $ hz org [OPTIONS] COMMAND [ARGS]...
 
 ### `hz org agenda`
 
-(expert) Show the meeting you are in now and your next one, from your calendar, or how to connect one.
+(expert) Show the meeting you are in now and your next one, from your selected calendars (all by default).
 
 **Usage**:
 
@@ -1853,7 +1853,7 @@ $ hz org agenda [OPTIONS]
 
 ### `hz org calendar`
 
-(expert) Show a week from your connected calendar.
+(expert) Show a week from your selected calendars (all by default; `selection` overrides for this read).
 
 **Usage**:
 

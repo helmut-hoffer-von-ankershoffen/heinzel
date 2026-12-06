@@ -65,6 +65,7 @@ from heinzel.modules.org._reminder_service import status as reminder_service_sta
 from heinzel.modules.org._reminder_service import uninstall as uninstall_reminders
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
+from heinzel.modules.org._selection import CalendarChoice
 from heinzel.modules.org._sync import SyncItem, SyncReport, SyncService, render_sync
 from heinzel.services.core._attention import AttentionAnswer, AttentionRead, CalendarEvents
 
@@ -87,6 +88,7 @@ module = Module("org", "Your profile, and the team, org and company you work wit
 module.settings(OrgSettings)
 module.service(ProfileService, ProfileService.from_config)
 module.service(CalendarMaintenance)
+module.service(CalendarChoice)
 module.service(SyncService)
 
 CalendarOffset = Annotated[int, Field(ge=-52, le=52, description="Weeks before or after this week.")]
@@ -108,9 +110,9 @@ def show(service: ProfileService) -> Profile:
 # the session token) get it, never the unauthenticated REST head. Optional: without a calendar it says how to connect
 # one instead of failing, and doctor stays green for everyone who has none.
 @module.operation(render=render_agenda, heads={"cli", "mcp", "web"}, requires=["calendar:read"], optional=True)
-def agenda(calendar: Calendar, view: CapabilityView, settings: OrgSettings) -> Agenda:
-    """Show the meeting you are in now and your next one, from your calendar, or how to connect one."""
-    return read_agenda(calendar, view, local_now(settings.timezone))
+def agenda(calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice) -> Agenda:
+    """Show the meeting you are in now and your next one, from your selected calendars (all by default)."""
+    return read_agenda(calendar, view, local_now(settings.timezone), choice)
 
 
 # The separate login worker of ADR 0126, kept for the tick mode: with the resident background service reminders are its
@@ -196,9 +198,9 @@ def calendar_reminders_status(notifications: Notifications, kernel: Kernel) -> C
     optional=True,
     health_feature="attention_countdown",
 )
-def attention_events(calendar: Calendar, view: CapabilityView) -> CalendarEvents:
-    """The calendar events around now, for the meeting countdown."""
-    return read_events(calendar, view)
+def attention_events(calendar: Calendar, view: CapabilityView, choice: CalendarChoice) -> CalendarEvents:
+    """The events of your selected calendars around now, for the meeting countdown."""
+    return read_events(calendar, view, choice)
 
 
 MAIL_WRITE = Requirement.parse("mail:write")
@@ -306,16 +308,17 @@ def calendar_reminder_worker(kernel: Kernel) -> None:
 
 
 @module.operation(heads={"cli", "mcp", "web"}, requires=["calendar:read"], optional=True)
-def calendar(
+def calendar(  # noqa: PLR0913, PLR0917 - the injected lets and the two request fields
     calendar: Calendar,
     view: CapabilityView,
     settings: OrgSettings,
+    choice: CalendarChoice,
     offset: CalendarOffset = 0,
     selection: Annotated[
         str, Field(max_length=CALENDAR_QUERY_LIMIT, description="Calendar exclusions and their adapter as JSON.")
     ] = "",
 ) -> CalendarWeek:
-    """Show a week from your connected calendar.
+    """Show a week from your selected calendars (all by default; `selection` overrides for this read).
 
     Raises:
         HeinzelError: If the calendar selection is invalid.
@@ -325,7 +328,7 @@ def calendar(
     except ValidationError:
         msg = "The calendar selection is invalid."
         raise HeinzelError(msg) from None
-    return read_week(calendar, view, local_now(settings.timezone), offset, chosen)
+    return read_week(calendar, view, local_now(settings.timezone), offset, chosen, choice)
 
 
 class CalendarWeekSelection(CalendarSelection):
@@ -344,10 +347,32 @@ def calendar_selection(
     calendar: Calendar,
     view: CapabilityView,
     settings: OrgSettings,
+    choice: CalendarChoice,
     selection: CalendarWeekSelection,
 ) -> CalendarWeek:
-    """Read a calendar week with the browser's current calendar exclusions."""
-    return read_week(calendar, view, local_now(settings.timezone), selection.offset, selection)
+    """Read a calendar week; exclusions in the request win, else the selection kept on the server applies."""
+    return read_week(calendar, view, local_now(settings.timezone), selection.offset, selection, choice)
+
+
+class CalendarChosen(BaseModel):
+    """The calendars switched off for one adapter, as now kept."""
+
+    adapter: str = Field(description="The adapter whose calendar ids these are.")
+    excluded: list[str] = Field(description="Ids of the calendars that are not read; all others are.")
+
+
+# One selection for every surface (sidebar, footer, menu bar, Today, countdown): kept on the server, not per browser.
+@module.operation(name="calendar-choose", private=True, read_only=False, heads={"web"}, agents="never")
+def calendar_choose(
+    choice: CalendarChoice,
+    adapter: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]*$", max_length=100, description="The calendar adapter.")],
+    excluded: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=1024)]],
+        Field(max_length=100, description="Ids of the calendars to leave out; an empty list reads every calendar."),
+    ],
+) -> CalendarChosen:
+    """Choose which calendars every calendar surface reads; calendars not listed, also later ones, are read."""
+    return CalendarChosen(adapter=adapter, excluded=choice.choose(adapter, excluded))
 
 
 # The web app's status bar shows it (ADR 0056): a view over `agenda`, so it is gated and private like the operation.
