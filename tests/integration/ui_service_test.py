@@ -1490,6 +1490,40 @@ def test_interrupted_historical_migration_keeps_exact_fences_and_can_resume(serv
         assert manager_effects(manager) == effects_before
 
 
+@pytest.mark.parametrize("boundary", ["unit-replaced"])
+def test_interrupted_unit_migration_resumes_after_the_unit_swap(service_factory, monkeypatch, boundary):
+    selected, _manager, port, old = _seed_background_unit(service_factory)
+    original_replace = Path.replace
+
+    def replace(path, target):
+        result = original_replace(path, target)
+        if boundary == "unit-replaced" and path.name.endswith("-unit.new"):
+            msg = "fixture interruption"
+            raise OSError(msg)
+        return result
+
+    with monkeypatch.context() as interruption:
+        interruption.setattr(Path, "replace", replace)
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.install(port)
+    journal = json.loads((selected.directory / "launcher-transition.json").read_text())
+    assert len(journal["staged"]) == 3
+    assert plistlib.loads(selected.unit.read_bytes())["ProcessType"] == "Standard"
+    assert json.loads(selected.marker.read_text()) == old
+    assert host_maintenance_gate(selected.prefix).exists()
+    assert selected.install(port).changed
+    new = json.loads(selected.marker.read_text())
+    assert new == journal["new"]
+    assert new["content"] == selected.unit.read_text()
+    assert plistlib.loads(selected.unit.read_bytes())["ProcessType"] == "Standard"
+    assert not selected.historical_record(new)
+    assert not (selected.directory / "launcher-transition.json").exists()
+    assert not host_maintenance_gate(selected.prefix).exists()
+    assert not selected.compatibility_gate().exists()
+    assert selected.status().installed
+    assert not selected.install(port).changed
+
+
 def test_install_refuses_an_oversized_registration_before_writing(service, monkeypatch):
     from heinzel.modules.system.lifecycle._service import PRIVATE_CONTROL_LIMIT
 
