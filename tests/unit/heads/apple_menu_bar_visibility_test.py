@@ -22,7 +22,7 @@ def test_the_preference_is_written_only_by_the_visibility_type() -> None:
 
 
 def test_the_delegate_serves_the_dock_menu_and_the_reminder() -> None:
-    service = source("LocalService.swift")
+    service = source("HeinzelApp.swift")
     for name in ("applicationDockMenu", "applicationShouldHandleReopen", "applicationDidFinishLaunching"):
         assert f"func {name}(" in service
     assert "MacLoginLaunch.isLoginItem" in service
