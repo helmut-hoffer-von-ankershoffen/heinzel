@@ -128,7 +128,7 @@ def read_selected(
 ) -> tuple[list[Event], list[str], bool]:
     """Plain events of every selected calendar, the warnings of those that failed, and whether any was selected."""
     events, sources, warnings = _week_sources(calendar, window, adapter, selection)
-    ignored = set(selection.excluded) if adapter == selection.adapter else set()
+    ignored: set[str] = set(selection.excluded) if adapter == selection.adapter else set()
     chosen = sources is None or any(source.id not in ignored for source in sources)
     return [Event.model_validate(e.model_dump(exclude={"calendar_id"})) for e in events], warnings, chosen
 
