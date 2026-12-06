@@ -51,7 +51,7 @@ function OwnCards(props: { variant: Variant; selected?: CardEvent | null; onSele
 
 const bare = (): Cards =>
   // biome-ignore lint/suspicious/noThenProperty: `then` is the answer's own field
-  ({ v: 1, now: new Date().toISOString(), first: null, then: null });
+  ({ v: 1, now: new Date().toISOString(), first: null, then: null }); // NOSONAR: `then` is the answer's own field
 
 const TONE = { ink: "text-foreground", warn: "text-warn" } as const;
 

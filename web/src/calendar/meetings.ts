@@ -99,7 +99,7 @@ const full = (card: SchemaMeetingCard | null): MeetingCard | null =>
 /** The generated answer with its optional lists filled in, so the cards never test for them. */
 export function normalise(cards: SchemaMeetingCards): MeetingCards {
   // biome-ignore lint/suspicious/noThenProperty: `then` is the answer's own field (the card after the first)
-  return { ...cards, first: full(cards.first), then: full(cards.then) };
+  return { ...cards, first: full(cards.first), then: full(cards.then) }; // NOSONAR: the answer's own field
 }
 
 const FAR = 30_000;

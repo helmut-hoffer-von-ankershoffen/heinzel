@@ -170,7 +170,7 @@ function Page({ layout }: { layout: SectionsLayout }) {
   const cards = state?.cards;
   useEffect(() => {
     // biome-ignore lint/suspicious/noThenProperty: the host message names the answer's own field
-    if (cards) postToHost({ type: "meetings", first: cards.first, then: cards.then });
+    if (cards) postToHost({ type: "meetings", first: cards.first, then: cards.then }); // NOSONAR: the answer's own field
   }, [cards]);
   const chosen = week.data?.events.find(
     (event) => JSON.stringify([event.calendar_id ?? null, event.id, event.start]) === selected,

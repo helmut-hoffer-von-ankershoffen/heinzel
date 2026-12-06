@@ -8,4 +8,4 @@ const files = import.meta.glob<Fixture>("../../../tests/fixtures/meetings/*.json
 export const FIXTURES: Record<string, SchemaMeetingCards> = Object.fromEntries(
   Object.entries(files).map(([path, value]) => [path.replace(/^.*\/(.*)\.json$/, "$1"), value.expected]),
 );
-export const NAMES = Object.keys(FIXTURES).sort();
+export const NAMES = Object.keys(FIXTURES).sort((a, b) => a.localeCompare(b));

@@ -60,7 +60,6 @@ from heinzel.modules.heinzel._results import (
 )
 from heinzel.modules.heinzel._service import HeinzelService
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._session_operations import register_session_operations
 
 
@@ -169,8 +168,11 @@ register_session_operations(module)
 def calendar_heinzel_choose(
     choice: CalendarHeinzel,
     session_id: Annotated[
-        SessionId | None,
-        Field(description="The personal Heinzel that keeps your calendar; none returns to the first one created."),
+        str | None,
+        Field(
+            pattern=r"^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            description="The personal Heinzel that keeps your calendar; none returns to the first one created.",
+        ),
     ] = None,
 ) -> CalendarSpeaker | None:
     """Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.

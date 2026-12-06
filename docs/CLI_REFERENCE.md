@@ -1008,7 +1008,7 @@ $ hz heinzel calendar-heinzel-choose [OPTIONS]
 
 **Options**:
 
-* `--session-id <typing.Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[_PydanticGeneralMetadata(pattern='^hz-[0-9A-HJKMNP-TV-Z]{26}$')])]>`: The personal Heinzel that keeps your calendar; none returns to the first one created.
+* `--session-id <str>`: The personal Heinzel that keeps your calendar; none returns to the first one created.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
