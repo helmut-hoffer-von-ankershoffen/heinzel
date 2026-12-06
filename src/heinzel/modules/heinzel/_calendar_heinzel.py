@@ -13,9 +13,8 @@ from typing import override
 
 from pydantic import BaseModel, ValidationError
 
-from heinzel import HeinzelError
+from heinzel import CalendarHeinzel, CalendarSpeaker, HeinzelError
 from heinzel.kernel import Kernel
-from heinzel.kernel._org import CalendarHeinzel, CalendarSpeaker
 from heinzel.modules.heinzel._session_crud import SessionCrud
 
 FILENAME = "calendar-heinzel.json"

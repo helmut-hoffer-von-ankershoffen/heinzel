@@ -60,7 +60,7 @@ def _calendar_heinzel(kernel: "_head_view.HeadKernel") -> str | None:
     """The session id of the Heinzel that keeps the owner's calendar; None when there is none or it can't be read."""
     try:
         # Imported here: a published process finishing its update on this tree may not have the name yet.
-        from heinzel.kernel._org import CalendarHeinzel  # noqa: PLC0415
+        from heinzel import CalendarHeinzel  # noqa: PLC0415
 
         found = kernel.resolve(CalendarHeinzel).speaker()
     except (ImportError, HeinzelError, OSError, ValueError, NotImplementedError):

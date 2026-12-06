@@ -20,6 +20,7 @@ from rich.console import RenderableType
 from heinzel import (
     ByArguments,
     Calendar,
+    CalendarHeinzel,
     Check,
     ConfigEditor,
     Event,
@@ -35,7 +36,6 @@ from heinzel import (
     Status,
 )
 from heinzel.kernel import CapabilityView, DaemonAttestation, Requirement
-from heinzel.kernel._org import CalendarHeinzel
 from heinzel.modules.org._agenda import (
     CALENDAR,
     CALENDAR_WRITE,

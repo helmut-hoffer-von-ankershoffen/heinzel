@@ -27,9 +27,18 @@ from typing import Annotated, Any
 from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
-from heinzel import ByArguments, Check, Config, ConfigEditor, HeinzelError, Module, Prompter
+from heinzel import (
+    ByArguments,
+    CalendarHeinzel,
+    CalendarSpeaker,
+    Check,
+    Config,
+    ConfigEditor,
+    HeinzelError,
+    Module,
+    Prompter,
+)
 from heinzel.kernel import CompiledJobs, PlaybookLet, PlaybookSetup, TeamPromises
-from heinzel.kernel._org import CalendarHeinzel, CalendarSpeaker
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._calendar_heinzel import ChosenCalendarHeinzel
 from heinzel.modules.heinzel._measure import Measurements, Sent
