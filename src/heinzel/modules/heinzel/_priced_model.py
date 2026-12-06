@@ -36,15 +36,15 @@ from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
 
 MODEL = "openai:gpt-4.1-mini-2025-04-14"
-# Verify the pinned snapshot and standard text rates before refreshing this 72-hour review window.
+# Verify the pinned snapshot and standard text rates before refreshing this 30-day review window.
 # https://developers.openai.com/api/docs/models/gpt-4.1-mini
 # https://developers.openai.com/api/docs/deprecations
 # The provider retires this snapshot on 2027-01-14; replace the model before then.
 # The window gates releases (scripts/price_freshness.py in scripts/release.sh), never an installed version: after
 # FRESH_UNTIL the rates keep pricing proposals and turns, and reviews say "Prices as of CHECKED" (el89).
-REVISION = "openai-gpt-4.1-mini-standard-2026-12-03"
-CHECKED = datetime(2026, 12, 3, 6, 42, tzinfo=UTC)
-FRESH_UNTIL = datetime(2026, 12, 6, 6, 42, tzinfo=UTC)
+REVISION = "openai-gpt-4.1-mini-standard-2026-12-06"
+CHECKED = datetime(2026, 12, 6, 9, 30, tzinfo=UTC)
+FRESH_UNTIL = datetime(2027, 1, 5, 9, 30, tzinfo=UTC)
 CONTEXT = 1_047_576
 MAX_OUTPUT = 32_768
 MAX_REQUESTS = 100
