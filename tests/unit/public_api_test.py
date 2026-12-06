@@ -212,6 +212,8 @@ HEINZEL = [
     "Settings",
     "SettingsLet",
     "SetupLet",
+    "ShareBar",
+    "ShareSegment",
     "SignInOutcome",
     "SignInProgress",
     "SignInProvider",

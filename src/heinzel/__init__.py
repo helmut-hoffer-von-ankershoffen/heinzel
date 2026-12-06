@@ -273,7 +273,7 @@ from heinzel.kernel import (
     plain_addresses,
     redact_emails,
 )
-from heinzel.kernel.look._contributions import ChartStrip, Sparkline, WidgetView, WidgetViews
+from heinzel.kernel.look._contributions import ChartStrip, ShareBar, ShareSegment, Sparkline, WidgetView, WidgetViews
 
 __all__ = [
     "AI_MODELS_INTERFACE",
@@ -472,6 +472,8 @@ __all__ = [
     "Settings",
     "SettingsLet",
     "SetupLet",
+    "ShareBar",
+    "ShareSegment",
     "SignInOutcome",
     "SignInProgress",
     "SignInProvider",

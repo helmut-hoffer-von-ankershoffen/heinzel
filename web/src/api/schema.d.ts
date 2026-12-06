@@ -9910,7 +9910,7 @@ export interface components {
              * @description Up to five compact entries under the value, e.g. the next days of a forecast; each label once.
              */
             rows?: components["schemas"]["GraphicRow"][];
-            /** @description One stacked bar with a legend under the rows, e.g. where a process spends its CPU time. */
+            /** @description A stacked bar with a legend under the rows. */
             shares?: components["schemas"]["ShareBar"] | null;
             /**
              * Size
@@ -15675,18 +15675,18 @@ export interface components {
         ShareBar: {
             /**
              * Segments
-             * @description Up to six parts, largest first; the app colours them in order from its series colours.
+             * @description Up to six parts.
              */
             segments: components["schemas"]["ShareSegment"][];
             /**
              * Summary
-             * @description The bar in words for people who can't see it, e.g. `calendar 61%, mail 13%, 3 others 26%`.
+             * @description The bar in words for people who can't see it, e.g. `mail 61%, 3 others 39%`.
              */
             summary: string;
         };
         /**
          * ShareSegment
-         * @description One part of a share bar: a label, how much of the whole it is, and a short second figure.
+         * @description One part of a share bar: a label, its fraction of the whole, and a short second figure.
          */
         ShareSegment: {
             /**

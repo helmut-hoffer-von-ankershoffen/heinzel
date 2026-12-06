@@ -8623,7 +8623,7 @@
                 "type": "null"
               }
             ],
-            "description": "One stacked bar with a legend under the rows, e.g. where a process spends its CPU time."
+            "description": "A stacked bar with a legend under the rows."
           },
           "size": {
             "anyOf": [
@@ -18408,7 +18408,7 @@
         "description": "One full-width stacked bar of how a whole divides, with a legend; `summary` says it in words.",
         "properties": {
           "segments": {
-            "description": "Up to six parts, largest first; the app colours them in order from its series colours.",
+            "description": "Up to six parts.",
             "items": {
               "$ref": "#/components/schemas/ShareSegment"
             },
@@ -18418,7 +18418,7 @@
             "type": "array"
           },
           "summary": {
-            "description": "The bar in words for people who can't see it, e.g. `calendar 61%, mail 13%, 3 others 26%`.",
+            "description": "The bar in words for people who can't see it, e.g. `mail 61%, 3 others 39%`.",
             "maxLength": 80,
             "minLength": 1,
             "title": "Summary",
@@ -18434,7 +18434,7 @@
       },
       "ShareSegment": {
         "additionalProperties": false,
-        "description": "One part of a share bar: a label, how much of the whole it is, and a short second figure.",
+        "description": "One part of a share bar: a label, its fraction of the whole, and a short second figure.",
         "properties": {
           "detail": {
             "anyOf": [
