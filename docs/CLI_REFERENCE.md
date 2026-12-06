@@ -1846,6 +1846,7 @@ $ hz org [OPTIONS] COMMAND [ARGS]...
 
 * `agenda`: (expert) Show the meeting you are in now...
 * `calendar`: (expert) Show a week from your selected...
+* `calendar-contract`: (expert) Read this week through your...
 * `calendar-reminder-worker`: (expert) Run the supervised calendar...
 * `calendar-reminders-install`: (expert) Install a supervised worker;...
 * `calendar-reminders-status`: (expert) Show calendar reminder consent...
@@ -1883,6 +1884,22 @@ $ hz org calendar [OPTIONS]
 
 * `--offset <int>`: Weeks before or after this week.  [default: 0]
 * `--selection <str>`: Calendar exclusions and their adapter as JSON.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz org calendar-contract`
+
+(expert) Read this week through your calendar connector; report what it fills of contract 2 and what is wrong.
+
+**Usage**:
+
+```console
+$ hz org calendar-contract [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

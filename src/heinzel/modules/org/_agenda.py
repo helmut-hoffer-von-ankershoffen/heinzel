@@ -8,7 +8,7 @@ __lazy_modules__ = [
     "heinzel.modules.org._discovery",
 ]
 
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Protocol, cast
 from zoneinfo import ZoneInfo
 
@@ -17,6 +17,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 from heinzel import (
     Calendar,
     CalendarSource,
+    CalendarWeb,
     DetailLine,
     Event,
     HeinzelError,
@@ -99,6 +100,12 @@ class Agenda(BaseModel):
         default=None,
         description="Whether the bound calendar adapter declares write: true when it does, false when it is "
         "read-only; none when no usable calendar is bound. Says nothing about the granted sign-in scope.",
+    )
+    web_label: str | None = Field(
+        default=None, description='The calendar\'s name for "Open in ...", e.g. Google Calendar; none without one.'
+    )
+    web_today: str | None = Field(
+        default=None, description="The https address of today's day view in the calendar's web app; none without one."
     )
 
 
@@ -185,6 +192,35 @@ class CalendarWeek(BaseModel):
     warnings: list[str] = Field(default_factory=list[str], description="Selected calendars that could not be read.")
     problem: str | None = Field(default=None, description="Why the calendar could not be read, if unavailable.")
     fix: str | None = Field(default=None, description="A command to connect a calendar, if available.")
+    web: CalendarWeb | None = Field(
+        default=None,
+        description="Where the calendar's own web app shows this week and each of its days; none when the adapter "
+        "has no web app or doesn't say.",
+    )
+
+
+def read_web(calendar: Calendar, days: list[date]) -> CalendarWeb | None:
+    """The calendar's web addresses for `days`, https only; none when the adapter has no `web`, fails or says none."""
+    method = getattr(calendar, "web", None)
+    if not callable(method):
+        return None
+    try:
+        found = method(days)
+    except (HeinzelError, NotSupportedError):
+        return None
+    except Exception:  # noqa: BLE001 - a broken adapter must not break the calendar
+        return None
+    if not isinstance(found, CalendarWeb) or not found.label.strip() or _web_problem(found.week):
+        return None
+    return CalendarWeb(
+        label=clean_text(found.label).strip()[:80],
+        week=found.week,
+        days={day: link for day, link in found.days.items() if not _web_problem(link)},
+    )
+
+
+def _web_problem(link: str) -> str | None:
+    return link_problem(link) or (None if link.startswith("https://") else f"{link[:40]!r} isn't an https link")
 
 
 def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection comes from
@@ -235,6 +271,7 @@ def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection com
         adapter=adapter,
         excluded=used.excluded,
         warnings=warnings,
+        web=read_web(calendar, [monday + timedelta(days=n) for n in range(7)]),
         events=sorted(
             (
                 event
@@ -319,8 +356,11 @@ def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime, choice: C
     ]
     running = [e for e in meetings if e.start.astimezone(UTC) <= instant < e.end.astimezone(UTC)]
     upcoming = [e for e in meetings if e.start.astimezone(UTC) > instant]
+    web = read_web(calendar, [now.date()])
     return Agenda(
         now=now,
+        web_label=None if web is None else web.label,
+        web_today=None if web is None else web.days.get(now.date()),
         current=max(running, key=lambda e: (e.start.astimezone(UTC), e.id), default=None),
         next=min(upcoming, key=lambda e: (e.start.astimezone(UTC), e.id), default=None),
         timezone=getattr(now.tzinfo, "key", None),

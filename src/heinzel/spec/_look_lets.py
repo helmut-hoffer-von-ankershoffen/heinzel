@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from types import MappingProxyType
-from typing import Any, cast
+from typing import Any, cast, get_args
 
 from heinzel.spec._basic_lets import Let
 from heinzel.spec._contribution_items import NavSettings, View, WidgetAction, _NavData
@@ -29,6 +29,7 @@ from heinzel.spec._contributions import (
     OpenUrl,
     RunCommand,
     RunOperation,
+    Size,
     Slot,
 )
 from heinzel.spec._lets import NAME_PATTERN
@@ -134,14 +135,20 @@ class WidgetLet(ContributionLet):
     replaces: tuple[str, ...] = ()
     """Names this module's widget had before, e.g. `("forecast-today",)`: what the person chose for the old id (hidden
     from Today, say) carries over to this one, so a renamed or merged widget is neither lost nor shown twice."""
+    menu_bar: Size | None = None
+    """The room a section of the Mac's menu bar window gives it (`small`, `medium` or `wide`); none: not offered
+    there. Whether it shows is the person's choice on that Mac, so this is no slot."""
 
     def __post_init__(self) -> None:
-        """Refuse a name, order, refresh, source or replaced name that can't work.
+        """Refuse a name, order, refresh, source, size or replaced name that can't work.
 
         Raises:
             ValueError: If one of them is invalid.
         """
         self._check("widget", WIDGET_REFRESH)
+        if self.menu_bar is not None and self.menu_bar not in get_args(Size):
+            msg = f"The widget {self.name!r}: menu_bar is one of {', '.join(get_args(Size))}, not {self.menu_bar!r}"
+            raise ValueError(msg)
         _source("widget", self.name, self.source)
         raw = cast("object", self.replaces)  # a dataclass checks no types: a plugin may pass anything
         replaces = tuple(cast("list[object] | tuple[object, ...]", raw)) if isinstance(raw, list | tuple) else None

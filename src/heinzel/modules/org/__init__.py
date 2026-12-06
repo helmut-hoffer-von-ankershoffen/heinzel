@@ -12,12 +12,14 @@ __lazy_modules__ = [
 ]
 
 from collections.abc import Mapping
+from datetime import datetime, time, timedelta
 from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, ValidationError
 from rich.console import RenderableType
 
 from heinzel import (
+    CALENDAR_CONTRACT,
     ByArguments,
     Calendar,
     CalendarHeinzel,
@@ -34,6 +36,7 @@ from heinzel import (
     Notifications,
     Prompter,
     Status,
+    Window,
 )
 from heinzel.kernel import CapabilityView, DaemonAttestation, Requirement
 from heinzel.modules.org._agenda import (
@@ -48,7 +51,21 @@ from heinzel.modules.org._agenda import (
     status_item,
 )
 from heinzel.modules.org._attention_drafts import Draft, Writes
-from heinzel.modules.org._attention_service import countdown_enabled, push_due, read_events, serve_act, serve_read
+from heinzel.modules.org._attention_service import (
+    Via,
+    countdown_enabled,
+    push_due,
+    read_events,
+    serve_act,
+    serve_read,
+)
+from heinzel.modules.org._contract_check import (
+    CalendarContractReport,
+    check_events,
+    contract_status,
+    render_contract,
+)
+from heinzel.modules.org._meetings import MeetingCards, read_meetings
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
@@ -241,7 +258,10 @@ def attention_act(
     body: Annotated[str, Field(max_length=2048, description="The signed request body, JSON.")],
 ) -> AttentionAnswer:
     """Answer the meeting countdown; a message or a decline only for a draft the person approved."""
+    return _answer(kernel, view, body, "device")
 
+
+def _answer(kernel: Kernel, view: CapabilityView, body: str, via: Via) -> AttentionAnswer:
     def deliver(draft: Draft) -> bool:
         if draft.effect == "decline":
             return kernel.call(attention_decline, event=draft.event).response == "declined"
@@ -250,7 +270,21 @@ def attention_act(
         sent = kernel.call(attention_send, to=draft.address, subject=draft.subject, text=draft.text)
         return bool(sent)
 
-    return serve_act(lambda: kernel.call(attention_events), body, _writes(view), deliver, _speaker(kernel))
+    return serve_act(lambda: kernel.call(attention_events), body, _writes(view), deliver, _speaker(kernel), via)
+
+
+# The web app does what the native apps do (owner decision of 2026-12-06, ADR 0181): the same actions for a signed-in
+# web session, behind the web head's own authentication, origin and host checks that every write operation of the web
+# head has. The paired device's signature path above is unchanged. The answer carries the HTTP status and body the
+# signed route would serve.
+@module.operation(name="attention-web-act", read_only=False, private=True, heads={"web"}, agents="never")
+def attention_web_act(
+    kernel: Kernel,
+    view: CapabilityView,
+    body: Annotated[str, Field(max_length=2048, description="The action, JSON, as the signed route takes it.")],
+) -> AttentionAnswer:
+    """Answer the meeting countdown from a signed-in web session; same rules as a paired device's signed action."""
+    return _answer(kernel, view, body, "web")
 
 
 # What an approved countdown draft does, each with only the write it needs. Only `attention-act` calls them, after
@@ -346,6 +380,57 @@ def calendar(  # noqa: PLR0913, PLR0917 - the injected lets and the two request 
         msg = "The calendar selection is invalid."
         raise HeinzelError(msg) from None
     return read_week(calendar, view, local_now(settings.timezone), offset, chosen, choice)
+
+
+# The one answer every surface draws its meeting cards from (the menu bar window, the app's calendar sidebar, the footer
+# and Today): the finished decision, so no client works out "late" or "back to back" itself. The countdown is asked
+# only while its feature is on; without it no card is late and none offers an action.
+@module.operation(private=True, heads={"web"}, requires=["calendar:read"], optional=True)
+def meetings(
+    calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice, kernel: Kernel
+) -> MeetingCards:
+    """Show the meeting cards: what runs now, ended just now or comes next, what follows, and what may be done."""
+    now = local_now(settings.timezone)
+    found = read_agenda(calendar, view, now, choice)
+    week = None if found.problem is not None else read_week(calendar, view, now, 0, None, choice)
+    item = None
+    if countdown_enabled():
+        try:
+            item = kernel.call(attention).object
+        except HeinzelError:
+            item = None
+    return read_meetings(found, week if week is not None and week.problem is None else None, item, now, settings.email)
+
+
+@module.operation(
+    name="calendar-contract",
+    render=render_contract,
+    exit_code=contract_status,
+    heads={"cli"},
+    requires=["calendar:read"],
+    optional=True,
+)
+def calendar_contract(calendar: Calendar, view: CapabilityView, settings: OrgSettings) -> CalendarContractReport:
+    """Read this week through your calendar connector; report what it fills of contract 2 and what is wrong."""
+    adapter, problem = view.serves(CALENDAR)
+    if adapter is None or problem is not None:
+        return CalendarContractReport(
+            contract=CALENDAR_CONTRACT,
+            problems=[f"No calendar connector can be read: {problem or 'none is bound'}. {view.fix('calendar')}"],
+        )
+    now = local_now(settings.timezone)
+    monday = now.date() - timedelta(days=now.weekday())
+    window = Window(
+        since=datetime.combine(monday, time(), tzinfo=now.tzinfo),
+        until=datetime.combine(monday + timedelta(days=7), time(), tzinfo=now.tzinfo),
+    )
+    try:
+        events = calendar.events(window)
+    except Exception as exc:  # noqa: BLE001 - a connector that breaks the contract is the finding
+        return CalendarContractReport(
+            contract=CALENDAR_CONTRACT, adapter=adapter, problems=[f"Reading the week failed: {exc}"[:300]]
+        )
+    return check_events(events).model_copy(update={"adapter": adapter})
 
 
 class CalendarWeekSelection(CalendarSelection):

@@ -125,3 +125,16 @@ from a notification goes through the human approval path) and
 [0121](0121-confirm-each-captured-write-before-one-attempt.md) (decide re-observes the captured write). Dark behind
 `push_notices` with the rest of 0176. The actions `reply` and `decide`, their grants and the `direct` rule are
 specified in 0176's Actions section, which this record amends.
+
+- Amendment (0.9.73), owner decision: the web app and the native apps do the same things. A signed-in web session
+  may therefore send the meeting countdown's actions (late, decline, extend, ended, gonext, mute, skip, and approving a
+  drafted message such as "running late") that otherwise need a paired device's signature. The path is a web-head
+  operation, `org attention-web-act` (`POST /api/org/attention-web-act`, private, not for agents, not on the MCP or
+  public REST heads), so the web head's own bearer authentication and its origin and host checks stand in front of it,
+  as for every other write of the web head; an anonymous request and one from another origin are refused. It runs the
+  same serving code as the signed route, so the draft and its text, the revision and draft checks (a stale or replayed
+  action is a 409), the single use of an approved draft and the calendar and mail write requirements behave
+  identically. The signed route, its key, scopes, nonce store and five-minute window are untouched. The act is told
+  apart in the record: the history line of an object it finished carries `"via": "web"`, a signed device's `"device"`.
+  The security trade is the owner's: a web session token, which already reaches the whole private API of its web head,
+  now also reaches these acts, where before only a key that never leaves a paired device's keychain did.

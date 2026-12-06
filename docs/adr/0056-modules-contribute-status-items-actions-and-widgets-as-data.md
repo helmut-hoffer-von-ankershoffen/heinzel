@@ -209,3 +209,10 @@ data.
   `Sparkline`, a `ChartWidget` may carry heat strips, a chart point may be `None` (a gap), and a chart holds up to 60
   points, an hour at one a minute. A `GraphicWidget` may set `row_layout` to `stacked` (default `columns`): rows one
   below the other, each strip at full card width, so strips of different rows can be compared.
+
+- Amendment (0.9.73): a widget may ask for a section of the Mac's menu bar window: `@module.widget(...,
+  menu_bar="small" | "medium" | "wide")` (the same sizes as the Today grid; none by default, so the widget is not
+  offered there). The size is not a slot: whether the section shows, and in which order, is the person's choice on that
+  Mac. `today=False` makes a widget made for the menu bar start hidden on Today (`slots={"today": False}`). A `ListEntry`
+  may carry a `live` value, so a world clock ticks. The wire `WidgetEntry` grows `menu_bar` and `title` (the widget's
+  own title, else its name in words) and `hz system ui widgets` shows a "Menu bar" column. All additions are optional.

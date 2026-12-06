@@ -256,6 +256,18 @@ def test_doctor_lists_only_the_core_s_own_requirements_when_no_plugin_declares_o
             "fix": "",
         },
         {
+            "name": "calendar:read for org meetings",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text calendar",
+            "fix": "",
+        },
+        {
+            "name": "calendar:read for org calendar-contract",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text calendar",
+            "fix": "",
+        },
+        {
             "name": "calendar:read for org calendar-selection",
             "status": "up",
             "detail": "optional: not connected; to use it: hz system plugin search --text calendar",
@@ -465,6 +477,8 @@ def test_capability_list_shows_the_new_capabilities_with_their_adapters(prepared
         ("document search", "documents:read", None),
         ("org agenda", "calendar:read", "agenda"),
         ("org calendar", "calendar:read", "agenda"),
+        ("org meetings", "calendar:read", "agenda"),
+        ("org calendar-contract", "calendar:read", "agenda"),
         ("org calendar-selection", "calendar:read", "agenda"),
         ("prep", "chat:read", "talk"),
         ("prep", "meetings:read", "rooms"),

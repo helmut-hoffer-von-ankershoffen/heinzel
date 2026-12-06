@@ -1553,7 +1553,7 @@ Module `org`. Read-only. Result: `Profile {handle: string \| null, role: string 
 
 Show the meeting you are in now and your next one, from your selected calendars (all by default).
 
-Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null}`.
+Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null, web_label: string \| null, web_today: string \| null}`.
 
 ```json
 {
@@ -1567,7 +1567,7 @@ Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null,
 
 Show a week from your selected calendars (all by default; `selection` overrides for this read).
 
-Module `org`. Read-only. Result: `CalendarWeek {timezone: string \| null, since: string, until: string, events: list[CalendarWeekEvent], calendars: list[CalendarSource] \| null, adapter: string \| null, excluded: list[string], warnings: list[string], problem: string \| null, fix: string \| null}`.
+Module `org`. Read-only. Result: `CalendarWeek {timezone: string \| null, since: string, until: string, events: list[CalendarWeekEvent], calendars: list[CalendarSource] \| null, adapter: string \| null, excluded: list[string], warnings: list[string], problem: string \| null, fix: string \| null, web: CalendarWeb \| null}`.
 
 ```json
 {
@@ -4283,7 +4283,7 @@ Module `system.ui`. Read-only. Result: `list[ActionEntry] {id: string, module: s
 
 List the widgets modules add to the web app's Today screen, with what each shows now.
 
-Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: string, plugin: string \| null, order: integer, refresh: integer, slots: dict[string, boolean], problem: string \| null, widget: CardWidget \| ListWidget \| MetricWidget \| ProgressWidget \| GraphicWidget \| ChartWidget \| null, views: list[WidgetView] \| null, selected: string \| null}`.
+Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: string, plugin: string \| null, order: integer, refresh: integer, slots: dict[string, boolean], problem: string \| null, widget: CardWidget \| ListWidget \| MetricWidget \| ProgressWidget \| GraphicWidget \| ChartWidget \| null, views: list[WidgetView] \| null, selected: string \| null, menu_bar: 'small' \| 'medium' \| 'wide' \| null, title: string}`.
 
 ```json
 {

@@ -211,7 +211,10 @@ Your profile, and the team, org and company you work with.
 | Show calendar reminder consent and who delivers them: the background service or the separate worker. | `hz org calendar-reminders-status` | — | — | `GET /api/org/calendar-reminders-status` |  | expert |
 | Run the supervised calendar reminder worker until its periodic restart. | `hz org calendar-reminder-worker` | — | — | — | yes | expert |
 | Show a week from your selected calendars (all by default; `selection` overrides for this read). | `hz org calendar` | `org_calendar` | — | `GET /api/org/calendar` |  | expert |
+| Read this week through your calendar connector; report what it fills of contract 2 and what is wrong. | `hz org calendar-contract` | — | — | — |  | expert |
 | Show what your team recommends beside what you have; apply only what you accept, to your user file. | `hz org sync` | `org_sync` | — | — | yes |  |
+| Answer the meeting countdown from a signed-in web session; same rules as a paired device's signed action. | — | — | — | `POST /api/org/attention-web-act` | yes | expert |
+| Show the meeting cards: what runs now, ended just now or comes next, what follows, and what may be done. | — | — | — | `GET /api/org/meetings` |  | expert |
 | Read a calendar week; exclusions in the request win, else the selection kept on the server applies. | — | — | — | `POST /api/org/calendar-selection` |  | expert |
 | Choose which calendars every calendar surface reads; calendars not listed, also later ones, are read. | — | — | — | `POST /api/org/calendar-choose` | yes | expert |
 

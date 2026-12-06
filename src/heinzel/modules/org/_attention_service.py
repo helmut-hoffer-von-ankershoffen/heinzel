@@ -72,6 +72,8 @@ def countdown_enabled() -> bool:
 
 
 Source = Callable[[], CalendarEvents]
+Via = Literal["device", "web"]
+"""Who asked for an action: a paired device with its signature, or a signed-in web session (ADR 0181)."""
 Deliver = Callable[[Draft], bool]
 """Carry out an approved draft; True only when the adapter confirmed it. Raises `HeinzelError` when it refused."""
 
@@ -231,14 +233,18 @@ def push_due(
     return wait
 
 
-def serve_act(
+def serve_act(  # noqa: PLR0913, PLR0917 - the request's parts, who speaks and who asked
     source: Source,
     body: str,
     writes: Writes | None = None,
     deliver: Deliver | None = None,
     speaker: Speaker | None = None,
+    via: Via = "device",
 ) -> AttentionAnswer:
     """Apply one action to the object it names, at the revision it saw; tell someone only on an approved draft.
+
+    `via` says who asked and is kept in the history line of an object the action finished: a paired device's signed
+    request, or a signed-in web session (ADR 0181). Everything else behaves the same either way.
 
     Raises:
         HeinzelError: If the calendar or the stored state can't be read or written.
@@ -251,11 +257,11 @@ def serve_act(
         return AttentionAnswer(status=HTTPStatus.BAD_REQUEST, body={"error": "The action is malformed"})
     found = source()
     with _records(clock()) as (records, folder):
-        decided = _decide(found, records, folder, request, writes or Writes(), speaker)
+        decided = _decide(found, records, folder, request, writes or Writes(), speaker, via)
     if isinstance(decided, AttentionAnswer):
         return decided
     item, taken = decided
-    return _carry(found, item, taken, deliver, writes, speaker)
+    return _carry(found, item, taken, deliver, writes, speaker, via)
 
 
 def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
@@ -265,6 +271,7 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
     request: _Request,
     writes: Writes,
     speaker: Speaker | None,
+    via: Via = "device",
 ) -> AttentionAnswer | tuple[Object, Draft]:
     """Answer `request` under the store's lock, or take out the approved draft it names to be carried out."""
     now = clock()
@@ -294,7 +301,7 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
         draft = compose(request.act, request.minutes, item, event, now)
         records[item.id] = record.model_copy(update={"draft": draft})
         return AttentionAnswer(status=HTTPStatus.OK, body={**conflict.body, "draft": draft.shown()})
-    _change(records, folder, item, _applied(item, record.state, request, now))
+    _change(records, folder, item, _applied(item, record.state, request, now), via)
     return AttentionAnswer(status=HTTPStatus.OK, body=_body(found, records, folder, now, writes, speaker))
 
 
@@ -305,6 +312,7 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
     deliver: Deliver | None,
     writes: Writes | None,
     speaker: Speaker | None,
+    via: Via = "device",
 ) -> AttentionAnswer:
     """Carry out an approved draft, then record what became of it; claim it done only when the adapter said so."""
     done, error = False, "Not done: this machine can't carry out the draft."
@@ -320,7 +328,7 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
     with _records(now) as (records, folder):
         record = records.get(item.id)
         if record is not None and done:
-            _change(records, folder, item, _approved(item, record.state, draft, now))
+            _change(records, folder, item, _approved(item, record.state, draft, now), via)
         elif record is not None and record.draft is None:
             records[item.id] = record.model_copy(update={"draft": draft})
         body = {**_body(found, records, folder, now, writes, speaker), outcome: done}
@@ -337,7 +345,7 @@ def _approved(item: Object, state: State, draft: Draft, now: datetime) -> State:
     return state.model_copy(update={"target": max(item.target, instant) + (draft.minutes or 0) * 60, "told": True})
 
 
-def _change(records: dict[str, _Record], folder: Path, item: Object, state: State) -> None:
+def _change(records: dict[str, _Record], folder: Path, item: Object, state: State, via: Via | None = None) -> None:
     """Keep `state` for `item`, raising its revision, when it differs; a finished object leaves a history line."""
     record = records[item.id]
     if state == record.state:
@@ -346,7 +354,7 @@ def _change(records: dict[str, _Record], folder: Path, item: Object, state: Stat
         update={"state": state.model_copy(update={"rev": state.rev + 1}), "seen": "", "draft": None}
     )
     if state.done is not None:
-        _history(folder, item.id, state.done)
+        _history(folder, item.id, state.done, via)
 
 
 def _body(  # noqa: PLR0913, PLR0917 - what `_current` takes
@@ -485,8 +493,10 @@ def _records(now: datetime) -> Generator[tuple[dict[str, _Record], Path]]:
         raise HeinzelError(msg) from None
 
 
-def _history(folder: Path, key: str, done: Done) -> None:
-    """One line per finished object: its digest, how it ended and when; no titles."""
+def _history(folder: Path, key: str, done: Done, via: Via | None = None) -> None:
+    """One line per finished object: its digest, how it ended and when, and who asked; no titles."""
     descriptor = os.open(folder / "attention-history.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(json.dumps({"id": key, "kind": done.kind, "at": done.at}) + "\n")
+        handle.write(
+            json.dumps({"id": key, "kind": done.kind, "at": done.at, **({} if via is None else {"via": via})}) + "\n"
+        )

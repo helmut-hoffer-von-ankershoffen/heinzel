@@ -1942,6 +1942,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/org/attention-web-act": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer the meeting countdown from a signed-in web session; same rules as a paired device's signed action.
+         * @description Answer the meeting countdown from a signed-in web session; same rules as a paired device's signed action.
+         */
+        post: operations["org_attention_web_act"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/org/calendar": {
         parameters: {
             query?: never;
@@ -2042,6 +2062,26 @@ export interface paths {
          * @description Read a calendar week; exclusions in the request win, else the selection kept on the server applies.
          */
         post: operations["org_calendar_selection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/meetings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the meeting cards: what runs now, ended just now or comes next, what follows, and what may be done.
+         * @description Show the meeting cards: what runs now, ended just now or comes next, what follows, and what may be done.
+         */
+        get: operations["org_meetings"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5759,6 +5799,16 @@ export interface components {
              */
             timezone?: string | null;
             /**
+             * Web Label
+             * @description The calendar's name for "Open in ...", e.g. Google Calendar; none without one.
+             */
+            web_label?: string | null;
+            /**
+             * Web Today
+             * @description The https address of today's day view in the calendar's web app; none without one.
+             */
+            web_today?: string | null;
+            /**
              * Writable
              * @description Whether the bound calendar adapter declares write: true when it does, false when it is read-only; none when no usable calendar is bound. Says nothing about the granted sign-in scope.
              */
@@ -6003,6 +6053,24 @@ export interface components {
              * @enum {string}
              */
             state: "retained" | "expired";
+        };
+        /**
+         * AttentionAnswer
+         * @description The HTTP status and body that answer one action.
+         */
+        AttentionAnswer: {
+            /**
+             * Body
+             * @description The JSON body.
+             */
+            body: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Status
+             * @description The HTTP status.
+             */
+            status: number;
         };
         /**
          * AutomaticUpdates
@@ -6341,6 +6409,29 @@ export interface components {
             session: string;
         };
         /**
+         * CalendarWeb
+         * @description Where the calendar's own web app shows the days of a week, for "Open in <Calendar>".
+         */
+        CalendarWeb: {
+            /**
+             * Days
+             * @description The https address of the day view for each day asked about.
+             */
+            days: {
+                [key: string]: string;
+            };
+            /**
+             * Label
+             * @description The calendar's name, e.g. `Google Calendar`; the button reads `Open in <label>`.
+             */
+            label: string;
+            /**
+             * Week
+             * @description The https address of the week view for the week asked about.
+             */
+            week: string;
+        };
+        /**
          * CalendarWeek
          * @description A bounded week of calendar events or an explanation why it could not be read.
          */
@@ -6397,6 +6488,8 @@ export interface components {
              * @description Selected calendars that could not be read.
              */
             warnings?: string[];
+            /** @description Where the calendar's own web app shows this week and each of its days; none when the adapter has no web app or doesn't say. */
+            web?: components["schemas"]["CalendarWeb"] | null;
         };
         /**
          * CalendarWeekEvent
@@ -6411,9 +6504,9 @@ export interface components {
             all_day: boolean;
             /**
              * Attendees
-             * @description Who is invited, the user included.
+             * @description Who is invited, the user included, rooms not; a plain `Participant` is a guest whose answer is not known.
              */
-            attendees?: components["schemas"]["Participant"][];
+            attendees?: components["schemas"]["Invitee"][];
             /**
              * Calendar Id
              * @description Source calendar id, when reading several calendars.
@@ -6429,6 +6522,11 @@ export interface components {
              * @description Link to join the conference; none without one.
              */
             conference_url?: string | null;
+            /**
+             * Description
+             * @description The invitation's notes as plain text, up to 2000 characters; none if there are none, and always none when `private` is set. Written by whoever sent the invitation (contract 2).
+             */
+            description?: string | null;
             /**
              * End
              * Format: date-time
@@ -6454,10 +6552,21 @@ export interface components {
             /** @description Who organizes it; none if the vendor doesn't say. */
             organizer?: components["schemas"]["Participant"] | null;
             /**
+             * Private
+             * @description Whether the vendor marks the event private or confidential (contract 2).
+             * @default false
+             */
+            private: boolean;
+            /**
              * Response
              * @description The user's own answer to the invitation: one of `RESPONSES`, or `pending` while unanswered; none when the user is not among the attendees.
              */
             response?: ("accepted" | "declined" | "tentative" | "pending") | null;
+            /**
+             * Rooms
+             * @description Booked rooms and other resources, by display name; none if there are none or the vendor doesn't say (contract 2).
+             */
+            rooms?: string[];
             /**
              * Start
              * Format: date-time
@@ -6480,6 +6589,11 @@ export interface components {
              * @description Where people open it; none if it has no web address.
              */
             url?: string | null;
+            /**
+             * Withheld
+             * @description Fields the connector left out on purpose, so a window can say so (contract 2).
+             */
+            withheld?: ("description" | "attendees" | "location" | "rooms" | "conference")[];
         };
         /**
          * CalendarWeekSelection
@@ -8484,6 +8598,32 @@ export interface components {
             skipped: number;
         };
         /**
+         * CountdownRef
+         * @description The meeting countdown's object a web action names (`attention-web-act`): its id, revision and switches.
+         */
+        CountdownRef: {
+            /**
+             * Id
+             * @description The countdown object's id.
+             */
+            id: string;
+            /**
+             * Muted
+             * @description Whether sounds are off for it.
+             */
+            muted: boolean;
+            /**
+             * Rev
+             * @description Its revision; an action names the one it saw.
+             */
+            rev: number;
+            /**
+             * Skip
+             * @description Whether it shows no window and makes no sound.
+             */
+            skip: boolean;
+        };
+        /**
          * CredentialDoc
          * @description A credential a module needs: its name and purpose, never a value (ADR 0030).
          */
@@ -9405,9 +9545,9 @@ export interface components {
             all_day: boolean;
             /**
              * Attendees
-             * @description Who is invited, the user included.
+             * @description Who is invited, the user included, rooms not; a plain `Participant` is a guest whose answer is not known.
              */
-            attendees?: components["schemas"]["Participant"][];
+            attendees?: components["schemas"]["Invitee"][];
             /**
              * Conference Id
              * @description Identifier of the conference it is held in, in the meeting tool's notation (a Zoom meeting number taken from the conferencing data, location or description; a Meet code), so that the `Meeting` with the same `conference_id` and an overlapping time is this event's meeting; none without conferencing.
@@ -9418,6 +9558,11 @@ export interface components {
              * @description Link to join the conference; none without one.
              */
             conference_url?: string | null;
+            /**
+             * Description
+             * @description The invitation's notes as plain text, up to 2000 characters; none if there are none, and always none when `private` is set. Written by whoever sent the invitation (contract 2).
+             */
+            description?: string | null;
             /**
              * End
              * Format: date-time
@@ -9443,10 +9588,21 @@ export interface components {
             /** @description Who organizes it; none if the vendor doesn't say. */
             organizer?: components["schemas"]["Participant"] | null;
             /**
+             * Private
+             * @description Whether the vendor marks the event private or confidential (contract 2).
+             * @default false
+             */
+            private: boolean;
+            /**
              * Response
              * @description The user's own answer to the invitation: one of `RESPONSES`, or `pending` while unanswered; none when the user is not among the attendees.
              */
             response?: ("accepted" | "declined" | "tentative" | "pending") | null;
+            /**
+             * Rooms
+             * @description Booked rooms and other resources, by display name; none if there are none or the vendor doesn't say (contract 2).
+             */
+            rooms?: string[];
             /**
              * Start
              * Format: date-time
@@ -9469,6 +9625,11 @@ export interface components {
              * @description Where people open it; none if it has no web address.
              */
             url?: string | null;
+            /**
+             * Withheld
+             * @description Fields the connector left out on purpose, so a window can say so (contract 2).
+             */
+            withheld?: ("description" | "attendees" | "location" | "rooms" | "conference")[];
         };
         /**
          * ExpertMode
@@ -10008,6 +10169,42 @@ export interface components {
              * @description The big figure as shown, up to 16 characters, e.g. `12 min`.
              */
             value: string;
+        };
+        /**
+         * GuestGroups
+         * @description The guests of an event by their answer, as display names; the owner is first in their group, as `You`.
+         */
+        GuestGroups: {
+            /**
+             * Accepted
+             * @description Who said yes.
+             */
+            accepted?: string[];
+            /**
+             * Declined
+             * @description Who said no; the windows show the count, the names are a tooltip.
+             */
+            declined?: string[];
+            /**
+             * Pending
+             * @description Who has not answered.
+             */
+            pending?: string[];
+            /**
+             * Tentative
+             * @description Who said maybe.
+             */
+            tentative?: string[];
+            /**
+             * Unknown
+             * @description Everyone, filled instead of the four when no guest has an answer.
+             */
+            unknown?: string[];
+            /**
+             * You
+             * @description Where the owner is in their group: 0, as they come first there (named `You`); none when the owner is not among the guests.
+             */
+            you?: number | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -10598,6 +10795,33 @@ export interface components {
             target: string;
         };
         /**
+         * Invitee
+         * @description A guest of an event: who they are and, when the vendor says, how they answered.
+         */
+        Invitee: {
+            /**
+             * Email
+             * @description Email address, the key a directory of record joins on; none if the vendor hides it.
+             */
+            email?: string | null;
+            /**
+             * Name
+             * @description Display name as the vendor shows it; none if it doesn't.
+             */
+            name?: string | null;
+            /**
+             * Optional
+             * @description Whether they are invited as optional.
+             * @default false
+             */
+            optional: boolean;
+            /**
+             * Response
+             * @description This guest's answer: one of `RESPONSES`; none when the vendor doesn't say.
+             */
+            response?: ("accepted" | "declined" | "tentative" | "pending") | null;
+        };
+        /**
          * ItemNotificationPolicy
          * @description Separately reviewed source-item deduplication; never a provider access grant.
          */
@@ -11121,6 +11345,11 @@ export interface components {
              */
             effect?: (components["schemas"]["Navigate"] | components["schemas"]["OpenUrl"] | components["schemas"]["RunOperation"] | components["schemas"]["RunCommand"]) | null;
             /**
+             * Live
+             * @description A time the app renders after `text` and keeps current.
+             */
+            live?: (components["schemas"]["LiveClock"] | components["schemas"]["LiveTime"] | components["schemas"]["LiveUntil"]) | null;
+            /**
              * Text
              * @description The line, e.g. `Review the Acme roadmap`.
              */
@@ -11326,6 +11555,93 @@ export interface components {
              * @description Sum of your editing estimates; none if you gave none.
              */
             total_edit_minutes: number | null;
+        };
+        /**
+         * MeetingCard
+         * @description One card: a meeting, how it stands now and what may be done about it.
+         */
+        MeetingCard: {
+            /**
+             * Can
+             * @description What the meeting countdown offers for this meeting now: join, late, decline, extend, ended, gonext. Empty when the countdown is off.
+             */
+            can?: ("join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip")[];
+            /** @description The meeting, as the calendar connector gave it. */
+            event: components["schemas"]["Event"];
+            /** @description Its guests by answer. */
+            guests: components["schemas"]["GuestGroups"];
+            /**
+             * Kind
+             * @description `now` while it runs, `ended` just after, `next` before it, `then` for the second.
+             * @enum {string}
+             */
+            kind: "now" | "next" | "ended" | "then";
+            /**
+             * Late
+             * @description `now` only: it started under 15 minutes ago and join is offered.
+             * @default false
+             */
+            late: boolean;
+            /**
+             * Relation
+             * @description `then` only: `back_to_back` when it starts within a minute of the first card's end, `overlap` when it starts before that.
+             */
+            relation?: ("back_to_back" | "overlap") | null;
+        };
+        /**
+         * MeetingCards
+         * @description The cards of every surface, and what they need to say so in words.
+         */
+        MeetingCards: {
+            /** @description The countdown object to act on; none when the countdown is off or finished. */
+            countdown?: components["schemas"]["CountdownRef"] | null;
+            /**
+             * Countdown Target
+             * @description The epoch second the countdown counts to, while one runs.
+             */
+            countdown_target?: number | null;
+            /** @description NOW, ENDED or NEXT; none when nothing is running or coming. */
+            first: components["schemas"]["MeetingCard"] | null;
+            /**
+             * Fix
+             * @description The command that connects a calendar, when none is.
+             */
+            fix?: string | null;
+            /**
+             * Now
+             * Format: date-time
+             * @description When it was read.
+             */
+            now: string;
+            /**
+             * Problem
+             * @description Why there are no cards: no calendar, or it can't be read.
+             */
+            problem?: string | null;
+            /** @description THEN: the meeting after the first, until the end of tomorrow. */
+            then: components["schemas"]["MeetingCard"] | null;
+            /**
+             * Timezone
+             * @description Your IANA time zone when known.
+             */
+            timezone?: string | null;
+            /**
+             * V
+             * @description The body's version.
+             * @default 1
+             * @constant
+             */
+            v: 1;
+            /**
+             * Web Label
+             * @description The calendar's name for `Open in ...`, e.g. Google Calendar.
+             */
+            web_label?: string | null;
+            /**
+             * Web Today
+             * @description The https address of today in the calendar's web app.
+             */
+            web_today?: string | null;
         };
         /**
          * MemberView
@@ -18946,6 +19262,11 @@ export interface components {
              */
             id: string;
             /**
+             * Menu Bar
+             * @description The room it asks in the Mac's menu bar window; none: not offered there.
+             */
+            menu_bar?: ("small" | "medium" | "wide") | null;
+            /**
              * Module
              * @description The qualified name of the contributing module, e.g. `clock`.
              */
@@ -18982,6 +19303,12 @@ export interface components {
             slots: {
                 [key: string]: boolean;
             };
+            /**
+             * Title
+             * @description What people know it by: its own title, else its name in words.
+             * @default
+             */
+            title: string;
             /**
              * Views
              * @description Every view of a card with several, the first one's widget being `widget`.
@@ -20034,6 +20361,14 @@ export interface components {
              */
             session_id: string;
         };
+        /** org_attention_web_act_Input */
+        org_attention_web_act_Input: {
+            /**
+             * Body
+             * @description The action, JSON, as the signed route takes it.
+             */
+            body: string;
+        };
         /** org_calendar_choose_Input */
         org_calendar_choose_Input: {
             /**
@@ -20241,6 +20576,7 @@ export type SchemaAgentWrites = components['schemas']['AgentWrites'];
 export type SchemaAssetTypeDoc = components['schemas']['AssetTypeDoc'];
 export type SchemaAssetView = components['schemas']['AssetView'];
 export type SchemaAttachmentRef = components['schemas']['AttachmentRef'];
+export type SchemaAttentionAnswer = components['schemas']['AttentionAnswer'];
 export type SchemaAutomaticUpdates = components['schemas']['AutomaticUpdates'];
 export type SchemaAvailablePlugin = components['schemas']['AvailablePlugin'];
 export type SchemaAvatar = components['schemas']['Avatar'];
@@ -20253,6 +20589,7 @@ export type SchemaCalendarChosen = components['schemas']['CalendarChosen'];
 export type SchemaCalendarReminderStatus = components['schemas']['CalendarReminderStatus'];
 export type SchemaCalendarSource = components['schemas']['CalendarSource'];
 export type SchemaCalendarSpeaker = components['schemas']['CalendarSpeaker'];
+export type SchemaCalendarWeb = components['schemas']['CalendarWeb'];
 export type SchemaCalendarWeek = components['schemas']['CalendarWeek'];
 export type SchemaCalendarWeekEvent = components['schemas']['CalendarWeekEvent'];
 export type SchemaCalendarWeekSelection = components['schemas']['CalendarWeekSelection'];
@@ -20311,6 +20648,7 @@ export type SchemaCookieImportResult = components['schemas']['CookieImportResult
 export type SchemaCookieRemoval = components['schemas']['CookieRemoval'];
 export type SchemaCookieSite = components['schemas']['CookieSite'];
 export type SchemaCookieSites = components['schemas']['CookieSites'];
+export type SchemaCountdownRef = components['schemas']['CountdownRef'];
 export type SchemaCredentialDoc = components['schemas']['CredentialDoc'];
 export type SchemaCredentialInfo = components['schemas']['CredentialInfo'];
 export type SchemaCrossHistoryPage = components['schemas']['CrossHistoryPage'];
@@ -20353,6 +20691,7 @@ export type SchemaGraphMetadata = components['schemas']['GraphMetadata'];
 export type SchemaGraphNode = components['schemas']['GraphNode'];
 export type SchemaGraphicRow = components['schemas']['GraphicRow'];
 export type SchemaGraphicWidget = components['schemas']['GraphicWidget'];
+export type SchemaGuestGroups = components['schemas']['GuestGroups'];
 export type SchemaHttpValidationError = components['schemas']['HTTPValidationError'];
 export type SchemaHeadRefresh = components['schemas']['HeadRefresh'];
 export type SchemaHeadShare = components['schemas']['HeadShare'];
@@ -20373,6 +20712,7 @@ export type SchemaInputSnapshotView = components['schemas']['InputSnapshotView']
 export type SchemaInstalled = components['schemas']['Installed'];
 export type SchemaInstalledPlugin = components['schemas']['InstalledPlugin'];
 export type SchemaInstalledSkill = components['schemas']['InstalledSkill'];
+export type SchemaInvitee = components['schemas']['Invitee'];
 export type SchemaItemNotificationPolicy = components['schemas']['ItemNotificationPolicy'];
 export type SchemaJobDoc = components['schemas']['JobDoc'];
 export type SchemaJobInfo = components['schemas']['JobInfo'];
@@ -20400,6 +20740,8 @@ export type SchemaLogLine = components['schemas']['LogLine'];
 export type SchemaLogin = components['schemas']['Login'];
 export type SchemaManualInstall = components['schemas']['ManualInstall'];
 export type SchemaMeasurements = components['schemas']['Measurements'];
+export type SchemaMeetingCard = components['schemas']['MeetingCard'];
+export type SchemaMeetingCards = components['schemas']['MeetingCards'];
 export type SchemaMemberView = components['schemas']['MemberView'];
 export type SchemaMessageAccepted = components['schemas']['MessageAccepted'];
 export type SchemaMetricWidget = components['schemas']['MetricWidget'];
@@ -20660,6 +21002,7 @@ export type SchemaHeinzelSearchAgentConversationsInput = components['schemas']['
 export type SchemaHeinzelSearchConversationInput = components['schemas']['heinzel_search_conversation_Input'];
 export type SchemaHeinzelSetLevelInput = components['schemas']['heinzel_set_level_Input'];
 export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_share_draft_link_Input'];
+export type SchemaOrgAttentionWebActInput = components['schemas']['org_attention_web_act_Input'];
 export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
 export type SchemaOrgCalendarSelectionInput = components['schemas']['org_calendar_selection_Input'];
 export type SchemaSystemClaudeAcknowledgeInput = components['schemas']['system_claude_acknowledge_Input'];
@@ -23745,6 +24088,39 @@ export interface operations {
             };
         };
     };
+    org_attention_web_act: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["org_attention_web_act_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttentionAnswer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     org_calendar: {
         parameters: {
             query?: {
@@ -23893,6 +24269,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_meetings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingCards"];
                 };
             };
         };
