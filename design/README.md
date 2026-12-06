@@ -130,7 +130,9 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
 1. **Two places only.** Chrome (what acts on the container itself: Close, Dismiss, Collapse, Expand, New) sits at the
    right of the title row as ghost icons, at most three. Content actions (what you do with what the container says) sit
    in one bottom row under a divider, after all content. Nothing after the row; no action inside the content or the
-   title text. Switches and checkboxes are content and stay beside the text they change.
+   title text. Switches and checkboxes are content and stay beside the text they change. A list row in the content may carry
+   the actions for its own item (the Updates pane's Update, Keep and Let it update again per plugin) in a
+   `data-row-actions` wrapper: ghost, 44px targets, only for that row's item, never a second row for the container.
 2. **The first action leads.** It shows icon and words. Every other action is icon-only; its words are the tooltip and
    the accessible name. Authors order actions: lead first, then navigation, then commands, destructive last.
 3. **One line, no full line for the lead (2026-11-28).** When the row has no room for the lead's words beside the

@@ -3573,7 +3573,7 @@ Module `system.plugin`. Changes state. Result: `PluginRestore {missing: list[Rec
 
 ## `system_plugin_refresh`
 
-Update a plugin installed from a git checkout or a folder on this machine; automatic updates never do.
+Update a plugin from its local checkout or folder; automatic updates never do.
 
 Module `system.plugin`. Changes state. Result: `PluginRefresh {distribution: string, state: 'ready' \| 'blocked' \| 'current' \| 'updated', source: 'git' \| 'folder' \| 'other', message: string, reason: string \| null, fix: string \| null, installed: string \| null, available: string \| null, restart_required: boolean}`.
 

@@ -1,6 +1,7 @@
 """The plugin module: find, add, remove, enable, disable, list and scaffold plugins."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system.plugin._refresh_models",
     "heinzel.modules.system.plugin._setup_models",
 ]
 
@@ -24,7 +25,6 @@ from heinzel.modules.system.plugin._models import (
     PluginLayer,
     PluginOperation,
     PluginPending,
-    PluginRefresh,
     PluginRepair,
     PluginRestore,
     PluginSearch,
@@ -32,6 +32,7 @@ from heinzel.modules.system.plugin._models import (
     PluginShowcase,
     PluginUnpin,
 )
+from heinzel.modules.system.plugin._refresh_models import PluginRefresh
 from heinzel.modules.system.plugin._service import TEMPLATE, PluginService
 from heinzel.modules.system.plugin._setup import SetupService
 from heinzel.modules.system.plugin._setup_models import Checklist, SetupBind, SetupResult
@@ -331,7 +332,7 @@ def refresh(
     distribution: Distribution,
     preview: Annotated[bool, Field(description="Only say whether the update would work; change nothing.")] = False,
 ) -> PluginRefresh:
-    """Update a plugin installed from a git checkout or a folder on this machine; automatic updates never do.
+    """Update a plugin from its local checkout or folder; automatic updates never do.
 
     A git checkout is fetched and fast-forwarded only when its tree is clean and its branch tracks a remote branch;
     otherwise this refuses and says why and what to do. Then the plugin is installed again from the checkout. A folder

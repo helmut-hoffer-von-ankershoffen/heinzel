@@ -34184,7 +34184,7 @@
     },
     "/system/plugin/refresh": {
       "post": {
-        "description": "Update a plugin installed from a git checkout or a folder on this machine; automatic updates never do.\n\nA git checkout is fetched and fast-forwarded only when its tree is clean and its branch tracks a remote branch;\notherwise this refuses and says why and what to do. Then the plugin is installed again from the checkout. A folder\nis installed again as it is. Restart hz afterwards to load the new code.\n\nRaises:\n    HeinzelError: If the plugin is not installed from such a source, or the update is blocked.",
+        "description": "Update a plugin from its local checkout or folder; automatic updates never do.\n\nA git checkout is fetched and fast-forwarded only when its tree is clean and its branch tracks a remote branch;\notherwise this refuses and says why and what to do. Then the plugin is installed again from the checkout. A folder\nis installed again as it is. Restart hz afterwards to load the new code.\n\nRaises:\n    HeinzelError: If the plugin is not installed from such a source, or the update is blocked.",
         "operationId": "system_plugin_refresh",
         "parameters": [
           {
@@ -34233,7 +34233,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Update a plugin installed from a git checkout or a folder on this machine; automatic updates never do.",
+        "summary": "Update a plugin from its local checkout or folder; automatic updates never do.",
         "tags": [
           "system"
         ]

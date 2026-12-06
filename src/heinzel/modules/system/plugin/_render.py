@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system.plugin._models",
+    "heinzel.modules.system.plugin._refresh_models",
     "heinzel.modules.system.plugin._setup_models",
 ]
 
@@ -16,11 +17,11 @@ from heinzel.modules.system.plugin._models import (
     PluginChange,
     PluginInfo,
     PluginNeed,
-    PluginRefresh,
     PluginRepair,
     PluginSearch,
     PluginUnpin,
 )
+from heinzel.modules.system.plugin._refresh_models import PluginRefresh
 from heinzel.modules.system.plugin._setup_models import Checklist, SetupBind, SetupResult
 
 RIGHTS = (

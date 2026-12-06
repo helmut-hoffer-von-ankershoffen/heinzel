@@ -3650,8 +3650,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Update a plugin installed from a git checkout or a folder on this machine; automatic updates never do.
-         * @description Update a plugin installed from a git checkout or a folder on this machine; automatic updates never do.
+         * Update a plugin from its local checkout or folder; automatic updates never do.
+         * @description Update a plugin from its local checkout or folder; automatic updates never do.
          *
          *     A git checkout is fetched and fast-forwarded only when its tree is clean and its branch tracks a remote branch;
          *     otherwise this refuses and says why and what to do. Then the plugin is installed again from the checkout. A folder
