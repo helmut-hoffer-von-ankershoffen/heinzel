@@ -91,6 +91,7 @@ export const keys = {
     show: ["org", "show"],
   },
   system: {
+    bookmark: { list: ["system", "bookmark", "list"] },
     capability: { list: ["system", "capability", "list"] },
     changelog: (newer: boolean) => ["system", "changelog", newer] as const,
     config: { show: ["system", "config", "show"] },

@@ -63,6 +63,54 @@ export function stepPlace(list: SchemaBookmarkList, entry: SchemaBookmark, step:
   return { parent: entry.parent ?? null, before: before?.id ?? null };
 }
 
+/** The list as `move` leaves it, for showing a move before hz has answered; the list itself when it is refused. */
+export function movedList(list: SchemaBookmarkList, entry: string, place: Place): SchemaBookmarkList {
+  const all = entries(list);
+  const start = all.findIndex((item) => item.id === entry);
+  const node = all[start];
+  if (!node) return list;
+  const baseDepth = node.depth ?? 0;
+  let end = start + 1;
+  while (end < all.length && (all[end]?.depth ?? 0) > baseDepth) end += 1;
+  const block = all.slice(start, end);
+  if (place.parent && inside(list, place.parent, entry)) return list;
+  const rest = [...all.slice(0, start), ...all.slice(end)];
+  const parentAt = place.parent ? rest.findIndex((item) => item.id === place.parent) : -1;
+  if (place.parent && parentAt < 0) return list;
+  const depth = place.parent ? (rest[parentAt]?.depth ?? 0) + 1 : 0;
+  let at = rest.length;
+  const beforeAt = place.before ? rest.findIndex((item) => item.id === place.before) : -1;
+  if (beforeAt >= 0) at = beforeAt;
+  else if (place.parent) {
+    at = parentAt + 1;
+    while (at < rest.length && (rest[at]?.depth ?? 0) > depth - 1) at += 1;
+  }
+  const shift = depth - baseDepth;
+  const placed = block.map((item, index) => ({
+    ...item,
+    depth: (item.depth ?? 0) + shift,
+    ...(index === 0 ? { parent: place.parent } : {}),
+  }));
+  return { ...list, bookmarks: [...rest.slice(0, at), ...placed, ...rest.slice(at)] };
+}
+
+/** What a pointer at `y` means among the same-folder `rows` (top and bottom of each): the place, or null. */
+export function reorderPlace(
+  list: SchemaBookmarkList,
+  dragged: SchemaBookmark,
+  rows: readonly { id: string; top: number; bottom: number }[],
+  y: number,
+): Place | null {
+  const row = siblings(list, dragged.parent ?? null);
+  const ahead = rows.find((item) => y < (item.top + item.bottom) / 2);
+  const before = ahead?.id ?? null;
+  // No change: dropped before itself or before the entry that already follows it.
+  const index = row.findIndex((item) => item.id === dragged.id);
+  const next = row[index + 1]?.id ?? null;
+  if (before === dragged.id || before === next) return null;
+  return { parent: dragged.parent ?? null, before };
+}
+
 /** A typed address as a bookmark's: https:// is assumed, and only an HTTPS address with a dotted host counts. */
 export function bookmarkAddress(value: string): string | null {
   const input = value.trim();
