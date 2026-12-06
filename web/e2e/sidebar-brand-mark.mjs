@@ -4,11 +4,13 @@
 // Engine: PLAYWRIGHT_BROWSER=webkit, else Chromium. Usage: node e2e/sidebar-brand-mark.mjs [SCREENSHOT_DIR]
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { chromium, webkit } from "playwright-core";
 import { guardFixturePage, requestUrl, startFixture } from "./local-fixture.mjs";
 
-const shots = process.argv[2] ?? "";
+// Screenshots land under the temp folder in a directory named by the argument, never at a path it spells out.
+const shots = process.argv[2] ? join(tmpdir(), basename(process.argv[2])) : "";
 if (shots) mkdirSync(shots, { recursive: true });
 const engine = process.env.PLAYWRIGHT_BROWSER === "webkit" ? webkit : chromium;
 
