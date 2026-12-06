@@ -1933,8 +1933,8 @@ def test_e2e_prepares_core_build_before_suite_and_removes_owned_temp(tmp_path, f
         [first] = [line for line in lines if line.startswith("suite:e2e-readme=")]
         [second] = [line for line in lines if line.startswith("suite:e2e=")]
         node = "tests/e2e/docs_test.py::test_readme_instructions"
-        assert first.endswith(f"-x {node}")
-        assert second.endswith(f"-x --deselect={node}")
+        assert first.endswith(f"--maxfail=25 {node}")
+        assert second.endswith(f"--maxfail=25 --deselect={node}")
         workers = "-n 2" if sys.platform == "darwin" else "-n 3"  # macOS runs fewer workers on its 3 vCPUs
         assert first.count(workers) == second.count(workers) == 1
         assert first.count("--session-timeout=600") == second.count("--session-timeout=600") == 1
