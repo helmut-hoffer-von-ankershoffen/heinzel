@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel import ListWidget, Settings, Status
+from heinzel import GraphicWidget, ListWidget, Settings, Status, WidgetViews
 from heinzel.modules.system import doctor
 from heinzel.modules.system.doctor import _activity
 from heinzel.spec._activity import ActivityReport, ProcessActivity
@@ -164,38 +164,59 @@ def test_the_check_is_part_of_the_core_checks(monkeypatch):
     assert doctor.activity_check(Settings()).name == "process activity"
 
 
-def test_the_widget_has_the_verdict_three_buckets_and_the_process_line():
-    widget = _activity.widget_for(_activity.overview(_report(), 300, None))
-    assert isinstance(widget, ListWidget)
-    assert widget.title == "Process activity"
-    rows = [(item.text, item.detail) for item in widget.items]
-    assert rows == [
-        ("hz web uses 36% of one core over 5 minutes", "mostly connector github (heinzel-github)"),
-        ("github", "heinzel-github, 18% of one core"),
-        ("org.attention", "core, 7.6% of one core"),
-        ("hz heads.web", "core, 4.8% of one core"),
-        ("hz web, pid 48213", "2 children, 14 threads, 312 MB memory"),
-    ]
-    assert widget.items[0].tone == "neutral"
+def _views(widget: WidgetViews | None) -> tuple[GraphicWidget, ListWidget]:
+    assert widget is not None
+    graphic, facts = (view.widget for view in widget.views)
+    assert isinstance(graphic, GraphicWidget)
+    assert isinstance(facts, ListWidget)
+    return graphic, facts
 
 
-def test_the_widget_text_fits_the_card_and_warns_when_busy():
+def test_the_widget_is_a_graphic_with_a_share_bar_and_a_list_of_facts():
+    graphic, facts = _views(_activity.widget_for(_activity.overview(_report(), 300, None)))
+    assert (graphic.label, graphic.value, graphic.caption) == ("hz web, over 5 minutes", "36%", "of one core")
+    assert graphic.detail is not None
+    assert graphic.detail.startswith("hz web uses 36% of one core")
+    assert graphic.shares is not None
+    assert graphic.shares.segments[0].label == "github"
+    assert graphic.shares.segments[0].detail == "heinzel-github"
+    assert 0.9 <= sum(segment.share for segment in graphic.shares.segments) <= 1.001
+    rows = [(item.text, item.detail) for item in facts.items]
+    assert rows[0] == ("hz web, pid 48213", "2 children, 14 threads, 312 MB memory")
+    assert ("github", "heinzel-github, 18% of one core") in rows
+
+
+def test_the_share_bar_folds_the_rest_into_others():
     process = _web()
-    hot = process.windows[1].model_copy(update={"cpu_percent": 120.0})
+    window = process.windows[1]
+    many = [
+        window.buckets[0].model_copy(update={"name": f"job{n}", "share": 0.1, "cpu_percent": 3.6}) for n in range(10)
+    ]
+    process = process.model_copy(update={"windows": [window.model_copy(update={"buckets": many})]})
+    graphic, _ = _views(_activity.widget_for(_activity.overview(ActivityReport(processes=[process]), 300, None)))
+    assert graphic.shares is not None
+    labels = [segment.label for segment in graphic.shares.segments]
+    assert labels == ["job0", "job1", "job2", "job3", "6 others"]
+    assert graphic.shares.segments[-1].share == pytest.approx(0.6)
+
+
+def test_a_graphic_with_over_one_core_says_cores_and_warns():
+    process = _web()
+    hot = process.windows[1].model_copy(update={"cpu_percent": 142.0})
     result = _activity.overview(ActivityReport(processes=[process.model_copy(update={"windows": [hot]})]), 300, None)
-    widget = _activity.widget_for(result)
-    assert widget is not None
-    assert widget.items[0].tone == "warn"
-    assert all(len(item.text) <= 80 for item in widget.items)
+    graphic, facts = _views(_activity.widget_for(result))
+    assert (graphic.value, graphic.caption, graphic.tone) == ("1.4 cores", "142% of one core", "warn")
+    assert facts.items[1].tone == "warn"
+    assert all(len(item.text) <= 80 for item in facts.items)
 
 
-def test_the_widget_of_a_paused_sampler_names_no_buckets():
+def test_the_widget_of_a_paused_sampler_has_no_bar_and_no_buckets():
     result = _activity.overview(ActivityReport(processes=[_with(_web(), state="paused")]), 300, None)
-    widget = _activity.widget_for(result)
-    assert widget is not None
-    assert len(widget.items) == 2
-    assert widget.items[0].text.startswith("Sampling is paused for hz web")
-    assert widget.items[1].text == "hz web, pid 48213"
+    graphic, facts = _views(_activity.widget_for(result))
+    assert (graphic.value, graphic.shares) == ("Paused", None)
+    assert facts.items[0].text == "hz web, pid 48213"
+    assert len(facts.items) == 2
+    assert facts.items[1].text.startswith("Sampling is paused for hz web")
 
 
 def test_no_widget_without_a_process():

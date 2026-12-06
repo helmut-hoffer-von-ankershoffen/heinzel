@@ -10,7 +10,7 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import Check, ListEntry, ListWidget, Status
+from heinzel import Check, GraphicWidget, ListEntry, ListWidget, Status, WidgetView, WidgetViews
 from heinzel.services.core._activity import activity_report
 from heinzel.services.core._activity_recorder import label
 from heinzel.spec._activity import (
@@ -20,7 +20,7 @@ from heinzel.spec._activity import (
     ProcessActivity,
     WindowSeconds,
 )
-from heinzel.spec._contributions import MAX_TEXT, Tone
+from heinzel.spec._contributions import MAX_TEXT, MAX_VALUE, ShareBar, ShareSegment, Tone
 
 QUIET_BELOW = 10.0
 """Percent of one core under which a process is called quiet."""
@@ -30,6 +30,10 @@ CHECK_WINDOW: WindowSeconds = 300
 DEFAULT_WINDOW: WindowSeconds = 300
 TOP = 3
 """Buckets the Doctor check detail and the Today widget name."""
+SHARE_NAMED = 4
+"""Buckets a share bar names before it folds the rest into `N others`."""
+ONE_CORE = 100.0
+"""Percent of one core above which a figure is also said in cores."""
 TABLE_BUCKETS = 8
 NO_DATA = "Process activity is not available: no long-lived hz process has reported yet."
 
@@ -231,20 +235,64 @@ def _clip(text: str) -> str:
     return text if len(text) <= MAX_TEXT else text[: MAX_TEXT - 1] + "…"
 
 
-def widget_for(result: ActivityOverview) -> ListWidget | None:
-    """The Today list: the verdict, the top three buckets and the process line; nothing when no process reports."""
+def _short(text: str) -> str:
+    return text if len(text) <= MAX_VALUE else text[: MAX_VALUE - 1] + "…"
+
+
+def _shares(window: ActivityWindow) -> ShareBar | None:
+    """The stacked bar: the busiest buckets, then one `N others` part; nothing when no bucket has time."""
+    buckets = [b for b in ranked(window) if b.share > 0]
+    if not buckets:
+        return None
+    named, rest = buckets[:SHARE_NAMED], buckets[SHARE_NAMED:]
+    if len(rest) == 1:  # one rest bucket is shown as itself, not as "1 others"
+        named, rest = buckets[: SHARE_NAMED + 1], []
+    segments: list[ShareSegment] = []
+    seen: set[str] = set()
+    for bucket in named:
+        label = _short(bucket.name.removeprefix("library "))
+        if label in seen:
+            label = _short(f"{bucket.kind} {bucket.name}")
+        seen.add(label)
+        segments.append(ShareSegment(label=label, share=bucket.share, detail=_short(bucket.plugin or bucket.kind)))
+    if rest:
+        segments.append(ShareSegment(label=f"{len(rest)} others", share=min(1.0, sum(b.share for b in rest))))
+    words = ", ".join(f"{segment.label} {segment.share * 100:.0f}%" for segment in segments)
+    return ShareBar(summary=_clip(f"Share of CPU time: {words}"), segments=segments)
+
+
+def _cores(value: float) -> tuple[str, str]:
+    """The big figure and what it counts: `36%` of one core, or `1.4 cores`."""
+    if value > ONE_CORE:
+        return f"{value / 100:.1f} cores", f"{value:.0f}% of one core"
+    return percent(value), "of one core"
+
+
+def widget_for(result: ActivityOverview) -> WidgetViews | None:
+    """The Today card: a graphic with the verdict and the share bar, and the process facts; none without a process."""
     top = busiest(result.report, result.window)
     if top is None:
         return None
     window = window_of(top, result.window)
     tone: Tone = "warn" if window is not None and window.cpu_percent > DEGRADED_ABOVE else "neutral"
-    lead, _, rest = result.verdict.partition(", mostly ")
+    sampled = window is not None and top.sampler.state in {"running", "slowed"}
+    value, caption = _cores(window.cpu_percent) if window is not None and sampled else ("Off", "No CPU figures")
+    if top.sampler.state == "paused":
+        value = "Paused"
+    graphic = GraphicWidget(
+        label=_clip(f"{process_name(top)}, over {span(result.window)}"),
+        value=_short(value),
+        caption=_clip(caption),
+        detail=_clip(result.verdict),
+        icon="activity",
+        shares=_shares(window) if window is not None and sampled else None,
+        tone=tone,
+    )
     items = [
-        ListEntry(text=_clip(lead), detail=_clip(f"mostly {rest.rstrip('.')}") if rest else None, tone=tone)
-        if rest
-        else ListEntry(text=_clip(result.verdict), tone=tone)
+        ListEntry(text=_clip(f"{process_name(top)}, pid {top.facts.pid}"), detail=_clip(_process_line(top))),
+        ListEntry(text=_clip(result.verdict), tone=tone),
     ]
-    if window is not None and top.sampler.state in {"running", "slowed"}:
+    if sampled and window is not None:
         items.extend(
             ListEntry(
                 text=_clip(bucket.name),
@@ -252,11 +300,14 @@ def widget_for(result: ActivityOverview) -> ListWidget | None:
             )
             for bucket in ranked(window)[:TOP]
         )
-    facts = top.facts
-    items.append(
-        ListEntry(
-            text=_clip(f"{process_name(top)}, pid {facts.pid}"),
-            detail=_clip(f"{facts.children} children, {facts.threads} threads, {facts.rss_mb:.0f} MB memory"),
-        )
+    return WidgetViews(
+        views=[
+            WidgetView(id="share", label="Where the CPU time goes", widget=graphic),
+            WidgetView(id="process", label="Process", widget=ListWidget(title="Process activity", items=items)),
+        ]
     )
-    return ListWidget(title="Process activity", items=items)
+
+
+def _process_line(process: ProcessActivity) -> str:
+    facts = process.facts
+    return f"{facts.children} children, {facts.threads} threads, {facts.rss_mb:.0f} MB memory"

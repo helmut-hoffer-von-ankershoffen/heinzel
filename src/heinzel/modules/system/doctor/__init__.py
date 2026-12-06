@@ -11,7 +11,7 @@ from rich.console import RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import Check, HealthLet, HeinzelError, Kernel, ListWidget, Module, Settings, Status, __version__
+from heinzel import Check, HealthLet, HeinzelError, Kernel, Module, Settings, Status, WidgetViews, __version__
 from heinzel.kernel import ReleaseCache
 from heinzel.kernel.install._tool_python import PythonNeed, managed_root
 from heinzel.kernel.install._uv_locate import find_uv
@@ -95,8 +95,8 @@ def activity(
 
 
 @module.widget(source="activity", name="process-activity", refresh="1m", order=610)
-def process_activity(result: _activity.ActivityOverview) -> ListWidget | None:
-    """Today: the verdict, the three busiest kinds of work and the process line."""
+def process_activity(result: _activity.ActivityOverview) -> WidgetViews | None:
+    """Today: the verdict with where the CPU time goes as one bar, and the process facts as a second view."""
     return _activity.widget_for(result)
 
 
