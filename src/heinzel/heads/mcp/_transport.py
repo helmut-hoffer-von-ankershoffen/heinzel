@@ -10,6 +10,8 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING, Literal
 
+from heinzel.services.core._activity import sampling
+
 if TYPE_CHECKING:
     from types import ModuleType
 
@@ -47,11 +49,14 @@ def serve(  # noqa: PLR0913 - one parameter per option of `hz system serve mcp`
     if chat is not None and transport != "stdio":
         msg = "A chat's tools are served over stdio only, never on a port."
         raise mcp.HeinzelError(msg)
-    if transport == "stdio":
-        mcp.build(mcp.boot(), transport, chat=chat, chat_tools=chat_tools).run("stdio")
-        return
-    server, security = mcp.http_server(mcp.boot(), host, expose=expose, allowed_hosts=allowed_hosts, tokens=tokens)
-    server.run("streamable-http", host=host, port=port, transport_security=security)
+    kernel = mcp.boot()
+    # A long-lived process: it shows where its CPU time goes, unless that is switched off (ADR 0184).
+    with sampling("mcp", kernel.settings.state_dir, enabled=kernel.settings.activity_sampling):
+        if transport == "stdio":
+            mcp.build(kernel, transport, chat=chat, chat_tools=chat_tools).run("stdio")
+            return
+        server, security = mcp.http_server(kernel, host, expose=expose, allowed_hosts=allowed_hosts, tokens=tokens)
+        server.run("streamable-http", host=host, port=port, transport_security=security)
 
 
 def http_server(

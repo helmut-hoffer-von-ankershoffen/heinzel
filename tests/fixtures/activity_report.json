@@ -1,0 +1,445 @@
+{
+  "processes": [
+    {
+      "facts": {
+        "role": "web",
+        "name": "hz",
+        "pid": 48213,
+        "parent_pid": 1,
+        "parent_name": "launchd",
+        "started_at": "2026-12-06T07:12:04Z",
+        "uptime_seconds": 10260.0,
+        "threads": 14,
+        "children": 2,
+        "top_children": [
+          "git",
+          "node"
+        ],
+        "rss_mb": 312.4,
+        "peak_rss_mb": 401.9,
+        "open_files": 87
+      },
+      "windows": [
+        {
+          "seconds": 60,
+          "covered_seconds": 60,
+          "cpu_percent": 45.5,
+          "buckets": [
+            {
+              "kind": "connector",
+              "name": "github",
+              "plugin": "heinzel-github",
+              "cpu_percent": 22.0,
+              "share": 0.484
+            },
+            {
+              "kind": "operation",
+              "name": "org.attention",
+              "plugin": null,
+              "cpu_percent": 9.5,
+              "share": 0.209
+            },
+            {
+              "kind": "internal",
+              "name": "hz heads.web",
+              "plugin": null,
+              "cpu_percent": 6.0,
+              "share": 0.132
+            },
+            {
+              "kind": "library",
+              "name": "library httpx",
+              "plugin": null,
+              "cpu_percent": 4.2,
+              "share": 0.092
+            },
+            {
+              "kind": "native",
+              "name": "native/unattributed",
+              "plugin": null,
+              "cpu_percent": 2.1,
+              "share": 0.046
+            },
+            {
+              "kind": "internal",
+              "name": "diagnostics (this view)",
+              "plugin": null,
+              "cpu_percent": 0.3,
+              "share": 0.007
+            }
+          ],
+          "heads": [
+            {
+              "head": "rest",
+              "cpu_percent": 31.5,
+              "share": 0.692
+            },
+            {
+              "head": "mcp",
+              "cpu_percent": 4.0,
+              "share": 0.088
+            },
+            {
+              "head": "other",
+              "cpu_percent": 10.0,
+              "share": 0.22
+            }
+          ]
+        },
+        {
+          "seconds": 300,
+          "covered_seconds": 300,
+          "cpu_percent": 36.4,
+          "buckets": [
+            {
+              "kind": "connector",
+              "name": "github",
+              "plugin": "heinzel-github",
+              "cpu_percent": 17.6,
+              "share": 0.484
+            },
+            {
+              "kind": "operation",
+              "name": "org.attention",
+              "plugin": null,
+              "cpu_percent": 7.6,
+              "share": 0.209
+            },
+            {
+              "kind": "internal",
+              "name": "hz heads.web",
+              "plugin": null,
+              "cpu_percent": 4.8,
+              "share": 0.132
+            },
+            {
+              "kind": "library",
+              "name": "library httpx",
+              "plugin": null,
+              "cpu_percent": 3.4,
+              "share": 0.092
+            },
+            {
+              "kind": "native",
+              "name": "native/unattributed",
+              "plugin": null,
+              "cpu_percent": 1.7,
+              "share": 0.046
+            },
+            {
+              "kind": "internal",
+              "name": "diagnostics (this view)",
+              "plugin": null,
+              "cpu_percent": 0.2,
+              "share": 0.007
+            }
+          ],
+          "heads": [
+            {
+              "head": "rest",
+              "cpu_percent": 25.2,
+              "share": 0.692
+            },
+            {
+              "head": "mcp",
+              "cpu_percent": 3.2,
+              "share": 0.088
+            },
+            {
+              "head": "other",
+              "cpu_percent": 8.0,
+              "share": 0.22
+            }
+          ]
+        },
+        {
+          "seconds": 3600,
+          "covered_seconds": 3600,
+          "cpu_percent": 15.9,
+          "buckets": [
+            {
+              "kind": "connector",
+              "name": "github",
+              "plugin": "heinzel-github",
+              "cpu_percent": 7.7,
+              "share": 0.484
+            },
+            {
+              "kind": "operation",
+              "name": "org.attention",
+              "plugin": null,
+              "cpu_percent": 3.3,
+              "share": 0.209
+            },
+            {
+              "kind": "internal",
+              "name": "hz heads.web",
+              "plugin": null,
+              "cpu_percent": 2.1,
+              "share": 0.132
+            },
+            {
+              "kind": "library",
+              "name": "library httpx",
+              "plugin": null,
+              "cpu_percent": 1.5,
+              "share": 0.092
+            },
+            {
+              "kind": "native",
+              "name": "native/unattributed",
+              "plugin": null,
+              "cpu_percent": 0.7,
+              "share": 0.046
+            },
+            {
+              "kind": "internal",
+              "name": "diagnostics (this view)",
+              "plugin": null,
+              "cpu_percent": 0.1,
+              "share": 0.007
+            }
+          ],
+          "heads": [
+            {
+              "head": "rest",
+              "cpu_percent": 11.0,
+              "share": 0.692
+            },
+            {
+              "head": "mcp",
+              "cpu_percent": 1.4,
+              "share": 0.088
+            },
+            {
+              "head": "other",
+              "cpu_percent": 3.5,
+              "share": 0.22
+            }
+          ]
+        }
+      ],
+      "sampler": {
+        "state": "running",
+        "interval_ms": 100,
+        "overhead_percent": 0.3,
+        "precision": "exact"
+      },
+      "sampled_at": "2026-12-06T10:03:04Z"
+    },
+    {
+      "facts": {
+        "role": "daemon",
+        "name": "hz",
+        "pid": 48190,
+        "parent_pid": 1,
+        "parent_name": "launchd",
+        "started_at": "2026-12-06T09:59:40Z",
+        "uptime_seconds": 204.0,
+        "threads": 6,
+        "children": 1,
+        "top_children": [
+          "python3.15"
+        ],
+        "rss_mb": 148.0,
+        "peak_rss_mb": null,
+        "open_files": null
+      },
+      "windows": [
+        {
+          "seconds": 60,
+          "covered_seconds": 60,
+          "cpu_percent": 19.0,
+          "buckets": [
+            {
+              "kind": "job",
+              "name": "org:calendar-reminders",
+              "plugin": null,
+              "cpu_percent": 3.1,
+              "share": 0.163
+            },
+            {
+              "kind": "job",
+              "name": "org:digest",
+              "plugin": null,
+              "cpu_percent": 11.0,
+              "share": 0.579
+            },
+            {
+              "kind": "connector",
+              "name": "calendar",
+              "plugin": "heinzel-calendar",
+              "cpu_percent": 2.4,
+              "share": 0.126
+            },
+            {
+              "kind": "internal",
+              "name": "hz modules.system.daemon",
+              "plugin": null,
+              "cpu_percent": 1.2,
+              "share": 0.063
+            },
+            {
+              "kind": "library",
+              "name": "library pydantic",
+              "plugin": null,
+              "cpu_percent": 0.6,
+              "share": 0.032
+            },
+            {
+              "kind": "native",
+              "name": "native/unattributed",
+              "plugin": null,
+              "cpu_percent": 0.4,
+              "share": 0.021
+            }
+          ],
+          "heads": [
+            {
+              "head": "scheduler",
+              "cpu_percent": 18.5,
+              "share": 0.974
+            },
+            {
+              "head": "cli",
+              "cpu_percent": 0.5,
+              "share": 0.026
+            }
+          ]
+        },
+        {
+          "seconds": 300,
+          "covered_seconds": 204,
+          "cpu_percent": 17.1,
+          "buckets": [
+            {
+              "kind": "job",
+              "name": "org:calendar-reminders",
+              "plugin": null,
+              "cpu_percent": 2.8,
+              "share": 0.163
+            },
+            {
+              "kind": "job",
+              "name": "org:digest",
+              "plugin": null,
+              "cpu_percent": 9.9,
+              "share": 0.579
+            },
+            {
+              "kind": "connector",
+              "name": "calendar",
+              "plugin": "heinzel-calendar",
+              "cpu_percent": 2.2,
+              "share": 0.126
+            },
+            {
+              "kind": "internal",
+              "name": "hz modules.system.daemon",
+              "plugin": null,
+              "cpu_percent": 1.1,
+              "share": 0.063
+            },
+            {
+              "kind": "library",
+              "name": "library pydantic",
+              "plugin": null,
+              "cpu_percent": 0.5,
+              "share": 0.032
+            },
+            {
+              "kind": "native",
+              "name": "native/unattributed",
+              "plugin": null,
+              "cpu_percent": 0.4,
+              "share": 0.021
+            }
+          ],
+          "heads": [
+            {
+              "head": "scheduler",
+              "cpu_percent": 16.6,
+              "share": 0.971
+            },
+            {
+              "head": "cli",
+              "cpu_percent": 0.5,
+              "share": 0.029
+            }
+          ]
+        },
+        {
+          "seconds": 3600,
+          "covered_seconds": 204,
+          "cpu_percent": 17.1,
+          "buckets": [
+            {
+              "kind": "job",
+              "name": "org:calendar-reminders",
+              "plugin": null,
+              "cpu_percent": 2.8,
+              "share": 0.163
+            },
+            {
+              "kind": "job",
+              "name": "org:digest",
+              "plugin": null,
+              "cpu_percent": 9.9,
+              "share": 0.579
+            },
+            {
+              "kind": "connector",
+              "name": "calendar",
+              "plugin": "heinzel-calendar",
+              "cpu_percent": 2.2,
+              "share": 0.126
+            },
+            {
+              "kind": "internal",
+              "name": "hz modules.system.daemon",
+              "plugin": null,
+              "cpu_percent": 1.1,
+              "share": 0.063
+            },
+            {
+              "kind": "library",
+              "name": "library pydantic",
+              "plugin": null,
+              "cpu_percent": 0.5,
+              "share": 0.032
+            },
+            {
+              "kind": "native",
+              "name": "native/unattributed",
+              "plugin": null,
+              "cpu_percent": 0.4,
+              "share": 0.021
+            }
+          ],
+          "heads": [
+            {
+              "head": "scheduler",
+              "cpu_percent": 16.6,
+              "share": 0.971
+            },
+            {
+              "head": "cli",
+              "cpu_percent": 0.5,
+              "share": 0.029
+            }
+          ]
+        }
+      ],
+      "sampler": {
+        "state": "slowed",
+        "interval_ms": 200,
+        "overhead_percent": 1.1,
+        "precision": "estimated"
+      },
+      "sampled_at": "2026-12-06T10:03:01Z"
+    }
+  ],
+  "problems": [
+    "The snapshot of process 47002 is stale and was left out."
+  ]
+}
