@@ -126,6 +126,34 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         return (pair[0], pair[1])
     }
 
+    /// Whether the preview feature `push_notices` is on, asked over the page's paired connection like the countdown
+    /// credential; nil when it cannot be asked.
+    func pushFeatureOn() async -> Bool? {
+        guard isSelected(), let workspace, workspace.url.map(endpoint.owns) == true else { return nil }
+        let value = try? await workspace.callAsyncJavaScript("""
+            if (location.origin !== new URL(origin).origin) return null;
+            const device = localStorage.getItem('hz.device');
+            if (!device) return null;
+            const response = await fetch('/api/system/notify/push', {
+                headers: { Authorization: `Bearer ${device}` }, redirect: 'error',
+                credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(5000)
+            });
+            if (!response.ok) return null;
+            const body = await response.json();
+            return body.feature === true;
+            """, arguments: ["origin": endpoint.origin.absoluteString], in: nil, contentWorld: .defaultClient)
+        guard self.workspace === workspace else { return nil }
+        return value as? Bool
+    }
+
+    /// Loads one Settings section of the selected workspace, for example `notifications` or `hz`.
+    func openSettings(_ section: String) {
+        guard let workspace, var parts = URLComponents(url: endpoint.origin, resolvingAgainstBaseURL: false) else { return }
+        parts.path = "/"
+        parts.queryItems = [URLQueryItem(name: "settings", value: section)]
+        if let url = parts.url, endpoint.owns(url) { workspace.load(URLRequest(url: url)) }
+    }
+
     var countdownEndpoint: Endpoint { endpoint }
     #endif
 

@@ -11,12 +11,58 @@ struct CountdownConnection: Sendable {
     let workspaceID: String
 }
 
+/// Why this Mac cannot answer from the window, and what to do about it (design D3).
+enum CountdownSetup: Equatable, Sendable {
+    /// This build has no push keychain group, so it can never hold a key.
+    case noBuildKeychain
+    /// The preview feature `push_notices` is off in the workspace.
+    case featureOff
+    /// No "Push to this device" for this workspace yet.
+    case notRegistered
+    /// Registered, but the paired page did not register a key.
+    case noKey
+    /// hz answered 401 or 403 to a signed act.
+    case keyRefused
+    /// No workspace is open to answer through.
+    case workspaceClosed
+
+    var line: String {
+        switch self {
+        case .noBuildKeychain: "This build of Heinzel can't answer from here. Use a TestFlight or App Store build."
+        case .featureOff: "To answer from this Mac, switch on the preview feature push_notices."
+        case .notRegistered: "To answer from this Mac, switch on Push to this device."
+        case .noKey: "One more step: reload the workspace so this Mac can answer."
+        case .keyRefused: "hz no longer accepts this Mac's key. Switch Push to this device off and on again."
+        case .workspaceClosed: "Open this workspace in Heinzel to answer."
+        }
+    }
+
+    /// The one button under the line; nil where there is nothing to open.
+    var button: String? {
+        switch self {
+        case .noBuildKeychain: nil
+        case .featureOff: "Open feature settings"
+        case .notRegistered, .keyRefused: "Open Notifications settings"
+        case .noKey: "Reload workspace"
+        case .workspaceClosed: "Open Heinzel"
+        }
+    }
+}
+
+/// Whether this Mac can answer now: with a key, or the one reason it cannot.
+enum CountdownAnswers {
+    case ready(DeviceActionSigner)
+    case needs(CountdownSetup)
+}
+
 struct CountdownWiring {
     /// The selected workspace, or nil while there is none or the feature is off.
     var connection: @MainActor () async -> CountdownConnection?
-    /// The device's action key, or nil while this Mac has none; then no act is sent.
-    var signer: @MainActor () async -> DeviceActionSigner?
+    /// The device's action key, or the reason there is none; then no act is sent.
+    var signer: @MainActor () async -> CountdownAnswers
     var open: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Brings the workspace forward at the place that fixes `setup`.
+    var openSetup: @MainActor (CountdownSetup) -> Void = { _ in }
 }
 
 // MARK: - Form and place
@@ -44,7 +90,9 @@ enum CountdownForm: String, CaseIterable {
         } else if shown.stage == 1 {
             form = .grown
         } else {
-            form = shown.stage == 2 || object.mode != .free ? .top : .centre
+            // Late for the next meeting somebody waits: as before a meeting, in the middle.
+            let late = object.mode == .meetFollow && shown.stage == 5
+            form = shown.stage == 2 || (object.mode != .free && !late) ? .top : .centre
         }
         return form == .pill && opened ? .grown : form
     }
@@ -109,16 +157,26 @@ final class CountdownModel {
     /// The message hz prepared for the open choice; nothing is sent until `send`.
     private(set) var draft: AttentionDraft?
     private(set) var busy = false
+    /// The small line under the row. Gone when the object's revision changes or after `problemLife` seconds.
     private(set) var problem: String?
+    /// Why this Mac cannot answer, worked out at each poll and after each refused act; nil: it can.
+    private(set) var setup: CountdownSetup?
     private(set) var opened = false
     private(set) var hiddenAt: Date?
+    /// This countdown's sound as set on this Mac; it holds until hz's object says the same or the object changes.
+    private(set) var localMute: (id: String, on: Bool)?
+    /// Objects put away on this Mac alone, because no key could tell hz.
+    private(set) var skippedLocally: Set<String> = []
     var locked = false
     var inCall = false
 
     private let wiring: CountdownWiring
     private let clock: () -> Date
     private var request = 0
-    private var pendingMute: Bool?
+    private var problemAt: Date?
+    private var keyRefused = false
+
+    static let problemLife: TimeInterval = 8
 
     init(wiring: CountdownWiring, clock: @escaping () -> Date = Date.init) {
         self.wiring = wiring
@@ -134,15 +192,32 @@ final class CountdownModel {
         now = clock()
         if let object, now.timeIntervalSince1970 >= Double(object.target) + Self.stale { apply(nil) }
         if hiddenAt != nil && !hiddenUntilNextStep { hiddenAt = nil }
+        if let problemAt, now.timeIntervalSince(problemAt) >= Self.problemLife { say(nil) }
+    }
+
+    private func say(_ words: String?) {
+        problem = words
+        problemAt = words == nil ? nil : clock()
     }
 
     var presentation: AttentionPresentation? {
         guard var object else { return nil }
-        if let pendingMute { object = object.with(muted: pendingMute) }
+        if let localMute, localMute.id == object.id { object = object.with(muted: localMute.on) }
         return AttentionPresentation(object, now: now, macLocked: locked)
     }
 
-    var muted: Bool { pendingMute ?? object?.muted ?? false }
+    var muted: Bool {
+        guard let object else { return false }
+        if let localMute, localMute.id == object.id { return localMute.on }
+        return object.muted
+    }
+
+    /// The sound icon is shown only where it does something: this Mac sounds for the object (before a meeting, not
+    /// quiet), or a key is ready and hz can silence the iPhone.
+    var showsSound: Bool {
+        guard let object, presentation?.live == true else { return false }
+        return (object.mode == .free && object.quiet != true) || (setup == nil && object.allows(.mute))
+    }
 
     var form: CountdownForm? {
         guard let object, let presentation else { return nil }
@@ -166,7 +241,7 @@ final class CountdownModel {
     /// Live, but put away: the menu bar item counts instead.
     var away: Bool {
         guard let object, presentation?.live == true else { return false }
-        return object.skip || hiddenUntilNextStep
+        return object.skip || skippedLocally.contains(object.id) || hiddenUntilNextStep
     }
 
     var windowShown: Bool { object != nil && !locked && !away }
@@ -178,9 +253,13 @@ final class CountdownModel {
         if next?.id != object?.id {
             hiddenAt = nil
             opened = false
-            problem = nil
+            say(nil)
             dismiss()
+        } else if next?.rev != object?.rev {
+            say(nil)
         }
+        if let held = localMute, next?.id != held.id || next?.muted == held.on { localMute = nil }
+        if let next { skippedLocally = skippedLocally.filter { $0 == next.id } } else { skippedLocally = [] }
         object = next
         if presentation?.live != true { dismiss() }
     }
@@ -206,7 +285,28 @@ final class CountdownModel {
     /// From the menu bar: bring a put-away window back.
     func show() async {
         hiddenAt = nil
-        if let object, object.skip { await act(.skip(object, on: false)) }
+        guard let object else { return }
+        skippedLocally.remove(object.id)
+        if object.skip { await act(.skip(object, on: false)) }
+    }
+
+    /// The button under a setup line: opens the place that fixes it.
+    func openSetup() {
+        if let setup { wiring.openSetup(setup) }
+    }
+
+    /// Works out whether this Mac can answer, before any click.
+    func updateSetup(_ connection: CountdownConnection?) async {
+        guard connection != nil else {
+            if object != nil { setup = .workspaceClosed }
+            return
+        }
+        switch await wiring.signer() {
+        case .needs(let reason):
+            keyRefused = false
+            setup = reason
+        case .ready: setup = keyRefused ? .keyRefused : nil
+        }
     }
 
     func dismiss() {
@@ -221,19 +321,39 @@ final class CountdownModel {
     func skip() async {
         guard let object else { return }
         dismiss()
-        await act(.skip(object, on: true))
+        // At once on this Mac; hz is told too where a key is ready.
+        skippedLocally.insert(object.id)
+        await updateSetup(await wiring.connection())
+        if setup == nil { await act(.skip(object, on: true)) }
     }
 
+    /// The sound of this one countdown. Works at once on this Mac; hz is told too where a key is ready, so the
+    /// iPhone goes quiet as well. A second click toggles again; only the newest value is sent.
     func toggleMute() async {
-        guard let object, pendingMute == nil else { return }
-        let next = !object.muted
-        pendingMute = next
-        await act(.mute(object, on: next))
-        pendingMute = nil
+        guard let object else { return }
+        let next = !muted
+        localMute = (object.id, next)
+        say(nil)
+        await updateSetup(await wiring.connection())
+        guard setup == nil else {
+            if next { say("Muted on this Mac only.") }
+            return
+        }
+        let sent = await act(.mute(object, on: next))
+        guard localMute?.on == next else { return }
+        if sent == nil, next, self.object?.id == object.id, self.object?.muted != next { say("Muted on this Mac only.") }
     }
 
     func goNext() async { if let object { await act(.goNext(object)) } }
-    func ended() async { if let object { await act(.ended(object)) } }
+    /// The meeting is over: the window closes on this Mac at once and stays closed for this object, key or not.
+    /// hz is told too where a key and a connection exist.
+    func ended() async {
+        guard let object else { return }
+        dismiss()
+        skippedLocally.insert(object.id)
+        await updateSetup(await wiring.connection())
+        if setup == nil { await act(.ended(object)) } else { say("Not sent to your other devices.") }
+    }
 
     func join() async {
         guard let object else { return }
@@ -292,16 +412,16 @@ final class CountdownModel {
         guard let response = await act(.approve(object, draft)) else { return }
         // A choice made meanwhile is not this one's to close.
         guard asked == request else { return }
-        if response.confirms(draft) { dismiss() } else { problem = "Not confirmed. Check, then choose again." }
+        if response.confirms(draft) { dismiss() } else { say(Self.unconfirmed) }
     }
 
     @discardableResult
     private func act(_ action: AttentionAction) async -> AttentionResponse? {
-        problem = nil
-        guard let connection = await wiring.connection(), let signer = await wiring.signer() else {
-            problem = "This Mac can't answer yet."
-            return nil
-        }
+        say(nil)
+        let connection = await wiring.connection()
+        await updateSetup(connection)
+        // The setup line says what is missing; no click is sent into a refusal.
+        guard let connection, setup == nil, case .ready(let signer) = await wiring.signer() else { return nil }
         switch await connection.client.act(action, signer: signer) {
         case .done(let response):
             apply(response.object)
@@ -310,27 +430,42 @@ final class CountdownModel {
             apply(response.object)
             // A draft is for one revision only.
             dismiss()
-            problem = "It changed. Choose again."
+            say("It changed. Choose again.")
         case .notSent(let response):
             apply(response.object)
             // hz keeps the draft: it stays on screen, to be sent again or cancelled.
             draft = response.draft ?? draft
-            problem = response.error ?? "Not sent."
+            say(response.error ?? "Not sent.")
         case .unknown:
             await refresh()
-        case .refused:
-            problem = "hz refused that."
+        case .refused(let status):
+            switch status {
+            case 401, 403:
+                keyRefused = true
+                setup = .keyRefused
+            case 429, 503: say("hz is busy. Try again in a moment.")
+            default: say("That didn't work (hz answered \(status)).")
+            }
+            await refresh()
+        case .unreachable:
+            // Approving may have reached hz: only there it is not known.
+            say(action.act == .approve ? Self.unconfirmed : "Can't reach hz right now. Nothing was sent.")
             await refresh()
         case .unconfirmed:
-            problem = "Not confirmed. Check, then choose again."
+            say(Self.unconfirmed)
             await refresh()
         }
         return nil
     }
 
+    private static let unconfirmed = "Not confirmed. Check, then choose again."
+
     /// Reads once. Offline keeps what is shown, since the clock still counts.
     func refresh() async {
-        guard let connection = await wiring.connection() else { return apply(nil) }
+        let connection = await wiring.connection()
+        await updateSetup(connection)
+        // The workspace is closed or the feature is off: what is shown keeps counting until hz would drop it.
+        guard let connection else { return }
         switch await connection.client.read(token: connection.token, workspaceID: connection.workspaceID) {
         case .received(let response): apply(response.object)
         case .off, .rejected: apply(nil)
@@ -529,7 +664,7 @@ struct CountdownView: View {
                         HStack(spacing: 9) {
                             gnome
                             VStack(alignment: .leading, spacing: 1) {
-                                Text("\(Text(object.speaker.name).bold()) · \(shown.line)")
+                                Text("\(Text(object.speaker.name).bold()) · \(shown.headline)")
                                     .font(.system(size: 13.5))
                                 Text(shown.detail).font(.system(size: 12)).foregroundStyle(palette.sub)
                             }
@@ -545,6 +680,8 @@ struct CountdownView: View {
                 }
                 if let choice = model.choice {
                     choices(choice, object, shown)
+                } else if let setup = model.setup {
+                    setupRow(setup)
                 } else {
                     row(object)
                 }
@@ -557,13 +694,17 @@ struct CountdownView: View {
 
     private var icons: some View {
         HStack(spacing: 4) {
-            icon(model.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", label: model.muted ? "Unmute" : "Mute",
-                 on: model.muted) { Task { await model.toggleMute() } }
+            if model.showsSound {
+                icon(model.muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                     label: model.muted ? "Unmute this countdown" : "Mute this countdown",
+                     value: model.muted ? "Muted" : "Sound on", on: model.muted) { Task { await model.toggleMute() } }
+            }
             icon("xmark", label: "Hide", on: false) { model.close() }
         }
     }
 
-    private func icon(_ symbol: String, label: String, on: Bool, action: @escaping () -> Void) -> some View {
+    private func icon(_ symbol: String, label: String, value: String? = nil, on: Bool,
+                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
@@ -575,6 +716,7 @@ struct CountdownView: View {
         .buttonStyle(.plain)
         .help(label)
         .accessibilityLabel(label)
+        .accessibilityValue(value ?? "")
     }
 
     private enum Weight { case plain, go, warn }
@@ -587,6 +729,15 @@ struct CountdownView: View {
                 fill: weight == .go ? hat : weight == .warn ? CountdownPalette.red : palette.button,
                 text: weight == .plain ? palette.ink : .white))
             .disabled(!enabled || model.busy)
+    }
+
+    /// Instead of buttons that cannot work: what is missing and, where there is one, the way to fix it.
+    private func setupRow(_ setup: CountdownSetup) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(setup.line).font(.system(size: 12.5)).foregroundStyle(palette.sub)
+                .fixedSize(horizontal: false, vertical: true)
+            if let title = setup.button { button(title, .go) { model.openSetup() } }
+        }
     }
 
     /// The one button row; only what hz offers.
@@ -605,11 +756,11 @@ struct CountdownView: View {
                 if object.allows(.late) { button("Running late") { await model.preview(.late) } }
                 if object.allows(.decline) { button("Can't attend") { await model.preview(.decline) } }
             }
-            if object.mode == .meetNone && object.allows(.ended) { button("Ended", .go) { await model.ended() } }
+            if object.mode == .meetNone && object.allows(.ended) { button("Meeting ended", .go) { await model.ended() } }
             if object.mode == .meetFollow && object.allows(.gonext) { button("Go to next", .go) { await model.goNext() } }
             // A meeting with nobody to tell has no next one to go to.
             if object.mode == .meetFollow && !object.allows(.gonext) && object.allows(.ended) {
-                button("Ended", .go) { await model.ended() }
+                button("Meeting ended", .go) { await model.ended() }
             }
             if (object.mode == .meetNone || object.mode == .meetFollow) && object.allows(.extend) {
                 button(object.mode == .meetFollow ? "Stay longer" : "Extend") { await model.preview(.extend) }
@@ -624,8 +775,8 @@ struct CountdownView: View {
         switch choice {
         case .hide:
             HStack(spacing: 6) {
-                button("Until next step") { model.hideUntilNextStep() }
-                if object.allows(.skip) { button("Not for this event") { await model.skip() } }
+                button("Hide for now") { model.hideUntilNextStep() }
+                if object.allows(.skip) { button("Hide for this meeting") { await model.skip() } }
             }
         case .late, .extend:
             VStack(alignment: .leading, spacing: 7) {
@@ -773,7 +924,7 @@ final class CountdownPanelController {
     /// A click changes the model between two ticks: follow it at once.
     private func observe() {
         withObservationTracking {
-            _ = (model.form, model.windowShown, model.choice, model.draft, model.problem, model.muted)
+            _ = (model.form, model.windowShown, model.choice, model.draft, model.problem, model.muted, model.setup, model.showsSound)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.ticking != nil else { return }

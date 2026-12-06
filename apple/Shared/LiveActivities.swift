@@ -209,7 +209,7 @@ struct CountdownPresentation: Equatable {
         let joinOpen = joinable && now.timeIntervalSince1970 >= Double(start - Self.joinLead)
         self.shown = shown
         counting = shown.live && object.mode != .going
-        headline = shown.live ? "\(object.speaker.name) · \(shown.line)" : shown.line
+        headline = shown.live ? "\(object.speaker.name) · \(shown.headline)" : shown.line
         detail = shown.live ? shown.detail : nil
         clock = !shown.live ? .none
             : object.mode == .going ? .at(time(Date(timeIntervalSince1970: TimeInterval(start))))

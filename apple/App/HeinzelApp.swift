@@ -474,11 +474,37 @@ private final class MacCountdown {
     var wiring: CountdownWiring {
         CountdownWiring(
             connection: { await self.connection() },
-            signer: {
-                MenuBarWorkspaceLink.shared.navigation.flatMap {
-                    DeviceActionSigner.ready(workspace: WorkspaceNotifications.shared.scope(for: $0.countdownEndpoint))
-                }
-            })
+            signer: { await self.answers() },
+            openSetup: { self.open($0) })
+    }
+
+    /// Set by the menu bar label, which can open the workspace window.
+    static var showWorkspace: (@MainActor () -> Void)?
+
+    /// Whether this Mac can answer, or the one reason it cannot (design D3, in the order of its table).
+    private func answers() async -> CountdownAnswers {
+        guard let navigation = MenuBarWorkspaceLink.shared.navigation else { return .needs(.workspaceClosed) }
+        guard let store = PushKeyStore.current else { return .needs(.noBuildKeychain) }
+        let scope = WorkspaceNotifications.shared.scope(for: navigation.countdownEndpoint)
+        if let signer = DeviceActionSigner.ready(workspace: scope) { return .ready(signer) }
+        // Unknown counts as on: the next line is then "switch on Push to this device".
+        if await navigation.pushFeatureOn() == false { return .needs(.featureOff) }
+        return .needs(store.load(workspace: scope) == nil ? .notRegistered : .noKey)
+    }
+
+    private func open(_ setup: CountdownSetup) {
+        let navigation = MenuBarWorkspaceLink.shared.navigation
+        switch setup {
+        case .noBuildKeychain: break
+        case .workspaceClosed: Self.showWorkspace?()
+        case .featureOff:
+            Self.showWorkspace?()
+            navigation?.openSettings("hz")
+        case .notRegistered, .keyRefused:
+            Self.showWorkspace?()
+            navigation?.openSettings("notifications")
+        case .noKey: WorkspaceMenuRequest.send(.reload)
+        }
     }
 
     private func connection() async -> CountdownConnection? {
@@ -517,6 +543,10 @@ private struct MacStatusLabel: View {
         MenuBarCountdownLabel(countdown: menu.countdown.menuBarText, status: menu.status.label)
             .task {
                 _ = menu.host(service: service)
+                MacCountdown.showWorkspace = {
+                    openWindow(id: "workspace")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
                 menu.preferences.start {
                     menu.prepareQuickChat?()
                     openWindow(id: "quick-chat")

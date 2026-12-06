@@ -101,9 +101,21 @@ reads it afresh, so no restart is needed. A calendar must be connected.
 - **iPhone:** the countdown is read with the widgets' credential (a signed build and an https workspace), on
   foreground, on each poll, on leaving the app and on a background push. Without a relay it can lag until the app
   runs.
-- **Buttons** are signed with the device's action key (ADR 0181). The app makes one only with push: a push build,
-  the feature `push_notices`, and **Push to this device** once in Settings > Notifications. The page registers the
-  key with its paired device token. Without a key the countdown is shown but cannot be answered.
+- **Buttons** are signed with the device's action key (ADR 0181). Today the app makes one only with push: a push
+  build, the feature `push_notices`, and **Push to this device** once in Settings > Notifications. The page
+  registers the key with its paired device token. The Mac window works out before any click whether it can answer.
+  When it cannot, the buttons are replaced by one exact line and one button that opens the right place (feature
+  settings, Notifications settings, reload, or the workspace window); a build without the push keychain group
+  says so and has no button. A refusal by hz (401 or 403) shows the same kind of line. Choices that only affect
+  this Mac work at once without a key and stay in effect for that countdown: the sound icon (it appears only where
+  this Mac sounds, before a meeting, or where a key lets hz silence the iPhone; without a key the line says
+  "Muted on this Mac only."), Meeting ended, Hide for now and Hide for this meeting. hz is told too where a key
+  exists. Choices that need hz (running late, can't attend, stay longer, send) stay blocked until it can answer.
+- **Wording:** the window's first line leaves out what the second line names ("5 minutes left here." above
+  "Next: Test 2 · 14:30"); the notification, push and the small done pill keep the full sentence. The small line
+  under the buttons goes after 8 seconds or when the countdown changes. In a meeting with a next one, the first
+  late minute moves the window to the middle of the screen and rings once on this Mac (not when muted, quiet,
+  skipped, done, in a call or with the Mac locked); the iPhone keeps its tap.
 - Running late, Can't attend and Stay longer before a next meeting first show a draft; only Send or Decline under
   its exact text approves it. hz offers them only while the connected mail (message) or calendar (decline) serves
   writes. "Sent" and "declined" are taken from hz's answer alone; if it failed, the draft stays.

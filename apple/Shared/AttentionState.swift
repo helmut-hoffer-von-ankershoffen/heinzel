@@ -130,6 +130,8 @@ struct AttentionPresentation: Equatable, Sendable {
     /// False once the object is done or missed: then nothing counts, colours or sounds.
     let live: Bool
     let line: String
+    /// `line` without what `detail` names, for a surface that shows both. A surface with one line shows `line`.
+    let headline: String
     let detail: String
     let countdown: String
     let colour: AttentionColour
@@ -195,15 +197,40 @@ struct AttentionPresentation: Equatable, Sendable {
                     "\(-minutes) min late for \(next)."][stage]
         }
 
+        let told = object.told
+        let quiet = object.quiet == true
+        if !live || object.done != nil {
+            headline = line
+        } else if object.mode == .going {
+            headline = instant >= Double(start) ? "It has started." : "You are on your way."
+        } else if object.mode == .free {
+            if told && stage == 0 {
+                headline = "They know: you join at \(clock(object.target))."
+            } else if quiet && (stage == 2 || stage == 3) {
+                headline = "Starts in \(Self.plural(minutes))."
+            } else {
+                headline = ["Up next.", "Starts in \(Self.plural(minutes)).", "\(Self.plural(minutes)). Time to get up.",
+                            "One minute. They are waiting.", "Now.", "\(-minutes) min late."][stage]
+            }
+        } else {
+            headline = ["Ends at \(clock(object.target)).", "\(Self.plural(minutes)) left here.",
+                        "\(Self.plural(minutes)) left.", "One minute left.",
+                        object.mode == .meetFollow && told ? "Time is up. They expect you now." : "Time is up.",
+                        object.mode == .meetFollow ? "\(-minutes) min late." : "\(-minutes) min over time."][stage]
+        }
+
         switch object.mode {
         case .meetNone: detail = "\(current) · nothing after"
         case .meetFollow:
-            detail = "next: \(next) · \(clock(start))"
-                + (object.told ? " · told: you join \(clock(object.target))" : "")
-        case .free, .going:
+            detail = "Next: \(next) · \(clock(start))"
+                + (told ? " · told: you join \(clock(object.target))" : "")
+        case .free:
             let place = object.next?.joinURL != nil ? "video call" : object.next?.place
-            detail = "\(next) · \(clock(start))" + (place.map { " · \($0)" } ?? "")
-                + (object.told && object.mode != .going ? " · told" : "")
+            detail = "\(next) · \(clock(start))" + (place.map { " · \($0)" } ?? "") + (told ? " · told" : "")
+        case .going:
+            // The big clock already shows the start.
+            let place = object.next?.joinURL != nil ? "video call" : object.next?.place
+            detail = next + (place.map { " · \($0)" } ?? "")
         }
 
         if object.mode == .going {
@@ -223,6 +250,8 @@ struct AttentionPresentation: Equatable, Sendable {
             switch object.mode {
             case .meetFollow:
                 if (1...4).contains(stage) || minutes == -2 { phone = .haptic }
+                // Late for the next meeting, somebody waits: the first late minute rings once, as before a meeting.
+                if minutes == -1 { mac = .ringOnce }
             case .meetNone:
                 if stage == 4 || (macLocked && (stage == 1 || stage == 2)) { phone = .haptic }
             case .free:
