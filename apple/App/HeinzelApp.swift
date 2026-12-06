@@ -4856,3 +4856,28 @@ private struct ConnectionHelp: View {
         return Result(.passed, "Reachable")
     }
 }
+
+// The delegate's menu bar hooks live here: the probes compile `LocalService.swift` and the menu bar files on their own.
+extension LocalService {
+    /// The Dock menu: the icon's verb and Settings, above the Dock's own items. The Dock icon is there whenever the
+    /// menu bar icon is hidden, so this route back never disappears with the icon.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = MenuBarContextMenu.shared
+        menu.iconShown = { MenuBarVisibility.shown }
+        menu.dockPerform = { MenuBarContextMenu.dockAction($0) }
+        return menu.dockMenu()
+    }
+
+    /// Started from Finder or Spotlight with the icon hidden: Settings opens once with the icon's row marked.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            MenuBarVisibility.remindIfDue(loginLaunch: MacLoginLaunch.isLoginItem)
+        }
+    }
+
+    /// A click on the Dock icon while the app runs: SwiftUI reopens the window as before; the reminder is due once.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        MenuBarVisibility.remindIfDue(loginLaunch: false)
+        return true
+    }
+}
