@@ -25,7 +25,7 @@ def selected(nodes: Counter[str], commands: list[list[str]]) -> Counter[str]:
             "2" if sys.platform == "darwin" else "3",
             "-q",
             "--session-timeout=600",
-            "-x",
+            "--maxfail=25",
         ]
         arguments = command[10:]
         assert len(arguments) == len(set(arguments))  # repeated file arguments must not hide duplicate collection
@@ -158,7 +158,7 @@ def test_partition_rejects_unmodeled_or_duplicate_collection(arguments):
         "2" if sys.platform == "darwin" else "3",
         "-q",
         "--session-timeout=600",
-        "-x",
+        "--maxfail=25",
     ]
     with pytest.raises(AssertionError):
         selected(Counter({"tests/e2e/sample_test.py::test_one": 1}), [prefix + arguments])
@@ -175,7 +175,7 @@ def test_partition_matches_pytest_deselection_prefix_semantics():
         "2" if sys.platform == "darwin" else "3",
         "-q",
         "--session-timeout=600",
-        "-x",
+        "--maxfail=25",
     ]
     nodes = Counter(
         {
