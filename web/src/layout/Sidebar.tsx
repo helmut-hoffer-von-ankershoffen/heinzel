@@ -130,8 +130,18 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
     >
       {teamName ? (
         <>
-          {nameMark && <img src={nameMark} alt="" className="ml-1 size-6 shrink-0 object-contain" />}
-          <span className="truncate px-1 text-ui font-medium">{teamName}</span>
+          {/* The 24 px mark is centred on the navigation's icon column: its row's icons start 18 px in. */}
+          <span className="flex min-w-0 items-center gap-2">
+            {nameMark && (
+              <img
+                src={nameMark}
+                alt=""
+                data-testid="team-mark"
+                className="ml-[calc((var(--icon)-1.5rem)/2)] size-6 shrink-0 object-contain"
+              />
+            )}
+            <span className="truncate text-ui font-medium">{teamName}</span>
+          </span>
         </>
       ) : (
         <Branding theme={theme} dark={dark} />
