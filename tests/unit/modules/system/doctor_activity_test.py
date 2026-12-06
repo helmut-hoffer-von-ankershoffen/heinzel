@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel import ListWidget, Status
+from heinzel import ListWidget, Settings, Status
 from heinzel.modules.system import doctor
 from heinzel.modules.system.doctor import _activity
 from heinzel.spec._activity import ActivityReport, ProcessActivity
@@ -150,18 +150,18 @@ def test_no_process_is_up():
 
 
 def test_a_reader_that_fails_is_a_finding_not_a_crash(monkeypatch):
-    def broken() -> ActivityReport:
+    def broken(_state: Path) -> ActivityReport:
         msg = "snapshot unreadable"
         raise OSError(msg)
 
     monkeypatch.setattr(_activity, "read_report", broken)
-    check = doctor.activity_check()
+    check = doctor.activity_check(Settings())
     assert (check.status, check.detail) == (Status.DEGRADED, "OSError: snapshot unreadable")
 
 
 def test_the_check_is_part_of_the_core_checks(monkeypatch):
-    monkeypatch.setattr(_activity, "read_report", _report)
-    assert doctor.activity_check().name == "process activity"
+    monkeypatch.setattr(_activity, "read_report", lambda _state: _report())
+    assert doctor.activity_check(Settings()).name == "process activity"
 
 
 def test_the_widget_has_the_verdict_three_buckets_and_the_process_line():

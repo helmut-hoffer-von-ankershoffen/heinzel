@@ -3,8 +3,7 @@
 Everything here is a pure view over an `ActivityReport`; `read_report` is the one place that asks the sampler's reader.
 """
 
-import importlib
-from typing import cast
+from pathlib import Path
 
 from pydantic import BaseModel, Field
 from rich.console import Group, RenderableType
@@ -12,6 +11,8 @@ from rich.table import Table
 from rich.text import Text
 
 from heinzel import Check, ListEntry, ListWidget, Status
+from heinzel.services.core._activity import activity_report
+from heinzel.services.core._activity_recorder import label
 from heinzel.spec._activity import (
     ActivityBucket,
     ActivityReport,
@@ -33,16 +34,10 @@ TABLE_BUCKETS = 8
 NO_DATA = "Process activity is not available: no long-lived hz process has reported yet."
 
 
-def read_report() -> ActivityReport:
-    """What the long-lived hz processes report, from the sampler's reader (`services.core._activity`).
-
-    This is the one adapter between Doctor and the sampler: a core without the reader yet reports nothing.
-    """
-    try:
-        module = importlib.import_module("heinzel.services.core._activity")
-    except ModuleNotFoundError:
-        return ActivityReport(problems=["The activity reader is not part of this build."])
-    return cast("ActivityReport", module.activity_report())
+def read_report(state_dir: Path) -> ActivityReport:
+    """What the long-lived hz processes report, from the sampler's reader (`services.core._activity`)."""
+    with label("internal", "diagnostics (this view)"):
+        return activity_report(state_dir)
 
 
 class ActivityOverview(BaseModel):

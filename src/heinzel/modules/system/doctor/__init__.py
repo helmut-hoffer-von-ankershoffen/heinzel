@@ -80,6 +80,8 @@ def doctor(kernel: Kernel) -> HealthReport:
 def activity(
     window: Annotated[int, Field(description="How far back to look, in seconds: 60, 300 or 3600.")] = 300,
     pid: Annotated[int | None, Field(ge=1, description="Show only the hz process with this process id.")] = None,
+    *,
+    settings: Settings,
 ) -> _activity.ActivityOverview:
     """Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
 
@@ -89,7 +91,7 @@ def activity(
     if window not in WINDOWS:
         msg = f"The window is one of {', '.join(map(str, WINDOWS))} seconds, not {window}"
         raise HeinzelError(msg)
-    return _activity.overview(_activity.read_report(), next(w for w in WINDOWS if w == window), pid)
+    return _activity.overview(_activity.read_report(settings.state_dir), next(w for w in WINDOWS if w == window), pid)
 
 
 @module.widget(source="activity", name="process-activity", refresh="1m", order=610)
@@ -152,7 +154,7 @@ def core(kernel: Kernel, settings: Settings) -> list[Check]:
         for key in kernel.config.project_keys(section, type(model).ignored_in_project)
     )
     checks.append(release_check(settings))
-    checks.append(activity_check())
+    checks.append(activity_check(settings))
     for name, directory in (("data_dir", settings.data_dir), ("cache_dir", settings.cache_dir)):
         existing = next((p for p in (directory, *directory.parents) if p.exists()), None)
         writable = existing is not None and os.access(existing, os.W_OK)
@@ -166,10 +168,10 @@ def core(kernel: Kernel, settings: Settings) -> list[Check]:
     return checks
 
 
-def activity_check() -> Check:
+def activity_check(settings: Settings) -> Check:
     """`process activity`: what the sampler of each long-lived hz process says about CPU, never a crash."""
     try:
-        report: ActivityReport = _activity.read_report()
+        report: ActivityReport = _activity.read_report(settings.state_dir)
     except Exception as exc:  # noqa: BLE001 - a broken reader is a finding, not a crash
         return Check(name="process activity", status=Status.DEGRADED, detail=f"{type(exc).__name__}: {exc}")
     return _activity.check_for(report)

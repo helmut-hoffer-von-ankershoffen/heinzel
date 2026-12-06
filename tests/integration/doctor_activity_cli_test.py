@@ -19,7 +19,7 @@ FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "activity_report.js
 @pytest.fixture(autouse=True)
 def _reader(monkeypatch):
     report = ActivityReport.model_validate(json.loads(FIXTURE.read_text()))
-    monkeypatch.setattr(_activity, "read_report", lambda: report)
+    monkeypatch.setattr(_activity, "read_report", lambda _state: report)
 
 
 @pytest.fixture
