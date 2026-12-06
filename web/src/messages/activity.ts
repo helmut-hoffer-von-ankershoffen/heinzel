@@ -6,7 +6,6 @@ export const activity = {
   "processActivity.window.300": "5 min",
   "processActivity.window.3600": "1 hour",
   "processActivity.empty": "No hz process has reported yet. They report a minute after they start.",
-  "processActivity.emptyCommand": "hz system doctor activity",
   "processActivity.shareTitle": "Where the time goes",
   "processActivity.headsTitle": "Who asked",
   "processActivity.factsTitle": "The process",

@@ -182,8 +182,7 @@ export function ProcessActivity() {
                 <ProcessCard process={first} seconds={seconds} />
               ) : (
                 <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
-                  {t("processActivity.empty")}{" "}
-                  <code className="rounded bg-muted px-1.5">{t("processActivity.emptyCommand")}</code>
+                  {t("processActivity.empty")}
                 </p>
               )}
               {others.map((process) => (
