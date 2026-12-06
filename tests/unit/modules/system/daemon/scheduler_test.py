@@ -342,7 +342,7 @@ class Credits:
         self.credits.append((bucket, cpu_seconds))
 
 
-def test_a_childs_cpu_is_credited_to_its_job_bucket_as_growth_only(make, clocks, spawner):
+def test_the_cpu_of_a_child_is_credited_to_its_job_bucket_as_growth_only(make, clocks, spawner):
     seen = Credits()
     previous = activity.install(seen)  # type: ignore[arg-type]
     try:
