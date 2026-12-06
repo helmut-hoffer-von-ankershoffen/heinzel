@@ -484,26 +484,18 @@ private final class MacCountdown {
     /// Whether this Mac can answer, or the one reason it cannot (design D3, in the order of its table).
     private func answers() async -> CountdownAnswers {
         guard let navigation = MenuBarWorkspaceLink.shared.navigation else { return .needs(.workspaceClosed) }
-        guard let store = PushKeyStore.current else { return .needs(.noBuildKeychain) }
+        guard PushKeyStore.current != nil else { return .needs(.noBuildKeychain) }
         let scope = WorkspaceNotifications.shared.scope(for: navigation.countdownEndpoint)
         if let signer = DeviceActionSigner.ready(workspace: scope) { return .ready(signer) }
-        // Unknown counts as on: the next line is then "switch on Push to this device".
-        if await navigation.pushFeatureOn() == false { return .needs(.featureOff) }
-        return .needs(store.load(workspace: scope) == nil ? .notRegistered : .noKey)
+        // The paired page registers the key on load; until it has, the model shows "Getting ready" and then Reload.
+        return .needs(.noKey)
     }
 
     private func open(_ setup: CountdownSetup) {
-        let navigation = MenuBarWorkspaceLink.shared.navigation
         switch setup {
-        case .noBuildKeychain: break
+        case .noBuildKeychain, .gettingReady: break
         case .workspaceClosed: Self.showWorkspace?()
-        case .featureOff:
-            Self.showWorkspace?()
-            navigation?.openSettings("hz")
-        case .notRegistered, .keyRefused:
-            Self.showWorkspace?()
-            navigation?.openSettings("notifications")
-        case .noKey: WorkspaceMenuRequest.send(.reload)
+        case .noKey, .keyRefused: WorkspaceMenuRequest.send(.reload)
         }
     }
 

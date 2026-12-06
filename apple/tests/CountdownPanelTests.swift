@@ -278,18 +278,18 @@ struct CountdownPanelTests {
         // No key: the icon works at once on this Mac, nothing is sent, and the small line says so.
         let sounder = CountdownSounder { _ in precondition(false, "a muted countdown must not sound") }
         let local = model(Fixture.object(.free), at: -1)
-        host.needs = .notRegistered
+        host.needs = .noBuildKeychain
         precondition(local.showsSound, "this Mac sounds before a meeting")
         await local.toggleMute()
         precondition(local.muted && local.presentation?.macSound == .muted && host.acts.isEmpty)
-        precondition(local.problem == "Muted on this Mac only." && local.setup == .notRegistered)
+        precondition(local.problem == "Muted on this Mac only." && local.setup == .noBuildKeychain)
         sounder.update(local.presentation)
         precondition(sounder.ringing == nil, "the ring stops in the same frame")
         await local.toggleMute()
         precondition(!local.muted && local.problem == nil && host.acts.isEmpty, "unmuting says nothing")
         // In a meeting with no key there is nothing on this Mac to mute: no icon. With a key it silences the phone.
         let silent = model(Fixture.object(.meetFollow), at: -2)
-        host.needs = .notRegistered
+        host.needs = .noBuildKeychain
         await silent.refresh()
         precondition(!silent.showsSound)
         host.needs = nil
@@ -298,7 +298,7 @@ struct CountdownPanelTests {
         var invited = Fixture.object(.free)
         invited.quiet = true
         let quiet = model(invited, at: -2)
-        host.needs = .notRegistered
+        host.needs = .noBuildKeychain
         await quiet.refresh()
         precondition(!quiet.showsSound)
         // A key: one mute is sent, the phone goes quiet, and the local override ends with hz's answer.
@@ -308,7 +308,7 @@ struct CountdownPanelTests {
         precondition(keyed.muted && keyed.localMute == nil && keyed.problem == nil && keyed.object?.muted == true)
         // No key: skip hides the window on this Mac alone.
         let hidden = model(Fixture.object(.free), at: -4)
-        host.needs = .notRegistered
+        host.needs = .noBuildKeychain
         hidden.close()
         await hidden.skip()
         precondition(!hidden.windowShown && hidden.menuBarText != nil && host.acts.isEmpty)
@@ -317,7 +317,7 @@ struct CountdownPanelTests {
         // Ended without a key closes the window on this Mac, sends nothing and stays closed across tick and poll.
         for mode in [AttentionMode.meetNone, .meetFollow] {
             let over = model(Fixture.object(mode), at: 1)
-            host.needs = .notRegistered
+            host.needs = .noBuildKeychain
             await over.ended()
             precondition(!over.windowShown && host.acts.isEmpty && over.problem == "Not sent to your other devices.", "\(mode)")
             time.at(1.5); over.tick()
@@ -334,15 +334,12 @@ struct CountdownPanelTests {
 
     @MainActor
     static func setups() async {
-        precondition(CountdownSetup.featureOff.line == "To answer from this Mac, switch on the preview feature push_notices.")
-        precondition(CountdownSetup.featureOff.button == "Open feature settings")
-        precondition(CountdownSetup.notRegistered.line == "To answer from this Mac, switch on Push to this device.")
-        precondition(CountdownSetup.notRegistered.button == "Open Notifications settings")
+        precondition(CountdownSetup.gettingReady.line == "Getting ready to answer…" && CountdownSetup.gettingReady.button == nil)
         precondition(CountdownSetup.noKey.line == "One more step: reload the workspace so this Mac can answer.")
         precondition(CountdownSetup.noKey.button == "Reload workspace")
         precondition(CountdownSetup.keyRefused.line
-            == "hz no longer accepts this Mac's key. Switch Push to this device off and on again.")
-        precondition(CountdownSetup.keyRefused.button == "Open Notifications settings")
+            == "hz no longer accepts this Mac's key. Reload the workspace to renew it.")
+        precondition(CountdownSetup.keyRefused.button == "Reload workspace")
         precondition(CountdownSetup.workspaceClosed.line == "Open this workspace in Heinzel to answer.")
         precondition(CountdownSetup.workspaceClosed.button == "Open Heinzel")
         precondition(CountdownSetup.noBuildKeychain.line
@@ -350,15 +347,23 @@ struct CountdownPanelTests {
         precondition(CountdownSetup.noBuildKeychain.button == nil)
 
         // Worked out before any click, and no act is sent into a refusal.
-        for reason in [CountdownSetup.noBuildKeychain, .featureOff, .notRegistered, .noKey] {
+        for reason in [CountdownSetup.noBuildKeychain, .noKey] {
             let m = model(Fixture.object(.meetFollow), at: -2)
             host.needs = reason
             await m.refresh()
-            precondition(m.setup == reason, "\(reason)")
+            // A missing key is first "getting ready": the page registers it as the workspace opens.
+            let shown: CountdownSetup = reason == .noKey ? .gettingReady : reason
+            precondition(m.setup == shown, "\(reason)")
+            if reason == .noKey {
+                time.at(-2 + 5.0 / 60); m.tick()
+                precondition(m.setup == .gettingReady)
+                time.at(-2 + 6.0 / 60); m.tick()
+                precondition(m.setup == .noKey && m.setup?.button == "Reload workspace")
+            }
             await m.goNext()
             precondition(host.acts.isEmpty && m.problem == nil, "\(reason)")
             m.openSetup()
-            precondition(host.opened == [reason])
+            precondition(host.opened == [m.setup!])
             host.needs = nil
             await m.refresh()
             precondition(m.setup == nil, "ready again")
@@ -380,9 +385,9 @@ struct CountdownPanelTests {
             host.failWith = nil
             await m.refresh()
             precondition(m.setup == .keyRefused)
-            host.needs = .notRegistered
+            host.needs = .noKey
             await m.refresh()
-            precondition(m.setup == .notRegistered)
+            precondition(m.setup == .gettingReady)
             host.needs = nil
             await m.refresh()
             precondition(m.setup == nil)
@@ -501,9 +506,9 @@ struct CountdownPanelTests {
         await solo.preview(.extend)
         try write("8-extend-muted-dark", solo, appearance: .darkAqua)
         let waiting = model(Fixture.object(.meetFollow), at: -2)
-        host.needs = .featureOff
+        host.needs = .noKey
         await waiting.refresh()
-        try write("9-setup-feature-off", waiting)
+        try write("9-setup-getting-ready", waiting)
         try write("10-late-for-next-centre", model(Fixture.object(.meetFollow), at: 1))
     }
 }

@@ -15,11 +15,9 @@ struct CountdownConnection: Sendable {
 enum CountdownSetup: Equatable, Sendable {
     /// This build has no push keychain group, so it can never hold a key.
     case noBuildKeychain
-    /// The preview feature `push_notices` is off in the workspace.
-    case featureOff
-    /// No "Push to this device" for this workspace yet.
-    case notRegistered
-    /// Registered, but the paired page did not register a key.
+    /// The paired page registers the key when the workspace opens: for a few seconds it is not there yet.
+    case gettingReady
+    /// Still no key after those seconds: reloading the workspace asks the page again.
     case noKey
     /// hz answered 401 or 403 to a signed act.
     case keyRefused
@@ -29,10 +27,9 @@ enum CountdownSetup: Equatable, Sendable {
     var line: String {
         switch self {
         case .noBuildKeychain: "This build of Heinzel can't answer from here. Use a TestFlight or App Store build."
-        case .featureOff: "To answer from this Mac, switch on the preview feature push_notices."
-        case .notRegistered: "To answer from this Mac, switch on Push to this device."
+        case .gettingReady: "Getting ready to answer…"
         case .noKey: "One more step: reload the workspace so this Mac can answer."
-        case .keyRefused: "hz no longer accepts this Mac's key. Switch Push to this device off and on again."
+        case .keyRefused: "hz no longer accepts this Mac's key. Reload the workspace to renew it."
         case .workspaceClosed: "Open this workspace in Heinzel to answer."
         }
     }
@@ -40,10 +37,8 @@ enum CountdownSetup: Equatable, Sendable {
     /// The one button under the line; nil where there is nothing to open.
     var button: String? {
         switch self {
-        case .noBuildKeychain: nil
-        case .featureOff: "Open feature settings"
-        case .notRegistered, .keyRefused: "Open Notifications settings"
-        case .noKey: "Reload workspace"
+        case .noBuildKeychain, .gettingReady: nil
+        case .noKey, .keyRefused: "Reload workspace"
         case .workspaceClosed: "Open Heinzel"
         }
     }
@@ -175,6 +170,10 @@ final class CountdownModel {
     private var request = 0
     private var problemAt: Date?
     private var keyRefused = false
+    private var noKeySince: Date?
+
+    /// Seconds the page gets to register the key after the workspace opened, before a reload is offered.
+    static let keyGrace: TimeInterval = 6
 
     static let problemLife: TimeInterval = 8
 
@@ -193,6 +192,7 @@ final class CountdownModel {
         if let object, now.timeIntervalSince1970 >= Double(object.target) + Self.stale { apply(nil) }
         if hiddenAt != nil && !hiddenUntilNextStep { hiddenAt = nil }
         if let problemAt, now.timeIntervalSince(problemAt) >= Self.problemLife { say(nil) }
+        if setup == .gettingReady, let noKeySince, now.timeIntervalSince(noKeySince) >= Self.keyGrace { setup = .noKey }
     }
 
     private func say(_ words: String?) {
@@ -304,8 +304,17 @@ final class CountdownModel {
         switch await wiring.signer() {
         case .needs(let reason):
             keyRefused = false
-            setup = reason
-        case .ready: setup = keyRefused ? .keyRefused : nil
+            if reason == .noKey {
+                let since = noKeySince ?? clock()
+                noKeySince = since
+                setup = clock().timeIntervalSince(since) >= Self.keyGrace ? .noKey : .gettingReady
+            } else {
+                noKeySince = nil
+                setup = reason
+            }
+        case .ready:
+            noKeySince = nil
+            setup = keyRefused ? .keyRefused : nil
         }
     }
 

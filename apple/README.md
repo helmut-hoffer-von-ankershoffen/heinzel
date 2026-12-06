@@ -107,10 +107,10 @@ reads it afresh, so no restart is needed. A calendar must be connected.
   push relay. The key carries only the countdown scope (`attention`, and `share.send` while sharing is on), never a
   notice scope. It ends with the paired device, after 30 days unused, or when the feature is switched off. It
   needs the build's push keychain group; a build without it shows the countdown but cannot answer it. The Mac window
-  works out before any click whether it can answer. When it cannot, the buttons are replaced by one exact line and one button that opens the right place (feature
-  settings, Notifications settings, reload, or the workspace window); a build without the push keychain group
-  says so and has no button. A refusal by hz (401 or 403) shows the same kind of line. Choices that only affect
-  this Mac work at once without a key and stay in effect for that countdown: the sound icon (it appears only where
+  works out before any click whether it can answer. While the page has not registered the key yet it says
+  "Getting ready to answer…"; if the key is still missing after a few seconds, or hz refuses it (401 or 403), one
+  line and a **Reload workspace** button replace the buttons. A build without the push keychain group says so and
+  has no button. Choices that only affect this Mac work at once without a key and stay in effect for that countdown: the sound icon (it appears only where
   this Mac sounds, before a meeting, or where a key lets hz silence the iPhone; without a key the line says
   "Muted on this Mac only."), Meeting ended, Hide for now and Hide for this meeting. hz is told too where a key
   exists. Choices that need hz (running late, can't attend, stay longer, send) stay blocked until it can answer.
