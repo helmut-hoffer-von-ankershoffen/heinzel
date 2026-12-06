@@ -24,6 +24,7 @@ import {
 } from "@/features/runtime/updates/controller";
 import { desktopRestartTarget, localMacClient, useDesktopCountdown } from "@/features/runtime/updates/desktopCountdown";
 import { PluginKeep } from "@/features/runtime/updates/PluginKeep";
+import { PluginRefresh } from "@/features/runtime/updates/PluginRefresh";
 import { PluginUnpin } from "@/features/runtime/updates/PluginUnpin";
 import { UpdateLogs } from "@/features/runtime/updates/UpdateLogs";
 import { UpdatePlanDetails } from "@/features/runtime/updates/UpdatePlanDetails";
@@ -441,8 +442,13 @@ export function UpdateStatus() {
                   {row.text}
                 </p>
                 {row.detail && <p className="text-xs text-muted-foreground">{row.detail}</p>}
-                {row.unpin && <PluginUnpin name={row.unpin} />}
-                {row.keep && <PluginKeep name={row.keep} undo />}
+                {(row.unpin || row.keep || row.refresh) && (
+                  <div data-row-actions="">
+                    {row.unpin && <PluginUnpin name={row.unpin} />}
+                    {row.keep && <PluginKeep name={row.keep} undo />}
+                    {row.refresh && <PluginRefresh name={row.refresh} />}
+                  </div>
+                )}
                 {row.logs && <UpdateLogs />}
               </div>
             </div>

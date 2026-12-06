@@ -13943,6 +13943,104 @@
         "title": "PluginPlan",
         "type": "object"
       },
+      "PluginRefresh": {
+        "description": "What updating one plugin from its checkout or folder would do, or did (ADR 0116, amended).",
+        "properties": {
+          "available": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The commit installed now or ready to install, shortened.",
+            "title": "Available"
+          },
+          "distribution": {
+            "description": "The installed distribution.",
+            "title": "Distribution",
+            "type": "string"
+          },
+          "fix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to do about that, when blocked.",
+            "title": "Fix"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The commit installed before, shortened.",
+            "title": "Installed"
+          },
+          "message": {
+            "description": "One plain sentence about the state.",
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it can't be updated, when blocked.",
+            "title": "Reason"
+          },
+          "restart_required": {
+            "default": false,
+            "description": "Whether running servers load it after a restart.",
+            "title": "Restart Required",
+            "type": "boolean"
+          },
+          "source": {
+            "description": "Where it is installed from: a git checkout on this machine, a folder, or something else.",
+            "enum": [
+              "git",
+              "folder",
+              "other"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "description": "ready: an update would run (preview); blocked: it can't, see reason and fix; current: the checkout has nothing newer; updated: installed again from the checkout.",
+            "enum": [
+              "ready",
+              "blocked",
+              "current",
+              "updated"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "distribution",
+          "state",
+          "source",
+          "message"
+        ],
+        "title": "PluginRefresh",
+        "type": "object"
+      },
       "PluginRepair": {
         "description": "What a repair of the installed plugins' requirements found and did, one entry per missing plugin.",
         "properties": {
@@ -34079,6 +34177,63 @@
           }
         },
         "summary": "List plugins changed on this machine since this server started: what a restart would load.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/plugin/refresh": {
+      "post": {
+        "description": "Update a plugin from its local checkout or folder; automatic updates never do.\n\nA git checkout is fetched and fast-forwarded only when its tree is clean and its branch tracks a remote branch;\notherwise this refuses and says why and what to do. Then the plugin is installed again from the checkout. A folder\nis installed again as it is. Restart hz afterwards to load the new code.\n\nRaises:\n    HeinzelError: If the plugin is not installed from such a source, or the update is blocked.",
+        "operationId": "system_plugin_refresh",
+        "parameters": [
+          {
+            "description": "Distribution name, as `hz system plugin list` shows it.",
+            "in": "query",
+            "name": "distribution",
+            "required": true,
+            "schema": {
+              "description": "Distribution name, as `hz system plugin list` shows it.",
+              "title": "Distribution",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only say whether the update would work; change nothing.",
+            "in": "query",
+            "name": "preview",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only say whether the update would work; change nothing.",
+              "title": "Preview",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginRefresh"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update a plugin from its local checkout or folder; automatic updates never do.",
         "tags": [
           "system"
         ]

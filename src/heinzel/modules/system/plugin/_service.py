@@ -71,7 +71,7 @@ from heinzel.kernel import (
 from heinzel.kernel._install_source import installed_from
 from heinzel.kernel._logging import get_logger, log_event, step
 from heinzel.modules.system._github import GITHUB_API, RateLimitedError
-from heinzel.modules.system.plugin import _documents, _restore
+from heinzel.modules.system.plugin import _documents, _refresh_service, _restore
 from heinzel.modules.system.plugin._change_guards import (
     distributions_in_spec,
     require_kept_copies,
@@ -197,7 +197,7 @@ class _PackageMutation:
     generation: str | None = None
 
 
-class PluginService(_restore.RecordedSet):
+class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
     """Lists, adds, removes, enables, disables and scaffolds plugins."""
 
     def __init__(  # noqa: PLR0913 - the injected services, then the optional collaborators by keyword
