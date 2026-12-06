@@ -3072,6 +3072,7 @@ def _template_test_fixture(
     }
 
 
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
 def test_template_test_overlaps_after_wheel_and_cleans_starter_when_governed_check_fails(tmp_path):
     environment = _template_test_fixture(tmp_path, make_failure="check")
     result = subprocess.run(
@@ -3585,6 +3586,7 @@ UPGRADE_SKIPPED_PATHS = frozenset(
     "path",
     ORDINARY_PR_PATHS,
 )
+@pytest.mark.timeout(10)  # bash subprocesses with their own budget
 def test_an_ordinary_pr_selects_upgrade_and_macos_cells(ci_selection, path):
     jobs = _ci_jobs()
     changed = path + "\n"
@@ -3615,6 +3617,7 @@ def test_the_full_step_selects_every_ordinary_pr(tmp_path):
     "path",
     ORDINARY_PR_PATHS,
 )
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
 def test_ci_ok_replays_the_selected_and_skipped_inventory_of_an_ordinary_pr(ci_selection, path):
     """Replay CI OK with the workflow's actual selected/skipped inventory (one subprocess pair per case)."""
     selected = path not in UPGRADE_SKIPPED_PATHS
