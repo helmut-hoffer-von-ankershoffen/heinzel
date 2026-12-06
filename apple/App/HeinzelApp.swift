@@ -2576,6 +2576,10 @@ struct ConnectionView: View {
     }
 
     private var startupText: String {
+        #if os(macOS)
+        // Starting or restarting the local workspace says what it is doing and when it tries again.
+        if let progress = service.startState.progressText, !service.startState.isFailure { return progress }
+        #endif
         if startupIsSlow { return "Still trying to open the workspace…" }
         if showingColdStart { return startupStage }
         return "Opening workspace…"
@@ -3682,7 +3686,7 @@ struct ConnectionView: View {
             return await stageWorkspace(selection)
         } catch {
             guard connectionAttempt == attempt, !Task.isCancelled else { return nil }
-            self.error = (error as? ConnectionError)?.errorDescription ?? ConnectionError.startup.errorDescription
+            self.error = (error as? LocalizedError)?.errorDescription ?? ConnectionError.startup.errorDescription
             return false
         }
     }

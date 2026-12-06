@@ -4,6 +4,7 @@ import Foundation
 struct LocalServiceProbe {
     @MainActor static func main() async throws {
         let service = LocalService()
+        service.startPolicy = .once  // each case counts its attaches; retrying is WorkspaceStarterTests' subject
         guard LocalService.attachArguments == ["ui", "attach"] else { throw ProbeFailure.spawnsAServer }
         if CommandLine.arguments.last == "continuity" {
             let first = try await service.start()
@@ -105,7 +106,7 @@ struct LocalServiceProbe {
         if CommandLine.arguments.last == "refuse" {
             do {
                 _ = try await service.start()
-            } catch ConnectionError.startup {
+            } catch is WorkspaceStartError {
                 return
             }
             throw ProbeFailure.unexpectedStartup

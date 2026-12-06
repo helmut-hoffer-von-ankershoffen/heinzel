@@ -536,7 +536,7 @@ final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 enum ConnectionError: LocalizedError {
-    case authentication, accessDenied, unverifiedWorkspace, missingCLI, managedInstall, startup, stopped
+    case authentication, accessDenied, unverifiedWorkspace, missingCLI, startup, stopped
 
     var errorDescription: String? {
         switch self {
@@ -544,7 +544,6 @@ enum ConnectionError: LocalizedError {
         case .accessDenied: WorkspaceProblem.denied.detail
         case .unverifiedWorkspace: "The workspace could not confirm its status. Try connecting again."
         case .missingCLI: "Install Heinzel with uvx heinzel@latest, or connect to an existing server."
-        case .managedInstall: "The installed Heinzel service is unavailable or in use. Close other Heinzel apps and try again. If the problem persists, run hz app install --flavor=swift."
         case .startup: "The local Heinzel service could not start. Run hz ui attach in Terminal to see why."
         case .stopped: "The local Heinzel service stopped. Start it again to return to the workspace."
         }
