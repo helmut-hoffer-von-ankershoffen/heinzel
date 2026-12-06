@@ -1,0 +1,224 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectAccessible, mockApi } from "@/test/render";
+import { FIXTURES, NAMES } from "./fixtures";
+import { MeetingCards, type Variant } from "./MeetingCards";
+
+const VARIANTS: Variant[] = ["window", "sidebar", "compact", "tile"];
+
+function show(name: string, variant: Variant = "sidebar", extra: Record<string, unknown> = {}) {
+  const answer = { ...FIXTURES[name], ...extra };
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(answer.now as string));
+  const api = mockApi({ "/api/org/meetings": answer });
+  const view = render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MeetingCards variant={variant} />
+    </QueryClientProvider>,
+  );
+  return { ...api, ...view };
+}
+
+beforeEach(() => sessionStorage.setItem("hz.token", "test"));
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("every fixture in every variant", () => {
+  for (const name of NAMES)
+    for (const variant of VARIANTS)
+      it(`${name} as ${variant} is accessible`, async () => {
+        const { container } = show(name, variant);
+        await waitFor(() => expect(container.querySelector("[data-variant]")).not.toBeNull());
+        await expectAccessible(container);
+      });
+});
+
+it("draws NOW with room and place first, a Join, the late action and the time", async () => {
+  show("now-late-then-back-to-back");
+  const card = await screen.findByRole("region", { name: /you are late/ });
+  const text = card.textContent ?? "";
+  expect(text.indexOf("Quarterly planning")).toBeLessThan(text.indexOf("Spree, 4th floor"));
+  expect(text.indexOf("Spree, 4th floor")).toBeLessThan(text.indexOf("Main street 1, Springfield"));
+  expect(text.indexOf("Main street 1")).toBeLessThan(text.indexOf("Join"));
+  expect(text.indexOf("Join")).toBeLessThan(text.indexOf("Tell them I’m late"));
+  expect(text.indexOf("Tell them I’m late")).toBeLessThan(text.indexOf("ends in"));
+  expect(within(card).getByText("The next one starts when this ends.")).toBeInTheDocument();
+  expect(within(card).getByText("6 guests · 3 accepted · 1 declined")).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Then · right after this" })).toBeInTheDocument();
+});
+
+it("opens the guest groups with Show, names the owner first and caps the names at eight", async () => {
+  const user = userEvent.setup();
+  const many = structuredClone(FIXTURES["now-on-time-then"]);
+  const first = many?.first as { guests: { accepted: string[] } };
+  first.guests.accepted = ["You", ...Array.from({ length: 11 }, (_, index) => `Guest ${index + 1}`)];
+  show("now-on-time-then", "sidebar", many as unknown as Record<string, unknown>);
+  const card = await screen.findByRole("region", { name: /^Now/ });
+  expect(within(card).queryByText(/^Accepted/)).not.toBeInTheDocument();
+  await user.click(within(card).getByRole("button", { name: "Show" }));
+  const accepted = within(card).getByText("Accepted (12)").nextSibling;
+  expect(accepted?.textContent?.startsWith("You, Guest 1,")).toBe(true);
+  expect(accepted?.textContent).toContain("Guest 7, +4 more");
+  expect(accepted?.textContent).not.toContain("Guest 8");
+});
+
+it("opens THEN to its full form and folds it again", async () => {
+  const user = userEvent.setup();
+  show("now-on-time-then");
+  const then = await screen.findByRole("region", { name: /^Then/ });
+  await user.click(within(then).getByRole("button", { name: /^Open (?!in )/ }));
+  expect(within(then).getByRole("button", { name: "Show less" })).toBeInTheDocument();
+  await user.click(within(then).getByRole("button", { name: "Show less" }));
+  expect(within(then).queryByRole("button", { name: "Show less" })).not.toBeInTheDocument();
+});
+
+it("leaves out the rows an old connector does not know, and says the notes of a private event are private", async () => {
+  const { unmount } = show("old-connector");
+  const card = await screen.findByRole("region", { name: /^Next/ });
+  for (const term of ["Room", "Notes", "Accepted (1)"]) expect(within(card).queryByText(term)).not.toBeInTheDocument();
+  unmount();
+  show("private-event");
+  const secret = await screen.findByRole("region", { name: /^Next/ });
+  expect(within(secret).getByText("Private")).toBeInTheDocument();
+  expect(within(secret).getByText("Notes are private.")).toBeInTheDocument();
+});
+
+it("says there is nothing, or what is wrong with the calendar", async () => {
+  const { unmount } = show("nothing");
+  expect(await screen.findByText("Nothing until the end of tomorrow.")).toBeInTheDocument();
+  unmount();
+  show("problem", "window");
+  expect(await screen.findByText("Open Heinzel to connect your calendar")).toBeInTheDocument();
+});
+
+it("offers Extend and Done, or Stay longer and Go to the next, after a meeting", async () => {
+  const { unmount } = show("ended-extend");
+  const ended = await screen.findByRole("region", { name: /^Ended/ });
+  expect(within(ended).getByRole("button", { name: "Extend…" })).toBeInTheDocument();
+  expect(within(ended).getByRole("button", { name: "Done" })).toBeInTheDocument();
+  unmount();
+  show("ended-follow-up");
+  const follow = await screen.findByRole("region", { name: /^Ended/ });
+  expect(within(follow).getByRole("button", { name: "Stay longer…" })).toBeInTheDocument();
+  expect(within(follow).getByRole("button", { name: "Go to the next" })).toBeInTheDocument();
+});
+
+it("opens the join link in a new tab without an opener", async () => {
+  const open = vi.fn();
+  vi.stubGlobal("open", open);
+  const user = userEvent.setup();
+  show("now-on-time-then");
+  await user.click((await screen.findAllByRole("button", { name: /^Join/ }))[0] as HTMLElement);
+  expect(open).toHaveBeenCalledWith(expect.stringMatching(/^https:/), "_blank", "noopener,noreferrer");
+});
+
+describe("the countdown's actions", () => {
+  const body = (request: Request) => request.clone().json() as Promise<{ body: string }>;
+
+  it("drafts a message for the organizer, shows it, and sends it only on approval", async () => {
+    const user = userEvent.setup();
+    const acts: unknown[] = [];
+    const draft = { id: "d-0123456789ab", to: "mira@example.com", subject: "Late", text: "Running 5 min late." };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(FIXTURES["now-late-then-back-to-back"]?.now as string));
+    mockApi({
+      "/api/org/meetings": FIXTURES["now-late-then-back-to-back"],
+      "/api/org/attention-web-act": async (request: Request) => {
+        const sent = JSON.parse((await body(request)).body) as { act: string };
+        acts.push(sent);
+        return Response.json(
+          sent.act === "approve"
+            ? { status: 200, body: { object: { rev: 1 } } }
+            : { status: 200, body: { draft, object: { rev: 0 } } },
+        );
+      },
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MeetingCards variant="sidebar" />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Tell them I’m late" }));
+    const message = await screen.findByRole("group", { name: "Message to mira@example.com" });
+    expect(within(message).getByText("Running 5 min late.")).toBeInTheDocument();
+    expect(acts).toEqual([{ id: expect.any(String), rev: 0, act: "late", minutes: 5 }]);
+    await user.click(within(message).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(acts).toHaveLength(2));
+    expect(acts[1]).toEqual({ id: expect.any(String), rev: 0, act: "approve", draft: "d-0123456789ab" });
+    await waitFor(() => expect(screen.queryByRole("group", { name: /^Message to/ })).not.toBeInTheDocument());
+  });
+
+  it("sends nothing when the message is put away with Not now", async () => {
+    const user = userEvent.setup();
+    const acts: string[] = [];
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(FIXTURES["now-late-then-back-to-back"]?.now as string));
+    mockApi({
+      "/api/org/meetings": FIXTURES["now-late-then-back-to-back"],
+      "/api/org/attention-web-act": async (request: Request) => {
+        acts.push((JSON.parse((await body(request)).body) as { act: string }).act);
+        return Response.json({
+          status: 200,
+          body: { draft: { id: "d-0123456789ab", to: "m@x.test", text: "Late" }, object: { rev: 0 } },
+        });
+      },
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MeetingCards variant="sidebar" />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Tell them I’m late" }));
+    await user.click(await screen.findByRole("button", { name: "Not now" }));
+    expect(acts).toEqual(["late"]);
+    expect(screen.queryByRole("group", { name: /^Message to/ })).not.toBeInTheDocument();
+  });
+
+  it("acts at once for Done, says when the meeting changed, and offers nothing offline-only", async () => {
+    const user = userEvent.setup();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(FIXTURES["ended-extend"]?.now as string));
+    const { calls } = mockApi({
+      "/api/org/meetings": FIXTURES["ended-extend"],
+      "/api/org/attention-web-act": () => Response.json({ status: 409, body: {} }),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MeetingCards variant="sidebar" />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Done" }));
+    expect(await screen.findByText("The meeting changed meanwhile. Look again.")).toBeInTheDocument();
+    const posted = calls.filter((call) => call.method === "POST");
+    expect(posted).toHaveLength(1);
+    const request = (await (posted[0] as Request).clone().json()) as { body: string };
+    expect(JSON.parse(request.body)).toMatchObject({ act: "ended" });
+  });
+
+  it("hands the action to the app's handler instead, when the page runs inside the app", async () => {
+    const user = userEvent.setup();
+    const handler = { postMessage: vi.fn() };
+    vi.stubGlobal("webkit", { messageHandlers: { heinzelAttention: handler } });
+    const { calls } = show("now-late-then-back-to-back");
+    await user.click(await screen.findByRole("button", { name: "Tell them I’m late" }));
+    expect(handler.postMessage).toHaveBeenCalledOnce();
+    expect(handler.postMessage).toHaveBeenCalledWith({ type: "attention", act: "late" });
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  it("shows the buttons only where the answer offers them, never in the compact forms", async () => {
+    const { unmount } = show("now-late-then-back-to-back", "compact");
+    await screen.findByRole("region", { name: /you are late/ });
+    expect(screen.queryByRole("button", { name: /late/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Join/ })).not.toBeInTheDocument();
+    unmount();
+    show("now-on-time-then");
+    await screen.findByRole("region", { name: /^Now/ });
+    expect(screen.queryByRole("button", { name: "Tell them I’m late" })).not.toBeInTheDocument();
+  });
+});

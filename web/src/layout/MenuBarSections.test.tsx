@@ -1,0 +1,190 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FIXTURES } from "@/calendar/fixtures";
+import { mockApi } from "@/test/render";
+import { MenuBarSections, menuBarLayout } from "./MenuBarSections";
+
+const posted: Record<string, unknown>[] = [];
+const panel = (detail: object) =>
+  act(() => {
+    window.dispatchEvent(new CustomEvent("heinzel:panel", { detail }));
+  });
+
+const binding = {
+  session_id: "hz-01",
+  request_id: "req-1",
+  contract_request_id: "c-1",
+  contract_revision: 3,
+  cadence_seconds: 1800,
+  status: "proposed",
+};
+const week = {
+  timezone: "UTC",
+  since: "2026-12-07T00:00:00Z",
+  until: "2026-12-14T00:00:00Z",
+  events: [],
+  problem: null,
+  fix: null,
+  calendars: [{ id: "a", title: "A", primary: true }],
+  excluded: [],
+  adapter: "fake",
+};
+
+function answers(extra: Record<string, unknown> = {}) {
+  return mockApi({
+    "/api/org/meetings": FIXTURES["now-on-time-then"],
+    "/api/org/calendar": week,
+    "/api/system/ui/widgets": [
+      {
+        id: "clock:zones",
+        module: "clock",
+        plugin: "heinzel-clock",
+        order: 300,
+        refresh: 300,
+        problem: null,
+        menu_bar: "medium",
+        title: "World clock",
+        slots: { today: false },
+        widget: { kind: "list", title: "World clock", items: [{ text: "Berlin", tone: "ok", detail: "at work" }] },
+      },
+    ],
+    "/api/heinzel/sessions": {
+      sessions: [{ session_id: "hz-01", name: "Bruno", waiting_count: 1, state: "waiting" }],
+    },
+    "/api/heinzel/agent-schedules": { session_id: "hz-01", items: [{ binding, status: "proposed" }] },
+    ...extra,
+  });
+}
+
+function mount() {
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <MenuBarSections layout={{ meetings: ["meetings", "calendar"], plugins: ["clock:zones"] }} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  posted.length = 0;
+  sessionStorage.setItem("hz.token", "test");
+  vi.stubGlobal("webkit", {
+    messageHandlers: { heinzelMenuBar: { postMessage: (message: Record<string, unknown>) => posted.push(message) } },
+  });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(FIXTURES["now-on-time-then"]?.now as string));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("menuBarLayout", () => {
+  const at = (search: string) => ({ search }) as Location;
+  it("is the old pane without layout=sections", () => {
+    expect(menuBarLayout(at("?surface=menubar-calendar"))).toBeNull();
+  });
+  it("reads the meetings column parts and the plugin sections", () => {
+    expect(menuBarLayout(at("?layout=sections&meetings=meetings&plugins=clock:zones,weather:weather-today"))).toEqual({
+      meetings: ["meetings"],
+      plugins: ["clock:zones", "weather:weather-today"],
+    });
+    expect(menuBarLayout(at("?layout=sections"))).toEqual({ meetings: ["meetings", "calendar"], plugins: null });
+  });
+});
+
+it("draws the cards, the calendar and the plugin section, and tells the host what it found", async () => {
+  answers();
+  mount();
+  expect(await screen.findByRole("region", { name: /^Now/ })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "World clock" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Open calendar in app" })).toBeInTheDocument();
+  await waitFor(() =>
+    expect(posted.map((message) => message.type)).toEqual(
+      expect.arrayContaining(["ready", "sections", "meetings", "needs"]),
+    ),
+  );
+  await waitFor(() => {
+    const sections = posted.filter((message) => message.type === "sections").at(-1) as { items: { id: string }[] };
+    expect(sections.items.map((item) => item.id)).toEqual(["clock:zones"]);
+  });
+  const needs = posted.find((message) => message.type === "needs") as { items: { title: string; session: string }[] };
+  expect(needs.items).toEqual([expect.objectContaining({ title: "Bruno wants to check in", session: "hz-01" })]);
+});
+
+it("leaves out a section the host did not ask for", async () => {
+  answers();
+  mount();
+  await screen.findByRole("region", { name: "World clock" });
+  await panel({ plugins: [] });
+  expect(screen.queryByRole("region", { name: "World clock" })).not.toBeInTheDocument();
+});
+
+it("opens the day in the default browser on the host's calendar key, https only", async () => {
+  answers();
+  mount();
+  await screen.findByRole("region", { name: /^Now/ });
+  await panel({ key: "calendar" });
+  expect(posted.filter((message) => message.type === "open-url")).toEqual([
+    { type: "open-url", url: FIXTURES["now-on-time-then"]?.web_today },
+  ]);
+});
+
+describe("Approve on a check-in proposal", () => {
+  const chat = (action: object) => ({
+    id: "chat-1",
+    personal_session_id: "hz-01",
+    actions: [action],
+  });
+  const action = {
+    id: "act-1",
+    module: "heinzel",
+    operation: "approve-agent-schedule",
+    arguments: { session_id: "hz-01", request_id: "req-1", review: binding },
+  };
+
+  it("confirms once the terms are re-read and identical, and reports the result", async () => {
+    const confirm = vi.fn(() => chat(action));
+    answers({
+      "/api/heinzel/agent-schedule": { binding, status: "proposed" },
+      "/api/system/runner/chat/propose-agent-schedule-review": chat(action),
+      "/api/system/runner/chat/confirm": confirm,
+    });
+    mount();
+    await waitFor(() => expect(posted.some((message) => message.type === "needs")).toBe(true));
+    const needs = posted.find((message) => message.type === "needs") as { items: { id: string }[] };
+    await panel({ decide: { id: needs.items[0]?.id, approve: true } });
+    await waitFor(() => expect(posted.some((message) => message.type === "needs-result")).toBe(true));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(posted.find((message) => message.type === "needs-result")).toMatchObject({ ok: true });
+  });
+
+  it("confirms nothing when the terms changed, and says to open the chat", async () => {
+    const confirm = vi.fn(() => chat(action));
+    answers({
+      "/api/heinzel/agent-schedule": { binding: { ...binding, cadence_seconds: 60 }, status: "proposed" },
+      "/api/system/runner/chat/propose-agent-schedule-review": chat(action),
+      "/api/system/runner/chat/confirm": confirm,
+    });
+    mount();
+    await waitFor(() => expect(posted.some((message) => message.type === "needs")).toBe(true));
+    const needs = posted.find((message) => message.type === "needs") as { items: { id: string }[] };
+    await panel({ decide: { id: needs.items[0]?.id, approve: true } });
+    await waitFor(() => expect(posted.some((message) => message.type === "needs-result")).toBe(true));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(posted.find((message) => message.type === "needs-result")).toMatchObject({
+      ok: false,
+      message: "The terms changed. Open the chat to review.",
+    });
+  });
+});
+
+it("is a labelled landmark", async () => {
+  answers();
+  mount();
+  expect(await screen.findByRole("main", { name: "Meetings and calendar" })).toBeInTheDocument();
+  expect(within(screen.getByRole("main")).getAllByRole("region").length).toBeGreaterThan(1);
+});

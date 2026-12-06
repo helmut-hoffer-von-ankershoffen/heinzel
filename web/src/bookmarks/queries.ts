@@ -2,15 +2,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api, type SchemaBookmarkList, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
 import { compareCodeUnits } from "@/lib/sort";
-import type { Place } from "./tree";
-
-export const BOOKMARKS_KEY = ["system", "bookmark", "list"] as const;
+import { movedList, type Place } from "./tree";
 
 /** `hz system bookmark list`; read again now and then, since an agent or the CLI may add one. */
 export const useBookmarks = () =>
   useQuery({
-    queryKey: BOOKMARKS_KEY,
+    queryKey: keys.system.bookmark.list,
     queryFn: () => unwrap(api.GET("/system/bookmark/list")),
     refetchInterval: 60_000,
     // A failed read shows no bookmarks; the next interval asks again, so there is no storm of retries.
@@ -76,5 +75,26 @@ export function forgetAskedFavicons() {
 /** Run one bookmark call; its answer is the whole new tree, shown at once everywhere. */
 export function useBookmarkCall<Input>(call: (input: Input) => Promise<SchemaBookmarkList>) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: call, onSuccess: (list) => client.setQueryData(BOOKMARKS_KEY, list) });
+  return useMutation({ mutationFn: call, onSuccess: (list) => client.setQueryData(keys.system.bookmark.list, list) });
+}
+
+/**
+ * A move shown at once, before hz has answered: the cached tree changes first, hz's answer replaces it, and a failed
+ * move puts the earlier tree back. Used where a person drags or steps an entry in the navigation.
+ */
+export function useOptimisticMove() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: bookmarkCalls.move,
+    onMutate: async (input: { entry: string } & Place) => {
+      await client.cancelQueries({ queryKey: keys.system.bookmark.list });
+      const before = client.getQueryData<SchemaBookmarkList>(keys.system.bookmark.list);
+      if (before) client.setQueryData(keys.system.bookmark.list, movedList(before, input.entry, input));
+      return { before };
+    },
+    onError: (_error, _input, context) => {
+      if (context?.before) client.setQueryData(keys.system.bookmark.list, context.before);
+    },
+    onSuccess: (list) => client.setQueryData(keys.system.bookmark.list, list),
+  });
 }

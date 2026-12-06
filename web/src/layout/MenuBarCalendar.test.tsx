@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectAccessible, mockApi } from "@/test/render";
-import { isMenuBarSurface, MenuBarSurface } from "./MenuBarCalendar";
+import { isMenuBarSurface, MenuBarSurface, menuBarMode } from "./MenuBarCalendar";
 
 type Posted = { type: string; value?: number };
 
@@ -77,5 +77,43 @@ describe("Menu bar calendar surface", () => {
     mockApi({ "/api/org/agenda": { current: null, next: null, problem: null } });
     render(<MenuBarSurface />);
     expect(await screen.findByText("Not in a meeting")).toBeInTheDocument();
+  });
+
+  it("takes the panel's mode only from light or dark", () => {
+    const at = (query: string) =>
+      new URL(`https://example.test/?surface=menubar-calendar${query}`) as unknown as Location;
+    expect(menuBarMode(at("&mode=dark"))).toBe("dark");
+    expect(menuBarMode(at("&mode=light"))).toBe("light");
+    expect(menuBarMode(at("&mode=sepia"))).toBeNull();
+    expect(menuBarMode(at(""))).toBeNull();
+  });
+
+  it.each([
+    ["all", [{ id: "a" }, { id: "b" }], [], "All 2 calendars"],
+    ["some", [{ id: "a" }, { id: "b" }, { id: "c" }], ["b"], "2 of 3 calendars"],
+  ])("says which calendars it reads (%s) and has no Calendar title", async (_name, calendars, excluded, line) => {
+    mockApi({
+      "/api/org/agenda": { current: null, next: null, problem: null },
+      "/api/org/calendar": { events: [], calendars, excluded, problem: null },
+    });
+    installHost();
+    render(<MenuBarSurface />);
+    const summary = await screen.findByRole("region", { name: "Calendar summary" });
+    expect(await within(summary).findByText(line)).toBeInTheDocument();
+    expect(within(summary).queryByText("Calendar")).not.toBeInTheDocument();
+  });
+
+  it("leaves the selection line out while the calendars are unknown, and keeps the title in the embedded panel", async () => {
+    mockApi({
+      "/api/org/agenda": { current: null, next: null, problem: null },
+      "/api/org/calendar": { events: [], problem: null },
+    });
+    installHost();
+    const { unmount } = render(<MenuBarSurface />);
+    await screen.findByText("Not in a meeting");
+    expect(screen.queryByText(/^(All )?\d+( of \d+)? calendars?$/)).not.toBeInTheDocument();
+    unmount();
+    render(<MenuBarSurface surface="panel" />);
+    expect(await screen.findByText("Calendar")).toBeInTheDocument();
   });
 });

@@ -1351,6 +1351,86 @@ def test_explicit_install_migrates_an_unbound_launcher_and_both_shell_fences(ser
     assert cold.returncode == 75
 
 
+def _seed_background_unit(service_factory):
+    """A macOS registration written by 0.9.73 or earlier: the throttled launchd Background job."""
+    selected, manager, port = service_factory("darwin")
+    selected.install(port)
+    record = json.loads(selected.marker.read_text())
+    assert plistlib.loads(record["content"].encode())["ProcessType"] == "Standard"
+    legacy = selected._content("Background")
+    record["content"] = legacy
+    private_write(selected.unit, legacy)
+    private_write(selected.marker, json.dumps(record))
+    manager.calls.clear()
+    return selected, manager, port, record
+
+
+def test_a_background_registration_is_owned_but_outdated_and_is_rewritten_by_install(service_factory):
+    selected, manager, port, old = _seed_background_unit(service_factory)
+    assert selected.status().installed
+    assert selected.historical_record(old)
+    assert selected.install(port, dry_run=True).dry_run
+    assert selected.unit.read_text() == old["content"]
+    assert selected.install(port).changed
+    new = json.loads(selected.marker.read_text())
+    assert not selected.historical_record(new)
+    assert plistlib.loads(selected.unit.read_bytes())["ProcessType"] == "Standard"
+    assert new["content"] == selected.unit.read_text()
+    assert new["generation"] != old["generation"]
+    assert new["profile"] == old["profile"]
+    assert manager_effects(manager)
+    assert selected.status().installed
+    assert not selected.install(port).changed
+
+
+def test_a_background_registration_is_rewritten_when_the_app_attaches(service_factory, monkeypatch):
+    selected, _manager, port, _old = _seed_background_unit(service_factory)
+    selected.recovery = UNBOUND_RECOVERY
+    monkeypatch.setattr("heinzel.modules.system.lifecycle._service.interpreter_matches", lambda *_: True)
+    migrated = []
+    monkeypatch.setattr(selected, "_transition", lambda action, **kw: migrated.append((action, kw["port"])))
+    selected._prepare_attachment(port)
+    assert migrated == [("migrate", port)]
+
+
+def test_a_migration_left_unfinished_by_0973_completes_and_then_rewrites_the_unit(service_factory, monkeypatch):
+    from heinzel.modules.system.lifecycle._launcher_transition import LauncherTransition
+
+    selected, _manager, port, old = _seed_background_unit(service_factory)
+    selected.recovery = UNBOUND_RECOVERY
+    original_phase, original_content = LauncherTransition.phase, type(selected)._content
+
+    def phase(transition, value):
+        original_phase(transition, value)
+        if value == "stopped":
+            msg = "fixture interruption"
+            raise OSError(msg)
+
+    with monkeypatch.context() as release_0973:
+        # 0.9.73 wrote the Background unit as current: its journal stages only the launcher and the marker.
+        release_0973.setattr(selected, "_content", lambda kind="Background": original_content(selected, kind))
+        release_0973.setattr(selected, "outdated_content", lambda _value: False)
+        release_0973.setattr(LauncherTransition, "phase", phase)
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.install(port)
+    journal = json.loads((selected.directory / "launcher-transition.json").read_text())
+    assert len(journal["staged"]) == 2
+    assert journal["new"]["content"] == journal["old"]["content"] == old["content"]
+    assert host_maintenance_gate(selected.prefix).exists()
+    assert selected.install(port).changed
+    assert not (selected.directory / "launcher-transition.json").exists()
+    assert not host_maintenance_gate(selected.prefix).exists()
+    finished = json.loads(selected.marker.read_text())
+    assert finished["content"] == old["content"]
+    assert selected.historical_record(finished)
+    assert not selected.historical_record(finished, content=False)
+    assert selected.install(port).changed
+    assert plistlib.loads(selected.unit.read_bytes())["ProcessType"] == "Standard"
+    assert not selected.historical_record(json.loads(selected.marker.read_text()))
+    assert not host_maintenance_gate(selected.prefix).exists()
+    assert not selected.install(port).changed
+
+
 def test_explicit_restart_migrates_before_requesting_any_old_runtime_restart(service):
     selected, manager, _port, old = seed_unbound_service(service)
     control = start_control(selected, int(old["port"]), restart=lambda: pytest.fail("The old runtime must not restart"))
@@ -1408,6 +1488,40 @@ def test_interrupted_historical_migration_keeps_exact_fences_and_can_resume(serv
     assert not selected.compatibility_gate().exists()
     if boundary == "compatibility-cleared":
         assert manager_effects(manager) == effects_before
+
+
+@pytest.mark.parametrize("boundary", ["unit-replaced"])
+def test_interrupted_unit_migration_resumes_after_the_unit_swap(service_factory, monkeypatch, boundary):
+    selected, _manager, port, old = _seed_background_unit(service_factory)
+    original_replace = Path.replace
+
+    def replace(path, target):
+        result = original_replace(path, target)
+        if boundary == "unit-replaced" and path.name.endswith("-unit.new"):
+            msg = "fixture interruption"
+            raise OSError(msg)
+        return result
+
+    with monkeypatch.context() as interruption:
+        interruption.setattr(Path, "replace", replace)
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.install(port)
+    journal = json.loads((selected.directory / "launcher-transition.json").read_text())
+    assert len(journal["staged"]) == 3
+    assert plistlib.loads(selected.unit.read_bytes())["ProcessType"] == "Standard"
+    assert json.loads(selected.marker.read_text()) == old
+    assert host_maintenance_gate(selected.prefix).exists()
+    assert selected.install(port).changed
+    new = json.loads(selected.marker.read_text())
+    assert new == journal["new"]
+    assert new["content"] == selected.unit.read_text()
+    assert plistlib.loads(selected.unit.read_bytes())["ProcessType"] == "Standard"
+    assert not selected.historical_record(new)
+    assert not (selected.directory / "launcher-transition.json").exists()
+    assert not host_maintenance_gate(selected.prefix).exists()
+    assert not selected.compatibility_gate().exists()
+    assert selected.status().installed
+    assert not selected.install(port).changed
 
 
 def test_install_refuses_an_oversized_registration_before_writing(service, monkeypatch):

@@ -57,6 +57,7 @@ from heinzel.kernel.ai._capabilities import CAPABILITIES, Capability, capability
 from heinzel.kernel.ai._playbooks import PlaybookLet
 from heinzel.kernel.install._installation import CORE_DISTRIBUTION
 from heinzel.kernel.session._self_chat import SelfChat
+from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._operation_requester import operation_requester
 from heinzel.spec._signatures import parameter_signature
 
@@ -610,8 +611,8 @@ class Kernel:
 
     def call[R](self, func: Callable[..., R], /, **kwargs: Any) -> R:  # noqa: ANN401 - forwards arbitrary arguments
         """Call `func`, injecting every parameter the kernel provides that the caller didn't pass."""
-        arguments = self._inject(func, kwargs)
-        with notice_producer_scope(self._callback_owners.get(id(func))):
+        arguments, owner = self._inject(func, kwargs), self._callback_owners.get(id(func))
+        with notice_producer_scope(owner), activity.operation(owner):  # its CPU time is its module's (ADR 0184)
             return func(**arguments)
 
     def invoke(self, operation: OperationLet, /, **kwargs: Any) -> Any:  # noqa: ANN401 - operations return anything
@@ -853,8 +854,7 @@ class Kernel:
         providers = self._capabilities.adapters.get(("chat", name), []) if name is not None else []
         # The adapters by identity (the cache holds them, so an id isn't reused): a rebuilt adapter is a new binding.
         key = (name, tuple(map(id, providers)))
-        cached = self._self_chat
-        if cached is not None and cached[0] == key:
+        if (cached := self._self_chat) is not None and cached[0] == key:
             return cached[2]
         channel = self._find_self_chat(name, providers)
         self._self_chat = (key, tuple(providers), channel)

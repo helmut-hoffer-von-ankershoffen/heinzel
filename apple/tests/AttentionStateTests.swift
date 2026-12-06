@@ -36,6 +36,7 @@ struct AttentionStateTests {
         precondition(object.mode == .meetFollow && object.target == boundary && object.nextStart == boundary)
         precondition(object.current?.title == "Roadmap sync" && object.next?.place == "Room Linde")
         precondition(object.next?.joinURL?.absoluteString == "https://meet.example.com/x")
+        precondition(object.speaker.session == "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV", "the speaker's session decodes")
         precondition(object.speaker.name == "Mina" && object.done == nil && !object.muted && !object.skip && !object.told)
         precondition(object.allows(.gonext) && object.allows(.extend) && !object.allows(.join))
         let empty = AttentionResponse.decode(Data(#"{"v":1,"object":null}"#.utf8))!
@@ -79,7 +80,7 @@ struct AttentionStateTests {
                 (-5, "5 minutes left here.", .none, .silent, .silent, .haptic),
                 (-2, "2 minutes left.", .amber, .silent, .silent, .haptic),
                 (-1, "One minute left.", .amber, .silent, .silent, .silent),
-                (0, "Time is up.", .red, .silent, .haptic, .haptic),
+                (0, "Time is up.", .red, .silent, .sound, .sound),
                 (1, "1 min over time.", .red, .silent, .silent, .silent),
                 (2, "2 min over time.", .red, .silent, .silent, .silent),
                 (5, "5 min over time.", .red, .silent, .silent, .silent),
@@ -89,8 +90,8 @@ struct AttentionStateTests {
                 (-5, "5 minutes left here. Supplier review is next.", .none, .silent, .haptic, .haptic),
                 (-2, "2 minutes, then Supplier review.", .amber, .silent, .haptic, .haptic),
                 (-1, "One minute, then Supplier review.", .amber, .silent, .haptic, .haptic),
-                (0, "Supplier review now. Roadmap sync is over time.", .red, .silent, .haptic, .haptic),
-                (1, "1 min late for Supplier review.", .red, .silent, .silent, .silent),
+                (0, "Supplier review now. Roadmap sync is over time.", .red, .silent, .sound, .sound),
+                (1, "1 min late for Supplier review.", .red, .ringOnce, .silent, .silent),
                 (2, "2 min late for Supplier review.", .red, .silent, .haptic, .haptic),
                 (5, "5 min late for Supplier review.", .red, .silent, .silent, .silent),
             ]),
@@ -107,6 +108,15 @@ struct AttentionStateTests {
         precondition([-10, -5, -2, -1, 0, 1].map { at($0, make(.free)).stage } == [0, 1, 2, 3, 4, 5])
         precondition(at(-5, make(.free)).countdown == "5:00" && at(0, make(.free)).countdown == "Now")
         precondition(at(0, make(.meetNone)).countdown == "0:00" && at(2, make(.meetNone)).countdown == "+2:00")
+        // Late for the next meeting somebody waits: it rings once in the first late minute, never again.
+        precondition(at(1, make(.meetFollow)).macSound == .ringOnce && at(2, make(.meetFollow)).macSound == .silent)
+        precondition(at(5, make(.meetFollow)).macSound == .silent && at(1, make(.meetNone)).macSound == .silent)
+        precondition(at(1, make(.meetFollow, muted: true)).macSound == .muted)
+        precondition(at(1, make(.meetFollow, skip: true)).macSound == .silent)
+        var waiting = make(.meetFollow)
+        waiting.quiet = true
+        precondition(at(1, waiting).macSound == .silent)
+        precondition(at(1, make(.meetFollow, done: .init(kind: .joined, at: boundary))).macSound == .silent)
         // One cue per step, not one per minute inside a step.
         precondition(at(-5, make(.free)).cue == at(-3, make(.free)).cue)
         precondition(at(1, make(.free)).cue != at(2, make(.free)).cue)
@@ -116,9 +126,10 @@ struct AttentionStateTests {
         let later = boundary + 600
         precondition(at(0, make(.free, told: true, target: later)).line == "They know: you join at 11:10.")
         precondition(at(0, make(.meetFollow, told: true)).line == "Time is up. They expect you now.")
-        precondition(at(0, make(.meetFollow, told: true)).detail == "next: Supplier review · 11:00 · told: you join 11:00")
+        precondition(at(0, make(.meetFollow, told: true)).detail == "Next: Supplier review · 11:00 · told: you join 11:00")
         precondition(at(0, make(.meetNone)).detail == "Roadmap sync · nothing after")
         precondition(at(0, make(.free)).detail == "Supplier review · 11:00 · video call")
+        headlines()
         let going = at(-2, make(.going))
         precondition(going.line == "You are on your way to Supplier review." && going.countdown == "11:00")
         precondition(going.colour == .none && going.macSound == .silent && going.phoneSound == .silent)
@@ -138,7 +149,7 @@ struct AttentionStateTests {
             skip: false, can: [])
         precondition(at(-2, wordy).line == "2 minutes, then \(cut).", at(-2, wordy).line)
         precondition(at(0, wordy).line == "\(cut) now. \(cut) is over time.")
-        precondition(at(-2, wordy).detail == "next: \(cut) · 11:00")
+        precondition(at(-2, wordy).detail == "Next: \(cut) · 11:00")
         precondition(at(0, make(.free)).line == "Now." && at(-5, make(.free)).line == "Supplier review in 5 minutes.")
         var invited = make(.free)
         invited.quiet = true
@@ -153,6 +164,38 @@ struct AttentionStateTests {
         precondition(muted.macSound == .muted && muted.phoneSound == .muted)
         let skipped = at(-2, make(.free, skip: true))
         precondition(skipped.macSound == .silent && skipped.phoneSound == .silent && skipped.live)
+    }
+
+    /// The first line of a surface that also shows the sub line: it never names what the sub line names.
+    static func headlines() {
+        let steps = [-10, -5, -2, -1, 0, 1]
+        let table: [(AttentionMode, [String])] = [
+            (.meetFollow, ["Ends at 11:00.", "5 minutes left here.", "2 minutes left.", "One minute left.", "Time is up.",
+                           "1 min late."]),
+            (.meetNone, ["Ends at 11:00.", "5 minutes left here.", "2 minutes left.", "One minute left.", "Time is up.",
+                         "1 min over time."]),
+            (.free, ["Up next.", "Starts in 5 minutes.", "2 minutes. Time to get up.", "One minute. They are waiting.",
+                     "Now.", "1 min late."]),
+        ]
+        for (mode, lines) in table {
+            precondition(steps.map { at($0, make(mode)).headline } == lines, "\(mode)")
+            // The sub line names the next meeting, so the headline never does.
+            precondition(steps.allSatisfy { !at($0, make(mode)).headline.contains("Supplier review") }, "\(mode)")
+        }
+        precondition(at(0, make(.meetFollow, told: true)).headline == "Time is up. They expect you now.")
+        precondition(at(0, make(.meetNone, told: true)).headline == "Time is up.")
+        precondition(at(0, make(.free, told: true, target: boundary + 600)).headline == "They know: you join at 11:10.")
+        var invited = make(.free)
+        invited.quiet = true
+        precondition(at(-2, invited).headline == "Starts in 2 minutes." && at(-1, invited).headline == "Starts in 1 minute.")
+        precondition(at(-2, make(.going)).headline == "You are on your way.")
+        precondition(at(0, make(.going)).headline == "It has started.")
+        precondition(at(-2, make(.going)).detail == "Supplier review · video call")
+        // The one-line surfaces keep the full sentence, which the server's `_spoken` repeats.
+        precondition(at(-5, make(.meetFollow)).line == "5 minutes left here. Supplier review is next.")
+        precondition(at(-5, make(.meetFollow)).headline != at(-5, make(.meetFollow)).line)
+        let done = at(0, make(.meetFollow, done: .init(kind: .joined, at: boundary)))
+        precondition(done.headline == done.line && done.headline == "Joined Supplier review.")
     }
 
     static func theSignedFixtureVerifies(_ data: Data) throws {
@@ -238,6 +281,9 @@ struct AttentionStateTests {
         }
         let offline = AttentionClient(origin: origin, perform: { _ in throw URLError(.notConnectedToInternet) })!
         let lost = await offline.act(.ended(object), signer: signer)
-        precondition(lost == .unconfirmed)
+        precondition(lost == .unreachable)
+        let garbled = await AttentionClient(origin: origin, perform: answering(200, Data("{".utf8)))!
+            .act(.ended(object), signer: signer)
+        precondition(garbled == .unconfirmed)
     }
 }

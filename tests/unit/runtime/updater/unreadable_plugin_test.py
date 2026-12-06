@@ -178,3 +178,20 @@ def test_nothing_is_asked_when_nothing_is_reinstalled():
     pinned = CorePin("commit", f"heinzel-one @ git+{URL}@{'a' * 40}", ref="a" * 40, name="heinzel-one", git=URL)
     service = SimpleNamespace(require_readable=required)
     assert UpdateService._with_plugins(service, result, core, [pinned], None) is result
+
+
+def test_the_probe_keeps_home_and_path_for_git(monkeypatch):
+    monkeypatch.setenv("HOME", "/fixture/home")
+    monkeypatch.setenv("PATH", "/fixture/bin")
+    monkeypatch.setenv("HZ_CREDENTIAL_TOKEN", "secret")
+    monkeypatch.setenv("GIT_ASKPASS", "/fixture/askpass")
+    monkeypatch.setenv("SSH_ASKPASS", "/fixture/ssh-askpass")
+    runner = Runner()
+    assert probe_github(URL, runner) is None
+    env = runner.commands[0][1]
+    assert env["HOME"] == "/fixture/home"
+    assert env["PATH"] == "/fixture/bin"
+    assert "HZ_CREDENTIAL_TOKEN" not in env
+    assert env["GIT_ASKPASS"] == ""
+    assert env["SSH_ASKPASS"] == ""
+    assert env["GIT_TERMINAL_PROMPT"] == "0"

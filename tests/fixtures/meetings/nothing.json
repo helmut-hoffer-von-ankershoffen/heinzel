@@ -1,0 +1,45 @@
+{
+  "expected": {
+    "countdown": null,
+    "countdown_target": null,
+    "first": null,
+    "fix": null,
+    "now": "2026-12-07T13:20:00Z",
+    "problem": null,
+    "then": null,
+    "timezone": "UTC",
+    "v": 1,
+    "web_label": "Calendar",
+    "web_today": "https://calendar.example.com/day/2026/12/7"
+  },
+  "inputs": {
+    "agenda": {
+      "calendar": "fake",
+      "current": null,
+      "fix": null,
+      "next": null,
+      "now": "2026-12-07T13:20:00Z",
+      "problem": null,
+      "timezone": "UTC",
+      "web_label": "Calendar",
+      "web_today": "https://calendar.example.com/day/2026/12/7",
+      "writable": null
+    },
+    "attention": null,
+    "now": "2026-12-07T13:20:00+00:00",
+    "owner_email": "me@example.com",
+    "week": {
+      "adapter": null,
+      "calendars": null,
+      "events": [],
+      "excluded": [],
+      "fix": null,
+      "problem": null,
+      "since": "2026-12-07T00:00:00Z",
+      "timezone": "UTC",
+      "until": "2026-12-14T00:00:00Z",
+      "warnings": [],
+      "web": null
+    }
+  }
+}

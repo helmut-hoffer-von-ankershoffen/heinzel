@@ -18,14 +18,33 @@ final class Host: @unchecked Sendable {
     var draft: AttentionDraft?
     /// How `approve` is answered: the status, and what it says was sent.
     var approval: (status: Int, sent: Bool?) = (200, true)
+    /// Why this Mac cannot answer; nil: it holds a key.
+    var needs: CountdownSetup?
+    /// The workspace is closed: no connection.
+    var closed = false
+    /// hz is unreachable: every request fails in transport.
+    var reachable = true
+    /// Every signed act is answered with this status and nothing else.
+    var failWith: Int?
+    var opened: [CountdownSetup] = []
+    /// The status of every act that is not an approval; 404 is a meeting that is no longer the current one.
+    var actStatus = 200
+    /// The personal Heinzel hz would name, and how often the model asked.
+    var look: CountdownLook?
+    var lookCalls = 0
+    func reset() { (needs, closed, reachable, failWith, opened, look, lookCalls) = (nil, false, true, nil, [], nil, 0) }
 
     var approved: [String] { acts.filter { $0["act"] as? String == "approve" }.compactMap { $0["draft"] as? String } }
 
     func answer(_ request: URLRequest) throws -> (Data, URLResponse) {
+        if !reachable { throw URLError(.notConnectedToInternet) }
         if let body = request.httpBody {
             let act = try JSONSerialization.jsonObject(with: body) as! [String: Any]
             precondition(request.value(forHTTPHeaderField: "Heinzel-Signature") != nil, "unsigned act")
             acts.append(act)
+            if let failWith {
+                return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: failWith, httpVersion: nil, headerFields: nil)!)
+            }
             if let object, act["act"] as? String == "mute" || act["act"] as? String == "skip" {
                 let on = act["on"] as! Bool, mute = act["act"] as? String == "mute"
                 self.object = Fixture.object(object.mode, target: object.target, muted: mute ? on : object.muted,
@@ -34,7 +53,7 @@ final class Host: @unchecked Sendable {
         }
         let act = request.httpBody == nil ? "" : acts.last?["act"] as? String ?? ""
         let approving = act == "approve"
-        let status = approving ? approval.status : 200
+        let status = approving ? approval.status : actStatus
         let asks = ["late", "decline", "extend"].contains(act) || (approving && status != 200)
         let data = try JSONEncoder().encode(AttentionResponse(
             v: 1, object: object, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
@@ -75,16 +94,22 @@ struct CountdownPanelTests {
     static let time = Time()
 
     @MainActor
-    static func model(_ object: AttentionObject, at minutes: Double) -> CountdownModel {
+    static func model(_ object: AttentionObject?, at minutes: Double) -> CountdownModel {
         host.object = object
         host.acts = []
         host.approval = (200, true)
+        host.reset()
         time.at(minutes)
         let client = AttentionClient(origin: URL(string: "https://hz.example.com")!) { try host.answer($0) }!
         let wiring = CountdownWiring(
-            connection: { CountdownConnection(client: client, token: "fixture", workspaceID: "fixture") },
-            signer: { DeviceActionSigner(device: "fixture", signing: .init()) },
-            open: { _ in })
+            connection: { host.closed ? nil : CountdownConnection(client: client, token: "fixture", workspaceID: "fixture") },
+            signer: { host.needs.map(CountdownAnswers.needs) ?? .ready(DeviceActionSigner(device: "fixture", signing: .init())) },
+            open: { _ in },
+            openSetup: { host.opened.append($0) },
+            look: { _ in
+                host.lookCalls += 1
+                return host.look
+            })
         let model = CountdownModel(wiring: wiring) { time.now }
         model.apply(object)
         return model
@@ -95,8 +120,12 @@ struct CountdownPanelTests {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         forms()
+        figures()
         places()
         motion()
+        looks()
+        await heldLook()
+        art()
         sounds()
         try await acts()
         await firstClick()
@@ -111,18 +140,17 @@ struct CountdownPanelTests {
         let steps: [Double] = [-10, -5, -2, -1, 0, 1, 2, 5]
         let free = steps.map { model(Fixture.object(.free), at: $0).form! }
         precondition(free == [.pill, .grown, .top, .centre, .centre, .centre, .centre, .done], "\(free)")
-        for mode in [AttentionMode.meetNone, .meetFollow] {
-            let forms = steps.map { model(Fixture.object(mode), at: $0).form! }
-            precondition(forms == [.pill, .grown, .top, .top, .top, .top, .top, .top], "\(forms)")
-        }
+        let follow = steps.map { model(Fixture.object(.meetFollow), at: $0).form! }
+        precondition(follow == [.pill, .grown, .top, .centre, .centre, .centre, .centre, .centre], "\(follow)")
+        let none = steps.map { model(Fixture.object(.meetNone), at: $0).form! }
+        precondition(none == [.pill, .grown, .top, .top, .top, .top, .top, .top], "\(none)")
         precondition(model(Fixture.object(.going), at: -5).form == .pill)
         // An invitation not yet answered never grows by itself and never rings; opened, it offers its choices.
         var invited = Fixture.object(.free, can: ["decline", "mute", "skip"])
         invited.quiet = true
         precondition(steps.dropLast().allSatisfy { model(invited, at: $0).form == .pill })
         precondition(steps.allSatisfy { model(invited, at: $0).presentation!.macSound == .silent })
-        precondition(steps.allSatisfy { model(invited, at: $0).heinzel == 22 }, "and its Heinzel stays small")
-        precondition(model(Fixture.object(.free), at: -1).heinzel == 46)
+        precondition(steps.allSatisfy { model(invited, at: $0).figure?.height == 22 }, "and its Heinzel stays small")
         let asked = model(invited, at: -1)
         asked.toggleOpen()
         precondition(asked.form == .grown)
@@ -132,6 +160,41 @@ struct CountdownPanelTests {
         precondition(pill.form == .grown && pill.choice == .hide, "x on the pill opens its choices at once")
         pill.close()
         precondition(pill.form == .pill && pill.choice == nil)
+    }
+
+    /// Size, drawing and face of the Heinzel (design 2.2).
+    @MainActor
+    static func figures() {
+        func figure(_ object: AttentionObject, _ minutes: Double) -> CountdownFigure {
+            let shown = model(object, at: minutes).figure
+            precondition(shown != nil)
+            return shown!
+        }
+        func full(_ height: CGFloat, _ pose: CountdownPose) -> CountdownFigure { .init(view: .full, height: height, pose: pose) }
+        let bust = CountdownFigure(view: .bust, height: 22, pose: .idle)
+        for mode in [AttentionMode.free, .meetNone, .meetFollow] {
+            precondition(figure(Fixture.object(mode), -10) == bust, "\(mode)")
+            precondition(figure(Fixture.object(mode), -5) == full(56, .idle), "\(mode)")
+            precondition(figure(Fixture.object(mode), -2) == full(96, .waiting), "\(mode)")
+        }
+        for mode in [AttentionMode.free, .meetFollow] {
+            precondition(figure(Fixture.object(mode), -1) == full(180, .waiting), "\(mode)")
+            for minutes in [0.0, 1, 2] { precondition(figure(Fixture.object(mode), minutes) == full(180, .blocked), "\(mode)") }
+        }
+        // Nobody waits after a meeting with nothing next: bigger, still at the top, never reproachful.
+        for minutes in [-1.0, 0, 1, 2] { precondition(figure(Fixture.object(.meetNone), minutes) == full(120, .waiting)) }
+        var invited = Fixture.object(.free, can: ["decline", "mute", "skip"])
+        invited.quiet = true
+        for minutes in [-10.0, -5, -2, -1, 0] { precondition(figure(invited, minutes) == bust) }
+        for minutes in [-10.0, -5, -1] { precondition(figure(Fixture.object(.going), minutes) == bust) }
+        let joined = Fixture.object(.free, done: .init(kind: .joined, at: Fixture.target))
+        precondition(figure(joined, 0) == CountdownFigure(view: .bust, height: 22, pose: .done))
+        let declined = Fixture.object(.free, done: .init(kind: .declined, at: Fixture.target))
+        precondition(figure(declined, 0) == bust)
+        // An opened pill is grown but keeps the bust.
+        let opened = model(Fixture.object(.free), at: -10)
+        opened.toggleOpen()
+        precondition(opened.form == .grown && opened.figure == bust)
     }
 
     static func places() {
@@ -153,6 +216,116 @@ struct CountdownPanelTests {
         precondition(first == CountdownMotion(time: 7.3, wink: true, wiggle: true, reduced: true), "reduced motion holds still")
         precondition(first.eye < 1 && first.degrees == -9)
         precondition((1...5).allSatisfy { CountdownMotion.size(stage: $0) >= CountdownMotion.size(stage: $0 - 1) })
+        let hops = (0..<60).map {
+            CountdownMotion(time: Double($0) * 0.0137, wink: false, wiggle: true, bounce: true, reduced: false).lift
+        }
+        precondition(hops.allSatisfy { (0...6).contains($0) } && hops.contains { $0 > 3 })
+        let held = CountdownMotion(time: 0.1, wink: false, wiggle: true, bounce: true, reduced: true)
+        precondition(held == CountdownMotion(time: 7.3, wink: false, wiggle: true, bounce: true, reduced: true) && held.lift == 0)
+        precondition(CountdownMotion(time: 0.2, wink: false, wiggle: true, reduced: false).lift == 0, "no bounce unless asked")
+    }
+
+    static let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("fixtures")
+
+    /// Which personal Heinzel speaks, and nothing but closed values reaching the drawing.
+    static func looks() {
+        let data = try! Data(contentsOf: fixtures.appendingPathComponent("widget-snapshot-looks.json"))
+        func speaker(_ name: String, _ session: String? = nil) -> AttentionObject.Speaker {
+            .init(name: name, hat: "#0f766e", session: session)
+        }
+        let helmi = "hz-01JZZZZZZZZZZZZZZZZZZZZZ0C", pilz = "hz-01JZZZZZZZZZZZZZZZZZZZZZ0B"
+        let named = CountdownLook.pick(snapshot: data, speaker: speaker("helmi"))
+        precondition(named == CountdownLook(name: "Helmi", age: "young", build: "slim", beard: "none", hat: "teal",
+                                            shirt: "blue", accessories: ["scarf"], id: helmi), "\(String(describing: named))")
+        // The speaker's session wins over everything; the snapshot's calendar Heinzel wins over a name; nil speaks as it.
+        precondition(CountdownLook.pick(snapshot: data, speaker: speaker("Helmi", pilz))?.name == "Pilz", "session wins")
+        precondition(CountdownLook.pick(snapshot: data, speaker: speaker("Pilz"))?.name == "Helmi", "calendar over name")
+        precondition(CountdownLook.pick(snapshot: data, speaker: nil)?.name == "Helmi", "no speaker: the calendar Heinzel")
+        // No session, no calendar Heinzel and no name match: the first created that is not proposed. An unknown hat is
+        // nil, an unknown accessory is gone.
+        let older = Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: "calendar_heinzel", with: "x").utf8)
+        let first = CountdownLook.pick(snapshot: older, speaker: speaker("Mina"))
+        precondition(first?.name == "Pilz" && first?.hat == nil && first?.shirt == "slate", "\(String(describing: first))")
+        precondition(first?.accessories == ["umbrella"] && first?.age == "old" && first?.build == "round")
+        func roster(_ rows: String) -> Data { Data("{\"roster\": [\(rows)]}".utf8) }
+        let proposed = roster("""
+            {"id": "hz-2", "name": "Zwei", "state": "proposed"}, {"id": "hz-1", "name": "Eins", "state": "proposed"}
+            """)
+        precondition(CountdownLook.pick(snapshot: proposed, speaker: nil)?.name == "Eins", "all proposed: the first created")
+        precondition(CountdownLook.pick(snapshot: roster(""), speaker: nil) == nil)
+        precondition(CountdownLook.pick(snapshot: Data("not json".utf8), speaker: nil) == nil)
+        precondition(CountdownLook.pick(snapshot: Data("{\"roster\": 3}".utf8), speaker: nil) == nil)
+        let long = roster("{\"id\": \"hz-1\", \"name\": \"\(String(repeating: "N", count: 90))\", \"state\": \"awake\"}")
+        precondition(CountdownLook.pick(snapshot: long, speaker: nil)?.name.count == 40)
+        let plain = CountdownLook.pick(snapshot: long, speaker: nil)
+        precondition(plain?.age == "grown" && plain?.build == "regular" && plain?.hat == nil && plain?.accessories == [])
+    }
+
+    /// The model asks once per countdown and again after 300 s; an answer of nil keeps the look it holds.
+    @MainActor
+    static func heldLook() async {
+        let styled = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",
+                                   accessories: [])
+        let m = model(Fixture.object(.free), at: -2)
+        host.look = styled
+        precondition(m.look == nil && host.lookCalls == 0)
+        await m.refresh()
+        precondition(m.look == styled && host.lookCalls == 1)
+        await m.refresh()
+        time.at(-2 + 299.0 / 60); await m.refresh()
+        precondition(host.lookCalls == 1, "once per countdown")
+        host.look = nil
+        time.at(-2 + 301.0 / 60); await m.refresh()
+        precondition(host.lookCalls == 2 && m.look == styled, "asked again; nothing new keeps the held look")
+        host.closed = true
+        time.at(-2 + 700.0 / 60); await m.refresh()
+        precondition(host.lookCalls == 2, "no workspace, no question")
+
+        // A surface without a countdown reads with no speaker, at most every `lookLife` seconds.
+        let idle = model(nil, at: -2)
+        host.look = styled
+        precondition(idle.head == nil && idle.look == nil)
+        await idle.prepareLook()
+        precondition(idle.look == styled && host.lookCalls == 1)
+        await idle.prepareLook()
+        precondition(host.lookCalls == 1, "not again within the life")
+    }
+
+    /// The drawing itself, where `HEINZEL_ARTWORK` names the generated script; without it the fallback head.
+    @MainActor
+    static func art() {
+        let empty = CountdownArt(script: "")
+        precondition(empty.image(nil, pose: .idle, view: .full) == nil && empty.svg(nil, pose: .idle, view: .bust) == nil)
+        let broken = CountdownArt(script: "this is not script (")
+        precondition(broken.image(nil, pose: .idle, view: .full) == nil)
+        let fallback = model(Fixture.object(.free), at: -1)
+        fallback.art = empty
+        let (window, host) = window(CountdownView(model: fallback, still: 0), appearance: .aqua)
+        precondition(host.fittingSize.width == 412 && host.fittingSize.height > 100, "the head still renders: \(host.fittingSize)")
+        window.close()
+        guard let script = artwork else { print("ART SKIPPED"); return }
+        let art = CountdownArt(script: script)
+        for pose in CountdownPose.allCases {
+            let full = art.image(nil, pose: pose, view: .full), bust = art.image(nil, pose: pose, view: .bust)
+            precondition(full != nil && bust != nil, "\(pose)")
+            precondition(abs(full!.size.width / full!.size.height - 512.0 / 860) < 0.01, "full is 512:860")
+            precondition(abs(bust!.size.width / bust!.size.height - 1) < 0.01, "bust is square")
+            precondition(art.svg(nil, pose: pose, view: .full)?.contains("<image") == false)
+        }
+        let teal = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: nil, accessories: [])
+        precondition(art.svg(teal, pose: .idle, view: .full)?.contains("#1F9488") == true)
+        precondition(art.svg(nil, pose: .idle, view: .full)?.contains("#1F9488") == false)
+        precondition(art.svg(nil, pose: .waiting, view: .full) != art.svg(nil, pose: .idle, view: .full))
+        precondition(art.svg(nil, pose: .idle, view: .full)?.contains("badge") == false)
+        let hostile = CountdownLook(name: "x", age: "\"><script>alert(1)</script>", build: "'];evil()//", beard: "</svg>",
+                                    hat: "red\" onload=\"x", shirt: "[1]", accessories: ["<b>", "scarf\")"])
+        precondition(art.svg(hostile, pose: .idle, view: .full) == art.svg(nil, pose: .idle, view: .full), "closed values only")
+        let umbrella = CountdownLook(name: "U", age: "grown", build: "regular", beard: nil, hat: nil, shirt: nil, accessories: ["umbrella"])
+        precondition(art.image(umbrella, pose: .idle, view: .full) != nil && art.image(umbrella, pose: .idle, view: .bust) != nil)
+    }
+
+    static var artwork: String? {
+        ProcessInfo.processInfo.environment["HEINZEL_ARTWORK"].flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
     }
 
     @MainActor
@@ -176,6 +349,11 @@ struct CountdownPanelTests {
         precondition(sounder.ringing == nil && !locked.windowShown)
         precondition(hear(0) == [.ring] && sounder.ringing == nil && hear(2) == [.ring])
         precondition(hear(-1, Fixture.object(.meetFollow)).isEmpty, "the Mac never sounds in a meeting")
+        // Late for the next meeting: the first late minute rings once, never twice, and the rules above still win.
+        precondition(hear(1, Fixture.object(.meetFollow)) == [.ring] && sounder.ringing == nil)
+        precondition(hear(2, Fixture.object(.meetFollow)).isEmpty && hear(1, Fixture.object(.meetNone)).isEmpty)
+        precondition(hear(1, Fixture.object(.meetFollow, muted: true)).isEmpty)
+        precondition(hear(1, Fixture.object(.meetFollow), call: true).isEmpty)
         precondition(CountdownTone.allCases.allSatisfy { NSSound(data: $0.wave) != nil })
     }
 
@@ -207,9 +385,32 @@ struct CountdownPanelTests {
         await skipped.show()
         precondition(skipped.windowShown && host.acts.last?["on"] as? Bool == false)
 
+        // The large window's countdown row: its line only while the window is put away.
+        let row = model(Fixture.object(.free), at: -4)
+        precondition(row.menuBarLine == nil, "No row while the countdown window is shown")
+        row.close()
+        await row.skip()
+        precondition(row.menuBarLine == row.presentation?.line && row.menuBarLine?.isEmpty == false, "Row line when put away")
+        precondition(model(nil, at: 0).menuBarLine == nil, "No row without a meeting")
+        // A card's buttons: late opens a preview and sends nothing; an unknown act does nothing.
+        host.draft = AttentionDraft(id: "d-run", to: "organiser", text: "Invented message.", effect: .message)
+        let sentBefore = host.approved.count
+        let card = model(Fixture.object(.free), at: -2)
+        await card.run("late")
+        precondition(card.choice == .late && card.draft?.id == "d-run" && host.approved.count == sentBefore, "run(late) previews only")
+        card.dismiss()
+        let before = host.acts.count
+        await card.run("nonsense")
+        precondition(host.acts.count == before && card.choice == nil, "An unknown act does nothing")
+        await skipped.show()
+
         let muted = model(Fixture.object(.free), at: -1)
         await muted.toggleMute()
         precondition(muted.muted && muted.presentation?.macSound == .muted)
+
+        await sound()
+        await setups()
+        await messages()
 
         // A preview comes first; only Send approves it.
         host.draft = AttentionDraft(id: "d-1", to: "organiser", text: "Invented message.", effect: .message)
@@ -223,6 +424,14 @@ struct CountdownPanelTests {
         await late.preview(.late)
         await late.send()
         precondition(host.approved == ["d-1"] && late.choice == nil && late.problem == nil)
+
+        // Extend after Ended: hz no longer knows the meeting as current; the window says so and closes the choice.
+        let over = model(Fixture.object(.meetNone), at: 5)
+        host.actStatus = 404
+        await over.preview(.extend)
+        await over.send()
+        precondition(over.choice == nil && over.problem == "That meeting is over. Nothing was changed.")
+        host.actStatus = 200
 
         // Not sent keeps the draft and says why; an answer that doesn't say sent is never taken as sent.
         let failing = model(Fixture.object(.free), at: -2)
@@ -245,6 +454,160 @@ struct CountdownPanelTests {
         precondition(host.acts.isEmpty && !solo.tells)
         await solo.send()
         precondition(host.acts.map { $0["act"] as? String } == ["extend"] && solo.choice == nil && host.approved.isEmpty)
+    }
+
+    @MainActor
+    static func sound() async {
+        // No key: the icon works at once on this Mac, nothing is sent, and the small line says so.
+        let sounder = CountdownSounder { _ in precondition(false, "a muted countdown must not sound") }
+        let local = model(Fixture.object(.free), at: -1)
+        host.needs = .noBuildKeychain
+        precondition(local.showsSound, "this Mac sounds before a meeting")
+        await local.toggleMute()
+        precondition(local.muted && local.presentation?.macSound == .muted && host.acts.isEmpty)
+        precondition(local.problem == "Muted on this Mac only." && local.setup == .noBuildKeychain)
+        sounder.update(local.presentation)
+        precondition(sounder.ringing == nil, "the ring stops in the same frame")
+        await local.toggleMute()
+        precondition(!local.muted && local.problem == nil && host.acts.isEmpty, "unmuting says nothing")
+        // In a meeting with no key there is nothing on this Mac to mute: no icon. With a key it silences the phone.
+        let silent = model(Fixture.object(.meetFollow), at: -2)
+        host.needs = .noBuildKeychain
+        await silent.refresh()
+        precondition(!silent.showsSound)
+        host.needs = nil
+        await silent.refresh()
+        precondition(silent.showsSound)
+        var invited = Fixture.object(.free)
+        invited.quiet = true
+        let quiet = model(invited, at: -2)
+        host.needs = .noBuildKeychain
+        await quiet.refresh()
+        precondition(!quiet.showsSound)
+        // A key: one mute is sent, the phone goes quiet, and the local override ends with hz's answer.
+        let keyed = model(Fixture.object(.free), at: -1)
+        await keyed.toggleMute()
+        precondition(host.acts.map { $0["act"] as? String } == ["mute"] && host.acts[0]["on"] as? Bool == true)
+        precondition(keyed.muted && keyed.localMute == nil && keyed.problem == nil && keyed.object?.muted == true)
+        // No key: skip hides the window on this Mac alone.
+        let hidden = model(Fixture.object(.free), at: -4)
+        host.needs = .noBuildKeychain
+        hidden.close()
+        await hidden.skip()
+        precondition(!hidden.windowShown && hidden.menuBarText != nil && host.acts.isEmpty)
+        await hidden.show()
+        precondition(hidden.windowShown)
+        // Ended without a key closes the window on this Mac, sends nothing and stays closed across tick and poll.
+        for mode in [AttentionMode.meetNone, .meetFollow] {
+            let over = model(Fixture.object(mode), at: 1)
+            host.needs = .noBuildKeychain
+            await over.ended()
+            precondition(!over.windowShown && host.acts.isEmpty && over.problem == "Not sent to your other devices.", "\(mode)")
+            time.at(1.5); over.tick()
+            await over.refresh()
+            time.at(2); over.tick()
+            await over.refresh()
+            precondition(!over.windowShown && host.acts.isEmpty, "\(mode) stays closed")
+        }
+        // With a key hz is told as well.
+        let told = model(Fixture.object(.meetNone), at: 1)
+        await told.ended()
+        precondition(!told.windowShown && host.acts.map { $0["act"] as? String } == ["ended"])
+    }
+
+    @MainActor
+    static func setups() async {
+        precondition(CountdownSetup.gettingReady.line == "Getting ready to answer…" && CountdownSetup.gettingReady.button == nil)
+        precondition(CountdownSetup.noKey.line == "One more step: reload the workspace so this Mac can answer.")
+        precondition(CountdownSetup.noKey.button == "Reload workspace")
+        precondition(CountdownSetup.keyRefused.line
+            == "hz no longer accepts this Mac's key. Reload the workspace to renew it.")
+        precondition(CountdownSetup.keyRefused.button == "Reload workspace")
+        precondition(CountdownSetup.workspaceClosed.line == "Open this workspace in Heinzel to answer.")
+        precondition(CountdownSetup.workspaceClosed.button == "Open Heinzel")
+        precondition(CountdownSetup.noBuildKeychain.line
+            == "This build of Heinzel can't answer from here. Use a TestFlight or App Store build.")
+        precondition(CountdownSetup.noBuildKeychain.button == nil)
+
+        // Worked out before any click, and no act is sent into a refusal.
+        for reason in [CountdownSetup.noBuildKeychain, .noKey] {
+            let m = model(Fixture.object(.meetFollow), at: -2)
+            host.needs = reason
+            await m.refresh()
+            // A missing key is first "getting ready": the page registers it as the workspace opens.
+            let shown: CountdownSetup = reason == .noKey ? .gettingReady : reason
+            precondition(m.setup == shown, "\(reason)")
+            if reason == .noKey {
+                time.at(-2 + 5.0 / 60); m.tick()
+                precondition(m.setup == .gettingReady)
+                time.at(-2 + 6.0 / 60); m.tick()
+                precondition(m.setup == .noKey && m.setup?.button == "Reload workspace")
+            }
+            await m.goNext()
+            precondition(host.acts.isEmpty && m.problem == nil, "\(reason)")
+            m.openSetup()
+            precondition(host.opened == [m.setup!])
+            host.needs = nil
+            await m.refresh()
+            precondition(m.setup == nil, "ready again")
+        }
+        let closed = model(Fixture.object(.free), at: -2)
+        host.closed = true
+        await closed.refresh()
+        precondition(closed.setup == .workspaceClosed && closed.object != nil)
+        host.closed = false
+        await closed.refresh()
+        precondition(closed.setup == nil)
+
+        // 401 and 403 switch to keyRefused, which holds until the key situation changes.
+        for status in [401, 403] {
+            let m = model(Fixture.object(.free), at: -2)
+            host.failWith = status
+            await m.goNext()
+            precondition(host.acts.count == 1 && m.setup == .keyRefused && m.problem == nil, "\(status)")
+            host.failWith = nil
+            await m.refresh()
+            precondition(m.setup == .keyRefused)
+            host.needs = .noKey
+            await m.refresh()
+            precondition(m.setup == .gettingReady)
+            host.needs = nil
+            await m.refresh()
+            precondition(m.setup == nil)
+        }
+    }
+
+    @MainActor
+    static func messages() async {
+        for (status, words) in [(429, "hz is busy. Try again in a moment."), (503, "hz is busy. Try again in a moment."),
+                                (500, "That didn't work (hz answered 500).")] {
+            let m = model(Fixture.object(.free), at: -2)
+            host.failWith = status
+            await m.goNext()
+            precondition(m.problem == words && m.setup == nil, "\(status): \(m.problem ?? "-")")
+        }
+        let offline = model(Fixture.object(.free), at: -2)
+        host.reachable = false
+        await offline.goNext()
+        precondition(offline.problem == "Can't reach hz right now. Nothing was sent.")
+        // The small line goes after 8 seconds, or when the revision changes; a setup line stays.
+        let line = model(Fixture.object(.free), at: -2)
+        host.failWith = 500
+        await line.goNext()
+        precondition(line.problem != nil)
+        time.at(-2 + 7.9 / 60); line.tick()
+        precondition(line.problem != nil)
+        time.at(-2 + 8.0 / 60); line.tick()
+        precondition(line.problem == nil)
+        let changed = model(Fixture.object(.free), at: -2)
+        host.failWith = 500
+        await changed.goNext()
+        precondition(changed.problem != nil)
+        let o = changed.object!
+        changed.apply(AttentionObject(id: o.id, rev: 2, mode: o.mode, target: o.target, nextStart: o.nextStart,
+                                      current: o.current, next: o.next, speaker: o.speaker, told: o.told, muted: o.muted,
+                                      skip: o.skip, quiet: o.quiet, done: o.done, can: o.can))
+        precondition(changed.problem == nil)
     }
 
     /// Lets AppKit and SwiftUI finish their turn, also when called from an async step.
@@ -294,7 +657,8 @@ struct CountdownPanelTests {
     @MainActor
     static func snapshots(_ output: URL) async throws {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        func write(_ name: String, _ model: CountdownModel, appearance: NSAppearance.Name = .aqua, reduced: Bool = false) throws {
+        @discardableResult
+        func write(_ name: String, _ model: CountdownModel, appearance: NSAppearance.Name = .aqua, reduced: Bool = false) throws -> CGSize {
             // 1.7 s is inside the wink.
             let (window, host) = window(CountdownView(model: model, still: 1.7, reducesMotion: reduced), appearance: appearance)
             let size = host.bounds.size
@@ -306,6 +670,7 @@ struct CountdownPanelTests {
             try rep.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(name + ".png"))
             print("SNAPSHOT \(name).png \(Int(size.width))x\(Int(size.height))")
             window.close()
+            return size
         }
         try write("1-pill", model(Fixture.object(.free), at: -10))
         try write("2-grown", model(Fixture.object(.free), at: -5))
@@ -325,6 +690,39 @@ struct CountdownPanelTests {
         let solo = model(Fixture.object(.meetNone, muted: true), at: -2)
         await solo.preview(.extend)
         try write("8-extend-muted-dark", solo, appearance: .darkAqua)
+        let waiting = model(Fixture.object(.meetFollow), at: -2)
+        host.needs = .noKey
+        await waiting.refresh()
+        try write("9-setup-getting-ready", waiting)
+        try write("10-late-for-next-centre", model(Fixture.object(.meetFollow), at: 1))
+
+        // The person's own Heinzel: teal hat, blue shirt, a scarf; the drawing needs the generated script.
+        let styled = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",
+                                   accessories: ["scarf"])
+        let art = CountdownArt(script: artwork ?? "")
+        func dressed(_ object: AttentionObject, at minutes: Double, look: CountdownLook? = styled, art: CountdownArt = art,
+                     needs: CountdownSetup? = nil) async -> CountdownModel {
+            let made = model(object, at: minutes)
+            made.art = art
+            host.look = look
+            host.needs = needs
+            await made.refresh()
+            return made
+        }
+        try write("11-styled-grown", await dressed(Fixture.object(.free), at: -5))
+        try write("12-styled-top", await dressed(Fixture.object(.free), at: -2))
+        let centre = try write("13-styled-centre-free", await dressed(Fixture.object(.free), at: -1))
+        try write("14-styled-centre-follow", await dressed(Fixture.object(.meetFollow), at: -1))
+        try write("15-styled-centre-late-dark-reduced", await dressed(Fixture.object(.meetFollow), at: 1),
+                  appearance: .darkAqua, reduced: true)
+        try write("16-styled-top-meet-none", await dressed(Fixture.object(.meetNone), at: -1))
+        try write("17-centre-no-key", await dressed(Fixture.object(.free), at: -1, needs: .noKey))
+        let hiding = await dressed(Fixture.object(.free), at: -1)
+        hiding.close()
+        try write("18-centre-hide-choices", hiding)
+        try write("19-centre-default-look", await dressed(Fixture.object(.free), at: -1, look: nil))
+        try write("20-centre-fallback-head", await dressed(Fixture.object(.free), at: -1, art: CountdownArt(script: "")))
+        precondition(centre.width == 412 && centre.height <= 392, "the centre card is 400 wide and at most 380 high: \(centre)")
     }
 }
 #endif

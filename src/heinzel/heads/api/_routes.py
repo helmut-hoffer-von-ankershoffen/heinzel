@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 from heinzel.kernel.ai._agent_writes import calling
+from heinzel.services.core import _activity_recorder as activity
 
 UNAVAILABLE = 503
 
@@ -41,7 +42,7 @@ def endpoint(
 
     def run(response: Response, **kwargs: Any) -> object:  # noqa: ANN401 - forwarded operation kwargs
         mark_authenticated_presence(kernel, item.record.qualname)
-        with calling(request_person(kernel)):
+        with calling(request_person(kernel)), activity.head("rest"):
             result = kernel.invoke(item.operation, **arguments(item, kwargs, body=body))
         if item.operation.exit_code is not None and item.operation.exit_code(result):
             response.status_code = UNAVAILABLE

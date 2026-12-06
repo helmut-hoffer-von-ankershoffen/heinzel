@@ -756,6 +756,26 @@ describe("Graphic widget rows", () => {
       widgetText({ kind: "graphic", label: "Commute", value: "12 min", tone: "neutral", row_layout: "columns" }),
     ).toBe("Commute: 12 min");
   });
+
+  const shares = {
+    summary: "Share of CPU time: github 70%, 2 others 30%",
+    segments: [
+      { label: "github", share: 0.7, detail: "heinzel-github" },
+      { label: "2 others", share: 0.3, detail: null },
+    ],
+  };
+
+  it("draws a share bar under the value and puts its summary into the Ask text", async () => {
+    const widget = { ...merged.widget, rows: [], shares };
+    mockApi({ ...answers, "/api/system/ui/widgets": [{ ...merged, widget }] });
+    renderAt("/");
+    const card = (await screen.findByText("-3°C")).closest("li") as HTMLElement;
+    const bar = within(card).getByRole("img", { name: shares.summary });
+    expect(bar.querySelectorAll("[data-share-segment]")).toHaveLength(2);
+    expect(within(card).getByText("heinzel-github")).toBeInTheDocument();
+    expect(widgetText(widget)).toContain(`. ${shares.summary}`);
+    await expectAccessible(card.parentElement as HTMLElement);
+  });
 });
 
 describe("Chart widget", () => {

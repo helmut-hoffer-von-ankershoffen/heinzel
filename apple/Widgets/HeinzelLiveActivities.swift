@@ -12,7 +12,7 @@ struct MeetingLiveActivity: Widget {
         ActivityConfiguration(for: MeetingActivity.self) { context in
             let content = context.attributes.open(context.state)
             if let object = content?.attention {
-                CountdownBanner(object: object)
+                CountdownBanner(object: object, workspace: context.attributes.scope)
                     .widgetURL(NativeRoute.workspace.url)
             } else {
                 MeetingBanner(meeting: MeetingPresentation(content, stale: context.isStale), id: context.attributes.id)
@@ -28,7 +28,7 @@ struct MeetingLiveActivity: Widget {
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     if let object, let countdown {
-                        HeinzelFace(hat: object.speaker.hat, size: countdown.heinzelSize)
+                        CountdownPortrait(speaker: object.speaker, workspace: context.attributes.scope, size: countdown.heinzelSize)
                     } else {
                         Image(systemName: "calendar").font(.title2).foregroundStyle(LivePalette.accent)
                             .accessibilityHidden(true)
@@ -57,7 +57,7 @@ struct MeetingLiveActivity: Widget {
                     }
                 }
             } compactLeading: {
-                CountdownMark(object: object, countdown: countdown, spoken: meeting.spoken)
+                CountdownMark(object: object, countdown: countdown, spoken: meeting.spoken, workspace: context.attributes.scope)
             } compactTrailing: {
                 if let countdown {
                     CountdownClock(countdown: countdown).foregroundStyle(tint ?? .white).frame(maxWidth: 52)
@@ -65,7 +65,7 @@ struct MeetingLiveActivity: Widget {
                     MeetingClock(meeting: meeting).frame(maxWidth: 52)
                 }
             } minimal: {
-                CountdownMark(object: object, countdown: countdown, spoken: meeting.spoken)
+                CountdownMark(object: object, countdown: countdown, spoken: meeting.spoken, workspace: context.attributes.scope)
             }
             .keylineTint(tint ?? LivePalette.accent)
             .widgetURL(NativeRoute.workspace.url)
@@ -96,12 +96,13 @@ private enum CountdownPalette {
 
 private struct CountdownBanner: View {
     let object: AttentionObject
+    let workspace: String
 
     var body: some View {
         let countdown = CountdownPresentation(object)
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
-                HeinzelFace(hat: object.speaker.hat, size: countdown.heinzelSize)
+                CountdownPortrait(speaker: object.speaker, workspace: workspace, size: countdown.heinzelSize)
                 CountdownText(countdown: countdown)
                 Spacer(minLength: 0)
                 CountdownClock(countdown: countdown).font(.title2.weight(.semibold))
@@ -167,10 +168,11 @@ private struct CountdownMark: View {
     let object: AttentionObject?
     let countdown: CountdownPresentation?
     let spoken: String
+    let workspace: String
 
     var body: some View {
         if let object, let countdown {
-            HeinzelFace(hat: object.speaker.hat, size: countdown.compactSize)
+            CountdownPortrait(speaker: object.speaker, workspace: workspace, size: countdown.compactSize)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(countdown.spoken)
         } else {
@@ -428,6 +430,29 @@ private struct WorkClock: View {
             Image(systemName: "checkmark.circle.fill").accessibilityLabel("Done")
         } else if work.phase == .waiting {
             Image(systemName: "exclamationmark.circle.fill").accessibilityLabel("Waiting for you")
+        }
+    }
+}
+
+/// The countdown's speaker as the widgets draw it: the roster portrait of the speaking Heinzel for this workspace;
+/// the prototype's face in its hat when an older hz names no session; otherwise the crew mark, never another face.
+private struct CountdownPortrait: View {
+    let speaker: AttentionObject.Speaker
+    let workspace: String
+    let size: Double
+
+    var body: some View {
+        if let session = speaker.session {
+            let snapshot = ActivityWidgetData.read()
+            let image = snapshot?.workspaceScope == workspace
+                ? snapshot?.roster.first { $0.id == session }?.portraitImage : nil
+            (image ?? Image("HeinzelCrew"))
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else {
+            HeinzelFace(hat: speaker.hat, size: size)
         }
     }
 }

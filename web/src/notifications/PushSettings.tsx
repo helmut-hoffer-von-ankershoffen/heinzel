@@ -34,8 +34,10 @@ type Registration = {
   action_key?: string;
   action_scopes?: ("notice.reply" | "notice.decide" | "share.send" | "attention")[];
 };
+/** A key-only registration (ADR 0181): the action key for the countdown, no push token, nothing for the relay. */
+export type KeyRegistration = Pick<Registration, "device" | "name" | "platform" | "action_key" | "action_scopes">;
 type PushBridge = (request: {
-  action: "enable" | "disable" | "status";
+  action: "enable" | "disable" | "status" | "key";
   paired?: true;
   share?: boolean;
 }) => Promise<unknown>;
@@ -51,7 +53,7 @@ export const tellShares = (bridge: PushBridge, share: boolean) => bridge({ actio
  * Register this device. An action key goes with this browser's paired device token, never the session token: hz
  * takes a key only from a paired device (ADR 0181), also while this tab was opened with `hz ui`'s link.
  */
-export function registerPush(body: Registration) {
+export function registerPush(body: Registration | KeyRegistration) {
   // Decided by what the app gave: removing a key hz holds needs the paired token that registered it, too.
   const device = body.action_key ? deviceToken() : null;
   const asPaired = {
@@ -72,6 +74,13 @@ export function isRegistration(value: unknown): value is Registration {
   return ["device", "name", "platform", "environment", "topic", "token", "public_key"].every(
     (key) => typeof fields[key] === "string",
   );
+}
+
+/** Whether the app answered a `key` request with an action key to register without a push registration. */
+export function isKeyRegistration(value: unknown): value is KeyRegistration {
+  if (!value || typeof value !== "object") return false;
+  const fields = value as Record<string, unknown>;
+  return ["device", "name", "platform", "action_key"].every((key) => typeof fields[key] === "string");
 }
 
 const problemOf = (value: unknown) =>
@@ -246,7 +255,10 @@ export function PushSettings() {
       )}
       <h5 className="mt-4 text-ui-sm text-muted-foreground">{t("push.devices")}</h5>
       {data.devices.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("push.none")}</p>
+        <div className="text-sm text-muted-foreground">
+          <p>{t("push.none")}</p>
+          <p className="mt-1">{t("push.noneHelp")}</p>
+        </div>
       ) : (
         <ul>
           {data.devices.map((device) => (

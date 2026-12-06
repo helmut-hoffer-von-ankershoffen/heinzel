@@ -120,7 +120,7 @@
     "due": 1796637600,
     "title": "Mina",
     "body": "Quarterly supplier review with the whol… now. Roadmap sync is over time.",
-    "sound": "tap"
+    "sound": "standard"
    },
    {
     "identifier": "heinzel.attention.a1b2c3d4e5f60718.2",
@@ -187,7 +187,7 @@
     "due": 1796637600,
     "title": "Mina",
     "body": "Time is up. They expect you now.",
-    "sound": "tap"
+    "sound": "standard"
    },
    {
     "identifier": "heinzel.attention.a1b2c3d4e5f60718.2",
@@ -195,6 +195,41 @@
     "title": "Mina",
     "body": "2 min late for Quarterly supplier review with the whol….",
     "sound": "tap"
+   }
+  ]
+ },
+ {
+  "object": {
+   "id": "a1b2c3d4e5f60718",
+   "rev": 1,
+   "mode": "meet-none",
+   "target": 1796637600,
+   "next_start": null,
+   "current": {
+    "title": "Roadmap sync"
+   },
+   "next": null,
+   "speaker": {
+    "name": "Mina",
+    "hat": "#0f766e"
+   },
+   "told": false,
+   "muted": false,
+   "skip": false,
+   "quiet": false,
+   "done": null,
+   "can": [
+    "mute",
+    "skip"
+   ]
+  },
+  "alerts": [
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
+    "due": 1796637600,
+    "title": "Mina",
+    "body": "Time is up.",
+    "sound": "standard"
    }
   ]
  }

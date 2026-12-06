@@ -157,7 +157,7 @@ export type OwnedReceipt =
 export type OwnedAnswer = {
   op: OwnedOp;
   state: "unavailable" | "unverified" | "refused" | "ready" | "stopped";
-  reason?: "failed" | "busy" | "not-running" | "invalid" | "preview-off";
+  reason?: "failed" | "busy" | "not-running" | "invalid";
   receipt?: OwnedReceipt;
 };
 

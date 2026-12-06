@@ -124,7 +124,7 @@ class SoundscapeView(BaseModel):
     )
     tracks: list[SoundTrackView] = Field(
         default_factory=list[SoundTrackView],
-        description="Tracks to play in order, before the stream; empty while the feature `native_audio` is off.",
+        description="Tracks to play in order, before the stream.",
     )
     layers: list[SoundLayerView] = Field(default_factory=list[SoundLayerView], description="The layers to mix.")
     earcons: list[SoundEarconView] = Field(

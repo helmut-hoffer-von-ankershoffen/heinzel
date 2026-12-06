@@ -73,6 +73,7 @@ SIGNATURE = re.compile(r"^[A-Za-z0-9_-]{86}$")
 TIMESTAMP = re.compile(r"^[0-9]{1,12}$")
 WEB_AUDIENCE = "hz-web"
 """The audience of a call the web head authenticated with a paired device's token."""
+KEY_NEEDS_FEATURE = "An action key needs an action whose own preview feature is on, such as attention_countdown"
 REFUSED = "Refused: this device action isn't signed by a current key of a paired device"
 
 HEADER_DEVICE = "heinzel-device"
@@ -398,15 +399,19 @@ class DeviceActions:
     def register(self, values: dict[str, str], action_key: str | None, action_scopes: Sequence[str]) -> None:
         """Register a device for pushes; with push off, only a key, with just the asked scopes that work without it.
 
+        A registration without a token is key-only (ADR 0181): the same rule, push on or off, and nothing goes to the
+        relay. Its scopes are only those whose own feature is on, never `notice.reply` or `notice.decide`.
+
         Raises:
             HeinzelError: If the feature is off and no asked scope works without it, or the registration is
                 malformed or refused.
         """
         push = self.feature()
-        if not push:
+        key_only = "token" not in values
+        if not push or key_only:
             action_scopes = self.without_push(action_scopes)
             if action_key is None or not action_scopes:
-                raise HeinzelError(NEEDS_FEATURE)
+                raise HeinzelError(NEEDS_FEATURE if not key_only else KEY_NEEDS_FEATURE)
         self.pusher.register(
             values, self.clock(), action_key, action_scopes, self.parent(), self.replaceable, relay=push
         )

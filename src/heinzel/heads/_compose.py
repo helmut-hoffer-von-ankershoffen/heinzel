@@ -153,7 +153,7 @@ def serve_group(
     add_harness_commands(serve, footer, err_console)
     from heinzel.heads._compose_owned import add_owned_commands  # noqa: PLC0415 - it imports this module
 
-    add_owned_commands(serve, footer, kernel, err_console)
+    add_owned_commands(serve, footer, err_console)
 
     serve.add_typer(_mcp_token_group(group_cls, footer, err_console))
 

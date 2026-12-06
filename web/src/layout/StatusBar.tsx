@@ -6,6 +6,7 @@ import { ExternalLink, Info as InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { requestMenuAction } from "@/about/menu";
 import { useChangelog, useInfo, useReleased } from "@/api/queries";
+import { eventLink, useMeetings } from "@/calendar/meetings";
 import { NATIVE_FOOTER, StatusItems, useShown } from "@/components/Contributions";
 import { FooterItem } from "@/components/FooterItem";
 import { FooterLayout, FooterMore, FooterPart } from "@/components/FooterLayout";
@@ -18,7 +19,7 @@ import { releaseTime } from "@/lib/releaseTime";
 import { installedTime, zoneDateTime } from "@/lib/zoneTime";
 import { UpdateStatus } from "../features/runtime/UpdateStatus";
 import { CalendarGlyph } from "./CalendarGlyph";
-import { CalendarPaneBody, useCalendarPane } from "./CalendarPane";
+import { CalendarFooterBody, useCalendarPane } from "./CalendarPane";
 import { calendarActions } from "./CalendarSummary";
 import { DurableHeinzelStatus } from "./DurableHeinzelStatus";
 import { HealthStatus } from "./HealthStatus";
@@ -145,9 +146,12 @@ function ReleaseNotes({ version }: { version: string }) {
 function MeetingItem({ now, onOpen }: { now: Date; onOpen: () => void }) {
   const ms = now.getTime();
   const pane = useCalendarPane(ms);
+  const cards = useMeetings();
   const meeting = useShown("org:meeting", "footer");
   if (!meeting) return null;
   const { model, active, upcoming, agenda } = pane;
+  const url = eventLink(cards.data?.first ?? null, cards.data);
+  const webLink = url && cards.data?.web_label ? { label: cards.data.web_label, url } : null;
   const unavailable = model.kind === "unknown";
   return (
     // Opening the calendar closes this pane, so it never stays over the panel it opened.
@@ -159,10 +163,17 @@ function MeetingItem({ now, onOpen }: { now: Date; onOpen: () => void }) {
       className="px-0"
       paneName="Calendar summary"
       hideHeading
-      actions={calendarActions({ active, upcoming, onOpen, writable: agenda.data?.writable, full: pane.full })}
+      actions={calendarActions({
+        active,
+        upcoming,
+        onOpen,
+        writable: agenda.data?.writable,
+        full: pane.full,
+        link: webLink,
+      })}
       popoverClassName="w-[min(24rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
     >
-      <CalendarPaneBody pane={pane} now={ms} />
+      <CalendarFooterBody pane={pane} now={ms} />
     </FooterItem>
   );
 }

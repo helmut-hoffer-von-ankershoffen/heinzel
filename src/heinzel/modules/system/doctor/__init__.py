@@ -4,16 +4,19 @@ import os
 import sys
 from pathlib import Path
 from socket import gethostname
+from typing import Annotated
 
 from pydantic import BaseModel, Field
 from rich.console import RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import Check, HealthLet, Kernel, Module, Settings, Status, __version__
+from heinzel import Check, HealthLet, HeinzelError, Kernel, Module, Settings, Status, WidgetViews, __version__
 from heinzel.kernel import ReleaseCache
 from heinzel.kernel.install._tool_python import PythonNeed, managed_root
 from heinzel.kernel.install._uv_locate import find_uv
+from heinzel.modules.system.doctor import _activity
+from heinzel.spec._activity import WINDOWS, ActivityReport
 
 MINIMUM_PYTHON = (3, 15)
 
@@ -73,6 +76,29 @@ def doctor(kernel: Kernel) -> HealthReport:
     return HealthReport(status=max(statuses, key=ORDER.index, default=Status.UP), checks=checks)
 
 
+@module.operation(render=_activity.render, heads={"cli", "mcp", "api", "web"}, audience="expert")
+def activity(
+    settings: Settings,
+    window: Annotated[int, Field(description="How far back to look, in seconds: 60, 300 or 3600.")] = 300,
+    pid: Annotated[int | None, Field(ge=1, description="Show only the hz process with this process id.")] = None,
+) -> _activity.ActivityOverview:
+    """Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
+
+    Raises:
+        HeinzelError: If the window is not 60, 300 or 3600 seconds.
+    """
+    if window not in WINDOWS:
+        msg = f"The window is one of {', '.join(map(str, WINDOWS))} seconds, not {window}"
+        raise HeinzelError(msg)
+    return _activity.overview(_activity.read_report(settings.state_dir), next(w for w in WINDOWS if w == window), pid)
+
+
+@module.widget(source="activity", name="process-activity", refresh="1m", order=610)
+def process_activity(result: _activity.ActivityOverview) -> WidgetViews | None:
+    """Today: the verdict with where the CPU time goes as one bar, and the process facts as a second view."""
+    return _activity.widget_for(result)
+
+
 @module.health
 def core(kernel: Kernel, settings: Settings) -> list[Check]:
     """Heinzelmännchen's own checks: Python, uv, the installation, plugins and its directories."""
@@ -127,6 +153,7 @@ def core(kernel: Kernel, settings: Settings) -> list[Check]:
         for key in kernel.config.project_keys(section, type(model).ignored_in_project)
     )
     checks.append(release_check(settings))
+    checks.append(activity_check(settings))
     for name, directory in (("data_dir", settings.data_dir), ("cache_dir", settings.cache_dir)):
         existing = next((p for p in (directory, *directory.parents) if p.exists()), None)
         writable = existing is not None and os.access(existing, os.W_OK)
@@ -138,6 +165,15 @@ def core(kernel: Kernel, settings: Settings) -> list[Check]:
             )
         )
     return checks
+
+
+def activity_check(settings: Settings) -> Check:
+    """`process activity`: what the sampler of each long-lived hz process says about CPU, never a crash."""
+    try:
+        report: ActivityReport = _activity.read_report(settings.state_dir)
+    except Exception as exc:  # noqa: BLE001 - a broken reader is a finding, not a crash
+        return Check(name="process activity", status=Status.DEGRADED, detail=f"{type(exc).__name__}: {exc}")
+    return _activity.check_for(report)
 
 
 def python_check(settings: Settings, *, tool: bool) -> Check:

@@ -209,6 +209,7 @@ MAX_ITEM_ACTIONS = 4
 MAX_ITEMS = 8
 MAX_GRAPHIC_ROWS = 5
 """How many compact entries a graphic widget may show under its value."""
+MAX_SHARE_SEGMENTS = 6  # parts of one share bar; the last may be the rest ("3 others")
 MAX_GRAPHIC_DETAIL = 160
 """The longest second line of a graphic widget; its caption stays one line of 80."""
 MAX_URL = 2048
@@ -523,6 +524,33 @@ class GraphicRow(_Data):
 
 
 @_published_data
+class ShareSegment(_Data):
+    """One part of a share bar: a label, its fraction of the whole, and a short second figure."""
+
+    label: Value = Field(description="What the part is, up to 16 characters, e.g. `calendar:sync`.")
+    share: Share = Field(description="Its fraction of the whole, 0 to 1.")
+    detail: Value | None = Field(default=None, description="A short second figure, e.g. `46% of one core`.")
+
+
+@_published_data
+class ShareBar(_Data):
+    """One full-width stacked bar of how a whole divides, with a legend; `summary` says it in words."""
+
+    summary: Text = Field(description="The bar in words for people who can't see it, e.g. `mail 61%, 3 others 39%`.")
+    segments: list[ShareSegment] = Field(min_length=1, max_length=MAX_SHARE_SEGMENTS, description="Up to six parts.")
+
+    @model_validator(mode="after")
+    def _fits(self) -> Self:
+        if len({part.label for part in self.segments}) != len(self.segments):
+            msg = "segments needs a distinct `label` for every part"
+            raise ValueError(msg)
+        if sum(part.share for part in self.segments) > 1.001:  # noqa: PLR2004 - rounding slack
+            msg = "segment shares add up to more than the whole"
+            raise ValueError(msg)
+        return self
+
+
+@_published_data
 class GraphicWidget(_Data):
     """A big value with a picture: an icon or a Heinzelmännchen, a line under it, and an optional compact row."""
 
@@ -547,6 +575,7 @@ class GraphicWidget(_Data):
         description="How the rows sit: `columns` side by side, or `stacked` one below the other, each with its text on "
         "one line and its timeline or sparkline below at full card width, so all strips share both edges.",
     )
+    shares: ShareBar | None = Field(default=None, description="A stacked bar with a legend under the rows.")
     tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
     size: Size | None = Field(default=None, description="Room in the Today grid; each kind has a default.")
 
@@ -572,6 +601,8 @@ __all__ += [
     "MetricWidget",
     "ProgressWidget",
     "Share",
+    "ShareBar",
+    "ShareSegment",
     "Sparkline",
     "StatusMeter",
     "Text",

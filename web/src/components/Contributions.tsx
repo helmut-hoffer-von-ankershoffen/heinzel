@@ -62,6 +62,7 @@ import {
   type SchemaWidgetEntry,
   unwrap,
 } from "@/api/client";
+import { keys } from "@/api/keys";
 import { token } from "@/api/token";
 import type { AskHeinzel } from "@/chat/askHeinzel";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
@@ -76,6 +77,7 @@ import { HideToast, useWidgetVisibility } from "@/components/HiddenWidgets";
 import { OperationDialog } from "@/components/OperationDialog";
 import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
 import { Progress } from "@/components/Progress";
+import { ShareBar } from "@/components/ShareBar";
 import { Button } from "@/components/ui/button";
 import { useViewChoice, ViewSwitcher } from "@/components/WidgetViews";
 import { restartAndApply } from "@/features/runtime/lifecycle/controller";
@@ -202,6 +204,12 @@ export function useNow(every = 1000): Date {
 }
 
 const hhmm = (date: Date) => zoneTime(date);
+
+/** A list row's value that ticks on its own (`ListEntry.live`): a zone's clock, a time, how soon. */
+function ListLive({ live }: { live?: Live | null }) {
+  const now = useNow(live?.kind === "clock" ? 1000 : 15_000);
+  return live ? <span className="shrink-0 font-mono tabular-nums">{liveText(live, now)}</span> : null;
+}
 
 /** A live value in the person's locale: the time in a zone, a moment's time, or how soon it is. */
 export function liveText(live: Live, now: Date): string {
@@ -867,7 +875,8 @@ export function widgetText(widget: Widget): string {
         (row) =>
           `${row.label}: ${[row.icon_label, row.value, row.detail && `(${row.detail})`, row.timeline && `[${row.timeline.summary}]`, row.spark && `[${row.spark.summary}]`].filter(Boolean).join(" ")}`,
       );
-      return `${widget.label}: ${widget.value}${lines ? ` (${lines})` : ""}${rows.length ? `. ${rows.join("; ")}` : ""}`;
+      const bars = widget.shares ? `. ${widget.shares.summary}` : "";
+      return `${widget.label}: ${widget.value}${lines ? ` (${lines})` : ""}${rows.length ? `. ${rows.join("; ")}` : ""}${bars}`;
     }
   }
 }
@@ -1002,7 +1011,10 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
               const effect = item.effect;
               const text = (
                 <>
-                  <span className={cn("block truncate", TONE_TEXT[item.tone])}>{item.text}</span>
+                  <span className={cn("flex justify-between gap-2", TONE_TEXT[item.tone])}>
+                    <span className="truncate">{item.text}</span>
+                    <ListLive live={(item as { live?: Live | null }).live} />
+                  </span>
                   {item.detail && <span className="block truncate text-muted-foreground">{item.detail}</span>}
                 </>
               );
@@ -1066,6 +1078,7 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
             </div>
           </div>
           <GraphicRows rows={widget.rows ?? []} layout={widget.row_layout} />
+          {widget.shares && <ShareBar shares={widget.shares} />}
         </div>
       );
   }
@@ -1323,5 +1336,47 @@ export function ContributionToggles({ module }: { module: string }) {
         )}
       </ul>
     </section>
+  );
+}
+
+/** A widget that declares a place in the menu bar window and the app's "At a glance" group (`menu_bar`, design v3 5.4). */
+export type MenuBarWidget = SchemaWidgetEntry & {
+  menu_bar?: "small" | "medium" | "wide" | null;
+  title?: string | null;
+};
+
+/** Every widget that declares `menu_bar`, in the order the workspace gives; `updatedAt` is the list's read time. */
+export function useMenuBarWidgets(): { entries: MenuBarWidget[]; updatedAt: number } {
+  const list = useQuery<ContributionEntries>({
+    queryKey: keys.ui.widgets,
+    queryFn: () => fetchers.widgets(),
+    refetchInterval: LIST,
+    retry: false,
+  });
+  const all = (list.data ?? []) as MenuBarWidget[];
+  return { entries: all.filter((entry) => Boolean(entry.menu_bar)), updatedAt: list.dataUpdatedAt };
+}
+
+/** One menu bar widget's body, asked again at its own refresh, with its view switcher and buttons as on Today. */
+export function MenuBarWidgetBody({ entry, updatedAt }: { entry: MenuBarWidget; updatedAt: number }) {
+  const current = useEntry("widgets", entry, updatedAt) as MenuBarWidget;
+  const choice = useViewChoice(current);
+  const { run, dialog } = useEffectRunner();
+  const widget = current.widget;
+  if (!widget) return null;
+  const views = current.views ?? [];
+  const shown = views[choice.index]?.widget ?? widget;
+  const title = "title" in widget ? widget.title : widget.label;
+  return (
+    <div className="min-w-0 space-y-2 text-sm">
+      {views.length > 1 ? (
+        <ViewSwitcher title={title} views={views} index={choice.index} choose={choice.choose}>
+          {(view) => <WidgetBody widget={view} run={run} />}
+        </ViewSwitcher>
+      ) : (
+        <WidgetBody widget={shown} run={run} />
+      )}
+      {createPortal(dialog, document.body)}
+    </div>
   );
 }

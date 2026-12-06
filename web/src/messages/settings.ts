@@ -57,7 +57,6 @@ export const settings = {
   "mcp.ownedNotRunning": "Not running",
   "mcp.ownedBusy": "The app is busy with another request; try again.",
   "mcp.ownedFailed": "That did not work; the app says no more.",
-  "mcp.ownedPreview": "Starting it is a preview: switch on the feature managed_mcp first.",
   "mcp.ownedDescendants": "Processes it started itself are not checked.",
   "mcp.ownedStart": "Start",
   "mcp.ownedCheck": "Check",

@@ -80,10 +80,56 @@ describe("usePushRegistration", () => {
     await waitFor(() => expect(registers(calls)).toHaveLength(2));
   });
 
-  it("registers nothing while push is off for this workspace", async () => {
+  it("registers no push while push is off for this workspace", async () => {
     const { push, calls } = mount(null);
     await waitFor(() => expect(push).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(registers(calls)).toHaveLength(0);
+  });
+
+  describe("without push, the action key alone (ADR 0181)", () => {
+    const KEY = {
+      device: REGISTRATION.device,
+      name: "Mac",
+      platform: "macos",
+      action_key: "B".repeat(43),
+      action_scopes: ["attention"],
+    };
+    const mountKey = (key: unknown) => {
+      const push = vi.fn(async ({ action }: { action: string }) => (action === "key" ? key : null));
+      Object.assign(window, { heinzelDesktop: { push } });
+      const { calls } = mockApi({ "/api/system/notify/push-register": () => ({ devices: [] }) });
+      render(
+        <Providers client={queryClient()}>
+          <Probe />
+        </Providers>,
+      );
+      return { push, calls };
+    };
+
+    it("registers the key as the paired device, with no token or push field", async () => {
+      localStorage.setItem("hz.device", "hzd_paired");
+      const { push, calls } = mountKey(KEY);
+      await waitFor(() => expect(registers(calls)).toHaveLength(1));
+      expect(push).toHaveBeenCalledWith({ action: "key", paired: true });
+      expect(registers(calls)[0]?.headers.get("authorization")).toBe("Bearer hzd_paired");
+      expect(await registers(calls)[0]?.clone().json()).toEqual(KEY);
+    });
+
+    it("asks for no key from a page that is not paired", async () => {
+      const { push, calls } = mountKey(KEY);
+      await waitFor(() => expect(push).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ action: "key" }));
+      expect(registers(calls)).toHaveLength(0);
+    });
+
+    it("registers nothing when the app has no key to give", async () => {
+      localStorage.setItem("hz.device", "hzd_paired");
+      const { push, calls } = mountKey(null);
+      await waitFor(() => expect(push).toHaveBeenCalledWith({ action: "key", paired: true }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(registers(calls)).toHaveLength(0);
+    });
   });
 });

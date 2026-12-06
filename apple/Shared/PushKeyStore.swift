@@ -125,6 +125,19 @@ struct PushKeyStore {
         return status == errSecSuccess ? key : nil
     }
 
+    /// What a paired page registers for a key without push (ADR 0181): the device, its action key and the scope the
+    /// countdown needs (`share.send` only when asked). Never a token, public key, topic or environment, and never a
+    /// notice scope: nothing is pushed to such a device.
+    static func keyOnlyRegistration(
+        identity: Identity, actionKey: Curve25519.Signing.PrivateKey, name: String, platform: String, shares: Bool
+    ) -> [String: Any] {
+        [
+            "device": identity.device, "name": name, "platform": platform,
+            "action_key": actionKey.publicKey.rawRepresentation.base64URL,
+            "action_scopes": shares ? ["attention", "share.send"] : ["attention"],
+        ]
+    }
+
     /// Forget a workspace's keys: pushes sealed for it can no longer be opened, and nothing signs for it.
     func delete(workspace: String) {
         SecItemDelete(query(Self.account(for: workspace)) as CFDictionary)

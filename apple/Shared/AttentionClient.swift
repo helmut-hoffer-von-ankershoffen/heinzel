@@ -56,6 +56,8 @@ enum AttentionActOutcome: Equatable, Sendable {
     case refused(Int)
     /// Not known whether hz got it: read again before offering the act again.
     case unconfirmed
+    /// The request never reached hz (transport error): nothing was sent.
+    case unreachable
 }
 
 /// Reads the countdown with the widget credential and writes signed device actions.
@@ -128,8 +130,8 @@ struct AttentionClient: Sendable {
     }
 
     func act(_ action: AttentionAction, signer: DeviceActionSigner, now: Date = .now) async -> AttentionActOutcome {
-        guard let request = try? actRequest(action, signer: signer, now: now),
-              let (status, data) = await send(request) else { return .unconfirmed }
+        guard let request = try? actRequest(action, signer: signer, now: now) else { return .unconfirmed }
+        guard let (status, data) = await send(request) else { return .unreachable }
         switch status {
         case 200: return AttentionResponse.decode(data).map(AttentionActOutcome.done) ?? .unconfirmed
         case 409: return AttentionResponse.decode(data).map(AttentionActOutcome.stale) ?? .unconfirmed

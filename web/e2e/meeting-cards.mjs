@@ -1,0 +1,145 @@
+// The meeting surfaces in real browsers (Chromium and WebKit; phone and desktop; light and dark): the app's calendar
+// sidebar, the footer pane's compact cards, the Today tile and the menu bar window page, one run per shared fixture
+// answer (tests/fixtures/meetings). Each is checked with axe (WCAG 2.2 AA, colour contrast included) and has no
+// horizontal overflow. All API calls are answered locally. Optional argument: a directory for the screenshots.
+import assert from "node:assert/strict";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { chromium, webkit } from "playwright-core";
+import { journeyServer } from "./vite-server.mjs";
+
+const require = createRequire(import.meta.url);
+const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
+const [shots] = process.argv.slice(2);
+if (shots) mkdirSync(shots, { recursive: true });
+
+const dir = new URL("../../tests/fixtures/meetings/", import.meta.url);
+const fixtures = Object.fromEntries(
+  readdirSync(dir)
+    .filter((file) => file.endsWith(".json"))
+    .map((file) => [file.replace(/\.json$/, ""), JSON.parse(readFileSync(new URL(file, dir), "utf8")).expected]),
+);
+const week = {
+  timezone: "UTC",
+  since: "2026-12-06T23:00:00Z",
+  until: "2026-12-13T23:00:00Z",
+  events: [],
+  problem: null,
+  fix: null,
+  calendars: [
+    { id: "a", title: "Work", primary: true },
+    { id: "b", title: "Family", primary: false },
+  ],
+  adapter: "fake",
+  excluded: [],
+};
+const widgets = [
+  {
+    id: "clock:zones",
+    module: "clock",
+    plugin: "heinzel-clock",
+    order: 300,
+    refresh: 300,
+    problem: null,
+    menu_bar: "medium",
+    title: "World clock",
+    slots: { today: false },
+    widget: {
+      kind: "list",
+      title: "World clock",
+      items: [
+        { text: "Berlin", tone: "ok", detail: "09:30" },
+        { text: "Tokyo", tone: "neutral", detail: "17:30" },
+      ],
+    },
+  },
+];
+const VIEWPORTS = [
+  ["phone", { width: 390, height: 844 }, true],
+  ["desktop", { width: 1440, height: 900 }, false],
+];
+const SURFACES = [
+  ["sidebar", ""],
+  ["footer", ""],
+  ["tile", ""],
+  ["window", "&width=650"],
+  ["window", "&width=410"],
+];
+
+const server = await journeyServer("meeting-cards");
+await server.listen();
+const address = server.httpServer.address();
+assert(address && typeof address !== "string");
+const results = [];
+const failures = [];
+try {
+  for (const [engineName, engine] of [
+    ["chromium", chromium],
+    ["webkit", webkit],
+  ]) {
+    const browser = await engine.launch();
+    try {
+      for (const [viewName, viewport, mobile] of VIEWPORTS) {
+        for (const mode of ["light", "dark"]) {
+          const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, colorScheme: mode });
+          for (const [name, cards] of Object.entries(fixtures)) {
+            const page = await context.newPage();
+            const pageErrors = [];
+            page.on("pageerror", (error) => pageErrors.push(String(error)));
+            await page.clock.setFixedTime(new Date(cards.now));
+            await page.route(
+              (url) => url.pathname.startsWith("/api/"),
+              (route) => {
+                const path = new URL(route.request().url()).pathname;
+                const answer = {
+                  "/api/org/meetings": cards,
+                  "/api/org/calendar": week,
+                  "/api/org/calendar-reminders-status": { enabled: true, service: "running", owner: "daemon" },
+                  "/api/system/ui/widgets": widgets,
+                }[path];
+                return route.fulfill(
+                  answer === undefined ? { status: 404, json: { error: "fixture" } } : { json: answer },
+                );
+              },
+            );
+            for (const [surface, extra] of SURFACES) {
+              const where = `${engineName} ${viewName} ${mode} ${name} ${surface}${extra}`;
+              // The menu bar window is its own native window: its page's viewport is the window's width.
+              const windowWidth = Number(/width=(\d+)/.exec(extra)?.[1]);
+              await page.setViewportSize({ width: windowWidth || viewport.width, height: viewport.height });
+              await page.goto(
+                `http://127.0.0.1:${address.port}/e2e/meeting-cards.html?surface=${surface}&mode=${mode}${extra}`,
+              );
+              await page.waitForLoadState("networkidle");
+              await page.waitForTimeout(250);
+              await page.evaluate(axe);
+              const report = await page.evaluate(() =>
+                window.axe.run(document.body, {
+                  runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+                }),
+              );
+              const ids = report.violations.map((item) => `${item.id}: ${item.nodes[0]?.html.slice(0, 120)}`);
+              if (ids.length) failures.push(`${where}: ${ids.join(" | ")}`);
+              const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+              if (!fits && surface !== "window") failures.push(`${where}: horizontal overflow`);
+              if (pageErrors.length) failures.push(`${where}: page errors ${pageErrors.join(";")}`);
+              if (shots) {
+                const tag = `${engineName}-${viewName}-${mode}-${name}-${surface}${extra.replace(/\D/g, "")}`;
+                await page.screenshot({ path: `${shots}/${tag}.png`, fullPage: surface !== "sidebar" });
+              }
+              results.push(where);
+            }
+            await page.close();
+          }
+          await context.close();
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+  }
+  console.log(JSON.stringify({ pages: results.length, failures }, null, 1));
+  assert.deepEqual(failures, []);
+} finally {
+  await server.close();
+}

@@ -1,0 +1,140 @@
+{
+  "expected": {
+    "countdown": null,
+    "countdown_target": null,
+    "first": {
+      "can": [],
+      "event": {
+        "all_day": false,
+        "attendees": [],
+        "conference_id": null,
+        "conference_url": "https://meet.example.com/abc",
+        "description": null,
+        "end": "2026-12-07T15:00:00Z",
+        "id": "p1",
+        "location": "Main street 1, Springfield",
+        "organized_by_user": false,
+        "organizer": {
+          "email": "mira@example.com",
+          "name": "Mira Chen"
+        },
+        "private": true,
+        "response": "accepted",
+        "rooms": [
+          "Spree, 4th floor"
+        ],
+        "start": "2026-12-07T14:00:00Z",
+        "status": "confirmed",
+        "title": "Private appointment",
+        "url": "https://calendar.example.com/e/p1",
+        "withheld": [
+          "description"
+        ]
+      },
+      "guests": {
+        "accepted": [],
+        "declined": [],
+        "pending": [],
+        "tentative": [],
+        "unknown": [],
+        "you": null
+      },
+      "kind": "next",
+      "late": false,
+      "relation": null
+    },
+    "fix": null,
+    "now": "2026-12-07T13:20:00Z",
+    "problem": null,
+    "then": null,
+    "timezone": "UTC",
+    "v": 1,
+    "web_label": "Calendar",
+    "web_today": "https://calendar.example.com/day/2026/12/7"
+  },
+  "inputs": {
+    "agenda": {
+      "calendar": "fake",
+      "current": null,
+      "fix": null,
+      "next": {
+        "all_day": false,
+        "attendees": [],
+        "conference_id": null,
+        "conference_url": "https://meet.example.com/abc",
+        "description": null,
+        "end": "2026-12-07T15:00:00Z",
+        "id": "p1",
+        "location": "Main street 1, Springfield",
+        "organized_by_user": false,
+        "organizer": {
+          "email": "mira@example.com",
+          "name": "Mira Chen"
+        },
+        "private": true,
+        "response": "accepted",
+        "rooms": [
+          "Spree, 4th floor"
+        ],
+        "start": "2026-12-07T14:00:00Z",
+        "status": "confirmed",
+        "title": "Private appointment",
+        "url": "https://calendar.example.com/e/p1",
+        "withheld": [
+          "description"
+        ]
+      },
+      "now": "2026-12-07T13:20:00Z",
+      "problem": null,
+      "timezone": "UTC",
+      "web_label": "Calendar",
+      "web_today": "https://calendar.example.com/day/2026/12/7",
+      "writable": null
+    },
+    "attention": null,
+    "now": "2026-12-07T13:20:00+00:00",
+    "owner_email": "me@example.com",
+    "week": {
+      "adapter": null,
+      "calendars": null,
+      "events": [
+        {
+          "all_day": false,
+          "attendees": [],
+          "calendar_id": null,
+          "conference_id": null,
+          "conference_url": "https://meet.example.com/abc",
+          "description": null,
+          "end": "2026-12-07T15:00:00Z",
+          "id": "p1",
+          "location": "Main street 1, Springfield",
+          "organized_by_user": false,
+          "organizer": {
+            "email": "mira@example.com",
+            "name": "Mira Chen"
+          },
+          "private": true,
+          "response": "accepted",
+          "rooms": [
+            "Spree, 4th floor"
+          ],
+          "start": "2026-12-07T14:00:00Z",
+          "status": "confirmed",
+          "title": "Private appointment",
+          "url": "https://calendar.example.com/e/p1",
+          "withheld": [
+            "description"
+          ]
+        }
+      ],
+      "excluded": [],
+      "fix": null,
+      "problem": null,
+      "since": "2026-12-07T00:00:00Z",
+      "timezone": "UTC",
+      "until": "2026-12-14T00:00:00Z",
+      "warnings": [],
+      "web": null
+    }
+  }
+}

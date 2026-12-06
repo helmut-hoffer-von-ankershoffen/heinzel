@@ -504,7 +504,7 @@ class BookmarkService:
     def fetch_favicons(self) -> BookmarkList:
         """Fetch the icons of bookmarked sites that have none yet, from each site itself, a few at a time.
 
-        A site without a usable icon is remembered for a week, so it keeps its globe without being asked each time.
+        A site without a usable icon is remembered for a day, so it keeps its globe without being asked each time.
         """
         now = time.time()
         tree = self._read()

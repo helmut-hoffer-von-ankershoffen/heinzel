@@ -167,6 +167,56 @@ def test_a_malformed_action_registration_is_refused(world, scopes, action_key, p
     assert world.service.pusher.devices() == []
 
 
+def _key_only(world, scopes=("notice.reply",)):
+    world.service.push_register(
+        action_key=world.action_key, action_scopes=scopes, device=DEVICE, name="Mac", platform="macos"
+    )
+
+
+def test_a_key_only_registration_is_refused_without_an_action_of_its_own_feature(world):
+    with pytest.raises(HeinzelError, match="own preview feature"):
+        _key_only(world)  # notice scopes need a token and push
+    assert world.service.pusher.devices() == []
+
+
+def test_a_key_only_registration_keeps_a_push_devices_route_and_token(world):
+    world.register()
+    held = world.stored()
+    world.service.actions.add("probe", "attention", lambda device, body: (200, {}), lambda: True)
+    _key_only(world, ("attention", "notice.reply"))
+    kept = world.stored()
+    assert (kept.token, kept.public_key, kept.topic, kept.route) == (
+        held.token,
+        held.public_key,
+        held.topic,
+        held.route,
+    )
+    assert kept.action_scopes == ["attention"]
+
+
+def test_a_key_only_device_is_never_pushed_to_or_sent_to_the_relay(world):
+    world.service.actions.add("probe", "attention", lambda device, body: (200, {}), lambda: True)
+    _key_only(world, ("attention",))
+    assert world.stored().pushable is False
+    assert world.service.pusher.pushable() == []
+    assert world.service.push_status().devices == []
+    world.service.pusher.sync()
+    with world.service.pusher.ledger.locked() as state:
+        assert state["routes"] == {}
+
+
+def test_some_push_fields_without_the_others_are_refused(world):
+    with pytest.raises(HeinzelError, match="together"):
+        world.service.push_register(
+            action_key=world.action_key,
+            action_scopes=("attention",),
+            device=DEVICE,
+            name="Mac",
+            platform="macos",
+            token="ab" * 32,
+        )
+
+
 def test_registering_again_without_the_key_removes_it(world):
     world.register()
     world.register((), action_key=None)

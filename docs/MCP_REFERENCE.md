@@ -1551,9 +1551,9 @@ Module `org`. Read-only. Result: `Profile {handle: string \| null, role: string 
 
 ## `org_agenda`
 
-Show the meeting you are in now and your next one, from your calendar, or how to connect one.
+Show the meeting you are in now and your next one, from your selected calendars (all by default).
 
-Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null}`.
+Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null, web_label: string \| null, web_today: string \| null}`.
 
 ```json
 {
@@ -1565,9 +1565,9 @@ Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null,
 
 ## `org_calendar`
 
-Show a week from your connected calendar.
+Show a week from your selected calendars (all by default; `selection` overrides for this read).
 
-Module `org`. Read-only. Result: `CalendarWeek {timezone: string \| null, since: string, until: string, events: list[CalendarWeekEvent], calendars: list[CalendarSource] \| null, adapter: string \| null, warnings: list[string], problem: string \| null, fix: string \| null}`.
+Module `org`. Read-only. Result: `CalendarWeek {timezone: string \| null, since: string, until: string, events: list[CalendarWeekEvent], calendars: list[CalendarSource] \| null, adapter: string \| null, excluded: list[string], warnings: list[string], problem: string \| null, fix: string \| null, web: CalendarWeb \| null}`.
 
 ```json
 {
@@ -3211,6 +3211,41 @@ Module `system.doctor`. Read-only. Result: `HealthReport {status: Status, checks
 }
 ```
 
+## `system_doctor_activity`
+
+Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
+
+Module `system.doctor`. Read-only. Result: `ActivityOverview {verdict: string, window: 60 \| 300 \| 3600, report: ActivityReport}`.
+
+```json
+{
+  "properties": {
+    "window": {
+      "default": 300,
+      "description": "How far back to look, in seconds: 60, 300 or 3600.",
+      "title": "Window",
+      "type": "integer"
+    },
+    "pid": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Show only the hz process with this process id.",
+      "title": "Pid"
+    }
+  },
+  "title": "system_doctor_activityArguments",
+  "type": "object"
+}
+```
+
 ## `system_expert`
 
 Show whether expert mode is on: `on` lists every command, `off` just the everyday ones.
@@ -4248,7 +4283,7 @@ Module `system.ui`. Read-only. Result: `list[ActionEntry] {id: string, module: s
 
 List the widgets modules add to the web app's Today screen, with what each shows now.
 
-Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: string, plugin: string \| null, order: integer, refresh: integer, slots: dict[string, boolean], problem: string \| null, widget: CardWidget \| ListWidget \| MetricWidget \| ProgressWidget \| GraphicWidget \| ChartWidget \| null, views: list[WidgetView] \| null, selected: string \| null}`.
+Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: string, plugin: string \| null, order: integer, refresh: integer, slots: dict[string, boolean], problem: string \| null, widget: CardWidget \| ListWidget \| MetricWidget \| ProgressWidget \| GraphicWidget \| ChartWidget \| null, views: list[WidgetView] \| null, selected: string \| null, menu_bar: 'small' \| 'medium' \| 'wide' \| null, title: string}`.
 
 ```json
 {

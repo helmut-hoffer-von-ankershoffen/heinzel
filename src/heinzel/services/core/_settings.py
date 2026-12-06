@@ -179,6 +179,15 @@ class Settings(ModuleSettings):
         json_schema_extra={"x-expert": True, "x-options": {"source": "modules"}},
     )
 
+    activity_sampling: bool = Field(
+        default=True,
+        title="Measure where time goes",
+        description="Keep a running count of what Heinzelmännchen spends its processor time on, by connector, job and "
+        "request, for Doctor and Today. It slows down or pauses by itself if counting costs more than one percent. "
+        "Turn it off only if you suspect the count itself. Takes effect when hz starts again.",
+        json_schema_extra={"x-expert": True},
+    )
+
     ui_port: int = Field(
         default=8737,
         ge=1024,
@@ -217,6 +226,7 @@ class Settings(ModuleSettings):
 
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
         {
+            "activity_sampling",
             "api_allowed_hosts",
             "auto_update",
             "auto_update_min_age_hours",

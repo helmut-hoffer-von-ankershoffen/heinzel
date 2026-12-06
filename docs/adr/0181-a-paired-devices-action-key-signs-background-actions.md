@@ -48,6 +48,21 @@ be replayed from a log.
   own token (not the session token, not the CLI, and only for the web head's audience), and records that paired
   device as the key's parent. A registration without the key removes it. A key another paired device registered is
   replaced only once its parent no longer stands or the key expired.
+- **The key does not depend on push.** What protects hz is that the key is registered only over a paired device's own
+  token, that hz records that paired device as parent and the key dies with it, that every request is signed with a
+  fresh nonce inside a five-minute window, and that the key reaches only its switched-on scopes. None of this depends
+  on APNs, the relay or `push_notices`: tying the key to a push registration added no protection, it only left the
+  countdown's buttons unable to answer on a Mac without a push build. hz already accepted a countdown-only key with
+  `push_notices` off (below); the registration now says so too. A **key-only registration** (`push-register` with
+  `device`, `name`, `platform`, `action_key` and `action_scopes`, and without `token`, `public_key`, `topic` and
+  `environment`, which are given all together or not at all) is accepted from a paired device when an action's own
+  feature is on (the countdown: `attention_countdown`), whether `push_notices` is on or off, and keeps only the
+  scopes whose action is switched on by its own feature, never `notice.reply` or `notice.decide`: it asks for less
+  than a push registration and widens nothing. The record has no token, so nothing is sent to the relay, no push
+  goes to it, and it is not listed as a push device; a sandbox build can hold one. A key-only registration never
+  takes a push device's token away, and a later full registration of the same device replaces it. The app makes the
+  key and the device id with the push keychain alone (bridge action `key`) and the paired page registers it on load
+  while the feature is on; with it off, hz refuses the registration and the route answers 404.
 - Settings > Notifications has one switch on a registered device, "Answer from notifications on this device" (on by
   default, kept by the page on that device): off, the page registers without `notice.reply` and `notice.decide`, and
   without the key when no other scope is left.
@@ -110,3 +125,16 @@ from a notification goes through the human approval path) and
 [0121](0121-confirm-each-captured-write-before-one-attempt.md) (decide re-observes the captured write). Dark behind
 `push_notices` with the rest of 0176. The actions `reply` and `decide`, their grants and the `direct` rule are
 specified in 0176's Actions section, which this record amends.
+
+- Amendment (0.9.73), owner decision: the web app and the native apps do the same things. A signed-in web session
+  may therefore send the meeting countdown's actions (late, decline, extend, ended, gonext, mute, skip, and approving a
+  drafted message such as "running late") that otherwise need a paired device's signature. The path is a web-head
+  operation, `org attention-web-act` (`POST /api/org/attention-web-act`, private, not for agents, not on the MCP or
+  public REST heads), so the web head's own bearer authentication and its origin and host checks stand in front of it,
+  as for every other write of the web head; an anonymous request and one from another origin are refused. It runs the
+  same serving code as the signed route, so the draft and its text, the revision and draft checks (a stale or replayed
+  action is a 409), the single use of an approved draft and the calendar and mail write requirements behave
+  identically. The signed route, its key, scopes, nonce store and five-minute window are untouched. The act is told
+  apart in the record: the history line of an object it finished carries `"via": "web"`, a signed device's `"device"`.
+  The security trade is the owner's: a web session token, which already reaches the whole private API of its web head,
+  now also reaches these acts, where before only a key that never leaves a paired device's keychain did.
