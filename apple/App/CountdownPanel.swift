@@ -263,6 +263,21 @@ final class CountdownModel {
     /// The countdown beside the menu bar icon while the window is put away.
     var menuBarText: String? { away ? presentation?.countdown : nil }
 
+    /// The large menu bar window's countdown row ("Planning starts in 12:34") while the window is put away.
+    var menuBarLine: String? { away ? presentation?.line : nil }
+
+    /// A button on a meeting card of the menu bar window or the app's calendar sidebar. `late` and `extend` open a
+    /// preview and send nothing; `ended` and `gonext` act at once. Anything else is ignored.
+    func run(_ act: String) async {
+        switch act {
+        case "late": await preview(.late)
+        case "extend": await preview(.extend)
+        case "ended": await ended()
+        case "gonext": await goNext()
+        default: break
+        }
+    }
+
     func apply(_ next: AttentionObject?) {
         if next?.id != object?.id {
             hiddenAt = nil

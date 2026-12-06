@@ -344,6 +344,28 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     /// Closing the window keeps Heinzel running: the menu bar item, widgets and the retained workspace live on.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// The Dock menu: the icon's verb and Settings, above the Dock's own items. The Dock icon is there whenever the
+    /// menu bar icon is hidden, so this route back never disappears with the icon.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = MenuBarContextMenu.shared
+        menu.iconShown = { MenuBarVisibility.shown }
+        menu.dockPerform = { MenuBarContextMenu.dockAction($0) }
+        return menu.dockMenu()
+    }
+
+    /// Started from Finder or Spotlight with the icon hidden: Settings opens once with the icon's row marked.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            MenuBarVisibility.remindIfDue(loginLaunch: MacLoginLaunch.isLoginItem)
+        }
+    }
+
+    /// A click on the Dock icon while the app runs: SwiftUI reopens the window as before; the reminder is due once.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        MenuBarVisibility.remindIfDue(loginLaunch: false)
+        return true
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         monitor?.cancel()
         let managed = installation != nil

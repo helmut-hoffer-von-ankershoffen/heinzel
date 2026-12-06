@@ -113,7 +113,7 @@ apple/.build/menubar-quick-entry-tests "${TMPDIR:-/tmp}/menubar-proof-$(uuidgen)
 
 It checks the default target, per-workspace recents, the Sent, replied and failed states of the send path through
 an injected transport, Return and Shift-Return, and the Dock presence rule. It never contacts a host or launches
-the app; the panel's layout, VoiceOver and the calendar view still need a signed build.
+the app; the window's layout, VoiceOver and the calendar view still need a signed build.
 
 ## Native chat answer
 
@@ -128,20 +128,34 @@ apple/.build/native-chat-answer-tests
 `tests/integration/apple_prompt_dispatch_test.py` checks the host side: a client that disconnects mid-turn still
 gets its reply recorded once.
 
-## Menu bar panel harness
+## Menu bar window harness
 
-Asserts the palette's contrast (4.5:1 for every text pairing, both schemes) and that the quick entry card is opaque,
-renders the panel's parts (quick entry, countdown row, section header, notice, action buttons) in an unordered offscreen AppKit window (a plain binary, no app bundle, nothing shown on
-screen), writes light and dark PNG snapshots of each state, and drives real key events: Shift-Return adds a line,
-Return sends to the default Heinzel, Escape closes. Use a new, nonexistent output directory:
+Asserts the palette's contrast (4.5:1 for every text pairing, both schemes, including the filled button), that the
+cards are opaque and that the page's messages are parsed strictly (a path starts with one slash, a link is https, an
+act is one the countdown knows). It renders the window (header, Chat column, "Needs you", the roster, static stand-ins
+for the page's columns) in the three layouts and the offline and loading states, and Settings with and without the
+hidden-icon banner, in an unordered offscreen AppKit window (a plain binary, no app bundle, nothing shown on screen),
+writes light and dark image snapshots of each state, and drives real key events: Shift-Return adds a line, Return
+sends to the default Heinzel, Escape closes. Use a new, nonexistent output directory:
 
 ```sh
-xcrun swiftc -parse-as-library -swift-version 6 apple/App/NativePrompt.swift apple/App/MenuBarQuickEntryModel.swift apple/App/MenuBarPanel.swift apple/tests/MenuBarPanelHarness.swift -o apple/.build/menubar-panel-harness
+xcrun swiftc -parse-as-library -swift-version 6 apple/App/NativePrompt.swift apple/App/MenuBarQuickEntryModel.swift apple/App/MenuBarFeatures.swift apple/App/MenuBarPanelFrame.swift apple/App/MenuBarPanel.swift apple/App/MenuBarContextMenu.swift apple/App/MenuBarSettings.swift apple/App/MenuPreferences.swift apple/tests/MenuBarPanelHarness.swift -o apple/.build/menubar-panel-harness
 apple/.build/menubar-panel-harness "${TMPDIR:-/tmp}/menubar-snapshots-$(uuidgen)"
 ```
 
-`tests/integration/apple_menu_bar_panel_test.py` runs this harness. `tests/integration/apple_menu_bar_panel_frame_test.py` measures the panel's frame offscreen: it keeps its content's
-height (at most 640 pt) for every size proposal, so the menu bar extra never opens as an empty bar.
+`tests/integration/apple_menu_bar_panel_test.py` runs this harness and checks that no text in the window's views is
+under 11 pt. The other probes of the menu bar are plain binaries too:
 
-The harness binary has no app icon, so the snapshots show a generic icon where the app shows its own. The status item,
-the panel's placement under it and VoiceOver still need a signed build.
+| Probe | Compile with | Checks |
+| --- | --- | --- |
+| `MenuBarFeaturesTests.swift` | `App/MenuBarFeatures.swift` | registry ids and keys, the section merge and order, "Needs you", the rows of the right-click menu, the reminder's truth table |
+| `MenuBarContextMenuTests.swift` | `App/MenuBarFeatures.swift`, `App/MenuBarContextMenu.swift` | the rendered `NSMenu` and Dock menu, `picked`, greyed rows, which clicks reach the menu |
+| `MenuBarPanelFrameTests.swift` | `App/MenuBarPanelFrame.swift` | the three layouts by screen width, the window's one size for every proposal, its heights |
+| `MeetingCardsTests.swift` | `Shared/MeetingCards.swift`, run with `tests/fixtures/meetings` | the Swift twin decodes every shared fixture; the words for VoiceOver |
+
+`tests/integration/apple_menu_bar_features_test.py`, `apple_menu_bar_context_menu_test.py`,
+`apple_menu_bar_panel_frame_test.py` and `apple_meeting_cards_test.py` run them.
+
+The harness binary has no app icon, so the snapshots show a generic icon where the app shows its own, and the page's
+columns are stand-ins. The status item, the window's placement under it, the real page, a real right click and
+VoiceOver still need a signed build.

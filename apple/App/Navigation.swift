@@ -88,8 +88,29 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     #if os(macOS)
-    /// The calendar surface of this workspace with its current session, for the menu bar panel's own view. `mode` is
-    /// the panel's appearance (`light` or `dark`); the page applies it instead of the workspace's own mode.
+    /// Runs a countdown button the page asked for (`late`, `extend`, `ended`, `gonext`); set by the app at start.
+    static var attentionAct: (@MainActor (String) -> Void)?
+
+    /// Tells the workspace's page about the countdown (`heinzel:panel { countdown }`) so its sidebar can show the strip.
+    func sendPanel(_ detail: [String: Any]) {
+        guard isSelected(), let workspace, let script = MenuBarPageScript.dispatch(detail) else { return }
+        workspace.evaluateJavaScript(script, completionHandler: nil)
+    }
+
+    /// The sections surface of this workspace with its current session, for the menu bar window's one web view.
+    /// `mode` is the window's appearance (`light` or `dark`); `meetings` and `plugins` are the ids switched on.
+    func menuBarSectionsURL(mode: String, meetings: String, plugins: String) async -> URL? {
+        guard let base = await menuBarCalendarURL(mode: mode),
+              var url = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
+        url.queryItems = (url.queryItems ?? []) + [
+            URLQueryItem(name: "layout", value: "sections"),
+            URLQueryItem(name: "meetings", value: meetings),
+            URLQueryItem(name: "plugins", value: plugins),
+        ]
+        return url.url
+    }
+
+    /// The calendar surface of this workspace with its current session. `mode` is the window's appearance.
     func menuBarCalendarURL(mode: String) async -> URL? {
         guard let workspace, isWidgetWorkspaceCurrent(), widgetContextCurrent, hasCommittedWorkspace,
               case .idle = provisionalLoad, workspace.url.map(endpoint.owns) == true,
@@ -803,6 +824,16 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 return (nil, "Local service unavailable")
             }
             return (["instance": state.instance, "version": state.version, "restartable": state.restartable == true], nil)
+        }
+        if message.name == "heinzelAttention" {
+            // A card's button in the app's calendar sidebar: the act is one the countdown offers, run by the Mac's model.
+            let body = message.body
+            let act = (body as? [String: Any])?["act"] as? String ?? body as? String
+            guard isSelected(), self.workspace === workspace, let act, MenuBarPageMessage.acts.contains(act) else {
+                return (nil, "Not available")
+            }
+            Self.attentionAct?(act)
+            return (true, nil)
         }
         if message.name == "heinzelDrag" {
             observeWindow(workspace.window)

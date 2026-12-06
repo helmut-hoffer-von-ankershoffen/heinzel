@@ -385,6 +385,25 @@ struct CountdownPanelTests {
         await skipped.show()
         precondition(skipped.windowShown && host.acts.last?["on"] as? Bool == false)
 
+        // The large window's countdown row: its line only while the window is put away.
+        let row = model(Fixture.object(.free), at: -4)
+        precondition(row.menuBarLine == nil, "No row while the countdown window is shown")
+        row.close()
+        await row.skip()
+        precondition(row.menuBarLine == row.presentation?.line && row.menuBarLine?.isEmpty == false, "Row line when put away")
+        precondition(model(nil, at: 0).menuBarLine == nil, "No row without a meeting")
+        // A card's buttons: late opens a preview and sends nothing; an unknown act does nothing.
+        host.draft = AttentionDraft(id: "d-run", to: "organiser", text: "Invented message.", effect: .message)
+        let sentBefore = host.approved.count
+        let card = model(Fixture.object(.free), at: -2)
+        await card.run("late")
+        precondition(card.choice == .late && card.draft?.id == "d-run" && host.approved.count == sentBefore, "run(late) previews only")
+        card.dismiss()
+        let before = host.acts.count
+        await card.run("nonsense")
+        precondition(host.acts.count == before && card.choice == nil, "An unknown act does nothing")
+        await skipped.show()
+
         let muted = model(Fixture.object(.free), at: -1)
         await muted.toggleMute()
         precondition(muted.muted && muted.presentation?.macSound == .muted)

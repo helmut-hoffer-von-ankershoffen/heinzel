@@ -34,7 +34,28 @@ Add **Workspace**, **Active Heinzels**, **Heinzel Status**, **Heinzel Picker**, 
 
 **Live Activities** (iPhone and iPad, [ADR 0182](../docs/adr/0182-live-activities-show-the-next-meeting-and-a-heinzel-at-work-sealed.md)) are dark behind the feature `live_activities`: the views exist, and no release build starts one. To see them from a Debug build, launch it with `-HeinzelDemoActivity meeting` or `work`; add `-HeinzelDemoPhase now`, `generic`, `done`, `waiting` or `end` for another state, and `-HeinzelDemoStartIn 60` to schedule the start on iOS 26 or newer.
 
-On Mac, the Heinzel in the menu bar opens a panel with a quick entry, the calendar and your Heinzels. Type into **What can I help you with?** and press Return to send it to the Heinzel shown beside it: the last one you sent to from this Mac, otherwise the most recently approved one. Choose another from its menu. Shift-Return adds a line and Escape closes the panel. **Sent** appears once the Heinzel's inbox has your message; **Open chat** shows the reply. The panel is one solid surface in the Mac's light or dark appearance, with no app icon. The calendar is the same pane as the footer calendar, drawn in the panel's mode, with a line saying how many calendars it reads; it needs the workspace on Heinzel 0.9.59 or later. While the menu bar item is on, closing the window keeps Heinzel running without a Dock icon. Turn the item off under **Heinzelmännchen → Show in Menu Bar** or in the panel's **Menu bar settings**, which also set the global shortcut that opens the panel (⌥Space by default; you can change it or turn it off).
+On Mac, the Heinzel in the menu bar has a large window and a short menu.
+
+**Click the icon** for the window: 1000 pt wide with three columns on a normal screen. At the left, **Chat with** names the Heinzel your message goes to (its portrait, name and state; click to choose another, or click a row of the list below), then the message field (Return sends, Shift-Return adds a line, Escape closes), **Needs you** and the Heinzels. A check-in schedule a Heinzel proposes, and a countdown message waiting for your approval, show under **Needs you** with Approve and Not now; a question a Heinzel asks stays in its chat. In the middle, the meeting now or next and the one after it (room and place first, a big Join, who accepted, "Open in Google Calendar"), and your day or week. At the right, one section for each plugin widget that offers one (the world clock, the weather). The middle and right columns are one page of the workspace in one web view, so they need the workspace on Heinzel 0.9.73 or later (an older one shows its calendar pane). Under 1040 pt of screen width, or with no plugin section on, the window has two columns (760 pt); under 800 pt it has one (440 pt). It is one solid surface in the Mac's light or dark appearance. While the countdown window is put away, a row under the header shows its time and **Show countdown window**.
+
+| Key | Does |
+| --- | --- |
+| ⌘O, or a click on the Heinzel at the top left | Open Heinzel (the main window) |
+| ⌘G | Open the shown day or week in Google Calendar |
+| ⌘, | Settings |
+| Return, Shift-Return, Escape | Send, new line, close |
+
+**Right-click the icon** (also Control-click or a two-finger tap) for the menu: Open Heinzel with the state of the workspace, the workspaces, Add or remove workspaces…, Settings… and Quit Heinzel. If a right click does nothing on some macOS version, Settings is also in the window's header.
+
+**Settings** (one window; ⌘, or the menu or the Dock menu) holds the icon in the menu bar, the time beside the icon, the order and switches of the window's sections (drag a row, or use Move Up and Move Down), the global shortcut that opens the window (⌥Space by default; you can change it or turn it off), starting Heinzel at login, and **Open Workspace Settings…** for the workspace's own settings. It works while the workspace is offline. While the menu bar item is on, closing the window keeps Heinzel running without a Dock icon.
+
+**Getting a hidden icon back.** Hiding the icon asks first; Heinzel then shows in the Dock. Right-click Heinzel in the Dock and choose **Show Icon in Menu Bar**, or open Settings (⌘,) and switch it on, or choose Heinzelmännchen > **Show Icon in Menu Bar**. Starting Heinzel from Finder with the icon hidden opens Settings once with the switch marked. From Terminal:
+
+```sh
+defaults write team.heinzel.apple showMenuBarStatusItem -bool true
+```
+
+If the running app does not pick that up at once, open Heinzel again.
 
 On Mac, the app starts and signs in to its local workspace automatically. To open a remote workspace, choose **Heinzelmännchen → Workspaces…** or open the profile menu and select **Workspaces…** below Settings, then select the workspace. The activity widgets show the local workspace while the app is running. Shared widget data requires an app and extension signed by the same Apple Developer team. For a signed local package, run `HEINZEL_MAC_SIGNING_TEAM=TEAM_ID apple/scripts/package-macos VERSION`. The teamless package supports the workspace and help launchers.
 

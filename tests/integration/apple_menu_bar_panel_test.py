@@ -1,9 +1,10 @@
-"""The Mac menu bar panel's parts: palette contrast, opaque surfaces and PNG snapshots, from a plain Swift probe.
+"""The Mac menu bar window's parts: palette contrast, opaque surfaces and image snapshots, from a plain Swift probe.
 
 The probe is a plain binary: no app bundle, no network, nothing shown on screen. It renders into an unordered window
 and writes images to a fresh directory it is given.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -19,18 +20,62 @@ pytestmark = [
     pytest.mark.skipif(sys.platform != "darwin", reason="Requires SwiftUI on macOS"),
     pytest.mark.timeout(240),
 ]
-SOURCES = ["App/NativePrompt", "App/MenuBarQuickEntryModel", "App/MenuBarPanel", "tests/MenuBarPanelHarness"]
+SOURCES = [
+    "App/NativePrompt",
+    "App/MenuBarQuickEntryModel",
+    "App/MenuBarFeatures",
+    "App/MenuBarPanelFrame",
+    "App/MenuBarPanel",
+    "App/MenuBarContextMenu",
+    "App/MenuBarSettings",
+    "App/MenuPreferences",
+    "tests/MenuBarPanelHarness",
+]
 SNAPSHOTS = [
-    "quick-entry-empty",
-    "quick-entry-typed",
+    "chat-column-empty",
+    "chat-column-typed",
+    "window-three-next",
+    "window-two",
+    "window-one",
+    "window-countdown-row",
+    "needs-schedule",
+    "needs-draft-late",
+    "needs-both",
+    "needs-failed",
+    "needs-more",
+    "window-no-heinzels",
+    "window-offline",
+    "window-offline-with-draft",
+    "window-loading",
+    "window-nine-heinzels",
+    "header-focus",
+    "recipient-menu",
+    "settings",
+    "settings-hidden-highlight",
+    "settings-offline",
     "countdown-row-head",
     "countdown-row-glyph",
     "header-named",
     "header-plain",
     "notice-offline",
-    "actions",
 ]
-PASSES = ["PASS palette-contrast", "PASS opaque-card-light", "PASS opaque-card-dark", "PASS menu bar panel harness"]
+LIGHT_ONLY = ["window-sending", "window-sent", "window-failed"]
+PASSES = [
+    "PASS palette-contrast",
+    "PASS page messages",
+    "PASS opaque-card-light",
+    "PASS opaque-card-dark",
+    "PASS return-sends",
+    "PASS escape-closes",
+    "PASS menu bar panel harness",
+]
+
+
+def test_text_is_never_smaller_than_eleven_points() -> None:
+    source = (ROOT / "apple/App/MenuBarPanel.swift").read_text(encoding="utf-8")
+    sizes = [int(size) for size in re.findall(r"\.system\(size: (\d+)", source)]
+    assert sizes
+    assert min(sizes) >= 11, sorted(set(sizes))
 
 
 def test_menu_bar_panel_is_readable_and_opaque(tmp_path: Path) -> None:
@@ -49,3 +94,5 @@ def test_menu_bar_panel_is_readable_and_opaque(tmp_path: Path) -> None:
     for name in SNAPSHOTS:
         for mode in ("light", "dark"):
             assert (out / f"{name}-{mode}.png").stat().st_size > 0, f"{name}-{mode}"
+    for name in LIGHT_ONLY:
+        assert (out / f"{name}-light.png").stat().st_size > 0, name
