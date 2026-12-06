@@ -418,7 +418,8 @@ struct AttentionPreviewSheet: View {
             latest = response.object ?? latest
             fail("It changed. Choose again.")
         case .unconfirmed, .unreachable: fail("Not confirmed. Check, then try again.")
-        case .unknown, .refused: fail("Not done.")
+        case .unknown: fail("That meeting is over. Nothing was changed.")
+        case .refused(let status): fail("hz refused that (\(status)). Open Heinzel to check.")
         }
     }
 

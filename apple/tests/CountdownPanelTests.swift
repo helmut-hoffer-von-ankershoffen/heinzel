@@ -28,6 +28,8 @@ final class Host: @unchecked Sendable {
     var failWith: Int?
     var opened: [CountdownSetup] = []
     func reset() { (needs, closed, reachable, failWith, opened) = (nil, false, true, nil, []) }
+    /// The status of every act that is not an approval; 404 is a meeting that is no longer the current one.
+    var actStatus = 200
 
     var approved: [String] { acts.filter { $0["act"] as? String == "approve" }.compactMap { $0["draft"] as? String } }
 
@@ -48,7 +50,7 @@ final class Host: @unchecked Sendable {
         }
         let act = request.httpBody == nil ? "" : acts.last?["act"] as? String ?? ""
         let approving = act == "approve"
-        let status = approving ? approval.status : 200
+        let status = approving ? approval.status : actStatus
         let asks = ["late", "decline", "extend"].contains(act) || (approving && status != 200)
         let data = try JSONEncoder().encode(AttentionResponse(
             v: 1, object: object, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
@@ -249,6 +251,14 @@ struct CountdownPanelTests {
         await late.preview(.late)
         await late.send()
         precondition(host.approved == ["d-1"] && late.choice == nil && late.problem == nil)
+
+        // Extend after Ended: hz no longer knows the meeting as current; the window says so and closes the choice.
+        let over = model(Fixture.object(.meetNone), at: 5)
+        host.actStatus = 404
+        await over.preview(.extend)
+        await over.send()
+        precondition(over.choice == nil && over.problem == "That meeting is over. Nothing was changed.")
+        host.actStatus = 200
 
         // Not sent keeps the draft and says why; an answer that doesn't say sent is never taken as sent.
         let failing = model(Fixture.object(.free), at: -2)
