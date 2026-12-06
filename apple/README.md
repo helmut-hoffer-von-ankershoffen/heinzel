@@ -119,6 +119,17 @@ reads it afresh, so no restart is needed. A calendar must be connected.
   under the buttons goes after 8 seconds or when the countdown changes. In a meeting with a next one, the first
   late minute moves the window to the middle of the screen and rings once on this Mac (not when muted, quiet,
   skipped, done, in a call or with the Mac locked); the iPhone keeps its tap.
+- **Mac window, size and place:** the Heinzel grows with the minutes. Quiet, going and the done pill show the bust (22
+  pt). 5 minutes before: the full body, small (56 pt, grown window). 2 minutes: bigger (96 pt, at the top, hand
+  raised). From 1 minute before, in the middle of the screen in free and meet-follow modes (180 pt, the body above the
+  timer and text, wiggling and hopping unless Reduce Motion is on; worried from the time on). A meeting with nothing
+  after it stays at the top with a 120 pt body and no worried face.
+- **Whose Heinzel:** the person's own personal Heinzel as styled in Settings. The drawing is the web app's
+  (`HeinzelArtwork.js`, made into the app by the build, drawn with JavaScriptCore and the system's SVG reader and kept
+  as bitmaps). Name and look come from hz's widget snapshot (version 2) with the credential the countdown already
+  holds: the Heinzel named like the countdown's speaker, else the first one created. Read once per countdown and every
+  5 minutes. Without a look, an old hz or a failed read: the default look and hz's speaker name; without the script:
+  the small drawn head. A hat or shirt left on "theme default" is drawn in the default colours.
 - Running late, Can't attend and Stay longer before a next meeting first show a draft; only Send or Decline under
   its exact text approves it. hz offers them only while the connected mail (message) or calendar (decline) serves
   writes. "Sent" and "declined" are taken from hz's answer alone; if it failed, the draft stays.

@@ -27,9 +27,12 @@ final class Host: @unchecked Sendable {
     /// Every signed act is answered with this status and nothing else.
     var failWith: Int?
     var opened: [CountdownSetup] = []
-    func reset() { (needs, closed, reachable, failWith, opened) = (nil, false, true, nil, []) }
     /// The status of every act that is not an approval; 404 is a meeting that is no longer the current one.
     var actStatus = 200
+    /// The personal Heinzel hz would name, and how often the model asked.
+    var look: CountdownLook?
+    var lookCalls = 0
+    func reset() { (needs, closed, reachable, failWith, opened, look, lookCalls) = (nil, false, true, nil, [], nil, 0) }
 
     var approved: [String] { acts.filter { $0["act"] as? String == "approve" }.compactMap { $0["draft"] as? String } }
 
@@ -102,7 +105,11 @@ struct CountdownPanelTests {
             connection: { host.closed ? nil : CountdownConnection(client: client, token: "fixture", workspaceID: "fixture") },
             signer: { host.needs.map(CountdownAnswers.needs) ?? .ready(DeviceActionSigner(device: "fixture", signing: .init())) },
             open: { _ in },
-            openSetup: { host.opened.append($0) })
+            openSetup: { host.opened.append($0) },
+            look: { _ in
+                host.lookCalls += 1
+                return host.look
+            })
         let model = CountdownModel(wiring: wiring) { time.now }
         model.apply(object)
         return model
@@ -113,8 +120,12 @@ struct CountdownPanelTests {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         forms()
+        figures()
         places()
         motion()
+        looks()
+        await heldLook()
+        art()
         sounds()
         try await acts()
         await firstClick()
@@ -129,19 +140,17 @@ struct CountdownPanelTests {
         let steps: [Double] = [-10, -5, -2, -1, 0, 1, 2, 5]
         let free = steps.map { model(Fixture.object(.free), at: $0).form! }
         precondition(free == [.pill, .grown, .top, .centre, .centre, .centre, .centre, .done], "\(free)")
-        for mode in [AttentionMode.meetNone, .meetFollow] {
-            let forms = steps.map { model(Fixture.object(mode), at: $0).form! }
-            let late: CountdownForm = mode == .meetFollow ? .centre : .top
-            precondition(forms == [.pill, .grown, .top, .top, .top, late, late, late], "\(forms)")
-        }
+        let follow = steps.map { model(Fixture.object(.meetFollow), at: $0).form! }
+        precondition(follow == [.pill, .grown, .top, .centre, .centre, .centre, .centre, .centre], "\(follow)")
+        let none = steps.map { model(Fixture.object(.meetNone), at: $0).form! }
+        precondition(none == [.pill, .grown, .top, .top, .top, .top, .top, .top], "\(none)")
         precondition(model(Fixture.object(.going), at: -5).form == .pill)
         // An invitation not yet answered never grows by itself and never rings; opened, it offers its choices.
         var invited = Fixture.object(.free, can: ["decline", "mute", "skip"])
         invited.quiet = true
         precondition(steps.dropLast().allSatisfy { model(invited, at: $0).form == .pill })
         precondition(steps.allSatisfy { model(invited, at: $0).presentation!.macSound == .silent })
-        precondition(steps.allSatisfy { model(invited, at: $0).heinzel == 22 }, "and its Heinzel stays small")
-        precondition(model(Fixture.object(.free), at: -1).heinzel == 46)
+        precondition(steps.allSatisfy { model(invited, at: $0).figure?.height == 22 }, "and its Heinzel stays small")
         let asked = model(invited, at: -1)
         asked.toggleOpen()
         precondition(asked.form == .grown)
@@ -151,6 +160,41 @@ struct CountdownPanelTests {
         precondition(pill.form == .grown && pill.choice == .hide, "x on the pill opens its choices at once")
         pill.close()
         precondition(pill.form == .pill && pill.choice == nil)
+    }
+
+    /// Size, drawing and face of the Heinzel (design 2.2).
+    @MainActor
+    static func figures() {
+        func figure(_ object: AttentionObject, _ minutes: Double) -> CountdownFigure {
+            let shown = model(object, at: minutes).figure
+            precondition(shown != nil)
+            return shown!
+        }
+        func full(_ height: CGFloat, _ pose: CountdownPose) -> CountdownFigure { .init(view: .full, height: height, pose: pose) }
+        let bust = CountdownFigure(view: .bust, height: 22, pose: .idle)
+        for mode in [AttentionMode.free, .meetNone, .meetFollow] {
+            precondition(figure(Fixture.object(mode), -10) == bust, "\(mode)")
+            precondition(figure(Fixture.object(mode), -5) == full(56, .idle), "\(mode)")
+            precondition(figure(Fixture.object(mode), -2) == full(96, .waiting), "\(mode)")
+        }
+        for mode in [AttentionMode.free, .meetFollow] {
+            precondition(figure(Fixture.object(mode), -1) == full(180, .waiting), "\(mode)")
+            for minutes in [0.0, 1, 2] { precondition(figure(Fixture.object(mode), minutes) == full(180, .blocked), "\(mode)") }
+        }
+        // Nobody waits after a meeting with nothing next: bigger, still at the top, never reproachful.
+        for minutes in [-1.0, 0, 1, 2] { precondition(figure(Fixture.object(.meetNone), minutes) == full(120, .waiting)) }
+        var invited = Fixture.object(.free, can: ["decline", "mute", "skip"])
+        invited.quiet = true
+        for minutes in [-10.0, -5, -2, -1, 0] { precondition(figure(invited, minutes) == bust) }
+        for minutes in [-10.0, -5, -1] { precondition(figure(Fixture.object(.going), minutes) == bust) }
+        let joined = Fixture.object(.free, done: .init(kind: .joined, at: Fixture.target))
+        precondition(figure(joined, 0) == CountdownFigure(view: .bust, height: 22, pose: .done))
+        let declined = Fixture.object(.free, done: .init(kind: .declined, at: Fixture.target))
+        precondition(figure(declined, 0) == bust)
+        // An opened pill is grown but keeps the bust.
+        let opened = model(Fixture.object(.free), at: -10)
+        opened.toggleOpen()
+        precondition(opened.form == .grown && opened.figure == bust)
     }
 
     static func places() {
@@ -172,6 +216,97 @@ struct CountdownPanelTests {
         precondition(first == CountdownMotion(time: 7.3, wink: true, wiggle: true, reduced: true), "reduced motion holds still")
         precondition(first.eye < 1 && first.degrees == -9)
         precondition((1...5).allSatisfy { CountdownMotion.size(stage: $0) >= CountdownMotion.size(stage: $0 - 1) })
+        let hops = (0..<60).map {
+            CountdownMotion(time: Double($0) * 0.0137, wink: false, wiggle: true, bounce: true, reduced: false).lift
+        }
+        precondition(hops.allSatisfy { (0...6).contains($0) } && hops.contains { $0 > 3 })
+        let held = CountdownMotion(time: 0.1, wink: false, wiggle: true, bounce: true, reduced: true)
+        precondition(held == CountdownMotion(time: 7.3, wink: false, wiggle: true, bounce: true, reduced: true) && held.lift == 0)
+        precondition(CountdownMotion(time: 0.2, wink: false, wiggle: true, reduced: false).lift == 0, "no bounce unless asked")
+    }
+
+    static let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("fixtures")
+
+    /// Which personal Heinzel speaks, and nothing but closed values reaching the drawing.
+    static func looks() {
+        let data = try! Data(contentsOf: fixtures.appendingPathComponent("widget-snapshot-looks.json"))
+        let named = CountdownLook.pick(snapshot: data, speaker: "helmi")
+        precondition(named == CountdownLook(name: "Helmi", age: "young", build: "slim", beard: "none", hat: "teal",
+                                            shirt: "blue", accessories: ["scarf"]), "\(String(describing: named))")
+        // No name matches: the first created that is not proposed. An unknown hat is nil, an unknown accessory is gone.
+        let first = CountdownLook.pick(snapshot: data, speaker: "Mina")
+        precondition(first?.name == "Pilz" && first?.hat == nil && first?.shirt == "slate", "\(String(describing: first))")
+        precondition(first?.accessories == ["umbrella"] && first?.age == "old" && first?.build == "round")
+        func roster(_ rows: String) -> Data { Data("{\"roster\": [\(rows)]}".utf8) }
+        let proposed = roster("""
+            {"id": "hz-2", "name": "Zwei", "state": "proposed"}, {"id": "hz-1", "name": "Eins", "state": "proposed"}
+            """)
+        precondition(CountdownLook.pick(snapshot: proposed, speaker: "x")?.name == "Eins", "all proposed: the first created")
+        precondition(CountdownLook.pick(snapshot: roster(""), speaker: "x") == nil)
+        precondition(CountdownLook.pick(snapshot: Data("not json".utf8), speaker: "x") == nil)
+        precondition(CountdownLook.pick(snapshot: Data("{\"roster\": 3}".utf8), speaker: "x") == nil)
+        let long = roster("{\"id\": \"hz-1\", \"name\": \"\(String(repeating: "N", count: 90))\", \"state\": \"awake\"}")
+        precondition(CountdownLook.pick(snapshot: long, speaker: "x")?.name.count == 40)
+        let plain = CountdownLook.pick(snapshot: long, speaker: "x")
+        precondition(plain?.age == "grown" && plain?.build == "regular" && plain?.hat == nil && plain?.accessories == [])
+    }
+
+    /// The model asks once per countdown and again after 300 s; an answer of nil keeps the look it holds.
+    @MainActor
+    static func heldLook() async {
+        let styled = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",
+                                   accessories: [])
+        let m = model(Fixture.object(.free), at: -2)
+        host.look = styled
+        precondition(m.look == nil && host.lookCalls == 0)
+        await m.refresh()
+        precondition(m.look == styled && host.lookCalls == 1)
+        await m.refresh()
+        time.at(-2 + 299.0 / 60); await m.refresh()
+        precondition(host.lookCalls == 1, "once per countdown")
+        host.look = nil
+        time.at(-2 + 301.0 / 60); await m.refresh()
+        precondition(host.lookCalls == 2 && m.look == styled, "asked again; nothing new keeps the held look")
+        host.closed = true
+        time.at(-2 + 700.0 / 60); await m.refresh()
+        precondition(host.lookCalls == 2, "no workspace, no question")
+    }
+
+    /// The drawing itself, where `HEINZEL_ARTWORK` names the generated script; without it the fallback head.
+    @MainActor
+    static func art() {
+        let empty = CountdownArt(script: "")
+        precondition(empty.image(nil, pose: .idle, view: .full) == nil && empty.svg(nil, pose: .idle, view: .bust) == nil)
+        let broken = CountdownArt(script: "this is not script (")
+        precondition(broken.image(nil, pose: .idle, view: .full) == nil)
+        let fallback = model(Fixture.object(.free), at: -1)
+        fallback.art = empty
+        let (window, host) = window(CountdownView(model: fallback, still: 0), appearance: .aqua)
+        precondition(host.fittingSize.width == 412 && host.fittingSize.height > 100, "the head still renders: \(host.fittingSize)")
+        window.close()
+        guard let script = artwork else { print("ART SKIPPED"); return }
+        let art = CountdownArt(script: script)
+        for pose in CountdownPose.allCases {
+            let full = art.image(nil, pose: pose, view: .full), bust = art.image(nil, pose: pose, view: .bust)
+            precondition(full != nil && bust != nil, "\(pose)")
+            precondition(abs(full!.size.width / full!.size.height - 512.0 / 860) < 0.01, "full is 512:860")
+            precondition(abs(bust!.size.width / bust!.size.height - 1) < 0.01, "bust is square")
+            precondition(art.svg(nil, pose: pose, view: .full)?.contains("<image") == false)
+        }
+        let teal = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: nil, accessories: [])
+        precondition(art.svg(teal, pose: .idle, view: .full)?.contains("#1F9488") == true)
+        precondition(art.svg(nil, pose: .idle, view: .full)?.contains("#1F9488") == false)
+        precondition(art.svg(nil, pose: .waiting, view: .full) != art.svg(nil, pose: .idle, view: .full))
+        precondition(art.svg(nil, pose: .idle, view: .full)?.contains("badge") == false)
+        let hostile = CountdownLook(name: "x", age: "\"><script>alert(1)</script>", build: "'];evil()//", beard: "</svg>",
+                                    hat: "red\" onload=\"x", shirt: "[1]", accessories: ["<b>", "scarf\")"])
+        precondition(art.svg(hostile, pose: .idle, view: .full) == art.svg(nil, pose: .idle, view: .full), "closed values only")
+        let umbrella = CountdownLook(name: "U", age: "grown", build: "regular", beard: nil, hat: nil, shirt: nil, accessories: ["umbrella"])
+        precondition(art.image(umbrella, pose: .idle, view: .full) != nil && art.image(umbrella, pose: .idle, view: .bust) != nil)
+    }
+
+    static var artwork: String? {
+        ProcessInfo.processInfo.environment["HEINZEL_ARTWORK"].flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
     }
 
     @MainActor
@@ -484,7 +619,8 @@ struct CountdownPanelTests {
     @MainActor
     static func snapshots(_ output: URL) async throws {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        func write(_ name: String, _ model: CountdownModel, appearance: NSAppearance.Name = .aqua, reduced: Bool = false) throws {
+        @discardableResult
+        func write(_ name: String, _ model: CountdownModel, appearance: NSAppearance.Name = .aqua, reduced: Bool = false) throws -> CGSize {
             // 1.7 s is inside the wink.
             let (window, host) = window(CountdownView(model: model, still: 1.7, reducesMotion: reduced), appearance: appearance)
             let size = host.bounds.size
@@ -496,6 +632,7 @@ struct CountdownPanelTests {
             try rep.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(name + ".png"))
             print("SNAPSHOT \(name).png \(Int(size.width))x\(Int(size.height))")
             window.close()
+            return size
         }
         try write("1-pill", model(Fixture.object(.free), at: -10))
         try write("2-grown", model(Fixture.object(.free), at: -5))
@@ -520,6 +657,34 @@ struct CountdownPanelTests {
         await waiting.refresh()
         try write("9-setup-getting-ready", waiting)
         try write("10-late-for-next-centre", model(Fixture.object(.meetFollow), at: 1))
+
+        // The person's own Heinzel: teal hat, blue shirt, a scarf; the drawing needs the generated script.
+        let styled = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",
+                                   accessories: ["scarf"])
+        let art = CountdownArt(script: artwork ?? "")
+        func dressed(_ object: AttentionObject, at minutes: Double, look: CountdownLook? = styled, art: CountdownArt = art,
+                     needs: CountdownSetup? = nil) async -> CountdownModel {
+            let made = model(object, at: minutes)
+            made.art = art
+            host.look = look
+            host.needs = needs
+            await made.refresh()
+            return made
+        }
+        try write("11-styled-grown", await dressed(Fixture.object(.free), at: -5))
+        try write("12-styled-top", await dressed(Fixture.object(.free), at: -2))
+        let centre = try write("13-styled-centre-free", await dressed(Fixture.object(.free), at: -1))
+        try write("14-styled-centre-follow", await dressed(Fixture.object(.meetFollow), at: -1))
+        try write("15-styled-centre-late-dark-reduced", await dressed(Fixture.object(.meetFollow), at: 1),
+                  appearance: .darkAqua, reduced: true)
+        try write("16-styled-top-meet-none", await dressed(Fixture.object(.meetNone), at: -1))
+        try write("17-centre-no-key", await dressed(Fixture.object(.free), at: -1, needs: .noKey))
+        let hiding = await dressed(Fixture.object(.free), at: -1)
+        hiding.close()
+        try write("18-centre-hide-choices", hiding)
+        try write("19-centre-default-look", await dressed(Fixture.object(.free), at: -1, look: nil))
+        try write("20-centre-fallback-head", await dressed(Fixture.object(.free), at: -1, art: CountdownArt(script: "")))
+        precondition(centre.width == 412 && centre.height <= 392, "the centre card is 400 wide and at most 380 high: \(centre)")
     }
 }
 #endif

@@ -475,7 +475,33 @@ private final class MacCountdown {
         CountdownWiring(
             connection: { await self.connection() },
             signer: { await self.answers() },
-            openSetup: { self.open($0) })
+            openSetup: { self.open($0) },
+            look: { await self.look(speaker: $0) })
+    }
+
+    /// The last look read, with the tag hz gave it, for one origin and speaker; kept in memory only.
+    private var kept: (origin: URL, speaker: String, tag: String?, look: CountdownLook?)?
+
+    /// The personal Heinzel from hz's widget snapshot, with the credential the countdown already holds. A failed
+    /// read, an old hz without the route and a 304 all give the look kept before. It never forgets the credential.
+    private func look(speaker: String) async -> CountdownLook? {
+        guard let held else { return nil }
+        let known = kept.flatMap { $0.origin == held.origin && $0.speaker == speaker ? $0 : nil }
+        let url = held.origin.appending(path: "api/_web/widget-snapshot")
+            .appending(queryItems: [URLQueryItem(name: "version", value: "2")])
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 5)
+        request.httpShouldHandleCookies = false
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(held.token)", forHTTPHeaderField: "Authorization")
+        request.setValue(held.workspaceID, forHTTPHeaderField: "X-Hz-Workspace-Id")
+        if let tag = known?.tag { request.setValue(tag, forHTTPHeaderField: "If-None-Match") }
+        guard DeviceActionSigner.permits(origin: held.origin),
+              let (data, response) = try? await AttentionClient.session(request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200, data.count <= 131_072
+        else { return known?.look ?? kept?.look }
+        let look = CountdownLook.pick(snapshot: data, speaker: speaker)
+        kept = (held.origin, speaker, http.value(forHTTPHeaderField: "ETag"), look)
+        return look
     }
 
     /// Set by the menu bar label, which can open the workspace window.

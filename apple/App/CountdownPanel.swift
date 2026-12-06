@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import JavaScriptCore
 import SwiftUI
 
 // MARK: - What the window is wired to
@@ -58,6 +59,8 @@ struct CountdownWiring {
     var open: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     /// Brings the workspace forward at the place that fixes `setup`.
     var openSetup: @MainActor (CountdownSetup) -> Void = { _ in }
+    /// The personal Heinzel that speaks the countdown, or nil where hz cannot say. The countdown never waits for it.
+    var look: @MainActor (_ speaker: String) async -> CountdownLook? = { _ in nil }
 }
 
 // MARK: - Form and place
@@ -85,9 +88,8 @@ enum CountdownForm: String, CaseIterable {
         } else if shown.stage == 1 {
             form = .grown
         } else {
-            // Late for the next meeting somebody waits: as before a meeting, in the middle.
-            let late = object.mode == .meetFollow && shown.stage == 5
-            form = shown.stage == 2 || (object.mode != .free && !late) ? .top : .centre
+            // One minute before somebody waits, and from then on: in the middle. With nothing after, at the top.
+            form = shown.stage >= 3 && object.mode != .meetNone ? .centre : .top
         }
         return form == .pill && opened ? .grown : form
     }
@@ -122,12 +124,15 @@ enum CountdownForm: String, CaseIterable {
     }
 }
 
-/// The Heinzel's wink and wiggle at one instant; with reduced motion he holds one winking, tilted pose.
+/// The Heinzel's wink, wiggle and hop at one instant; with reduced motion he holds one winking, tilted pose.
 struct CountdownMotion: Equatable {
     var eye: CGFloat = 1
     var degrees: Double = 0
+    /// Points the full figure hops up.
+    var lift: CGFloat = 0
 
-    init(time: TimeInterval, wink: Bool, wiggle: Bool, reduced: Bool) {
+    init(time: TimeInterval, wink: Bool, wiggle: Bool, bounce: Bool = false, reduced: Bool) {
+        if bounce && !reduced { lift = 6 * CGFloat(abs(sin(time * .pi / 0.68))) }
         if wink {
             let phase = time.truncatingRemainder(dividingBy: 2.2) / 2.2
             if reduced || (phase >= 0.72 && phase <= 0.86) { eye = 0.12 }
@@ -162,6 +167,10 @@ final class CountdownModel {
     private(set) var localMute: (id: String, on: Bool)?
     /// Objects put away on this Mac alone, because no key could tell hz.
     private(set) var skippedLocally: Set<String> = []
+    /// The person's own Heinzel, as hz's widget snapshot names it; kept when the countdown goes.
+    private(set) var look: CountdownLook?
+    /// Draws the look; the probe swaps it for one made from the generated script.
+    var art: CountdownArt = .shared
     var locked = false
     var inCall = false
 
@@ -171,11 +180,16 @@ final class CountdownModel {
     private var problemAt: Date?
     private var keyRefused = false
     private var noKeySince: Date?
+    private var lookAt: Date?
+    private var lookObject: String?
 
     /// Seconds the page gets to register the key after the workspace opened, before a reload is offered.
     static let keyGrace: TimeInterval = 6
 
     static let problemLife: TimeInterval = 8
+
+    /// Seconds before the look is read again while one countdown is shown.
+    static let lookLife: TimeInterval = 300
 
     init(wiring: CountdownWiring, clock: @escaping () -> Date = Date.init) {
         self.wiring = wiring
@@ -225,9 +239,9 @@ final class CountdownModel {
     }
 
     /// The Heinzel grows with the stage; for an invitation not yet answered he stays small and still.
-    var heinzel: CGFloat {
-        guard let object, let shown = presentation, shown.live, object.mode != .going, object.quiet != true else { return 22 }
-        return CountdownMotion.size(stage: shown.stage)
+    var figure: CountdownFigure? {
+        guard let object, let shown = presentation, let form else { return nil }
+        return .of(object, shown, form: form)
     }
 
     private var hiddenUntilNextStep: Bool {
@@ -479,10 +493,22 @@ final class CountdownModel {
         // The workspace is closed or the feature is off: what is shown keeps counting until hz would drop it.
         guard let connection else { return }
         switch await connection.client.read(token: connection.token, workspaceID: connection.workspaceID) {
-        case .received(let response): apply(response.object)
+        case .received(let response):
+            apply(response.object)
+            await refreshLook()
         case .off, .rejected: apply(nil)
         case .unavailable: break
         }
+    }
+
+    /// Once per countdown and every `lookLife` seconds; a failed read keeps the look held.
+    private func refreshLook() async {
+        guard let object else { return }
+        let due = lookAt.map { clock().timeIntervalSince($0) >= Self.lookLife } ?? true
+        guard due || lookObject != object.id else { return }
+        lookAt = clock()
+        lookObject = object.id
+        look = await wiring.look(object.speaker.name) ?? look
     }
 }
 
@@ -490,6 +516,166 @@ extension AttentionObject {
     fileprivate func with(muted: Bool) -> AttentionObject {
         AttentionObject(id: id, rev: rev, mode: mode, target: target, nextStart: nextStart, current: current,
                         next: next, speaker: speaker, told: told, muted: muted, skip: skip, quiet: quiet, done: done, can: can)
+    }
+}
+
+// MARK: - The person's own Heinzel
+
+/// The faces of `heinzel.ts` the countdown uses.
+enum CountdownPose: String, CaseIterable { case idle, waiting, blocked, done }
+
+/// Name and look of one personal Heinzel. Values come from the closed lists of `web/src/components/heinzel.ts`; anything
+/// else is dropped, so the drawing falls back to its default for that part and no text ever reaches the script.
+struct CountdownLook: Hashable, Sendable {
+    let name: String
+    let age, build: String
+    let beard, hat, shirt: String?
+    let accessories: [String]
+
+    static let ages = ["baby", "young", "grown", "old"]
+    static let beards = ["none", "short", "medium", "long"]
+    static let hats = ["red", "rust", "ochre", "green", "teal", "blue", "purple", "slate"]
+    static let shirts = ["green", "blue", "purple", "red-brown", "ochre", "teal", "slate", "rose"]
+    static let builds = ["slim", "regular", "round"]
+    static let worn = ["umbrella", "sunglasses", "scarf"]
+
+    private static func keep(_ value: Any?, _ list: [String]) -> String? {
+        (value as? String).flatMap { list.contains($0) ? $0 : nil }
+    }
+
+    /// The personal Heinzel that speaks the countdown, from a version 2 widget snapshot body: the one named like
+    /// `speaker` without regard to case; else the first created that is not proposed; else the first created.
+    static func pick(snapshot: Data, speaker: String) -> CountdownLook? {
+        guard let root = try? JSONSerialization.jsonObject(with: snapshot) as? [String: Any],
+              let roster = root["roster"] as? [[String: Any]] else { return nil }
+        let rows = roster.compactMap { row -> (id: String, name: String, state: String, art: [String: Any])? in
+            guard let id = row["id"] as? String, let name = row["name"] as? String else { return nil }
+            return (id, name, row["state"] as? String ?? "", row["artwork"] as? [String: Any] ?? [:])
+        }
+        func first(_ rows: [(id: String, name: String, state: String, art: [String: Any])]) -> (id: String, name: String, state: String, art: [String: Any])? {
+            rows.min { $0.id < $1.id }
+        }
+        guard let row = first(rows.filter { $0.name.compare(speaker, options: .caseInsensitive) == .orderedSame })
+                ?? first(rows.filter { $0.state != "proposed" }) ?? first(rows) else { return nil }
+        var seen = Set<String>()
+        let accessories = (row.art["accessories"] as? [Any] ?? []).compactMap { keep($0, worn) }.filter { seen.insert($0).inserted }
+        return CountdownLook(
+            name: String(row.name.prefix(40)), age: keep(row.art["age"], ages) ?? "grown",
+            build: keep(row.art["build"], builds) ?? "regular", beard: keep(row.art["beard"], beards),
+            hat: keep(row.art["hat"], hats), shirt: keep(row.art["shirt"], shirts), accessories: accessories)
+    }
+
+    /// What the script is called with: only values from the closed lists, so hostile text becomes the default look.
+    func arguments(pose: CountdownPose) -> [String: Any] {
+        var values: [String: Any] = ["state": pose.rawValue]
+        values["age"] = Self.keep(age, Self.ages) ?? "grown"
+        values["build"] = Self.keep(build, Self.builds) ?? "regular"
+        if let value = Self.keep(beard, Self.beards) { values["beard"] = value }
+        if let value = Self.keep(hat, Self.hats) { values["hat"] = value }
+        if let value = Self.keep(shirt, Self.shirts) { values["shirt"] = value }
+        var seen = Set<String>()
+        values["accessories"] = accessories.compactMap { Self.keep($0, Self.worn) }.filter { seen.insert($0).inserted }
+        return values
+    }
+}
+
+/// Draws the web app's Heinzel (`HeinzelArtwork.js`, in the app bundle) with JavaScriptCore and the system's SVG
+/// reader. Any failure is nil: the caller draws the small head instead.
+@MainActor
+final class CountdownArt {
+    static let shared = CountdownArt(script: Bundle.main.url(forResource: "HeinzelArtwork", withExtension: "js")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+
+    private struct Key: Hashable {
+        let look: CountdownLook?
+        let pose: CountdownPose
+        let view: CountdownFigure.View
+    }
+
+    /// The generated script leaves out the status badge and takes the view.
+    private static let wrapper = """
+        function countdownSvg(look, view) {
+          const box = viewBox(look.age, view, look.accessories);
+          return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + box + '">' +
+            heinzelShapes(look).filter(s => s.part !== 'badge').map(s => svgShape(s)).join('') + '</svg>';
+        }
+        """
+
+    private let script: String
+    private var context: JSContext?
+    private var loaded = false
+    private var cache: [Key: NSImage] = [:]
+
+    init(script: String) { self.script = script }
+
+    private func drawing() -> JSValue? {
+        if !loaded {
+            loaded = true
+            if !script.isEmpty, let made = JSContext() {
+                made.exceptionHandler = { _, _ in }
+                made.evaluateScript(script)
+                made.evaluateScript(Self.wrapper)
+                context = made
+            }
+        }
+        guard let function = context?.objectForKeyedSubscript("countdownSvg"), function.isObject else { return nil }
+        return function
+    }
+
+    /// The SVG text; nil when the script is missing or fails.
+    func svg(_ look: CountdownLook?, pose: CountdownPose, view: CountdownFigure.View) -> String? {
+        let values = look?.arguments(pose: pose) ?? ["state": pose.rawValue]
+        guard let result = drawing()?.call(withArguments: [values, view.rawValue]), result.isString,
+              let text = result.toString(), text.hasPrefix("<svg") else { return nil }
+        return text
+    }
+
+    /// A bitmap at twice the largest size used, cached per look, pose and view; nil when the drawing fails.
+    func image(_ look: CountdownLook?, pose: CountdownPose, view: CountdownFigure.View) -> NSImage? {
+        let key = Key(look: look, pose: pose, view: view)
+        if let kept = cache[key] { return kept }
+        guard let text = svg(look, pose: pose, view: view), let vector = NSImage(data: Data(text.utf8)),
+              vector.size.width > 0, vector.size.height > 0 else { return nil }
+        let high = view == .full ? 360 : 88
+        let wide = max(1, Int((Double(high) * vector.size.width / vector.size.height).rounded()))
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: wide, pixelsHigh: high, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        vector.draw(in: NSRect(x: 0, y: 0, width: wide, height: high))
+        NSGraphicsContext.restoreGraphicsState()
+        let image = NSImage(size: NSSize(width: Double(wide) / 2, height: Double(high) / 2))
+        image.addRepresentation(rep)
+        if cache.count >= 64 { cache = [:] }
+        cache[key] = image
+        return image
+    }
+}
+
+/// How big the Heinzel is, which drawing and which face (design 2.2).
+struct CountdownFigure: Equatable {
+    enum View: String { case bust, full }
+    let view: View
+    /// Points; the width follows the image's own proportions.
+    let height: CGFloat
+    let pose: CountdownPose
+
+    static func of(_ object: AttentionObject, _ shown: AttentionPresentation, form: CountdownForm) -> Self {
+        guard shown.live else {
+            return Self(view: .bust, height: 22, pose: object.done?.kind == .joined ? .done : .idle)
+        }
+        guard object.mode != .going, object.quiet != true, shown.stage >= 1 else {
+            return Self(view: .bust, height: 22, pose: .idle)
+        }
+        switch shown.stage {
+        case 1: return Self(view: .full, height: 56, pose: .idle)
+        case 2: return Self(view: .full, height: 96, pose: .waiting)
+        default:
+            let worried = shown.stage >= 4 && object.mode != .meetNone
+            return Self(view: .full, height: form == .centre ? 180 : 120, pose: worried ? .blocked : .waiting)
+        }
     }
 }
 
@@ -641,18 +827,42 @@ struct CountdownView: View {
             .privacySensitive()
     }
 
+    /// The person's Heinzel as a picture; the small drawn head where the script cannot draw.
+    @ViewBuilder private func heinzel(_ figure: CountdownFigure, _ shown: AttentionPresentation, _ form: CountdownForm,
+                                      time: TimeInterval) -> some View {
+        if let image = model.art.image(model.look, pose: figure.pose, view: figure.view) {
+            let width = figure.height * image.size.width / image.size.height
+            let big = figure.view == .full && form == .centre
+            let motion = CountdownMotion(time: time, wink: false, wiggle: big, bounce: big, reduced: reduced)
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: width, height: figure.height)
+                .rotationEffect(.degrees(reduced ? 0 : motion.degrees * 0.45), anchor: UnitPoint(x: 0.5, y: 1))
+                .offset(y: -motion.lift)
+                .frame(width: width, height: figure.height + 6, alignment: .bottom)
+                .accessibilityHidden(true)
+        } else {
+            let size: CGFloat = figure.view == .bust ? 22 : min(50, figure.height / 2)
+            CountdownHeinzel(
+                size: size, hat: .countdownHat(model.object?.speaker.hat ?? ""),
+                motion: CountdownMotion(time: time, wink: size > 22 && shown.stage >= 1,
+                                        wiggle: size > 22 && shown.stage >= 3, reduced: reduced))
+        }
+    }
+
     @ViewBuilder private func content(_ object: AttentionObject, _ shown: AttentionPresentation, _ form: CountdownForm,
                                       time: TimeInterval) -> some View {
-        let gnome = CountdownHeinzel(
-            size: model.heinzel,
-            hat: .countdownHat(object.speaker.hat),
-            motion: CountdownMotion(time: time, wink: model.heinzel > 22 && shown.stage >= 1,
-                                    wiggle: model.heinzel > 22 && shown.stage >= 3, reduced: reduced))
+        let gnome = heinzel(.of(object, shown, form: form), shown, form, time: time)
         let digits = Text(shown.countdown)
-            .font(.system(size: form == .centre ? 30 : form == .pill ? 15 : 20, weight: .semibold, design: .monospaced))
+            .font(.system(size: form == .centre ? 40 : form == .top ? 24 : form == .pill ? 15 : 20, weight: .semibold,
+                          design: .monospaced))
             .foregroundStyle(shown.colour == .red ? CountdownPalette.red
                 : shown.colour == .amber ? CountdownPalette.amber : palette.ink)
             .fixedSize()
+        let headline = Text("\(Text(model.look?.name ?? object.speaker.name).bold()) · \(shown.headline)")
+            .font(.system(size: 13.5))
+        let detail = Text(shown.detail).font(.system(size: 12)).foregroundStyle(palette.sub)
         switch form {
         case .done:
             HStack(spacing: 8) {
@@ -669,16 +879,15 @@ struct CountdownView: View {
                 .accessibilityLabel("Open countdown, \(shown.countdown)")
                 icons
             }
-        case .grown, .top, .centre:
+        case .grown, .top:
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 6) {
                     Button { model.toggleOpen() } label: {
-                        HStack(spacing: 9) {
+                        HStack(alignment: form == .top ? .bottom : .center, spacing: 9) {
                             gnome
                             VStack(alignment: .leading, spacing: 1) {
-                                Text("\(Text(object.speaker.name).bold()) · \(shown.headline)")
-                                    .font(.system(size: 13.5))
-                                Text(shown.detail).font(.system(size: 12)).foregroundStyle(palette.sub)
+                                headline
+                                detail
                             }
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -690,18 +899,47 @@ struct CountdownView: View {
                     .accessibilityElement(children: .combine)
                     icons
                 }
-                if let choice = model.choice {
-                    choices(choice, object, shown)
-                } else if let setup = model.setup {
-                    setupRow(setup)
-                } else {
-                    row(object)
+                answers(object, shown)
+            }
+        case .centre:
+            ZStack(alignment: .topTrailing) {
+                VStack(spacing: 8) {
+                    Button { model.toggleOpen() } label: {
+                        VStack(spacing: 4) {
+                            gnome
+                            digits
+                            headline
+                            detail
+                        }
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    answers(object, shown)
                 }
-                if let problem = model.problem {
-                    Text(problem).font(.system(size: 12)).foregroundStyle(palette.sub)
-                }
+                icons
             }
         }
+    }
+
+    /// The choices, the setup line or the one button row, and the small line under them.
+    @ViewBuilder private func answers(_ object: AttentionObject, _ shown: AttentionPresentation) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let choice = model.choice {
+                choices(choice, object, shown)
+            } else if let setup = model.setup {
+                setupRow(setup)
+            } else {
+                row(object)
+            }
+            if let problem = model.problem {
+                Text(problem).font(.system(size: 12)).foregroundStyle(palette.sub)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var icons: some View {
@@ -936,7 +1174,7 @@ final class CountdownPanelController {
     /// A click changes the model between two ticks: follow it at once.
     private func observe() {
         withObservationTracking {
-            _ = (model.form, model.windowShown, model.choice, model.draft, model.problem, model.muted, model.setup, model.showsSound)
+            _ = (model.form, model.look, model.windowShown, model.choice, model.draft, model.problem, model.muted, model.setup, model.showsSound)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.ticking != nil else { return }
