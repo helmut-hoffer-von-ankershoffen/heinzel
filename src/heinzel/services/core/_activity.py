@@ -395,7 +395,10 @@ class Sampler:
         self.tick()  # the baseline: every thread born after it is counted from its start
         while not self._stop.wait(self.guard.interval):
             if self.guard.mode != "paused":
-                self.tick()
+                try:
+                    self.tick()
+                except Exception:  # noqa: BLE001 - one failed sample never stops the sampler
+                    _log.warning("activity sample failed", exc_info=True)
             now = self._monotonic()
             if now - self._last_write >= WRITE_SECONDS:
                 self._last_write = now
