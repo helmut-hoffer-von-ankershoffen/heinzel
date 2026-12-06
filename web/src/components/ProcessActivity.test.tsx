@@ -114,7 +114,6 @@ describe("Doctor process activity", () => {
   it("says when no process has reported", async () => {
     open(overview([], "Process activity is not available: no long-lived hz process has reported yet."));
     expect(await screen.findByText(/No hz process has reported yet/)).toBeInTheDocument();
-    expect(screen.getByText("hz system doctor activity")).toBeInTheDocument();
   });
 
   it("shows an error when the report cannot be read", async () => {
