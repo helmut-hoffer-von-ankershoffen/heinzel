@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "@/App";
 import { dropStaleDevice, dropStaleSession, pairDevice } from "@/api/device";
 import { adoptToken, deviceToken, sessionToken } from "@/api/token";
-import { MenuBarSurface, menuBarSurface } from "@/layout/MenuBarCalendar";
+import { MenuBarSurface, menuBarMode, menuBarSurface } from "@/layout/MenuBarCalendar";
 import { applyTheme } from "@/layout/theme";
 import { captureInstallPrompt } from "@/pwa/install";
 import { registerServiceWorker } from "@/pwa/register";
@@ -17,12 +17,15 @@ import "../public/boot-retry.js";
 // window owns those.
 const surface = menuBarSurface();
 if (surface) {
-  applyTheme();
+  // The Mac panel names its own mode (it follows macOS) and wants an opaque page; the Electron panel keeps its material.
+  const mode = surface === "calendar" ? menuBarMode() : null;
+  applyTheme(mode ?? undefined);
   adoptToken();
-  // The panel draws its own material behind the page, and the app's splash never belongs to it.
+  // The app's splash never belongs to the panel.
   document.getElementById("splash")?.remove();
-  document.documentElement.style.background = "transparent";
-  document.body.style.background = "transparent";
+  const background = surface === "calendar" ? "var(--color-background)" : "transparent";
+  document.documentElement.style.background = background;
+  document.body.style.background = background;
   const mount = document.getElementById("root");
   if (mount)
     createRoot(mount).render(

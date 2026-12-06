@@ -728,6 +728,7 @@ private struct MacStatusMenuView: View {
     var quickChatWindow = false
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.colorScheme) private var scheme
     @AppStorage(MenuBarPreferenceKey.showStatusItem) private var showStatusItem = true
     @State private var visibilityID = UUID().uuidString
     @State private var showingSettings = false
@@ -743,44 +744,53 @@ private struct MacStatusMenuView: View {
     }
 
     var body: some View {
+        let palette = MenuBarPalette(scheme)
         ScrollView {
         VStack(alignment: .leading, spacing: 12) {
             if let countdown = menu.countdown.menuBarText {
-                MenuBarCountdownRow(countdown: countdown) { Task { await menu.countdown.show() } }
+                MenuBarCountdownRow(countdown: countdown, head: nil) { Task { await menu.countdown.show() } }
             }
-            if let composer = menu.quickChat, let scope = menu.snapshot?.workspaceScope {
-                MenuBarQuickEntry(composer: composer, scope: scope, openChat: { request in
-                    open(.chat(workspace: request.workspaceScope, id: request.recipientID))
-                }, close: close)
-                .onChange(of: composer.search) { _, _ in menu.prepareQuickChat?() }
-                .onChange(of: composer.page) { _, _ in menu.prepareQuickChat?() }
-            } else {
-                Text("Open a workspace to write to a Heinzel. Your drafts are kept for each workspace.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            if menu.available {
-                MenuBarCalendar(openCalendar: openCalendar)
-                    .id(menu.scope)
-            }
-            Divider()
-            if let snapshot = menu.snapshot, snapshot.expiresAt > .now, let scope = snapshot.workspaceScope {
-                DisclosureGroup("\(snapshot.awake) awake · \(snapshot.waiting) waiting") {
+            let snapshot = menu.snapshot.flatMap { $0.expiresAt > .now && $0.workspaceScope != nil ? $0 : nil }
+            if let snapshot, let scope = snapshot.workspaceScope {
+                if let composer = menu.quickChat {
+                    MenuBarQuickEntry(composer: composer, scope: scope, openChat: { request in
+                        open(.chat(workspace: request.workspaceScope, id: request.recipientID))
+                    }, close: close)
+                    .onChange(of: composer.search) { _, _ in menu.prepareQuickChat?() }
+                    .onChange(of: composer.page) { _, _ in menu.prepareQuickChat?() }
+                }
+                if menu.available {
+                    MenuBarSectionHeader(title: "Calendar", detail: nil, head: nil)
+                    MenuBarCalendar(mode: scheme == .dark ? "dark" : "light", openCalendar: openCalendar)
+                        .padding(.horizontal, -4)
+                        .id("\(menu.scope ?? "")-\(scheme == .dark ? "dark" : "light")")
+                }
+                Rectangle().fill(palette.rule).frame(height: 1)
+                DisclosureGroup {
                     VStack(alignment: .leading, spacing: 6) {
                         if snapshot.roster.isEmpty { Text("No Heinzels yet") }
                         let attention = snapshot.menuNeedsAttention
                         if !attention.isEmpty {
-                            Text("NEEDS ATTENTION").font(.caption).accessibilityAddTraits(.isHeader)
+                            Text("NEEDS ATTENTION").font(.system(size: 12)).foregroundStyle(palette.sub)
+                                .accessibilityAddTraits(.isHeader)
                             statusRows(attention, scope: scope)
                         }
-                        Text("ALL").font(.caption).accessibilityAddTraits(.isHeader)
+                        Text("ALL").font(.system(size: 12)).foregroundStyle(palette.sub)
+                            .accessibilityAddTraits(.isHeader)
                         statusRows(snapshot.roster, scope: scope)
                     }
+                    .font(.system(size: 13))
+                } label: {
+                    Text("\(snapshot.awake) awake · \(snapshot.waiting) waiting")
+                        .font(.system(size: 13, weight: .medium))
                 }
             } else {
-                Text(menu.status == .offline ? "Workspace offline" : "Workspace status out of date")
+                MenuBarNotice(title: menu.status == .offline ? "Workspace offline" : "Workspace status out of date",
+                              detail: "Open Heinzel to reconnect. Your drafts are kept.")
             }
-            HStack {
+            HStack(spacing: 8) {
                 Button("Open Heinzel") { open(.workspace) }
+                    .buttonStyle(MenuBarButtonStyle())
                 Menu("Switch Workspace") {
                     MacWorkspaceSwitcher(menu: menu) { choice in
                         guard menu.canSwitchWorkspace, menu.pendingWorkspace == nil else { return }
@@ -789,44 +799,54 @@ private struct MacStatusMenuView: View {
                         NSApp.activate(ignoringOtherApps: true)
                     }
                 }
-                .fixedSize()
+                .menuStyle(.button)
+                .buttonStyle(MenuBarButtonStyle())
+                .menuIndicator(.hidden)
                 .disabled(!menu.canSwitchWorkspace || menu.pendingWorkspace != nil)
                 .help("Finish or clear your workspace link before switching workspaces.")
             }
-            DisclosureGroup("Menu bar settings", isExpanded: $showingSettings) {
+            DisclosureGroup(isExpanded: $showingSettings) {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("Show Heinzel in the menu bar", isOn: Binding(get: { showStatusItem }, set: { shown in
                         showStatusItem = shown
                         // Without the item and the window the app would be unreachable: bring the window back.
                         if !shown { open(.workspace) }
                     }))
-                    Text("Global shortcut · Default ⌥Space").font(.caption)
+                    Text("Global shortcut · Default ⌥Space").font(.system(size: 12)).foregroundStyle(palette.sub)
                     if let shortcut = menu.preferences.shortcut {
-                        Text("Saved shortcut: \(shortcut.label)").font(.caption)
+                        Text("Saved shortcut: \(shortcut.label)").font(.system(size: 12)).foregroundStyle(palette.sub)
                     }
                     ShortcutRecorder { menu.preferences.apply($0) }.frame(height: 28)
-                    HStack {
-                        Button("Use ⌥Space") { menu.preferences.apply(.standard) }
-                        Button("Turn Shortcut Off") { menu.preferences.apply(nil) }
+                    HStack(spacing: 8) {
+                        Button("Use ⌥Space") { menu.preferences.apply(.standard) }.buttonStyle(MenuBarButtonStyle())
+                        Button("Turn Shortcut Off") { menu.preferences.apply(nil) }.buttonStyle(MenuBarButtonStyle())
                     }
-                    Text(menu.preferences.shortcutMessage).font(.caption)
-                    Text("Launch at login: \(menu.preferences.loginStatus)").font(.caption)
-                    HStack {
+                    Text(menu.preferences.shortcutMessage).font(.system(size: 12)).foregroundStyle(palette.sub)
+                    Text("Launch at login: \(menu.preferences.loginStatus)").font(.system(size: 12)).foregroundStyle(palette.sub)
+                    HStack(spacing: 8) {
                         Button("Enable at Login") {
                             CloudLoginItem.ownerChose()
                             menu.preferences.setLogin(true)
-                        }
+                        }.buttonStyle(MenuBarButtonStyle())
                         Button("Disable at Login") {
                             CloudLoginItem.ownerChose()
                             menu.preferences.setLogin(false)
-                        }
+                        }.buttonStyle(MenuBarButtonStyle())
                     }
-                    if let error = menu.preferences.loginError { Text(error).font(.caption) }
+                    if let error = menu.preferences.loginError {
+                        Text(error).font(.system(size: 12)).foregroundStyle(palette.warn)
+                    }
                 }
+                .font(.system(size: 12))
+            } label: {
+                Text("Menu bar settings").font(.system(size: 12)).foregroundStyle(palette.sub)
             }
         }
+        .foregroundStyle(palette.ink)
+        .tint(palette.accent)
         .padding(16)
         }
+        .background(palette.surface)
         .menuBarPanelFrame()
         .modifier(MacShareEntryHost(composer: menu.quickChat))
         .onAppear { MacMenuHostSource.scheduler.setVisible(true, surface: visibilityID); menu.restart(); menu.prepareQuickChat?(); menu.preferences.refreshLogin() }
@@ -852,9 +872,10 @@ private struct MacStatusMenuView: View {
         ForEach(rows) { heinzel in
             Button { open(.chat(workspace: scope, id: heinzel.id)) } label: {
                 VStack(alignment: .leading) {
-                    Text("\(heinzel.name) · \(heinzel.status)")
+                    Text("\(heinzel.name) · \(heinzel.status)").font(.system(size: 13))
                     if let wake = heinzel.upcomingWake(after: .now) {
-                        Text(WidgetHeinzel.scheduleText(wake, now: .now)).font(.caption)
+                        Text(WidgetHeinzel.scheduleText(wake, now: .now)).font(.system(size: 12))
+                            .foregroundStyle(MenuBarPalette(scheme).sub)
                     }
                 }
             }

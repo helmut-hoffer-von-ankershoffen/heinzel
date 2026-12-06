@@ -10,9 +10,148 @@ final class MenuBarWorkspaceLink {
     weak var navigation: Navigation?
 }
 
+// MARK: - Palette
+
+/// The panel's solid surface and its text colours: the web app's default tokens (`web/src/index.css`), so the native
+/// chrome and the calendar page are one surface. The panel follows the Mac's appearance, never the workspace's mode.
+/// Nothing that carries text here is translucent, and no system secondary colour is used on it.
+struct MenuBarPalette {
+    enum Role: CaseIterable { case surface, card, ink, sub, rule, accent, ok, warn, bad }
+
+    /// sRGB values as 0xRRGGBB.
+    static func hex(_ role: Role, _ scheme: ColorScheme) -> UInt32 {
+        let dark = scheme == .dark
+        switch role {
+        case .surface: return dark ? 0x18231E : 0xFAF8F3
+        case .card: return dark ? 0x213128 : 0xFFFDF8
+        case .ink: return dark ? 0xE9EDE5 : 0x263B32
+        case .sub: return dark ? 0xB4C3B5 : 0x56675E
+        case .rule: return dark ? 0x405347 : 0xD8DDD3
+        case .accent: return dark ? 0xFFB398 : 0xA64028
+        case .ok: return dark ? 0x7CC39A : 0x1F7444
+        case .warn: return dark ? 0xE0B45F : 0x8A5C00
+        case .bad: return dark ? 0xE5806F : 0xB4372D
+        }
+    }
+
+    static func color(_ role: Role, _ scheme: ColorScheme) -> Color {
+        let value = hex(role, scheme)
+        return Color(.sRGB, red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255,
+                     blue: Double(value & 255) / 255, opacity: 1)
+    }
+
+    /// WCAG 2.1 contrast ratio of two roles in one scheme.
+    static func contrast(_ a: Role, _ b: Role, _ scheme: ColorScheme) -> Double {
+        func luminance(_ value: UInt32) -> Double {
+            func channel(_ shift: UInt32) -> Double {
+                let c = Double((value >> shift) & 255) / 255
+                return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        }
+        let first = luminance(hex(a, scheme)), second = luminance(hex(b, scheme))
+        return (max(first, second) + 0.05) / (min(first, second) + 0.05)
+    }
+
+    let surface, card, ink, sub, rule, accent, ok, warn, bad: Color
+
+    init(_ scheme: ColorScheme) {
+        surface = Self.color(.surface, scheme); card = Self.color(.card, scheme)
+        ink = Self.color(.ink, scheme); sub = Self.color(.sub, scheme); rule = Self.color(.rule, scheme)
+        accent = Self.color(.accent, scheme); ok = Self.color(.ok, scheme)
+        warn = Self.color(.warn, scheme); bad = Self.color(.bad, scheme)
+    }
+}
+
+/// An outlined action on the card colour: the panel's one button look.
+struct MenuBarButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let palette = MenuBarPalette(scheme)
+        configuration.label
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(enabled ? palette.ink : palette.sub)
+            .frame(maxWidth: .infinity, minHeight: 28)
+            .background(palette.card, in: RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(palette.rule, lineWidth: 1) }
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// The only picture in the panel: a Heinzel's head, or the menu bar glyph while none is known.
+struct MenuBarHead: View {
+    let image: NSImage?
+    let size: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().scaledToFit()
+            } else {
+                Image("MenuBarIcon").renderingMode(.template).resizable().scaledToFit()
+                    .foregroundStyle(MenuBarPalette(scheme).sub)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A section's title row: the head, the title, and at the right the Heinzel it is with.
+struct MenuBarSectionHeader: View {
+    let title: String
+    let detail: String?
+    let head: NSImage?
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = MenuBarPalette(scheme)
+        HStack(spacing: 8) {
+            MenuBarHead(image: head, size: 28)
+            Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(palette.ink)
+            Spacer(minLength: 0)
+            if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(palette.sub) }
+        }
+        .frame(height: 28)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(detail.map { "\(title), \($0)" } ?? title)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// One card for a state the panel cannot show its content in (the workspace is down or its status is old).
+struct MenuBarNotice: View {
+    let title: String
+    let detail: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = MenuBarPalette(scheme)
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle").font(.system(size: 14))
+                .foregroundStyle(palette.warn).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.ink)
+                Text(detail).font(.system(size: 12)).foregroundStyle(palette.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(palette.rule, lineWidth: 1) }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Quick entry
 
-/// Claude-style quick entry: the app icon, one field, the Heinzel it goes to and Send.
+/// Quick entry: one field, the Heinzel it goes to and Send, on an opaque card.
 struct MenuBarQuickEntry: View {
     @Bindable var composer: NativePromptComposer
     let scope: String
@@ -20,6 +159,8 @@ struct MenuBarQuickEntry: View {
     let close: () -> Void
     var recents = QuickEntryRecents.shared
     @FocusState private var editing: Bool
+    @Environment(\.colorScheme) private var scheme
+    private var palette: MenuBarPalette { MenuBarPalette(scheme) }
 
     private var state: QuickEntryState {
         .of(sending: composer.sending, delivered: composer.delivered, accepted: composer.accepted, message: composer.message)
@@ -31,12 +172,7 @@ struct MenuBarQuickEntry: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable().frame(width: 28, height: 28)
-                    .accessibilityHidden(true)
-                field
-            }
+            field
             HStack(spacing: 8) {
                 recipientPicker
                 Spacer(minLength: 0)
@@ -45,8 +181,8 @@ struct MenuBarQuickEntry: View {
             status
         }
         .padding(12)
-        .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.separator) }
+        .background(palette.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(palette.rule, lineWidth: 1) }
         .onAppear {
             chooseDefault()
             editing = true
@@ -66,13 +202,15 @@ struct MenuBarQuickEntry: View {
         ZStack(alignment: .topLeading) {
             if composer.text.isEmpty {
                 Text("What can I help you with?")
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 15))
+                    .foregroundStyle(palette.sub)
                     .padding(.horizontal, 5).padding(.vertical, 1)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
             TextEditor(text: $composer.text)
-                .font(.body)
+                .font(.system(size: 15))
+                .foregroundStyle(palette.ink)
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: 44, maxHeight: 140)
                 .fixedSize(horizontal: false, vertical: true)
@@ -98,7 +236,7 @@ struct MenuBarQuickEntry: View {
     @ViewBuilder private var recipientPicker: some View {
         if composer.pending != nil {
             Label(recipientName, systemImage: "person.crop.circle")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.system(size: 13)).foregroundStyle(palette.sub)
                 .accessibilityLabel("Sending to \(recipientName)")
         } else {
             Menu {
@@ -117,6 +255,7 @@ struct MenuBarQuickEntry: View {
                 }
             } label: {
                 Label(recipientName, systemImage: "person.crop.circle")
+                    .font(.system(size: 13)).foregroundStyle(palette.sub)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -133,8 +272,8 @@ struct MenuBarQuickEntry: View {
             if composer.sending && !composer.delivered {
                 ProgressView().controlSize(.small)
             } else {
-                Image(systemName: "arrow.up.circle.fill").font(.title2)
-                    .foregroundStyle(composer.canSend ? Color.accentColor : Color.secondary)
+                Image(systemName: "arrow.up.circle.fill").font(.system(size: 24))
+                    .foregroundStyle(composer.canSend ? palette.accent : palette.sub)
             }
         }
         .buttonStyle(.borderless)
@@ -148,40 +287,42 @@ struct MenuBarQuickEntry: View {
         switch state {
         case .composing:
             if !composer.catalogAvailable {
-                Text("Heinzels are temporarily unavailable. Your draft is kept.").font(.caption).foregroundStyle(.secondary)
+                Text("Heinzels are temporarily unavailable. Your draft is kept.").font(.system(size: 12)).foregroundStyle(palette.sub)
             }
         case .sending:
-            Label("Sending…", systemImage: "paperplane").font(.caption).foregroundStyle(.secondary)
+            Label("Sending…", systemImage: "paperplane").font(.system(size: 12)).foregroundStyle(palette.sub)
         case .sent, .replied:
             HStack(spacing: 8) {
                 Label(state == .replied ? "Sent. \(recipientName) replied." : "Sent to \(recipientName).",
                       systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(palette.ok)
                 Spacer(minLength: 0)
                 chatLink
                 if !composer.sending {
                     Button("New") { composer.newPrompt(); editing = true }
-                        .buttonStyle(.link)
+                        .buttonStyle(.link).foregroundStyle(palette.accent)
                         .accessibilityLabel("Write a new message")
                 }
             }
-            .font(.caption)
+            .font(.system(size: 12))
+            .tint(palette.accent)
         case .failed(let message):
             VStack(alignment: .leading, spacing: 4) {
                 Label("Not sent. \(message)", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(palette.warn)
                     .fixedSize(horizontal: false, vertical: true)
                 if composer.pending != nil {
                     HStack {
                         chatLink
                         Spacer(minLength: 0)
                         Button("Discard") { composer.discardPending() }
-                            .buttonStyle(.link)
+                            .buttonStyle(.link).foregroundStyle(palette.accent)
                             .accessibilityLabel("Discard the saved message")
                     }
                 }
             }
-            .font(.caption)
+            .font(.system(size: 12))
+            .tint(palette.accent)
             .accessibilityIdentifier("menuBarQuickEntryResult")
         }
     }
@@ -189,7 +330,7 @@ struct MenuBarQuickEntry: View {
     @ViewBuilder private var chatLink: some View {
         if let request = composer.pending {
             Button("Open chat") { openChat(request) }
-                .buttonStyle(.link)
+                .buttonStyle(.link).foregroundStyle(palette.accent)
                 .accessibilityLabel("Open the chat with \(request.recipientName)")
         }
     }
@@ -219,19 +360,30 @@ struct MenuBarCountdownLabel: View {
     }
 }
 
-/// The panel's way back to a put-away countdown window.
+/// The panel's way back to a put-away countdown window: the whole row is the button.
 struct MenuBarCountdownRow: View {
     let countdown: String
+    let head: NSImage?
     let show: () -> Void
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let palette = MenuBarPalette(scheme)
         Button(action: show) {
-            HStack {
-                Text(countdown).font(.title3.monospacedDigit().weight(.semibold))
+            HStack(spacing: 10) {
+                MenuBarHead(image: head, size: 28)
+                Text(countdown).font(.system(size: 17, weight: .semibold).monospacedDigit()).foregroundStyle(palette.ink)
                 Spacer(minLength: 0)
-                Text("Show countdown")
+                Text("Show countdown").font(.system(size: 13)).foregroundStyle(palette.accent)
             }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(palette.card, in: RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(palette.rule, lineWidth: 1) }
+            .contentShape(RoundedRectangle(cornerRadius: 10))
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Countdown \(countdown). Show countdown")
         .accessibilityIdentifier("menuBarCountdownShow")
     }
 }
@@ -240,7 +392,10 @@ struct MenuBarCountdownRow: View {
 
 /// The footer calendar pane, drawn by the workspace's own web page in a small view that shares its session.
 struct MenuBarCalendar: View {
+    /// The panel's mode, `light` or `dark`: the page paints its own opaque surface in it.
+    let mode: String
     let openCalendar: () -> Void
+    @Environment(\.colorScheme) private var scheme
     @State private var url: URL?
     @State private var phase = Phase.loading
     @State private var height: CGFloat = 120
@@ -257,9 +412,9 @@ struct MenuBarCalendar: View {
             }
             switch phase {
             case .loading:
-                Text("Loading calendar…").font(.callout).foregroundStyle(.secondary).padding(12)
+                Text("Loading calendar…").font(.system(size: 13)).foregroundStyle(MenuBarPalette(scheme).sub).padding(12)
             case .unavailable:
-                Text("Open the workspace to see your calendar.").font(.callout).foregroundStyle(.secondary).padding(12)
+                Text("Open the workspace to see your calendar.").font(.system(size: 13)).foregroundStyle(MenuBarPalette(scheme).sub).padding(12)
             case .ready:
                 EmptyView()
             }
@@ -269,7 +424,7 @@ struct MenuBarCalendar: View {
         .accessibilityLabel("Calendar")
         .task {
             guard let navigation = MenuBarWorkspaceLink.shared.navigation,
-                  let address = await navigation.menuBarCalendarURL() else {
+                  let address = await navigation.menuBarCalendarURL(mode: mode) else {
                 phase = .unavailable
                 return
             }

@@ -88,8 +88,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     #if os(macOS)
-    /// The calendar surface of this workspace with its current session, for the menu bar panel's own view.
-    func menuBarCalendarURL() async -> URL? {
+    /// The calendar surface of this workspace with its current session, for the menu bar panel's own view. `mode` is
+    /// the panel's appearance (`light` or `dark`); the page applies it instead of the workspace's own mode.
+    func menuBarCalendarURL(mode: String) async -> URL? {
         guard let workspace, isWidgetWorkspaceCurrent(), widgetContextCurrent, hasCommittedWorkspace,
               case .idle = provisionalLoad, workspace.url.map(endpoint.owns) == true,
               let token = try? await inspectWorkspace(in: workspace, body: "return token;") as? String,
@@ -97,7 +98,8 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
               workspace.url.map(endpoint.owns) == true,
               var url = URLComponents(url: endpoint.origin, resolvingAgainstBaseURL: false) else { return nil }
         url.path = "/"
-        url.queryItems = [URLQueryItem(name: "surface", value: "menubar-calendar")]
+        url.queryItems = [URLQueryItem(name: "surface", value: "menubar-calendar"),
+                          URLQueryItem(name: "mode", value: mode == "dark" ? "dark" : "light")]
         url.fragment = "token=" + token
         return url.url
     }

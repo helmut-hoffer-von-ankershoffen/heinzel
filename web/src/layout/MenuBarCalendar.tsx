@@ -44,6 +44,12 @@ export const postToHost = (message: HostMessage) => {
   }
 };
 
+/** The panel's own mode from `?mode=light|dark`, else null (the page then keeps the workspace's mode). */
+export function menuBarMode(location: Location = window.location): "light" | "dark" | null {
+  const mode = new URLSearchParams(location.search).get("mode");
+  return mode === "light" || mode === "dark" ? mode : null;
+}
+
 /** Which menu bar surface this page load asks for, or null for the app. */
 export function menuBarSurface(location: Location = window.location): "calendar" | "panel" | null {
   const surface = new URLSearchParams(location.search).get("surface");
@@ -85,7 +91,7 @@ export function MenuBarCalendar({ embedded = false }: { embedded?: boolean }) {
   useReportedHeight(root, !embedded);
   return (
     <section ref={root} aria-label="Calendar summary" className="text-ui text-foreground">
-      <CalendarPaneBody pane={pane} now={now} />
+      <CalendarPaneBody pane={pane} now={now} heading={embedded} selection={!embedded} />
       <div className="px-3 pb-3">
         <PaneActions>
           {calendarActions({

@@ -1,4 +1,4 @@
-// Offscreen harness for the menu bar quick entry: renders it in an unordered AppKit window (no app bundle, nothing
+// Offscreen harness for the menu bar panel: asserts the palette's contrast, renders its parts in an unordered AppKit window (no app bundle, nothing
 // shown on screen) to PNG snapshots, and drives real key events through the window to its text view.
 // Compile with App/NativePrompt.swift, App/MenuBarQuickEntryModel.swift and App/MenuBarPanel.swift; run with a fresh
 // output directory. It never contacts a host: sends go to the injected transport.
@@ -28,7 +28,7 @@ enum NativeRoute {
     func sendPrompt(_ request: NativePromptRequest, onDelivered: (@MainActor () -> Void)?) async -> NativePromptOutcome {
         preconditionFailure("The harness uses its injected transport")
     }
-    func menuBarCalendarURL() async -> URL? { nil }
+    func menuBarCalendarURL(mode: String) async -> URL? { nil }
 }
 
 @MainActor final class Transport {
@@ -55,8 +55,17 @@ enum NativeRoute {
         precondition(condition(), "Expected: \(what)")
     }
 
+    /// The panel's root: 380 wide, 16 padding, the palette's opaque surface behind everything.
+    struct Panel<Content: View>: View {
+        @Environment(\.colorScheme) private var scheme
+        let content: Content
+        var body: some View {
+            content.frame(width: 380).padding(16).background(MenuBarPalette(scheme).surface)
+        }
+    }
+
     static func window(_ view: some View, appearance: NSAppearance.Name) -> NSWindow {
-        let host = NSHostingView(rootView: view.frame(width: 380).padding(16).background(.background))
+        let host = NSHostingView(rootView: Panel(content: view))
         host.appearance = NSAppearance(named: appearance)
         let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 412, height: 260),
                               styleMask: [.borderless], backing: .buffered, defer: false)
@@ -78,6 +87,37 @@ enum NativeRoute {
         print("SNAPSHOT \(name).png \(Int(view.bounds.width))x\(Int(view.bounds.height))")
     }
 
+    /// The pixel at a point measured from the top left, as sRGB bytes.
+    static func pixel(_ window: NSWindow, x: Int, y: Int) -> [Int] {
+        guard let view = window.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { preconditionFailure("No bitmap") }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let scale = rep.pixelsWide / Int(view.bounds.width)
+        guard let color = rep.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB) else { preconditionFailure("No pixel") }
+        return [color.redComponent, color.greenComponent, color.blueComponent].map { Int(($0 * 255).rounded()) }
+    }
+
+    static func bytes(_ role: MenuBarPalette.Role, _ scheme: ColorScheme) -> [Int] {
+        let value = MenuBarPalette.hex(role, scheme)
+        return [Int((value >> 16) & 255), Int((value >> 8) & 255), Int(value & 255)]
+    }
+
+    /// Every text pairing the panel uses reads at 4.5:1 or better, in both schemes.
+    static func assertContrast() {
+        typealias R = MenuBarPalette.Role
+        let pairs: [(R, R)] = [
+            (.ink, .surface), (.ink, .card), (.sub, .surface), (.sub, .card), (.accent, .surface), (.accent, .card),
+            (.ok, .card), (.warn, .card), (.bad, .card),
+        ]
+        for scheme in [ColorScheme.light, .dark] {
+            for (text, ground) in pairs {
+                let ratio = MenuBarPalette.contrast(text, ground, scheme)
+                precondition(ratio >= 4.5, "Contrast \(text) on \(ground) in \(scheme) is \(ratio)")
+            }
+        }
+        print("PASS palette-contrast")
+    }
+
     static func textView(in view: NSView) -> NSTextView? {
         if let text = view as? NSTextView, text.isEditable { return text }
         for child in view.subviews { if let found = textView(in: child) { return found } }
@@ -94,7 +134,43 @@ enum NativeRoute {
         settle(0.1)
     }
 
+    /// The pixel in the card's empty top right is the card colour itself, not a blend over the surface behind it:
+    /// it equals a plain fill of the card colour rendered through the same bitmap path (which shifts colours a little).
+    static func opaqueCard(_ window: NSWindow, scheme: ColorScheme, appearance: NSAppearance.Name) {
+        let width = Int(window.contentView!.bounds.width)
+        let got = pixel(window, x: width - 16 - 14, y: 16 + 8)
+        let reference = self.window(Rectangle().fill(MenuBarPalette(scheme).card).frame(height: 60), appearance: appearance)
+        let want = pixel(reference, x: width / 2, y: 16 + 30)
+        reference.close()
+        precondition(zip(got, want).allSatisfy { abs($0 - $1) <= 2 }, "Card pixel \(got) is not the card colour \(want)")
+        precondition(got != pixel(window, x: 4, y: 4), "The card is not told apart from the surface")
+        print("PASS opaque-card-\(scheme == .dark ? "dark" : "light")")
+    }
+
+    static func parts(appearance: NSAppearance.Name) {
+        let suffix = appearance == .aqua ? "light" : "dark"
+        let head = NSImage(systemSymbolName: "person.crop.circle.fill", accessibilityDescription: nil)
+        let blocks: [(String, AnyView)] = [
+            ("countdown-row-head", AnyView(MenuBarCountdownRow(countdown: "12:40", head: head, show: {}))),
+            ("countdown-row-glyph", AnyView(MenuBarCountdownRow(countdown: "12:40", head: nil, show: {}))),
+            ("header-named", AnyView(MenuBarSectionHeader(title: "Calendar", detail: "with Helmi", head: head))),
+            ("header-plain", AnyView(MenuBarSectionHeader(title: "Calendar", detail: nil, head: nil))),
+            ("notice-offline", AnyView(MenuBarNotice(title: "Workspace offline",
+                                                    detail: "Open Heinzel to reconnect. Your drafts are kept."))),
+            ("actions", AnyView(HStack(spacing: 8) {
+                Button("Open Heinzel") {}.buttonStyle(MenuBarButtonStyle())
+                Button("Switch Workspace") {}.buttonStyle(MenuBarButtonStyle())
+            })),
+        ]
+        for (name, view) in blocks {
+            let window = window(view, appearance: appearance)
+            snapshot(window, "\(name)-\(suffix)")
+            window.close()
+        }
+    }
+
     static func run() {
+        assertContrast()
         let scope = String(repeating: "a", count: 64)
         ActivityWidgetData.roster = [
             WidgetHeinzel(id: "ada", name: "Ada", lastApproved: 100),
@@ -126,6 +202,7 @@ enum NativeRoute {
                 precondition(transport.requests.isEmpty, "Shift-Return must not send")
                 print("PASS shift-return-adds-a-line")
                 snapshot(window, "quick-entry-typed-\(suffix)")
+                opaqueCard(window, scheme: .light, appearance: appearance)
                 // Return sends to the default Heinzel.
                 key(window, code: 36, characters: "\r")
                 until("return sends") { transport.requests.count == 1 }
@@ -157,10 +234,12 @@ enum NativeRoute {
                 composer.text = "Summarise my afternoon"
                 settle()
                 snapshot(window, "quick-entry-typed-\(suffix)")
+                opaqueCard(window, scheme: .dark, appearance: appearance)
             }
             window.close()
+            parts(appearance: appearance)
         }
-        let calendar = window(MenuBarCalendar(openCalendar: {}), appearance: .aqua)
+        let calendar = window(MenuBarCalendar(mode: "light", openCalendar: {}), appearance: .aqua)
         settle(0.5)
         snapshot(calendar, "calendar-unavailable-light")
     }

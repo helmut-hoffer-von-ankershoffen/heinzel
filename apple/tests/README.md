@@ -130,7 +130,8 @@ gets its reply recorded once.
 
 ## Menu bar panel harness
 
-Renders the quick entry in an unordered offscreen AppKit window (a plain binary, no app bundle, nothing shown on
+Asserts the palette's contrast (4.5:1 for every text pairing, both schemes) and that the quick entry card is opaque,
+renders the panel's parts (quick entry, countdown row, section header, notice, action buttons) in an unordered offscreen AppKit window (a plain binary, no app bundle, nothing shown on
 screen), writes light and dark PNG snapshots of each state, and drives real key events: Shift-Return adds a line,
 Return sends to the default Heinzel, Escape closes. Use a new, nonexistent output directory:
 
@@ -139,7 +140,7 @@ xcrun swiftc -parse-as-library -swift-version 6 apple/App/NativePrompt.swift app
 apple/.build/menubar-panel-harness "${TMPDIR:-/tmp}/menubar-snapshots-$(uuidgen)"
 ```
 
-`tests/integration/apple_menu_bar_panel_frame_test.py` measures the panel's frame offscreen: it keeps its content's
+`tests/integration/apple_menu_bar_panel_test.py` runs this harness. `tests/integration/apple_menu_bar_panel_frame_test.py` measures the panel's frame offscreen: it keeps its content's
 height (at most 640 pt) for every size proposal, so the menu bar extra never opens as an empty bar.
 
 The harness binary has no app icon, so the snapshots show a generic icon where the app shows its own. The status item,
