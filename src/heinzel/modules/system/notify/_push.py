@@ -243,10 +243,11 @@ class PushDevice(BaseModel):
     device: str = Field(pattern=DEVICE.pattern)
     name: str = Field(max_length=100)
     platform: Platform
-    environment: Environment
-    topic: str = Field(pattern=TOPIC.pattern)
-    token: str = Field(pattern=TOKEN.pattern)
-    public_key: str = Field(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]+$")
+    environment: Environment | None = None
+    topic: str | None = Field(default=None, pattern=TOPIC.pattern)
+    token: str | None = Field(default=None, pattern=TOKEN.pattern)
+    """The APNs token; None with the other three push fields: a key-only device, nothing is ever pushed to it."""
+    public_key: str | None = Field(default=None, min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]+$")
     route: str = Field(pattern=r"^[A-Za-z0-9_-]{16,64}$")
     registered: datetime
     action_key: str | None = Field(default=None, pattern=ACTION_KEY)
@@ -256,6 +257,22 @@ class PushDevice(BaseModel):
     """The paired device (ADR 0046) that registered the action key: unpaired, the key stops working."""
     action_used: datetime | None = None
     """When the action key last signed an accepted request, to the hour."""
+
+    def relay_fields(self) -> tuple[str, str, str]:
+        """The token, environment and topic the relay's route holds.
+
+        Raises:
+            ValueError: If the device is key-only.
+        """
+        if self.token is None or self.environment is None or self.topic is None:
+            msg = "A key-only device has no push route"
+            raise ValueError(msg)
+        return self.token, self.environment, self.topic
+
+    @property
+    def pushable(self) -> bool:
+        """Whether a push can reach it: a key-only device (ADR 0181) has no token, public key, topic or environment."""
+        return None not in (self.token, self.public_key, self.topic, self.environment)
 
 
 class PushDeviceView(BaseModel):
@@ -325,21 +342,31 @@ def _check_action(action_key: str | None, scopes: Sequence[str], parent: str | N
         raise HeinzelError(msg)
 
 
+PUSH_FIELDS = ("token", "public_key", "topic", "environment")
+"""What only a push registration carries: all four or none (a key-only registration, ADR 0181)."""
+
+
 def _check(values: dict[str, str]) -> None:
     """Refuse a registration that isn't what an app sends.
 
     Raises:
-        HeinzelError: If a value is malformed.
+        HeinzelError: If a value is malformed, or only some of the push fields are there.
     """
+    if not DEVICE.match(values["device"]):
+        msg = "The device id isn't a UUID"
+        raise HeinzelError(msg)
+    given = [name for name in PUSH_FIELDS if name in values]
+    if not given:
+        return
+    if len(given) != len(PUSH_FIELDS):
+        msg = "A push registration needs the token, public key, topic and environment together"
+        raise HeinzelError(msg)
     try:
         key = unb64(values["public_key"])
         x25519.X25519PublicKey.from_public_bytes(key)
     except ValueError:
         msg = "The device's public key isn't an X25519 key"
         raise HeinzelError(msg) from None
-    if not DEVICE.match(values["device"]):
-        msg = "The device id isn't a UUID"
-        raise HeinzelError(msg)
     if not TOKEN.match(values["token"]):
         msg = "The APNs token isn't hexadecimal"
         raise HeinzelError(msg)
@@ -349,6 +376,13 @@ def _check(values: dict[str, str]) -> None:
             "Store builds can receive pushes"
         )
         raise HeinzelError(msg)
+
+
+def _keep_push(values: dict[str, str], held: PushDevice | None) -> dict[str, str]:
+    """`values`, with a held device's push fields when they have none: a key-only registration never takes a route."""
+    if held is None or not held.pushable or "token" in values:
+        return values
+    return {**values, **{name: str(getattr(held, name)) for name in PUSH_FIELDS}}
 
 
 class Pusher:
@@ -430,6 +464,10 @@ class Pusher:
         with self.ledger.locked() as state:
             return self.devices_in(state)
 
+    def pushable(self) -> list[PushDevice]:
+        """The registered devices a push can reach: not the key-only ones (ADR 0181)."""
+        return [d for d in self.devices() if d.pushable]
+
     @staticmethod
     def devices_in(state: dict[str, dict[str, str]]) -> list[PushDevice]:
         """The devices in a locked ledger; a damaged entry is skipped."""
@@ -475,6 +513,7 @@ class Pusher:
             msg = "Another paired device holds this device's action key: register from that device, or unpair it first"
             raise HeinzelError(msg)
         route = known[values["device"]].route if values["device"] in known else b64(secrets.token_bytes(18))
+        values = _keep_push(values, held)
         action: dict[str, object] = {}
         if action_key is not None:
             action = {
@@ -489,9 +528,9 @@ class Pusher:
             msg = f"The registration is invalid: {error.errors()[0]['loc'][0]}"
             raise HeinzelError(msg) from None
         self._track()
-        on = relay and self.on()
+        on = relay and self.on() and device.pushable
         if on:
-            answer = self.relay().put_route(route, device.token, device.environment, device.topic)
+            answer = self.relay().put_route(route, *device.relay_fields())
             if answer is not RelayAnswer.SENT:
                 msg = f"The push relay refused the device ({answer.value}); try again later"
                 raise HeinzelError(msg)
@@ -537,7 +576,7 @@ class Pusher:
         on = self.on()
         with self.ledger.locked() as state:
             held = dict(state["routes"])
-            wanted = {d.route: d for d in self.devices_in(state)} if on else {}
+            wanted = {d.route: d for d in self.devices_in(state) if d.pushable} if on else {}
         stale = [route for route in held if route not in wanted]
         missing = [d for route, d in wanted.items() if held.get(route) != _route_digest(d)]
         if not stale and not missing:
@@ -547,7 +586,7 @@ class Pusher:
             if not self._delete_route(relay, route):
                 break
         for device in missing:
-            answer = relay.put_route(device.route, device.token, device.environment, device.topic)
+            answer = relay.put_route(device.route, *device.relay_fields())
             if answer is RelayAnswer.GONE:
                 self._drop(device)
             elif answer is RelayAnswer.SENT:
@@ -621,7 +660,7 @@ class Pusher:
         `offer` gives a device's copy its one-use grant (ADR 0181), so each device's payload is its own.
         Never raises for the relay: a failure is logged and the rest wait for the next notice.
         """
-        devices = self.devices()
+        devices = self.pushable()
         if not devices:
             return 0, []
         relay = self.relay()
@@ -660,7 +699,7 @@ class Pusher:
         Claimed before the relay is called, like a notice, by object, step and time, so a moved target alerts again.
         All steps of one countdown share an opaque collapse id. Never raises for the relay.
         """
-        devices = [d for d in self.devices() if d.platform == "ios"]
+        devices = [d for d in self.pushable() if d.platform == "ios"]
         if not devices:
             return 0
         key = f"{alert.object}:{alert.offset}:{alert.due}"
@@ -685,7 +724,7 @@ class Pusher:
             state["cleared"][notice_id] = "1"
             targets = set(json.loads(state["sent"][notice_id]).get("devices", [])) - {by}
         relay, sent = self.relay(), 0
-        for device in self.devices():
+        for device in self.pushable():
             if device.device in targets and (
                 self._push(relay, device, clear_payload([notice_id], now), None, "background") is RelayAnswer.SENT
             ):
@@ -707,13 +746,15 @@ class Pusher:
         if not pending:
             return 0
         relay, sent = self.relay(), 0
-        for device in self.devices():
+        for device in self.pushable():
             ids = sorted(i for i, targets in pending.items() if device.device in targets)
             if ids and self._push(relay, device, clear_payload(ids, now), None, "background") is RelayAnswer.SENT:
                 sent += 1
         return sent
 
     def _push(self, relay: Relay, device: PushDevice, plaintext: bytes, collapse: str | None, kind: str) -> RelayAnswer:
+        if device.public_key is None:
+            return RelayAnswer.FAILED
         try:
             sealed = seal(device.public_key, device.device, plaintext)
             answer = relay.push(device.route, sealed, collapse, kind, hint=key_hint(device.public_key))
@@ -740,6 +781,7 @@ def status(
             actions=d.action_scopes if d.action_key is not None else [],
         )
         for d in registered
+        if d.pushable
     ]
     if not feature:
         detail = NEEDS_FEATURE

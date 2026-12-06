@@ -101,10 +101,13 @@ reads it afresh, so no restart is needed. A calendar must be connected.
 - **iPhone:** the countdown is read with the widgets' credential (a signed build and an https workspace), on
   foreground, on each poll, on leaving the app and on a background push. Without a relay it can lag until the app
   runs.
-- **Buttons** are signed with the device's action key (ADR 0181). Today the app makes one only with push: a push
-  build, the feature `push_notices`, and **Push to this device** once in Settings > Notifications. The page
-  registers the key with its paired device token. The Mac window works out before any click whether it can answer.
-  When it cannot, the buttons are replaced by one exact line and one button that opens the right place (feature
+- **Buttons** are signed with the device's action key (ADR 0181). With `attention_countdown` on, a paired page asks
+  the app for the key alone (bridge action `key`) and registers it with its paired device token: no push build,
+  `push_notices`, notification permission, APNs token or **Push to this device** is needed, and nothing goes to the
+  push relay. The key carries only the countdown scope (`attention`, and `share.send` while sharing is on), never a
+  notice scope. It ends with the paired device, after 30 days unused, or when the feature is switched off. It
+  needs the build's push keychain group; a build without it shows the countdown but cannot answer it. The Mac window
+  works out before any click whether it can answer. When it cannot, the buttons are replaced by one exact line and one button that opens the right place (feature
   settings, Notifications settings, reload, or the workspace window); a build without the push keychain group
   says so and has no button. A refusal by hz (401 or 403) shows the same kind of line. Choices that only affect
   this Mac work at once without a key and stay in effect for that countdown: the sound icon (it appears only where

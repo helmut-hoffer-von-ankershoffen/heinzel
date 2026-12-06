@@ -134,7 +134,8 @@ struct WorkspaceView: WebRepresentable {
         let chrome = "mobileWorkspace: true, albumRelease: true,"
         #endif
         #endif
-        let pushMember = PushNotifications.enabledInBuild ? "push," : ""
+        // The bridge is there with the push keychain alone: the action key needs no push build (ADR 0181).
+        let pushMember = PushKeyStore.current != nil ? "push," : ""
         let connection = endpoint.origin.scheme == "https"
             ? "remoteWorkspace: true,"
             : "workspaceLinkStyle: '\(Endpoint.sharesHTTPSLinks ? "https" : "scheme")',"

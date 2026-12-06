@@ -20092,9 +20092,8 @@ export interface components {
             /**
              * Environment
              * @description The APNs environment of the app's build.
-             * @enum {string}
              */
-            environment: "production" | "sandbox";
+            environment?: ("production" | "sandbox") | null;
             /**
              * Name
              * @description What the device is called, such as `iPhone`.
@@ -20110,17 +20109,17 @@ export interface components {
              * Public Key
              * @description The device's X25519 public key, base64url.
              */
-            public_key: string;
+            public_key?: string | null;
             /**
              * Token
              * @description The device's APNs token, hexadecimal.
              */
-            token: string;
+            token?: string | null;
             /**
              * Topic
              * @description The app's bundle id.
              */
-            topic: string;
+            topic?: string | null;
         };
         /** system_runner_chat_propose_release_draft_share_Input */
         system_runner_chat_propose_release_draft_share_Input: {

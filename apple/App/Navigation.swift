@@ -912,6 +912,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             if let on = request["share"] as? Bool { PushNotifications.shared.setShares(on, scope: notices.scope(for: endpoint)) }
             return PushNotifications.shared.status(
                 scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true)
+        case "push-key":
+            return PushNotifications.shared.keyOnly(
+                scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true)
         case "push-disable":
             guard current() else { return ["problem": "Open this workspace first."] }
             return PushNotifications.shared.disable(scope: notices.scope(for: endpoint))

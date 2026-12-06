@@ -227,12 +227,14 @@ def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the a
     device: Annotated[str, Field(description="The device's own id, a UUID the app made.", pattern=DEVICE.pattern)],
     name: Annotated[str, Field(description="What the device is called, such as `iPhone`.", max_length=100)],
     platform: Annotated[Platform, Field(description="`ios` (iPhone and iPad) or `macos`.")],
-    environment: Annotated[Environment, Field(description="The APNs environment of the app's build.")],
-    topic: Annotated[str, Field(description="The app's bundle id.", pattern=TOPIC.pattern)],
-    token: Annotated[str, Field(description="The device's APNs token, hexadecimal.", pattern=TOKEN.pattern)],
+    environment: Annotated[Environment | None, Field(description="The APNs environment of the app's build.")] = None,
+    topic: Annotated[str | None, Field(description="The app's bundle id.", pattern=TOPIC.pattern)] = None,
+    token: Annotated[
+        str | None, Field(description="The device's APNs token, hexadecimal.", pattern=TOKEN.pattern)
+    ] = None,
     public_key: Annotated[
-        str, Field(description="The device's X25519 public key, base64url.", pattern=r"^[A-Za-z0-9_-]{43}$")
-    ],
+        str | None, Field(description="The device's X25519 public key, base64url.", pattern=r"^[A-Za-z0-9_-]{43}$")
+    ] = None,
     action_key: Annotated[
         str | None,
         Field(
@@ -250,20 +252,21 @@ def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the a
 ) -> PushStatus:
     """Register this device for pushes, or give it a new APNs token; the same device keeps its route.
 
+    Without `token`, `public_key`, `topic` and `environment` it is a key-only registration (ADR 0181): the device
+    gets an action key for the countdown, never a push, and nothing goes to the relay.
+
     Raises:
         HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay
             refused the device.
     """
+    push = {"environment": environment, "topic": topic, "token": token, "public_key": public_key}
     return service.push_register(
         action_key=action_key,
         action_scopes=action_scopes or (),
         device=device,
         name=name,
         platform=platform,
-        environment=environment,
-        topic=topic,
-        token=token,
-        public_key=public_key,
+        **{key: value for key, value in push.items() if value is not None},
     )
 
 

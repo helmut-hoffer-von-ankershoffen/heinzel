@@ -110,11 +110,7 @@ final class PushNotifications {
         #else
         let environment = "production"
         #endif
-        #if os(macOS)
-        let platform = "macos", name = "Mac"
-        #else
-        let platform = "ios", name = UIDevice.current.model
-        #endif
+        let (platform, name) = Self.deviceKind
         var registration: [String: Any] = [
             "device": identity.device, "name": name, "platform": platform, "environment": environment,
             "topic": Bundle.main.bundleIdentifier ?? "", "token": token,
@@ -125,6 +121,25 @@ final class PushNotifications {
             registration["action_scopes"] = ["attention", "notice.reply", "notice.decide", "share.send"]
         }
         return registration
+    }
+
+    private static var deviceKind: (platform: String, name: String) {
+        #if os(macOS)
+        ("macos", "Mac")
+        #else
+        ("ios", UIDevice.current.model)
+        #endif
+    }
+
+    /// The action key alone (ADR 0181), for a paired page whose workspace has no push here: the countdown's buttons
+    /// are signed with it. Needs only the push keychain, no push build, permission or APNs token, and registers
+    /// nothing for pushes: no token, public key, topic or environment. NSNull unless the page is paired.
+    func keyOnly(scope: String, paired: Bool) -> Any {
+        guard paired, let store = PushKeyStore.current, let identity = store.loadOrCreate(workspace: scope),
+              let key = store.loadOrCreateActionKey(workspace: scope) else { return NSNull() }
+        let (platform, name) = Self.deviceKind
+        return PushKeyStore.keyOnlyRegistration(
+            identity: identity, actionKey: key, name: name, platform: platform, shares: takesShares(scope: scope))
     }
 
     /// What the page registers, or `["problem": …]` in words: the person turned push on for this workspace.
