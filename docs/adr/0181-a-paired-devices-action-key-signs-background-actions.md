@@ -1,0 +1,106 @@
+---
+status: proposed
+date: 2026-12-05
+implementation: partial
+decision-makers: owner (act from the notification), architect (shape)
+amends: 0176
+amends-0176: a paired device may register an action key that signs background actions
+related: 0046, 0068, 0121
+---
+
+# 0181: A paired device's action key signs background actions
+
+## Context and Problem Statement
+
+A push notice ([0176](0176-push-notices-through-a-heinzel-relay-end-to-end-encrypted.md)) offers Reply, Approve and
+Reject, and today every one of them opens the app: the paired device token
+([0046](0046-an-installable-web-app-with-paired-devices.md)) lives in the page's storage and never crosses the native
+bridge, so nothing outside the page can reach hz. The owner wants to answer and approve from the notification without
+the app opening. A notification action without `.foreground` runs the app in the background for about 30 seconds,
+without the page. 0176 named a per-device action credential as an option and said "not now". Which credential may a
+background action carry, and how little may it reach?
+
+## Decision Drivers
+
+- No secret travels in a push, and the relay never becomes a path into hz (0176).
+- The credential is never more than the paired device it comes from, and dies with it.
+- Fail closed: a check that cannot be made refuses.
+- One check, the same on every action, testable without a device.
+
+## Considered Options
+
+- **An Ed25519 action key per workspace, registered by the paired device, signing each request** (chosen)
+- **Hand the paired device token to the native app**: a bearer that reaches the whole API, stored twice, replayable
+  when copied; it is what 0046 keeps inside the page.
+- **A second bearer for actions, like the widget credential**: still replayable in transit and in logs; the widget's
+  read-only snapshot tolerates that, a write does not.
+- **Actions through the relay**: ruled out in 0176.
+
+## Decision Outcome
+
+Chosen option: **an Ed25519 action key per workspace, registered by the paired device, signing each request**,
+because a signature proves the key without ever sending it, binds the exact request, and a key that only signs cannot
+be replayed from a log.
+
+- The app makes one Ed25519 key per workspace on the device and never exports it. The page registers its public key as
+  `action_key` with the push registration (`push-register`), with `action_scopes`: `notice.reply`, `notice.decide`,
+  `share.send`, each a separate switch. hz refuses an action key unless the registration came over a paired device's
+  own token (not the session token, not the CLI, and only for the web head's audience), and records that paired
+  device as the key's parent. A registration without the key removes it. A key another paired device registered is
+  replaced only once its parent no longer stands or the key expired.
+- Signed requests go to `POST /api/_web/device-action/{name}`, outside the API's bearer middleware; a bearer neither
+  helps nor hurts. An action with a preview feature of its own (the meeting countdown, scope `attention`,
+  `attention_countdown`) is switched by that feature instead of `push_notices`, under the same checks; a key for such
+  scopes alone registers with `push_notices` off, without asking the relay. Otherwise the route answers 404 while
+  `push_notices` is off and for any name without an action; each action
+  names the one scope it needs. No action reads chats, settings or lists.
+  The countdown's requirements (calendar read and write, mail write) are declared with
+  `health_feature="attention_countdown"`: health lists them only while the feature is on, and a missing adapter or write
+  mode is no finding, because that act is then not offered. A binding to a connector that isn't installed stays one.
+- The web head tells the injected `Notifications` once how to ask its paired devices whether a parent still stands
+  (`trust_paired`); until it has, no key is accepted or replaced. Per request it first asks whether the action exists
+  and push is on (404 otherwise, before reading anything), then reads the request (no query, at most 16 KB, each
+  `Heinzel-*` header once) and hands it over (`device_action`). A paired device store that can't be read answers 503
+  and drops nothing.
+- The app signs, with no bearer, the UTF-8 lines `heinzel-device-action-v1`, the push device id, the method, the exact
+  path without a query, the Unix timestamp, the nonce and the body's hex SHA-256, joined by `\n`. It sends
+  `Heinzel-Device`, `Heinzel-Timestamp`, `Heinzel-Nonce` (22 to 64 base64url characters) and `Heinzel-Signature`
+  (base64url, no padding). The context line differs from the relay's `heinzel-push-v1`, so neither signature fits the
+  other.
+- hz accepts a request only when all hold: each signed header once and well formed, no query, a body of at most 16 KB,
+  a timestamp within five minutes of hz's clock, the registered key verifies, the key was registered or used within 30
+  days, the parent is still paired (paired no later than the key was registered, and itself not expired), the nonce is
+  new for that device, and the scope is switched on. A failed signature, a replay, a stale timestamp or a lost parent
+  answer 401 with one message; a scope 403; anything that cannot be checked 503.
+- Nonces are kept in a private file beside the push devices until their timestamp leaves the window, read strictly: a
+  missing file is empty, a damaged or unreadable one answers 503 and is never rewritten. When 400 are kept, or 100 of
+  one device, a new request is refused (429), never an old nonce forgotten. Refusals are logged at most once a minute
+  per reason, with a count of those held back.
+- Revocation: "Stop pushing to this device" forgets the device and so its key; unpairing the parent or 30 days unused
+  drops the key at its next use; a relay that reports the device gone drops it with the device.
+
+### Consequences
+
+- Good: Reply and Approve can act from a notification without the app opening, through one check every action shares.
+- Good: the key can do less than its parent: only the switched-on scopes, only the actions registered on the route.
+- Bad: a second credential per device, in the app's Keychain; a page that only holds the session token cannot register
+  one, so a Mac app page must pair before it can act from a notification.
+- Bad: the actions themselves (reply, decide with grants and the `direct` rule) still have to be built and amend 0176
+  again; until then the route has no action and answers 404.
+
+### Confirmation
+
+Unit tests refuse a wrong signature, a signature over another path or body, the relay's signature, a replay (also
+across a new check), a wrong scope, an unpaired or re-paired parent, an expired key, a stale or future timestamp,
+malformed or repeated headers, a full or damaged nonce store, one device's full share, and another paired device
+taking a key; an integration test registers a key through the web head with a
+paired device's token, refuses it with the session token, and shows the key dies with unpairing. A shared fixture in
+`apple/tests/fixtures/device-action-signed.json` holds the exact canonical form and a signature the Swift side must
+verify.
+
+## More Information
+
+Related: [0068](0068-human-approval-proofs-and-head-parity.md) (a credential is never a human decision: an approval
+from a notification goes through the human approval path) and
+[0121](0121-confirm-each-captured-write-before-one-attempt.md) (decide re-observes the captured write). Dark behind
+`push_notices` with the rest of 0176.

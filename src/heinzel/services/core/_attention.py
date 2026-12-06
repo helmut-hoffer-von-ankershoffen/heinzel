@@ -1,0 +1,340 @@
+"""Pure planning of the meeting countdown object; no provider access, storage or clock reads occur here.
+
+hz owns one object per boundary (a meeting end or the next start) with absolute epoch seconds. Clients draw lines,
+colour and sound from it with their own clock.
+"""
+
+import hashlib
+import math
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
+
+from heinzel.spec._calendar import Event
+from heinzel.spec._text import clean_text
+
+HORIZON = timedelta(minutes=10)  # an untouched object appears this long before its target
+LINGER = timedelta(minutes=15)  # and is gone this long after it
+ANSWERED = timedelta(seconds=30)  # a joined, declined or ended one is gone this soon; a missed one stays to be seen
+FOLLOW_GAP = timedelta(minutes=5)  # a start this soon after an end makes both one boundary
+TAKEOVER = timedelta(minutes=5)  # an upcoming target this close replaces an overdue one
+MISSED = timedelta(minutes=5)
+JOIN_OPENS = timedelta(minutes=1)
+ALONE = timedelta(minutes=1)  # a block without other people is gone this long after its start: nobody waits
+TEXT_LIMIT = 120
+
+Mode = Literal["free", "meet-none", "meet-follow", "going"]
+Act = Literal["join", "late", "decline", "ended", "gonext", "extend", "mute", "skip"]
+DoneKind = Literal["joined", "declined", "ended", "missed"]
+
+
+class _Record(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class Current(_Record):
+    title: str = Field(description="The running meeting's title.")
+
+
+class Next(_Record):
+    title: str = Field(description="The next meeting's title.")
+    place: str | None = Field(default=None, description="Where it is, if the calendar says.")
+    join: str | None = Field(default=None, description="Its https video link, if any.")
+
+
+class Speaker(_Record):
+    name: str = Field(default="Heinzel", description="Who speaks the countdown's lines.")
+    hat: str = Field(default="#0f766e", description="The speaker's hat colour.")
+
+
+class Done(_Record):
+    kind: DoneKind = Field(description="How the object ended.")
+    at: int = Field(description="When, in epoch seconds.")
+
+
+class State(_Record):
+    """What a person's actions left on the object `id`; a record for another object is ignored."""
+
+    id: str
+    rev: int = 0
+    mode: Literal["free", "going"] | None = None  # set by `ended` before a next meeting, and by `gonext`
+    target: int | None = None
+    muted: bool = False
+    skip: bool = False
+    told: bool = False
+    done: Done | None = None
+
+
+class Object(_Record):
+    """The countdown object exactly as the read route serves it."""
+
+    id: str = Field(description="A digest naming this boundary, never the provider's event id.")
+    rev: int = Field(description="Raised by every action and calendar change.")
+    mode: Mode = Field(
+        description="The situation: free, in a meeting with or without a next one, or going to the next."
+    )
+    target: int = Field(description="What the clock counts to, in epoch seconds.")
+    next_start: int | None = Field(description="When the next meeting starts, in epoch seconds.")
+    current: Current | None = Field(description="The running meeting, if any.")
+    next: Next | None = Field(description="The next meeting, if any.")
+    speaker: Speaker = Field(description="Who speaks the lines.")
+    told: bool = Field(description="Whether others were told of a new time.")
+    muted: bool = Field(description="Whether sounds are off for this object.")
+    skip: bool = Field(description="Whether this object shows no window and makes no sound.")
+    quiet: bool = Field(
+        description="Whether nobody waits: an unanswered invitation or a block of one's own. Small, without sound."
+    )
+    done: Done | None = Field(description="How it ended; null while it counts.")
+    can: list[Act] = Field(description="The actions offered now.")
+
+
+class AttentionRead(BaseModel):
+    """What the countdown's read route serves."""
+
+    v: Literal[1] = Field(default=1, description="The body's version.")
+    object: Object | None = Field(default=None, description="The countdown now; null if there is none.")
+
+
+class AttentionAnswer(BaseModel):
+    """The HTTP status and body that answer one action."""
+
+    status: int = Field(description="The HTTP status.")
+    body: dict[str, JsonValue] = Field(description="The JSON body.")
+
+
+class CalendarEvents(BaseModel):
+    """The events around now from the connected calendar; `provider` is None while none is connected."""
+
+    provider: str | None = Field(default=None, description="The calendar adapter read; null while none is connected.")
+    events: list[Event] = Field(default_factory=list[Event], description="The events around now.")
+
+
+@dataclass(frozen=True)
+class _Boundary:
+    """A meeting's end (`current` set) or a meeting's start (`current` None)."""
+
+    key: str
+    current: Event | None
+    upcoming: Event | None
+    target: datetime
+
+
+def plan(
+    events: list[Event],
+    now: datetime,
+    state: State | Iterable[State] | None = None,
+    *,
+    provider: str = "",
+    speaker: Speaker | None = None,
+) -> Object | None:
+    """The one countdown object to show at an aware instant, or None.
+
+    `events` must include the meetings that ended within the last `LINGER`. All-day, declined and cancelled events
+    count as absent. `state` is one record or several, each for its own object.
+
+    Raises:
+        ValueError: If now is not timezone-aware.
+    """
+    if now.tzinfo is None or now.utcoffset() is None:
+        msg = "now must have a timezone"
+        raise ValueError(msg)
+    instant = now.astimezone(UTC)
+    records = [state] if isinstance(state, State) else list(state or ())
+    known = {record.id: record for record in records}
+    objects: list[Object] = []
+    for boundary in _boundaries(_meetings(events), instant, provider):
+        held = known.get(boundary.key)
+        target = _target(boundary, held)
+        opened = held is not None or instant >= target - HORIZON
+        alone = _mode(boundary, held) in {"free", "going"} and not _has_others(boundary.upcoming)
+        if opened and instant < target + (ALONE if alone else LINGER):
+            objects.append(_object(boundary, held, target, instant, speaker or Speaker()))
+    item = _select(objects, instant)
+    # Hidden only after the choice, so a finished object still keeps an older overdue one from returning.
+    if item and item.done and item.done.kind != "missed" and instant.timestamp() >= item.done.at + ANSWERED.seconds:
+        return None
+    return item
+
+
+def upcoming(events: list[Event], now: datetime, key: str, *, provider: str = "") -> Event | None:
+    """The meeting that follows the boundary `key` at an aware instant: the one late, decline and extend concern.
+
+    Raises:
+        ValueError: If now is not timezone-aware.
+    """
+    found = _boundary(events, now, key, provider)
+    return None if found is None else found.upcoming
+
+
+def anchor(events: list[Event], now: datetime, key: str, *, provider: str = "") -> tuple[str, int] | None:
+    """A name for the boundary `key` that a new start time doesn't change, and its meeting's start in epoch seconds.
+
+    Raises:
+        ValueError: If now is not timezone-aware.
+    """
+    found = _boundary(events, now, key, provider)
+    own = found and (found.current or found.upcoming)
+    if not found or not own:
+        return None
+    identity = f"{provider}\0{own.id}\0{'end' if found.current else 'start'}"
+    return hashlib.sha256(identity.encode()).hexdigest()[:16], int(own.start.timestamp())
+
+
+def _boundary(events: list[Event], now: datetime, key: str, provider: str) -> _Boundary | None:
+    if now.tzinfo is None or now.utcoffset() is None:
+        msg = "now must have a timezone"
+        raise ValueError(msg)
+    found = (b for b in _boundaries(_meetings(events), now.astimezone(UTC), provider) if b.key == key)
+    return next(found, None)
+
+
+def stage(item: Object, now: datetime) -> int:
+    """0 to 5 for more than 5, 2, 1 and 0 minutes left, then zero and overdue; minutes round up."""
+    minutes = math.ceil((item.target - now.timestamp()) / 60)
+    if minutes < 0:
+        return 5
+    return sum(minutes <= limit for limit in (5, 2, 1, 0))
+
+
+def _meetings(events: list[Event]) -> list[Event]:
+    kept = [
+        event
+        for event in events
+        if not event.all_day
+        and event.status.casefold() not in {"cancelled", "canceled"}
+        and event.response != "declined"
+        and event.start < event.end
+    ]
+    return sorted(kept, key=lambda event: (event.start, event.id))
+
+
+def _follows(first: Event, second: Event) -> bool:
+    return first.start < second.start <= first.end + FOLLOW_GAP
+
+
+def _boundaries(meetings: list[Event], now: datetime, provider: str) -> list[_Boundary]:
+    found: list[_Boundary] = []
+    # Each meeting hands over to the first that follows it. A later one, at the end of a meeting that had another
+    # inside it, is nobody's next: it counts from its own start.
+    handed = [next((other for other in meetings if _follows(event, other)), None) for event in meetings]
+    for event, after in zip(meetings, handed, strict=True):
+        if not any(event is other for other in handed):
+            found.append(_Boundary(_key(provider, event, "start"), None, event, event.start.astimezone(UTC)))
+        key = _key(provider, event, "end")
+        if event.start <= now:
+            end = event.end if after is None else min(event.end, after.start)
+            found.append(_Boundary(key, event, after, end.astimezone(UTC)))
+    return found
+
+
+def _key(provider: str, event: Event, kind: str) -> str:
+    identity = f"{provider}\0{event.id}\0{event.start.astimezone(UTC).isoformat()}\0{kind}"
+    return hashlib.sha256(identity.encode()).hexdigest()[:16]
+
+
+def _mode(boundary: _Boundary, state: State | None) -> Mode:
+    if boundary.current is None:
+        return "free"
+    if boundary.upcoming is None:
+        return "meet-none"
+    return (state.mode if state else None) or "meet-follow"
+
+
+def _target(boundary: _Boundary, state: State | None) -> datetime:
+    if state is not None and state.target is not None:
+        return datetime.fromtimestamp(state.target, UTC)
+    if boundary.upcoming is not None and _mode(boundary, state) in {"free", "going"}:
+        return boundary.upcoming.start.astimezone(UTC)
+    return boundary.target
+
+
+def _object(boundary: _Boundary, state: State | None, target: datetime, now: datetime, speaker: Speaker) -> Object:
+    held = state or State(id=boundary.key)
+    mode = _mode(boundary, state)
+    current = boundary.current if mode in {"meet-none", "meet-follow"} else None
+    upcoming = boundary.upcoming
+    done = held.done
+    if done is None and mode == "free" and now >= target + MISSED:
+        done = Done(kind="missed", at=int((target + MISSED).timestamp()))
+    return Object(
+        id=boundary.key,
+        rev=held.rev,
+        mode=mode,
+        target=int(target.timestamp()),
+        next_start=None if upcoming is None else int(upcoming.start.timestamp()),
+        current=None if current is None else Current(title=_title(current)),
+        next=None if upcoming is None else _next(upcoming),
+        speaker=speaker,
+        told=held.told,
+        muted=held.muted,
+        skip=held.skip,
+        quiet=current is None and (_unanswered(upcoming) or not _has_others(upcoming)),
+        done=done,
+        can=[] if done else _can(mode, boundary, now),
+    )
+
+
+def _can(mode: Mode, boundary: _Boundary, now: datetime) -> list[Act]:
+    upcoming = boundary.upcoming
+    if mode in {"free", "going"} and not _has_others(upcoming):
+        return ["mute", "skip"]  # a block of one's own: nothing to join, tell or decline before it starts
+    acts: list[Act] = []
+    joinable = upcoming is not None and _link(upcoming) is not None and now >= upcoming.start - JOIN_OPENS
+    if mode in {"free", "going"} and joinable:
+        acts.append("join")
+    # Whoever sent an invitation not yet answered gets no message; without `gonext` a stay-longer tells nobody.
+    invited = _unanswered(upcoming)
+    if mode == "free":
+        acts.extend(["decline"] if invited else ["late", "decline"])
+    elif mode == "meet-follow" and _has_others(upcoming) and not invited:
+        acts.extend(["gonext", "extend"])
+    elif mode in {"meet-none", "meet-follow"}:
+        acts.extend(["ended", "extend"])
+    return [*acts, "mute", "skip"]
+
+
+def _unanswered(event: Event | None) -> bool:
+    return event is not None and event.response == "pending"
+
+
+def _has_others(event: Event | None) -> bool:
+    # `response` is set exactly when the user is one of the attendees.
+    return event is not None and len(event.attendees) > (event.response is not None)
+
+
+def _line(text: str) -> str:
+    return " ".join(clean_text(text).split())[:TEXT_LIMIT]
+
+
+def _title(event: Event) -> str:
+    return _line(event.title) or "(no title)"
+
+
+def _link(event: Event) -> str | None:
+    url = event.conference_url
+    return url if url and url.startswith("https://") else None
+
+
+def _next(event: Event) -> Next:
+    return Next(title=_title(event), place=_line(event.location or "") or None, join=_link(event))
+
+
+def _select(objects: list[Object], now: datetime) -> Object | None:
+    """Live before done; then a target within `TAKEOVER`, else the latest overdue one, else the earliest ahead.
+
+    A live object whose target lies before a finished one's is over: an old end never returns after a later start.
+    """
+    closed = max((item.target for item in objects if item.done is not None), default=None)
+    live = [item for item in objects if item.done is None and (closed is None or item.target >= closed)]
+    if not live:
+        return max(objects, key=lambda item: (item.target, item.id), default=None)
+    ordered = sorted(live, key=lambda item: (item.target, item.id))
+    instant = now.timestamp()
+    ahead = [item for item in ordered if item.target >= instant]
+    overdue = [item for item in ordered if item.target < instant]
+    if ahead and (not overdue or ahead[0].target - instant <= TAKEOVER.total_seconds()):
+        return ahead[0]
+    return overdue[-1]

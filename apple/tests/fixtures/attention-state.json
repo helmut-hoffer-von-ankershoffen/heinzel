@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "object": {
+    "id": "f6d3f0142af40ce4",
+    "rev": 0,
+    "mode": "meet-follow",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": {"title": "Roadmap sync"},
+    "next": {"title": "Supplier review", "place": "Room Linde", "join": "https://meet.example.com/x"},
+    "speaker": {"name": "Mina", "hat": "#0f766e"},
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": ["gonext", "extend", "mute", "skip"]
+  }
+}

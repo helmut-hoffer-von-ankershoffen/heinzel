@@ -14,6 +14,8 @@ struct HeinzelWidgets: WidgetBundle {
         WorkspaceWidget()
         #if os(iOS)
         ConnectionHelpWidget()
+        MeetingLiveActivity()
+        WorkLiveActivity()
         #endif
         ActivityWidget()
         PinnedHeinzelWidget()

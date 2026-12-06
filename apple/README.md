@@ -32,6 +32,8 @@ The Swift shell uses the same title-bar layout and Browser panel as Electron. Th
 
 Add **Workspace**, **Active Heinzels**, **Heinzel Status**, **Heinzel Picker**, or **Heinzel Roster** from the **Heinzelmännchen** entry in the widget gallery. Edit the Status widget to pin a Heinzel. Its status always includes the snapshot age; open asks and future scheduled wakes appear only while the snapshot is fresh. Launcher widgets name the action rather than repeating app branding. Tap a roster entry to open its chat. Activity and roster widgets put Heinzels needing attention first, show the snapshot age, and label expired statuses as last known. Tap a row to open its chat and refresh through the app. On the iPhone and iPad Lock Screen, add **Workspace** or **Connection Help**. In Shortcuts, use **Open Workspace**, **Open Connection Help**, or **Ask Heinzel**, including with the Action Button on supported iPhones. **Ask Heinzel** opens Write a Prompt, where you choose a Heinzel, enter your question, and tap **Send Prompt**.
 
+**Live Activities** (iPhone and iPad, [ADR 0182](../docs/adr/0182-live-activities-show-the-next-meeting-and-a-heinzel-at-work-sealed.md)) are dark behind the feature `live_activities`: the views exist, and no release build starts one. To see them from a Debug build, launch it with `-HeinzelDemoActivity meeting` or `work`; add `-HeinzelDemoPhase now`, `generic`, `done`, `waiting` or `end` for another state, and `-HeinzelDemoStartIn 60` to schedule the start on iOS 26 or newer.
+
 On Mac, the Heinzel in the menu bar opens a panel with a quick entry, the calendar and your Heinzels. Type into **What can I help you with?** and press Return to send it to the Heinzel shown beside it: the last one you sent to from this Mac, otherwise the most recently approved one. Choose another from its menu. Shift-Return adds a line and Escape closes the panel. **Sent** appears once the Heinzel's inbox has your message; **Open chat** shows the reply. The calendar is the same pane as the footer calendar and needs the workspace on Heinzel 0.9.59 or later. While the menu bar item is on, closing the window keeps Heinzel running without a Dock icon. Turn the item off under **Heinzelmännchen → Show in Menu Bar** or in the panel's **Menu bar settings**, which also set the global shortcut that opens the panel (⌥Space by default; you can change it or turn it off).
 
 On Mac, the app starts and signs in to its local workspace automatically. To open a remote workspace, choose **Heinzelmännchen → Workspaces…** or open the profile menu and select **Workspaces…** below Settings, then select the workspace. The activity widgets show the local workspace while the app is running. Shared widget data requires an app and extension signed by the same Apple Developer team. For a signed local package, run `HEINZEL_MAC_SIGNING_TEAM=TEAM_ID apple/scripts/package-macos VERSION`. The teamless package supports the workspace and help launchers.
@@ -66,6 +68,27 @@ iCloud-capable Mac app adds `com.apple.developer.aps-environment` and the push g
 the Mac verifiers require both. Nothing is pushed until the workspace switches on `push_notices` and the relay is live.
 Create the App IDs, the Push capability and the App Store profiles with `scripts/apple_push_profiles.py`, then refresh
 the Developer ID profiles with `scripts/apple_devid_profiles.py`.
+
+### Meeting countdown (preview, `attention_countdown`)
+
+Off by default. Switch it on in Settings under the feature flags (`[hz] features`), like every preview feature; hz
+reads it afresh, so no restart is needed. A calendar must be connected.
+
+- **Mac:** the window and the menu bar time need the local or selected workspace open in the app. The app asks hz,
+  without a credential, whether the feature is on (404 off, 401 on). Only then the paired page issues the widget
+  read credential, which the app keeps in memory.
+- **iPhone:** the countdown is read with the widgets' credential (a signed build and an https workspace), on
+  foreground, on each poll, on leaving the app and on a background push. Without a relay it can lag until the app
+  runs.
+- **Buttons** are signed with the device's action key (ADR 0181). The app makes one only with push: a push build,
+  the feature `push_notices`, and **Push to this device** once in Settings > Notifications. The page registers the
+  key with its paired device token. Without a key the countdown is shown but cannot be answered.
+- Running late, Can't attend and Stay longer before a next meeting first show a draft; only Send or Decline under
+  its exact text approves it. hz offers them only while the connected mail (message) or calendar (decline) serves
+  writes. "Sent" and "declined" are taken from hz's answer alone; if it failed, the draft stays.
+
+Its probes are `tests/AttentionStateTests.swift` and `tests/CountdownPanelTests.swift`, run with the flag check by
+`tests/integration/apple_attention_test.py`.
 
 In the local macOS workspace, system audio uses a private Core Audio tap and macOS audio recording permission. On iOS/iPadOS 27 or later, it uses the system ScreenCaptureKit picker where available. iOS Simulator builds omit system audio because their SDK does not expose ScreenCaptureKit. The microphone uses WebKit’s permission prompt in the workspace.
 

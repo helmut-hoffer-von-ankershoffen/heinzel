@@ -1,0 +1,64 @@
+"""The countdown on Apple devices: compile and run its Swift probes, and the Mac's way to a read credential.
+
+The probes are plain binaries: no app bundle, no network, no sound, no window on screen.
+"""
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from heinzel import Config
+from heinzel.modules.org._attention_service import FEATURE
+from heinzel.testing import scaled
+from heinzel.testing.transports import WebHarness
+
+ROOT = Path(__file__).resolve().parents[2]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(240)]
+TOKEN = "apple-attention-session"
+PROBES = {
+    "state": (
+        ["Shared/AttentionState", "Shared/AttentionClient", "Shared/DeviceActionSigner", "Shared/PushPayload",
+         "tests/AttentionStateTests"],
+        "attention probe passed",
+    ),
+    "panel": (
+        ["Shared/AttentionState", "Shared/AttentionClient", "Shared/DeviceActionSigner", "Shared/PushPayload",
+         "App/CountdownPanel", "App/CountdownSound", "tests/CountdownPanelTests"],
+        "countdown panel probe passed",
+    ),
+}  # fmt: skip
+
+
+@pytest.mark.macos_specific
+@pytest.mark.skipif(sys.platform != "darwin", reason="The probes are compiled with the macOS Swift toolchain")
+@pytest.mark.parametrize("name", PROBES)
+def test_apple_countdown_probe(tmp_path: Path, name: str) -> None:
+    sources, passed = PROBES[name]
+    probe = tmp_path / name
+    files = [str(ROOT / f"apple/{source}.swift") for source in sources]
+    command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", *files, "-o", str(probe)]
+    subprocess.run(command, check=True, timeout=scaled(150))
+    arguments = [str(probe)] if name == "panel" else [str(probe), str(ROOT / "apple/tests/fixtures")]
+    done = subprocess.run(arguments, check=True, capture_output=True, text=True, timeout=scaled(60))
+    assert passed in done.stdout
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_the_flag_gates_the_macs_connection(make_kernel, monkeypatch, on: bool) -> None:
+    """What `MacCountdown` relies on: without a credential 404 while off and 401 while on; the paired page's widget
+    credential then reads."""
+    monkeypatch.setenv("HZ_FEATURES", FEATURE if on else "")
+    kernel = make_kernel(builtins=True, config=Config(files=(), data={}))
+    client = WebHarness(kernel, token=TOKEN, port=8000).client()
+    empty = {"Authorization": "Bearer ", "X-Hz-Workspace-Id": ""}
+
+    assert client.get("/api/_web/attention", headers=empty).status_code == (401 if on else 404)
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    assert client.post("/api/_web/widget-credential", headers=session).status_code == 403
+    paired = client.post("/api/_web/device", headers=session, json={"name": "Mac"}).json()
+    issued = client.post("/api/_web/widget-credential", headers={"Authorization": f"Bearer {paired['token']}"}).json()
+    widget = {"Authorization": f"Bearer {issued['token']}", "X-Hz-Workspace-Id": issued["workspace_id"]}
+    answer = client.get("/api/_web/attention", headers=widget)
+    assert (answer.status_code, answer.json().get("object")) == ((200, None) if on else (404, None))

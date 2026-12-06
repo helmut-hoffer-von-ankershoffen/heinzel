@@ -16,6 +16,8 @@ LIFETIME = 300.0
 class WorkerReads:
     read: Callable[[], Agenda]
     guard: Callable[[], AbstractContextManager[None]]
+    replaced: Callable[[], bool] = lambda: False
+    """While true the meeting countdown stands in: no calendar notice is recorded or kept pending."""
 
 
 def run(
@@ -33,6 +35,10 @@ def run(
         began = monotonic()
         with source.guard():
             delay = cycle(
-                source.read, notifications, clock(), enabled=notifications.enabled(NoticeKind.CALENDAR), clock=clock
+                source.read,
+                notifications,
+                clock(),
+                enabled=not source.replaced() and notifications.enabled(NoticeKind.CALENDAR),
+                clock=clock,
             )
         sleep(max(0.01, min(delay.total_seconds() - (monotonic() - began), end - monotonic())))

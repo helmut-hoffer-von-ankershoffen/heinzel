@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 import { api, type SchemaPushStatus, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { useSetSetting } from "@/api/queries";
+import { deviceToken } from "@/api/token";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { Switch } from "@/layout/SettingControls";
@@ -21,8 +22,30 @@ type Registration = {
   topic: string;
   token: string;
   public_key: string;
+  /** The app's Ed25519 key for this workspace and what it may do (ADR 0181); passed on as the app gives them. */
+  action_key?: string;
+  action_scopes?: ("notice.reply" | "notice.decide" | "share.send" | "attention")[];
 };
-type PushBridge = (request: { action: "enable" | "disable" | "status" }) => Promise<unknown>;
+type PushBridge = (request: { action: "enable" | "disable" | "status"; paired?: true }) => Promise<unknown>;
+
+/** Ask the app what this device registers. A paired browser says so: only then does the app add its action key. */
+export const askPush = (bridge: PushBridge, action: "enable" | "status") =>
+  bridge(deviceToken() ? { action, paired: true } : { action });
+
+/**
+ * Register this device. An action key goes with this browser's paired device token, never the session token: hz
+ * takes a key only from a paired device (ADR 0181), also while this tab was opened with `hz ui`'s link.
+ */
+export function registerPush(body: Registration) {
+  const device = body.action_key ? deviceToken() : null;
+  const asPaired = {
+    onRequest({ request }: { request: Request }) {
+      request.headers.set("Authorization", `Bearer ${device}`);
+      return request;
+    },
+  };
+  return unwrap(api.POST("/system/notify/push-register", { body, ...(device && { middleware: [asPaired] }) }));
+}
 
 /** Whether the app answered with what this device registers (and not a problem, or null while it is off). */
 export function isRegistration(value: unknown): value is Registration {
@@ -60,9 +83,9 @@ export function PushSettings() {
     mutationFn: async () => {
       const bridge = nativePush();
       if (!bridge) throw new Error(t("push.useApp"));
-      const answer = await bridge({ action: "enable" });
+      const answer = await askPush(bridge, "enable");
       if (!isRegistration(answer)) throw new Error(problemOf(answer) || t("push.useApp"));
-      return unwrap(api.POST("/system/notify/push-register", { body: answer }));
+      return registerPush(answer);
     },
     onMutate: () => setProblem(""),
     onSuccess: (next) => {
@@ -83,16 +106,25 @@ export function PushSettings() {
   const forget = useMutation({
     mutationFn: async (device: string | null) => {
       let target = device;
-      if (device === null || device === own.data) {
+      // This device switching itself off: its app drops the id, so hz doesn't refuse it later.
+      const self = device === null || device === own.data;
+      if (self) {
         const answer = await nativePush()?.({ action: "disable" });
         const problem = problemOf(answer);
         if (problem) throw new Error(problem);
         target = (answer as { device?: string } | undefined)?.device ?? device;
       }
       if (!target) throw new Error(t("push.none"));
-      return unwrap(api.POST("/system/notify/push-unregister", { params: { query: { device: target } } }));
+      const query = self ? { device: target, own: true } : { device: target };
+      return unwrap(api.POST("/system/notify/push-unregister", { params: { query } }));
     },
     onSettled: () => client.invalidateQueries({ queryKey: keys.system.notify.thisDevice }),
+    onSuccess: update,
+    onError: (error) => setProblem(error.message),
+  });
+  const allow = useMutation({
+    mutationFn: (device: string) => unwrap(api.POST("/system/notify/push-allow", { params: { query: { device } } })),
+    onMutate: () => setProblem(""),
     onSuccess: update,
     onError: (error) => setProblem(error.message),
   });
@@ -103,7 +135,7 @@ export function PushSettings() {
       { key: `system.notify.${key}`, value: on ? "true" : "false" },
       { onSettled: () => client.invalidateQueries({ queryKey: keys.system.notify.push }) },
     );
-  const busy = save.isPending || register.isPending || forget.isPending;
+  const busy = save.isPending || register.isPending || forget.isPending || allow.isPending;
   return (
     <section aria-labelledby={headingId} className="mt-6 min-w-0">
       <h4 id={headingId} className="mb-1 text-ui-sm text-muted-foreground">
@@ -155,6 +187,31 @@ export function PushSettings() {
             </li>
           ))}
         </ul>
+      )}
+      {(data.removed?.length ?? 0) > 0 && (
+        <>
+          <h5 className="mt-4 text-ui-sm text-muted-foreground">{t("push.removed")}</h5>
+          <ul>
+            {data.removed?.map((device) => (
+              <li
+                key={device.device}
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/70 py-2"
+              >
+                <span className="min-w-0 flex-1 break-words text-ui">{device.name}</span>
+                <span className="text-sm text-muted-foreground">{t(`push.platform.${device.platform}`)}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  aria-label={t("push.allow", { name: device.name })}
+                  onClick={() => allow.mutate(device.device)}
+                >
+                  {t("push.allowShort")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {nativePush() ? (
         own.data ? (

@@ -32,7 +32,16 @@ from heinzel.modules.system.notify._models import (
     Tested,
 )
 from heinzel.modules.system.notify._native import SESSION
-from heinzel.modules.system.notify._push import DEVICE, TOKEN, TOPIC, Environment, Platform, PushStatus
+from heinzel.modules.system.notify._push import (
+    ACTION_KEY,
+    DEVICE,
+    TOKEN,
+    TOPIC,
+    ActionScope,
+    Environment,
+    Platform,
+    PushStatus,
+)
 from heinzel.modules.system.notify._service import NotifyService
 
 
@@ -224,13 +233,30 @@ def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the a
     public_key: Annotated[
         str, Field(description="The device's X25519 public key, base64url.", pattern=r"^[A-Za-z0-9_-]{43}$")
     ],
+    action_key: Annotated[
+        str | None,
+        Field(
+            description=(
+                "The device's Ed25519 public key for this workspace, base64url: it signs background actions from a "
+                "notification (ADR 0181). Only a paired device may register one; leaving it out removes it."
+            ),
+            pattern=ACTION_KEY,
+        ),
+    ] = None,
+    action_scopes: Annotated[
+        list[ActionScope] | None,
+        Field(description="What the action key may do, each switched on separately.", max_length=4),
+    ] = None,
 ) -> PushStatus:
     """Register this device for pushes, or give it a new APNs token; the same device keeps its route.
 
     Raises:
-        HeinzelError: If the feature is off, or the relay refused the device.
+        HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay
+            refused the device.
     """
     return service.push_register(
+        action_key=action_key,
+        action_scopes=action_scopes or (),
         device=device,
         name=name,
         platform=platform,
@@ -245,9 +271,23 @@ def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the a
 def push_unregister(
     service: NotifyService,
     device: Annotated[str, Field(description="The device's id, from `push`.", pattern=DEVICE.pattern)],
+    own: Annotated[
+        bool,
+        Field(description="The device switched itself off: forget it without refusing its id later."),
+    ] = False,
 ) -> PushStatus:
-    """Stop pushing to a device: forget it here and at the relay."""
-    return service.push_unregister(device)
+    """Remove a device: forget it here and at the relay, and refuse it until `push-allow`."""
+    return service.push_unregister(device, own=own)
+
+
+@module.operation(name="push-allow", read_only=False, heads={"cli", "web"}, agents="never")
+def push_allow(
+    service: NotifyService,
+    device: Annotated[str, Field(description="The removed device's id, from `push`.", pattern=DEVICE.pattern)],
+) -> PushStatus:
+    """Let a removed device register for pushes again."""
+    service.pusher.allow(device)
+    return service.push_status()
 
 
 @module.health

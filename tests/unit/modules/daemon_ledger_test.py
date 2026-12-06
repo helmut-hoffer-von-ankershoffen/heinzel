@@ -111,3 +111,21 @@ def test_a_gap_in_the_chain_breaks_its_job(tmp_path):
     sorted(tmp_path.glob("*.json"))[1].unlink()
     with pytest.raises(HeinzelError, match="chain of example:digest is broken"):
         Ledger(tmp_path).chain("example:digest")
+
+
+def test_an_unchanged_receipt_is_hashed_once_and_a_changed_one_again(tmp_path, monkeypatch):
+    append(Ledger(tmp_path), 0)
+    hashed = []
+
+    def counting(stored):
+        hashed.append(stored["id"])
+        return receipt_id(stored)
+
+    monkeypatch.setattr(_ledger, "receipt_id", counting)
+    assert len(Ledger(tmp_path).chain("example:digest")) == 1
+    assert len(Ledger(tmp_path).chain("example:digest")) == 1
+    assert len(hashed) == 1
+    [path] = tmp_path.glob("*.json")
+    path.write_text(path.read_text(encoding="utf-8").replace('"n": 0', '"n": 12'), encoding="utf-8")
+    assert "was changed after it was written" in Ledger(tmp_path).broken()["example:digest"]
+    assert len(hashed) == 2

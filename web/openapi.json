@@ -14965,6 +14965,20 @@
       "PushDeviceView": {
         "description": "A registered device as listed: no token, no key.",
         "properties": {
+          "actions": {
+            "description": "What it may do from a notification with its action key; empty: nothing.",
+            "items": {
+              "enum": [
+                "notice.reply",
+                "notice.decide",
+                "share.send",
+                "attention"
+              ],
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
           "device": {
             "description": "The device's own id, random, made by the app.",
             "title": "Device",
@@ -15033,6 +15047,14 @@
             "description": "Whether `[system.notify] push` is on.",
             "title": "On",
             "type": "boolean"
+          },
+          "removed": {
+            "description": "Devices removed from the list, refused until allowed again.",
+            "items": {
+              "$ref": "#/components/schemas/RemovedDevice"
+            },
+            "title": "Removed",
+            "type": "array"
           }
         },
         "required": [
@@ -15827,6 +15849,37 @@
           "source"
         ],
         "title": "ReleaseTime",
+        "type": "object"
+      },
+      "RemovedDevice": {
+        "description": "A device removed from the list: its registrations are refused until it is allowed again.",
+        "properties": {
+          "device": {
+            "description": "The device's own id.",
+            "title": "Device",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the app called it.",
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "description": "`ios` (iPhone and iPad) or `macos`.",
+            "enum": [
+              "ios",
+              "macos"
+            ],
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "name",
+          "platform"
+        ],
+        "title": "RemovedDevice",
         "type": "object"
       },
       "RendererBlock": {
@@ -20524,6 +20577,12 @@
             ],
             "description": "The logo the theme ships (`[logo]` in its file), SVG files beside it; none if not."
           },
+          "mark_beside_team_name": {
+            "default": false,
+            "description": "Show the logo's square `mark` beside the team name in the sidebar. Nothing without a `mark`.",
+            "title": "Mark Beside Team Name",
+            "type": "boolean"
+          },
           "name": {
             "description": "Lowercase words joined by dashes, e.g. `acme`.",
             "maxLength": 64,
@@ -21694,6 +21753,12 @@
               }
             ],
             "description": "The theme's logo; none if it ships none."
+          },
+          "mark_beside_team_name": {
+            "default": false,
+            "description": "Whether to show the logo's square mark beside the team name in the sidebar.",
+            "title": "Mark Beside Team Name",
+            "type": "boolean"
           },
           "module": {
             "anyOf": [
@@ -25665,6 +25730,41 @@
       "system_notify_push_register_Input": {
         "additionalProperties": false,
         "properties": {
+          "action_key": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The device's Ed25519 public key for this workspace, base64url: it signs background actions from a notification (ADR 0181). Only a paired device may register one; leaving it out removes it.",
+            "title": "Action Key"
+          },
+          "action_scopes": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "notice.reply",
+                    "notice.decide",
+                    "share.send",
+                    "attention"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the action key may do, each switched on separately.",
+            "title": "Action Scopes"
+          },
           "device": {
             "description": "The device's own id, a UUID the app made.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
@@ -33089,9 +33189,54 @@
         ]
       }
     },
+    "/system/notify/push-allow": {
+      "post": {
+        "description": "Let a removed device register for pushes again.",
+        "operationId": "system_notify_push_allow",
+        "parameters": [
+          {
+            "description": "The removed device's id, from `push`.",
+            "in": "query",
+            "name": "device",
+            "required": true,
+            "schema": {
+              "description": "The removed device's id, from `push`.",
+              "title": "Device",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let a removed device register for pushes again.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/system/notify/push-register": {
       "post": {
-        "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nRaises:\n    HeinzelError: If the feature is off, or the relay refused the device.",
+        "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nRaises:\n    HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay\n        refused the device.",
         "operationId": "system_notify_push_register",
         "requestBody": {
           "content": {
@@ -33133,7 +33278,7 @@
     },
     "/system/notify/push-unregister": {
       "post": {
-        "description": "Stop pushing to a device: forget it here and at the relay.",
+        "description": "Remove a device: forget it here and at the relay, and refuse it until `push-allow`.",
         "operationId": "system_notify_push_unregister",
         "parameters": [
           {
@@ -33145,6 +33290,18 @@
               "description": "The device's id, from `push`.",
               "title": "Device",
               "type": "string"
+            }
+          },
+          {
+            "description": "The device switched itself off: forget it without refusing its id later.",
+            "in": "query",
+            "name": "own",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "The device switched itself off: forget it without refusing its id later.",
+              "title": "Own",
+              "type": "boolean"
             }
           }
         ],
@@ -33170,7 +33327,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Stop pushing to a device: forget it here and at the relay.",
+        "summary": "Remove a device: forget it here and at the relay, and refuse it until `push-allow`.",
         "tags": [
           "system"
         ]

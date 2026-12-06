@@ -114,7 +114,8 @@ class NotifySettings(ModuleSettings):
         default=False,
         title="Push to your devices",
         description="Also push every notice that pops up to the iPhone, iPad and Mac apps you registered, end-to-end "
-        "encrypted through the Heinzel push relay. Needs the preview feature push_notices.",
+        "encrypted through the Heinzel push relay. Off, nothing is sent to the relay. Needs the preview feature "
+        "push_notices.",
         json_schema_extra={"x-hidden": True, "x-live": True},
     )
     push_draft: bool = Field(
