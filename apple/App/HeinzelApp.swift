@@ -2592,6 +2592,9 @@ struct ConnectionView: View {
             guard !loading, let endpoint else { return }
             await refreshConnectionStatus(for: endpoint)
         }
+        #else
+        // Content that fits the window does not scroll; larger text or a smaller window still does.
+        .scrollBounceBehavior(.basedOnSize)
         #endif
         .defaultScrollAnchor(editingLink ? .top : .center, for: .alignment)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
