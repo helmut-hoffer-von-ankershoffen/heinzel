@@ -12,9 +12,10 @@ one, and whenever the kill switch `[hz] activity_sampling` is off, the recorder 
 
 from contextlib import AbstractContextManager, nullcontext
 
+from heinzel.services.install._receipt_pins import CORE_DISTRIBUTION
 from heinzel.spec._activity import ActivityRecorder, BucketKey, BucketKind, HeadName
 
-__all__ = ["NullRecorder", "credit", "head", "install", "label", "recorder"]
+__all__ = ["NullRecorder", "credit", "head", "install", "label", "operation", "recorder"]
 
 _NOTHING: AbstractContextManager[None] = nullcontext()
 """One shared context that does nothing; `nullcontext` may be entered again and again, also on several threads."""
@@ -66,3 +67,22 @@ def head(name: HeadName) -> AbstractContextManager[None]:
 def credit(bucket: BucketKey, cpu_seconds: float) -> None:
     """Add CPU time measured elsewhere, such as a job's child process tree, to `bucket` now."""
     _recorder.credit(bucket, cpu_seconds)
+
+
+_owners: dict[str, tuple[str, str | None]] = {}
+"""`distribution:module` owners as an operation bucket's name and plugin, parsed once each."""
+
+
+def operation(owner: str | None) -> AbstractContextManager[None]:
+    """Charge the current thread's CPU time to the module that owns the running operation or job, if it is known.
+
+    `owner` is `distribution:module`, as the kernel records each operation's and job's function; a core module has no
+    plugin. `Kernel.call` runs this on every call, so it costs a dict lookup before the label's own two.
+    """
+    if owner is None:
+        return _NOTHING
+    parsed = _owners.get(owner)
+    if parsed is None:
+        distribution, _, module = owner.partition(":")
+        parsed = _owners[owner] = (module or owner, None if distribution == CORE_DISTRIBUTION else distribution)
+    return _recorder.label("operation", *parsed)

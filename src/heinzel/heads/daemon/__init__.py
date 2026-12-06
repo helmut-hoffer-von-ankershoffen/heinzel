@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 from heinzel.kernel.ai._agent_writes import Caller, calling
+from heinzel.services.core import _activity_recorder as activity
 
 TICK_MODULE = "system.daemon"
 TICK_OPERATION = "tick"
@@ -53,7 +54,7 @@ def serve(
     with using_tick_interval(interval):
         while ticks is None or done < ticks:
             try:
-                with calling(Caller("daemon", "tick")):
+                with calling(Caller("daemon", "tick")), activity.head("scheduler"):
                     report(kernel.invoke(operation))
             except Exception as exc:  # noqa: BLE001 - isolate a single failing tick
                 report(exc)

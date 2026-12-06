@@ -1586,7 +1586,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         outcome = Outcome()
         for _ in range(job.let.retries + 1):
             outcome = self._time_limit(
-                lambda: job.let.run_for_slot(slot) if job.let.run_for_slot else self._kernel.call(job.let.func),
+                lambda: job.run(self._kernel.call, slot),
                 job.let.timeout.total_seconds(),
             )
             if outcome.abandoned is not None:

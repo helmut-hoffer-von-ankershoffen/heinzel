@@ -16,6 +16,8 @@ import json
 import sys
 from typing import TYPE_CHECKING, Any
 
+from heinzel.services.core import _activity_recorder as activity
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from types import ModuleType
@@ -57,7 +59,12 @@ def tool(kernel: HeadKernel, item: Exposed, *, local: bool = True) -> Callable[.
         caller = mcp.Caller("local-agent", "mcp-stdio")
         try:
             # A browser tool runs for the agent that started hz over stdio: `local`, an outside agent (ADR 0162).
-            with user.local("mcp-stdio"), mcp.calling(caller), mcp._browser_actor(item, "local"):  # noqa: SLF001
+            with (
+                activity.head("mcp"),
+                user.local("mcp-stdio"),
+                mcp.calling(caller),
+                mcp._browser_actor(item, "local"),  # noqa: SLF001 - historical hook
+            ):
                 mcp.mark_authenticated_presence(kernel, item.record.qualname)
                 challenged = mcp._is_schedule_approval(item, kwargs)  # noqa: SLF001 - historical hook
                 if challenged:
@@ -174,6 +181,7 @@ def authorized_http_call(kernel: HeadKernel, item: Exposed, arguments: dict[str,
         try:
             caller = mcp.Caller("token", access.client_id)
             with (
+                activity.head("mcp"),
                 kernel.resolve(mcp.CurrentUser).using(None),
                 mcp.calling(caller),
                 mcp._browser_actor(item, f"token:{access.subject or access.client_id}"),  # noqa: SLF001
@@ -192,7 +200,8 @@ def chat_tool(chat_item: ChatTool) -> Callable[..., Any]:
     def run(**kwargs: Any) -> Any:  # noqa: ANN401 - the operation's own parameters
         mcp = _head()
         try:
-            return mcp._content(chat_item.call(kwargs))  # noqa: SLF001 - historical hook
+            with activity.head("mcp"):
+                return mcp._content(chat_item.call(kwargs))  # noqa: SLF001 - historical hook
         except mcp.ChatToolError as exc:
             raise mcp.ToolError(str(exc)) from exc
 

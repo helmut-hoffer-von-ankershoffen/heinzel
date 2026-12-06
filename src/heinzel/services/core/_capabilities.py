@@ -26,6 +26,7 @@ from heinzel.services.core._capability_routing import (
 )
 from heinzel.services.core._logging import log_event
 from heinzel.services.core._user_features import users_feature_enabled
+from heinzel.services.install._receipt_pins import CORE_DISTRIBUTION
 from heinzel.spec._capability_bindings import (
     CAPABILITIES_SECTION,
     Adapter,
@@ -54,6 +55,11 @@ logger = logging.getLogger("heinzel.kernel._bindings")
 
 _ISSUED = 4096
 """How many ids given out by adapters are remembered, to route a later call naming one without a link."""
+
+
+def _plugin(adapter: Adapter) -> str | None:
+    """The plugin distribution an adapter's CPU time is charged to; None for the core's own (ADR 0184)."""
+    return None if adapter.distribution == CORE_DISTRIBUTION else adapter.distribution
 
 
 class Capabilities:
@@ -429,7 +435,9 @@ class Capabilities:
             instance: Callable[[], object] = lambda: built  # noqa: E731 - one object, built once
         else:
             instance = partial(self._instance, adapter, capability)
-        return self._handle(requester, capability, requirement, modes, instance, source=adapter.let.adapter)
+        return self._handle(
+            requester, capability, requirement, modes, instance, source=adapter.let.adapter, plugin=_plugin(adapter)
+        )
 
     def handles(self, capability: Capability, func: Callable[..., Any]) -> "Adapters[Any]":
         """Read handles on every installed adapter of `capability` for `func`, by adapter name (ADR 0057).
@@ -464,7 +472,14 @@ class Capabilities:
                 continue
             instance = partial(self._instance, adapter, capability)
             handles[name] = self._handle(
-                requester, capability, requirement, modes, instance, inspection=inspection, source=name
+                requester,
+                capability,
+                requirement,
+                modes,
+                instance,
+                inspection=inspection,
+                source=name,
+                plugin=_plugin(adapter),
             )
         return Adapters(handles)
 
@@ -491,6 +506,7 @@ class Capabilities:
                     modes & adapter.let.modes,
                     partial(self._instance, adapter, capability),
                     source=adapter.let.adapter,
+                    plugin=_plugin(adapter),
                 ),
             )
             for adapter in serving
@@ -509,6 +525,7 @@ class Capabilities:
         *,
         inspection: bool = False,
         source: str | None = None,
+        plugin: str | None = None,
     ) -> "_Handle":
         """A handle with the methods of `modes`; every other method raises why `requester` can't call it."""
         allowed: dict[str, Callable[..., Any]] = {}
@@ -521,7 +538,7 @@ class Capabilities:
                 denied[name] = f"{requester.label} may only inspect {capability.name}; {name} needs an operation grant."
                 continue
             if mode in modes:
-                allowed[name] = _wrap(instance, capability, name, source)
+                allowed[name] = _wrap(instance, capability, name, source, plugin)
                 continue
             if mode in requirement.modes:
                 why = "only publish operations (read_only=False) may write"
