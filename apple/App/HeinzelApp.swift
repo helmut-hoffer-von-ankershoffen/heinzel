@@ -2578,11 +2578,14 @@ struct ConnectionView: View {
             VStack(spacing: 14) {
                 brandHeader(compact: compactBrand || editingLink)
                 actions()
-                if !editingLink { ConnectionFooter() }
             }
             .frame(maxWidth: 420)
             .padding(24)
             .frame(maxWidth: .infinity)
+        }
+        // Pinned to the bottom edge like the setup, picker and help screens, never inside the scrolling content.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !editingLink { ConnectionFooter().background(ConnectionPalette.appSurface) }
         }
         #if os(iOS)
         .refreshable {
