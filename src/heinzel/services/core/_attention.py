@@ -215,10 +215,19 @@ def stage(item: Object, now: datetime) -> int:
 def alerts(item: Object) -> list[CountdownAlert]:
     """The alerting steps of `item`, as `AttentionNotifications.plan` and `AttentionPresentation` of the apps have them.
 
-    None for a muted, skipped, quiet or finished object, with nothing after the meeting, or once you are going.
+    None for a muted, skipped, quiet or finished object, or once you are going.
+    With nothing after the meeting only its end alerts.
     """
-    if item.done is not None or item.skip or item.muted or item.quiet or item.mode not in {"free", "meet-follow"}:
+    if (
+        item.done is not None
+        or item.skip
+        or item.muted
+        or item.quiet
+        or item.mode not in {"free", "meet-none", "meet-follow"}
+    ):
         return []
+    # Nothing after the meeting: only its end is worth a push.
+    offsets = (0,) if item.mode == "meet-none" else ALERT_OFFSETS
     return [
         CountdownAlert(
             object=item.id,
@@ -226,10 +235,17 @@ def alerts(item: Object) -> list[CountdownAlert]:
             due=item.target + offset * 60,
             title=item.speaker.name,
             body=_spoken(item, offset),
-            sound="tap" if item.mode == "meet-follow" or offset == 0 else "standard",
+            sound=_sound(item, offset),
         )
-        for offset in ALERT_OFFSETS
+        for offset in offsets
     ]
+
+
+def _sound(item: Object, offset: int) -> Literal["standard", "tap"]:
+    """00:00 of a meeting that ends rings; the free 00:00 and the other follow-up steps tap as before."""
+    if item.mode == "free":
+        return "tap" if offset == 0 else "standard"
+    return "standard" if offset == 0 else "tap"
 
 
 def _short(title: str | None) -> str:
@@ -239,6 +255,8 @@ def _short(title: str | None) -> str:
 
 def _spoken(item: Object, offset: int) -> str:
     """The line of the free or follow-up countdown at an alerting step (`-offset` minutes left)."""
+    if item.mode == "meet-none":
+        return "Time is up."
     current = _short(item.current.title if item.current else None)
     following_title = _short(item.next.title if item.next else None)
     if item.mode == "free":

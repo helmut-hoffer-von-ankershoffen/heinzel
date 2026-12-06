@@ -74,6 +74,18 @@ def test_free_steps_ring_as_the_phone_does() -> None:
     ]
 
 
+def test_the_end_of_a_meeting_rings_at_zero() -> None:
+    assert [(a.offset, a.sound, a.body) for a in alerts(item("meet-none"))] == [(0, "standard", "Time is up.")]
+    follow = alerts(item("meet-follow"))
+    assert [(a.offset, a.sound) for a in follow] == [
+        (-5, "tap"),
+        (-2, "tap"),
+        (-1, "tap"),
+        (0, "standard"),
+        (2, "tap"),
+    ]
+
+
 @pytest.mark.parametrize(
     "quiet",
     [
@@ -82,7 +94,6 @@ def test_free_steps_ring_as_the_phone_does() -> None:
         item(quiet=True),
         item(done=Done(kind="joined", at=TARGET)),
         item("going"),
-        item("meet-none"),
     ],
 )
 def test_nothing_for_a_muted_skipped_quiet_finished_or_silent_object(quiet: Object) -> None:

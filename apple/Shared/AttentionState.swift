@@ -249,11 +249,14 @@ struct AttentionPresentation: Equatable, Sendable {
         if counting {
             switch object.mode {
             case .meetFollow:
-                if (1...4).contains(stage) || minutes == -2 { phone = .haptic }
+                if (1...3).contains(stage) || minutes == -2 { phone = .haptic }
+                // 00:00 is the one step that makes a sound: the next meeting starts now.
+                if stage == 4 { phone = .sound }
                 // Late for the next meeting, somebody waits: the first late minute rings once, as before a meeting.
                 if minutes == -1 { mac = .ringOnce }
             case .meetNone:
-                if stage == 4 || (macLocked && (stage == 1 || stage == 2)) { phone = .haptic }
+                if stage == 4 { phone = .sound }
+                else if macLocked && (stage == 1 || stage == 2) { phone = .haptic }
             case .free:
                 if stage == 1 { (mac, phone) = (.chime, .sound) }
                 else if stage == 2 { (mac, phone) = (.chime, .soundAndHaptic) }

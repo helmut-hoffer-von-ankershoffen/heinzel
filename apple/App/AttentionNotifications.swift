@@ -54,11 +54,13 @@ enum AttentionNotifications {
     static func plan(_ object: AttentionObject?, now: Date = .now,
                      time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) -> [AttentionNotice] {
         guard let object, object.done == nil, !object.skip, object.quiet != true,
-              object.mode == .free || object.mode == .meetFollow else { return [] }
+              object.mode != .going else { return [] }
         return AttentionPresentation.alertOffsets.compactMap { offset in
             let date = Date(timeIntervalSince1970: TimeInterval(object.target + offset * 60))
             guard date > now else { return nil }
             let shown = AttentionPresentation(object, now: date, time: time)
+            // Nothing after the meeting: only the end itself is worth a notification.
+            if object.mode == .meetNone && shown.phoneSound != .sound { return nil }
             let sound: AttentionNotice.Sound = switch shown.phoneSound {
             case .silent, .muted: .none
             case .haptic: .tap
