@@ -104,6 +104,7 @@ export const keys = {
       status: ["system", "daemon", "status"],
     },
     doctor: ["system", "doctor"],
+    doctorActivity: (window: number) => ["system", "doctor", "activity", window] as const,
     expert: ["system", "expert"],
     info: ["system", "info"],
     notify: {

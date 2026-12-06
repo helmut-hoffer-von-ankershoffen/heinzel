@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react";
 import type { SchemaHealthReport } from "@/api/client";
 import { useDoctor } from "@/api/queries";
 import { CodeText, CopyCommand, Loaded, Page, StatusBadge } from "@/components/common";
+import { ProcessActivity } from "@/components/ProcessActivity";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { refreshIcon, refreshName } from "@/lib/refreshFeedback";
@@ -43,6 +44,7 @@ export function Doctor() {
               {t("doctor.status")}
               <StatusBadge status={report.status} />
             </p>
+            <ProcessActivity />
             {/* A narrow column (a phone, or the chat beside the page) stacks each check, so no column is cut off. */}
             <div className="@container overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-left text-sm @max-3xl:block">
