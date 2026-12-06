@@ -29,6 +29,7 @@ def run(*args: str, cwd: Path) -> str:
         check=True,
         capture_output=True,
         text=True,
+        timeout=60,
     )
     return done.stdout.strip()
 
