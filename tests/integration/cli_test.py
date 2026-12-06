@@ -283,6 +283,8 @@ def test_system_info_json(app):
             "document read → documents:read": "optional: not connected: no adapter bound",
             "document search → documents:read": "optional: not connected: no adapter bound",
             "org agenda → calendar:read": "optional: not connected: no adapter bound",
+            "org calendar-contract → calendar:read": "optional: not connected: no adapter bound",
+            "org meetings → calendar:read": "optional: not connected: no adapter bound",
             "org calendar → calendar:read": "optional: not connected: no adapter bound",
             "org calendar-selection → calendar:read": "optional: not connected: no adapter bound",
             "system.runner ask → agent-runner:read": "claude-code → api.anthropic.com",
