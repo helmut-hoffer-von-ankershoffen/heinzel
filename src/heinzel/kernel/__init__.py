@@ -159,15 +159,7 @@ from heinzel.kernel._notifications import (
     Notifications,
     ResolveWhen,
 )
-from heinzel.kernel._org import (
-    CalendarHeinzel,
-    CalendarSpeaker,
-    OrgContext,
-    Recommendation,
-    RecommendationKind,
-    TeamPromise,
-    TeamPromises,
-)
+from heinzel.kernel._org import OrgContext, Recommendation, RecommendationKind, TeamPromise, TeamPromises
 from heinzel.kernel._paths import collapses, operation_path, owns_path, public_parameters
 from heinzel.kernel._prerequisites import (
     PREREQUISITE_CONTEXTS,
@@ -524,10 +516,8 @@ __all__ = [
     "ByArguments",
     "CachedOverviewLet",
     "Calendar",
-    "CalendarHeinzel",
     "CalendarSource",
     "CalendarSources",
-    "CalendarSpeaker",
     "CallIdentity",
     "Caller",
     "Capability",

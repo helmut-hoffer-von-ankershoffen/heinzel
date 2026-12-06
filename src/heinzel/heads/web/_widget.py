@@ -25,7 +25,7 @@ from fastapi.responses import JSONResponse, Response
 
 from heinzel.heads.web._pairing import add_pairing
 from heinzel.heads.web._widget_fence_routes import add_widget_fence, paired_token
-from heinzel.kernel import CalendarHeinzel, CallIdentity, CurrentUser, HeinzelError, OperationLet
+from heinzel.kernel import CallIdentity, CurrentUser, HeinzelError, OperationLet
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -59,8 +59,11 @@ def _workspace_label() -> str | None:
 def _calendar_heinzel(kernel: "_head_view.HeadKernel") -> str | None:
     """The session id of the Heinzel that keeps the owner's calendar; None when there is none or it can't be read."""
     try:
+        # Imported here: a published process finishing its update on this tree may not have the name yet.
+        from heinzel.kernel._org import CalendarHeinzel  # noqa: PLC0415
+
         found = kernel.resolve(CalendarHeinzel).speaker()
-    except (HeinzelError, OSError, ValueError, NotImplementedError):
+    except (ImportError, HeinzelError, OSError, ValueError, NotImplementedError):
         return None
     return found.session if found else None
 

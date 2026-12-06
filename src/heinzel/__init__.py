@@ -35,9 +35,7 @@ from heinzel.kernel import (
     ByArguments,
     CachedOverviewLet,
     Calendar,
-    CalendarHeinzel,
     CalendarSource,
-    CalendarSpeaker,
     Caller,
     CallIdentity,
     CapabilityState,
@@ -275,6 +273,7 @@ from heinzel.kernel import (
     plain_addresses,
     redact_emails,
 )
+from heinzel.kernel._org import CalendarHeinzel, CalendarSpeaker
 from heinzel.kernel.look._contributions import ChartStrip, ShareBar, ShareSegment, Sparkline, WidgetView, WidgetViews
 
 __all__ = [

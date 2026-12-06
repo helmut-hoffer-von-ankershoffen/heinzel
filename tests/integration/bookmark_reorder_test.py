@@ -4,19 +4,13 @@ The web app moves an entry one step or by drag with `move` (a folder and the ent
 kept by hz, so the CLI, the web head and a fresh read all see it.
 """
 
-import json
+from typing import Any, cast
 
 import pytest
-from fastapi.testclient import TestClient
-from typer.testing import CliRunner
 
-from heinzel.heads import api
-from heinzel.heads.cli import build
+from heinzel.testing.heads import Head, operate
 
 pytestmark = pytest.mark.integration
-
-HEADERS = {"Authorization": "Bearer fixture-session"}
-runner = CliRunner()
 
 
 @pytest.fixture
@@ -25,42 +19,39 @@ def kernel(make_kernel, settings, tmp_path):
     return make_kernel(builtins=True, settings_=owned)
 
 
-def order(items: list[dict]) -> list[str]:
-    return [item["title"] for item in items]
+def titles(payload: object) -> list[str]:
+    return [item["title"] for item in cast("dict[str, Any]", payload)["bookmarks"]]
 
 
-def test_the_web_head_reorders_up_and_down_and_keeps_the_order(kernel):
-    client = TestClient(api.build(kernel, head="web", token="fixture-session"), base_url="http://localhost")
-    ids = {}
-    for name in ("A", "B", "C"):
-        answer = client.post(
-            "/system/bookmark/add", params={"url": f"https://example.com/{name}", "title": name}, headers=HEADERS
-        )
-        assert answer.status_code == 200
-        ids[name] = answer.json()["changed"]
+def ids_of(payload: object) -> list[str]:
+    return [item["id"] for item in cast("dict[str, Any]", payload)["bookmarks"]]
+
+
+def add(kernel, head: Head, name: str) -> str:
+    result = operate(head, kernel, "system.bookmark.add", url=f"https://example.com/{name}", title=name)
+    assert result.error_kind is None, result.detail
+    return cast("dict[str, Any]", result.payload)["changed"]
+
+
+@pytest.mark.parametrize("head", ["web", "cli"])
+def test_a_head_reorders_up_and_down_and_keeps_the_order(kernel, head):
+    ids = {name: add(kernel, head, name) for name in ("A", "B", "C")}
     # Down one step: before the entry after the next one, as the sidebar sends it.
-    moved = client.post("/system/bookmark/move", params={"entry": ids["A"], "before": ids["C"]}, headers=HEADERS)
-    assert order(moved.json()["bookmarks"]) == ["B", "A", "C"]
+    moved = operate(head, kernel, "system.bookmark.move", entry=ids["A"], before=ids["C"])
+    assert titles(moved.payload) == ["B", "A", "C"]
     # Up one step, and to the end by leaving `before` out.
-    moved = client.post("/system/bookmark/move", params={"entry": ids["C"], "before": ids["A"]}, headers=HEADERS)
-    assert order(moved.json()["bookmarks"]) == ["B", "C", "A"]
-    moved = client.post("/system/bookmark/move", params={"entry": ids["B"]}, headers=HEADERS)
-    assert order(moved.json()["bookmarks"]) == ["C", "A", "B"]
-    listing = client.get("/system/bookmark/list", headers=HEADERS)
-    assert order(listing.json()["bookmarks"]) == ["C", "A", "B"]
+    moved = operate(head, kernel, "system.bookmark.move", entry=ids["C"], before=ids["A"])
+    assert titles(moved.payload) == ["B", "C", "A"]
+    moved = operate(head, kernel, "system.bookmark.move", entry=ids["B"])
+    assert titles(moved.payload) == ["C", "A", "B"]
+    assert titles(operate(head, kernel, "system.bookmark.list").payload) == ["C", "A", "B"]
 
 
 def test_a_refused_reorder_changes_nothing_and_the_cli_sees_the_same_order(kernel):
-    app = build(kernel)
-    ids = []
-    for name in ("A", "B"):
-        result = runner.invoke(app, ["system", "bookmark", "add", f"https://example.com/{name}", "--json"])
-        assert result.exit_code == 0, result.output
-        ids.append(json.loads(result.output)["changed"])
-    unknown = runner.invoke(app, ["system", "bookmark", "move", ids[0], "--before", "b-00000000", "--json"])
-    assert unknown.exit_code != 0
-    moved = runner.invoke(app, ["system", "bookmark", "move", ids[1], "--before", ids[0], "--json"])
-    assert moved.exit_code == 0, moved.output
-    assert [item["id"] for item in json.loads(moved.output)["bookmarks"]] == [ids[1], ids[0]]
-    listing = runner.invoke(app, ["system", "bookmark", "list", "--json"])
-    assert [item["id"] for item in json.loads(listing.output)["bookmarks"]] == [ids[1], ids[0]]
+    ids = [add(kernel, "cli", name) for name in ("A", "B")]
+    unknown = operate("cli", kernel, "system.bookmark.move", entry=ids[0], before="b-00000000")
+    assert unknown.status != 0
+    moved = operate("cli", kernel, "system.bookmark.move", entry=ids[1], before=ids[0])
+    assert moved.status == 0, moved.detail
+    assert ids_of(moved.payload) == [ids[1], ids[0]]
+    assert ids_of(operate("cli", kernel, "system.bookmark.list").payload) == [ids[1], ids[0]]

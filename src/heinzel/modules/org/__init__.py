@@ -34,7 +34,8 @@ from heinzel import (
     Prompter,
     Status,
 )
-from heinzel.kernel import CalendarHeinzel, CapabilityView, DaemonAttestation, Requirement
+from heinzel.kernel import CapabilityView, DaemonAttestation, Requirement
+from heinzel.kernel._org import CalendarHeinzel
 from heinzel.modules.org._agenda import (
     CALENDAR,
     CALENDAR_WRITE,
