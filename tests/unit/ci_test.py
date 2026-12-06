@@ -3575,6 +3575,10 @@ ORDINARY_PR_PATHS = [
     "tests/unit/heads/golden/app_install/update.txt",
     "tests/integration/chat_test.py",
 ]
+# The ordinary-PR paths that select neither the upgrade job nor the macOS cells.
+UPGRADE_SKIPPED_PATHS = frozenset(
+    {"src/heinzel/modules/team/_render.py", "web/src/App.tsx", "tests/integration/chat_test.py"}
+)
 
 
 @pytest.mark.parametrize(
@@ -3585,7 +3589,7 @@ def test_an_ordinary_pr_selects_upgrade_and_macos_cells(ci_selection, path):
     jobs = _ci_jobs()
     changed = path + "\n"
     outputs = dict(line.split("=", 1) for line in ci_selection("pull_request", changed, release=False))
-    selected = path not in {"src/heinzel/modules/team/_render.py", "web/src/App.tsx", "tests/integration/chat_test.py"}
+    selected = path not in UPGRADE_SKIPPED_PATHS
     assert outputs["upgrade"] == str(selected).lower()
     outputs.update(full_ci="true", lane="all")
     assert _evaluate_if(jobs["test"]["if"], "pull_request", outputs)
@@ -3613,7 +3617,7 @@ def test_the_full_step_selects_every_ordinary_pr(tmp_path):
 )
 def test_ci_ok_replays_the_selected_and_skipped_inventory_of_an_ordinary_pr(ci_selection, path):
     """Replay CI OK with the workflow's actual selected/skipped inventory (one subprocess pair per case)."""
-    selected = path not in {"src/heinzel/modules/team/_render.py", "web/src/App.tsx", "tests/integration/chat_test.py"}
+    selected = path not in UPGRADE_SKIPPED_PATHS
     changed = path + "\n"
     run = _selection_run(ci_selection, "pull_request", changed)
     assert run.returncode == 0, run.stdout + run.stderr
