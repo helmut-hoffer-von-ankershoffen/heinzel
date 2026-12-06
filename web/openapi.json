@@ -832,6 +832,171 @@
         "title": "ActionProposal",
         "type": "object"
       },
+      "ActivityBucket": {
+        "additionalProperties": false,
+        "description": "CPU time of one kind of work in a window.",
+        "properties": {
+          "cpu_percent": {
+            "description": "Percent of one core over the window; can exceed 100.",
+            "minimum": 0.0,
+            "title": "Cpu Percent",
+            "type": "number"
+          },
+          "kind": {
+            "description": "What the bucket counts.",
+            "enum": [
+              "connector",
+              "job",
+              "operation",
+              "internal",
+              "library",
+              "native",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "The connector, job (`<module>:<job>`), operation, core area, library package, or `native/unattributed`, `diagnostics (this view)` or `other`.",
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "plugin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plugin distribution that owns it; none for the core.",
+            "title": "Plugin"
+          },
+          "share": {
+            "description": "Fraction of the process's CPU time in the window, 0 to 1.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "cpu_percent",
+          "share"
+        ],
+        "title": "ActivityBucket",
+        "type": "object"
+      },
+      "ActivityOverview": {
+        "description": "Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.",
+        "properties": {
+          "report": {
+            "$ref": "#/components/schemas/ActivityReport",
+            "description": "The processes, each with the chosen window only."
+          },
+          "verdict": {
+            "description": "One plain sentence about the busiest process.",
+            "title": "Verdict",
+            "type": "string"
+          },
+          "window": {
+            "description": "Which window the buckets and heads show, in seconds.",
+            "enum": [
+              60,
+              300,
+              3600
+            ],
+            "title": "Window",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "verdict",
+          "window",
+          "report"
+        ],
+        "title": "ActivityOverview",
+        "type": "object"
+      },
+      "ActivityReport": {
+        "additionalProperties": false,
+        "description": "Every long-lived hz process on this computer, and what kept the report from being complete.",
+        "properties": {
+          "problems": {
+            "description": "What could not be read, in plain words (a stale snapshot, a clock that failed).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Problems",
+            "type": "array"
+          },
+          "processes": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessActivity"
+            },
+            "title": "Processes",
+            "type": "array"
+          }
+        },
+        "title": "ActivityReport",
+        "type": "object"
+      },
+      "ActivityWindow": {
+        "additionalProperties": false,
+        "description": "One window of a process: its CPU time and how it splits, the busiest first.",
+        "properties": {
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityBucket"
+            },
+            "maxItems": 32,
+            "title": "Buckets",
+            "type": "array"
+          },
+          "covered_seconds": {
+            "description": "How much of the window the sampler saw; less than `seconds` right after the process started.",
+            "minimum": 0.0,
+            "title": "Covered Seconds",
+            "type": "number"
+          },
+          "cpu_percent": {
+            "description": "The process's CPU, percent of one core over what was covered.",
+            "minimum": 0.0,
+            "title": "Cpu Percent",
+            "type": "number"
+          },
+          "heads": {
+            "items": {
+              "$ref": "#/components/schemas/HeadShare"
+            },
+            "maxItems": 5,
+            "title": "Heads",
+            "type": "array"
+          },
+          "seconds": {
+            "description": "How far the window reaches back.",
+            "enum": [
+              60,
+              300,
+              3600
+            ],
+            "title": "Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seconds",
+          "covered_seconds",
+          "cpu_percent"
+        ],
+        "title": "ActivityWindow",
+        "type": "object"
+      },
       "AdapterCandidate": {
         "description": "An adapter that can serve a capability, and the state of its connector.",
         "properties": {
@@ -8619,6 +8784,44 @@
         "title": "HeadRefresh",
         "type": "object"
       },
+      "HeadShare": {
+        "additionalProperties": false,
+        "description": "CPU time of the work one head asked for in a window.",
+        "properties": {
+          "cpu_percent": {
+            "description": "Percent of one core over the window; can exceed 100.",
+            "minimum": 0.0,
+            "title": "Cpu Percent",
+            "type": "number"
+          },
+          "head": {
+            "description": "The head the work came through.",
+            "enum": [
+              "mcp",
+              "rest",
+              "scheduler",
+              "cli",
+              "other"
+            ],
+            "title": "Head",
+            "type": "string"
+          },
+          "share": {
+            "description": "Fraction of the process's CPU time in the window, 0 to 1.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "head",
+          "cpu_percent",
+          "share"
+        ],
+        "title": "HeadShare",
+        "type": "object"
+      },
       "HealthReport": {
         "description": "All health checks, and the overall status: DOWN beats DEGRADED beats UP.",
         "properties": {
@@ -14652,6 +14855,165 @@
         "title": "PrerequisiteReport",
         "type": "object"
       },
+      "ProcessActivity": {
+        "additionalProperties": false,
+        "description": "One long-lived hz process: its facts, its three windows and its sampler.",
+        "properties": {
+          "facts": {
+            "$ref": "#/components/schemas/ProcessFacts"
+          },
+          "sampled_at": {
+            "description": "When the process last wrote its snapshot.",
+            "format": "date-time",
+            "title": "Sampled At",
+            "type": "string"
+          },
+          "sampler": {
+            "$ref": "#/components/schemas/SamplerState"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityWindow"
+            },
+            "maxItems": 3,
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "facts",
+          "sampler",
+          "sampled_at"
+        ],
+        "title": "ProcessActivity",
+        "type": "object"
+      },
+      "ProcessFacts": {
+        "additionalProperties": false,
+        "description": "What the operating system says about the process; read on request, not by the sampler.",
+        "properties": {
+          "children": {
+            "description": "Child processes, all levels.",
+            "minimum": 0.0,
+            "title": "Children",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The process name as the operating system shows it.",
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "open_files": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Open file descriptors, where the system says.",
+            "title": "Open Files"
+          },
+          "parent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The parent's process name only.",
+            "title": "Parent Name"
+          },
+          "parent_pid": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Pid"
+          },
+          "peak_rss_mb": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Peak resident memory, where the system says.",
+            "title": "Peak Rss Mb"
+          },
+          "pid": {
+            "exclusiveMinimum": 0.0,
+            "title": "Pid",
+            "type": "integer"
+          },
+          "role": {
+            "description": "Which hz process this is.",
+            "enum": [
+              "web",
+              "daemon",
+              "mcp",
+              "job"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "rss_mb": {
+            "description": "Resident memory now, in megabytes.",
+            "minimum": 0.0,
+            "title": "Rss Mb",
+            "type": "number"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "threads": {
+            "minimum": 0.0,
+            "title": "Threads",
+            "type": "integer"
+          },
+          "top_children": {
+            "description": "Names of the busiest children, never commands.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Top Children",
+            "type": "array"
+          },
+          "uptime_seconds": {
+            "minimum": 0.0,
+            "title": "Uptime Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "role",
+          "name",
+          "pid",
+          "started_at",
+          "uptime_seconds",
+          "threads",
+          "children",
+          "rss_mb"
+        ],
+        "title": "ProcessFacts",
+        "type": "object"
+      },
       "Profile": {
         "description": "Your profile as hz knows it, and what is still missing.",
         "properties": {
@@ -16442,6 +16804,50 @@
           "operation"
         ],
         "title": "RunOperation",
+        "type": "object"
+      },
+      "SamplerState": {
+        "additionalProperties": false,
+        "description": "How the sampler runs: its rate, its own cost and how exact its shares are.",
+        "properties": {
+          "interval_ms": {
+            "description": "Time between samples; 0 when paused or off.",
+            "minimum": 0.0,
+            "title": "Interval Ms",
+            "type": "integer"
+          },
+          "overhead_percent": {
+            "description": "The sampler's own CPU, percent of one core over 60 seconds.",
+            "minimum": 0.0,
+            "title": "Overhead Percent",
+            "type": "number"
+          },
+          "precision": {
+            "enum": [
+              "exact",
+              "estimated"
+            ],
+            "title": "Precision",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "slowed",
+              "paused",
+              "off"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "interval_ms",
+          "overhead_percent",
+          "precision"
+        ],
+        "title": "SamplerState",
         "type": "object"
       },
       "Scene": {
@@ -32767,6 +33173,70 @@
           }
         },
         "summary": "Run every module's health checks; exits with 1 if anything is down.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/doctor/activity": {
+      "get": {
+        "description": "Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.\n\nRaises:\n    HeinzelError: If the window is not 60, 300 or 3600 seconds.",
+        "operationId": "system_doctor_activity",
+        "parameters": [
+          {
+            "description": "How far back to look, in seconds: 60, 300 or 3600.",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": 300,
+              "description": "How far back to look, in seconds: 60, 300 or 3600.",
+              "title": "Window",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Show only the hz process with this process id.",
+            "in": "query",
+            "name": "pid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Show only the hz process with this process id.",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.",
         "tags": [
           "system"
         ]

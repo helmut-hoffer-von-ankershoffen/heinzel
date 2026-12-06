@@ -2209,7 +2209,7 @@ $ hz system [OPTIONS] COMMAND [ARGS]...
 * `connector`: (expert) Show whether each connector is...
 * `credential`: (expert) Store and check the credentials...
 * `daemon`: (expert) Run modules&#x27; jobs in the...
-* `doctor`: Run every module&#x27;s health checks; exits...
+* `doctor`: Check that Heinzelmännchen and its modules...
 * `expert`: Expert mode: list every command, or just...
 * `info`: (expert) Show versions, interpreter,...
 * `keep`: Keep a plugin from git at its installed...
@@ -3348,16 +3348,38 @@ $ hz system daemon uninstall [OPTIONS]
 
 ### `hz system doctor`
 
-Run every module&#x27;s health checks; exits with 1 if anything is down.
+Check that Heinzelmännchen and its modules are healthy.
 
 **Usage**:
 
 ```console
-$ hz system doctor [OPTIONS]
+$ hz system doctor [OPTIONS] COMMAND [ARGS]...
 ```
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `activity`: (expert) Show where the long-lived hz...
+
+#### `hz system doctor activity`
+
+(expert) Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
+
+**Usage**:
+
+```console
+$ hz system doctor activity [OPTIONS]
+```
+
+**Options**:
+
+* `--window <int>`: How far back to look, in seconds: 60, 300 or 3600.  [default: 300]
+* `--pid <int>`: Show only the hz process with this process id.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
