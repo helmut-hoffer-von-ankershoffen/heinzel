@@ -201,6 +201,41 @@ struct MenuBarQuickEntry: View {
     }
 }
 
+// MARK: - Countdown
+
+/// The menu bar item while the countdown window is put away: the icon with the time beside it.
+struct MenuBarCountdownLabel: View {
+    /// `CountdownModel.menuBarText`; nil shows the icon alone.
+    let countdown: String?
+    let status: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image("MenuBarIcon").renderingMode(.template)
+            if let countdown { Text(countdown).monospacedDigit() }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Heinzelmännchen, \(status)" + (countdown.map { ", countdown \($0)" } ?? ""))
+    }
+}
+
+/// The panel's way back to a put-away countdown window.
+struct MenuBarCountdownRow: View {
+    let countdown: String
+    let show: () -> Void
+
+    var body: some View {
+        Button(action: show) {
+            HStack {
+                Text(countdown).font(.title3.monospacedDigit().weight(.semibold))
+                Spacer(minLength: 0)
+                Text("Show countdown")
+            }
+        }
+        .accessibilityIdentifier("menuBarCountdownShow")
+    }
+}
+
 // MARK: - Calendar
 
 /// The footer calendar pane, drawn by the workspace's own web page in a small view that shares its session.

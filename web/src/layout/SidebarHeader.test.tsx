@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { everyday, shell, theme, themeList } from "@/test/fixtures";
+import { acmeTheme, config, everyday, shell, theme, themeList } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -63,5 +63,56 @@ describe("Sidebar header", () => {
     expect(within(navigation).getByRole("link", { name: "Heinzelmännchen" })).toContainElement(
       within(navigation).getByTestId("heinzel-team"),
     );
+  });
+
+  it.each([
+    ["on", true],
+    ["off", false],
+  ])("shows the theme's mark beside the team name only when asked (%s), once in each layout", async (_, asked) => {
+    mockApi({
+      ...shell,
+      "/api/system/expert": everyday,
+      "/api/system/theme/list": themeList("acme", [theme(), { ...acmeTheme, mark_beside_team_name: asked }]),
+      "/api/system/config/show": { ...config, settings: [{ section: "team", key: "name", value: "Test Team" }] },
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor");
+    const navigation = screen.getByRole("complementary", { name: "Main" });
+    const marks = () => navigation.querySelectorAll(`img[src="${acmeTheme.logo?.mark}"]`);
+    const brand = await within(navigation).findByRole("link", { name: "Test Team" });
+    await within(navigation).findByRole("button", { name: "Collapse navigation" });
+    await vi.waitFor(() => expect(marks()).toHaveLength(asked ? 1 : 0));
+    if (asked) expect(brand).toContainElement(marks()[0] as HTMLElement);
+    await expectAccessible(navigation);
+    await user.click(within(navigation).getByRole("button", { name: "Collapse navigation" }));
+    expect(marks()).toHaveLength(1);
+    expect(within(navigation).getByRole("button", { name: "Expand navigation" })).toContainElement(
+      marks()[0] as HTMLElement,
+    );
+  });
+
+  it("shows the mark once in the phone's navigation drawer", async () => {
+    const width = window.innerWidth;
+    vi.stubGlobal("heinzelDesktop", { mobileWorkspace: true });
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    try {
+      mockApi({
+        ...shell,
+        "/api/system/expert": everyday,
+        "/api/system/theme/list": themeList("acme", [theme(), { ...acmeTheme, mark_beside_team_name: true }]),
+        "/api/system/config/show": { ...config, settings: [{ section: "team", key: "name", value: "Test Team" }] },
+      });
+      const user = userEvent.setup();
+      renderAt("/doctor");
+      await user.click(screen.getByRole("button", { name: "Open navigation" }));
+      const drawer = await screen.findByRole("dialog", { name: "Main" });
+      const brand = await within(drawer).findByRole("link", { name: "Test Team" });
+      const marks = () => document.querySelectorAll(`img[src="${acmeTheme.logo?.mark}"]`);
+      await vi.waitFor(() => expect(marks()).toHaveLength(1));
+      expect(brand).toContainElement(marks()[0] as HTMLElement);
+    } finally {
+      vi.unstubAllGlobals();
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    }
   });
 });

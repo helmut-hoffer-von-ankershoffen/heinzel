@@ -6,6 +6,7 @@ for `ProfileService` by type to learn who is acting.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.org._attention_service",
     "heinzel.modules.org._reminder_service",
     "heinzel.modules.org._reminder_worker",
 ]
@@ -21,18 +22,22 @@ from heinzel import (
     Calendar,
     Check,
     ConfigEditor,
+    Event,
     HeinzelError,
     JobInactive,
     Kernel,
+    Mail,
+    MailDraft,
     Module,
     NoticeKind,
     Notifications,
     Prompter,
     Status,
 )
-from heinzel.kernel import CapabilityView, DaemonAttestation
+from heinzel.kernel import CapabilityView, DaemonAttestation, Requirement
 from heinzel.modules.org._agenda import (
     CALENDAR,
+    CALENDAR_WRITE,
     Agenda,
     CalendarSelection,
     CalendarWeek,
@@ -41,6 +46,8 @@ from heinzel.modules.org._agenda import (
     read_week,
     status_item,
 )
+from heinzel.modules.org._attention_drafts import Draft, Writes
+from heinzel.modules.org._attention_service import countdown_enabled, read_events, serve_act, serve_read
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
@@ -59,6 +66,7 @@ from heinzel.modules.org._reminder_service import uninstall as uninstall_reminde
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
 from heinzel.modules.org._sync import SyncItem, SyncReport, SyncService, render_sync
+from heinzel.services.core._attention import AttentionAnswer, AttentionRead, CalendarEvents
 
 
 def render_agenda(agenda: Agenda) -> RenderableType:
@@ -178,6 +186,85 @@ def calendar_reminders_status(notifications: Notifications, kernel: Kernel) -> C
     )
 
 
+# The meeting countdown. No head exposes these: the web head's own routes call them, behind the widget credential to
+# read and a device's signed request to act. The events are a read of their own, so the calendar stays optional.
+@module.operation(
+    name="attention-events",
+    private=True,
+    heads=set(),
+    requires=["calendar:read"],
+    optional=True,
+    health_feature="attention_countdown",
+)
+def attention_events(calendar: Calendar, view: CapabilityView) -> CalendarEvents:
+    """The calendar events around now, for the meeting countdown."""
+    return read_events(calendar, view)
+
+
+MAIL_WRITE = Requirement.parse("mail:write")
+
+
+def _writes(view: CapabilityView) -> Writes:
+    """Which writes an approved countdown draft could use now; an act needing another one is not offered."""
+    return Writes(mail=view.serves(MAIL_WRITE)[1] is None, calendar=view.serves(CALENDAR_WRITE)[1] is None)
+
+
+@module.operation(private=True, heads=set())
+def attention(kernel: Kernel, view: CapabilityView) -> AttentionRead:
+    """The meeting countdown to show now, if any."""
+    return serve_read(lambda: kernel.call(attention_events), _writes(view))
+
+
+@module.operation(name="attention-act", read_only=False, private=True, heads=set(), agents="never")
+def attention_act(
+    kernel: Kernel,
+    view: CapabilityView,
+    body: Annotated[str, Field(max_length=2048, description="The signed request body, JSON.")],
+) -> AttentionAnswer:
+    """Answer the meeting countdown; a message or a decline only for a draft the person approved."""
+
+    def deliver(draft: Draft) -> bool:
+        if draft.effect == "decline":
+            return kernel.call(attention_decline, event=draft.event).response == "declined"
+        if draft.address is None:
+            return False
+        sent = kernel.call(attention_send, to=draft.address, subject=draft.subject, text=draft.text)
+        return bool(sent)
+
+    return serve_act(lambda: kernel.call(attention_events), body, _writes(view), deliver)
+
+
+# What an approved countdown draft does, each with only the write it needs. Only `attention-act` calls them, after
+# the person's signed approval of the exact draft; no head or agent reaches them.
+@module.operation(
+    name="attention-send",
+    read_only=False,
+    private=True,
+    heads=set(),
+    agents="never",
+    requires=["mail:write"],
+    health_feature="attention_countdown",
+)
+def attention_send(mail: Mail, to: str, subject: str, text: str) -> str:
+    """Send the approved countdown message to the meeting's organiser; the sent message's id."""
+    drafted = mail.create_draft(MailDraft(to=[to], subject=subject, text=text))
+    return mail.send_draft(drafted.id, drafted.content.message.id).id
+
+
+@module.operation(
+    name="attention-decline",
+    read_only=False,
+    private=True,
+    heads=set(),
+    agents="never",
+    requires=["calendar:write"],
+    health_feature="attention_countdown",
+)
+def attention_decline(calendar: Calendar, event: str) -> Event:
+    """Decline the approved meeting; its organiser hears from the calendar."""
+    return calendar.respond(event, "declined")
+
+
 # Reminders as a task of the resident background service (ADR 0169): it runs 0126's worker cycle under the same
 # consent and maintenance locks, and retires the separate worker unit for this profile when that is unchanged.
 @module.job(resident=True, name="calendar-reminders")
@@ -192,7 +279,9 @@ def calendar_reminders(kernel: Kernel, notifications: Notifications, view: Capab
         return JobInactive(
             reason="The separate reminder service was changed outside Heinzel and still runs; doctor names it."
         )
-    run_reminders(WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected)), notifications)
+    run_reminders(
+        WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected), countdown_enabled), notifications
+    )
     return None
 
 
@@ -203,7 +292,9 @@ def calendar_reminder_worker(kernel: Kernel) -> None:
     with lifecycle(selected):
         verify_binding()
         notifications = kernel.resolve(Notifications)
-    run_reminders(WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected)), notifications)
+    run_reminders(
+        WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected), countdown_enabled), notifications
+    )
 
 
 @module.operation(heads={"cli", "mcp", "web"}, requires=["calendar:read"], optional=True)

@@ -133,7 +133,7 @@ buttons, like the rest of the navigation.
 
 A favicon is the icon the page itself named (`page-favicon-updated`): the desktop reads it inside the guest partition,
 under the same public-HTTPS rule and proxy as the page, reduces it to a 32-pixel PNG and keeps it per origin for its
-tabs. For the origin of a bookmark the page hands that small image to hz, which checks it and caches it per origin in
+tabs. An SVG icon is drawn to that PNG by the guest, in an isolated world, as an image, where it runs nothing. For the origin of a bookmark the page hands that small image to hz, which checks it and caches it per origin in
 the cache directory. For a bookmarked origin with no icon yet, the navigation asks hz to fetch it from the site itself
 (`fetch-favicons`, web head only, a few origins per call): hz resolves the host, connects only to public addresses,
 reads the page's named icon or `/favicon.ico` over HTTPS with no cookies or referrer, bounded in time and size, and

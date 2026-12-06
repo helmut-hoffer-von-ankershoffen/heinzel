@@ -156,7 +156,7 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list]
+        notification.request.content.userInfo["attention"] == nil ? [.banner, .list] : [.banner, .list, .sound]
     }
 
     nonisolated func userNotificationCenter(
@@ -166,6 +166,13 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
             await MainActor.run { PushNotifications.shared.respond(push) }
             return
         }
+        #if os(iOS)
+        if let object = response.notification.request.content.userInfo["attention"] as? String {
+            _ = await AttentionPhone.shared?.respond(
+                identifier: response.notification.request.identifier, action: response.actionIdentifier, object: object)
+            return
+        }
+        #endif
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let scope = response.notification.request.content.userInfo["workspace"] as? String,
               let path = response.notification.request.content.userInfo["path"] as? String else { return }

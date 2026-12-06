@@ -833,6 +833,29 @@ test("the app's decoder reduces any icon to a small PNG and refuses what it cann
   assert.equal((await f.invoke({ action: "state" })).tabs[0].favicon, null);
 });
 
+test("an SVG icon is drawn by the guest as an image into a PNG, and runs nothing", async () => {
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>steal()</script></svg>');
+  const f = await withIcon(() => iconResponse(svg, "image/svg+xml; charset=utf-8"));
+  const calls = [];
+  let answer = PNG_URL;
+  f.views[0].webContents.executeJavaScriptInIsolatedWorld = async (world, scripts) => {
+    calls.push([world, scripts[0].code]);
+    return answer;
+  };
+  await f.icon(["https://example.com/mark.svg"]);
+  assert.equal((await f.invoke({ action: "state" })).tabs[0].favicon, PNG_URL);
+  const [[world, code]] = calls;
+  assert.notEqual(world, 0);
+  assert.notEqual(world, 999);
+  // Only ever an image source: the markup itself never becomes part of the script or the page.
+  assert.ok(code.includes(`image.src = "data:image/svg+xml;base64,${svg.toString("base64")}"`));
+  assert.ok(!code.includes("steal"));
+  await f.invoke({ action: "clear" });
+  answer = "data:text/html;base64,AAAA";
+  await f.icon(["https://example.com/mark.svg"]);
+  assert.equal((await f.invoke({ action: "state" })).tabs[0].favicon, null);
+});
+
 test("a chunked icon body without a length is cancelled at the cap, not buffered", async () => {
   let pulled = 0, cancelled = false;
   const endless = () => new Response(new ReadableStream({

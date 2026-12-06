@@ -3539,7 +3539,8 @@ $ hz system notify [OPTIONS] COMMAND [ARGS]...
 * `install`: (expert) Install the native notifier...
 * `list`: (expert) Show the latest notices, whether...
 * `push`: (expert) Show whether notices are also...
-* `push-unregister`: (expert) Stop pushing to a device: forget...
+* `push-allow`: (expert) Let a removed device register for...
+* `push-unregister`: (expert) Remove a device: forget it here...
 * `resolve`: (expert) Resolve shown notices whose...
 * `settings`: (expert) Open the system&#x27;s notification...
 * `test`: (expert) Record a test notice, report each...
@@ -3647,9 +3648,29 @@ $ hz system notify push [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+#### `hz system notify push-allow`
+
+(expert) Let a removed device register for pushes again.
+
+**Usage**:
+
+```console
+$ hz system notify push-allow [OPTIONS] {device}
+```
+
+**Arguments**:
+
+* `device <str>`: The removed device&#x27;s id, from `push`.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 #### `hz system notify push-unregister`
 
-(expert) Stop pushing to a device: forget it here and at the relay.
+(expert) Remove a device: forget it here and at the relay, and refuse it until `push-allow`.
 
 **Usage**:
 
@@ -3663,6 +3684,7 @@ $ hz system notify push-unregister [OPTIONS] {device}
 
 **Options**:
 
+* `--own / --no-own`: The device switched itself off: forget it without refusing its id later.  [default: no-own]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

@@ -1,0 +1,801 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+
+// MARK: - What the window is wired to
+
+/// One workspace's countdown route with the credential that reads it.
+struct CountdownConnection: Sendable {
+    let client: AttentionClient
+    let token: String
+    let workspaceID: String
+}
+
+struct CountdownWiring {
+    /// The selected workspace, or nil while there is none or the feature is off.
+    var connection: @MainActor () async -> CountdownConnection?
+    /// The device's action key, or nil while this Mac has none; then no act is sent.
+    var signer: @MainActor () async -> DeviceActionSigner?
+    var open: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+}
+
+// MARK: - Form and place
+
+enum CountdownForm: String, CaseIterable {
+    /// Small under the menu bar item.
+    case pill
+    case grown
+    case top
+    case centre
+    /// Joined, ended, declined or missed: one quiet line.
+    case done
+
+    /// `opened` is a pill the person opened, by tapping it or one of its choices.
+    static func of(_ object: AttentionObject, _ shown: AttentionPresentation, now: Date, opened: Bool) -> Self {
+        guard shown.live else { return .done }
+        let form: Self
+        if object.quiet == true {
+            form = .pill
+        } else if object.mode == .going {
+            let start = Double(object.nextStart ?? object.target)
+            form = now.timeIntervalSince1970 >= start - 60 ? .grown : .pill
+        } else if shown.stage == 0 {
+            form = .pill
+        } else if shown.stage == 1 {
+            form = .grown
+        } else {
+            form = shown.stage == 2 || object.mode != .free ? .top : .centre
+        }
+        return form == .pill && opened ? .grown : form
+    }
+
+    /// Fixed width, or nil for as wide as the content.
+    var width: CGFloat? {
+        switch self {
+        case .pill, .done: nil
+        case .grown: 330
+        case .top, .centre: 400
+        }
+    }
+
+    static let margin: CGFloat = 8
+
+    /// Screen coordinates, origin bottom left. `anchor` is the middle of the menu bar item, when known.
+    func frame(size: CGSize, visible: CGRect, anchor: CGFloat?) -> CGRect {
+        let margin = Self.margin
+        let x: CGFloat
+        var y = visible.maxY - margin - size.height
+        switch self {
+        case .pill, .grown, .done:
+            let wanted = anchor.map { $0 - size.width / 2 } ?? visible.maxX - margin - size.width
+            x = min(max(wanted, visible.minX + margin), visible.maxX - margin - size.width)
+        case .top:
+            x = visible.midX - size.width / 2
+        case .centre:
+            x = visible.midX - size.width / 2
+            y = visible.midY - size.height / 2
+        }
+        return CGRect(origin: CGPoint(x: x.rounded(), y: y.rounded()), size: size)
+    }
+}
+
+/// The Heinzel's wink and wiggle at one instant; with reduced motion he holds one winking, tilted pose.
+struct CountdownMotion: Equatable {
+    var eye: CGFloat = 1
+    var degrees: Double = 0
+
+    init(time: TimeInterval, wink: Bool, wiggle: Bool, reduced: Bool) {
+        if wink {
+            let phase = time.truncatingRemainder(dividingBy: 2.2) / 2.2
+            if reduced || (phase >= 0.72 && phase <= 0.86) { eye = 0.12 }
+        }
+        if wiggle { degrees = reduced ? -9 : 11 * sin(time * .pi / 0.34) }
+    }
+
+    static func size(stage: Int) -> CGFloat { [22, 30, 36, 46, 50, 50][stage] }
+}
+
+// MARK: - Model
+
+/// The choices that replace the one button row.
+enum CountdownChoice: Equatable { case hide, late, extend, decline }
+
+@MainActor @Observable
+final class CountdownModel {
+    private(set) var object: AttentionObject?
+    private(set) var now: Date
+    private(set) var choice: CountdownChoice?
+    private(set) var minutes = 1
+    /// The message hz prepared for the open choice; nothing is sent until `send`.
+    private(set) var draft: AttentionDraft?
+    private(set) var busy = false
+    private(set) var problem: String?
+    private(set) var opened = false
+    private(set) var hiddenAt: Date?
+    var locked = false
+    var inCall = false
+
+    private let wiring: CountdownWiring
+    private let clock: () -> Date
+    private var request = 0
+    private var pendingMute: Bool?
+
+    init(wiring: CountdownWiring, clock: @escaping () -> Date = Date.init) {
+        self.wiring = wiring
+        self.clock = clock
+        now = clock()
+    }
+
+    /// hz serves nothing 15 minutes after a target. One still held a minute later is one hz could not take back:
+    /// the Mac slept, or hz can't be reached.
+    static let stale: TimeInterval = 16 * 60
+
+    func tick() {
+        now = clock()
+        if let object, now.timeIntervalSince1970 >= Double(object.target) + Self.stale { apply(nil) }
+        if hiddenAt != nil && !hiddenUntilNextStep { hiddenAt = nil }
+    }
+
+    var presentation: AttentionPresentation? {
+        guard var object else { return nil }
+        if let pendingMute { object = object.with(muted: pendingMute) }
+        return AttentionPresentation(object, now: now, macLocked: locked)
+    }
+
+    var muted: Bool { pendingMute ?? object?.muted ?? false }
+
+    var form: CountdownForm? {
+        guard let object, let presentation else { return nil }
+        return .of(object, presentation, now: now, opened: opened || choice != nil)
+    }
+
+    /// The Heinzel grows with the stage; for an invitation not yet answered he stays small and still.
+    var heinzel: CGFloat {
+        guard let object, let shown = presentation, shown.live, object.mode != .going, object.quiet != true else { return 22 }
+        return CountdownMotion.size(stage: shown.stage)
+    }
+
+    private var hiddenUntilNextStep: Bool {
+        guard let hiddenAt, let object else { return false }
+        return !AttentionPresentation.alertOffsets.contains { offset in
+            let step = Date(timeIntervalSince1970: TimeInterval(object.target + offset * 60))
+            return step > hiddenAt && step <= now
+        }
+    }
+
+    /// Live, but put away: the menu bar item counts instead.
+    var away: Bool {
+        guard let object, presentation?.live == true else { return false }
+        return object.skip || hiddenUntilNextStep
+    }
+
+    var windowShown: Bool { object != nil && !locked && !away }
+
+    /// The countdown beside the menu bar icon while the window is put away.
+    var menuBarText: String? { away ? presentation?.countdown : nil }
+
+    func apply(_ next: AttentionObject?) {
+        if next?.id != object?.id {
+            hiddenAt = nil
+            opened = false
+            problem = nil
+            dismiss()
+        }
+        object = next
+        if presentation?.live != true { dismiss() }
+    }
+
+    // MARK: Local choices
+
+    func toggleOpen() {
+        opened.toggle()
+        if !opened { dismiss() }
+    }
+
+    /// The x button: the two choices at once, again to close them.
+    func close() {
+        if choice == .hide { dismiss() } else { dismiss(); choice = .hide }
+    }
+
+    func hideUntilNextStep() {
+        hiddenAt = now
+        opened = false
+        dismiss()
+    }
+
+    /// From the menu bar: bring a put-away window back.
+    func show() async {
+        hiddenAt = nil
+        if let object, object.skip { await act(.skip(object, on: false)) }
+    }
+
+    func dismiss() {
+        choice = nil
+        draft = nil
+        minutes = 1
+        request += 1
+    }
+
+    // MARK: Acts
+
+    func skip() async {
+        guard let object else { return }
+        dismiss()
+        await act(.skip(object, on: true))
+    }
+
+    func toggleMute() async {
+        guard let object, pendingMute == nil else { return }
+        let next = !object.muted
+        pendingMute = next
+        await act(.mute(object, on: next))
+        pendingMute = nil
+    }
+
+    func goNext() async { if let object { await act(.goNext(object)) } }
+    func ended() async { if let object { await act(.ended(object)) } }
+
+    func join() async {
+        guard let object else { return }
+        if let url = object.next?.joinURL { wiring.open(url) }
+        await act(.join(object))
+    }
+
+    /// Opens a preview; where somebody would be told, hz's draft is fetched first. Nothing is sent.
+    func preview(_ next: CountdownChoice) async {
+        dismiss()
+        choice = next
+        await fetchDraft()
+    }
+
+    func pick(_ value: Int) async {
+        minutes = value
+        draft = nil
+        request += 1
+        await fetchDraft()
+    }
+
+    /// Whether the open choice tells somebody, so only hz's previewed draft may be sent.
+    var tells: Bool {
+        switch choice {
+        case .late, .decline: true
+        // hz offers `gonext` exactly while a next meeting with somebody to tell follows.
+        case .extend: object?.allows(.gonext) == true
+        case .hide, nil: false
+        }
+    }
+
+    private func fetchDraft() async {
+        guard tells, let object, let choice else { return }
+        let action: AttentionAction = switch choice {
+        case .late: .late(object, minutes: minutes)
+        case .decline: .decline(object)
+        default: .extend(object, minutes: minutes)
+        }
+        let asked = request
+        let response = await act(action)
+        if asked == request { draft = response?.draft }
+    }
+
+    /// Sends the previewed draft, or extends at once where nobody is told.
+    func send() async {
+        guard let object, choice != nil else { return }
+        if !tells {
+            if choice == .extend { await act(.extend(object, minutes: minutes)) }
+            if problem == nil { dismiss() }
+            return
+        }
+        guard let draft, !busy else { return }
+        busy = true
+        defer { busy = false }
+        let asked = request
+        guard let response = await act(.approve(object, draft)) else { return }
+        // A choice made meanwhile is not this one's to close.
+        guard asked == request else { return }
+        if response.confirms(draft) { dismiss() } else { problem = "Not confirmed. Check, then choose again." }
+    }
+
+    @discardableResult
+    private func act(_ action: AttentionAction) async -> AttentionResponse? {
+        problem = nil
+        guard let connection = await wiring.connection(), let signer = await wiring.signer() else {
+            problem = "This Mac can't answer yet."
+            return nil
+        }
+        switch await connection.client.act(action, signer: signer) {
+        case .done(let response):
+            apply(response.object)
+            return response
+        case .stale(let response):
+            apply(response.object)
+            // A draft is for one revision only.
+            dismiss()
+            problem = "It changed. Choose again."
+        case .notSent(let response):
+            apply(response.object)
+            // hz keeps the draft: it stays on screen, to be sent again or cancelled.
+            draft = response.draft ?? draft
+            problem = response.error ?? "Not sent."
+        case .unknown:
+            await refresh()
+        case .refused:
+            problem = "hz refused that."
+            await refresh()
+        case .unconfirmed:
+            problem = "Not confirmed. Check, then choose again."
+            await refresh()
+        }
+        return nil
+    }
+
+    /// Reads once. Offline keeps what is shown, since the clock still counts.
+    func refresh() async {
+        guard let connection = await wiring.connection() else { return apply(nil) }
+        switch await connection.client.read(token: connection.token, workspaceID: connection.workspaceID) {
+        case .received(let response): apply(response.object)
+        case .off, .rejected: apply(nil)
+        case .unavailable: break
+        }
+    }
+}
+
+extension AttentionObject {
+    fileprivate func with(muted: Bool) -> AttentionObject {
+        AttentionObject(id: id, rev: rev, mode: mode, target: target, nextStart: nextStart, current: current,
+                        next: next, speaker: speaker, told: told, muted: muted, skip: skip, quiet: quiet, done: done, can: can)
+    }
+}
+
+// MARK: - The Heinzel
+
+struct CountdownHeinzel: View {
+    let size: CGFloat
+    let hat: Color
+    var motion = CountdownMotion(time: 0, wink: false, wiggle: false, reduced: false)
+
+    var body: some View {
+        Canvas { context, canvas in
+            context.scaleBy(x: canvas.width / 40, y: canvas.height / 44)
+            var cap = Path()
+            cap.move(to: CGPoint(x: 22, y: 1))
+            cap.addCurve(to: CGPoint(x: 34, y: 22), control1: CGPoint(x: 24, y: 9), control2: CGPoint(x: 30, y: 16))
+            cap.addLine(to: CGPoint(x: 6, y: 22))
+            cap.addCurve(to: CGPoint(x: 22, y: 1), control1: CGPoint(x: 11, y: 17), control2: CGPoint(x: 17, y: 10))
+            context.fill(cap, with: .color(hat))
+            context.fill(Path(roundedRect: CGRect(x: 4.5, y: 20, width: 31, height: 4.5), cornerRadius: 2.2), with: .color(hat))
+            let skin = Color(red: 0.95, green: 0.79, blue: 0.65)
+            context.fill(Path(ellipseIn: CGRect(x: 11, y: 19, width: 18, height: 18)), with: .color(skin))
+            var beard = Path()
+            beard.move(to: CGPoint(x: 10.6, y: 29))
+            beard.addCurve(to: CGPoint(x: 20, y: 43.6), control1: CGPoint(x: 11, y: 40), control2: CGPoint(x: 17, y: 43.6))
+            beard.addCurve(to: CGPoint(x: 29.4, y: 29), control1: CGPoint(x: 23, y: 43.6), control2: CGPoint(x: 29, y: 40))
+            beard.addCurve(to: CGPoint(x: 10.6, y: 29), control1: CGPoint(x: 26, y: 32.6), control2: CGPoint(x: 14, y: 32.6))
+            context.fill(beard, with: .color(.white))
+            let eye = Color(red: 0.11, green: 0.14, blue: 0.19)
+            context.fill(Path(ellipseIn: CGRect(x: 14.5, y: 25.1, width: 3, height: 3.8)), with: .color(eye))
+            context.fill(Path(ellipseIn: CGRect(x: 22.5, y: 27 - 1.9 * motion.eye, width: 3, height: 3.8 * motion.eye)),
+                         with: .color(eye))
+            context.fill(Path(ellipseIn: CGRect(x: 17.5, y: 28.1, width: 5, height: 5)),
+                         with: .color(Color(red: 0.89, green: 0.61, blue: 0.47)))
+        }
+        .frame(width: size, height: size * 1.1)
+        .rotationEffect(.degrees(motion.degrees), anchor: UnitPoint(x: 0.5, y: 0.9))
+        .accessibilityHidden(true)
+    }
+}
+
+extension Color {
+    /// `#rrggbb` as hz names a hat; anything else is the default hat.
+    static func countdownHat(_ hex: String) -> Color {
+        let value = hex.count == 7 && hex.hasPrefix("#") ? UInt32(hex.dropFirst(), radix: 16) : nil
+        return countdown(value ?? 0x0F766E)
+    }
+
+    fileprivate static func countdown(_ rgb: UInt32) -> Color {
+        Color(red: Double(rgb >> 16 & 255) / 255, green: Double(rgb >> 8 & 255) / 255, blue: Double(rgb & 255) / 255)
+    }
+}
+
+private struct CountdownPalette {
+    let glass, ink, sub, button, edge: Color
+    static let amber = Color.countdown(0xF59E0B)
+    static let red = Color.countdown(0xE5484D)
+
+    init(_ scheme: ColorScheme) {
+        let dark = scheme == .dark
+        glass = .countdown(dark ? 0x2B2E35 : 0xF4F5F8)
+        ink = .countdown(dark ? 0xF1F2F4 : 0x1B1D22)
+        sub = .countdown(dark ? 0xA9AEB9 : 0x5D6370)
+        button = .countdown(dark ? 0x3D414A : 0xDCDFE6)
+        edge = .countdown(dark ? 0x4B505B : 0xB9BEC8)
+    }
+}
+
+private struct CountdownButtonStyle: ButtonStyle {
+    let fill: Color
+    let text: Color
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13.5, weight: .semibold))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .padding(.horizontal, 8)
+            .foregroundStyle(text)
+            .background(fill, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+private struct AnyInsettableShape: InsettableShape {
+    private let draw: @Sendable (CGRect) -> Path
+    private let inset: @Sendable (CGFloat) -> AnyInsettableShape
+
+    init<S: InsettableShape>(_ shape: S) {
+        draw = { shape.path(in: $0) }
+        inset = { AnyInsettableShape(shape.inset(by: $0)) }
+    }
+
+    func path(in rect: CGRect) -> Path { draw(rect) }
+    func inset(by amount: CGFloat) -> AnyInsettableShape { inset(amount) }
+}
+
+// MARK: - The window's content
+
+struct CountdownView: View {
+    let model: CountdownModel
+    /// Fixes the animation instant for snapshots.
+    var still: TimeInterval?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var systemReducesMotion
+    var reducesMotion: Bool?
+
+    private var palette: CountdownPalette { CountdownPalette(scheme) }
+    private var reduced: Bool { reducesMotion ?? systemReducesMotion }
+
+    var body: some View {
+        if let object = model.object, let shown = model.presentation, let form = model.form {
+            let moving = still == nil && !reduced && shown.live && object.mode != .going
+                && (shown.stage >= 1 || shown.macSound == .ringOnce || shown.macSound == .ringRepeating)
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { timeline in
+                surface(object, shown, form, time: still ?? timeline.date.timeIntervalSinceReferenceDate)
+            }
+        }
+    }
+
+    private func surface(_ object: AttentionObject, _ shown: AttentionPresentation, _ form: CountdownForm,
+                         time: TimeInterval) -> some View {
+        let ringing = shown.live && !model.inCall && (shown.macSound == .ringOnce || shown.macSound == .ringRepeating)
+        // Just under half the height: a full capsule leaves stray strokes at its ends.
+        let small = form == .pill || form == .done
+        let shape = small ? AnyInsettableShape(RoundedRectangle(cornerRadius: 18, style: .circular)) : AnyInsettableShape(RoundedRectangle(cornerRadius: 20))
+        let glow = small ? AnyInsettableShape(RoundedRectangle(cornerRadius: 23, style: .circular)) : AnyInsettableShape(RoundedRectangle(cornerRadius: 25))
+        let border: Color = shown.colour == .red ? CountdownPalette.red
+            : shown.colour == .amber ? CountdownPalette.amber : palette.edge
+        return content(object, shown, form, time: time)
+            .foregroundStyle(palette.ink)
+            .padding(form == .centre ? 14 : form == .pill || form == .done ? 5 : 10)
+            .frame(width: form.width)
+            .fixedSize(horizontal: form.width == nil, vertical: true)
+            .background(palette.glass, in: shape)
+            .overlay { shape.strokeBorder(border, lineWidth: shown.colour == .none ? 1 : 2) }
+            .overlay {
+                if ringing {
+                    // The glow pulses once a second; with reduced motion it stays.
+                    glow
+                        .strokeBorder(CountdownPalette.amber.opacity(reduced ? 0.75 : 0.75 * abs(sin(time * .pi))), lineWidth: 5)
+                        .padding(-5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .padding(6)
+            .privacySensitive()
+    }
+
+    @ViewBuilder private func content(_ object: AttentionObject, _ shown: AttentionPresentation, _ form: CountdownForm,
+                                      time: TimeInterval) -> some View {
+        let gnome = CountdownHeinzel(
+            size: model.heinzel,
+            hat: .countdownHat(object.speaker.hat),
+            motion: CountdownMotion(time: time, wink: model.heinzel > 22 && shown.stage >= 1,
+                                    wiggle: model.heinzel > 22 && shown.stage >= 3, reduced: reduced))
+        let digits = Text(shown.countdown)
+            .font(.system(size: form == .centre ? 30 : form == .pill ? 15 : 20, weight: .semibold, design: .monospaced))
+            .foregroundStyle(shown.colour == .red ? CountdownPalette.red
+                : shown.colour == .amber ? CountdownPalette.amber : palette.ink)
+            .fixedSize()
+        switch form {
+        case .done:
+            HStack(spacing: 8) {
+                gnome
+                Text(shown.line).font(.system(size: 12.5)).fixedSize()
+            }
+            .padding(.trailing, 8)
+        case .pill:
+            HStack(spacing: 4) {
+                Button { model.toggleOpen() } label: {
+                    HStack(spacing: 6) { gnome; digits }.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open countdown, \(shown.countdown)")
+                icons
+            }
+        case .grown, .top, .centre:
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 6) {
+                    Button { model.toggleOpen() } label: {
+                        HStack(spacing: 9) {
+                            gnome
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("\(Text(object.speaker.name).bold()) · \(shown.line)")
+                                    .font(.system(size: 13.5))
+                                Text(shown.detail).font(.system(size: 12)).foregroundStyle(palette.sub)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            digits
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    icons
+                }
+                if let choice = model.choice {
+                    choices(choice, object, shown)
+                } else {
+                    row(object)
+                }
+                if let problem = model.problem {
+                    Text(problem).font(.system(size: 12)).foregroundStyle(palette.sub)
+                }
+            }
+        }
+    }
+
+    private var icons: some View {
+        HStack(spacing: 4) {
+            icon(model.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", label: model.muted ? "Unmute" : "Mute",
+                 on: model.muted) { Task { await model.toggleMute() } }
+            icon("xmark", label: "Hide", on: false) { model.close() }
+        }
+    }
+
+    private func icon(_ symbol: String, label: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(on ? Color.countdown(0x201300) : palette.ink)
+                .frame(width: 30, height: 30)
+                .background(on ? CountdownPalette.amber : palette.button, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    private enum Weight { case plain, go, warn }
+
+    private func button(_ title: String, _ weight: Weight = .plain, enabled: Bool = true,
+                        action: @escaping () async -> Void) -> some View {
+        let hat = Color.countdownHat(model.object?.speaker.hat ?? "")
+        return Button(title) { Task { await action() } }
+            .buttonStyle(CountdownButtonStyle(
+                fill: weight == .go ? hat : weight == .warn ? CountdownPalette.red : palette.button,
+                text: weight == .plain ? palette.ink : .white))
+            .disabled(!enabled || model.busy)
+    }
+
+    /// The one button row; only what hz offers.
+    private func row(_ object: AttentionObject) -> some View {
+        let before = object.mode == .free
+        let opens = Double(object.nextStart ?? object.target) - 60
+        return HStack(spacing: 6) {
+            if (before || object.mode == .going) && object.allows(.join) {
+                button("Join", .go) { await model.join() }
+            } else if object.mode == .going && model.now.timeIntervalSince1970 < opens {
+                Text("Join opens at \(Date(timeIntervalSince1970: opens).formatted(date: .omitted, time: .shortened))")
+                    .font(.system(size: 12.5)).foregroundStyle(palette.sub)
+                    .frame(maxWidth: .infinity, minHeight: 36)
+            }
+            if before {
+                if object.allows(.late) { button("Running late") { await model.preview(.late) } }
+                if object.allows(.decline) { button("Can't attend") { await model.preview(.decline) } }
+            }
+            if object.mode == .meetNone && object.allows(.ended) { button("Ended", .go) { await model.ended() } }
+            if object.mode == .meetFollow && object.allows(.gonext) { button("Go to next", .go) { await model.goNext() } }
+            // A meeting with nobody to tell has no next one to go to.
+            if object.mode == .meetFollow && !object.allows(.gonext) && object.allows(.ended) {
+                button("Ended", .go) { await model.ended() }
+            }
+            if (object.mode == .meetNone || object.mode == .meetFollow) && object.allows(.extend) {
+                button(object.mode == .meetFollow ? "Stay longer" : "Extend") { await model.preview(.extend) }
+            }
+        }
+    }
+
+    @ViewBuilder private func choices(_ choice: CountdownChoice, _ object: AttentionObject,
+                                      _ shown: AttentionPresentation) -> some View {
+        let next = object.next?.title ?? "(no title)"
+        let follow = object.mode == .meetFollow
+        switch choice {
+        case .hide:
+            HStack(spacing: 6) {
+                button("Until next step") { model.hideUntilNextStep() }
+                if object.allows(.skip) { button("Not for this event") { await model.skip() } }
+            }
+        case .late, .extend:
+            VStack(alignment: .leading, spacing: 7) {
+                Text(choice == .late ? "Running late by" : follow ? "Stay longer by" : "Extend by")
+                    .font(.system(size: 13.5, weight: .semibold))
+                HStack(spacing: 6) {
+                    ForEach(AttentionAction.minuteChoices, id: \.self) { value in
+                        Button("\(value)") { Task { await model.pick(value) } }
+                            .buttonStyle(CountdownButtonStyle(fill: model.minutes == value ? palette.ink : palette.button,
+                                                              text: model.minutes == value ? palette.glass : palette.ink))
+                            .accessibilityAddTraits(model.minutes == value ? .isSelected : [])
+                    }
+                    Text("min").font(.system(size: 12.5)).foregroundStyle(palette.sub)
+                }
+                if model.tells {
+                    message(model.draft.map { Self.heading($0) } ?? "Preview", model.draft?.text ?? waiting)
+                } else {
+                    let end = max(Double(object.target), model.now.timeIntervalSince1970) + Double(model.minutes * 60)
+                    message("Nobody is told", "New end \(Date(timeIntervalSince1970: end).formatted(date: .omitted, time: .shortened)). The countdown starts again.")
+                }
+                HStack(spacing: 6) {
+                    button(choice == .late ? "Send" : follow && model.tells ? "Send and extend" : "Extend", .go,
+                           enabled: !model.tells || model.draft != nil) { await model.send() }
+                    button("Cancel") { model.dismiss() }
+                }
+            }
+        case .decline:
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Decline \(next)?").font(.system(size: 13.5, weight: .semibold))
+                message("Your calendar answers \"declined\"." + (model.draft.map { " To \($0.to):" } ?? ""),
+                        model.draft?.text ?? waiting)
+                HStack(spacing: 6) {
+                    button("Decline", .warn, enabled: model.draft != nil) { await model.send() }
+                    button("Keep") { model.dismiss() }
+                }
+            }
+        }
+    }
+
+    /// Who gets it and under which subject: all of it is sent.
+    private static func heading(_ draft: AttentionDraft) -> String {
+        "To \(draft.to)" + (draft.subject.map { $0.isEmpty ? "" : " · \($0)" } ?? "")
+    }
+
+    private var waiting: String { model.problem == nil ? "Preparing the message…" : "No message yet." }
+
+    private func message(_ heading: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(heading).font(.system(size: 11.5)).foregroundStyle(palette.sub)
+            Text(text).font(.system(size: 13))
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.leading, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(Color.countdownHat(model.object?.speaker.hat ?? "")).frame(width: 3)
+        }
+    }
+}
+
+// MARK: - The window
+
+/// Floats over other apps and never takes the keyboard or activates Heinzel.
+final class CountdownWindow: NSPanel {
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isFloatingPanel = true
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        animationBehavior = .none
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+/// A button works on the first click although Heinzel is not the active app.
+final class CountdownHostingView: NSHostingView<CountdownView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Reads hz, counts every second and keeps the window and sounds in step with the model.
+@MainActor
+final class CountdownPanelController {
+    let model: CountdownModel
+    private let sounder: CountdownSounder
+    private let window = CountdownWindow()
+    private let host: CountdownHostingView
+    private var ticking: Task<Void, Never>?
+    private var polling: Task<Void, Never>?
+    private var observers: [NSObjectProtocol] = []
+
+    init(model: CountdownModel, sounder: CountdownSounder = CountdownSounder()) {
+        self.model = model
+        self.sounder = sounder
+        host = CountdownHostingView(rootView: CountdownView(model: model))
+        window.contentView = host
+    }
+
+    func start() {
+        guard ticking == nil else { return }
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        model.locked = session?["CGSSessionScreenIsLocked"] as? Bool ?? false
+        for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+            observers.append(DistributedNotificationCenter.default().addObserver(
+                forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.model.locked = locked
+                        self?.update()
+                    }
+                })
+        }
+        polling = Task { [weak self] in
+            while !Task.isCancelled, let self {
+                await model.refresh()
+                try? await Task.sleep(for: .seconds(AttentionClient.pollInterval(model.object)))
+            }
+        }
+        ticking = Task { [weak self] in
+            while !Task.isCancelled, let self {
+                model.tick()
+                model.inCall = model.object != nil && CountdownCall.active()
+                update()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+        observe()
+    }
+
+    func stop() {
+        ticking?.cancel()
+        polling?.cancel()
+        (ticking, polling) = (nil, nil)
+        observers.forEach(DistributedNotificationCenter.default().removeObserver)
+        observers = []
+        sounder.update(nil)
+        window.orderOut(nil)
+    }
+
+    /// A click changes the model between two ticks: follow it at once.
+    private func observe() {
+        withObservationTracking {
+            _ = (model.form, model.windowShown, model.choice, model.draft, model.problem, model.muted)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.ticking != nil else { return }
+                self.update()
+                self.observe()
+            }
+        }
+    }
+
+    private func update() {
+        // A call keeps the window, as in the prototype, but never a sound.
+        sounder.update(model.presentation, inCall: model.inCall)
+        guard model.windowShown, let form = model.form else { return window.orderOut(nil) }
+        host.layoutSubtreeIfNeeded()
+        let item = NSApp.windows.first { $0.className.contains("NSStatusBarWindow") }
+        guard let screen = item?.screen ?? NSScreen.main else { return }
+        let frame = form.frame(size: host.fittingSize, visible: screen.visibleFrame, anchor: item?.frame.midX)
+        if window.frame != frame {
+            let animate = window.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            window.setFrame(frame, display: true, animate: animate)
+        }
+        if !window.isVisible { window.orderFrontRegardless() }
+    }
+}
+#endif

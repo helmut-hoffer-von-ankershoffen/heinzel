@@ -571,6 +571,11 @@ class Theme(BaseModel):
     show_branding_bar: bool | None = Field(
         default=None, description="Show the expanded sidebar branding row. Omit to use the host default."
     )
+    mark_beside_team_name: bool = Field(
+        default=False,
+        strict=True,
+        description="Show the logo's square `mark` beside the team name in the sidebar. Nothing without a `mark`.",
+    )
     variant: tuple[ThemeVariant, ...] = Field(
         default=(),
         max_length=MAX_VARIANTS,

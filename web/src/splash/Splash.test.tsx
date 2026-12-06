@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
 import { acmeTheme, config, shell, themeList } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
-import { GIVE_UP_MS, initial, reduce, type SplashEvent } from "./machine";
+import { GIVE_UP_MS, initial, POLL_MAX_MS, reduce, type SplashEvent } from "./machine";
 import {
   isLocalLoopback,
   PROBE_TIMEOUT_MS,
@@ -134,6 +134,22 @@ describe("the splash", () => {
     expect(store.get().phase).toBe("ready"); // it waited long enough: the theme follows when its list is read again
     await passes(500);
     expect(splash().hidden).toBe(true);
+  });
+
+  it("says hz is slow, not that the connection is gone, when the questions run out of time", async () => {
+    let answer: ProbeResult = { kind: "unreachable", slow: true };
+    const { store } = mount(vi.fn(async (): Promise<ProbeResult> => answer));
+    await passes(GIVE_UP_MS + 100);
+    expect(screen.getByRole("alert")).toHaveTextContent("Waiting for an answer");
+    expect(screen.getByRole("alert")).toHaveTextContent("has not answered in time. It may be busy");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("Connection unavailable");
+    expect(screen.getByRole("button", { name: `Copy the command ${START}` })).toBeInTheDocument();
+    answer = gone; // the next question fails outright: now it is gone
+    await passes(POLL_MAX_MS);
+    expect(screen.getByRole("alert")).toHaveTextContent("Connection unavailable");
+    answer = ok;
+    await passes(POLL_MAX_MS);
+    expect(store.get().phase).toBe("ready");
   });
 
   it("hides splash illustrations when playful art is disabled and keeps recovery words", async () => {
@@ -297,7 +313,7 @@ describe("the splash", () => {
       await passes(PROBE_TIMEOUT_MS - 1);
       expect(answer).toBeUndefined();
       await passes(1);
-      expect(answer).toEqual({ kind: "unreachable" });
+      expect(answer).toEqual({ kind: "unreachable", slow: true });
       expect(JSON.parse(String(debug.mock.calls.at(-1)?.[0]))).toEqual({
         event: "web.splash.probe",
         operation: "web.splash",

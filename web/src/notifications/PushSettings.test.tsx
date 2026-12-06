@@ -29,6 +29,10 @@ function show(initial: Partial<SchemaPushStatus> = {}) {
       status = { ...status, devices: [PHONE] };
       return status;
     },
+    "/api/system/notify/push-allow": () => {
+      status = { ...status, removed: [] };
+      return status;
+    },
     "/api/system/notify/push-unregister": () => {
       status = { ...status, devices: [] };
       return status;
@@ -111,6 +115,19 @@ describe("PushSettings", () => {
     await waitFor(() => expect(screen.queryByText("iPhone")).toBeNull());
     const forgot = call(calls, "/api/system/notify/push-unregister");
     expect(forgot && new URL(forgot.url).searchParams.get("device")).toBe(PHONE.device);
+    expect(forgot && new URL(forgot.url).searchParams.get("own")).toBeNull();
+  });
+
+  it("lists a removed device and allows it again", async () => {
+    const { calls, user, container } = show({
+      removed: [{ device: PHONE.device, name: "Old iPad", platform: "ios" }],
+    });
+    expect(await screen.findByText("Removed devices")).toBeInTheDocument();
+    await expectAccessible(container);
+    await user.click(screen.getByRole("button", { name: "Allow Old iPad again" }));
+    await waitFor(() => expect(screen.queryByText("Removed devices")).toBeNull());
+    const allowed = call(calls, "/api/system/notify/push-allow");
+    expect(allowed && new URL(allowed.url).searchParams.get("device")).toBe(PHONE.device);
   });
 
   it("in a browser, says to use the app", async () => {
@@ -157,6 +174,7 @@ describe("PushSettings", () => {
     expect(push).toHaveBeenCalledWith({ action: "disable" });
     const forgot = call(calls, "/api/system/notify/push-unregister");
     expect(forgot && new URL(forgot.url).searchParams.get("device")).toBe(PHONE.device);
+    expect(forgot && new URL(forgot.url).searchParams.get("own")).toBe("true");
   });
 
   it("in the app, removing this device's own row also forgets its key", async () => {

@@ -1,0 +1,17 @@
+{
+  "label": "heinzel live activity probe key 1",
+  "kind": "meeting",
+  "scope": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "id": "meeting-1",
+  "nonce": "000102030405060708090a0b",
+  "content": {
+    "title": "Design review",
+    "start": 1000.0,
+    "place": "Room Linden",
+    "join": "https://meet.example.com/x"
+  },
+  "state": {
+    "e": "AAECAwQFBgcICQoLmawPz9QwKvKzPEgajXf3kOQwEy-OqxMidYengFhQRpKRKoiiNvDfLhe5rChGBQ_ryqptVMqdEb6FONOqZ47XZFmLeYM_9D3N4UwE2M3rQY4dBI4zem_cvkRIOArMRh2p7CdOeY0by7RaPh2O7VtTqFPW",
+    "k": "XuJT_e8xmN3X79qN"
+  }
+}

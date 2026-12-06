@@ -1,4 +1,4 @@
-"""Notices also as pushes (ADR 0176): end-to-end encrypted per device, under the same policy, shown once, dark."""
+"""Notices also as pushes (ADR 0176): opt-in, end-to-end encrypted per device, same policy, shown once, dark."""
 
 import base64
 import hashlib
@@ -10,11 +10,13 @@ from typing import Self
 from zoneinfo import ZoneInfo
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import x25519
+from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from heinzel import Config, Delivery, HeinzelError, NoticeKind, Settings
 from heinzel.modules.system.notify import NotifyService, NotifySettings
+from heinzel.modules.system.notify._device_action import PREFIX
+from heinzel.modules.system.notify._device_action import signed_headers as action_headers
 from heinzel.modules.system.notify._native import Native
 from heinzel.modules.system.notify._push import (
     FEATURE,
@@ -515,3 +517,213 @@ def test_a_damaged_install_key_is_replaced_and_enrolled_again(tmp_path):
     assert len(key.private_bytes_raw()) == 32
     assert not pusher._enrolled()
     assert Pusher(tmp_path).install_key().private_bytes_raw() == key.private_bytes_raw()
+
+
+def _http_calls(monkeypatch) -> list[tuple[str, str]]:
+    """Every request that would leave the machine; each is answered 200."""
+    import urllib.request
+
+    calls: list[tuple[str, str]] = []
+
+    def urlopen(request: urllib.request.Request, timeout: float) -> FakeResponse:
+        calls.append((request.get_method(), request.full_url.removeprefix("https://push.heinzel.team")))
+        return FakeResponse(200)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    return calls
+
+
+def _switch(service: NotifyService, *, on: bool) -> None:
+    service.settings = service.settings.model_copy(update={"push": on})
+
+
+def _real_relay(make, **values: object) -> NotifyService:
+    """A service over the real HTTP relay client."""
+    service = make(**values)
+    on = service.pusher.on
+    service.pusher = Pusher(service.pusher.directory)
+    service.pusher.on = on
+    service.actions.pusher = service.pusher
+    return service
+
+
+def test_while_off_nothing_at_all_goes_to_the_relay(make, monkeypatch):
+    calls = _http_calls(monkeypatch)
+    service = _real_relay(make, push=False)
+    phone = Device()
+    assert [d.name for d in _register(service, phone).devices] == ["Test iPhone"]
+    _register(service, phone, token="cd" * 32)
+    notice = _emit(service)
+    assert service.post_push() == 0
+    assert notice is not None
+    service.deliver([notice.id], Delivery.WEB)
+    assert service.post_push() == 0
+    service.push_status()
+    service.push_unregister(phone.device)
+    assert calls == []
+
+
+def test_an_action_key_registered_while_off_works_and_its_route_follows_the_switch(make, monkeypatch):
+    calls = _http_calls(monkeypatch)
+    service = _real_relay(make, push=False)
+    service.actions.parent = lambda: "paired-app"
+    phone = Device()
+    action_key = b64(ed25519.Ed25519PrivateKey.generate().public_key().public_bytes_raw())
+    service.push_register(
+        action_key=action_key,
+        action_scopes=["notice.reply"],
+        device=phone.device,
+        name="Test iPhone",
+        platform="ios",
+        environment="production",
+        topic="team.example.app",
+        token=TOKEN,
+        public_key=phone.public,
+    )
+    stored = service.pusher.action_device(phone.device)
+    assert stored is not None
+    assert (stored.action_key, stored.action_scopes) == (action_key, ["notice.reply"])
+    service.post_push()
+    assert calls == []
+
+    _switch(service, on=True)
+    service.post_push()  # no new registration from the app
+    route = f"/v1/routes/{stored.route}"
+    assert calls == [("POST", "/v1/installs"), ("PUT", route)]
+    service.post_push()
+    assert len(calls) == 2, "registered once"
+
+    _switch(service, on=False)
+    service.post_push()
+    assert calls[2:] == [("DELETE", route)]
+    _emit(service)
+    service.post_push()
+    assert len(calls) == 3
+    assert service.pusher.action_device(phone.device) is not None
+
+
+@pytest.mark.parametrize("feature", [True, False], ids=["push_notices", "countdown_alone"])
+def test_countdown_buttons_work_with_the_relay_off(make, monkeypatch, clock, feature):
+    calls = _http_calls(monkeypatch)
+    service = _real_relay(make, feature=feature, push=False)
+    service.actions.parent = lambda: "paired-app"
+    service.trust_paired(lambda _device, _since: True)
+    pressed: list[str] = []
+    service.add_device_action(
+        "countdown", "attention", lambda name, _: (pressed.append(name), (200, {}))[1], lambda: True
+    )
+    phone = Device()
+    key = ed25519.Ed25519PrivateKey.generate()
+    service.push_register(
+        action_key=b64(key.public_key().public_bytes_raw()),
+        action_scopes=["attention"],
+        device=phone.device,
+        name="Test iPhone",
+        platform="ios",
+        environment="production",
+        topic="team.example.app",
+        token=TOKEN,
+        public_key=phone.public,
+    )
+    stored = service.pusher.action_device(phone.device)
+    assert stored is not None
+    assert stored.action_scopes == ["attention"]
+    signed = action_headers(
+        key, phone.device, "POST", PREFIX + "countdown", b"{}", int(clock.now.timestamp()), "n" * 22
+    )
+    status, _ = service.device_action("countdown", {k.lower(): v for k, v in signed.items()}, b"{}")
+    assert (status, pressed) == (200, [phone.device])
+    service.post_push()
+    service.push_status()
+    assert calls == []
+
+
+def test_an_existing_installs_routes_are_removed_once_while_push_is_off(make, monkeypatch):
+    service = _real_relay(make)
+    calls = _http_calls(monkeypatch)
+    _register(service, Device())
+    with service.pusher.ledger.locked() as state:  # as hz before the switch left it: enrolled, no list of routes
+        state["routes"].clear()
+        del state["install"]["tracked"]
+    route = f"/v1/routes/{service.pusher.devices()[0].route}"
+    calls.clear()
+    _switch(service, on=False)
+    service.post_push()
+    service.post_push()
+    assert calls == [("DELETE", route)]
+
+
+def test_a_removal_the_relay_did_not_take_is_tried_again(make, relay):
+    service = make()
+    _register(service, Device())
+    route = next(iter(relay.routes))
+    delete = relay.delete_route
+    relay.delete_route = lambda _: RelayAnswer.FAILED  # type: ignore[method-assign]
+    _switch(service, on=False)
+    service.post_push()
+    relay.delete_route = delete  # type: ignore[method-assign]
+    service.post_push()
+    assert relay.deleted == [route]
+
+
+def test_a_token_rotated_while_off_is_the_one_registered_when_switched_on(make, relay):
+    service = make(push=False)
+    phone = Device()
+    _register(service, phone)
+    _register(service, phone, token="cd" * 32)
+    _switch(service, on=True)
+    service.post_push()
+    assert [route["token"] for route in relay.routes.values()] == ["cd" * 32]
+
+
+def test_push_is_never_used_without_the_preview_feature(make, relay):
+    service = make(feature=False)
+    assert service.pusher.on() is False
+
+
+def test_a_removed_device_cannot_register_until_allowed_again(make, relay):
+    service = make()
+    phone = Device()
+    _register(service, phone)
+    status = service.push_unregister(phone.device)
+    assert status.devices == []
+    assert [(d.device, d.name) for d in status.removed] == [(phone.device, "Test iPhone")]
+    with pytest.raises(HeinzelError, match="Allow again"):
+        _register(service, phone, token="cd" * 32)  # the app's next launch
+    assert relay.routes == {}
+    assert service.pusher.devices() == []
+    service.pusher.allow(phone.device)
+    assert service.push_status().removed == []
+    assert relay.routes == {}, "allowing sends nothing by itself"
+    _register(service, phone)
+    assert len(relay.routes) == 1
+
+
+def test_a_removed_device_is_refused_while_push_is_off_and_gets_no_action_key(make, relay):
+    service = make(push=False)
+    service.actions.parent = lambda: "paired-app"
+    phone = Device()
+    _register(service, phone)
+    service.push_unregister(phone.device)
+    with pytest.raises(HeinzelError, match="Allow again"):
+        service.push_register(
+            action_key=b64(ed25519.Ed25519PrivateKey.generate().public_key().public_bytes_raw()),
+            action_scopes=["notice.reply"],
+            device=phone.device,
+            name="Test iPhone",
+            platform="ios",
+            environment="production",
+            topic="team.example.app",
+            token=TOKEN,
+            public_key=phone.public,
+        )
+    assert service.pusher.action_device(phone.device) is None
+
+
+def test_a_device_that_switched_itself_off_is_not_listed_as_removed(make, relay):
+    service = make()
+    phone = Device()
+    _register(service, phone)
+    assert service.push_unregister(phone.device, own=True).removed == []
+    _register(service, phone)
+    assert len(service.push_status().devices) == 1

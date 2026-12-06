@@ -21,6 +21,7 @@ import json
 from collections import defaultdict
 from collections.abc import Mapping
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
 
@@ -135,25 +136,48 @@ class Ledger:
 
     def _read(self, path: Path, by_job: dict[str, list[Receipt]]) -> None:
         try:
-            stored = json.loads(path.read_text(encoding="utf-8"))
+            info = path.stat()
+            job, receipt, problem = _parsed(path, (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
         except (OSError, ValueError):
             self.unreadable.append(path.name)
             return
-        data = cast("dict[str, Any]", stored) if isinstance(stored, dict) else {}
-        if not isinstance(data.get("job"), str):
+        if job is None:
             self.unreadable.append(path.name)
-            return
-        job = str(data["job"])
-        if receipt_id(data) != data.get("id"):
-            self._broken[job] = (
+        elif receipt is None:
+            self._broken[job] = problem
+        else:
+            by_job[job].append(receipt)
+
+
+@lru_cache(maxsize=100_000)
+def _parsed(path: Path, _signature: tuple[int, int, int, int]) -> tuple[str | None, Receipt | None, str]:
+    """The job, the receipt and what is wrong with the file, kept until it changes.
+
+    A long-running server asks for the status again and again; reading and hashing months of receipts each time
+    took many seconds. `_signature` (inode, size, modification and change time) is only part of the cache key.
+
+    Raises:
+        OSError: If the file can't be read.
+        ValueError: If it isn't JSON.
+    """
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    data = cast("dict[str, Any]", stored) if isinstance(stored, dict) else {}
+    if not isinstance(data.get("job"), str):
+        return None, None, ""
+    job = str(data["job"])
+    if receipt_id(data) != data.get("id"):
+        return (
+            job,
+            None,
+            (
                 f"Receipt {path} of {job} was changed after it was written; receipts are never edited. "
                 f"Restore it, or move the job's receipts out of {path.parent} to start its chain again."
-            )
-            return
-        try:
-            by_job[job].append(Receipt.model_validate(data))
-        except ValidationError as exc:
-            self._broken[job] = f"Receipt {path} of {job} is not a valid receipt ({exc.error_count()} errors)."
+            ),
+        )
+    try:
+        return job, Receipt.model_validate(data), ""
+    except ValidationError as exc:
+        return job, None, f"Receipt {path} of {job} is not a valid receipt ({exc.error_count()} errors)."
 
 
 def _ordered(job: str, receipts: list[Receipt]) -> list[Receipt]:

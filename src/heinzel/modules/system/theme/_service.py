@@ -272,6 +272,7 @@ class ThemeService(ThemeFonts, ThemeChoice):
                     fonts=_fonts(offered),
                     logo=_logo(offered.logos),
                     show_branding_bar=offered.theme.show_branding_bar,
+                    mark_beside_team_name=offered.theme.mark_beside_team_name,
                     variant=list(offered.theme.variant),
                     heinzel=offered.theme.heinzel.model_copy(update={"assets": {}}) if offered.theme.heinzel else None,
                     heinzel_assets=offered.let.avatar_urls() if offered.let else {},

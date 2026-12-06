@@ -10,8 +10,8 @@
 // remembered for twice the clock skew, so a replay inside the window is refused.
 //
 // Pure of the platform: `handle(request, deps)` takes the storage, clock and APNs sender, so the tests run it in
-// Node with fakes and the Worker entry (worker.js) passes Cloudflare's KV and fetch. It never throws: anything
-// unexpected answers 500 without detail.
+// Node with fakes, the Worker (worker.js) runs it in one SQLite-backed Durable Object (store.js) and the container
+// (node.js) with a file. It never throws: anything unexpected answers 500 without detail.
 
 export const MAX_BODY = 4096;
 export const MAX_CIPHERTEXT = 3600; // base64url of the 2,600-byte payload, its HPKE key and tag, with room to spare
@@ -77,6 +77,7 @@ const json = (status, value, headers = {}) =>
   });
 const refuse = (status, error, headers) => json(status, { error }, headers);
 export const internalError = () => refuse(500, "internal error");
+export const tooLarge = () => refuse(413, "body too large");
 
 async function verify(publicKey, signature, text) {
   try {
@@ -87,7 +88,10 @@ async function verify(publicKey, signature, text) {
   }
 }
 
-/** Count one use in a fixed window; false once `max` were used. KV is eventually consistent: limits are approximate. */
+/**
+ * Count one use in a fixed window; false once `max` were used. Exact: both stores answer get and put without yielding
+ * to another request (the Durable Object's synchronous SQLite, the container's memory), so nothing runs in between.
+ */
 async function allowed(store, scope, limit, now) {
   const window = Math.floor(now / limit.per);
   const key = `limit:${scope}:${limit.per}:${window}`;
@@ -97,11 +101,48 @@ async function allowed(store, scope, limit, now) {
   return true;
 }
 
-async function readBody(request) {
+/**
+ * The body, or null once it passes MAX_BODY: a declared length over it is refused unread, and the stream is read
+ * chunk by chunk and cancelled at the first byte too many, so an unannounced large body is never held whole.
+ */
+export async function readBody(request) {
   const declared = Number(request.headers.get("content-length") ?? "0");
   if (declared > MAX_BODY) return null;
-  const bytes = new Uint8Array(await request.arrayBuffer());
-  return bytes.byteLength > MAX_BODY ? null : bytes;
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const bytes = new Uint8Array(MAX_BODY);
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return bytes.slice(0, size);
+    if (size + value.byteLength > MAX_BODY) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    bytes.set(value, size);
+    size += value.byteLength;
+  }
+}
+
+/**
+ * Whom an enrolment counts against: an IPv4 address as it is, an IPv6 address by its /64 (one host usually holds a
+ * whole /64, so counting single addresses would let it enrol without limit), an IPv4-mapped IPv6 address as IPv4.
+ */
+export function clientScope(address) {
+  const text = String(address ?? "").trim().toLowerCase().replace(/%.*$/, "");
+  if (!text) return "unknown";
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(text);
+  if (mapped) return mapped[1];
+  if (!text.includes(":")) return text;
+  const halves = text.split("::");
+  if (halves.length > 2) return text;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - left.length - right.length;
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return text;
+  const groups = [...left, ...Array(missing).fill("0"), ...right];
+  if (!groups.every((group) => /^[0-9a-f]{1,4}$/.test(group))) return text;
+  return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
 function parse(bytes) {
@@ -161,7 +202,7 @@ export function apnsRequest(route, push) {
 
 async function enrol(request, path, body, deps, now) {
   const { store, client } = deps;
-  if (!(await allowed(store, `enrol:${client ?? "unknown"}`, LIMITS.enrol, now)))
+  if (!(await allowed(store, `enrol:${clientScope(client)}`, LIMITS.enrol, now)))
     return refuse(429, "too many enrolments", { "retry-after": String(LIMITS.enrol.per) });
   const publicKey = fromB64url(String(parse(body)?.public_key ?? ""));
   if (!publicKey || publicKey.byteLength !== 32) return refuse(400, "invalid public key");
@@ -265,7 +306,7 @@ async function answer(request, deps) {
   const path = url.pathname;
   if (url.search) return refuse(400, "no query parameters");
   const body = await readBody(request);
-  if (body === null) return refuse(413, "body too large");
+  if (body === null) return tooLarge();
   if (request.method === "POST" && path === "/v1/installs") return enrol(request, path, body, deps, now);
   const { id, replayed, limited } = await authenticate(request, path, body, deps.store, now);
   if (limited) return refuse(429, "too many requests", { "retry-after": String(LIMITS.requests.per) });
@@ -278,7 +319,7 @@ async function answer(request, deps) {
 }
 
 /**
- * Answer one request; never throws. `deps`: `store` (get/put/delete of strings, KV-shaped, with `expirationTtl`),
+ * Answer one request; never throws. `deps`: `store` (get/put/delete of strings with `expirationTtl`),
  * `now()` in seconds, `apns(request)` resolving to `{status, reason}`, `client` (the caller's address, for the
  * enrolment limit) and `topic` (the one bundle id the APNs key serves).
  */

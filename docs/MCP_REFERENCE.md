@@ -3381,7 +3381,7 @@ Module `system.notify`. Read-only. Result: `SelfChatStatus {adapter: string \| n
 
 Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.
 
-Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: boolean, kinds: dict[string, boolean], devices: list[PushDeviceView], detail: string}`.
+Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: boolean, kinds: dict[string, boolean], devices: list[PushDeviceView], removed: list[RemovedDevice], detail: string}`.
 
 ```json
 {
