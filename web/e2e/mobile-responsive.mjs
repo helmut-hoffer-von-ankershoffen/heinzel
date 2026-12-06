@@ -1330,8 +1330,12 @@ try {
       );
       const pageTab = scrollPage.getByRole("tab", { name: "Page", exact: true });
       await pageTab.waitFor({ state: "visible" });
+      // Scope to the workspace tabs: a Today widget with several views has a tablist of its own.
       await scrollPage.waitForFunction(
-        () => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent === "Page",
+        () =>
+          [...document.querySelectorAll('[role="tab"][aria-selected="true"]')].some(
+            (tab) => tab.textContent === "Page",
+          ),
         null,
         { timeout: 5000 },
       );
