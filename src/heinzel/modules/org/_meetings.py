@@ -114,7 +114,7 @@ def _is_owner(event: Event, guest: Invitee, owner_email: str | None) -> bool:
     email = (guest.email or "").casefold()
     if not email:
         return False
-    known = {owner_email.casefold()} if owner_email else set()
+    known: set[str] = {owner_email.casefold()} if owner_email else set()
     if event.organized_by_user and event.organizer is not None and event.organizer.email:
         known.add(event.organizer.email.casefold())
     return email in known

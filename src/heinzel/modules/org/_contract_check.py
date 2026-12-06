@@ -102,7 +102,7 @@ def check_events(events: Iterable[Event]) -> CalendarContractReport:
 
     The report names no adapter; the operation that read the events adds it.
     """
-    filled = dict.fromkeys(FIELDS, 0)
+    filled: dict[str, int] = dict.fromkeys(FIELDS, 0)
     withheld: dict[str, int] = {}
     problems: list[str] = []
     total = 0

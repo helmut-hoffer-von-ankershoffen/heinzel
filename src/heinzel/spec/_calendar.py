@@ -1,7 +1,7 @@
 """Calendar provider contracts (ADR 0028)."""
 
 from datetime import date
-from typing import Any, Literal, Protocol, Self
+from typing import Any, Literal, Protocol, Self, cast
 from urllib.parse import urlsplit
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -61,6 +61,11 @@ class Invitee(Participant):
     optional: bool = Field(default=False, description="Whether they are invited as optional.")
 
 
+def _as_guest(guest: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
+    """A plain `Participant` becomes a guest with no known answer; anything else passes through."""
+    return guest.model_dump() if isinstance(guest, Participant) and not isinstance(guest, Invitee) else guest
+
+
 @published_provider
 class Event(BaseModel):
     """One occurrence of an entry in a calendar; a recurring entry is expanded into its occurrences."""
@@ -118,10 +123,13 @@ class Event(BaseModel):
     @classmethod
     def _private_events_keep_no_notes(cls, data: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
         """Drop the notes of a private event and say so, whatever the connector sent."""
-        if not isinstance(data, dict) or not data.get("private"):
+        if not isinstance(data, dict):
             return data
-        kept = {key: value for key, value in data.items() if key != "description"}
-        withheld = list(kept.get("withheld") or [])
+        raw = cast("dict[str, Any]", data)
+        if not raw.get("private"):
+            return raw
+        kept: dict[str, Any] = {key: value for key, value in raw.items() if key != "description"}
+        withheld: list[Any] = list(kept.get("withheld") or [])
         if "description" not in withheld:
             withheld.append("description")
         return kept | {"withheld": withheld}
@@ -132,10 +140,7 @@ class Event(BaseModel):
         """A connector of contract 1 hands over `Participant`s: they are guests with no known answer."""
         if not isinstance(attendees, list):
             return attendees
-        return [
-            guest.model_dump() if isinstance(guest, Participant) and not isinstance(guest, Invitee) else guest
-            for guest in attendees
-        ]
+        return [_as_guest(guest) for guest in attendees]  # pyright: ignore[reportUnknownVariableType]
 
     @field_validator("url", "conference_url")
     @classmethod
