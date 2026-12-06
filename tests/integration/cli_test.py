@@ -266,7 +266,7 @@ def test_the_generated_reference_lists_every_command_and_marks_the_expert_ones(m
     assert {"info", "serve", "doctor"} <= top_level(app, "system")
     help_text = " ".join(runner.invoke(app, ["system", "--help"]).output.split())
     assert "info (expert) Show versions" in help_text
-    assert "doctor Run every module" in help_text
+    assert "doctor Check that Heinzelmännchen and its modules are healthy." in help_text
     assert "serve (expert)" in help_text
     assert "are hidden" not in runner.invoke(app, ["--help"]).output  # nothing is
 

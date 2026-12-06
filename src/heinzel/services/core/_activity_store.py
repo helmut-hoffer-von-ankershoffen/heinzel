@@ -6,6 +6,8 @@ whose PID now belongs to a process started at another time. Only names and count
 arguments or file names.
 """
 
+__lazy_modules__ = ["psutil"]
+
 import contextlib
 import resource
 import sys
