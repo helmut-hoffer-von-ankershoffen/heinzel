@@ -78,10 +78,9 @@ def doctor(kernel: Kernel) -> HealthReport:
 
 @module.operation(render=_activity.render, heads={"cli", "mcp", "api", "web"}, audience="expert")
 def activity(
+    settings: Settings,
     window: Annotated[int, Field(description="How far back to look, in seconds: 60, 300 or 3600.")] = 300,
     pid: Annotated[int | None, Field(ge=1, description="Show only the hz process with this process id.")] = None,
-    *,
-    settings: Settings,
 ) -> _activity.ActivityOverview:
     """Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
 
