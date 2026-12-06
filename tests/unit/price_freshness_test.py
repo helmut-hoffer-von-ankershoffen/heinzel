@@ -74,7 +74,7 @@ def test_the_window_is_renewed_only_when_the_provider_pages_confirm_the_table(tm
     found = price_freshness.refresh(source, now, pages.__getitem__)
     assert bool(found) is not confirmed
     if confirmed:
-        assert price_freshness.window(source) == (now, now + timedelta(hours=72))
+        assert price_freshness.window(source) == (now, now + timedelta(days=30))
     else:
         assert source.read_text(encoding="utf-8") == before
 

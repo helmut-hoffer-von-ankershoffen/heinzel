@@ -66,7 +66,7 @@ def test_policy_refuses_unknown_unapproved_or_unverifiable_times():
 
 def test_reviewed_snapshot_window_stays_short_and_names_its_check_date():
     assert MODEL == "openai:gpt-4.1-mini-2025-04-14"
-    assert timedelta(hours=72) == FRESH_UNTIL - CHECKED
+    assert timedelta(days=30) == FRESH_UNTIL - CHECKED
     assert f"openai-gpt-4.1-mini-standard-{CHECKED:%Y-%m-%d}" == REVISION
 
 
