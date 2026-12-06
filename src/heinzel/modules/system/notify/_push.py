@@ -12,6 +12,10 @@ app is cleared on every device it went to. Every relay request is signed with th
 Each notice is pushed at most once: claimed in the ledger before the relay is called. A failure is logged, not
 retried; a device the relay says is gone is dropped.
 
+The meeting countdown's steps go the same way to iPhones and iPads only (`send_countdown`), once each and at most
+`COUNTDOWN_PER_HOUR`. The phone may have scheduled the same step itself; its notification extension then shows the
+push silently.
+
 A device registered by a paired device may add an Ed25519 action key with its scopes (ADR 0181): it signs the few
 background actions under `/api/_web/device-action/`, checked in `_device_action`. The key lives on the device's
 record, so forgetting the device forgets the key.
@@ -44,21 +48,28 @@ from heinzel import Config, HeinzelError, Notice, NoticeKind, Settings
 from heinzel.kernel import KERNEL_SECTION, feature_enabled
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import SelfChatLedger
+from heinzel.modules.system.notify._push_payload import (
+    GrantOffer,
+    clear_payload,
+    countdown_payload,
+    device_plaintext,
+    no_offer,
+)
 
 if TYPE_CHECKING:
     from heinzel.modules.system.notify._models import NotifySettings
+    from heinzel.services.core._attention import CountdownAlert
 
 _EVENTS = get_logger("system.notify")
 
 FEATURE = "push_notices"
 RELAY_URL = "https://push.heinzel.team"
 INFO = b"heinzel-push-v1"
-MAX_PAYLOAD = 2600
-"""Bytes of a payload before sealing: sealed and in base64url it stays under the relay's 3,600 and APNs' 4 KB."""
 WINDOW = timedelta(hours=1)
 """Only notices that became due this recently are pushed, so switching push on doesn't replay a backlog."""
-CHAT_ROUTE = "/heinzel?chat="
 TIMEOUT = 10.0
+COUNTDOWN_PER_HOUR = 20
+"""Countdown steps pushed in any hour, at most: four countdowns of five steps."""
 SUITE = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.CHACHA20_POLY1305)
 NEEDS_FEATURE = (
     f"Push notifications need the preview feature {FEATURE}: add it to `features` under [hz] in your user "
@@ -282,48 +293,7 @@ class PushStatus(BaseModel):
         default_factory=list[RemovedDevice], description="Devices removed from the list, refused until allowed again."
     )
     detail: str = Field(description="How it stands, in words.")
-
-
-def actions(notice: Notice) -> list[str]:
-    """What a notification offers: `reply` in a Heinzel chat, `decide` for a draft to approve; nothing else."""
-    if notice.route.startswith(CHAT_ROUTE):
-        return ["reply"]
-    if notice.kind is NoticeKind.DRAFT:
-        return ["decide"]
-    return []
-
-
-def payload(notice: Notice, route: str, now: datetime) -> bytes:
-    """A notice as the device reads it, at most `MAX_PAYLOAD` bytes: the body is cut to fit.
-
-    `at` (Unix seconds) lets the device drop a stale or replayed notice: older than APNs' 12-hour expiry.
-    """
-    value: dict[str, object] = {
-        "v": 1,
-        "type": "notice",
-        "at": int(now.timestamp()),
-        "id": notice.id,
-        "kind": notice.kind.value,
-        "title": notice.title[:200],
-        "body": notice.body,
-        "route": route[:1000],
-        "heinzel": notice.helper.name if notice.helper is not None else None,
-        "actions": actions(notice),
-    }
-    body = notice.body
-    while True:
-        data = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
-        over = len(data) - MAX_PAYLOAD
-        if over <= 0:
-            return data
-        body = body[: max(0, len(body) - max(over // 2, 1) - 1)]
-        value["body"] = body + "…"
-
-
-def clear_payload(ids: Sequence[str], now: datetime) -> bytes:
-    """A request to remove these notices from Notification Center."""
-    value = {"v": 1, "type": "clear", "at": int(now.timestamp()), "ids": list(ids)}
-    return json.dumps(value, separators=(",", ":")).encode()
+    share: bool = Field(default=False, description="Whether Send to Heinzel (`share_to_heinzel`) is on here.")
 
 
 def key_hint(public_key: str) -> str:
@@ -387,7 +357,9 @@ class Pusher:
     def __init__(self, directory: Path, relay_url: str = RELAY_URL) -> None:
         """Keep the push state under `directory`; nothing is written until something registers."""
         self.directory = directory
-        self.ledger = SelfChatLedger(directory, "push", ("devices", "sent", "cleared", "install", "routes", "removed"))
+        self.ledger = SelfChatLedger(
+            directory, "push", ("devices", "sent", "cleared", "install", "routes", "removed", "countdown")
+        )
         self.relay_url = relay_url
         self.on: Callable[[], bool] = lambda: False
         """Whether the person switched the relay on; the service sets it. Closed until then."""
@@ -642,9 +614,11 @@ class Pusher:
         wanted: Callable[[NoticeKind], bool],
         route: Callable[[Notice], str],
         now: datetime,
+        offer: Callable[[Notice, PushDevice], GrantOffer | None] | None = None,
     ) -> tuple[int, list[str]]:
         """Push the due, recent notices not pushed yet to every device: how many pushes, and the ids a Mac took.
 
+        `offer` gives a device's copy its one-use grant (ADR 0181), so each device's payload is its own.
         Never raises for the relay: a failure is logged and the rest wait for the next notice.
         """
         devices = self.devices()
@@ -652,6 +626,7 @@ class Pusher:
             return 0, []
         relay = self.relay()
         pushed, to_mac = 0, list[str]()
+        offers: Callable[[Notice, PushDevice], GrantOffer | None] = offer or no_offer
         for notice in notices:
             if not (
                 notice.popup
@@ -666,15 +641,56 @@ class Pusher:
                 if notice.id in state["sent"]:
                     continue
                 state["sent"][notice.id] = json.dumps({"at": now.isoformat(), "devices": [d.device for d in devices]})
-            plaintext, collapse = payload(notice, route(notice), now), self._collapse(notice.id)
+            collapse = self._collapse(notice.id)
             for device in devices:
                 kind = "background" if device.platform == "macos" else "alert"
+                plaintext = device_plaintext(notice, route(notice), now, offers(notice, device))
+                if plaintext is None:
+                    continue
                 answer = self._push(relay, device, plaintext, collapse, kind)
                 if answer is RelayAnswer.SENT:
                     pushed += 1
                     if device.platform == "macos":
                         to_mac.append(notice.id)
         return pushed, sorted(set(to_mac))
+
+    def send_countdown(self, alert: "CountdownAlert", now: datetime) -> int:
+        """Push one countdown step to every iPhone and iPad; how many took it.
+
+        Claimed before the relay is called, like a notice, by object, step and time, so a moved target alerts again.
+        All steps of one countdown share an opaque collapse id. Never raises for the relay.
+        """
+        devices = [d for d in self.devices() if d.platform == "ios"]
+        if not devices:
+            return 0
+        key = f"{alert.object}:{alert.offset}:{alert.due}"
+        with self.ledger.locked() as state:
+            sent = state["countdown"]
+            for old in [k for k, at in sent.items() if now - datetime.fromisoformat(at) > WINDOW]:
+                del sent[old]
+            if key in sent or len(sent) >= COUNTDOWN_PER_HOUR:
+                return 0
+            sent[key] = now.isoformat()
+        relay, collapse = self.relay(), self._collapse(f"countdown:{alert.object}")
+        plaintext = countdown_payload(alert, now)
+        return sum(self._push(relay, d, plaintext, collapse, "alert") is RelayAnswer.SENT for d in devices)
+
+    def clear_acted(self, notice_id: str, by: str, now: datetime) -> int:
+        """Remove a notice a device acted on from the other devices it went to, once; how many clears were sent."""
+        if not self.ledger.path.exists():
+            return 0
+        with self.ledger.locked() as state:
+            if notice_id not in state["sent"] or notice_id in state["cleared"]:
+                return 0
+            state["cleared"][notice_id] = "1"
+            targets = set(json.loads(state["sent"][notice_id]).get("devices", [])) - {by}
+        relay, sent = self.relay(), 0
+        for device in self.devices():
+            if device.device in targets and (
+                self._push(relay, device, clear_payload([notice_id], now), None, "background") is RelayAnswer.SENT
+            ):
+                sent += 1
+        return sent
 
     def clear(self, notices: Sequence[Notice], seen: Callable[[Notice], bool], now: datetime) -> int:
         """Remove notices `seen` elsewhere from every device they went to, once; how many clears were sent."""

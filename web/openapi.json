@@ -15428,6 +15428,12 @@
             },
             "title": "Removed",
             "type": "array"
+          },
+          "share": {
+            "default": false,
+            "description": "Whether Send to Heinzel (`share_to_heinzel`) is on here.",
+            "title": "Share",
+            "type": "boolean"
           }
         },
         "required": [

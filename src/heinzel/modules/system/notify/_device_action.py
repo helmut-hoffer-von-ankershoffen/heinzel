@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ed25519
@@ -33,7 +34,20 @@ from pydantic import JsonValue, TypeAdapter
 
 from heinzel import CurrentUser, HeinzelError, Kernel
 from heinzel.kernel._logging import get_logger, log_event
-from heinzel.modules.system.notify._push import DEVICE, NEEDS_FEATURE, ActionScope, PushDevice, Pusher, b64, unb64
+from heinzel.modules.system.notify._push import (
+    DEVICE,
+    NEEDS_FEATURE,
+    ActionScope,
+    PushDevice,
+    Pusher,
+    PushStatus,
+    b64,
+    status,
+    unb64,
+)
+
+if TYPE_CHECKING:
+    from heinzel.modules.system.notify._models import NotifySettings
 
 _EVENTS = get_logger("system.notify")
 
@@ -303,7 +317,7 @@ class DeviceAction:
 
 
 ACTIONS: dict[str, DeviceAction] = {}
-"""None yet: the reply and decide actions come with their grants (ADR 0181)."""
+"""None by default: the notify service passes its `reply` and `decide`, which check their grants (`_notice_actions`)."""
 
 
 def paired_device(kernel: Kernel) -> str | None:
@@ -362,10 +376,15 @@ class DeviceActions:
             return None
         return action if (action.enabled or self.feature)() else None
 
-    def without_push(self, scopes: Sequence[str]) -> bool:
-        """Whether a key with these scopes works with `push_notices` off: each has an action that is on by itself."""
+    def status(self, push: bool, settings: "NotifySettings") -> PushStatus:
+        """How pushes stand, saying whether Send to Heinzel is connected and on here."""
+        stands = status(push, settings, self.pusher.devices(), self.pusher.removed())
+        return stands.model_copy(update={"share": self.has("share")})
+
+    def without_push(self, scopes: Sequence[str]) -> list[str]:
+        """The asked scopes that work with `push_notices` off: each has an action that is on by itself."""
         own = {action.scope for action in self.added.values() if action.enabled is not None and action.enabled()}
-        return bool(scopes) and set(scopes) <= own
+        return [scope for scope in scopes if scope in own]
 
     def has(self, name: str) -> bool:
         """Whether `name` is an action and its features are on."""
@@ -377,14 +396,17 @@ class DeviceActions:
         self.added[name] = DeviceAction(checked, lambda device, body: run(device.device, body), enabled)
 
     def register(self, values: dict[str, str], action_key: str | None, action_scopes: Sequence[str]) -> None:
-        """Register a device for pushes; with push off, only for a key whose actions work without it.
+        """Register a device for pushes; with push off, only a key, with just the asked scopes that work without it.
 
         Raises:
-            HeinzelError: If the feature is off, or the registration is malformed or refused.
+            HeinzelError: If the feature is off and no asked scope works without it, or the registration is
+                malformed or refused.
         """
         push = self.feature()
-        if not push and (action_key is None or not self.without_push(action_scopes)):
-            raise HeinzelError(NEEDS_FEATURE)
+        if not push:
+            action_scopes = self.without_push(action_scopes)
+            if action_key is None or not action_scopes:
+                raise HeinzelError(NEEDS_FEATURE)
         self.pusher.register(
             values, self.clock(), action_key, action_scopes, self.parent(), self.replaceable, relay=push
         )

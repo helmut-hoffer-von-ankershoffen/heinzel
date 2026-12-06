@@ -134,3 +134,44 @@ def test_package_passes_its_distribution_to_the_cloud_check():
         'scripts/verify-macos-cloud.py "$archived_app" "$HEINZEL_MAC_SIGNING_TEAM" "$widget_refresh" "$distribution"'
         in script
     )
+
+
+@pytest.mark.parametrize("widget_refresh", [False, True])
+def test_share_profile_must_authorize_the_push_key(widget_refresh):
+    now = datetime.now(UTC)
+    team = "ABCDEFGHIJ"
+    identity = f"{team}.{guard.SHARE}"
+    push = f"{team}.{guard.PUSH_GROUP}"
+    signed = {
+        guard.APP_ID: identity,
+        guard.GROUPS: [f"{team}.team.heinzel.apple.activity"],
+        guard.KEYCHAIN: [push],
+        "com.apple.security.app-sandbox": True,
+        "com.apple.security.network.client": True,
+    }
+    authorized = {guard.APP_ID: identity, guard.KEYCHAIN: [f"{team}.*"]}
+    profile = {
+        "Platform": ["OSX"],
+        "TeamIdentifier": [team],
+        "ApplicationIdentifierPrefix": [team],
+        "ExpirationDate": now + timedelta(days=1),
+        "DeveloperCertificates": [b"fixture"],
+        "Entitlements": authorized,
+    }
+
+    def verify():
+        guard.verify_metadata(
+            guard.SHARE,
+            team,
+            info={"CFBundleIdentifier": guard.SHARE},
+            profile=profile,
+            signed=signed,
+            certificate=b"fixture",
+            now=now,
+            widget_refresh=widget_refresh,
+        )
+
+    verify()
+    authorized[guard.KEYCHAIN] = []
+    with pytest.raises(guard.ConfigurationError, match="share Keychain"):
+        verify()

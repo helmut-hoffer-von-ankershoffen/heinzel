@@ -3,15 +3,19 @@
 # requires-python = ">=3.15"
 # dependencies = ["cryptography==50.0.2", "pyjwt==2.15.1"]  # pyjwt[crypto]: ES256 needs cryptography
 # ///
-"""Create or refresh the two Developer ID provisioning profiles the Swift app needs for iCloud sign-in.
+"""Create or refresh the Developer ID provisioning profiles of the Swift app and its extensions.
 
-For team.heinzel.apple and team.heinzel.apple.widgets this creates a new MAC_APP_DIRECT profile with the existing
+For team.heinzel.apple, .widgets and .share this creates a new MAC_APP_DIRECT profile with the existing
 Developer ID Application certificate through the App Store Connect API, then removes the older profiles this script
 made for the same bundle. Each profile's base64 is written to a private file in OUT; only the file paths are printed,
 named by the GitHub secret they belong to (environment macos-developer-id):
 
     HEINZEL_MAC_APP_PROFILE_B64=OUT/team.heinzel.apple.provisionprofile.b64
     HEINZEL_MAC_WIDGET_PROFILE_B64=OUT/team.heinzel.apple.widgets.provisionprofile.b64
+    HEINZEL_MAC_SHARE_PROFILE_B64=OUT/team.heinzel.apple.share.provisionprofile.b64
+
+team.heinzel.apple.share must be registered first (scripts/apple_push_profiles.py). `--only IDENTIFIER` refreshes
+that one profile and leaves the others untouched.
 
 Credentials: ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH from the environment, else from the env file
 (ASC_ENV_FILE, default ~/.appstoreconnect/heinzel-mini.env). The key only signs the request token; no key, token or
@@ -36,11 +40,13 @@ from typing import Any
 
 API = "https://api.appstoreconnect.apple.com"
 PROFILE_TYPE = "MAC_APP_DIRECT"
-CERTIFICATE_TYPE = "DEVELOPER_ID_APPLICATION"
+# Apple lists certificates of the newer intermediate under their own type.
+CERTIFICATE_TYPE = "DEVELOPER_ID_APPLICATION,DEVELOPER_ID_APPLICATION_G2"
 # Bundle identifier -> (GitHub secret, profile name prefix). The prefix marks the profiles this script owns.
 TARGETS = {
     "team.heinzel.apple": ("HEINZEL_MAC_APP_PROFILE_B64", "Heinzel Developer ID App"),
     "team.heinzel.apple.widgets": ("HEINZEL_MAC_WIDGET_PROFILE_B64", "Heinzel Developer ID Widgets"),
+    "team.heinzel.apple.share": ("HEINZEL_MAC_SHARE_PROFILE_B64", "Heinzel Developer ID Share"),
 }
 CREDENTIALS = ("ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_KEY_PATH")
 
@@ -205,12 +211,21 @@ def refresh(call: Call, identifier: str, certificate: str, out: pathlib.Path, no
     return target
 
 
-def run(call: Call, out: pathlib.Path, certificate: str | None = None, now: datetime | None = None) -> list[str]:
-    """Refresh both profiles; the lines name each secret and its base64 file."""
+def run(
+    call: Call,
+    out: pathlib.Path,
+    certificate: str | None = None,
+    now: datetime | None = None,
+    only: str | None = None,
+) -> list[str]:
+    """Refresh every profile, or `only` one; the lines name each secret and its base64 file."""
     moment = now or datetime.now(UTC)
     out.mkdir(parents=True, exist_ok=True, mode=0o700)
     chosen = certificate_id(call, certificate, moment)
-    return [f"{TARGETS[identifier][0]}={refresh(call, identifier, chosen, out, moment)}" for identifier in TARGETS]
+    return [
+        f"{TARGETS[identifier][0]}={refresh(call, identifier, chosen, out, moment)}"
+        for identifier in ([only] if only else TARGETS)
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -218,9 +233,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("out", type=pathlib.Path, help="private folder for the base64 profile files")
     parser.add_argument("--certificate-id", help="App Store Connect id of the Developer ID Application certificate")
+    parser.add_argument("--only", choices=list(TARGETS), help="refresh just this profile")
     args = parser.parse_args(argv)
     try:
-        lines = run(api(load_credentials()), args.out.expanduser(), args.certificate_id)
+        lines = run(api(load_credentials()), args.out.expanduser(), args.certificate_id, only=args.only)
     except ProfileError as error:
         print(error, file=sys.stderr)
         return 1

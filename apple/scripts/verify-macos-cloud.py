@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 
 APP = "team.heinzel.apple"
 WIDGET = "team.heinzel.apple.widgets"
+SHARE = "team.heinzel.apple.share"
 APP_ID = "com.apple.application-identifier"
 TEAM_ID = "com.apple.developer.team-identifier"
 GROUPS = "com.apple.security.application-groups"
@@ -41,6 +42,15 @@ def _allows_group(groups: object, expected: str) -> bool:
         isinstance(group, str) and (group == expected or (group.endswith(".*") and expected.startswith(group[:-1])))
         for group in groups
     )
+
+
+def share_released() -> bool:
+    """Whether releases carry the share extension: `apple/distribution/ShareExtension.xcconfig`, the one switch."""
+    apple = Path(__file__).resolve().parents[1]
+    switch = apple / "distribution/ShareExtension.xcconfig"
+    text = switch.read_text(encoding="utf-8") if switch.is_file() else ""
+    off = re.search(r"^HEINZEL_SHARE_IN_RELEASE\s*=\s*NO\s*$", text, flags=re.MULTILINE)
+    return (apple / "Share").exists() and off is None
 
 
 def verify_metadata(  # noqa: PLR0913 - decoded inputs from the three tools and the expected signing identity
@@ -95,7 +105,7 @@ def verify_metadata(  # noqa: PLR0913 - decoded inputs from the three tools and 
     for entitlements in (authorized, signed):
         _require(entitlements.get(TEAM_ID, team) == team, "entitlement signing team differs")
     _require(signed.get(GROUPS) == [f"{team}.team.heinzel.apple.activity"], "signed app group differs")
-    if widget_refresh:
+    if widget_refresh and bundle_id != SHARE:
         shared = f"{prefix}.team.heinzel.widget"
         _require(info.get("HeinzelWidgetEnrollmentEnabled") == "YES", "widget enrollment differs")
         _require(info.get("HeinzelWidgetKeychainGroup") == shared, "widget Keychain metadata differs")
@@ -124,6 +134,14 @@ def verify_metadata(  # noqa: PLR0913 - decoded inputs from the three tools and 
             f"signed or authorized push environment differs from {expected}",
         )
         _require(signed.get("com.apple.security.device.audio-input") is True, "signed audio access differs")
+    elif bundle_id == SHARE:
+        push = f"{prefix}.{PUSH_GROUP}"
+        _require(
+            signed.get(KEYCHAIN) == [push] and _allows_group(authorized.get(KEYCHAIN), push),
+            "signed or authorized share Keychain group differs",
+        )
+        _require(signed.get("com.apple.security.app-sandbox") is True, "signed share sandbox differs")
+        _require(signed.get("com.apple.security.network.client") is True, "signed share network access differs")
     else:
         _require(signed.get("com.apple.security.app-sandbox") is True, "signed widget sandbox differs")
 
@@ -175,7 +193,11 @@ def main() -> None:
     app = Path(app_path)
     widget = app / "Contents/PlugIns/HeinzelWidgets.appex"
     prefixes: set[str] = set()
-    for bundle, bundle_id in ((app, APP), (widget, WIDGET)):
+    products = [(app, APP), (widget, WIDGET)]
+    share = app / "Contents/PlugIns/HeinzelShare.appex"
+    if share_released() or share.exists() or share.is_symlink():
+        products.append((share, SHARE))
+    for bundle, bundle_id in products:
         try:
             _require(
                 not bundle.is_symlink() and bundle.resolve(strict=True).is_relative_to(app.resolve(strict=True)),
@@ -188,7 +210,7 @@ def main() -> None:
             sys.exit(f"{bundle_id}: {exc}")
         except (OSError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError):
             sys.exit(f"{bundle_id}: could not read or verify the signing metadata")
-    _require(len(prefixes) == 1, "app and widget signing prefixes differ")
+    _require(len(prefixes) == 1, "app and extension signing prefixes differ")
 
 
 if __name__ == "__main__":

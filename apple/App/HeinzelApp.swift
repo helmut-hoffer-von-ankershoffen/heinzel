@@ -300,6 +300,13 @@ struct HeinzelApp: App {
 
     init() {
         WorkspaceNotifications.shared.install()
+        #if os(macOS)
+        PushNotifications.shared.localOrigin = {
+            guard let endpoint = MenuBarWorkspaceLink.shared.navigation?.countdownEndpoint,
+                  WorkspaceNotifications.shared.scope(for: endpoint) == "local" else { return nil }
+            return endpoint.origin
+        }
+        #endif
         #if os(iOS)
         // At launch: a Lock Screen button or a notification may be what started the app.
         AttentionPhone.install(link: { PhoneCountdown.link() }, signer: { PhoneCountdown.signer() })
@@ -326,6 +333,7 @@ struct HeinzelApp: App {
             MacStatusMenuView(menu: menu)
         } label: {
             MacStatusLabel(menu: menu, service: service)
+                .modifier(MacShareStatusHost())
         }
         .menuBarExtraStyle(.window)
         Window("Quick Chat", id: "quick-chat") {
@@ -772,6 +780,7 @@ private struct MacStatusMenuView: View {
         .padding(16)
         }
         .menuBarPanelFrame()
+        .modifier(MacShareEntryHost(composer: menu.quickChat))
         .onAppear { MacMenuHostSource.scheduler.setVisible(true, surface: visibilityID); menu.restart(); menu.prepareQuickChat?(); menu.preferences.refreshLogin() }
         // Statuses are checked when the panel opens, so they are there by the time Switch Workspace is.
         .onAppear { menu.refreshWorkspaces?() }
@@ -2007,6 +2016,7 @@ struct ConnectionView: View {
         #if os(iOS)
         .modifier(PhoneCountdownHost(phone: AttentionPhone.shared!))
         #endif
+        .modifier(ShareHost(origin: endpoint?.origin))
         .onOpenURL { url in
             #if os(iOS)
             if AttentionPhone.shared?.open(url) == true { return }

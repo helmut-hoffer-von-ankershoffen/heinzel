@@ -163,7 +163,7 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
         if let push = PushNotifications.Response(response) {
-            await MainActor.run { PushNotifications.shared.respond(push) }
+            await PushNotifications.shared.respond(push)
             return
         }
         #if os(iOS)

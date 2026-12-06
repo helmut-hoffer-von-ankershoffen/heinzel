@@ -16,9 +16,12 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StringConstraints, model_validator
+
+if TYPE_CHECKING:
+    from heinzel.services.core._attention import CountdownAlert
 
 _PUBLISHED_MODULE = "heinzel.kernel._notifications"
 
@@ -305,6 +308,15 @@ class Notifications:
     def post_native(self) -> int:
         """Pop up the due notices as native notifications unless a head shows them; how many were posted."""
         raise NotImplementedError
+
+    def countdown_push_ready(self) -> bool:
+        """Whether the meeting countdown's steps could be pushed to an iPhone now; without `system.notify`, no."""
+        return False
+
+    def push_countdown(self, alert: "CountdownAlert") -> int:
+        """Push one countdown step to the iPhones, once; how many took it. Without `system.notify`, none."""
+        del alert
+        return 0
 
     def trust_paired(self, paired: Callable[[str, datetime], bool]) -> None:
         """Learn from the web head whether a paired device still stands (ADR 0181).

@@ -187,7 +187,8 @@ struct WorkspaceView: WebRepresentable {
                         paired = (request.paired === true || !sessionStorage.getItem("hz.token"))
                             && !!localStorage.getItem("hz.device");
                     } catch {}
-                    return window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action, paired });
+                    const share = typeof request.share === "boolean" ? { share: request.share } : {};
+                    return window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action, paired, ...share });
                 };
                 Object.defineProperty(window, "heinzelDesktop", {
                     value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, \(pushMember) album, share, workspaceAudio: false, \(appBuildMember) \(audioMember) })

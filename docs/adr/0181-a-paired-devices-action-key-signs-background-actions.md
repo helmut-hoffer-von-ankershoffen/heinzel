@@ -48,10 +48,13 @@ be replayed from a log.
   own token (not the session token, not the CLI, and only for the web head's audience), and records that paired
   device as the key's parent. A registration without the key removes it. A key another paired device registered is
   replaced only once its parent no longer stands or the key expired.
+- Settings > Notifications has one switch on a registered device, "Answer from notifications on this device" (on by
+  default, kept by the page on that device): off, the page registers without `notice.reply` and `notice.decide`, and
+  without the key when no other scope is left.
 - Signed requests go to `POST /api/_web/device-action/{name}`, outside the API's bearer middleware; a bearer neither
   helps nor hurts. An action with a preview feature of its own (the meeting countdown, scope `attention`,
-  `attention_countdown`) is switched by that feature instead of `push_notices`, under the same checks; a key for such
-  scopes alone registers with `push_notices` off, without asking the relay. Otherwise the route answers 404 while
+  `attention_countdown`) is switched by that feature instead of `push_notices`, under the same checks; with `push_notices`
+  off, a key that asks for such a scope registers with only those of its asked scopes, without asking the relay. Otherwise the route answers 404 while
   `push_notices` is off and for any name without an action; each action
   names the one scope it needs. No action reads chats, settings or lists.
   The countdown's requirements (calendar read and write, mail write) are declared with
@@ -85,8 +88,8 @@ be replayed from a log.
 - Good: the key can do less than its parent: only the switched-on scopes, only the actions registered on the route.
 - Bad: a second credential per device, in the app's Keychain; a page that only holds the session token cannot register
   one, so a Mac app page must pair before it can act from a notification.
-- Bad: the actions themselves (reply, decide with grants and the `direct` rule) still have to be built and amend 0176
-  again; until then the route has no action and answers 404.
+- Bad: a decision is offered only for a notice whose source registers its exact terms (`add_notice_decider`); until a
+  source does, a decision notice still opens the review.
 
 ### Confirmation
 
@@ -96,11 +99,14 @@ malformed or repeated headers, a full or damaged nonce store, one device's full 
 taking a key; an integration test registers a key through the web head with a
 paired device's token, refuses it with the session token, and shows the key dies with unpairing. A shared fixture in
 `apple/tests/fixtures/device-action-signed.json` holds the exact canonical form and a signature the Swift side must
-verify.
+verify. The actions' own tests refuse a second use of a grant, another device's or an expired grant, a reply over
+4,000 characters, Approve with over-long terms (Reject still allowed) and stale terms, and show the other devices'
+notice cleared after an action.
 
 ## More Information
 
 Related: [0068](0068-human-approval-proofs-and-head-parity.md) (a credential is never a human decision: an approval
 from a notification goes through the human approval path) and
 [0121](0121-confirm-each-captured-write-before-one-attempt.md) (decide re-observes the captured write). Dark behind
-`push_notices` with the rest of 0176.
+`push_notices` with the rest of 0176. The actions `reply` and `decide`, their grants and the `direct` rule are
+specified in 0176's Actions section, which this record amends.
