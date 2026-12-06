@@ -2578,6 +2578,8 @@ struct ConnectionView: View {
             VStack(spacing: 14) {
                 brandHeader(compact: compactBrand || editingLink)
                 actions()
+                // At accessibility text sizes a pinned footer would cover the card, as on the picker screen.
+                if !editingLink && dynamicTypeSize.isAccessibilitySize { ConnectionFooter() }
             }
             .frame(maxWidth: 420)
             .padding(24)
@@ -2585,7 +2587,9 @@ struct ConnectionView: View {
         }
         // Pinned to the bottom edge like the setup, picker and help screens, never inside the scrolling content.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !editingLink { ConnectionFooter().background(ConnectionPalette.appSurface) }
+            if !editingLink && !dynamicTypeSize.isAccessibilitySize {
+                ConnectionFooter().background(ConnectionPalette.appSurface)
+            }
         }
         #if os(iOS)
         .refreshable {
