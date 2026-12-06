@@ -34,6 +34,7 @@ from heinzel.services.core._activity_store import (
     remove_snapshot,
     write_snapshot,
 )
+from heinzel.services.core._logging import log_event
 from heinzel.spec._activity import (
     WINDOWS,
     ActivityRecorder,
@@ -91,7 +92,7 @@ class _Label:
 
     def __init__(self, store: dict[int, Label], label: Label) -> None:
         self._store = store
-        self._label = label
+        self._label: Label = label
         self._previous: Label | None = None
         self._ident = 0
 
@@ -118,7 +119,7 @@ class _Head:
 
     def __init__(self, store: dict[int, HeadName], head: HeadName) -> None:
         self._store = store
-        self._head = head
+        self._head: HeadName = head
         self._previous: HeadName | None = None
         self._ident = 0
 
@@ -255,10 +256,10 @@ class OverheadGuard:
         slowest = self._level == len(RATES) - 1
         if slowest and self.percent > PAUSE_PERCENT:
             self._paused = True
-            _log.warning("activity sampler paused: it used %.2f%% of a core", self.percent)
+            log_event(_log, "activity.sampler.paused", level=logging.WARNING, overhead_percent=self.percent)
         elif not slowest and self.percent > SLOW_PERCENT:
             self._level += 1
-            _log.info("activity sampler slowed to every %d ms", round(self.interval * 1000))
+            log_event(_log, "activity.sampler.slowed", interval_ms=round(self.interval * 1000))
         self._since = (now, own_cpu)
 
 
@@ -277,7 +278,7 @@ class Sampler:
         monotonic: Callable[[], float] = time.monotonic,
         process_time: Callable[[], float] = time.process_time,
         own_time: Callable[[], float] = time.thread_time,
-        frames: Callable[[], Mapping[int, Frame]] = sys._current_frames,  # noqa: SLF001 - the documented sampler hook
+        frames: Callable[[], Mapping[int, Frame]] = sys._current_frames,  # noqa: SLF001  # pyright: ignore[reportPrivateUsage] - the sampler hook
         plugins: Mapping[str, str] | None = None,
     ) -> None:
         self.role: ProcessRole = role
@@ -385,7 +386,7 @@ class Sampler:
             write_snapshot(self.state_dir, self.activity())
         except Exception as exc:  # noqa: BLE001 - the sampler outlives a failed write
             self.problem = f"The activity snapshot could not be written: {type(exc).__name__}."
-            _log.warning("activity snapshot not written: %s", type(exc).__name__)
+            log_event(_log, "activity.snapshot.failed", level=logging.WARNING, error=type(exc).__name__)
         else:
             self.problem = None
 
@@ -398,7 +399,7 @@ class Sampler:
                 try:
                     self.tick()
                 except Exception:  # noqa: BLE001 - one failed sample never stops the sampler
-                    _log.warning("activity sample failed", exc_info=True)
+                    log_event(_log, "activity.sample.failed", level=logging.WARNING, exc_info=True)
             now = self._monotonic()
             if now - self._last_write >= WRITE_SECONDS:
                 self._last_write = now

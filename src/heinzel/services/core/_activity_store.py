@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import psutil
 from pydantic import ValidationError
@@ -73,8 +74,8 @@ def _children(process: psutil.Process) -> tuple[int, list[str]]:
     busy: list[tuple[float, str]] = []
     for child in children:
         with contextlib.suppress(psutil.Error):
-            times = child.cpu_times()
-            busy.append((times.user + times.system, child.name()))
+            user, system = cast("tuple[float, float]", tuple(child.cpu_times())[:2])
+            busy.append((user + system, child.name()))
     busy.sort(key=lambda item: -item[0])
     return len(children), [name for _, name in busy[:MAX_CHILDREN] if name.strip()]
 
