@@ -4,13 +4,15 @@
 
 import { ArrowUpRight, MessageSquarePlus, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { useSearchParams } from "react-router";
+import { useOutletContext, useSearchParams } from "react-router";
+import { MeetingTile } from "@/calendar/MeetingTile";
 import { type AskHeinzel, useAskHeinzel } from "@/chat/askHeinzel";
 import { type TodayCard, useToday } from "@/chat/today";
 import { TodayWidgets } from "@/components/Contributions";
 import { TodayHiddenWidgets } from "@/components/HiddenWidgets";
 import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
 import { t } from "@/i18n";
+import type { ShellContext } from "@/layout/shellContext";
 import { cn } from "@/lib/utils";
 import { TodayNotifications } from "@/notifications/TodayNotifications";
 import { useOnboardingOpen } from "@/onboarding/progress";
@@ -76,6 +78,7 @@ export function Home() {
   const [params] = useSearchParams();
   const focused = params.get("card");
   const ask = useAskHeinzel();
+  const shell = useOutletContext<ShellContext | undefined>();
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -88,6 +91,7 @@ export function Home() {
           <TodayHiddenWidgets />
         </div>
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(15rem,100%),1fr))] gap-3 empty:hidden">
+          {!shell?.calendarOpen && <MeetingTile onOpen={shell?.openCalendar} />}
           <TodayNotifications />
           {today.cards.map((card) => (
             <Card

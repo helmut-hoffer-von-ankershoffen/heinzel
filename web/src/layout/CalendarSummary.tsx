@@ -3,7 +3,7 @@
 // stays unsaid (no attendee count, organizer or teaser is invented).
 
 import { useQuery } from "@tanstack/react-query";
-import { PanelRight, ShieldCheck, Video } from "lucide-react";
+import { ExternalLink, PanelRight, ShieldCheck, Video } from "lucide-react";
 import { token } from "@/api/token";
 import { PaneAction } from "@/components/PaneActions";
 import { t } from "@/i18n";
@@ -53,8 +53,9 @@ export function selectionText(week: CalendarWeek | undefined): string | null {
   if (!all || all.length === 0) return null;
   const off = new Set(week.excluded ?? []);
   const read = all.filter((calendar) => !off.has(calendar.id)).length;
-  if (read === all.length) return all.length === 1 ? "1 calendar" : `All ${all.length} calendars`;
-  return `${read} of ${all.length} calendars`;
+  if (read === all.length)
+    return all.length === 1 ? t("calendar.chooser.one") : t("calendar.chooser.all", { count: all.length });
+  return t("calendar.chooser.some", { read, total: all.length });
 }
 
 /** A few lines after the next meeting; reads the week the sidebar calendar already reads (shared cache key). */
@@ -202,7 +203,10 @@ export function calendarActions({
   full,
   writable,
   writeActions = CALENDAR_WRITE_ACTIONS,
+  link = null,
 }: {
+  /** The meeting's own page in the calendar's web app ("Open in Google Calendar"); null leaves the action out. */
+  link?: { label: string; url: string } | null;
   active: SummaryEvent | null;
   upcoming: SummaryEvent | null;
   onOpen: () => void;
@@ -224,6 +228,11 @@ export function calendarActions({
       <PaneAction key="open" icon={PanelRight} onClick={onOpen} leaves>
         Open calendar
       </PaneAction>
+      {link && (
+        <PaneAction key="web" icon={ExternalLink} href={link.url}>
+          {t("calendar.card.openIn", { label: link.label })}
+        </PaneAction>
+      )}
       {full && writeActions.length > 0 && writable === false && (
         <PaneAction key="allow" icon={ShieldCheck} to={`?settings=${CONNECTORS}&calendarIntent=write`}>
           {t("calendar.writeAction")}

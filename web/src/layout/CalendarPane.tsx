@@ -2,6 +2,7 @@
 // both read the same agenda query and draw the same Now, Next and Then. Only where it sits differs.
 
 import { useEffect } from "react";
+import { MeetingCards } from "@/calendar/MeetingCards";
 import { zoneTime } from "@/lib/zoneTime";
 import { useAgenda } from "./agenda";
 import { CalendarSummary, type SummaryEvent } from "./CalendarSummary";
@@ -75,5 +76,15 @@ export function CalendarPaneBody({
       zone={zone}
       clock={(iso) => zoneTime(new Date(iso), zone ?? undefined)}
     />
+  );
+}
+
+/** The footer pane's body: the same compact meeting cards every surface draws; the agenda's own states lead while it loads or fails. */
+export function CalendarFooterBody({ pane, now }: { pane: CalendarPaneState; now: number }) {
+  if (!pane.full) return <CalendarPaneBody pane={pane} now={now} />;
+  return (
+    <div className="p-3">
+      <MeetingCards variant="compact" />
+    </div>
   );
 }

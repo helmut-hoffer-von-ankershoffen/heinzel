@@ -8,41 +8,16 @@ import { Providers, queryClient } from "@/app/providers";
 import { PaneActions } from "@/components/PaneActions";
 import { CalendarPaneBody, useCalendarPane } from "./CalendarPane";
 import { calendarActions } from "./CalendarSummary";
+import { MenuBarSections, menuBarLayout } from "./MenuBarSections";
+import { postToHost } from "./menuBarHost";
 import { QuickEntry } from "./QuickEntry";
+
+export { postToHost };
 
 /** The Mac app's panel draws its own quick entry and shows only the calendar page. */
 export const MENU_BAR_SURFACE = "menubar-calendar";
 /** The Electron panel shows the whole panel: the quick entry and the calendar. */
 export const MENU_BAR_PANEL_SURFACE = "menubar";
-
-type HostMessage =
-  | { type: "ready" }
-  | { type: "height"; value: number }
-  | { type: "open-calendar" }
-  | { type: "open-chat"; session: string }
-  | { type: "close" };
-type MessageHandler = { postMessage: (message: HostMessage) => void };
-type HostWindow = Window & {
-  webkit?: { messageHandlers?: { heinzelMenuBar?: MessageHandler } };
-  heinzelDesktop?: { menuBar?: { post?: (message: HostMessage) => void } };
-};
-
-/** The panel's host: the Mac app's message handler or the Electron preload; null in a plain browser. */
-function host(): MessageHandler | null {
-  const view = window as HostWindow;
-  const handler = view.webkit?.messageHandlers?.heinzelMenuBar;
-  if (handler && typeof handler.postMessage === "function") return handler;
-  const post = view.heinzelDesktop?.menuBar?.post;
-  return typeof post === "function" ? { postMessage: post } : null;
-}
-
-export const postToHost = (message: HostMessage) => {
-  try {
-    host()?.postMessage(message);
-  } catch {
-    // The panel closed while the page still ran; nothing listens any more.
-  }
-};
 
 /** The panel's own mode from `?mode=light|dark`, else null (the page then keeps the workspace's mode). */
 export function menuBarMode(location: Location = window.location): "light" | "dark" | null {
@@ -133,9 +108,13 @@ export function MenuBarPanel() {
 
 /** The page root: the app's providers and a router for links inside the pane, without the shell. */
 export function MenuBarSurface({ surface = "calendar" }: { surface?: "calendar" | "panel" }) {
+  // `layout=sections` is the Mac window's meetings and plugins page; without it the old single pane is drawn.
+  const layout = surface === "calendar" ? menuBarLayout() : null;
   return (
     <Providers client={queryClient()}>
-      <MemoryRouter>{surface === "panel" ? <MenuBarPanel /> : <MenuBarCalendar />}</MemoryRouter>
+      <MemoryRouter>
+        {layout ? <MenuBarSections layout={layout} /> : surface === "panel" ? <MenuBarPanel /> : <MenuBarCalendar />}
+      </MemoryRouter>
     </Providers>
   );
 }

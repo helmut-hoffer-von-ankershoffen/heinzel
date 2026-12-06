@@ -2,13 +2,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as browser from "@/lib/browser";
 import { shell } from "@/test/fixtures";
 import { eventStream, expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { CalendarPaneBody, useCalendarPane } from "./CalendarPane";
 import { CalendarPanel } from "./CalendarPanel";
+
+// The week list is the long form of these tests; Today is the default and has its own test below.
+beforeEach(() => localStorage.setItem("hz.calendar.view", "week"));
 
 afterEach(() => {
   vi.useRealTimers();
@@ -214,7 +217,7 @@ it("shows every calendar by default and keeps a calendar switched off on the ser
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await user.click(await screen.findByText("Calendars (2)"));
+  await user.click(await screen.findByRole("button", { name: /^(All \d+|\d+ of \d+) calendars$/ }));
   expect(await screen.findByRole("checkbox", { name: "Personal (primary)" })).toBeChecked();
   expect(await screen.findByRole("checkbox", { name: "Family" })).toBeChecked();
   expect(await screen.findByRole("button", { name: /Family meeting/ })).toBeInTheDocument();
@@ -239,7 +242,7 @@ it("shows every calendar by default and keeps a calendar switched off on the ser
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await user.click(await screen.findByText("Calendars (2)"));
+  await user.click(await screen.findByRole("button", { name: /^(All \d+|\d+ of \d+) calendars$/ }));
   expect(await screen.findByRole("checkbox", { name: "Family" })).not.toBeChecked();
 });
 
@@ -262,7 +265,7 @@ it("makes the footer pane and the sidebar read the same selection", async () => 
   );
   const next = () => screen.getByRole("region", { name: "Next" });
   await waitFor(() => expect(next()).toHaveTextContent("Next: Personal meeting"));
-  await user.click(await screen.findByText("Calendars (2)"));
+  await user.click(await screen.findByRole("button", { name: /^(All \d+|\d+ of \d+) calendars$/ }));
   await user.click(await screen.findByRole("checkbox", { name: "Personal (primary)" }));
   await waitFor(() => expect(state.excluded).toEqual(["personal"]));
   await waitFor(() => expect(next()).toHaveTextContent("Next: Family meeting"));
@@ -289,7 +292,7 @@ it("keeps the picker and other meetings available when one calendar fails", asyn
   );
   await waitFor(() => expect(screen.getByText("Family: Access expired")).toBeInTheDocument());
   expect(await screen.findByRole("button", { name: /Personal meeting/ })).toBeInTheDocument();
-  await userEvent.setup().click(screen.getByText("Calendars (2)"));
+  await userEvent.setup().click(await screen.findByRole("button", { name: /^(All \d+|\d+ of \d+) calendars$/ }));
   expect(await screen.findByRole("checkbox", { name: "Family" })).toBeChecked();
 });
 
@@ -317,7 +320,7 @@ it("Refresh aborts the older calendar read, so a stale response never overwrites
   expect(screen.queryByText("Old title")).not.toBeInTheDocument();
 });
 
-it("opens a meeting row into its detail with provider, a Join icon button, organizer and attendees", async () => {
+it("shows a selected meeting as the first card, with provider, Join, organizer and guests, and goes back to now", async () => {
   vi.spyOn(browser, "isLocalServer").mockReturnValue(true);
   mockApi({
     "/api/org/calendar": weekOf([
@@ -326,7 +329,11 @@ it("opens a meeting row into its detail with provider, a Join icon button, organ
         title: "Weekly sync",
         conference_url: "https://acme.zoom.us/j/123",
         organizer: { name: "Ada Lovelace", email: "ada@example.com" },
-        attendees: [{ name: "Ada Lovelace" }, { email: "bob@example.com" }, { name: "Ada Lovelace" }],
+        attendees: [
+          { name: "Ada Lovelace", email: "ada@example.com", response: "accepted" },
+          { email: "bob@example.com", response: "pending" },
+          { name: "Ada Lovelace", email: "ada@example.com", response: "accepted" },
+        ],
         response: "tentative",
       },
       { ...baseEvent, id: "two", title: "Plain" },
@@ -344,23 +351,16 @@ it("opens a meeting row into its detail with provider, a Join icon button, organ
   expect(await screen.findByRole("button", { name: /Plain/ })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Join Zoom meeting" })).toHaveAttribute("href", "https://acme.zoom.us/j/123");
   await user.click(screen.getByRole("button", { name: /Weekly sync/ }));
-  const detail = screen.getByRole("article", { name: "Weekly sync" });
-  expect(within(detail).getByRole("link", { name: "Join Zoom meeting" })).toHaveAttribute(
-    "href",
-    "https://acme.zoom.us/j/123",
-  );
-  expect(within(detail).getByText("Zoom")).toBeInTheDocument();
-  expect(within(detail).getByText("Organizer").nextSibling).toHaveTextContent("Ada Lovelace");
-  expect(
-    within(detail)
-      .getAllByRole("listitem")
-      .map((item) => item.textContent),
-  ).toEqual(["Ada Lovelace", "bob@example.com"]);
-  expect(within(detail).getByText("Tentative")).toBeInTheDocument();
+  const card = await screen.findByRole("region", { name: /^Selected/ });
+  expect(within(card).getByRole("heading", { name: "Weekly sync" })).toBeInTheDocument();
+  expect(within(card).getByRole("button", { name: "Join Zoom" })).toBeInTheDocument();
+  expect(within(card).getByText("Organizer").nextSibling).toHaveTextContent("Ada Lovelace");
+  expect(within(card).getByText("Accepted (1)").nextSibling).toHaveTextContent("Ada Lovelace");
+  expect(within(card).getByText("No answer yet (1)").nextSibling).toHaveTextContent("bob@example.com");
+  expect(within(card).getByText("Your answer: Tentative")).toBeInTheDocument();
   await expectAccessible(container);
-  await user.click(screen.getByRole("button", { name: "Back to the week" }));
-  expect(screen.queryByRole("article")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Plain/ })).toBeInTheDocument();
+  await user.click(within(card).getByRole("button", { name: "Back to now" }));
+  expect(screen.queryByRole("region", { name: /^Selected/ })).not.toBeInTheDocument();
 });
 
 it("leads the bottom row with Turn on background service, in words, while this computer has no reminders", async () => {
@@ -372,7 +372,7 @@ it("leads the bottom row with Turn on background service, in words, while this c
   expect(screen.queryByText(/background worker/)).not.toBeInTheDocument();
 });
 
-it("puts Close in the title row and every action in one bottom row, Today leading with its words", async () => {
+it("puts Close in the title row and the reminder actions in one bottom row", async () => {
   panel(true, "running", "worker");
   const close = await screen.findByRole("button", { name: "Close calendar" });
   expect(close.closest("[data-pane-chrome]")).not.toBeNull();
@@ -380,13 +380,20 @@ it("puts Close in the title row and every action in one bottom row, Today leadin
   const row = (await screen.findByRole("group", { name: "Actions" })) as HTMLElement;
   const buttons = [...row.querySelectorAll<HTMLElement>("button, a")];
   expect(buttons.map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual([
-    "Today",
-    "Previous week",
-    "Next week",
     "Turn off reminders on this computer",
   ]);
-  expect(buttons[0]).toHaveTextContent("Today");
-  expect(buttons.slice(1).every((button) => button.textContent === "")).toBe(true);
+});
+
+it("opens on Today and keeps the choice of Week", async () => {
+  localStorage.clear();
+  panel(true);
+  const user = userEvent.setup();
+  const today = await screen.findByRole("radio", { name: "Today" });
+  expect(today).toBeChecked();
+  expect(screen.queryByRole("button", { name: "Next week" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("radio", { name: "Week" }));
+  expect(await screen.findByRole("button", { name: "Next week" })).toBeInTheDocument();
+  expect(localStorage.getItem("hz.calendar.view")).toBe("week");
 });
 
 // The agenda, with the clock fixed to Sun 2026-11-08 08:18 in Europe/Berlin (07:18Z) and the API zone Europe/Berlin.
@@ -566,28 +573,26 @@ it("mutes past days and finished rows, and the header says the day so colour is 
   ).not.toHaveClass("text-muted-foreground");
 });
 
-it("keeps Today dimmed on this week, enables it after Next week, and scrolls Today to the top when pressed", async () => {
+it("pages weeks in the sidebar, and returns to this week and scrolls Today to the top", async () => {
   const { scroll } = agenda(agendaEvents, { service: "running" });
   await screen.findByText("Standup");
   expect(scroll).toHaveBeenCalledTimes(1);
   expect(scroll.mock.contexts[0]).toHaveAttribute("data-calendar-scroll");
   expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ top: 0 }));
-  const row = screen.getByRole("group", { name: "Actions" });
-  const today = within(row).getByRole("button", { name: /Today/ });
-  expect(today).toBeDisabled();
-  expect(today).toHaveTextContent("Today");
+  const thisWeekButton = screen.getByRole("button", { name: "This week" });
+  expect(thisWeekButton).toBeDisabled();
   for (const name of ["Previous week", "Next week"]) {
-    const button = within(row).getByRole("button", { name });
+    const button = screen.getByRole("button", { name });
     expect(button).toHaveAttribute("title", name);
     expect(button).toHaveTextContent("");
   }
   const user = userEvent.setup();
-  await user.click(within(row).getByRole("button", { name: "Next week" }));
+  await user.click(screen.getByRole("button", { name: "Next week" }));
   await screen.findByText("Planning");
-  expect(today).toBeEnabled();
-  await user.click(today);
+  const back = screen.getAllByRole("button").find((button) => /^\d/.test(button.textContent ?? "")) as HTMLElement;
+  expect(back).toBeEnabled();
+  await user.click(back);
   await screen.findByText("Standup");
-  expect(today).toBeDisabled();
   expect(scroll).toHaveBeenCalledTimes(2);
   expect(scroll.mock.contexts[1]).toHaveAttribute("data-calendar-scroll");
 });
@@ -615,7 +620,7 @@ it("says the reminder state in one line with an icon and nothing to press", asyn
 
 it("hides the band while the background service delivers reminders, with nothing to remove", async () => {
   agenda(agendaEvents, { service: "running", owner: "daemon" });
-  await screen.findByRole("button", { name: "Today" });
+  await screen.findByText("Standup");
   expect(screen.queryByText(/Meeting reminders|Calendar reminders|state is unavailable/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Turn off reminders on this computer" })).not.toBeInTheDocument();
 });
@@ -674,8 +679,15 @@ it("announces Now and Next in one polite status line and nowhere else", async ()
 });
 
 it("takes every string from the catalogue", () => {
-  const sources = import.meta.glob<string>("./CalendarPanel.tsx", { query: "?raw", import: "default", eager: true });
-  const source = Object.values(sources)[0] ?? "";
+  const sources = import.meta.glob<string>(["./CalendarPanel.tsx", "../calendar/*.tsx"], {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  });
+  const source = Object.entries(sources)
+    .filter(([file]) => !file.endsWith(".test.tsx"))
+    .map(([, text]) => text)
+    .join("\n");
   expect(source.length).toBeGreaterThan(1000);
   const code = source
     .replace(/\bt\((?:"[^"]*"|`[^`]*`)[^)]*\)/g, "t()")
@@ -685,7 +697,7 @@ it("takes every string from the catalogue", () => {
   expect(code.match(/(?<![=-])>\s*[A-Za-z][^<>{}"]*</g) ?? []).toEqual([]);
 });
 
-it("opens the join and calendar links outside the app and draws no button for a link the event lacks", async () => {
+it("opens the join link outside the app and draws no link for a meeting without one", async () => {
   vi.spyOn(browser, "isLocalServer").mockReturnValue(true);
   mockApi({
     "/api/org/calendar": weekOf([
@@ -714,14 +726,7 @@ it("opens the join and calendar links outside the app and draws no button for a 
   expect(join).toHaveAttribute("rel", "noopener noreferrer");
   const plain = (await screen.findByRole("button", { name: /Plain/ })).closest("li") as HTMLElement;
   expect(within(plain).queryByRole("link")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: /Test2/ }));
-  const detail = screen.getByRole("article", { name: "Test2" });
-  const source = within(detail).getByRole("link", { name: "Open in calendar" });
-  expect(source).toHaveAttribute("href", "https://www.google.com/calendar/event?eid=abc");
-  expect(source).toHaveAttribute("target", "_blank");
-  await user.click(screen.getByRole("button", { name: "Back to the week" }));
   await user.click(screen.getByRole("button", { name: /Plain/ }));
-  const bare = screen.getByRole("article", { name: "Plain" });
-  expect(within(bare).queryByRole("link")).not.toBeInTheDocument();
-  expect(within(bare).queryByRole("button", { name: /Join|Open in calendar/ })).not.toBeInTheDocument();
+  const bare = await screen.findByRole("region", { name: /^Selected/ });
+  expect(within(bare).queryByRole("button", { name: /^Join/ })).not.toBeInTheDocument();
 });

@@ -23,6 +23,54 @@ function canonical(value: unknown): string {
   return JSON.stringify(value) ?? "undefined";
 }
 
+/**
+ * Approve a proposed check-in schedule in one step, for the menu bar window's "Approve": the same steps the review
+ * card takes (the review is staged into an owned chat, the terms are re-read and must still be `proposed` and
+ * identical, then the chat's action is confirmed). Throws when anything differs; nothing is confirmed then.
+ */
+export async function confirmSchedule(
+  sessionId: string,
+  proposal: components["schemas"]["ScheduleBinding"],
+  client: ReturnType<typeof useQueryClient>,
+): Promise<void> {
+  const terms = async () => {
+    const value = await result(
+      api.GET("/heinzel/agent-schedule", {
+        params: { query: { session_id: sessionId, request_id: proposal.request_id } },
+      }),
+    );
+    if (value.binding.session_id !== sessionId || canonical(value.binding) !== canonical(proposal))
+      throw new Error("The terms changed");
+    return value;
+  };
+  if ((await terms()).status !== "proposed") throw new Error("The terms changed");
+  const staged = await result(
+    api.POST("/system/runner/chat/propose-agent-schedule-review", {
+      params: { query: { durable_session: sessionId, request_id: proposal.request_id } },
+    }),
+  );
+  if (staged.personal_session_id !== sessionId) throw new Error("Unexpected conversation");
+  const action = staged.actions?.find(
+    (item) =>
+      item.module === "heinzel" &&
+      item.operation === "approve-agent-schedule" &&
+      item.arguments?.session_id === sessionId &&
+      item.arguments?.request_id === proposal.request_id &&
+      !Object.hasOwn(item.arguments ?? {}, "approval_proof") &&
+      canonical(item.arguments?.review) === canonical(proposal),
+  );
+  if (!action) throw new Error("The terms changed");
+  // Read once more right before confirming: the terms must not have moved while the review was staged.
+  if ((await terms()).status !== "proposed") throw new Error("The terms changed");
+  const done = await result(
+    api.POST("/system/runner/chat/confirm", { params: { query: { session: staged.id, action: action.id } } }),
+  );
+  if (done.personal_session_id !== sessionId) throw new Error("Unexpected conversation");
+  client.setQueryData(keys.system.runner.chat.show(done.id), done);
+  await client.invalidateQueries({ queryKey: keys.heinzel.agentSchedule(sessionId, proposal.request_id) });
+  await client.invalidateQueries({ queryKey: keys.heinzel.agentSchedules.all(sessionId) });
+}
+
 /** Review exact terms through the human action boundary; acceptance grants no execution or access. */
 export function AgentScheduleReview({
   sessionId,

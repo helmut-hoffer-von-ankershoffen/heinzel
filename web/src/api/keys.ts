@@ -90,6 +90,10 @@ export const keys = {
   org: {
     all: ["org"],
     show: ["org", "show"],
+    meetings: ["org", "meetings"],
+    reminders: ["org", "calendar-reminders-status"],
+    calendar: (offset: number) => ["org", "calendar", offset] as const,
+    agenda: ["org", "agenda"],
   },
   system: {
     bookmark: { list: ["system", "bookmark", "list"] },
@@ -143,6 +147,9 @@ export const keys = {
   },
   team: {
     show: ["team", "show"],
+  },
+  menubar: {
+    needs: ["menubar", "needs"],
   },
   ui: {
     all: ["ui"],
