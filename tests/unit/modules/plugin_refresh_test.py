@@ -15,6 +15,7 @@ from heinzel.kernel import ENTRY_POINT_GROUP, Installation
 from heinzel.modules.system.plugin import _refresh
 from heinzel.modules.system.plugin._models import PluginSettings
 from heinzel.modules.system.plugin._service import PluginService
+from heinzel.testing import scaled
 from tests.unit.modules.plugin_service_test import isolated_python, tool_env
 
 __all__ = ["isolated_python", "tool_env"]
@@ -29,7 +30,7 @@ def run(*args: str, cwd: Path) -> str:
         check=True,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=scaled(60),
     )
     return done.stdout.strip()
 
