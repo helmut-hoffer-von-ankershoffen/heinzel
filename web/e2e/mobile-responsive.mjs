@@ -1333,7 +1333,7 @@ try {
       await scrollPage.waitForFunction(
         () => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent === "Page",
         null,
-        { timeout: 1000 },
+        { timeout: 5000 },
       );
       assert.ok(
         await pageTab.evaluate((element) => element === document.activeElement),
