@@ -88,6 +88,7 @@ export const keys = {
     },
   },
   org: {
+    all: ["org"],
     show: ["org", "show"],
   },
   system: {

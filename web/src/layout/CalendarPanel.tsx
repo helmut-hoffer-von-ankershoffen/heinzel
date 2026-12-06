@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
+import { keys } from "@/api/keys";
 import { stream } from "@/api/stream";
 import { token } from "@/api/token";
 import { OperationDialog } from "@/components/OperationDialog";
@@ -142,7 +143,7 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
       /* The server keeps the old choice; the refetch below shows it. */
     }
     // The footer, the menu bar panel, the Today widgets and this pane read the one server-side choice.
-    await queries.invalidateQueries({ queryKey: ["org"] });
+    await queries.invalidateQueries({ queryKey: keys.org.all });
   };
   const reminders = useQuery({
     queryKey: ["org", "calendar-reminders-status"],
