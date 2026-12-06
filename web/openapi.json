@@ -8614,6 +8614,17 @@
             "title": "Rows",
             "type": "array"
           },
+          "shares": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShareBar"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One stacked bar with a legend under the rows, e.g. where a process spends its CPU time."
+          },
           "size": {
             "anyOf": [
               {
@@ -18390,6 +18401,75 @@
           "command"
         ],
         "title": "SetupDoc",
+        "type": "object"
+      },
+      "ShareBar": {
+        "additionalProperties": false,
+        "description": "One full-width stacked bar of how a whole divides, with a legend; `summary` says it in words.",
+        "properties": {
+          "segments": {
+            "description": "Up to six parts, largest first; the app colours them in order from its series colours.",
+            "items": {
+              "$ref": "#/components/schemas/ShareSegment"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Segments",
+            "type": "array"
+          },
+          "summary": {
+            "description": "The bar in words for people who can't see it, e.g. `calendar 61%, mail 13%, 3 others 26%`.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "segments"
+        ],
+        "title": "ShareBar",
+        "type": "object"
+      },
+      "ShareSegment": {
+        "additionalProperties": false,
+        "description": "One part of a share bar: a label, how much of the whole it is, and a short second figure.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A short second figure, e.g. `46% of one core`.",
+            "title": "Detail"
+          },
+          "label": {
+            "description": "What the part is, up to 16 characters, e.g. `calendar:sync`.",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "share": {
+            "description": "Its fraction of the whole, 0 to 1.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "share"
+        ],
+        "title": "ShareSegment",
         "type": "object"
       },
       "SignInFlow": {

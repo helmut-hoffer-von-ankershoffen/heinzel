@@ -206,6 +206,8 @@ def test_a_graphic_with_over_one_core_says_cores_and_warns():
     result = _activity.overview(ActivityReport(processes=[process.model_copy(update={"windows": [hot]})]), 300, None)
     graphic, facts = _views(_activity.widget_for(result))
     assert (graphic.value, graphic.caption, graphic.tone) == ("1.4 cores", "142% of one core", "warn")
+    assert graphic.detail is not None
+    assert graphic.detail.endswith("(about 1.4 cores).")
     assert facts.items[1].tone == "warn"
     assert all(len(item.text) <= 80 for item in facts.items)
 

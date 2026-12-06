@@ -76,6 +76,7 @@ import { HideToast, useWidgetVisibility } from "@/components/HiddenWidgets";
 import { OperationDialog } from "@/components/OperationDialog";
 import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
 import { Progress } from "@/components/Progress";
+import { ShareBar } from "@/components/ShareBar";
 import { Button } from "@/components/ui/button";
 import { useViewChoice, ViewSwitcher } from "@/components/WidgetViews";
 import { restartAndApply } from "@/features/runtime/lifecycle/controller";
@@ -867,7 +868,8 @@ export function widgetText(widget: Widget): string {
         (row) =>
           `${row.label}: ${[row.icon_label, row.value, row.detail && `(${row.detail})`, row.timeline && `[${row.timeline.summary}]`, row.spark && `[${row.spark.summary}]`].filter(Boolean).join(" ")}`,
       );
-      return `${widget.label}: ${widget.value}${lines ? ` (${lines})` : ""}${rows.length ? `. ${rows.join("; ")}` : ""}`;
+      const bars = widget.shares ? `. ${widget.shares.summary}` : "";
+      return `${widget.label}: ${widget.value}${lines ? ` (${lines})` : ""}${rows.length ? `. ${rows.join("; ")}` : ""}${bars}`;
     }
   }
 }
@@ -1066,6 +1068,7 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
             </div>
           </div>
           <GraphicRows rows={widget.rows ?? []} layout={widget.row_layout} />
+          {widget.shares && <ShareBar shares={widget.shares} />}
         </div>
       );
   }

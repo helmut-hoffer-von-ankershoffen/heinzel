@@ -20,7 +20,7 @@ from heinzel.spec._activity import (
     ProcessActivity,
     WindowSeconds,
 )
-from heinzel.spec._contributions import MAX_TEXT, MAX_VALUE, ShareBar, ShareSegment, Tone
+from heinzel.spec._contributions import MAX_GRAPHIC_DETAIL, MAX_TEXT, MAX_VALUE, ShareBar, ShareSegment, Tone
 
 QUIET_BELOW = 10.0
 """Percent of one core under which a process is called quiet."""
@@ -231,8 +231,8 @@ def check_for(report: ActivityReport) -> Check:
     )
 
 
-def _clip(text: str) -> str:
-    return text if len(text) <= MAX_TEXT else text[: MAX_TEXT - 1] + "…"
+def _clip(text: str, limit: int = MAX_TEXT) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 def _short(text: str) -> str:
@@ -283,7 +283,7 @@ def widget_for(result: ActivityOverview) -> WidgetViews | None:
         label=_clip(f"{process_name(top)}, over {span(result.window)}"),
         value=_short(value),
         caption=_clip(caption),
-        detail=_clip(result.verdict),
+        detail=_clip(result.verdict, MAX_GRAPHIC_DETAIL),
         icon="activity",
         shares=_shares(window) if window is not None and sampled else None,
         tone=tone,

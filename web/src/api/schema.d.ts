@@ -9910,6 +9910,8 @@ export interface components {
              * @description Up to five compact entries under the value, e.g. the next days of a forecast; each label once.
              */
             rows?: components["schemas"]["GraphicRow"][];
+            /** @description One stacked bar with a legend under the rows, e.g. where a process spends its CPU time. */
+            shares?: components["schemas"]["ShareBar"] | null;
             /**
              * Size
              * @description Room in the Today grid; each kind has a default.
@@ -15667,6 +15669,43 @@ export interface components {
             summary: string;
         };
         /**
+         * ShareBar
+         * @description One full-width stacked bar of how a whole divides, with a legend; `summary` says it in words.
+         */
+        ShareBar: {
+            /**
+             * Segments
+             * @description Up to six parts, largest first; the app colours them in order from its series colours.
+             */
+            segments: components["schemas"]["ShareSegment"][];
+            /**
+             * Summary
+             * @description The bar in words for people who can't see it, e.g. `calendar 61%, mail 13%, 3 others 26%`.
+             */
+            summary: string;
+        };
+        /**
+         * ShareSegment
+         * @description One part of a share bar: a label, how much of the whole it is, and a short second figure.
+         */
+        ShareSegment: {
+            /**
+             * Detail
+             * @description A short second figure, e.g. `46% of one core`.
+             */
+            detail?: string | null;
+            /**
+             * Label
+             * @description What the part is, up to 16 characters, e.g. `calendar:sync`.
+             */
+            label: string;
+            /**
+             * Share
+             * @description Its fraction of the whole, 0 to 1.
+             */
+            share: number;
+        };
+        /**
          * SignInFlow
          * @description A sign-in hz runs for the person through the vendor's tool; the consent click on the vendor's page is theirs.
          */
@@ -20383,6 +20422,8 @@ export type SchemaSettingInfo = components['schemas']['SettingInfo'];
 export type SchemaSettingRevealed = components['schemas']['SettingRevealed'];
 export type SchemaSetupBind = components['schemas']['SetupBind'];
 export type SchemaSetupDoc = components['schemas']['SetupDoc'];
+export type SchemaShareBar = components['schemas']['ShareBar'];
+export type SchemaShareSegment = components['schemas']['ShareSegment'];
 export type SchemaSignInFlow = components['schemas']['SignInFlow'];
 export type SchemaSignInProgress = components['schemas']['SignInProgress'];
 export type SchemaSignInStatus = components['schemas']['SignInStatus'];
