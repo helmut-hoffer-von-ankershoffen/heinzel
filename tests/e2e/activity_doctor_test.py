@@ -8,7 +8,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -22,7 +22,7 @@ FIXTURE = REPO / "tests" / "fixtures" / "activity_report.json"
 
 
 def _raw() -> dict[str, Any]:
-    return json.loads(FIXTURE.read_text(encoding="utf-8"))
+    return cast("dict[str, Any]", json.loads(FIXTURE.read_text(encoding="utf-8")))
 
 
 def _answers(raw: dict[str, Any]) -> dict[str, Any]:
@@ -62,7 +62,7 @@ def _scenarios() -> list[dict[str, Any]]:
 
 
 @pytest.mark.timeout(1200)
-def test_the_doctor_activity_section_renders_in_both_engines_and_both_modes(tmp_path):
+def test_the_doctor_activity_section_renders_in_both_engines_and_both_modes(tmp_path: Path) -> None:
     scenarios = tmp_path / "scenarios.json"
     scenarios.write_text(json.dumps(_scenarios()), encoding="utf-8")
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
