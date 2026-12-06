@@ -1,6 +1,6 @@
 """Register UI commands and preserve the serving exports used by older launchers."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 from rich.console import Console
@@ -41,11 +41,23 @@ __all__ = [
 
 
 def register_ui_commands(ui: typer.Typer, kernel: "_head_view.HeadKernel", error: Console) -> None:
-    """Bind the web commands; bare `hz ui` shows its help."""
+    """Bind the web commands; bare `hz ui` shows its help, and the hidden foreground flags still serve."""
 
     @ui.callback(invoke_without_command=True, no_args_is_help=False, help=UI_HELP)
-    def group(ctx: typer.Context) -> None:
-        if ctx.invoked_subcommand is None:
+    def group(
+        ctx: typer.Context,
+        port: Annotated[int | None, typer.Option(hidden=True)] = None,
+        browser: Annotated[bool, typer.Option("--browser/--no-browser", hidden=True)] = True,
+    ) -> None:
+        # The published plugin tools' screenshot capture (heinzel-plugin-tools 0.4.2 and its main) starts the app with
+        # `hz ui --no-browser --port 0`; it keeps working until they start it with `hz ui serve`.
+        if port is not None or getattr(ctx.get_parameter_source("browser"), "name", None) == "COMMANDLINE":
+            if ctx.invoked_subcommand is not None:
+                problem = "Use `hz ui serve` for foreground serving."
+                raise typer.BadParameter(problem)
+            error.print("The legacy foreground flags are deprecated; use `hz ui serve`.")
+            ui_command(kernel, error)(ctx, port=port, browser=browser)
+        elif ctx.invoked_subcommand is None:
             typer.echo(ctx.get_help())
 
     ui.command("serve", help="Run the web server in the foreground; Ctrl-C stops it.")(ui_command(kernel, error))
