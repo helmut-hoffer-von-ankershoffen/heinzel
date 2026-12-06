@@ -765,6 +765,16 @@ try {
         content: document.documentElement.scrollWidth,
       }));
       assert.ok(horizontal.content <= horizontal.width + 1, `${spec.name}: ${destination} overflows horizontally`);
+      if (destination === "/doctor") {
+        // Process activity (ADR 0184): its heading is there and the three window choices are real touch targets.
+        const activity = page.locator("[data-process-activity]");
+        await activity.getByRole("heading", { name: "Process activity" }).waitFor();
+        const choices = activity.locator("fieldset label");
+        await choices.first().waitFor({ timeout: 15_000 });
+        assert.equal(await choices.count(), 3, `${spec.name}: the window switch has three choices`);
+        for (const [index, name] of ["1 min", "5 min", "1 hour"].entries())
+          await assertTouchTarget(choices.nth(index), `process activity window ${name}`, spec.name);
+      }
     }
     // The account menu is a portal/popover anchored at the bottom edge on phones; keep its full box visible.
     const accountButton = page.getByRole("button", { name: /Mira/ });
