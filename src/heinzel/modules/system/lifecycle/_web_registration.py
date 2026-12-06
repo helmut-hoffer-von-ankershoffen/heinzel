@@ -1,7 +1,6 @@
 """Render and validate the exact web service registration and launcher payloads."""
 
 __lazy_modules__ = [
-    "heinzel.modules.system.lifecycle._historical_launcher",
     "heinzel.modules.system.lifecycle._profile",
     "heinzel.modules.system.lifecycle._recovery_launcher",
 ]
@@ -15,7 +14,6 @@ from typing import TYPE_CHECKING
 from pydantic import JsonValue
 
 from heinzel.kernel import installation_mutation_paths
-from heinzel.modules.system.lifecycle._historical_launcher import HistoricalLauncher
 from heinzel.modules.system.lifecycle._profile import environment_command, validated_profile
 from heinzel.modules.system.lifecycle._recovery_launcher import recover_config, render
 
@@ -43,7 +41,6 @@ class WebRegistration:
         generation: str,
         profile: dict[str, str] | None = None,
         *,
-        legacy: bool = False,
         recovery: tuple[str, str] | None = None,
     ) -> str:
         guards = "".join(
@@ -65,7 +62,7 @@ class WebRegistration:
             [
                 str(self.executable),
                 "ui",
-                *([] if legacy else ["serve"]),
+                "serve",
                 "--no-browser",
                 "--port",
                 str(port),
@@ -114,7 +111,7 @@ class WebRegistration:
         )
 
     def valid_record_value(self, value: dict[str, JsonValue]) -> bool:
-        """Validate only exact current or historical tuples; this does not authorize files, a manager or effects."""
+        """Validate only exact tuples of the current grammar; this does not authorize files, a manager or effects."""
         if set(value) != {
             "port",
             "generation",
@@ -147,12 +144,7 @@ class WebRegistration:
             or "\x00" in uv
         ):
             return False
-        historical = HistoricalLauncher(self.prefix, self.directory, self.executable, Path(uv), profile)
         recovery = recover_config(str(value["launcher"]))
-        return (
-            value["uv"] == str(self.uv)
-            and value["launcher"] == self._launch_content(port, generation, profile, recovery=recovery)
-        ) or value["launcher"] in {
-            historical.render(port, generation),
-            historical.render(port, generation, legacy=True),
-        }
+        return value["uv"] == str(self.uv) and value["launcher"] == self._launch_content(
+            port, generation, profile, recovery=recovery
+        )

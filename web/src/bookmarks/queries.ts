@@ -13,7 +13,7 @@ export const useBookmarks = () =>
     queryKey: BOOKMARKS_KEY,
     queryFn: () => unwrap(api.GET("/system/bookmark/list")),
     refetchInterval: 60_000,
-    // An older hz without bookmarks answers 404: no bookmarks then, and no storm of retries.
+    // A failed read shows no bookmarks; the next interval asks again, so there is no storm of retries.
     retry: false,
   });
 

@@ -31,8 +31,8 @@ from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 mode = os.environ["HEINZEL_PROBE_MODE"]
 with open("argv", "a") as calls:
     calls.write(" ".join(sys.argv[1:]) + "\\n")
-if sys.argv[1:] != ["attach"] or mode == "outdated":
-    exit(2)  # anything but `hz ui attach`, such as `serve --port 0`, is refused; an old hz has no attach
+if sys.argv[1:] != ["attach"]:
+    exit(2)  # anything but `hz ui attach`, such as `serve --port 0`, is refused
 if mode == "eof":
     os.write(1, b"unfinished line")
     exit(0)
@@ -101,7 +101,6 @@ PROBES = {
     "flaky",
     "overlap",
     "backoff",
-    "outdated",
     "prepare",
     "lifecycle-errors",
     "continuity",
@@ -144,7 +143,6 @@ def local_service_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "flaky",
         "overlap",
         "backoff",
-        "outdated",
         "prepare",
         "continuity",
         "fails",

@@ -209,7 +209,7 @@ struct MenuBarCalendar: View {
     @State private var url: URL?
     @State private var phase = Phase.loading
     @State private var height: CGFloat = 120
-    private enum Phase { case loading, ready, unavailable, unsupported }
+    private enum Phase { case loading, ready, unavailable }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -225,13 +225,6 @@ struct MenuBarCalendar: View {
                 Text("Loading calendar…").font(.callout).foregroundStyle(.secondary).padding(12)
             case .unavailable:
                 Text("Open the workspace to see your calendar.").font(.callout).foregroundStyle(.secondary).padding(12)
-            case .unsupported:
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("This workspace’s Heinzel is too old to show the calendar here.")
-                        .font(.callout).foregroundStyle(.secondary)
-                    Button("Open calendar", action: openCalendar).buttonStyle(.link)
-                }
-                .padding(12)
             case .ready:
                 EmptyView()
             }
@@ -246,9 +239,6 @@ struct MenuBarCalendar: View {
                 return
             }
             url = address
-            // A workspace on an older Heinzel serves its whole app here and never reports ready.
-            try? await Task.sleep(for: .seconds(8))
-            if phase == .loading { phase = .unsupported }
         }
     }
 }

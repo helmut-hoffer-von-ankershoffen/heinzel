@@ -31,7 +31,6 @@ LAZY = "__lazy_modules__"
 UNLOADED_AT_START = (
     "heinzel.modules.org._reminder_service",
     "heinzel.modules.org._reminder_worker",
-    "heinzel.modules.system.daemon._legacy_retirement",
     "heinzel.modules.system.plugin._sources",
     "heinzel.modules.system.updater._schedule",
     "heinzel.modules.heinzel._interactive_turn",

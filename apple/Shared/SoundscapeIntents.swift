@@ -143,8 +143,6 @@ struct PauseSoundscapeIntent: AudioPlaybackIntent {
 
 enum SoundscapeLink {
     static let artist = URL(string: "https://latent-heinzels.heinzel.team/")!
-    /// The band site's previous address, still accepted while installed versions and old links catch up.
-    static let legacyArtist = URL(string: "https://latentheinzels.heinzel.team/")!
     static let video = URL(string: "heinzel://app/sound/video")!
     static let picker = URL(string: "heinzel://app/sound/picker")!
     private static let trackPath = "/sound/track"

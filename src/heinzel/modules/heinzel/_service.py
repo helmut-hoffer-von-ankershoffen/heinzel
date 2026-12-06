@@ -126,7 +126,6 @@ from heinzel.modules.heinzel._starter import from_template, is_name, slug, start
 
 logger = logging.getLogger(__name__)
 MODULE = "heinzel"
-RENAMED_FROM = "workflow"
 """The module's name before ADR 0051; its settings table is read as `[heinzel]` for one minor release."""
 FETCH_MARGIN = timedelta(minutes=2)
 """A job may take this much longer than its agent session: fetching inputs and saving the draft."""
@@ -183,10 +182,10 @@ class HeinzelService:
 
     @property
     def team_repository(self) -> Path | None:
-        """The team repository's checkout: the `OrgContext`'s (`hz team join`), else the deprecated setting."""
-        if self._kernel.provides(OrgContext) and (checkout := self._kernel.resolve(OrgContext).team_checkout()):
-            return checkout
-        return self._workflow.team_repository
+        """The team repository's checkout: the `OrgContext`'s (`hz team join` or `hz team adopt`); None without."""
+        if self._kernel.provides(OrgContext):
+            return self._kernel.resolve(OrgContext).team_checkout()
+        return None
 
     @property
     def directories(self) -> dict[Namespace, Path]:
@@ -664,26 +663,6 @@ class HeinzelService:
             directories=self.searched(), heinzelmaennchen=kept, filtered=len(kept) < len(found), next=steps
         )
 
-    def renamed_settings(self, config: Config) -> list[Check]:
-        """A doctor finding per setting still under `[workflow]` or `HZ_WORKFLOW__*`: they move to `[heinzel]`."""
-        moves = config.renamed_keys(HeinzelSettings, RENAMED_FROM)
-        if not moves:
-            return []
-        fixes = [
-            f"hz system config set heinzel.{key.partition('.')[2]} <value>, then hz system config unset {key}"
-            if not key.startswith("HZ_")
-            else f"rename {key} to HZ_HEINZEL__{key.removeprefix('HZ_WORKFLOW__')}"
-            for key in moves
-        ]
-        return [
-            Check(
-                name="heinzel renamed settings",
-                status=Status.DEGRADED,
-                detail=f"{', '.join(moves)} still use the old name; they are read for one more minor release",
-                fix="; ".join(fixes),
-            )
-        ]
-
     def _summary(self, contract: Contract) -> HeinzelSummary:
         """One Heinzelmännchen: its contract's summary, its state and its runs."""
         hz = contract.frontmatter.hz if contract.frontmatter else None
@@ -1150,19 +1129,6 @@ class HeinzelService:
                     fix="Fix the names in [heinzel] schedule_team; `hz heinzel list` shows the team's contracts",
                 )
             )
-        deprecated: list[Check] = []
-        if (legacy := self._workflow.team_repository) is not None:
-            deprecated.append(
-                Check(
-                    name="heinzel team_repository",
-                    status=Status.DEGRADED,
-                    detail="[heinzel] team_repository is deprecated; move it to [team]",
-                    fix="hz system config unset heinzel.team_repository (or remove it from the site file or "
-                    "HZ_HEINZEL__TEAM_REPOSITORY that sets it)"
-                    if self.team_repository != legacy  # [team] names a checkout already: the old key only lingers
-                    else f"hz team adopt {shlex.quote(str(legacy))}",
-                )
-            )
         if not checks:
             where = ", ".join(str(d) for d in self.directories.values())
             checks.append(
@@ -1173,7 +1139,7 @@ class HeinzelService:
                     fix="hz heinzel new my-first-heinzel",
                 )
             )
-        return [*checks, *deprecated, self._retention_check()]
+        return [*checks, self._retention_check()]
 
     def _retention_check(self) -> Check:
         """How much `hz heinzel prune` would delete now; degraded once expired files outlast the daemon's daily prune.

@@ -3127,7 +3127,6 @@ $ hz system daemon [OPTIONS] COMMAND [ARGS]...
 * `install`: (expert) Install and load the background...
 * `jobs`: (expert) List every job with its schedule,...
 * `logs`: (expert) Show the latest lines of the...
-* `migrate`: (expert) Move an unchanged tick install to...
 * `pause`: (expert) Pause the daemon: ticks run no...
 * `restart`: (expert) Restart the daemon so it runs...
 * `resume`: (expert) Resume a paused daemon.
@@ -3187,23 +3186,6 @@ $ hz system daemon logs [OPTIONS]
 **Options**:
 
 * `--lines <int>`: How many of the latest lines to show.  [default: 50]
-* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
-* `--json`: Shorthand for --format json, for scripts and agents.
-* `--help`: Show this message and exit.
-
-#### `hz system daemon migrate`
-
-(expert) Move an unchanged tick install to the resident background service.
-
-**Usage**:
-
-```console
-$ hz system daemon migrate [OPTIONS]
-```
-
-**Options**:
-
-* `--after-pid <int>`: Wait until this process ended first.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3558,7 +3540,7 @@ $ hz system notify [OPTIONS] COMMAND [ARGS]...
 * `list`: (expert) Show the latest notices, whether...
 * `push`: (expert) Show whether notices are also...
 * `push-unregister`: (expert) Stop pushing to a device: forget...
-* `recover`: (expert) Recover a durable notification...
+* `resolve`: (expert) Resolve shown notices whose...
 * `settings`: (expert) Open the system&#x27;s notification...
 * `test`: (expert) Record a test notice, report each...
 
@@ -3685,19 +3667,19 @@ $ hz system notify push-unregister [OPTIONS] {device}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
-#### `hz system notify recover`
+#### `hz system notify resolve`
 
-(expert) Recover a durable notification store whose replay keys a legacy notice list replaced.
+(expert) Resolve shown notices whose condition holds, such as &quot;hz X is available&quot; once X is installed.
 
 **Usage**:
 
 ```console
-$ hz system notify recover [OPTIONS]
+$ hz system notify resolve [OPTIONS]
 ```
 
 **Options**:
 
-* `--apply / --no-apply`: Archive the store and start a new replay-key set; without it only report.  [default: no-apply]
+* `--apply / --no-apply`: Resolve the notices whose condition holds; without it only report how many.  [default: no-apply]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -5414,7 +5396,7 @@ $ hz team add [OPTIONS] {handle}
 
 ### `hz team adopt`
 
-(expert) Make an existing checkout your team repository; replaces the deprecated `heinzel.team_repository`.
+(expert) Make an existing checkout your team repository.
 
 **Usage**:
 

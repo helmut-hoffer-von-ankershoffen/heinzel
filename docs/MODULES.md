@@ -369,7 +369,6 @@ Run modules' jobs in the background, supervised by launchd or systemd.
 | Check-ins need a resumed daemon with 5m ticks and a matching service version. | `hz system daemon status` | `system_daemon_status` | `GET /system/daemon/status` | `GET /api/system/daemon/status` |  | expert |
 | Show the latest lines of the daemon's log. | `hz system daemon logs` | `system_daemon_logs` | `GET /system/daemon/logs` | `GET /api/system/daemon/logs` |  | expert |
 | Run the jobs that are due and write a receipt for each; exits with 1 if any job failed. | `hz system daemon tick` | `system_daemon_tick` | — | — | yes | expert |
-| Move an unchanged tick install to the resident background service. | `hz system daemon migrate` | — | — | — | yes | expert |
 | Run the resident background service: start each due task as its own process until stopped. | `hz system daemon serve` | — | — | — | yes | expert |
 | Run one job once and write its receipt; what the background service starts for each run. | `hz system daemon run-job` | — | — | — | yes | expert |
 | Let a job the background service stopped after repeated failures run again. | `hz system daemon resume-job` | `system_daemon_resume_job` | `POST /system/daemon/resume-job` | `POST /api/system/daemon/resume-job` | yes | expert |
@@ -429,7 +428,7 @@ Pop up what deserves your attention: in the web app while it is open, else nativ
 | Record a test notice, report each way it can reach you, and exit 1 if nothing pops it up. | `hz system notify test` | — | — | `POST /api/system/notify/test` | yes | expert |
 | Install the native notifier (Heinzel Notifier on macOS) and pop up a test notification now. | `hz system notify install` | — | — | — | yes | expert |
 | End leftover Heinzel Notifier processes and make macOS forget its stray copies. | `hz system notify clean` | — | — | — | yes | expert |
-| Recover a durable notification store whose replay keys a legacy notice list replaced. | `hz system notify recover` | — | — | — | yes | expert |
+| Resolve shown notices whose condition holds, such as "hz X is available" once X is installed. | `hz system notify resolve` | — | — | — | yes | expert |
 | Open the system's notification settings to allow hz's pop-ups (macOS: System Settings). | `hz system notify settings` | — | — | `POST /api/system/notify/settings` | yes | expert |
 | Show whether notices and questions also reach you in chat, and through which connector. | `hz system notify chat` | `system_notify_chat` | — | `GET /api/system/notify/chat` |  | expert |
 | Show whether notices are also pushed to your Apple devices, which kinds, and to which devices. | `hz system notify push` | `system_notify_push` | — | `GET /api/system/notify/push` |  | expert |
@@ -628,7 +627,7 @@ Your team's repository: create one (`hz team new`), join one by its URL (`hz tea
 | Clone a team repository with your own access, find you in its roster, and make it your team. | `hz team join` | `team_join` | — | — | yes |  |
 | Add someone to your team's roster, as one of its owners: a pull request the other owners see. | `hz team add` | `team_add` | — | — | yes |  |
 | Show your team: its repository, checkout and members, and what is wrong with them. | `hz team show` | `team_show` | `GET /team/show` | `GET /api/team/show` |  |  |
-| Make an existing checkout your team repository; replaces the deprecated `heinzel.team_repository`. | `hz team adopt` | `team_adopt` | — | — | yes | expert |
+| Make an existing checkout your team repository. | `hz team adopt` | `team_adopt` | — | — | yes | expert |
 
 Settings: [`[team]`](CONFIGURATION.md#team).
 

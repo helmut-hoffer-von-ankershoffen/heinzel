@@ -129,8 +129,6 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
                     var statuses = exited.stream.makeAsyncIterator()
                     let line = await lines.next()
                     let status = await statuses.next()
-                    // An older hz has no `ui attach` (a usage error, exit 2): say that an update fixes it.
-                    if status == 2 && line == nil { throw ConnectionError.outdatedCLI }
                     guard status == 0, let line,
                           let value = String(data: line, encoding: .utf8),
                           let endpoint = Endpoint(value, loopback: true) else {

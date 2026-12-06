@@ -1290,23 +1290,6 @@ def test_worker_thread_inherits_only_the_callers_context():
     assert within(owner.get, 1).value == "none"
 
 
-def test_a_tick_unit_from_an_older_release_is_still_owned_and_upgrades(make, bin_dir, tmp_path):
-    """The tick service without KillMode (0.9.58 and older) is this profile's own, so install replaces it (re7g)."""
-    runner = Runner(bin_dir)
-    service = make(platform="linux", runner=runner)
-    service.install(timedelta(minutes=5))
-    unit = tmp_path / "units" / "hz-daemon.service"
-    current = unit.read_text()
-    assert "KillMode=process\n" in current
-    unit.write_text(current.replace("KillMode=process\n", ""))
-    assert service.owned_unit_state(bin_dir)
-    unit.write_text(current.replace("KillMode=process\n", "KillMode=none\n"))
-    assert not service.owned_unit_state(bin_dir)
-    unit.write_text(current.replace("KillMode=process\n", ""))
-    service.install(timedelta(minutes=5))
-    assert unit.read_text() == current
-
-
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
 def test_update_handover_keeps_uninstalled_unloaded_and_paused_services_off(make, bin_dir, platform):
     runner = Runner(bin_dir)

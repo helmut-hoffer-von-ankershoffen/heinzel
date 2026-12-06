@@ -13,7 +13,7 @@ implemented-by: 60
 
 # 0039: A web head: a React app served by the API head
 
-*Since 0051 the module is `heinzel`: read `hz workflow` as `hz heinzel` and `[workflow]` as `[heinzel]`.*
+*Since 0051 the module is `heinzel`: read the `workflow` commands as `hz heinzel` and `[workflow]` as `[heinzel]`.*
 
 ## Context and Problem Statement
 
@@ -126,7 +126,7 @@ addition, the token, that the browser can prove and another page cannot forge.
   (ADR 0028's rule for settings that spend).
 - First screens, each a view on operations that exist or are added as operations first: all settings
   (`system config show`, `set`, `unset`, with the layer each value comes from); the full contract graph (`workflow
-  list` and `show`; `hz workflow graph` when ADR 0021 builds it, so the UI computes nothing the CLI couldn't);
+  list` and `show`; `workflow graph` when ADR 0021 builds it, so the UI computes nothing the CLI couldn't);
   org chart and team roster (`org` operations as ADR 0024 lands them; `org show` for the profile now); the inventory of
   assets (ADR 0023's operations when built; playbook assets from `workflow playbooks` and `discover` now); doctor
   (`system doctor`, each check with its fix). Drafts with read and diff follow (`workflow drafts`), then approval in

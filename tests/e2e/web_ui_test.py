@@ -1107,7 +1107,7 @@ def gallery_profile_preflight(backend_env, tmp_path, denied):
     json.loads(neutral_doctor.stdout)
     Path(neutral_env["HZ_GALLERY_INITIALIZED"]).unlink()
     neutral_ui = subprocess.Popen(
-        [sys.executable, "-m", "heinzel", "ui", "--port", "0", "--no-browser"],
+        [sys.executable, "-m", "heinzel", "ui", "serve", "--port", "0", "--no-browser"],
         cwd=REPO,
         env=neutral_env,
         stdout=subprocess.PIPE,
@@ -1191,7 +1191,10 @@ def test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines(enviro
         pytest.skip("Non-capture fixture preflight only; gallery assertions were not run")
     initialized.unlink()
     ui = subprocess.Popen(
-        [sys.executable, "-m", "heinzel", "ui", "--port", "0"], cwd=REPO, env=backend_env, stderr=subprocess.PIPE
+        [sys.executable, "-m", "heinzel", "ui", "serve", "--port", "0"],
+        cwd=REPO,
+        env=backend_env,
+        stderr=subprocess.PIPE,
     )
     output = MobileServerOutput(ui)
     token = ""
@@ -1233,7 +1236,7 @@ def test_calendar_panel_on_phone_and_desktop_in_both_browsers(environment, tmp_p
     for engine in ("chromium", "webkit"):
         subprocess.run([*run, "exec", "playwright-core", "install", engine], cwd=REPO, check=True, timeout=scaled(600))
     ui = subprocess.Popen(
-        [sys.executable, "-m", "heinzel", "ui", "--port", "0"], cwd=REPO, env=env, stderr=subprocess.PIPE
+        [sys.executable, "-m", "heinzel", "ui", "serve", "--port", "0"], cwd=REPO, env=env, stderr=subprocess.PIPE
     )
     capture = MobileServerOutput(ui)
     try:

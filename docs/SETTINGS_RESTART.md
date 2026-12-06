@@ -64,7 +64,6 @@ set of modules truly needs a restart.
 | `graph.offline_after` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `graph.weeks` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `heinzel.user_dir` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
-| `heinzel.team_repository` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `heinzel.schedule_team` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `heinzel.max_usd` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `heinzel.session_max_usd` | no | The chat limits are read again with every turn. |

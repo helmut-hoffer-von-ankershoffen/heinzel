@@ -129,7 +129,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0129](0129-explicit-web-serving-and-separate-service-consent.md) Explicit web serving and separate service consent | proposed · 4 Nov<br>partial |  |
 | [0130](0130-on-demand-health-preserves-runtime-requirements.md) On-demand health preserves runtime requirements | proposed · 4 Nov<br>partial |  |
 | [0131](0131-offline-uninstall-has-private-installer-authority.md) Offline uninstall keeps private installer and recovery authority | proposed · 4 Nov<br>partial |  |
-| [0132](0132-explicit-legacy-daemon-retirement.md) Retire legacy daemon definitions only through an explicit bound recovery plan | proposed · 4 Nov<br>partial |  |
+| [0132](0132-explicit-legacy-daemon-retirement.md) Retire legacy daemon definitions only through an explicit bound recovery plan | superseded · 5 Dec<br>partial |  |
 | [0133](0133-owned-host-integrations-join-maintenance.md) Owned host integrations join one maintenance inventory | proposed · 4 Nov<br>partial |  |
 | [0134](0134-promote-signed-core-release-artifacts-to-pypi.md) Promote signed core release artifacts to PyPI | proposed · 5 Nov<br>partial |  |
 | [0135](0135-distribute-a-managed-macos-desktop-app.md) Distribute a managed macOS desktop app | proposed · 6 Nov<br>planned |  |
@@ -164,6 +164,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0177](0177-modules-offer-the-known-values-of-a-setting-looked-up-when-settings-shows-it.md) Modules offer the known values of a setting, looked up when Settings shows it | proposed · 28 Nov<br>built |  |
 | [0178](0178-a-tracker-issue-is-created-with-its-fields-in-one-call.md) A tracker issue is created with its fields in one call | proposed · 29 Nov<br>built |  |
 | [0179](0179-the-shared-link-is-shown-with-its-token-masked.md) The shared link is shown with its token masked | proposed · 5 Dec<br>built |  |
+| [0180](0180-updates-start-from-0-9-66-or-later.md) Updates start from 0.9.66 or later | accepted · 5 Dec<br>built |  |
 
 </div>
 <!-- adr-index:end -->

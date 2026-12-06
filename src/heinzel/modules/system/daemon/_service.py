@@ -1202,7 +1202,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                         heartbeat["version"] = __version__
                         self._settle_handover_locked(handover, now)
                     self._write_state("heartbeat.json", heartbeat)
-                    self._request_migration(log, scheduled=manager_bound and job is None)
                     self._post_notices(log)
                     log.write(logging.INFO, f"tick done: {len(runs)} run(s)")
                 finally:

@@ -7,7 +7,7 @@ amended-by: 0039
 
 # 0019: MCP and REST heads derive everything from operations
 
-*Since 0051 the module is `heinzel`: read `hz workflow` as `hz heinzel` and `[workflow]` as `[heinzel]`.*
+*Since 0051 the module is `heinzel`: read the `workflow` commands as `hz heinzel` and `[workflow]` as `[heinzel]`.*
 
 ## Context and Problem Statement
 
@@ -59,5 +59,5 @@ then serves both without extra code.
   `127.0.0.1` or `[::1]` on the port it listens on, unless the user lists the name in `[hz] api_allowed_hosts` (user
   scope only, for serving on another interface; on port 80 or 443 a Host without a port counts), and any request
   carrying an Origin that isn't its own, or, without an Origin, `Sec-Fetch-Site: cross-site` or `same-site`. Operations
-  that spend money or act unattended are not REST endpoints at all: `hz workflow run` and `hz system daemon tick`
+  that spend money or act unattended are not REST endpoints at all: `workflow run` and `hz system daemon tick`
   declare `heads={"cli", "mcp"}` (launchd and systemd run the CLI). Tests: `tests/integration/rest_security_test.py`.

@@ -192,17 +192,18 @@ def test_a_legacy_release_notice_without_a_condition_resolves_by_its_key(service
     assert shown(service) == []
 
 
-def test_recover_finds_and_with_apply_resolves_stale_update_notices(service):
+def test_resolve_finds_and_with_apply_resolves_stale_update_notices(service):
     release(service, condition=False)
     service.installed = lambda: "0.9.28"
-    found = service.recover(apply=False)
-    assert (found.state, found.resolved) == ("healthy", 1)
+    found = service.resolve_stale(apply=False)
+    assert found.resolved == 1
     assert "--apply" in found.detail
     assert service.listing(50, resolved=True).notices[0].resolved is None  # a dry run writes nothing
-    applied = service.recover(apply=True)
-    assert (applied.state, applied.resolved) == ("healthy", 1)
+    applied = service.resolve_stale(apply=True)
+    assert applied.resolved == 1
     assert service.listing(50, resolved=True).notices[0].resolved == "hz 0.9.28 is installed"
-    assert service.recover(apply=True).resolved == 0
+    nothing = service.resolve_stale(apply=True)
+    assert (nothing.resolved, "nothing to resolve" in nothing.detail) == (0, True)
 
 
 def test_a_capability_condition_is_asked_at_a_tick_only_and_once_per_pass(service):

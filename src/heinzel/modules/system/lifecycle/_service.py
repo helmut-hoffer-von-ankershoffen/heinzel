@@ -198,7 +198,7 @@ class WebService(WebRegistration):
         return SystemdWebCommands(executable, UNIT)
 
     def historical_record(self, record: dict[str, JsonValue] | None) -> bool:
-        """Recognized historical authority remains distinct from a current operational launcher."""
+        """A valid record whose launcher lacks this installation's recovery binding needs the launcher transition."""
         if record is None:
             return False
         profile = validated_profile(
@@ -206,16 +206,13 @@ class WebService(WebRegistration):
         )
         recovery = recover_config(str(record["launcher"]))
         return profile is not None and (
-            record["uv"] != str(self.uv)
-            or (recovery is None and self.recovery is not None)
+            (recovery is None and self.recovery is not None)
             or (
                 recovery is not None
                 and self.recovery is not None
                 and recovery != self.recovery
                 and not interpreter_matches(recovery, self.prefix)
             )
-            or record["launcher"]
-            != self._launch_content(int(str(record["port"])), str(record["generation"]), profile, recovery=recovery)
         )
 
     def compatibility_gate(self) -> Path:

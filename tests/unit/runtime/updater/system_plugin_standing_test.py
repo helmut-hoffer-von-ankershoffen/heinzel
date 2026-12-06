@@ -52,17 +52,95 @@ def test_pinned_reads_the_install_spec(kind, ref, pinned):
     assert pinned_ref(CorePin(kind=kind, requirement="heinzel-acme", ref=ref, name="heinzel-acme")) == pinned
 
 
-@pytest.mark.parametrize("known", [{}, {"checked": True}, {"pinned": None}])
-def test_an_older_hz_updating_itself_renders_with_its_own_models(known):
-    """Incomplete legacy plugin models only establish that the version is unchanged."""
-    old_plugin = SimpleNamespace(
-        distribution="heinzel-acme", status="unchanged", before="1.0.0", after="1.0.0", **known
+def test_the_oldest_hz_that_updates_renders_with_its_own_models():
+    """A 0.9.66 process prints its update with this file and its own models: exactly these fields (ADR 0180)."""
+    plugin = SimpleNamespace(
+        distribution="heinzel-acme",
+        status="unchanged",
+        before="1.0.0",
+        after="1.0.0",
+        disabled=False,
+        reason=None,
+        next=[],
+        pinned=None,
+        checked=True,
     )
-    old_result = SimpleNamespace(message="Updated hz 0.15.0 → 0.16.0.", updated=True, plugins=[old_plugin])
+    moved = SimpleNamespace(
+        **(vars(plugin) | {"distribution": "heinzel-moved", "status": "upgraded", "after": "1.1.0"})
+    )
+    head = SimpleNamespace(
+        head="desktop",
+        status="verified",
+        version="0.16.0",
+        detail="Updated.",
+        before="0.15.0",
+        restarted=None,
+        was_running=True,
+        reopened=True,
+        variant="native",
+    )
+    daemon = SimpleNamespace(**(vars(head) | {"head": "daemon", "restarted": True, "was_running": None}))
+    automatic = SimpleNamespace(
+        enabled=True,
+        check_every_minutes=30,
+        core_min_age_hours=6,
+        plugin_min_age_hours=24,
+        next_check_at=None,
+        check_hold="held for a test",
+        not_accepted=["heinzel-acme 1.1.0"],
+    )
+    plan = SimpleNamespace(
+        current="0.15.0",
+        latest="0.16.0",
+        core="hz: 0.15.0 → 0.16.0",
+        plugins=[
+            SimpleNamespace(
+                distribution="heinzel-acme",
+                installed="1.0.0",
+                target=None,
+                action="current",
+                detail="",
+                moves_to=None,
+                remembered=False,
+            )
+        ],
+        desktop=True,
+        desktop_running=True,
+        desktop_variant="native",
+        daemon=True,
+        token="t",
+    )
+    result = SimpleNamespace(
+        before="0.15.0",
+        after="0.16.0",
+        latest="0.16.0",
+        pinned_to=None,
+        updated=True,
+        message="Updated hz 0.15.0 → 0.16.0.",
+        next=[],
+        plugins=[plugin, moved],
+        automatic=automatic,
+        heads=[daemon, head],
+        plan=None,
+        seconds=12.0,
+        previewed=False,
+    )
 
-    text = render_update(cast("UpdateResult", old_result)).plain
+    text = render_update(cast("UpdateResult", result)).plain
 
-    assert text == "Updated hz 0.15.0 → 0.16.0.\nPlugins:\n  heinzel-acme: unchanged (1.0.0)"
+    assert "0.15.0 → 0.16.0" in text
+    assert "heinzel-moved" in text
+    assert "restarted" in text
+    assert "quit and reopened" in text
+    assert "Updated to hz 0.16.0 in 12 s." in text
+    assert "No automatic update check is scheduled: held for a test" in text
+    assert "heinzel-acme 1.1.0" in text
+    preview = SimpleNamespace(**(vars(result) | {"previewed": True, "plan": plan, "next": ["hz system update"]}))
+    shown = render_update(cast("UpdateResult", preview)).plain
+    assert "heinzel-acme: already newest (1.0.0)" in shown
+    assert "quit and reopened because it is open." in shown
+    assert "Daemon, web server: restarted" in shown
+    assert shown.endswith("To update: hz system update")
 
 
 def test_the_render_module_imports_no_model_an_older_hz_lacks():

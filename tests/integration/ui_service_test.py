@@ -1,7 +1,5 @@
 """Persistent web integration uses isolated files and fake service managers; it never alters the host's jobs."""
 
-import ast
-import hashlib
 import json
 import logging
 import os
@@ -917,13 +915,12 @@ def test_default_attachment_uses_existing_private_service_instead_of_starting_a_
         control.close()
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_supervised_entry_keeps_its_generation_without_a_preview(make_kernel, monkeypatch, legacy):
+def test_supervised_entry_keeps_its_generation_without_a_preview(make_kernel, monkeypatch):
     from heinzel.heads import web
 
     calls = []
     monkeypatch.setattr(web, "serve", lambda *_args, **kwargs: calls.append(kwargs))
-    command = ["ui", *([] if legacy else ["serve"]), "--no-browser", "--port", "4321", "--supervised", "a" * 32]
+    command = ["ui", "serve", "--no-browser", "--port", "4321", "--supervised", "a" * 32]
     result = CliRunner().invoke(build(make_kernel(builtins=True)), command)
     assert result.exit_code == 0, result.output
     assert calls[0]["supervised"] == "a" * 32
@@ -1296,60 +1293,29 @@ def test_linux_unknown_stop_state_fails_immediately_and_retains_all_integration(
     assert len(stops) == 1
 
 
-def released_launcher(service, port, record, version):
-    """Run frozen publisher/git-derived renderer sources, independent of the current production generator."""
-    name = "published015" if version == "published015" else "main505"
-    path = Path(__file__).parents[1] / "fixtures/web-launcher-history" / f"{name}.json"
-    digests = {
-        "published015": "1946fc63448a85038859e23d1df5c3d170ef418ea9fbdfb810e37c60c4a74408",
-        "main505": "e11673d252ec65b544c60c0204580665c5a8378710fcf2b94ee798ecc19d3397",
-    }
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == digests[name]
-    source = json.loads(path.read_text())
-    namespace = {"Path": Path, "shlex": shlex, "plistlib": plistlib, "LABEL": LABEL}
-    tree = ast.parse("\n\n".join(source[key] for key in ("session", "gates", "environment", "launcher", "unit")))
-    exec(compile(tree, str(path), "exec"), namespace)  # noqa: S102 - execute only SHA256-pinned historical renderer fixtures
-    assert namespace["_content"](service) == service.unit.read_text()
-    render = namespace["_launch_content"]
-    args = (service, port, record["generation"], record["profile"])
-    return render(*args) if name == "published015" else render(*args, legacy=version == "main505-legacy")
+UNBOUND_RECOVERY = ("/fixture/python", "a" * 64)
 
 
-@pytest.mark.parametrize("version", ["published015", "main505-canonical", "main505-legacy"])
-def test_released_launcher_remains_owned_but_changed_legacy_bytes_are_refused(service, version):
-    service, manager, port = service
-    service.install(port)
-    record = json.loads(service.marker.read_text())
-    old = released_launcher(service, port, record, version)
-    assert " ui serve --no-browser " in record["launcher"]
-    record["launcher"] = old
-    private_write(service.launcher, old)
-    private_write(service.marker, json.dumps(record))
-    assert service.status().installed
-    assert service.status().loaded
-    private_write(service.launcher, old + "# changed\n")
-    with pytest.raises(HeinzelError):
-        service.uninstall()
-    assert manager.loaded
-
-
-HISTORICAL_VERSIONS = ["published015", "main505-canonical", "main505-legacy"]
-
-
-def seed_released_service(service, version, *, previous_uv=False):
+def seed_unbound_service(service):
+    """An owned launcher written without the recovery binding this installation now selects: it needs transition."""
     selected, manager, port = service
     selected.install(port)
     record = json.loads(selected.marker.read_text())
-    current_uv = selected.uv
-    if previous_uv:
-        selected.uv = selected.home / "previous-uv/uv"
-        record["uv"] = str(selected.uv)
-    record["launcher"] = released_launcher(selected, port, record, version)
-    selected.uv = current_uv
-    private_write(selected.launcher, record["launcher"])
-    private_write(selected.marker, json.dumps(record))
+    selected.recovery = UNBOUND_RECOVERY
+    assert selected.historical_record(record)
     manager.calls.clear()
     return selected, manager, port, record
+
+
+def test_unbound_launcher_remains_owned_but_changed_bytes_are_refused(service):
+    selected, manager, _port, record = seed_unbound_service(service)
+    assert " ui serve --no-browser " in record["launcher"]
+    assert selected.status().installed
+    assert selected.status().loaded
+    private_write(selected.launcher, record["launcher"] + "# changed\n")
+    with pytest.raises(HeinzelError):
+        selected.uninstall()
+    assert manager.loaded
 
 
 def manager_effects(manager):
@@ -1360,9 +1326,8 @@ def manager_effects(manager):
     ]
 
 
-@pytest.mark.parametrize("version", HISTORICAL_VERSIONS)
-def test_explicit_install_migrates_actual_historical_tuple_and_both_shell_fences(service, version):
-    selected, manager, port, old = seed_released_service(service, version, previous_uv=True)
+def test_explicit_install_migrates_an_unbound_launcher_and_both_shell_fences(service):
+    selected, manager, port, old = seed_unbound_service(service)
     compatibility = selected.compatibility_gate()
     private_write(compatibility, "fixture fence")
     cold = subprocess.run(["/bin/sh", str(selected.launcher)], env={}, capture_output=True, check=False, timeout=5)
@@ -1373,7 +1338,7 @@ def test_explicit_install_migrates_actual_historical_tuple_and_both_shell_fences
     assert selected.install(port).changed
     new = json.loads(selected.marker.read_text())
     assert not selected.historical_record(new)
-    assert new["uv"] == str(selected.uv)
+    assert selected.recovery_interpreter() == UNBOUND_RECOVERY
     assert new["profile"] == old["profile"]
     assert new["generation"] != old["generation"]
     assert selected.unit.read_bytes() == before_unit
@@ -1386,9 +1351,8 @@ def test_explicit_install_migrates_actual_historical_tuple_and_both_shell_fences
     assert cold.returncode == 75
 
 
-@pytest.mark.parametrize("version", HISTORICAL_VERSIONS)
-def test_explicit_restart_migrates_before_requesting_any_old_runtime_restart(service, version):
-    selected, manager, _port, old = seed_released_service(service, version)
+def test_explicit_restart_migrates_before_requesting_any_old_runtime_restart(service):
+    selected, manager, _port, old = seed_unbound_service(service)
     control = start_control(selected, int(old["port"]), restart=lambda: pytest.fail("The old runtime must not restart"))
     try:
         result = selected.restart()
@@ -1404,7 +1368,7 @@ def test_explicit_restart_migrates_before_requesting_any_old_runtime_restart(ser
 def test_interrupted_historical_migration_keeps_exact_fences_and_can_resume(service, monkeypatch, boundary):
     from heinzel.modules.system.lifecycle._launcher_transition import LauncherTransition
 
-    selected, manager, port, _old = seed_released_service(service, "published015")
+    selected, manager, port, _old = seed_unbound_service(service)
     original_phase, original_replace, original_unlink = LauncherTransition.phase, Path.replace, Path.unlink
 
     def phase(transition, value):
@@ -1503,7 +1467,7 @@ def test_reopening_desktop_resumes_its_interrupted_launcher_migration(service, m
 def test_interrupted_historical_transition_refuses_changed_authority_before_new_effects(service, monkeypatch, change):
     from heinzel.modules.system.lifecycle._launcher_transition import LauncherTransition
 
-    selected, manager, port, _old = seed_released_service(service, "main505-canonical")
+    selected, manager, port, _old = seed_unbound_service(service)
     original = LauncherTransition.phase
 
     def stop_at_phase(transition, value):
@@ -1537,9 +1501,8 @@ def test_interrupted_historical_transition_refuses_changed_authority_before_new_
         assert not selected.compatibility_gate().exists()
 
 
-@pytest.mark.parametrize("version", HISTORICAL_VERSIONS)
-def test_explicit_uninstall_retires_historical_launcher_under_compatibility_fence(service, version):
-    selected, manager, _port, _old = seed_released_service(service, version)
+def test_explicit_uninstall_retires_an_unbound_launcher_under_compatibility_fence(service):
+    selected, manager, _port, _old = seed_unbound_service(service)
     retained = selected.directory / "retained-data"
     retained.write_text("pairing/consent retained")
     assert selected.uninstall().changed
@@ -1553,7 +1516,7 @@ def test_explicit_uninstall_retires_historical_launcher_under_compatibility_fenc
 
 
 @pytest.mark.parametrize("value", [None, "uv", "/fixture/uv", "/fixture/\x00uv", "/" + "a" * 4096])
-def test_removal_uses_only_a_bounded_absolute_historical_uv_spelling(service, value):
+def test_removal_uses_only_a_bounded_absolute_recorded_uv_spelling(service, value):
     selected, _manager, _port = service
     state = selected.directory.parent
     assert selected.removal_uv_hint(state) == Path("/usr/bin/uv")
@@ -1566,7 +1529,7 @@ def test_removal_uses_only_a_bounded_absolute_historical_uv_spelling(service, va
 
 
 def test_historical_service_dry_run_previews_migration_without_touching_manager(service):
-    selected, manager, port, _old = seed_released_service(service, "published015")
+    selected, manager, port, _old = seed_unbound_service(service)
     launcher = selected.launcher.read_bytes()
     preview = selected.install(port, dry_run=True)
     assert preview.dry_run
@@ -1578,7 +1541,7 @@ def test_historical_service_dry_run_previews_migration_without_touching_manager(
 
 @pytest.mark.parametrize("failure", ["unverified", "wrong port", "pending"])
 def test_historical_migration_refuses_before_any_manager_change(service, failure):
-    selected, manager, port, old = seed_released_service(service, "published015")
+    selected, manager, port, old = seed_unbound_service(service)
     if failure == "unverified":
         selected.verify = lambda: False
         message = "Verify the selected standard Heinzel SDK"
@@ -1595,7 +1558,7 @@ def test_historical_migration_refuses_before_any_manager_change(service, failure
 
 
 def test_historical_service_without_a_live_pid_requires_explicit_migration(service):
-    selected, manager, _port, _old = seed_released_service(service, "published015")
+    selected, manager, _port, _old = seed_unbound_service(service)
     manager.active = False
     with pytest.raises(HeinzelError, match="before opening"):
         selected.open_local()
