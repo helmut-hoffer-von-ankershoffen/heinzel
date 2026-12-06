@@ -53,7 +53,7 @@ _LIVE_GUARDIAN_STATES = frozenset(
         psutil.STATUS_PARKED,
     }
 )
-PROCEDURE_BUDGET = 100  # Reserve cleanup time within the unchanged outer 120s test limit.
+PROCEDURE_BUDGET = scaled(100)  # Reserve cleanup time within the outer scaled(120) e2e test limit.
 
 
 def safe_diagnostics(text):
