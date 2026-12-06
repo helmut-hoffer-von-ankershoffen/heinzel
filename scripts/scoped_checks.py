@@ -140,7 +140,7 @@ DOCS_STEPS = [  # the documentation steps of `make check-fast` and the tests tha
     "&docs=env -u HZ_SYSTEM_AGENT__SKILL_DIRS uv run python scripts/generate_docs.py --check",
     "&demo=uv run --script scripts/demo_tape.py --check",
     "&typos=uv run typos",
-    f"tests=uv run pytest {' '.join(MARKDOWN_TESTS)} -n auto -x -q --session-timeout=120",
+    f"tests=uv run pytest {' '.join(MARKDOWN_TESTS)} -n 2 -x -q --session-timeout=120",
 ]
 WEB = "uv run --quiet --script scripts/web_build.py"
 WEB_STEPS = [  # WEB_LINT, WEB_TYPES and WEB_TESTS of the Makefile
@@ -222,10 +222,7 @@ def docs_steps(tooling: list[str]) -> list[str]:
         f"format=uv run ruff format --check {files}",
         f"&ruff=uv run ruff check --no-fix {files}",
         *DOCS_STEPS,
-        *(
-            f"tooling-{Path(path).stem}=uv run pytest {path} -n auto -x -q --session-timeout=120"
-            for path in tooling_tests
-        ),
+        *(f"tooling-{Path(path).stem}=uv run pytest {path} -n 2 -x -q --session-timeout=120" for path in tooling_tests),
     ]
 
 
