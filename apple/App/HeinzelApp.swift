@@ -479,14 +479,31 @@ private final class MacCountdown {
             look: { await self.look(speaker: $0) })
     }
 
-    /// The last look read, with the tag hz gave it, for one origin and speaker; kept in memory only.
-    private var kept: (origin: URL, speaker: String, tag: String?, look: CountdownLook?)?
+    /// The last look read for one origin, with the tag hz gave it and who spoke then. The look is also kept in
+    /// defaults, so only the very first start has none.
+    private var kept: (origin: URL, speaker: String?, tag: String?, look: CountdownLook?)?
+    private static let keptKey = "countdownLook"
+
+    private func stored(_ origin: URL) -> CountdownLook? {
+        guard let all = UserDefaults.standard.data(forKey: Self.keptKey),
+              let table = try? JSONDecoder().decode([String: CountdownLook].self, from: all) else { return nil }
+        return table[origin.absoluteString]?.sanitized
+    }
+
+    private func store(_ look: CountdownLook, _ origin: URL) {
+        let all = UserDefaults.standard.data(forKey: Self.keptKey)
+        var table = all.flatMap { try? JSONDecoder().decode([String: CountdownLook].self, from: $0) } ?? [:]
+        table[origin.absoluteString] = look
+        if let data = try? JSONEncoder().encode(table) { UserDefaults.standard.set(data, forKey: Self.keptKey) }
+    }
 
     /// The personal Heinzel from hz's widget snapshot, with the credential the countdown already holds. A failed
     /// read, an old hz without the route and a 304 all give the look kept before. It never forgets the credential.
-    private func look(speaker: String) async -> CountdownLook? {
+    private func look(speaker: AttentionObject.Speaker?) async -> CountdownLook? {
         guard let held else { return nil }
-        let known = kept.flatMap { $0.origin == held.origin && $0.speaker == speaker ? $0 : nil }
+        let who = speaker?.session ?? speaker?.name
+        let known = kept.flatMap { $0.origin == held.origin && $0.speaker == who ? $0 : nil }
+        let fallback = (kept.flatMap { $0.origin == held.origin ? $0.look : nil }) ?? stored(held.origin)
         let url = held.origin.appending(path: "api/_web/widget-snapshot")
             .appending(queryItems: [URLQueryItem(name: "version", value: "2")])
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 5)
@@ -498,9 +515,10 @@ private final class MacCountdown {
         guard DeviceActionSigner.permits(origin: held.origin),
               let (data, response) = try? await AttentionClient.session(request),
               let http = response as? HTTPURLResponse, http.statusCode == 200, data.count <= 131_072
-        else { return known?.look ?? kept?.look }
+        else { return known?.look ?? fallback }
         let look = CountdownLook.pick(snapshot: data, speaker: speaker)
-        kept = (held.origin, speaker, http.value(forHTTPHeaderField: "ETag"), look)
+        kept = (held.origin, who, http.value(forHTTPHeaderField: "ETag"), look)
+        if let look { store(look, held.origin) }
         return look
     }
 

@@ -60,7 +60,7 @@ struct CountdownWiring {
     /// Brings the workspace forward at the place that fixes `setup`.
     var openSetup: @MainActor (CountdownSetup) -> Void = { _ in }
     /// The personal Heinzel that speaks the countdown, or nil where hz cannot say. The countdown never waits for it.
-    var look: @MainActor (_ speaker: String) async -> CountdownLook? = { _ in nil }
+    var look: @MainActor (_ speaker: AttentionObject.Speaker?) async -> CountdownLook? = { _ in nil }
 }
 
 // MARK: - Form and place
@@ -501,6 +501,17 @@ final class CountdownModel {
         }
     }
 
+    /// The owner's Heinzel for a surface that shows no countdown (the menu bar panel): read with no speaker, at most
+    /// every `lookLife` seconds, and only while no countdown holds an object of its own.
+    func prepareLook() async {
+        guard object == nil, lookAt.map({ clock().timeIntervalSince($0) >= Self.lookLife }) ?? true else { return }
+        lookAt = clock()
+        look = await wiring.look(nil) ?? look
+    }
+
+    /// The owner's Heinzel as a small bust, nil while its look is not known: callers draw the glyph, never a stranger.
+    var head: NSImage? { look.flatMap { art.image($0, pose: .idle, view: .bust) } }
+
     /// Once per countdown and every `lookLife` seconds; a failed read keeps the look held.
     private func refreshLook() async {
         guard let object else { return }
@@ -508,7 +519,7 @@ final class CountdownModel {
         guard due || lookObject != object.id else { return }
         lookAt = clock()
         lookObject = object.id
-        look = await wiring.look(object.speaker.name) ?? look
+        look = await wiring.look(object.speaker) ?? look
     }
 }
 
@@ -526,11 +537,13 @@ enum CountdownPose: String, CaseIterable { case idle, waiting, blocked, done }
 
 /// Name and look of one personal Heinzel. Values come from the closed lists of `web/src/components/heinzel.ts`; anything
 /// else is dropped, so the drawing falls back to its default for that part and no text ever reaches the script.
-struct CountdownLook: Hashable, Sendable {
+struct CountdownLook: Hashable, Sendable, Codable {
     let name: String
     let age, build: String
     let beard, hat, shirt: String?
     let accessories: [String]
+    /// The Heinzel's session id, so a kept look can be matched to the speaker.
+    var id: String? = nil
 
     static let ages = ["baby", "young", "grown", "old"]
     static let beards = ["none", "short", "medium", "long"]
@@ -543,9 +556,10 @@ struct CountdownLook: Hashable, Sendable {
         (value as? String).flatMap { list.contains($0) ? $0 : nil }
     }
 
-    /// The personal Heinzel that speaks the countdown, from a version 2 widget snapshot body: the one named like
-    /// `speaker` without regard to case; else the first created that is not proposed; else the first created.
-    static func pick(snapshot: Data, speaker: String) -> CountdownLook? {
+    /// The personal Heinzel that speaks the countdown, from a version 2 widget snapshot body, in this order: the row
+    /// whose id is the speaker's session; the snapshot's `calendar_heinzel`; the row named like the speaker without
+    /// regard to case; the first created that is not proposed; the first created.
+    static func pick(snapshot: Data, speaker: AttentionObject.Speaker?) -> CountdownLook? {
         guard let root = try? JSONSerialization.jsonObject(with: snapshot) as? [String: Any],
               let roster = root["roster"] as? [[String: Any]] else { return nil }
         let rows = roster.compactMap { row -> (id: String, name: String, state: String, art: [String: Any])? in
@@ -555,14 +569,29 @@ struct CountdownLook: Hashable, Sendable {
         func first(_ rows: [(id: String, name: String, state: String, art: [String: Any])]) -> (id: String, name: String, state: String, art: [String: Any])? {
             rows.min { $0.id < $1.id }
         }
-        guard let row = first(rows.filter { $0.name.compare(speaker, options: .caseInsensitive) == .orderedSame })
-                ?? first(rows.filter { $0.state != "proposed" }) ?? first(rows) else { return nil }
+        let calendar = root["calendar_heinzel"] as? String
+        let named = speaker.map { who in rows.filter { $0.name.compare(who.name, options: .caseInsensitive) == .orderedSame } } ?? []
+        guard let row = speaker?.session.flatMap({ id in rows.first { $0.id == id } })
+                ?? calendar.flatMap({ id in rows.first { $0.id == id } })
+                ?? first(named) ?? first(rows.filter { $0.state != "proposed" }) ?? first(rows) else { return nil }
         var seen = Set<String>()
         let accessories = (row.art["accessories"] as? [Any] ?? []).compactMap { keep($0, worn) }.filter { seen.insert($0).inserted }
         return CountdownLook(
             name: String(row.name.prefix(40)), age: keep(row.art["age"], ages) ?? "grown",
             build: keep(row.art["build"], builds) ?? "regular", beard: keep(row.art["beard"], beards),
-            hat: keep(row.art["hat"], hats), shirt: keep(row.art["shirt"], shirts), accessories: accessories)
+            hat: keep(row.art["hat"], hats), shirt: keep(row.art["shirt"], shirts), accessories: accessories,
+            id: row.id)
+    }
+
+    /// A look read back from storage: only the closed lists survive, so nothing stored can reach the script.
+    var sanitized: CountdownLook {
+        var seen = Set<String>()
+        return CountdownLook(
+            name: String(name.prefix(40)), age: Self.keep(age, Self.ages) ?? "grown",
+            build: Self.keep(build, Self.builds) ?? "regular", beard: Self.keep(beard, Self.beards),
+            hat: Self.keep(hat, Self.hats), shirt: Self.keep(shirt, Self.shirts),
+            accessories: accessories.compactMap { Self.keep($0, Self.worn) }.filter { seen.insert($0).inserted },
+            id: id.flatMap { $0.wholeMatch(of: /hz-[0-9A-HJKMNP-TV-Z]{26}/) == nil ? nil : $0 })
     }
 
     /// What the script is called with: only values from the closed lists, so hostile text becomes the default look.
@@ -830,7 +859,17 @@ struct CountdownView: View {
     /// The person's Heinzel as a picture; the small drawn head where the script cannot draw.
     @ViewBuilder private func heinzel(_ figure: CountdownFigure, _ shown: AttentionPresentation, _ form: CountdownForm,
                                       time: TimeInterval) -> some View {
-        if let image = model.art.image(model.look, pose: figure.pose, view: figure.view) {
+        if model.look == nil {
+            // Not the owner's Heinzel yet, or none: the menu bar glyph, never the default drawing or another face.
+            let size: CGFloat = figure.view == .bust ? 22 : min(50, figure.height / 2)
+            Image("MenuBarIcon")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        } else if let image = model.art.image(model.look, pose: figure.pose, view: figure.view) {
             let width = figure.height * image.size.width / image.size.height
             let big = figure.view == .full && form == .centre
             let motion = CountdownMotion(time: time, wink: false, wiggle: big, bounce: big, reduced: reduced)

@@ -502,6 +502,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/calendar-heinzel-choose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose which personal Heinzel speaks for your calendar: the countdown, its push and the menu bar head.
+         * @description Choose which personal Heinzel speaks for your calendar: the countdown, its push and the menu bar head.
+         *
+         *     Raises:
+         *         HeinzelError: If the choice is not a Heinzel that can speak.
+         */
+        post: operations["heinzel_calendar_heinzel_choose"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/chat": {
         parameters: {
             query?: never;
@@ -6304,6 +6327,18 @@ export interface components {
              * @description Name of the calendar shown to its owner.
              */
             title: string;
+        };
+        /**
+         * CalendarSpeaker
+         * @description The personal Heinzel that keeps the owner's calendar: who speaks the countdown, and how it looks.
+         */
+        CalendarSpeaker: {
+            /** Hat */
+            hat?: string | null;
+            /** Name */
+            name: string;
+            /** Session */
+            session: string;
         };
         /**
          * CalendarWeek
@@ -19373,6 +19408,14 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_calendar_heinzel_choose_Input */
+        heinzel_calendar_heinzel_choose_Input: {
+            /**
+             * Session Id
+             * @description The personal Heinzel that keeps your calendar; none returns to the first one created.
+             */
+            session_id?: string | null;
+        };
         /** heinzel_chat_Input */
         heinzel_chat_Input: {
             /**
@@ -20209,6 +20252,7 @@ export type SchemaBookmarkList = components['schemas']['BookmarkList'];
 export type SchemaCalendarChosen = components['schemas']['CalendarChosen'];
 export type SchemaCalendarReminderStatus = components['schemas']['CalendarReminderStatus'];
 export type SchemaCalendarSource = components['schemas']['CalendarSource'];
+export type SchemaCalendarSpeaker = components['schemas']['CalendarSpeaker'];
 export type SchemaCalendarWeek = components['schemas']['CalendarWeek'];
 export type SchemaCalendarWeekEvent = components['schemas']['CalendarWeekEvent'];
 export type SchemaCalendarWeekSelection = components['schemas']['CalendarWeekSelection'];
@@ -20584,6 +20628,7 @@ export type SchemaHeinzelApproveConnectedReadInput = components['schemas']['hein
 export type SchemaHeinzelApproveConnectedReadSetInput = components['schemas']['heinzel_approve_connected_read_set_Input'];
 export type SchemaHeinzelApproveModelGrantInput = components['schemas']['heinzel_approve_model_grant_Input'];
 export type SchemaHeinzelAssociateArtifactInput = components['schemas']['heinzel_associate_artifact_Input'];
+export type SchemaHeinzelCalendarHeinzelChooseInput = components['schemas']['heinzel_calendar_heinzel_choose_Input'];
 export type SchemaHeinzelChatInput = components['schemas']['heinzel_chat_Input'];
 export type SchemaHeinzelIndexedConversationSearchInput = components['schemas']['heinzel_indexed_conversation_search_Input'];
 export type SchemaHeinzelNewChatInput = components['schemas']['heinzel_new_chat_Input'];
@@ -21363,6 +21408,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonalArtifact"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_calendar_heinzel_choose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_calendar_heinzel_choose_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarSpeaker"] | null;
                 };
             };
             /** @description Validation Error */

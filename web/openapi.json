@@ -2173,6 +2173,36 @@
         "title": "CalendarSource",
         "type": "object"
       },
+      "CalendarSpeaker": {
+        "description": "The personal Heinzel that keeps the owner's calendar: who speaks the countdown, and how it looks.",
+        "properties": {
+          "hat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hat"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "name"
+        ],
+        "title": "CalendarSpeaker",
+        "type": "object"
+      },
       "CalendarWeek": {
         "description": "A bounded week of calendar events or an explanation why it could not be read.",
         "properties": {
@@ -24981,6 +25011,26 @@
         "title": "heinzel_associate_artifact_Input",
         "type": "object"
       },
+      "heinzel_calendar_heinzel_choose_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "anyOf": [
+              {
+                "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The personal Heinzel that keeps your calendar; none returns to the first one created.",
+            "title": "Session Id"
+          }
+        },
+        "title": "heinzel_calendar_heinzel_choose_Input",
+        "type": "object"
+      },
       "heinzel_chat_Input": {
         "additionalProperties": false,
         "properties": {
@@ -27628,6 +27678,56 @@
           }
         },
         "summary": "Associate a Google file locally; no access, provider ownership or permission is verified.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/calendar-heinzel-choose": {
+      "post": {
+        "description": "Choose which personal Heinzel speaks for your calendar: the countdown, its push and the menu bar head.\n\nRaises:\n    HeinzelError: If the choice is not a Heinzel that can speak.",
+        "operationId": "heinzel_calendar_heinzel_choose",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_calendar_heinzel_choose_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CalendarSpeaker"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Heinzel Calendar Heinzel Choose"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose which personal Heinzel speaks for your calendar: the countdown, its push and the menu bar head.",
         "tags": [
           "heinzel"
         ]

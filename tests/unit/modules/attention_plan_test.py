@@ -1,14 +1,16 @@
 """The countdown planner against the prototype's steps, its shared fixture and its selection rules."""
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from heinzel.services.core._attention import Done, Object, Speaker, State, plan, stage
+from heinzel.services.core._attention import HATS, Done, Object, Speaker, State, plan, speaker_of, stage
 from heinzel.spec._calendar import Event
 from heinzel.spec._contacts import Participant
+from heinzel.spec._org import CalendarSpeaker
 
 pytestmark = pytest.mark.unit
 
@@ -16,7 +18,7 @@ ELEVEN = datetime(2026, 12, 7, 10, 0, tzinfo=UTC)  # 11:00 in Europe/Berlin
 FIXTURE = Path(__file__).parents[3] / "apple/tests/fixtures/attention-state.json"
 STEPS = (-10, -5, -2, -1, 0, 1, 2, 5)
 STAGES = (0, 1, 2, 3, 4, 5, 5, 5)
-MINA = Speaker(name="Mina", hat="#0f766e")
+MINA = Speaker(name="Mina", hat="#0f766e", session="hz-01ARZ3NDEKTSV4RRFFQ69G5FAV")
 
 
 def at(minutes: int) -> datetime:
@@ -237,3 +239,24 @@ def test_a_start_at_the_end_of_a_meeting_counts_after_a_meeting_inside_it() -> N
             int(ELEVEN.timestamp()),
             "Supplier review",
         )
+
+
+def test_without_a_speaker_the_generic_heinzel_speaks_and_has_no_session() -> None:
+    item = plan([current(), following()], at(-10), provider="example")
+    assert item is not None
+    assert (item.speaker.name, item.speaker.session) == ("Heinzel", None)
+
+
+def test_the_calendar_heinzel_becomes_the_speaker_with_its_hat_colour() -> None:
+    found = CalendarSpeaker(session="hz-01ARZ3NDEKTSV4RRFFQ69G5FAV", name="Helmi", hat="purple")
+    assert speaker_of(found) == Speaker(name="Helmi", hat="#8E5BD8", session=found.session)
+    assert speaker_of(CalendarSpeaker(session=found.session, name="Helmi")).hat == "#E8572A"
+    assert speaker_of(None) is None
+
+
+def test_the_hat_table_is_the_one_the_web_app_draws() -> None:
+    source = (Path(__file__).parents[3] / "web/src/components/heinzel.ts").read_text(encoding="utf-8")
+    block = re.search(r"export const HATS = \{(.*?)\} as const", source, re.DOTALL)
+    assert block is not None
+    drawn = dict(re.findall(r'(\w+): "(#[0-9A-Fa-f]{6})"', block.group(1)))
+    assert drawn == HATS

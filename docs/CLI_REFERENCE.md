@@ -843,6 +843,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `answer-chat`: Answer one authenticated user&#x27;s accepted...
 * `approve-release-draft`: Review the current edited section and...
 * `associate-artifact`: Associate a Google file locally; no...
+* `calendar-heinzel-choose`: (expert) Choose which personal Heinzel...
 * `chat`: Durably queue a message for this Heinzel;...
 * `chat-turn-state`: Read the recorded turn state; unresolved...
 * `check`: (expert) Check contracts and list every...
@@ -991,6 +992,23 @@ $ hz heinzel associate-artifact [OPTIONS] {session_id} {request_id} {kind} {ref}
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel calendar-heinzel-choose`
+
+(expert) Choose which personal Heinzel speaks for your calendar: the countdown, its push and the menu bar head.
+
+**Usage**:
+
+```console
+$ hz heinzel calendar-heinzel-choose [OPTIONS]
+```
+
+**Options**:
+
+* `--session-id <typing.Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[_PydanticGeneralMetadata(pattern='^hz-[0-9A-HJKMNP-TV-Z]{26}$')])]>`: The personal Heinzel that keeps your calendar; none returns to the first one created.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

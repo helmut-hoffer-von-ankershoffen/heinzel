@@ -94,7 +94,7 @@ struct CountdownPanelTests {
     static let time = Time()
 
     @MainActor
-    static func model(_ object: AttentionObject, at minutes: Double) -> CountdownModel {
+    static func model(_ object: AttentionObject?, at minutes: Double) -> CountdownModel {
         host.object = object
         host.acts = []
         host.approval = (200, true)
@@ -230,24 +230,34 @@ struct CountdownPanelTests {
     /// Which personal Heinzel speaks, and nothing but closed values reaching the drawing.
     static func looks() {
         let data = try! Data(contentsOf: fixtures.appendingPathComponent("widget-snapshot-looks.json"))
-        let named = CountdownLook.pick(snapshot: data, speaker: "helmi")
+        func speaker(_ name: String, _ session: String? = nil) -> AttentionObject.Speaker {
+            .init(name: name, hat: "#0f766e", session: session)
+        }
+        let helmi = "hz-01JZZZZZZZZZZZZZZZZZZZZZ0C", pilz = "hz-01JZZZZZZZZZZZZZZZZZZZZZ0B"
+        let named = CountdownLook.pick(snapshot: data, speaker: speaker("helmi"))
         precondition(named == CountdownLook(name: "Helmi", age: "young", build: "slim", beard: "none", hat: "teal",
-                                            shirt: "blue", accessories: ["scarf"]), "\(String(describing: named))")
-        // No name matches: the first created that is not proposed. An unknown hat is nil, an unknown accessory is gone.
-        let first = CountdownLook.pick(snapshot: data, speaker: "Mina")
+                                            shirt: "blue", accessories: ["scarf"], id: helmi), "\(String(describing: named))")
+        // The speaker's session wins over everything; the snapshot's calendar Heinzel wins over a name; nil speaks as it.
+        precondition(CountdownLook.pick(snapshot: data, speaker: speaker("Helmi", pilz))?.name == "Pilz", "session wins")
+        precondition(CountdownLook.pick(snapshot: data, speaker: speaker("Pilz"))?.name == "Helmi", "calendar over name")
+        precondition(CountdownLook.pick(snapshot: data, speaker: nil)?.name == "Helmi", "no speaker: the calendar Heinzel")
+        // No session, no calendar Heinzel and no name match: the first created that is not proposed. An unknown hat is
+        // nil, an unknown accessory is gone.
+        let older = Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: "calendar_heinzel", with: "x").utf8)
+        let first = CountdownLook.pick(snapshot: older, speaker: speaker("Mina"))
         precondition(first?.name == "Pilz" && first?.hat == nil && first?.shirt == "slate", "\(String(describing: first))")
         precondition(first?.accessories == ["umbrella"] && first?.age == "old" && first?.build == "round")
         func roster(_ rows: String) -> Data { Data("{\"roster\": [\(rows)]}".utf8) }
         let proposed = roster("""
             {"id": "hz-2", "name": "Zwei", "state": "proposed"}, {"id": "hz-1", "name": "Eins", "state": "proposed"}
             """)
-        precondition(CountdownLook.pick(snapshot: proposed, speaker: "x")?.name == "Eins", "all proposed: the first created")
-        precondition(CountdownLook.pick(snapshot: roster(""), speaker: "x") == nil)
-        precondition(CountdownLook.pick(snapshot: Data("not json".utf8), speaker: "x") == nil)
-        precondition(CountdownLook.pick(snapshot: Data("{\"roster\": 3}".utf8), speaker: "x") == nil)
+        precondition(CountdownLook.pick(snapshot: proposed, speaker: nil)?.name == "Eins", "all proposed: the first created")
+        precondition(CountdownLook.pick(snapshot: roster(""), speaker: nil) == nil)
+        precondition(CountdownLook.pick(snapshot: Data("not json".utf8), speaker: nil) == nil)
+        precondition(CountdownLook.pick(snapshot: Data("{\"roster\": 3}".utf8), speaker: nil) == nil)
         let long = roster("{\"id\": \"hz-1\", \"name\": \"\(String(repeating: "N", count: 90))\", \"state\": \"awake\"}")
-        precondition(CountdownLook.pick(snapshot: long, speaker: "x")?.name.count == 40)
-        let plain = CountdownLook.pick(snapshot: long, speaker: "x")
+        precondition(CountdownLook.pick(snapshot: long, speaker: nil)?.name.count == 40)
+        let plain = CountdownLook.pick(snapshot: long, speaker: nil)
         precondition(plain?.age == "grown" && plain?.build == "regular" && plain?.hat == nil && plain?.accessories == [])
     }
 
@@ -270,6 +280,15 @@ struct CountdownPanelTests {
         host.closed = true
         time.at(-2 + 700.0 / 60); await m.refresh()
         precondition(host.lookCalls == 2, "no workspace, no question")
+
+        // A surface without a countdown reads with no speaker, at most every `lookLife` seconds.
+        let idle = model(nil, at: -2)
+        host.look = styled
+        precondition(idle.head == nil && idle.look == nil)
+        await idle.prepareLook()
+        precondition(idle.look == styled && host.lookCalls == 1)
+        await idle.prepareLook()
+        precondition(host.lookCalls == 1, "not again within the life")
     }
 
     /// The drawing itself, where `HEINZEL_ARTWORK` names the generated script; without it the fallback head.

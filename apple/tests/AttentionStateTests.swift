@@ -36,6 +36,7 @@ struct AttentionStateTests {
         precondition(object.mode == .meetFollow && object.target == boundary && object.nextStart == boundary)
         precondition(object.current?.title == "Roadmap sync" && object.next?.place == "Room Linde")
         precondition(object.next?.joinURL?.absoluteString == "https://meet.example.com/x")
+        precondition(object.speaker.session == "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV", "the speaker's session decodes")
         precondition(object.speaker.name == "Mina" && object.done == nil && !object.muted && !object.skip && !object.told)
         precondition(object.allows(.gonext) && object.allows(.extend) && !object.allows(.join))
         let empty = AttentionResponse.decode(Data(#"{"v":1,"object":null}"#.utf8))!

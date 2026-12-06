@@ -34,6 +34,8 @@ struct AttentionObject: Codable, Equatable, Sendable {
     struct Speaker: Codable, Equatable, Sendable {
         let name: String
         let hat: String
+        /// The speaking Heinzel's session id; nil from an hz that does not say (then the look is not known).
+        var session: String? = nil
     }
 
     struct Done: Codable, Equatable, Sendable {

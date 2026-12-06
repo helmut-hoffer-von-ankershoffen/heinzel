@@ -34,7 +34,7 @@ from heinzel import (
     Prompter,
     Status,
 )
-from heinzel.kernel import CapabilityView, DaemonAttestation, Requirement
+from heinzel.kernel import CalendarHeinzel, CapabilityView, DaemonAttestation, Requirement
 from heinzel.modules.org._agenda import (
     CALENDAR,
     CALENDAR_WRITE,
@@ -67,7 +67,13 @@ from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
 from heinzel.modules.org._selection import CalendarChoice
 from heinzel.modules.org._sync import SyncItem, SyncReport, SyncService, render_sync
-from heinzel.services.core._attention import AttentionAnswer, AttentionRead, CalendarEvents
+from heinzel.services.core._attention import (
+    AttentionAnswer,
+    AttentionRead,
+    CalendarEvents,
+    Speaker,
+    speaker_of,
+)
 
 
 def render_agenda(agenda: Agenda) -> RenderableType:
@@ -211,10 +217,20 @@ def _writes(view: CapabilityView) -> Writes:
     return Writes(mail=view.serves(MAIL_WRITE)[1] is None, calendar=view.serves(CALENDAR_WRITE)[1] is None)
 
 
+def _speaker(kernel: Kernel) -> Speaker | None:
+    """Who speaks the countdown: the Heinzel that keeps the owner's calendar; the generic one when none can be found."""
+    if not kernel.provides(CalendarHeinzel):
+        return None
+    try:
+        return speaker_of(kernel.resolve(CalendarHeinzel).speaker())
+    except HeinzelError:
+        return None
+
+
 @module.operation(private=True, heads=set())
 def attention(kernel: Kernel, view: CapabilityView) -> AttentionRead:
     """The meeting countdown to show now, if any."""
-    return serve_read(lambda: kernel.call(attention_events), _writes(view))
+    return serve_read(lambda: kernel.call(attention_events), _writes(view), _speaker(kernel))
 
 
 @module.operation(name="attention-act", read_only=False, private=True, heads=set(), agents="never")
@@ -233,7 +249,7 @@ def attention_act(
         sent = kernel.call(attention_send, to=draft.address, subject=draft.subject, text=draft.text)
         return bool(sent)
 
-    return serve_act(lambda: kernel.call(attention_events), body, _writes(view), deliver)
+    return serve_act(lambda: kernel.call(attention_events), body, _writes(view), deliver, _speaker(kernel))
 
 
 # What an approved countdown draft does, each with only the write it needs. Only `attention-act` calls them, after
@@ -289,7 +305,7 @@ def calendar_reminders(kernel: Kernel, notifications: Notifications, view: Capab
         lambda: kernel.call(agenda),
         lambda: lifecycle(selected),
         countdown_enabled,
-        lambda: push_due(lambda: kernel.call(attention_events), notifications, _writes(view)),
+        lambda: push_due(lambda: kernel.call(attention_events), notifications, _writes(view), _speaker(kernel)),
     )
     run_reminders(reads, notifications)
     return None

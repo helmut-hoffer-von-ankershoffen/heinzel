@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from heinzel.spec._calendar import Event
+from heinzel.spec._org import CalendarSpeaker
 from heinzel.spec._text import clean_text
 
 HORIZON = timedelta(minutes=10)  # an untouched object appears this long before its target
@@ -50,6 +51,29 @@ class Next(_Record):
 class Speaker(_Record):
     name: str = Field(default="Heinzel", description="Who speaks the countdown's lines.")
     hat: str = Field(default="#0f766e", description="The speaker's hat colour.")
+    session: str | None = Field(
+        default=None, description="The speaking Heinzel's session id, so clients draw its own look; null if unknown."
+    )
+
+
+HATS = {
+    "red": "#E8572A",
+    "rust": "#B5532F",
+    "ochre": "#B7841C",
+    "green": "#43A047",
+    "teal": "#1F9488",
+    "blue": "#1E88E5",
+    "purple": "#8E5BD8",
+    "slate": "#64748B",
+}
+"""The hat names and their colours, as `web/src/components/heinzel.ts` draws them."""
+
+
+def speaker_of(found: CalendarSpeaker | None) -> Speaker | None:
+    """The countdown's speaker for the Heinzel that keeps the calendar; None keeps the generic one."""
+    if found is None:
+        return None
+    return Speaker(name=found.name, hat=HATS.get(found.hat or "", HATS["red"]), session=found.session)
 
 
 class Done(_Record):

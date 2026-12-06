@@ -28,8 +28,9 @@ from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
 from heinzel import ByArguments, Check, Config, ConfigEditor, HeinzelError, Module, Prompter
-from heinzel.kernel import CompiledJobs, PlaybookLet, PlaybookSetup, TeamPromises
+from heinzel.kernel import CalendarHeinzel, CalendarSpeaker, CompiledJobs, PlaybookLet, PlaybookSetup, TeamPromises
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
+from heinzel.modules.heinzel._calendar_heinzel import ChosenCalendarHeinzel
 from heinzel.modules.heinzel._measure import Measurements, Sent
 from heinzel.modules.heinzel._models import Frontmatter, HeinzelSettings
 from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
@@ -49,6 +50,7 @@ from heinzel.modules.heinzel._results import (
 )
 from heinzel.modules.heinzel._service import HeinzelService
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._session_operations import register_session_operations
 
 
@@ -149,7 +151,28 @@ def _compiled(service: HeinzelService, sessions: SessionCrud, schedules: Autonom
 
 module.service(CompiledJobs, _compiled)
 module.service(TeamPromises, ContractPromises)
+module.service(CalendarHeinzel, ChosenCalendarHeinzel)
 register_session_operations(module)
+
+
+@module.operation(name="calendar-heinzel-choose", private=True, read_only=False, heads={"cli", "web"}, agents="never")
+def calendar_heinzel_choose(
+    choice: CalendarHeinzel,
+    session_id: Annotated[
+        SessionId | None,
+        Field(description="The personal Heinzel that keeps your calendar; none returns to the first one created."),
+    ] = None,
+) -> CalendarSpeaker | None:
+    """Choose which personal Heinzel speaks for your calendar: the countdown, its push and the menu bar head.
+
+    Raises:
+        HeinzelError: If the choice is not a Heinzel that can speak.
+    """
+    if not isinstance(choice, ChosenCalendarHeinzel):
+        msg = "The calendar Heinzel can't be chosen here."
+        raise HeinzelError(msg)
+    return choice.choose(session_id)
+
 
 Name = Annotated[
     str,
