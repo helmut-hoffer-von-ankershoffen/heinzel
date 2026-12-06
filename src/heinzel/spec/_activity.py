@@ -98,8 +98,12 @@ class ActivityWindow(_Model):
         description="How much of the window the sampler saw; less than `seconds` right after the process started.",
     )
     cpu_percent: float = Field(ge=0, description="The process's CPU, percent of one core over what was covered.")
-    buckets: list[ActivityBucket] = Field(default_factory=list, max_length=MAX_BUCKETS)
-    heads: list[HeadShare] = Field(default_factory=list, max_length=len(get_args(HeadName)))
+    buckets: list[ActivityBucket] = Field(
+        default_factory=list, max_length=MAX_BUCKETS, description="The busiest kinds of work, largest first."
+    )
+    heads: list[HeadShare] = Field(
+        default_factory=list, max_length=len(get_args(HeadName)), description="Who asked: the share per head."
+    )
 
     @model_validator(mode="after")
     def _covered_within(self) -> Self:
@@ -114,12 +118,12 @@ class ProcessFacts(_Model):
 
     role: ProcessRole = Field(description="Which hz process this is.")
     name: str = Field(min_length=1, description="The process name as the operating system shows it.")
-    pid: int = Field(gt=0)
-    parent_pid: int | None = Field(default=None, gt=0)
+    pid: int = Field(gt=0, description="The process id.")
+    parent_pid: int | None = Field(default=None, gt=0, description="The parent process id, if known.")
     parent_name: str | None = Field(default=None, description="The parent's process name only.")
-    started_at: AwareDatetime
-    uptime_seconds: float = Field(ge=0)
-    threads: int = Field(ge=0)
+    started_at: AwareDatetime = Field(description="When the process started.")
+    uptime_seconds: float = Field(ge=0, description="Seconds since the process started.")
+    threads: int = Field(ge=0, description="Threads in the process.")
     children: int = Field(ge=0, description="Child processes, all levels.")
     top_children: list[str] = Field(
         default_factory=list, max_length=MAX_CHILDREN, description="Names of the busiest children, never commands."
@@ -142,18 +146,20 @@ class ProcessFacts(_Model):
 class SamplerState(_Model):
     """How the sampler runs: its rate, its own cost and how exact its shares are."""
 
-    state: SamplerMode
+    state: SamplerMode = Field(description="Whether the sampler is running, paused or off.")
     interval_ms: int = Field(ge=0, description="Time between samples; 0 when paused or off.")
     overhead_percent: float = Field(ge=0, description="The sampler's own CPU, percent of one core over 60 seconds.")
-    precision: Precision
+    precision: Precision = Field(description="Whether per-thread CPU is measured or estimated.")
 
 
 class ProcessActivity(_Model):
     """One long-lived hz process: its facts, its three windows and its sampler."""
 
-    facts: ProcessFacts
-    windows: list[ActivityWindow] = Field(default_factory=list, max_length=len(WINDOWS))
-    sampler: SamplerState
+    facts: ProcessFacts = Field(description="Process id, role, memory and children.")
+    windows: list[ActivityWindow] = Field(
+        default_factory=list, max_length=len(WINDOWS), description="One entry per kept time window."
+    )
+    sampler: SamplerState = Field(description="How the sampler is doing.")
     sampled_at: AwareDatetime = Field(description="When the process last wrote its snapshot.")
 
     @field_validator("windows")
@@ -169,7 +175,7 @@ class ProcessActivity(_Model):
 class ActivityReport(_Model):
     """Every long-lived hz process on this computer, and what kept the report from being complete."""
 
-    processes: list[ProcessActivity] = Field(default_factory=list)
+    processes: list[ProcessActivity] = Field(default_factory=list, description="The reporting hz processes.")
     problems: list[str] = Field(
         default_factory=list,
         max_length=MAX_PROBLEMS,

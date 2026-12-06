@@ -5535,7 +5535,10 @@ export interface components {
              * @description What could not be read, in plain words (a stale snapshot, a clock that failed).
              */
             problems?: string[];
-            /** Processes */
+            /**
+             * Processes
+             * @description The reporting hz processes.
+             */
             processes?: components["schemas"]["ProcessActivity"][];
         };
         /**
@@ -5543,7 +5546,10 @@ export interface components {
          * @description One window of a process: its CPU time and how it splits, the busiest first.
          */
         ActivityWindow: {
-            /** Buckets */
+            /**
+             * Buckets
+             * @description The busiest kinds of work, largest first.
+             */
             buckets?: components["schemas"]["ActivityBucket"][];
             /**
              * Covered Seconds
@@ -5555,7 +5561,10 @@ export interface components {
              * @description The process's CPU, percent of one core over what was covered.
              */
             cpu_percent: number;
-            /** Heads */
+            /**
+             * Heads
+             * @description Who asked: the share per head.
+             */
             heads?: components["schemas"]["HeadShare"][];
             /**
              * Seconds
@@ -13508,6 +13517,7 @@ export interface components {
          * @description One long-lived hz process: its facts, its three windows and its sampler.
          */
         ProcessActivity: {
+            /** @description Process id, role, memory and children. */
             facts: components["schemas"]["ProcessFacts"];
             /**
              * Sampled At
@@ -13515,8 +13525,12 @@ export interface components {
              * @description When the process last wrote its snapshot.
              */
             sampled_at: string;
+            /** @description How the sampler is doing. */
             sampler: components["schemas"]["SamplerState"];
-            /** Windows */
+            /**
+             * Windows
+             * @description One entry per kept time window.
+             */
             windows?: components["schemas"]["ActivityWindow"][];
         };
         /**
@@ -13544,14 +13558,20 @@ export interface components {
              * @description The parent's process name only.
              */
             parent_name?: string | null;
-            /** Parent Pid */
+            /**
+             * Parent Pid
+             * @description The parent process id, if known.
+             */
             parent_pid?: number | null;
             /**
              * Peak Rss Mb
              * @description Peak resident memory, where the system says.
              */
             peak_rss_mb?: number | null;
-            /** Pid */
+            /**
+             * Pid
+             * @description The process id.
+             */
             pid: number;
             /**
              * Role
@@ -13567,16 +13587,23 @@ export interface components {
             /**
              * Started At
              * Format: date-time
+             * @description When the process started.
              */
             started_at: string;
-            /** Threads */
+            /**
+             * Threads
+             * @description Threads in the process.
+             */
             threads: number;
             /**
              * Top Children
              * @description Names of the busiest children, never commands.
              */
             top_children?: string[];
-            /** Uptime Seconds */
+            /**
+             * Uptime Seconds
+             * @description Seconds since the process started.
+             */
             uptime_seconds: number;
         };
         /**
@@ -14673,11 +14700,13 @@ export interface components {
             overhead_percent: number;
             /**
              * Precision
+             * @description Whether per-thread CPU is measured or estimated.
              * @enum {string}
              */
             precision: "exact" | "estimated";
             /**
              * State
+             * @description Whether the sampler is running, paused or off.
              * @enum {string}
              */
             state: "running" | "slowed" | "paused" | "off";

@@ -936,6 +936,7 @@
             "type": "array"
           },
           "processes": {
+            "description": "The reporting hz processes.",
             "items": {
               "$ref": "#/components/schemas/ProcessActivity"
             },
@@ -951,6 +952,7 @@
         "description": "One window of a process: its CPU time and how it splits, the busiest first.",
         "properties": {
           "buckets": {
+            "description": "The busiest kinds of work, largest first.",
             "items": {
               "$ref": "#/components/schemas/ActivityBucket"
             },
@@ -971,6 +973,7 @@
             "type": "number"
           },
           "heads": {
+            "description": "Who asked: the share per head.",
             "items": {
               "$ref": "#/components/schemas/HeadShare"
             },
@@ -14860,7 +14863,8 @@
         "description": "One long-lived hz process: its facts, its three windows and its sampler.",
         "properties": {
           "facts": {
-            "$ref": "#/components/schemas/ProcessFacts"
+            "$ref": "#/components/schemas/ProcessFacts",
+            "description": "Process id, role, memory and children."
           },
           "sampled_at": {
             "description": "When the process last wrote its snapshot.",
@@ -14869,9 +14873,11 @@
             "type": "string"
           },
           "sampler": {
-            "$ref": "#/components/schemas/SamplerState"
+            "$ref": "#/components/schemas/SamplerState",
+            "description": "How the sampler is doing."
           },
           "windows": {
+            "description": "One entry per kept time window.",
             "items": {
               "$ref": "#/components/schemas/ActivityWindow"
             },
@@ -14939,6 +14945,7 @@
                 "type": "null"
               }
             ],
+            "description": "The parent process id, if known.",
             "title": "Parent Pid"
           },
           "peak_rss_mb": {
@@ -14955,6 +14962,7 @@
             "title": "Peak Rss Mb"
           },
           "pid": {
+            "description": "The process id.",
             "exclusiveMinimum": 0.0,
             "title": "Pid",
             "type": "integer"
@@ -14977,11 +14985,13 @@
             "type": "number"
           },
           "started_at": {
+            "description": "When the process started.",
             "format": "date-time",
             "title": "Started At",
             "type": "string"
           },
           "threads": {
+            "description": "Threads in the process.",
             "minimum": 0.0,
             "title": "Threads",
             "type": "integer"
@@ -14996,6 +15006,7 @@
             "type": "array"
           },
           "uptime_seconds": {
+            "description": "Seconds since the process started.",
             "minimum": 0.0,
             "title": "Uptime Seconds",
             "type": "number"
@@ -16823,6 +16834,7 @@
             "type": "number"
           },
           "precision": {
+            "description": "Whether per-thread CPU is measured or estimated.",
             "enum": [
               "exact",
               "estimated"
@@ -16831,6 +16843,7 @@
             "type": "string"
           },
           "state": {
+            "description": "Whether the sampler is running, paused or off.",
             "enum": [
               "running",
               "slowed",
