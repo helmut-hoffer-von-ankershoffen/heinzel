@@ -7,6 +7,7 @@ import os
 import stat
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -50,13 +51,13 @@ def readers() -> Module:
     return module
 
 
-def _kernel(make_kernel) -> Kernel:
+def _kernel(make_kernel: Callable[..., Kernel]) -> Kernel:
     return make_kernel(
         spinner=connectors(), desk=readers(), config=Config(files=(), data={"capabilities": {"documents": ["busy"]}})
     )
 
 
-def test_a_busy_connector_is_the_top_bucket_with_its_plugin(make_kernel, tmp_path: Path) -> None:
+def test_a_busy_connector_is_the_top_bucket_with_its_plugin(make_kernel: Callable[..., Kernel], tmp_path: Path) -> None:
     kernel = _kernel(make_kernel)
     show = next(let for record, let in kernel.lets(OperationLet) if record.qualname == "desk" and let.name == "show")
 

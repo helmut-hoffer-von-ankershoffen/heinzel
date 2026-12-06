@@ -79,6 +79,6 @@ switch; a `perf` test keeps the sampler's own cost under the guard's limit.
 
 ## More Information
 
-Built so far: the shared report model, the recorder interface with a no-op recorder, and the kill switch setting.
-Not built: the sampler, the label sites, the child crediting, the operation, the Doctor check and page, and the Today
-widget.
+Built so far: the shared report model, the recorder interface, the kill switch setting, the sampler with its per-thread
+clocks, ring, overhead guard and snapshots, and the label sites. Not built: the child crediting, the operation, the
+Doctor check and page, and the Today widget.
