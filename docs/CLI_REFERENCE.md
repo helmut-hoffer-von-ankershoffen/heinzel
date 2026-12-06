@@ -998,7 +998,7 @@ $ hz heinzel associate-artifact [OPTIONS] {session_id} {request_id} {kind} {ref}
 
 ### `hz heinzel calendar-heinzel-choose`
 
-(expert) Choose which personal Heinzel speaks for your calendar: the countdown, its push and the menu bar head.
+(expert) Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.
 
 **Usage**:
 
@@ -1890,7 +1890,7 @@ $ hz org calendar [OPTIONS]
 
 ### `hz org calendar-contract`
 
-(expert) Read this week through your calendar connector; report what it fills of contract 2 and what is wrong.
+(expert) Read this week through your calendar connector; report what fills contract 2 and what is wrong.
 
 **Usage**:
 

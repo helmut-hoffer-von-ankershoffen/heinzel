@@ -283,7 +283,7 @@ def attention_web_act(
     view: CapabilityView,
     body: Annotated[str, Field(max_length=2048, description="The action, JSON, as the signed route takes it.")],
 ) -> AttentionAnswer:
-    """Answer the meeting countdown from a signed-in web session; same rules as a paired device's signed action."""
+    """Answer the meeting countdown from a signed-in web session, under a paired device's rules."""
     return _answer(kernel, view, body, "web")
 
 
@@ -389,7 +389,7 @@ def calendar(  # noqa: PLR0913, PLR0917 - the injected lets and the two request 
 def meetings(
     calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice, kernel: Kernel
 ) -> MeetingCards:
-    """Show the meeting cards: what runs now, ended just now or comes next, what follows, and what may be done."""
+    """Show the meeting cards: what runs now or comes next, what follows, and what may be done."""
     now = local_now(settings.timezone)
     found = read_agenda(calendar, view, now, choice)
     week = None if found.problem is not None else read_week(calendar, view, now, 0, None, choice)
@@ -411,7 +411,7 @@ def meetings(
     optional=True,
 )
 def calendar_contract(calendar: Calendar, view: CapabilityView, settings: OrgSettings) -> CalendarContractReport:
-    """Read this week through your calendar connector; report what it fills of contract 2 and what is wrong."""
+    """Read this week through your calendar connector; report what fills contract 2 and what is wrong."""
     adapter, problem = view.serves(CALENDAR)
     if adapter is None or problem is not None:
         return CalendarContractReport(
@@ -473,7 +473,7 @@ def calendar_choose(
         Field(max_length=100, description="Ids of the calendars to leave out; an empty list reads every calendar."),
     ],
 ) -> CalendarChosen:
-    """Choose which calendars every calendar surface reads; calendars not listed, also later ones, are read."""
+    """Choose which calendars every surface reads; calendars not listed, also later ones, are read."""
     return CalendarChosen(adapter=adapter, excluded=choice.choose(adapter, excluded))
 
 

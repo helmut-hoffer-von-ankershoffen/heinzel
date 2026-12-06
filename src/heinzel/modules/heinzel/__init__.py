@@ -173,7 +173,7 @@ def calendar_heinzel_choose(
         Field(description="The personal Heinzel that keeps your calendar; none returns to the first one created."),
     ] = None,
 ) -> CalendarSpeaker | None:
-    """Choose which personal Heinzel speaks for your calendar: the countdown, its push and the menu bar head.
+    """Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.
 
     Raises:
         HeinzelError: If the choice is not a Heinzel that can speak.

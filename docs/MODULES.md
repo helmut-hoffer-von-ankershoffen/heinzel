@@ -137,7 +137,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Inspect the exact inert proposal; a separate future human approval is required to run it. | `hz heinzel scheduled-agent-proposal` | `heinzel_scheduled_agent_proposal` | — | `GET /api/heinzel/scheduled-agent-proposal` |  |  |
 | Pause a schedule; activation and resume require an exact-intent approval from a trusted issuer. | `hz heinzel schedule-control` | `heinzel_schedule_control` | — | `POST /api/heinzel/schedule-control` | yes |  |
 | Durably queue a message for this Heinzel; acceptance is distinct from a completed model answer. | `hz heinzel chat` | `heinzel_chat` | — | `POST /api/heinzel/chat` | yes |  |
-| Choose which personal Heinzel speaks for your calendar: the countdown, its push and the menu bar head. | `hz heinzel calendar-heinzel-choose` | — | — | `POST /api/heinzel/calendar-heinzel-choose` | yes | expert |
+| Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head. | `hz heinzel calendar-heinzel-choose` | — | — | `POST /api/heinzel/calendar-heinzel-choose` | yes | expert |
 | List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run. | `hz heinzel list` | `heinzel_list` | — | `GET /api/heinzel/list` |  |  |
 | Write a starter contract, or a playbook's template (--template), into your contracts folder. | `hz heinzel new` | `heinzel_new` | — | — | yes |  |
 | List the playbooks plugins contribute: artifact types, template contracts and recommended settings. | `hz heinzel playbooks` | `heinzel_playbooks` | — | `GET /api/heinzel/playbooks` |  | expert |
@@ -211,12 +211,12 @@ Your profile, and the team, org and company you work with.
 | Show calendar reminder consent and who delivers them: the background service or the separate worker. | `hz org calendar-reminders-status` | — | — | `GET /api/org/calendar-reminders-status` |  | expert |
 | Run the supervised calendar reminder worker until its periodic restart. | `hz org calendar-reminder-worker` | — | — | — | yes | expert |
 | Show a week from your selected calendars (all by default; `selection` overrides for this read). | `hz org calendar` | `org_calendar` | — | `GET /api/org/calendar` |  | expert |
-| Read this week through your calendar connector; report what it fills of contract 2 and what is wrong. | `hz org calendar-contract` | — | — | — |  | expert |
+| Read this week through your calendar connector; report what fills contract 2 and what is wrong. | `hz org calendar-contract` | — | — | — |  | expert |
 | Show what your team recommends beside what you have; apply only what you accept, to your user file. | `hz org sync` | `org_sync` | — | — | yes |  |
-| Answer the meeting countdown from a signed-in web session; same rules as a paired device's signed action. | — | — | — | `POST /api/org/attention-web-act` | yes | expert |
-| Show the meeting cards: what runs now, ended just now or comes next, what follows, and what may be done. | — | — | — | `GET /api/org/meetings` |  | expert |
+| Answer the meeting countdown from a signed-in web session, under a paired device's rules. | — | — | — | `POST /api/org/attention-web-act` | yes | expert |
+| Show the meeting cards: what runs now or comes next, what follows, and what may be done. | — | — | — | `GET /api/org/meetings` |  | expert |
 | Read a calendar week; exclusions in the request win, else the selection kept on the server applies. | — | — | — | `POST /api/org/calendar-selection` |  | expert |
-| Choose which calendars every calendar surface reads; calendars not listed, also later ones, are read. | — | — | — | `POST /api/org/calendar-choose` | yes | expert |
+| Choose which calendars every surface reads; calendars not listed, also later ones, are read. | — | — | — | `POST /api/org/calendar-choose` | yes | expert |
 
 Settings: [`[org]`](CONFIGURATION.md#org).
 

@@ -28280,7 +28280,7 @@
     },
     "/heinzel/calendar-heinzel-choose": {
       "post": {
-        "description": "Choose which personal Heinzel speaks for your calendar: the countdown, its push and the menu bar head.\n\nRaises:\n    HeinzelError: If the choice is not a Heinzel that can speak.",
+        "description": "Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.\n\nRaises:\n    HeinzelError: If the choice is not a Heinzel that can speak.",
         "operationId": "heinzel_calendar_heinzel_choose",
         "requestBody": {
           "content": {
@@ -28322,7 +28322,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Choose which personal Heinzel speaks for your calendar: the countdown, its push and the menu bar head.",
+        "summary": "Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.",
         "tags": [
           "heinzel"
         ]
@@ -31707,7 +31707,7 @@
     },
     "/org/attention-web-act": {
       "post": {
-        "description": "Answer the meeting countdown from a signed-in web session; same rules as a paired device's signed action.",
+        "description": "Answer the meeting countdown from a signed-in web session, under a paired device's rules.",
         "operationId": "org_attention_web_act",
         "requestBody": {
           "content": {
@@ -31741,7 +31741,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Answer the meeting countdown from a signed-in web session; same rules as a paired device's signed action.",
+        "summary": "Answer the meeting countdown from a signed-in web session, under a paired device's rules.",
         "tags": [
           "org"
         ]
@@ -31807,7 +31807,7 @@
     },
     "/org/calendar-choose": {
       "post": {
-        "description": "Choose which calendars every calendar surface reads; calendars not listed, also later ones, are read.",
+        "description": "Choose which calendars every surface reads; calendars not listed, also later ones, are read.",
         "operationId": "org_calendar_choose",
         "requestBody": {
           "content": {
@@ -31841,7 +31841,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Choose which calendars every calendar surface reads; calendars not listed, also later ones, are read.",
+        "summary": "Choose which calendars every surface reads; calendars not listed, also later ones, are read.",
         "tags": [
           "org"
         ]
@@ -31960,7 +31960,7 @@
     },
     "/org/meetings": {
       "get": {
-        "description": "Show the meeting cards: what runs now, ended just now or comes next, what follows, and what may be done.",
+        "description": "Show the meeting cards: what runs now or comes next, what follows, and what may be done.",
         "operationId": "org_meetings",
         "responses": {
           "200": {
@@ -31974,7 +31974,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Show the meeting cards: what runs now, ended just now or comes next, what follows, and what may be done.",
+        "summary": "Show the meeting cards: what runs now or comes next, what follows, and what may be done.",
         "tags": [
           "org"
         ]

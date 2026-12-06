@@ -512,8 +512,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Choose which personal Heinzel speaks for your calendar: the countdown, its push and the menu bar head.
-         * @description Choose which personal Heinzel speaks for your calendar: the countdown, its push and the menu bar head.
+         * Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.
+         * @description Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.
          *
          *     Raises:
          *         HeinzelError: If the choice is not a Heinzel that can speak.
@@ -1952,8 +1952,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Answer the meeting countdown from a signed-in web session; same rules as a paired device's signed action.
-         * @description Answer the meeting countdown from a signed-in web session; same rules as a paired device's signed action.
+         * Answer the meeting countdown from a signed-in web session, under a paired device's rules.
+         * @description Answer the meeting countdown from a signed-in web session, under a paired device's rules.
          */
         post: operations["org_attention_web_act"];
         delete?: never;
@@ -1995,8 +1995,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Choose which calendars every calendar surface reads; calendars not listed, also later ones, are read.
-         * @description Choose which calendars every calendar surface reads; calendars not listed, also later ones, are read.
+         * Choose which calendars every surface reads; calendars not listed, also later ones, are read.
+         * @description Choose which calendars every surface reads; calendars not listed, also later ones, are read.
          */
         post: operations["org_calendar_choose"];
         delete?: never;
@@ -2076,8 +2076,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show the meeting cards: what runs now, ended just now or comes next, what follows, and what may be done.
-         * @description Show the meeting cards: what runs now, ended just now or comes next, what follows, and what may be done.
+         * Show the meeting cards: what runs now or comes next, what follows, and what may be done.
+         * @description Show the meeting cards: what runs now or comes next, what follows, and what may be done.
          */
         get: operations["org_meetings"];
         put?: never;
