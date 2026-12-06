@@ -101,6 +101,21 @@ struct PushPayloadTests {
         precondition(PushKeyStore.Identity(encoded: identity.encoded.prefix(68)) == nil, "no workspace, no identity")
     }
 
+    static func testAKeyWithoutPushCarriesNoPushFieldAndNoNoticeScope() {
+        let identity = PushKeyStore.Identity(
+            device: UUID().uuidString.lowercased(), agreement: Curve25519.KeyAgreement.PrivateKey(), workspace: "https://a.example")
+        let key = Curve25519.Signing.PrivateKey()
+        let plain = PushKeyStore.keyOnlyRegistration(identity: identity, actionKey: key, name: "Mac", platform: "macos", shares: false)
+        precondition(plain["device"] as? String == identity.device && plain["platform"] as? String == "macos")
+        precondition(plain["action_key"] as? String == key.publicKey.rawRepresentation.base64URL)
+        precondition(plain["action_scopes"] as? [String] == ["attention"])
+        for field in ["token", "public_key", "topic", "environment"] {
+            precondition(plain[field] == nil, "\(field): nothing is pushed to a key-only device")
+        }
+        let shared = PushKeyStore.keyOnlyRegistration(identity: identity, actionKey: key, name: "Mac", platform: "macos", shares: true)
+        precondition(shared["action_scopes"] as? [String] == ["attention", "share.send"])
+    }
+
     static func testAReplyReachesOnlyTheWorkspaceItAnswers() {
         // A notice from workspace A's older install, answered while workspace B is open: B's page gets nothing.
         var queue = PushReplyQueue()
@@ -234,6 +249,7 @@ struct PushPayloadTests {
         await testAReplyIsRetriedWithTheSameIdAndSucceedsOnlyWhenHzSaysSo()
         await testADecisionIsNeverShownAsDoneUnlessHzSaysSo()
         testIdentitiesAreBoundToTheirWorkspace()
+        testAKeyWithoutPushCarriesNoPushFieldAndNoNoticeScope()
         testAReplyReachesOnlyTheWorkspaceItAnswers()
         testThePythonSealedFixtureOpens()
         testMalformedPayloadsAreRefused()

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, cast, get_args, get_origin, get_type_hint
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
+from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._logging import log_event
 from heinzel.spec._capability_bindings import Adapter, CapabilityUse, Requester
 from heinzel.spec._capability_types import Capability, Mode, declared_unsupported, grown_keywords
@@ -352,9 +353,20 @@ def _taken(capability: Capability, name: str, method: Callable[..., Any], kwargs
 
 
 def _wrap(
-    instance: Callable[[], object], capability: Capability, name: str, source: str | None = None
+    instance: Callable[[], object],
+    capability: Capability,
+    name: str,
+    source: str | None = None,
+    plugin: str | None = None,
 ) -> Callable[..., Any]:
+    """The handle's `name` method: calls the adapter and charges its CPU time to the connector (ADR 0184)."""
+    connector = source or capability.name
+
     def call(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - forwards the protocol method
+        with activity.label("connector", connector, plugin):
+            return _call(*args, **kwargs)
+
+    def _call(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - forwards the protocol method
         adapter = instance()
         method = getattr(adapter, name, None)
         if name in declared_unsupported(adapter, capability) or not callable(method):

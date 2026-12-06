@@ -45,6 +45,9 @@ class Child:
     def rss_mb(self) -> float | None:
         return 12.5
 
+    def cpu_seconds(self) -> float | None:
+        return None
+
 
 @pytest.fixture
 def calls() -> list[str]:

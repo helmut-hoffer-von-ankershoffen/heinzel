@@ -208,6 +208,9 @@ def test_the_supervisor_completes_the_update_handover_like_a_manager_bound_tick(
         def rss_mb(self):
             return 30.0
 
+        def cpu_seconds(self):
+            return None
+
     service.serve(spawner=lambda _task, _slot: Child(), sleep=lambda _s: None, loops=2, drain_seconds=0)
     observed = service.handover_observation(result.request_id)
     assert observed is not None

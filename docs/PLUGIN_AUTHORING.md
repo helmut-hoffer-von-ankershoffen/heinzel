@@ -631,13 +631,5 @@ duration_seconds = 287
 ```
 
 The URL must be a plain `.mp3` or `.m4a` path on a host of the core's `MEDIA_ORIGINS`; another host needs a change in
-core. Tracks play only with the preview feature `native_audio`. To try it, set `HZ_FEATURES=native_audio`, or add
-this to your user configuration (`hz system config reveal user`); a project's `hz.toml` can't switch it:
-
-```toml
-[hz]
-features = ["native_audio"]
-```
-
-Without the feature, a soundscape with both sources plays its stream and one with only tracks isn't offered. Older
+core. A soundscape with both sources plays its tracks, with the stream as the explicit fallback. Older
 cores reject a file with `tracks`, so give the plugin a floor on its core version.

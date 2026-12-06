@@ -70,9 +70,13 @@ try {
         const context = await browser.newContext({ ...options, serviceWorkers: "block" });
         // As the hosted phone journey found it: floating at its first, bottom-anchored place, full default width.
         const ios = form === "landscape" || form === "ios-portrait";
-        if (ios)
+        // A phone starts attached to the drawer; these journeys drive the floating card, as a viewer who detached it.
+        if (ios || form === "phone")
           await context.addInitScript(() =>
-            localStorage.setItem("hz.sound.player", JSON.stringify({ docked: false, x: null, y: null, width: null })),
+            localStorage.setItem(
+              "hz.sound.player",
+              JSON.stringify({ docked: false, phone: false, phoneChosen: true, x: null, y: null, width: null }),
+            ),
           );
         const page = await context.newPage();
         const errors = [];

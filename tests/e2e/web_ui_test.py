@@ -868,7 +868,7 @@ def report_mobile_time(capfd, section, begun):
 def prepare_mobile_section(env, section):
     """Set the section's server up; return its fixture check and whether it runs in WebKit."""
     if section in NATIVE_AUDIO_SECTIONS:
-        env |= {"HZ_FEATURES": "native_audio", "HZ_SYSTEM_SOUND__NAME": "fixture-album"}
+        env |= {"HZ_SYSTEM_SOUND__NAME": "fixture-album"}
         return verify_tracks_fixture, section.endswith("webkit")
     engine = os.environ.get("PLAYWRIGHT_BROWSER")
     return verify_stream_fixture, section == "share-webkit" or (section != "share-chromium" and engine == "webkit")
@@ -1285,7 +1285,8 @@ def test_desktop_title_bar_row_in_mounted_chromium_and_unchanged_browser(environ
 def test_sidebar_bookmark_rows_match_the_navigation_rows_on_desktop_and_phones(
     environment, tmp_path, monkeypatch, engine
 ):
-    """Bookmark rows have the navigation rows' height, gap and touch target (44 px on phones), and pass axe."""
+    """Bookmark rows have the navigation rows' height, gap and touch target (44 px on phones), reorder by Alt+arrows and
+    by a grip drag that hz keeps, and pass axe."""
     env, _recorded = environment
     monkeypatch.setenv("PLAYWRIGHT_BROWSER", engine)
     result = drive_ui_script(env, tmp_path, "sidebar-rows.mjs", engine=engine)
@@ -1293,6 +1294,8 @@ def test_sidebar_bookmark_rows_match_the_navigation_rows_on_desktop_and_phones(
     assert set(result["viewports"]) == {"desktop", "phone-portrait", "phone-landscape"}
     assert result["viewports"]["phone-portrait"]["row"] >= 44
     assert result["viewports"]["phone-landscape"]["row"] >= 44
+    # Alt+arrows and the grip drag reorder the rows, hz keeps the order over a reload, and axe stays clean.
+    assert all(view["reordered"] for view in result["viewports"].values())
 
 
 @pytest.mark.timeout(600)

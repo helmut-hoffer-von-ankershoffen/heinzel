@@ -366,6 +366,16 @@ describe("Footer items are icons with a state and a pane", () => {
     mockApi({
       ...states,
       "/api/org/agenda": { current, next, problem: null },
+      "/api/org/meetings": {
+        v: 1,
+        now: new Date(now).toISOString(),
+        timezone: null,
+        first: { kind: "now", event: { ...current, id: "1", all_day: false }, late: false, guests: {}, can: [] },
+        // biome-ignore lint/suspicious/noThenProperty: `then` is the answer's own field
+        then: { kind: "then", event: { ...next, id: "2", all_day: false }, guests: {}, can: [] },
+        web_label: "Google Calendar",
+        web_today: "https://calendar.example.com/day",
+      },
       "/api/org/calendar": {
         since: new Date(now).toISOString(),
         until: new Date(now + 604800000).toISOString(),
@@ -382,16 +392,16 @@ describe("Footer items are icons with a state and a pane", () => {
     expect(calendar.querySelector('[data-glyph="meeting"] [data-label]')).toHaveTextContent(/^[1-9]$/);
     await user.hover(calendar);
     const summary = await screen.findByRole("region", { name: "Calendar summary" });
-    expect(within(summary).getByText("In Standup")).toBeInTheDocument();
-    expect(within(summary).getAllByText(/\d+ min left/)[0]).toBeInTheDocument();
-    expect(within(summary).getByText(/Next: Review/)).toBeInTheDocument();
+    expect(await within(summary).findByRole("heading", { name: "Standup" })).toBeInTheDocument();
+    expect(within(summary).getByRole("region", { name: /^Now · / })).toBeInTheDocument();
+    expect(within(summary).getByRole("region", { name: /^Then · / })).toHaveTextContent("Review");
     // Read-only, and no calendar write action exists: no write buttons and no permission link (rx0d).
     for (const name of [/^Decline/, /^Extend/, /^Tell the next meeting/])
       expect(within(summary).queryByRole("button", { name })).not.toBeInTheDocument();
     expect(within(summary).queryByRole("link", { name: "Calendar permissions" })).not.toBeInTheDocument();
     await user.click(within(summary).getByRole("button", { name: "Open calendar" }));
     const panel = await screen.findByRole("region", { name: "Calendar" });
-    expect(await within(panel).findByText("Review")).toBeInTheDocument();
+    expect((await within(panel).findAllByRole("button", { name: /Review/ })).length).toBeGreaterThan(0);
     await act(async () => {
       await router.navigate("/doctor?settings=connectors");
     });

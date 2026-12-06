@@ -19,6 +19,9 @@ from heinzel.modules.system.lifecycle._recovery_launcher import recover_config, 
 
 WEB_SERVICE_LABEL = "io.github.helmut-hoffer-von-ankershoffen.heinzel.web"
 MAX_PORT = 65535
+# launchd runs a "Background" job at a throttled priority; under load the web server stalled for tens of seconds.
+PROCESS_TYPE = "Standard"
+SUPERSEDED_PROCESS_TYPE = "Background"
 
 
 class WebRegistration:
@@ -79,7 +82,7 @@ class WebRegistration:
             + f'exec "$@" PATH={path} {arguments}\n'
         )
 
-    def _content(self) -> str:
+    def _content(self, process_type: str = PROCESS_TYPE) -> str:
         arguments = ["/bin/sh", str(self.launcher)]
         if self.platform == "darwin":
             return plistlib.dumps(
@@ -90,7 +93,7 @@ class WebRegistration:
                     "RunAtLoad": True,
                     "KeepAlive": True,
                     "ThrottleInterval": 10,
-                    "ProcessType": "Background",
+                    "ProcessType": process_type,
                     # No session URL or arbitrary startup/plugin error reaches an unrotated OS log.
                     "StandardOutPath": "/dev/null",
                     "StandardErrorPath": "/dev/null",
@@ -109,6 +112,10 @@ class WebRegistration:
             "Restart=always\nRestartSec=10\nStandardOutput=null\nStandardError=null\n\n"
             "[Install]\nWantedBy=default.target\n"
         )
+
+    def outdated_content(self, value: dict[str, JsonValue]) -> bool:
+        """The unit of releases up to 0.9.73 (a throttled Background job): valid, but to be rewritten by migration."""
+        return self.platform == "darwin" and value.get("content") == self._content(SUPERSEDED_PROCESS_TYPE)
 
     def valid_record_value(self, value: dict[str, JsonValue]) -> bool:
         """Validate only exact tuples of the current grammar; this does not authorize files, a manager or effects."""
@@ -137,7 +144,7 @@ class WebRegistration:
             or value["executable"] != str(self.executable)
             or value["prefix"] != str(self.prefix)
             or value["unit"] != str(self.unit)
-            or value["content"] != self._content()
+            or (value["content"] != self._content() and not self.outdated_content(value))
             or not isinstance(uv, str)
             or not Path(uv).is_absolute()
             or len(uv) > 4 * 1024

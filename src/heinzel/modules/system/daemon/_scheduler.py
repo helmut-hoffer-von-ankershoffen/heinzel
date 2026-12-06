@@ -31,6 +31,8 @@ from heinzel import CatchUp
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._runtime import write_private
+from heinzel.services.core import _activity_recorder as activity
+from heinzel.spec._activity import BucketKey
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +87,10 @@ class Child(Protocol):
 
     def rss_mb(self) -> float | None:
         """Its resident memory with its descendants, in MB; None when unknown."""
+        ...
+
+    def cpu_seconds(self) -> float | None:
+        """The CPU time it and its descendants used so far, in seconds; None when unknown."""
         ...
 
 
@@ -165,6 +171,8 @@ class Running:
     started: datetime
     started_monotonic: float
     rss_mb: float | None = None
+    cpu_credited: float = 0.0
+    """The child tree's CPU seconds already credited to the job's activity bucket."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -431,6 +439,7 @@ class Scheduler:
                 code = run.child.poll()
                 if code is None:
                     run.rss_mb = run.child.rss_mb()
+                    _credit_cpu(task_id, run)
                     if run.rss_mb is not None and run.rss_mb > self.memory_limit_mb:
                         _quietly(run.child.kill)
                         code, error = -signal.SIGKILL, f"killed: {run.rss_mb:.0f} MB above {self.memory_limit_mb:.0f}"
@@ -530,6 +539,18 @@ class Scheduler:
         return max(0.05, min(MAX_SLEEP, (min(times) - now).total_seconds()))
 
 
+def _credit_cpu(task_id: str, run: Running) -> None:
+    """Credit what the child's process tree used since the last look to the job's bucket `job <module>:<job>`.
+
+    Descendants that ended between two looks take their CPU time with them; only growth is credited, never a drop.
+    """
+    total = run.child.cpu_seconds()
+    if total is None or total <= run.cpu_credited:
+        return
+    activity.credit(BucketKey("job", task_id), total - run.cpu_credited)
+    run.cpu_credited = total
+
+
 class ProcessChild:
     """A real child in its own process group."""
 
@@ -557,6 +578,21 @@ class ProcessChild:
             self._process.wait(timeout=5)
         except subprocess.TimeoutExpired:
             log_event(logger, "daemon.child.unkillable", level=logging.WARNING, pid=self._process.pid)
+
+    def cpu_seconds(self) -> float | None:
+        """User and system CPU time of the child and its descendants, in seconds."""
+        import psutil  # noqa: PLC0415 - only the resident service measures children
+
+        try:
+            parent = psutil.Process(self._process.pid)
+            total = 0.0
+            for process in [parent, *parent.children(recursive=True)]:
+                with contextlib.suppress(psutil.Error):  # one that ended meanwhile counts nothing
+                    times = cast("tuple[float, ...]", process.cpu_times())  # user and system are the first two
+                    total += times[0] + times[1]
+        except psutil.Error:
+            return None
+        return total
 
     def rss_mb(self) -> float | None:
         """Resident memory of the child and its descendants."""

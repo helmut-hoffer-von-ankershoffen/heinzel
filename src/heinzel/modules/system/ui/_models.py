@@ -41,6 +41,10 @@ class UiSettings(ModuleSettings):
     )
 
 
+MenuBarSize = Literal["small", "medium", "wide"]
+"""The room a widget asks in the menu bar window, as `Size` in the contribution contract."""
+
+
 class Entry(BaseModel):
     """A contribution as the app sees it: where it comes from, where it sits, how often to ask again."""
 
@@ -82,6 +86,10 @@ class WidgetEntry(Entry):
         default=None, description="Every view of a card with several, the first one's widget being `widget`."
     )
     selected: str | None = Field(default=None, description="The `id` of the view the person last chose.")
+    menu_bar: MenuBarSize | None = Field(
+        default=None, description="The room it asks in the Mac's menu bar window; none: not offered there."
+    )
+    title: str = Field(default="", description="What people know it by: its own title, else its name in words.")
 
 
 class ContributionInfo(BaseModel):

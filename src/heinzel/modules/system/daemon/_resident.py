@@ -55,6 +55,8 @@ from heinzel.modules.system.daemon._scheduler import (
     Spawner,
     Task,
 )
+from heinzel.services.core import _activity_recorder as activity
+from heinzel.services.core._activity import sampling
 
 if TYPE_CHECKING:
     from datetime import tzinfo
@@ -143,7 +145,7 @@ class ResidentService:
 
     def _run_resident(self, job: Job, now: datetime) -> JobRun:
         try:
-            value = self._kernel.call(job.let.func)
+            value = job.run(self._kernel.call)
         except Exception as exc:  # noqa: BLE001 - a resident job's failure is recorded and logged, never raised
             error = describe(exc)
             log_event(logger, "daemon.resident.failed", level=logging.ERROR, exc_info=True, job=job.id)
@@ -245,7 +247,9 @@ class ResidentService:
                     "To run the background service in this terminal, add --foreground."
                 )
                 raise HeinzelError(msg)
-            return self._supervise(started, manager_bound, spawner, monotonic, sleep, loops, drain_seconds)
+            # The supervisor is long-lived: it shows where its CPU time goes, unless that is switched off (ADR 0184).
+            with sampling("daemon", self.state_dir.parent, enabled=self._kernel.settings.activity_sampling):
+                return self._supervise(started, manager_bound, spawner, monotonic, sleep, loops, drain_seconds)
         finally:
             release(mine)
 
@@ -339,7 +343,8 @@ class ResidentService:
     def _loop_once(self, scheduler: Scheduler, started: datetime, *, manager_bound: bool) -> float:
         scheduler.paused = self.paused
         self._consume_resume_requests(scheduler)
-        delay = scheduler.step()
+        with activity.head("scheduler"):
+            delay = scheduler.step()
         self._write_heartbeat(scheduler, started, manager_bound=manager_bound)
         return delay
 

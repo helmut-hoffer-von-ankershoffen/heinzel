@@ -71,10 +71,10 @@ Only the latest release receives security fixes while the project is on 0.x; upd
   your IP address and the app's local address (`http://127.0.0.1:<port>`), and may keep storage in its frame. A
   repository's `hz.toml` can't switch sound on
   ([ADR 0058](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0058-soundscapes-are-data-a-plugin-ships-chosen-like-a-theme.md)).
-  A preview feature, `native_audio`, is off unless your user or site configuration or the environment switches it on;
-  a repository's `hz.toml` can't. With it, a soundscape's tracks play in the page from a media host named in code:
-  `media.heinzel.team`, which the project plans to run on Cloudflare and which doesn't serve audio yet. Nothing of it
-  loads before Play. From then on the host sees your IP address, your browser and system (the desktop app adds its
+  A soundscape's tracks play in the page from a media host named in code, which a repository's `hz.toml` can't change:
+  `media.heinzel.team`, which the project plans to run on Cloudflare and which doesn't serve audio yet. The album
+  "Dreaming of Electric Snow" comes from `latent-heinzels.heinzel.team`. Nothing of either loads before Play. From then
+  on the host sees your IP address, your browser and system (the desktop app adds its
   name and version), your language, which tracks and byte ranges load and when, and any cookie that host or
   `heinzel.team` had set. It gets no referrer and not the app's address. The page's CSP admits that one origin only
   while such a soundscape is in effect

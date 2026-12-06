@@ -119,6 +119,13 @@ timeline or sparkline spans the card below it, so the strips of all rows share t
 default is `columns`. An older Heinzel refuses the unknown field, so a plugin that also runs there passes it only when
 `"row_layout" in GraphicWidget.model_fields`.
 
+A `GraphicWidget` may also carry `shares=ShareBar(summary=..., segments=[...])`: one full-width stacked bar of how a
+whole divides, with a legend, e.g. where a process spends its CPU time. Up to six `ShareSegment(label, share, detail)`
+(`label` and `detail` up to 16 characters, `share` 0 to 1, the shares adding up to at most 1, each label once), the
+largest first; the `summary` is the bar's text alternative. The app colours the parts in order from five series colours
+and draws a part named `N others` and any sixth part in neutral grey, so keep the part that folds the rest last. An
+older Heinzel refuses the unknown field, so pass it only when `"shares" in GraphicWidget.model_fields`.
+
 A card may offer several views the person flips between (swipe, dots, arrow keys). Return `WidgetViews` instead of a
 single widget: up to six `WidgetView(id=..., label=..., widget=...)`, each any widget shape, each `id` once. Older
 apps show only the first, so make it the one that stands alone. The choice is remembered per card

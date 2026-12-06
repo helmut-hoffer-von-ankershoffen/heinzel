@@ -320,10 +320,11 @@ def test_the_app_asks_the_native_owner_and_shows_only_its_receipt(client, owner_
     assert checked.status_code == 200
     assert checked.json() == {"op": "check", "state": "ready", "receipt": READY}
     assert received == [b'{"version": 1, "op": "check"}\n']
-    # The preview is off in this kernel: start is refused before the owner is asked.
+    # Start needs no feature: with none set, it reaches the owner like check.
+    answers.append({"version": 1, "op": "start", "receipt": READY})
     started = client.post("/api/_web/mcp/owned", json={"op": "start"}, headers=APP)
-    assert started.json() == {"op": "start", "state": "refused", "reason": "preview-off"}
-    assert len(received) == 1
+    assert started.json() == {"op": "start", "state": "ready", "receipt": READY}
+    assert received[-1] == b'{"version": 1, "op": "start"}\n'
 
 
 def test_the_owned_server_route_needs_the_apps_token_and_takes_only_an_operation(client, owner_answers):

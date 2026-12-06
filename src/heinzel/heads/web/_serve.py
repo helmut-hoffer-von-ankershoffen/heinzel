@@ -12,6 +12,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING
 
+from heinzel.services.core._activity import sampling
+
 if TYPE_CHECKING:
     from heinzel.heads.web._auto_update import AutoUpdater
     from heinzel.kernel._head_view import HeadKernel
@@ -155,7 +157,9 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
     updater: AutoUpdater = app.state.auto_update
     updater.start()
     try:
-        server.run(sockets=[sock])
+        # A long-lived process: it shows where its CPU time goes, unless that is switched off (ADR 0184).
+        with sampling("web", kernel.settings.state_dir, enabled=kernel.settings.activity_sampling):
+            server.run(sockets=[sock])
     finally:
         updater.stop()
         publication.close()

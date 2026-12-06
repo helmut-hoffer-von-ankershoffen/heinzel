@@ -272,6 +272,8 @@ class UiService:
                     widget=first,
                     views=views,
                     selected=selected.get(contribution.id) if views else None,
+                    menu_bar=let.menu_bar,
+                    title=_widget_title(first, let.name),
                 )
             )
         return entries
@@ -633,6 +635,14 @@ class UiService:
             slots=self.slots(contribution),
             problem=problem,
         ).model_dump()
+
+
+def _widget_title(widget: object, name: str) -> str:
+    """The widget's own title when it has one, else its name in words."""
+    own = getattr(widget, "title", None)
+    return (
+        " ".join(str(own).split())[:80] if isinstance(own, str) and own.strip() else name.replace("-", " ").capitalize()
+    )
 
 
 def _carried(chosen: dict[str, dict[Slot, bool]], replaced: Mapping[str, str]) -> dict[str, dict[Slot, bool]]:

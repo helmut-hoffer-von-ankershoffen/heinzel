@@ -1,0 +1,40 @@
+{
+  "workspace_id": "ws-fixture",
+  "version": 2,
+  "workspace_display_name": "Fixture workspace",
+  "fresh_for_seconds": 300,
+  "roster_count": 3,
+  "open_asks": 0,
+  "calendar_heinzel": "hz-01JZZZZZZZZZZZZZZZZZZZZZ0C",
+  "awake": 2,
+  "waiting": 0,
+  "generated_at": "2026-12-06T09:00:00+00:00",
+  "roster": [
+    {
+      "id": "hz-01JZZZZZZZZZZZZZZZZZZZZZ0B",
+      "name": "Pilz",
+      "state": "awake",
+      "activity": "",
+      "asks": 0,
+      "artwork": {"age": "old", "beard": "long", "hat": "tricorn", "shirt": "slate", "build": "round",
+                  "accessories": ["umbrella", "monocle"]}
+    },
+    {
+      "id": "hz-01JZZZZZZZZZZZZZZZZZZZZZ0A",
+      "name": "Moos",
+      "state": "proposed",
+      "activity": "",
+      "asks": 0,
+      "artwork": {"age": "baby", "beard": "none", "hat": "red", "shirt": "rose", "build": "slim", "accessories": []}
+    },
+    {
+      "id": "hz-01JZZZZZZZZZZZZZZZZZZZZZ0C",
+      "name": "Helmi",
+      "state": "awake",
+      "activity": "",
+      "asks": 0,
+      "artwork": {"age": "young", "beard": "none", "hat": "teal", "shirt": "blue", "build": "slim",
+                  "accessories": ["scarf", "scarf", "bowler"]}
+    }
+  ]
+}

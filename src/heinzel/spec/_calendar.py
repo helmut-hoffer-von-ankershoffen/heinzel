@@ -1,6 +1,8 @@
 """Calendar provider contracts (ADR 0028)."""
 
-from typing import Literal, Protocol, Self
+from datetime import date
+from typing import TYPE_CHECKING, Any, Literal, Protocol, Self, cast
+from urllib.parse import urlsplit
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -10,14 +12,58 @@ from heinzel.spec._published import published_provider
 from heinzel.spec._window import Window
 
 __all__ = [
+    "CALENDAR_CONTRACT",
     "Calendar",
+    "CalendarWeb",
     "Event",
     "EventCancellation",
     "EventChange",
     "EventDraft",
     "FreeBusy",
+    "Invitee",
     "TimeSpan",
 ]
+
+CALENDAR_CONTRACT = 2
+"""The version of the calendar connector contract (ADR 0028). Version 2 only adds optional fields to `Event` (`rooms`,
+`description`, `private`, `withheld`, a per-guest `response`) and the optional `Calendar.web`; a version 1 connector
+works unchanged and the windows leave out a row whose field is absent. Version 1 has no such name."""
+
+MAX_ROOMS = 8
+MAX_NOTES = 2000
+
+Withheld = Literal["description", "attendees", "location", "rooms", "conference"]
+"""A field of an event a connector left out on purpose."""
+
+
+def _is_https(link: str) -> bool:
+    try:
+        parts = urlsplit(link)
+        parts.port  # noqa: B018 - raises for a bad port
+    except ValueError:
+        return False
+    return (
+        parts.scheme == "https"
+        and bool(parts.hostname)
+        and parts.username is None
+        and parts.password is None
+        and not any(c.isspace() or c in "\"'\\" or not c.isprintable() for c in link)
+    )
+
+
+@published_provider
+class Invitee(Participant):
+    """A guest of an event: who they are and, when the vendor says, how they answered."""
+
+    response: Literal["accepted", "declined", "tentative", "pending"] | None = Field(
+        default=None, description="This guest's answer: one of `RESPONSES`; none when the vendor doesn't say."
+    )
+    optional: bool = Field(default=False, description="Whether they are invited as optional.")
+
+
+def _as_guest(guest: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
+    """A plain `Participant` becomes a guest with no known answer; anything else passes through."""
+    return guest.model_dump() if isinstance(guest, Participant) and not isinstance(guest, Invitee) else guest
 
 
 @published_provider
@@ -30,9 +76,15 @@ class Event(BaseModel):
     end: AwareDatetime = Field(description="When it ends, exclusive; the next midnight for an all-day event.")
     all_day: bool = Field(default=False, description="Whether it is an all-day event.")
     organizer: Participant | None = Field(default=None, description="Who organizes it; none if the vendor doesn't say.")
-    attendees: list[Participant] = Field(
-        default_factory=list[Participant], description="Who is invited, the user included."
-    )
+    if TYPE_CHECKING:
+        # Connectors written against contract 1 build `Participant`s; at run time each becomes a guest (`_as_guest`).
+        attendees: list[Participant] = Field(default_factory=list[Participant])
+    else:
+        attendees: list[Invitee] = Field(
+            default_factory=list[Invitee],
+            description="Who is invited, the user included, rooms not; a plain `Participant` is a guest whose answer "
+            "is not known.",
+        )
     status: str = Field(default="confirmed", description="State in the vendor's words, e.g. `confirmed`, `cancelled`.")
     conference_id: str | None = Field(
         default=None,
@@ -51,6 +103,63 @@ class Event(BaseModel):
     organized_by_user: bool = Field(
         default=False, description="Whether the user organizes it, and so may move or cancel it for everyone."
     )
+    rooms: list[str] = Field(
+        default_factory=list[str],
+        max_length=MAX_ROOMS,
+        description="Booked rooms and other resources, by display name; none if there are none or the vendor "
+        "doesn't say (contract 2).",
+    )
+    description: str | None = Field(
+        default=None,
+        max_length=MAX_NOTES,
+        description="The invitation's notes as plain text, up to 2000 characters; none if there are none, and always "
+        "none when `private` is set. Written by whoever sent the invitation (contract 2).",
+    )
+    private: bool = Field(
+        default=False, description="Whether the vendor marks the event private or confidential (contract 2)."
+    )
+    withheld: list[Withheld] = Field(
+        default_factory=list[Withheld],
+        description="Fields the connector left out on purpose, so a window can say so (contract 2).",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _private_events_keep_no_notes(cls, data: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
+        """Drop the notes of a private event and say so, whatever the connector sent."""
+        if not isinstance(data, dict):
+            return data
+        raw = cast("dict[str, Any]", data)
+        if not raw.get("private"):
+            return raw
+        kept: dict[str, Any] = {key: value for key, value in raw.items() if key != "description"}
+        withheld: list[Any] = list(kept.get("withheld") or [])
+        if "description" not in withheld:
+            withheld.append("description")
+        return kept | {"withheld": withheld}
+
+    @field_validator("attendees", mode="before")
+    @classmethod
+    def _plain_participants_are_guests(cls, attendees: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
+        """A connector of contract 1 hands over `Participant`s: they are guests with no known answer."""
+        if not isinstance(attendees, list):
+            return attendees
+        return [_as_guest(guest) for guest in attendees]  # pyright: ignore[reportUnknownVariableType]
+
+    @field_validator("url", "conference_url")
+    @classmethod
+    def _links_are_https(cls, link: str | None) -> str | None:
+        """Only an https address is a link; anything else is dropped, as the windows never open it."""
+        return link if link is not None and _is_https(link) else None
+
+
+@published_provider
+class CalendarWeb(BaseModel):
+    """Where the calendar's own web app shows the days of a week, for "Open in <Calendar>"."""
+
+    label: str = Field(description="The calendar's name, e.g. `Google Calendar`; the button reads `Open in <label>`.")
+    week: str = Field(description="The https address of the week view for the week asked about.")
+    days: dict[date, str] = Field(description="The https address of the day view for each day asked about.")
 
 
 @published_provider
@@ -192,6 +301,10 @@ class Calendar(Protocol):
     Writes change the user's own calendar and, through invitations, other people's: only publish operations
     (`read_only=False`) that declared `calendar:write` get a handle on which they work (ADR 0028), and Heinzelmännchen's
     operations show what a write will do before the person confirms it (ADR 0038).
+
+    An adapter may also have `web(days: list[date]) -> CalendarWeb | None`, where the calendar's web app shows those
+    days (one week), for "Open in <Calendar>". It is no method of this protocol, so an adapter without it stays valid
+    and is asked nothing (as `CalendarSources`, ADR 0028).
     """
 
     def events(self, window: Window) -> list[Event]:

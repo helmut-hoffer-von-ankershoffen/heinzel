@@ -3072,6 +3072,7 @@ def _template_test_fixture(
     }
 
 
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
 def test_template_test_overlaps_after_wheel_and_cleans_starter_when_governed_check_fails(tmp_path):
     environment = _template_test_fixture(tmp_path, make_failure="check")
     result = subprocess.run(
@@ -3565,31 +3566,32 @@ def test_the_macos_jobs_wait_for_a_native_path_on_ordinary_pull_requests():
     assert _evaluate_if(condition, "push", {**base, "macos_full": "false", "full_matrix": "false"})
 
 
+ORDINARY_PR_PATHS = [
+    "src/heinzel/modules/team/_render.py",
+    "src/heinzel/modules/system/updater/_adapter_state.py",
+    "web/src/App.tsx",
+    "tests/integration/update_test.py",
+    "tests/integration/supervised_update_recovery_test.py",
+    "tests/fixtures/state_folder_0_9_66/interrupted/before-update/pyvenv.cfg",
+    "tests/unit/heads/golden/app_install/update.txt",
+    "tests/integration/chat_test.py",
+]
+# The ordinary-PR paths that select neither the upgrade job nor the macOS cells.
+UPGRADE_SKIPPED_PATHS = frozenset(
+    {"src/heinzel/modules/team/_render.py", "web/src/App.tsx", "tests/integration/chat_test.py"}
+)
+
+
 @pytest.mark.parametrize(
     "path",
-    [
-        "src/heinzel/modules/team/_render.py",
-        "src/heinzel/modules/system/updater/_adapter_state.py",
-        "web/src/App.tsx",
-        "tests/integration/update_test.py",
-        "tests/integration/supervised_update_recovery_test.py",
-        "tests/fixtures/state_folder_0_9_66/interrupted/before-update/pyvenv.cfg",
-        "tests/unit/heads/golden/app_install/update.txt",
-        "tests/integration/chat_test.py",
-    ],
+    ORDINARY_PR_PATHS,
 )
-def test_an_ordinary_pr_selects_upgrade_and_macos_cells(tmp_path, ci_selection, path):
+@pytest.mark.timeout(10)  # bash subprocesses with their own budget
+def test_an_ordinary_pr_selects_upgrade_and_macos_cells(ci_selection, path):
     jobs = _ci_jobs()
-    full = next(step for step in jobs["changes"]["steps"] if step.get("id") == "full")
-    assert "if" not in full
-    full_output = tmp_path / "full-output"
-    subprocess.run(
-        ["bash", "-e", "-c", full["run"]], env={"GITHUB_OUTPUT": str(full_output)}, check=True, timeout=scaled(30)
-    )
-    assert full_output.read_text() == "selected=true\n"
     changed = path + "\n"
     outputs = dict(line.split("=", 1) for line in ci_selection("pull_request", changed, release=False))
-    selected = path not in {"src/heinzel/modules/team/_render.py", "web/src/App.tsx", "tests/integration/chat_test.py"}
+    selected = path not in UPGRADE_SKIPPED_PATHS
     assert outputs["upgrade"] == str(selected).lower()
     outputs.update(full_ci="true", lane="all")
     assert _evaluate_if(jobs["test"]["if"], "pull_request", outputs)
@@ -3600,7 +3602,26 @@ def test_an_ordinary_pr_selects_upgrade_and_macos_cells(tmp_path, ci_selection, 
     macos_cells = _macos_cells()
     assert _macos_include(matrix, "pull_request", upgrade=selected) == (macos_cells if selected else [])
 
-    # Replay CI OK with the workflow's actual selected/skipped inventory.
+
+def test_the_full_step_selects_every_ordinary_pr(tmp_path):
+    full = next(step for step in _ci_jobs()["changes"]["steps"] if step.get("id") == "full")
+    assert "if" not in full
+    full_output = tmp_path / "full-output"
+    subprocess.run(
+        ["bash", "-e", "-c", full["run"]], env={"GITHUB_OUTPUT": str(full_output)}, check=True, timeout=scaled(30)
+    )
+    assert full_output.read_text() == "selected=true\n"
+
+
+@pytest.mark.parametrize(
+    "path",
+    ORDINARY_PR_PATHS,
+)
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
+def test_ci_ok_replays_the_selected_and_skipped_inventory_of_an_ordinary_pr(ci_selection, path):
+    """Replay CI OK with the workflow's actual selected/skipped inventory (one subprocess pair per case)."""
+    selected = path not in UPGRADE_SKIPPED_PATHS
+    changed = path + "\n"
     run = _selection_run(ci_selection, "pull_request", changed)
     assert run.returncode == 0, run.stdout + run.stderr
     if selected:

@@ -1,0 +1,127 @@
+"""Per-thread CPU clocks for the activity sampler (ADR 0184).
+
+Linux has `time.pthread_getcpuclockid`. macOS has no such call in the standard library and psutil there returns thread
+indexes rather than thread ids, so the Mach kernel is asked through `ctypes`: `pthread_mach_thread_np` turns a thread
+id into its Mach port (it checks the id against the live threads and answers 0 for one that is gone), and
+`thread_info(THREAD_BASIC_INFO)` reads its user and system time. Where neither works, the estimated clock answers
+nothing and the sampler scales its shares to the process's CPU time instead.
+"""
+
+import ctypes
+import sys
+import threading
+import time
+from typing import Protocol
+
+from heinzel.spec._activity import Precision
+
+__all__ = ["EstimatedClock", "LinuxClock", "MachClock", "ThreadClock", "thread_clock"]
+
+
+class ThreadClock(Protocol):
+    """A thread's CPU time in seconds, by the id `threading.get_ident` and `sys._current_frames` use."""
+
+    precision: Precision
+
+    def cpu(self, ident: int) -> float | None:
+        """The thread's user plus system time; None if the thread is gone or the clock can't tell."""
+        ...
+
+
+class EstimatedClock:
+    """No per-thread clock: the sampler counts busy threads and scales them to the process's CPU time."""
+
+    precision: Precision = "estimated"
+
+    def cpu(self, ident: int) -> float | None:
+        """Nothing to tell."""
+        del ident
+        return None
+
+
+class LinuxClock:
+    """`CLOCK_THREAD_CPUTIME_ID` of another thread, through its POSIX clock id."""
+
+    precision: Precision = "exact"
+
+    def cpu(self, ident: int) -> float | None:
+        """User plus system time of the thread `ident`."""
+        try:
+            clock_id: int = getattr(time, "pthread_getcpuclockid")(ident)  # noqa: B009 - absent on macOS
+            return time.clock_gettime(clock_id)
+        except (AttributeError, OSError, OverflowError, ValueError):
+            return None
+
+
+class _TimeValue(ctypes.Structure):
+    _fields_ = (("seconds", ctypes.c_int), ("microseconds", ctypes.c_int))
+
+
+class _ThreadBasicInfo(ctypes.Structure):
+    _fields_ = (
+        ("user_time", _TimeValue),
+        ("system_time", _TimeValue),
+        ("cpu_usage", ctypes.c_int),
+        ("policy", ctypes.c_int),
+        ("run_state", ctypes.c_int),
+        ("flags", ctypes.c_int),
+        ("suspend_count", ctypes.c_int),
+        ("sleep_time", ctypes.c_int),
+    )
+
+
+_THREAD_BASIC_INFO = 3
+_BASIC_INFO_COUNT = ctypes.sizeof(_ThreadBasicInfo) // ctypes.sizeof(ctypes.c_uint)
+_LIBSYSTEM = "/usr/lib/libSystem.B.dylib"
+
+
+class MachClock:
+    """The Mach kernel's `thread_basic_info` of a thread, found by its pthread id.
+
+    Raises:
+        OSError: If the system library or one of its two calls is missing.
+    """
+
+    precision: Precision = "exact"
+
+    def __init__(self, library: str = _LIBSYSTEM) -> None:
+        try:
+            system = ctypes.CDLL(library)
+            self._port = system.pthread_mach_thread_np
+            self._info = system.thread_info
+        except AttributeError as exc:
+            raise OSError(str(exc)) from exc
+        self._port.argtypes = (ctypes.c_void_p,)
+        self._port.restype = ctypes.c_uint
+        self._info.argtypes = (
+            ctypes.c_uint,
+            ctypes.c_int,
+            ctypes.POINTER(_ThreadBasicInfo),
+            ctypes.POINTER(ctypes.c_uint),
+        )
+        self._info.restype = ctypes.c_int
+
+    def cpu(self, ident: int) -> float | None:
+        """User plus system time of the thread `ident`, to the microsecond."""
+        port = self._port(ident)
+        if not port:
+            return None
+        info = _ThreadBasicInfo()
+        count = ctypes.c_uint(_BASIC_INFO_COUNT)
+        if self._info(port, _THREAD_BASIC_INFO, ctypes.byref(info), ctypes.byref(count)) != 0:
+            return None
+        user, system = info.user_time, info.system_time
+        seconds: float = user.seconds + system.seconds + (user.microseconds + system.microseconds) / 1_000_000
+        return seconds
+
+
+def thread_clock(platform: str = sys.platform) -> ThreadClock:
+    """The exact clock of this platform when it reads the calling thread, else the estimated one."""
+    clock: ThreadClock
+    try:
+        clock = (
+            MachClock() if platform == "darwin" else LinuxClock() if platform.startswith("linux") else EstimatedClock()
+        )
+    except OSError:
+        return EstimatedClock()
+    return clock if clock.cpu(threading.get_ident()) is not None else EstimatedClock()

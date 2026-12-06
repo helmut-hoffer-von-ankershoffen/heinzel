@@ -46,7 +46,7 @@ from heinzel import (
 from heinzel.kernel import KERNEL_SECTION, feature_enabled
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat
-from heinzel.modules.system.notify import _chat, _push, _resolve
+from heinzel.modules.system.notify import _chat, _push, _push_support, _resolve
 from heinzel.modules.system.notify import _policy as policy
 from heinzel.modules.system.notify._action_port import DeviceActionPort
 from heinzel.modules.system.notify._app_health import notify_checks
@@ -152,7 +152,7 @@ class NotifyService(DeviceActionPort):
         self.start_actions(self.store.read, self._clock)  # signed background actions (ADR 0181), bound by `for_user`
         self.push_in_background = True
         """Whether recording a notice pushes it in a thread; tests switch it off and call `post_push`."""
-        self._push_thread = _push.Background()
+        self._push_thread = _push_support.Background()
 
     @classmethod
     def for_user(cls, kernel: Kernel) -> "NotifyService":
@@ -179,7 +179,7 @@ class NotifyService(DeviceActionPort):
         service.capability = _resolve.kernel_probe(kernel)
         service.problems = lambda: doctor_problems(kernel)
         service.self_chat = kernel.self_chat
-        service.push_feature = _push.user_feature
+        service.push_feature = _push_support.user_feature
         service.bind_actions(kernel)
         return service
 

@@ -273,10 +273,13 @@ from heinzel.kernel import (
     plain_addresses,
     redact_emails,
 )
-from heinzel.kernel.look._contributions import ChartStrip, Sparkline, WidgetView, WidgetViews
+from heinzel.kernel._org import CalendarHeinzel, CalendarSpeaker
+from heinzel.kernel._protocols import CALENDAR_CONTRACT, CalendarWeb, Invitee
+from heinzel.kernel.look._contributions import ChartStrip, ShareBar, ShareSegment, Sparkline, WidgetView, WidgetViews
 
 __all__ = [
     "AI_MODELS_INTERFACE",
+    "CALENDAR_CONTRACT",
     "RESPONSES",
     "SELF_CONTEXT_LENGTH",
     "SELF_OPTIONS",
@@ -298,7 +301,10 @@ __all__ = [
     "ByArguments",
     "CachedOverviewLet",
     "Calendar",
+    "CalendarHeinzel",
     "CalendarSource",
+    "CalendarSpeaker",
+    "CalendarWeb",
     "CallIdentity",
     "Caller",
     "CapabilityState",
@@ -378,6 +384,7 @@ __all__ = [
     "HzTools",
     "Icon",
     "InfoLet",
+    "Invitee",
     "Issue",
     "JobInactive",
     "JobLet",
@@ -472,6 +479,8 @@ __all__ = [
     "Settings",
     "SettingsLet",
     "SetupLet",
+    "ShareBar",
+    "ShareSegment",
     "SignInOutcome",
     "SignInProgress",
     "SignInProvider",

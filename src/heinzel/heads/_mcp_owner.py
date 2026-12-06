@@ -13,13 +13,12 @@ import socket
 import stat
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from heinzel.kernel import HeinzelError, feature_enabled, user_config_dir
+from heinzel.kernel import HeinzelError, user_config_dir
 
-FLAG = "managed_mcp"
 FOLDER = "mcp-owner"
 SOCKET = "control.sock"
 ANSWER_LIMIT = 8192
@@ -27,11 +26,6 @@ WAIT = {"start": 90.0, "check": 45.0, "stop": 60.0}
 """Seconds to wait for an answer: requests queue behind each other, and a start includes the token and the check."""
 
 Op = Literal["start", "check", "stop"]
-
-
-class _Flagged(Protocol):
-    @property
-    def features(self) -> "frozenset[str] | set[str]": ...
 
 
 class _Receipt(BaseModel):
@@ -79,7 +73,7 @@ class OwnedAnswer(BaseModel):
     model_config = ConfigDict(frozen=True)
     op: Op
     state: Literal["unavailable", "unverified", "refused", "ready", "stopped"]
-    reason: Literal["failed", "busy", "not-running", "invalid", "preview-off"] | None = None
+    reason: Literal["failed", "busy", "not-running", "invalid"] | None = None
     receipt: OwnedReady | OwnedStopped | None = None
     folder: str | None = None
     """Where hz looked for the app, when it found none there: an app started from the Dock does not see a shell's
@@ -175,14 +169,12 @@ def _read(op: Op, raw: bytes) -> OwnedAnswer:
     return OwnedAnswer(op=op, state=parsed.receipt.state, receipt=parsed.receipt)
 
 
-def ask(op: Op, settings: _Flagged) -> OwnedAnswer:
-    """Ask the owner for `op`; Start only while the `managed_mcp` preview is on, Check and Stop always.
+def ask(op: Op) -> OwnedAnswer:
+    """Ask the owner for `op` (start, check or stop).
 
     Raises:
         HeinzelError: If the owner's folder or socket is not private to this user, or the owner stops answering.
     """
-    if op == "start" and not feature_enabled(settings, FLAG):
-        return OwnedAnswer(op=op, state="refused", reason="preview-off")
     path = control_path()
     unavailable = OwnedAnswer(op=op, state="unavailable", folder=str(path.parent.parent))
     if not _private(path.parent, kind=stat.S_IFDIR, loose=0o077):
