@@ -107,18 +107,27 @@ private final class FixtureWindow: NSWindow {
             precondition(issues.isEmpty && draft == "/draft Unsent" && view === tab, "Healthy workspace lost on resource \(status)")
         }
 
-        for modern in [false, true] {
-            _ = try await tab.evaluateJavaScript("window.modern = \(modern); document.querySelector('#trigger').click()")
-            let item = "document.querySelector('[role=menu] button')"
-            try await wait("Incorrect Profile workspace item") {
-                try await tab.evaluateJavaScript("\(item)?.textContent === '\(modern ? "Current menu" : "Workspaces · Studio")'") as? Bool == true
-            }
-            let count = try await tab.evaluateJavaScript("document.querySelectorAll('[role=menu] button').length") as? Int
-            precondition(count == 1, "Duplicate workspace items")
-            _ = try await tab.evaluateJavaScript("\(item).click()")
-            try await wait("Chooser action did not reach native host") { opened == (modern ? 2 : 1) }
-            try await wait("Menu stayed open") { try await tab.evaluateJavaScript("document.querySelector('[role=menu]') === null") as? Bool == true }
+        // A server from before 0.9.58 has no Workspaces item of its own; the app adds none (ADR 0180).
+        _ = try await tab.evaluateJavaScript("window.modern = false; document.querySelector('#trigger').click()")
+        try await wait("Profile menu did not open") {
+            try await tab.evaluateJavaScript("document.querySelector('[role=menu]') !== null") as? Bool == true
         }
+        try await Task.sleep(for: .milliseconds(200))
+        let injected = try await tab.evaluateJavaScript("document.querySelectorAll('[role=menu] button').length") as? Int
+        precondition(injected == 0 && opened == 0, "The app added a workspace item to an older server's menu")
+        _ = try await tab.evaluateJavaScript("document.querySelector('#trigger').click()")
+
+        // The server's own item reaches the native chooser, once.
+        _ = try await tab.evaluateJavaScript("window.modern = true; document.querySelector('#trigger').click()")
+        let item = "document.querySelector('[role=menu] button')"
+        try await wait("Incorrect Profile workspace item") {
+            try await tab.evaluateJavaScript("\(item)?.textContent === 'Current menu'") as? Bool == true
+        }
+        let count = try await tab.evaluateJavaScript("document.querySelectorAll('[role=menu] button').length") as? Int
+        precondition(count == 1, "Duplicate workspace items")
+        _ = try await tab.evaluateJavaScript("\(item).click()")
+        try await wait("Chooser action did not reach native host") { opened == 1 }
+        try await wait("Menu stayed open") { try await tab.evaluateJavaScript("document.querySelector('[role=menu]') === null") as? Bool == true }
         // A 503 resource now coincides with lifecycle rejecting the credential. Only the latter reaches recovery.
         _ = try await tab.evaluateJavaScript("location.assign('/denied')")
         try await wait("Confirmed loss was not reported") { !issues.isEmpty }
