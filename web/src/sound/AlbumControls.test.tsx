@@ -73,7 +73,7 @@ async function open() {
   await user.click(await screen.findByRole("button", { name: /^Choose a soundscape/ }));
   return { user, view, dialog: screen.getByRole("dialog", { name: "Sound" }) };
 }
-it("shows an intentional iPhone album pick above the hidden phone dock and refreshes host mute", async () => {
+it("attaches an intentional iPhone album pick in the drawer and refreshes host mute", async () => {
   vi.stubGlobal("navigator", { userAgent: "iPhone", platform: "iPhone", maxTouchPoints: 1 });
   let status: AlbumSnapshot = { ...downloading, playing: false, active: false };
   const album = vi.fn(async (action: AlbumAction) => {
@@ -88,10 +88,11 @@ it("shows an intentional iPhone album pick above the hidden phone dock and refre
   slot.hidden = true;
   slot.dataset.soundCompact = "true";
   act(() => registerSlot(slot));
+  act(() => registerDrawerSlot(document.createElement("div"))); // the open drawer
   await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
   const card = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
   expect(card).toBeVisible();
-  expect(card).toHaveAttribute("data-dock", "floating");
+  expect(card).toHaveAttribute("data-dock", "docked");
   await screen.findByRole("button", { name: /Choose a soundscape · Playing/ });
   status = { ...status, playing: false };
   act(() => window.dispatchEvent(new Event("pageshow")));
@@ -107,7 +108,7 @@ it("shows an intentional iPhone album pick above the hidden phone dock and refre
   act(() => window.dispatchEvent(new Event("pageshow")));
   expect(screen.queryByRole("region", { name: `${ALBUM_TITLE} player` })).toBeNull();
 });
-it("docks into the phone drawer only on request and pops out again", async () => {
+it("starts attached to the phone drawer, pops out on request and docks again", async () => {
   vi.stubGlobal("heinzelDesktop", { album: vi.fn(async (_action: AlbumAction) => downloading) });
   const { user, dialog } = await open();
   const holder = document.createElement("div");
@@ -117,20 +118,24 @@ it("docks into the phone drawer only on request and pops out again", async () =>
   const record = (event: Event) => requests.push((event as CustomEvent<boolean>).detail);
   window.addEventListener(DRAWER_EVENT, record);
   await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
-  const card = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-  expect(card).toHaveAttribute("data-dock", "floating");
-  await user.click(within(card).getByRole("button", { name: "Dock the player in the sidebar" }));
-  // The drawer is asked to open; until its slot is there the docked card is hidden, still mounted.
-  expect(requests).toEqual([true]);
-  expect(card).toHaveAttribute("data-dock", "docked");
-  expect(card).not.toBeVisible();
+  // Attached from the first pick: with no drawer slot yet nothing shows, and the drawer is not forced open.
+  expect(screen.queryByRole("region", { name: `${ALBUM_TITLE} player` })).toBeNull();
+  expect(requests).toEqual([]);
   const slot = document.createElement("div");
   act(() => registerDrawerSlot(slot));
+  const card = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+  expect(card).toHaveAttribute("data-dock", "docked");
   expect(card).toBeVisible();
   await user.click(within(card).getByRole("button", { name: "Pop the player out of the sidebar" }));
-  expect(requests).toEqual([true, false]);
+  expect(requests).toEqual([false]);
   expect(card).toHaveAttribute("data-dock", "floating");
-  expect(JSON.parse(localStorage.getItem("hz.sound.player") ?? "null")).toMatchObject({ phone: false });
+  expect(JSON.parse(localStorage.getItem("hz.sound.player") ?? "null")).toMatchObject({
+    phone: false,
+    phoneChosen: true,
+  });
+  await user.click(within(card).getByRole("button", { name: "Dock the player in the sidebar" }));
+  expect(requests).toEqual([false, true]);
+  expect(card).toHaveAttribute("data-dock", "docked");
   window.removeEventListener(DRAWER_EVENT, record);
 });
 
