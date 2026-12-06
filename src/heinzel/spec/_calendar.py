@@ -1,7 +1,7 @@
 """Calendar provider contracts (ADR 0028)."""
 
 from datetime import date
-from typing import Any, Literal, Protocol, Self, cast
+from typing import TYPE_CHECKING, Any, Literal, Protocol, Self, cast
 from urllib.parse import urlsplit
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -76,11 +76,15 @@ class Event(BaseModel):
     end: AwareDatetime = Field(description="When it ends, exclusive; the next midnight for an all-day event.")
     all_day: bool = Field(default=False, description="Whether it is an all-day event.")
     organizer: Participant | None = Field(default=None, description="Who organizes it; none if the vendor doesn't say.")
-    attendees: list[Invitee] = Field(
-        default_factory=list[Invitee],
-        description="Who is invited, the user included, rooms not; a plain `Participant` is a guest whose answer is "
-        "not known.",
-    )
+    if TYPE_CHECKING:
+        # Connectors written against contract 1 build `Participant`s; at run time each becomes a guest (`_as_guest`).
+        attendees: list[Participant] = Field(default_factory=list[Participant])
+    else:
+        attendees: list[Invitee] = Field(
+            default_factory=list[Invitee],
+            description="Who is invited, the user included, rooms not; a plain `Participant` is a guest whose answer "
+            "is not known.",
+        )
     status: str = Field(default="confirmed", description="State in the vendor's words, e.g. `confirmed`, `cancelled`.")
     conference_id: str | None = Field(
         default=None,

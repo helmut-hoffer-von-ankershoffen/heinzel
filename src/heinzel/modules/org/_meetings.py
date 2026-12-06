@@ -8,7 +8,7 @@ decides "late" or "back to back" on its own. Texts ("12 min left") are made by t
 
 from collections.abc import Iterable
 from datetime import UTC, datetime, time, timedelta
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import AwareDatetime, BaseModel, Field
 
@@ -127,7 +127,7 @@ def guest_groups(event: Event, owner_email: str | None) -> GuestGroups:
     own answer is `event.response` when the attendee entry carries none.
     """
     seen: dict[str, Invitee] = {}
-    for guest in event.attendees:
+    for guest in cast("list[Invitee]", event.attendees):
         key = _key(guest)
         if not key:
             continue
