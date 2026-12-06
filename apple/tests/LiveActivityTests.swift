@@ -108,7 +108,7 @@ struct LiveActivityTests {
         }
         func titles(_ countdown: CountdownPresentation) -> [String] { countdown.buttons.map(\.title) }
         let free = shown(object(.free), -10)
-        precondition(free.headline == "Mina · Supplier review at 11:00." && titles(free) == ["Running late", "Can't attend"])
+        precondition(free.headline == "Mina · Up next." && titles(free) == ["Running late", "Can't attend"])
         precondition(free.clock == .down(at(0)) && free.buttons.allSatisfy { !$0.inPlace } && free.muted == false)
         precondition(titles(shown(object(.free), -1)) == ["Join", "Running late", "Can't attend"])
         precondition(shown(object(.free), 1).clock == .up(at(0)) && shown(object(.free), 1).shown.colour == .red)
