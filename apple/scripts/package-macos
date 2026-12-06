@@ -37,7 +37,8 @@ esac
 if [[ -n "${HEINZEL_MAC_SIGNING_TEAM:-}" ]]; then
     [[ "$HEINZEL_MAC_SIGNING_TEAM" =~ ^[A-Z0-9]{10}$ ]]
     signing+=("DEVELOPMENT_TEAM=$HEINZEL_MAC_SIGNING_TEAM"
-        "HEINZEL_MAC_WIDGET_ENTITLEMENTS=Widgets/MacWidgetGroup.entitlements")
+        "HEINZEL_MAC_WIDGET_ENTITLEMENTS=Widgets/MacWidgetGroup.entitlements"
+        "HEINZEL_MAC_SHARE_ENTITLEMENTS=Share/MacShareGroup.entitlements")
     if [[ "$cloud_sign_in" == NO ]]; then
         signing+=("HEINZEL_MAC_ENTITLEMENTS=App/MacWidgetApp.entitlements")
     fi
@@ -60,6 +61,10 @@ if [[ "$cloud_sign_in" == YES || "$widget_refresh" == YES ]]; then
     signing+=("HEINZEL_MAC_ENTITLEMENTS=App/MacCloudSignIn.entitlements"
         "HEINZEL_MAC_PROFILE=$HEINZEL_MAC_PROFILE"
         "HEINZEL_MAC_WIDGET_PROFILE=$HEINZEL_MAC_WIDGET_PROFILE")
+    if [[ -n "${HEINZEL_MAC_SHARE_PROFILE:-}" ]]; then
+        signing+=("HEINZEL_MAC_SHARE_ENTITLEMENTS=Share/MacShareCloud.entitlements"
+            "HEINZEL_MAC_SHARE_PROFILE=$HEINZEL_MAC_SHARE_PROFILE")
+    fi
 fi
 if [[ "$widget_refresh" == YES ]]; then
     signing+=("HEINZEL_MAC_ENTITLEMENTS=App/MacWidgetRefresh.entitlements"

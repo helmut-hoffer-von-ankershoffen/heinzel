@@ -24,6 +24,8 @@ FEATURES: dict[str, str] = {
     "nothing starts one yet.",
     "attention_countdown": "A meeting countdown the Mac and iPhone apps read and answer; it replaces the 5-minute "
     "calendar notices; a project's hz.toml can't switch it.",
+    "share_to_heinzel": "Send to Heinzel: the share extension writes a shared link or text into a Heinzel's inbox, "
+    "signed by the device's action key (ADR 0183); a project's hz.toml can't switch it.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 

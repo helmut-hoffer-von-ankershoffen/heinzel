@@ -125,3 +125,31 @@ def test_icloud_release_requires_the_apps_own_keychain_group():
 def test_package_passes_the_icloud_choice_to_both_developer_id_checks():
     script = (APPLE / "scripts/package-macos").read_text()
     assert script.count('--cloud-sign-in "$cloud_sign_in"') == 2
+
+
+@pytest.mark.parametrize("cloud", [False, True])
+def test_share_extension_metadata(cloud):
+    info = {
+        "CFBundleIdentifier": guard.SHARE,
+        "CFBundleShortVersionString": VERSION,
+        "CFBundleVersion": "1",
+        "HeinzelSourceRevision": REVISION,
+        "HeinzelWidgetGroup": GROUP,
+        "HeinzelWidgetEnrollmentEnabled": "NO",
+        "NSExtension": {"NSExtensionPointIdentifier": "com.apple.share-services"},
+    }
+    signed = {guard.GROUPS: [GROUP], "com.apple.security.app-sandbox": True, "com.apple.security.network.client": True}
+    if cloud:
+        signed["com.apple.application-identifier"] = f"1234567890.{guard.SHARE}"
+        signed[guard.KEYCHAIN] = ["1234567890.team.heinzel.push"]
+
+    def verify(changed):
+        return guard.verify_metadata(
+            guard.SHARE, TEAM, VERSION, REVISION, info=info, signed=changed, cloud_sign_in=cloud
+        )
+
+    assert verify(signed) == "1"
+    with pytest.raises(ValueError, match="Keychain group"):
+        verify({**signed, guard.KEYCHAIN: ["1234567890.*"]})
+    with pytest.raises(ValueError, match="network access"):
+        verify({k: v for k, v in signed.items() if k != "com.apple.security.network.client"})

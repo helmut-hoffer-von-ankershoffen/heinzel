@@ -82,6 +82,7 @@ jobs:
           HEINZEL_IOS_PROFILE_B64: ${{ secrets.HEINZEL_IOS_PROFILE_B64 }}
           HEINZEL_IOS_WIDGETS_PROFILE_B64: ${{ secrets.HEINZEL_IOS_WIDGETS_PROFILE_B64 }}
           HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64: ${{ secrets.HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64 }}
+          HEINZEL_IOS_SHARE_PROFILE_B64: ${{ secrets.HEINZEL_IOS_SHARE_PROFILE_B64 }}
         run: >-
           bash apple/scripts/testflight-release --version "$VERSION" --revision "$COMMIT" --checkout release
           --work "$RUNNER_TEMP/testflight" --notes "$RUNNER_TEMP/release-notes.md" --wait 1800

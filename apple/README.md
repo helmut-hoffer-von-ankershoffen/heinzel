@@ -69,6 +69,27 @@ the Mac verifiers require both. Nothing is pushed until the workspace switches o
 Create the App IDs, the Push capability and the App Store profiles with `scripts/apple_push_profiles.py`, then refresh
 the Developer ID profiles with `scripts/apple_devid_profiles.py`.
 
+### Share extension provisioning (Send to Heinzel)
+
+`scripts/apple_push_profiles.py OUT --only team.heinzel.apple.share` registers the App ID, switches App Groups on and
+makes its App Store profile; `scripts/apple_devid_profiles.py OUT --only team.heinzel.apple.share` makes its Developer
+ID profile. Assigning `group.team.heinzel.apple.activity` to the App ID is manual (developer account). The secrets are
+`HEINZEL_IOS_SHARE_PROFILE_B64` and `HEINZEL_MAC_SHARE_PROFILE_B64`.
+
+The target `HeinzelShare` (`apple/Share`) takes one link or text; files, PDFs and images are refused. Debug builds
+embed it. Signed Release builds leave it out while `apple/distribution/ShareExtension.xcconfig` says
+`HEINZEL_SHARE_IN_RELEASE = NO`: it is then neither signed nor embedded, and the verifiers don't ask for it. To ship it:
+
+1. Assign the app group to the App ID in the developer account.
+2. Regenerate both share profiles with the two scripts above and store the two secrets.
+3. Pass `HEINZEL_MAC_SHARE_PROFILE_B64` to the Mac signer: `release-tag.yml`, `publish.yml` and the named list in
+   `tests/unit/macos_signer_admission_test.py` (the packaging scripts already take it; iOS passes its secret already).
+4. Set `HEINZEL_SHARE_IN_RELEASE = YES` in that file.
+
+With YES the verifiers require the extension (`Share/Info.plist`, `Share/Share.entitlements`, embedded without a
+platform filter; on Mac `Share/MacShareCloud.entitlements`, sandboxed with network client access). The Mac Services
+entry is in `App/Info.plist` regardless of the switch; it refuses while the workspace's hz has `share_to_heinzel` off.
+
 ### Meeting countdown (preview, `attention_countdown`)
 
 Off by default. Switch it on in Settings under the feature flags (`[hz] features`), like every preview feature; hz
@@ -86,6 +107,12 @@ reads it afresh, so no restart is needed. A calendar must be connected.
 - Running late, Can't attend and Stay longer before a next meeting first show a draft; only Send or Decline under
   its exact text approves it. hz offers them only while the connected mail (message) or calendar (decline) serves
   writes. "Sent" and "declined" are taken from hz's answer alone; if it failed, the draft stays.
+
+- **Pushed steps:** with `push_notices`, `[system.notify] push` and this iPhone's **Push to this device** also on,
+  the computer whose hz holds the calendar pushes the same steps (background service, never early, nothing for muted,
+  skipped, quiet or finished countdowns, at most 20 an hour). The scheduled notification and the push claim each step in
+  the shared Keychain; the extension shows a step already claimed, or one more than 90 seconds late, without sound, so
+  it rings once. Such a silent entry stays in Notification Center beside the scheduled one.
 
 Its probes are `tests/AttentionStateTests.swift` and `tests/CountdownPanelTests.swift`, run with the flag check by
 `tests/integration/apple_attention_test.py`.

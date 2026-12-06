@@ -168,6 +168,26 @@ page: Reply sends the text into that chat at once, as `compose` does
 ([0170](0170-native-actions-and-chat-links-contract-v1.md)); Approve and Reject open the notice's review, where the
 existing approval path decides. Nothing acts through the relay or from a locked device.
 
+**Amended by [0181](0181-a-paired-devices-action-key-signs-background-actions.md): actions from the background.** A
+device whose action key has the scope acts without opening the app, signing `POST /api/_web/device-action/reply` or
+`/decide`. Its own sealed copy of the notice carries a one-use `grant` (32 base64url characters), bound at hz to that
+device, the notice, the actions it allows, the digest of the terms shown, and 12 hours; the grant is kept hashed and is
+useless without the device's key. A device without the key or scope gets the notice as before.
+
+- Reply (`{grant, text, id}`): the text goes into the notice's chat as the composer sends it (at most 4,000
+  characters, else `invalid` and nothing is sent; `id` is the request id, and a retry with the same id and text is the
+  same message). Acceptance is the answer; the turn runs after it.
+- Decide (`{grant, decision, digest}`): offered only when the notice's source can show exact terms. The payload carries
+  `digest` and `direct`, and the complete `terms` only when they fit in 1,400 bytes; terms are never cut. **The
+  `direct` rule** (owner): Approve acts from the notification, after device unlock, only with a `direct`
+  grant; otherwise it opens the review. Reject is always allowed. hz reads the terms again before acting: a digest other
+  than the one granted and sent answers `refused` (409) and nothing is decided; the decision goes through the source's
+  own human approval path with the actor "paired device NAME, from a notification".
+- The first use spends the grant and every other grant of that notice; on success hz sends `clear` to the other
+  devices it went to. A spent, expired, unknown or another device's grant, or Approve with a grant that isn't `direct`,
+  answers `refused` (403). A grant store that can't be read refuses and is never rewritten, and pushes then go without
+  grants.
+
 **Dark.** Behind the feature `push_notices`: off, hz registers no device, sends nothing, and Settings shows nothing.
 
 ### Consequences
@@ -177,8 +197,11 @@ existing approval path decides. Nothing acts through the relay or from a locked 
 - Bad: a new service the project must run, pay for and keep up; until then the feature stays dark.
 - Bad: a new direct dependency (`cryptography`, already installed through `mcp`); the relay learns when notices happen.
 - Bad: Debug and development builds can't receive pushes while the only APNs key is Production-only.
-- Bad: Approve and Reject open the review rather than deciding from the banner: the review's exact terms are the trusted
-  boundary ([0068](0068-human-approval-proofs-and-head-parity.md), [0120](0120-channels-carry-notices-and-approval-claims.md)), and a decision without them would bypass it.
+- Bad: Approve opens the review rather than deciding from the banner unless the notice shows the complete exact terms
+  (the `direct` rule, amended by 0181): the review's exact terms are the trusted boundary
+  ([0068](0068-human-approval-proofs-and-head-parity.md), [0120](0120-channels-carry-notices-and-approval-claims.md)),
+  and a decision without them would bypass it. Approving from a notification is still weaker than the in-app review,
+  bounded by the `direct` rule, the digest and the one-use grant.
 - Bad: iOS throttles background pushes, so `clear` is best effort.
 
 ### Confirmation
@@ -202,3 +225,10 @@ Still to do by the owner: run `scripts/apple_push_profiles.py` and then `scripts
 new secret `HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64` (and the refreshed app profiles) next to those of ADR 0172, deploy
 the relay with its secrets, and switch `push_notices` on. The app declares no non-exempt encryption today; whether
 HPKE through CryptoKit changes that answer is the owner's export-compliance call.
+
+The meeting countdown (feature `attention_countdown`) also uses this path, for iPhones and iPads only: the reminders
+task pushes the step that is due, sealed like a notice and never stored as one, once per object, step and time, at
+most 20 an hour, under one opaque collapse id per countdown. It follows the same switches plus `push_calendar` and
+quiet mode. A collapse id cannot replace the phone's own scheduled notification without naming the step to the relay,
+and would ring again if it did. Instead the app and the notification extension claim each step in the shared Keychain
+(an atomic add); a push whose step is claimed, or that cannot tell, is shown silently.

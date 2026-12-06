@@ -11,6 +11,27 @@ struct DeviceActionSigner: Sendable {
     let device: String
     let signing: Curve25519.Signing.PrivateKey
 
+    /// A signed request goes to https, or to http on this machine only, and to an origin with nothing else in it.
+    static func permits(origin: URL) -> Bool {
+        guard let parts = URLComponents(url: origin, resolvingAgainstBaseURL: false), let host = parts.host,
+              !host.isEmpty, parts.user == nil, parts.password == nil, ["", "/"].contains(parts.path),
+              parts.query == nil, parts.fragment == nil else { return false }
+        return parts.scheme == "https"
+            || (parts.scheme == "http" && ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host))
+    }
+
+    /// An ephemeral session that follows no redirect, so a credential only ever reaches the workspace origin.
+    static let session: @Sendable (URLRequest) async throws -> (Data, URLResponse) = { request in
+        let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        return try await session.data(for: request)
+    }
+
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? { nil }
+    }
+
     /// What `action_key` carries in the push registration.
     var publicKey: String { signing.publicKey.rawRepresentation.base64URL }
 

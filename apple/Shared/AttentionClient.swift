@@ -70,11 +70,7 @@ struct AttentionClient: Sendable {
 
     /// `origin` is https, or http on this machine only; anything else is refused.
     init?(origin: URL, perform: @escaping Perform = AttentionClient.session) {
-        guard let parts = URLComponents(url: origin, resolvingAgainstBaseURL: false), let host = parts.host,
-              !host.isEmpty, parts.user == nil, parts.password == nil, ["", "/"].contains(parts.path),
-              parts.query == nil, parts.fragment == nil,
-              parts.scheme == "https" || (parts.scheme == "http" && ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host))
-        else { return nil }
+        guard DeviceActionSigner.permits(origin: origin) else { return nil }
         self.origin = origin
         self.perform = perform
     }
@@ -144,15 +140,5 @@ struct AttentionClient: Sendable {
         }
     }
 
-    /// An ephemeral session that follows no redirect, so a credential only ever reaches the workspace origin.
-    static let session: Perform = { request in
-        let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
-        return try await session.data(for: request)
-    }
-
-    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest) async -> URLRequest? { nil }
-    }
+    static let session: Perform = DeviceActionSigner.session
 }

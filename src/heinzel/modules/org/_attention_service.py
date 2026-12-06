@@ -4,6 +4,9 @@ State is kept per countdown object in the reminder profile's store, beside the c
 that would tell someone (`late`, `decline`, a stay-longer before a next meeting) only keeps a draft and answers it;
 the person's signed `approve` of that draft at the same revision is what sends it (`_attention_drafts`). Such an act
 is offered only while the write it needs is served.
+
+The reminders task also calls `push_due`, so an iPhone whose app did not schedule a countdown's steps still gets them
+as pushes (ADR 0176).
 """
 
 __lazy_modules__ = [
@@ -24,7 +27,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, model_validator
 
-from heinzel import Calendar, Config, Event, HeinzelError, Settings, Window
+from heinzel import Calendar, Config, Event, HeinzelError, Notifications, Settings, Window
 from heinzel.kernel import KERNEL_SECTION, CapabilityView, MaintenanceLocks, feature_enabled
 from heinzel.modules.org._agenda import CALENDAR
 from heinzel.modules.org._attention_drafts import Draft, Writes, compose, needs_draft, offerable
@@ -37,6 +40,7 @@ from heinzel.services.core._attention import (
     Done,
     Object,
     State,
+    alerts,
     anchor,
     plan,
     upcoming,
@@ -52,6 +56,9 @@ MOVED = 15 * 60
 """A meeting whose start moved by at most this many seconds is still the same meeting to the person."""
 LOCK_WAIT = 2.0
 """Seconds a request waits for the store while another device's request holds it; each holds it for an instant."""
+PUSH_POLL = timedelta(seconds=30)
+PUSH_LATE = timedelta(minutes=1)
+"""A step this long past is not pushed any more: its line would be wrong."""
 
 
 def countdown_enabled() -> bool:
@@ -191,6 +198,31 @@ def serve_read(source: Source, writes: Writes | None = None) -> AttentionRead:
     found = source()
     with _records(now) as (records, folder):
         return AttentionRead(object=_current(found, records, folder, now, writes or Writes())[0])
+
+
+def push_due(source: Source, notifications: Notifications, writes: Writes | None = None) -> timedelta:
+    """Push the countdown's step that is due now to the iPhones; how long until this should be asked again.
+
+    Reads the calendar only while a push could go out. Never early: a phone that scheduled the step itself must have
+    done so before the push arrives.
+
+    Raises:
+        HeinzelError: If the calendar or the stored state can't be read.
+    """
+    if not countdown_enabled() or not notifications.countdown_push_ready():
+        return PUSH_POLL
+    item = serve_read(source, writes).object
+    if item is None:
+        return PUSH_POLL
+    now = clock().timestamp()
+    wait = PUSH_POLL
+    for alert in alerts(item):
+        ahead = alert.due - now
+        if ahead > 0:
+            wait = min(wait, timedelta(seconds=ahead))
+        elif -ahead < PUSH_LATE.total_seconds():
+            notifications.push_countdown(alert)
+    return wait
 
 
 def serve_act(

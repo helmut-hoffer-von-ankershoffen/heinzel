@@ -6,8 +6,8 @@ import time
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 
-from heinzel.modules.system.notify import _device_action, _push
-from heinzel.modules.system.notify._device_action import Answer, DeviceAction, signed_headers
+from heinzel.modules.system.notify import _notice_actions, _push
+from heinzel.modules.system.notify._device_action import Answer, signed_headers
 from heinzel.modules.system.notify._push import FEATURE, RelayAnswer, b64
 from heinzel.testing.transports import WebHarness
 
@@ -51,11 +51,11 @@ def test_a_paired_device_registers_a_key_whose_signature_alone_reaches_an_action
     monkeypatch.setattr(_push, "HttpRelay", Relay)
     ran: list[str] = []
 
-    def run(device: _push.PushDevice, body: bytes) -> Answer:
+    def run(_self: object, device: _push.PushDevice, body: bytes) -> Answer:
         ran.append(device.device)
         return 200, {"body": body.decode()}
 
-    monkeypatch.setitem(_device_action.ACTIONS, "reply", DeviceAction("notice.reply", run))
+    monkeypatch.setattr(_notice_actions.NoticeActions, "reply", run)  # the check alone, not the grant behind it
     client = WebHarness(make_kernel(builtins=True), token=TOKEN, port=8000).client()
     session = {"Authorization": f"Bearer {TOKEN}"}
     key = ed25519.Ed25519PrivateKey.generate()

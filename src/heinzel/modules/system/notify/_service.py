@@ -46,7 +46,7 @@ from heinzel import (
 from heinzel.kernel import KERNEL_SECTION, feature_enabled
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat
-from heinzel.modules.system.notify import _chat, _device_action, _push, _resolve
+from heinzel.modules.system.notify import _chat, _push, _resolve
 from heinzel.modules.system.notify import _policy as policy
 from heinzel.modules.system.notify._action_port import DeviceActionPort
 from heinzel.modules.system.notify._app_health import notify_checks
@@ -149,8 +149,7 @@ class NotifyService(DeviceActionPort):
         self.pusher.on = lambda: self.push_feature() and (self._refresh_chat_settings or self._refresh_settings)().push
         self.push_feature: Callable[[], bool] = lambda: feature_enabled(settings, _push.FEATURE)
         """Whether the preview feature `push_notices` is on; `for_user` reads the person's files afresh."""
-        self.actions = _device_action.DeviceActions(self.pusher, lambda: self.push_feature(), self._clock)  # noqa: PLW0108
-        """Background actions a device's action key signs (ADR 0181); `for_user` binds the paired devices."""
+        self.start_actions(self.store.read, self._clock)  # signed background actions (ADR 0181), bound by `for_user`
         self.push_in_background = True
         """Whether recording a notice pushes it in a thread; tests switch it off and call `post_push`."""
         self._push_thread = _push.Background()
@@ -181,7 +180,7 @@ class NotifyService(DeviceActionPort):
         service.problems = lambda: doctor_problems(kernel)
         service.self_chat = kernel.self_chat
         service.push_feature = _push.user_feature
-        service.actions.bind(kernel)
+        service.bind_actions(kernel)
         return service
 
     @property
@@ -752,7 +751,7 @@ class NotifyService(DeviceActionPort):
         self.pusher.clear(notices, lambda notice: notice.delivered_by is Delivery.WEB, self._clock())
         if self.is_watched():
             return 0  # the open web app shows them
-        pushed, to_mac = self.pusher.send(notices, settings.pushes, event_route, self._clock())
+        pushed, to_mac = self.pusher.send(notices, settings.pushes, event_route, self._clock(), self.offer)
         if to_mac:
             self.deliver(to_mac, Delivery.DAEMON)  # the Mac app showed it: the daemon's notifier doesn't again
         return pushed
@@ -766,14 +765,14 @@ class NotifyService(DeviceActionPort):
         """Whether notices are pushed, which kinds, to which devices; never a token or key."""
         settings = (self._refresh_chat_settings or self._refresh_settings)()
         self.kick_push()  # Settings asks right after switching: register or remove the routes now
-        return _push.status(self.push_feature(), settings, self.pusher.devices(), self.pusher.removed())
+        return self.actions.status(self.push_feature(), settings)
 
     def push_register(
         self, *, action_key: str | None = None, action_scopes: Sequence[str] = (), **values: str
     ) -> _push.PushStatus:
         """Register a device for pushes, or rotate its token; with an action key only from a paired device (ADR 0181).
 
-        With `push_notices` off, only a key for actions that are on by themselves is taken, and the relay is not asked.
+        With `push_notices` off, a key gets only its scopes that work without it, and the relay is not asked.
 
         Raises:
             HeinzelError: If the feature is off, or the registration is malformed or refused.

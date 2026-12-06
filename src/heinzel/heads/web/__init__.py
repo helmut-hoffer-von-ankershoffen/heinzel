@@ -82,6 +82,7 @@ from heinzel.heads.web._mcp import add_endpoint as add_endpoint
 from heinzel.heads.web._mcp import add_routes as add_routes
 from heinzel.heads.web._ports import wait_for_port as wait_for_port
 from heinzel.heads.web._recent_clients import add_recent_clients as add_recent_clients
+from heinzel.heads.web._share import add_share as add_share
 from heinzel.heads.web._shutdown import GRACE_SECONDS as GRACE_SECONDS
 from heinzel.heads.web._shutdown import KEEP_ALIVE_SECONDS as KEEP_ALIVE_SECONDS
 from heinzel.heads.web._shutdown import Stopping as Stopping

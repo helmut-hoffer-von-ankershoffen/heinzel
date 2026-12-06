@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 # The iOS TestFlight upload of an accepted release (ADR 0172), only on a disposable GitHub-hosted macOS runner: the
-# Apple Distribution identity goes into a temporary keychain, the three App Store profiles into the runner's profile
+# Apple Distribution identity goes into a temporary keychain, the App Store profiles into the runner's profile
 # folders and the App Store Connect key into a temporary env file for apple/scripts/testflight. Then
 # scripts/release_testflight.py runs with the given arguments.
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && -n ${RUNNER_TEMP:-} ]]
@@ -12,6 +12,8 @@ umask 077
 : "${HEINZEL_IOS_PROFILE_B64:?Missing the iOS App Store provisioning profile}"
 : "${HEINZEL_IOS_WIDGETS_PROFILE_B64:?Missing the iOS widgets App Store provisioning profile}"
 : "${HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64:?Missing the iOS notification service App Store provisioning profile}"
+# The share extension's profile is optional until a tag ships that target; from then on its archive needs it.
+share_profile=${HEINZEL_IOS_SHARE_PROFILE_B64:-}
 : "${ASC_KEY_P8_B64:?Missing protected App Store Connect API key}"
 [[ ${ASC_KEY_ID:-} =~ ^[A-Z0-9]{10}$ ]] || { echo 'ASC_KEY_ID must be the ten-character key ID.' >&2; exit 2; }
 [[ ${ASC_ISSUER_ID:-} =~ ^[0-9a-f-]{36}$ ]] || { echo 'ASC_ISSUER_ID must be the issuer UUID.' >&2; exit 2; }
@@ -39,7 +41,8 @@ printf '%s' "$HEINZEL_IOS_CERTIFICATE_B64" | /usr/bin/base64 -D > "$scratch/iden
 /usr/bin/security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
 rm -f -- "$scratch/identity.p12"
 
-for encoded in "$HEINZEL_IOS_PROFILE_B64" "$HEINZEL_IOS_WIDGETS_PROFILE_B64" "$HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64"; do
+for encoded in "$HEINZEL_IOS_PROFILE_B64" "$HEINZEL_IOS_WIDGETS_PROFILE_B64" "$HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64" \
+    ${share_profile:+"$share_profile"}; do
     profile="$scratch/profile.mobileprovision"
     printf '%s' "$encoded" | /usr/bin/base64 -D > "$profile"
     uuid=$(/usr/bin/security cms -D -i "$profile" | /usr/bin/plutil -extract UUID raw -o - -)
@@ -58,6 +61,7 @@ printf 'ASC_KEY_ID=%s\nASC_ISSUER_ID=%s\nASC_KEY_PATH=%s\n' "$ASC_KEY_ID" "$ASC_
     > "$scratch/asc.env"
 export ASC_ENV_FILE="$scratch/asc.env"
 unset HEINZEL_IOS_CERTIFICATE_B64 HEINZEL_IOS_CERTIFICATE_PASSWORD HEINZEL_IOS_PROFILE_B64 \
-    HEINZEL_IOS_WIDGETS_PROFILE_B64 HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64 ASC_KEY_P8_B64
+    HEINZEL_IOS_WIDGETS_PROFILE_B64 HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64 ASC_KEY_P8_B64 \
+    HEINZEL_IOS_SHARE_PROFILE_B64 share_profile
 
 uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_testflight.py "$@"
