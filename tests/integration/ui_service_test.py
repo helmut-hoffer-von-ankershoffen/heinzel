@@ -1393,6 +1393,44 @@ def test_a_background_registration_is_rewritten_when_the_app_attaches(service_fa
     assert migrated == [("migrate", port)]
 
 
+def test_a_migration_left_unfinished_by_0973_completes_and_then_rewrites_the_unit(service_factory, monkeypatch):
+    from heinzel.modules.system.lifecycle._launcher_transition import LauncherTransition
+
+    selected, _manager, port, old = _seed_background_unit(service_factory)
+    selected.recovery = UNBOUND_RECOVERY
+    original_phase, original_content = LauncherTransition.phase, type(selected)._content
+
+    def phase(transition, value):
+        original_phase(transition, value)
+        if value == "stopped":
+            msg = "fixture interruption"
+            raise OSError(msg)
+
+    with monkeypatch.context() as release_0973:
+        # 0.9.73 wrote the Background unit as current: its journal stages only the launcher and the marker.
+        release_0973.setattr(selected, "_content", lambda kind="Background": original_content(selected, kind))
+        release_0973.setattr(selected, "outdated_content", lambda _value: False)
+        release_0973.setattr(LauncherTransition, "phase", phase)
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.install(port)
+    journal = json.loads((selected.directory / "launcher-transition.json").read_text())
+    assert len(journal["staged"]) == 2
+    assert journal["new"]["content"] == journal["old"]["content"] == old["content"]
+    assert host_maintenance_gate(selected.prefix).exists()
+    assert selected.install(port).changed
+    assert not (selected.directory / "launcher-transition.json").exists()
+    assert not host_maintenance_gate(selected.prefix).exists()
+    finished = json.loads(selected.marker.read_text())
+    assert finished["content"] == old["content"]
+    assert selected.historical_record(finished)
+    assert not selected.historical_record(finished, content=False)
+    assert selected.install(port).changed
+    assert plistlib.loads(selected.unit.read_bytes())["ProcessType"] == "Standard"
+    assert not selected.historical_record(json.loads(selected.marker.read_text()))
+    assert not host_maintenance_gate(selected.prefix).exists()
+    assert not selected.install(port).changed
+
+
 def test_explicit_restart_migrates_before_requesting_any_old_runtime_restart(service):
     selected, manager, _port, old = seed_unbound_service(service)
     control = start_control(selected, int(old["port"]), restart=lambda: pytest.fail("The old runtime must not restart"))

@@ -197,8 +197,11 @@ class WebService(WebRegistration):
             return LaunchdWebCommands(executable, self.uid, LABEL)
         return SystemdWebCommands(executable, UNIT)
 
-    def historical_record(self, record: dict[str, JsonValue] | None) -> bool:
-        """A valid record whose launcher lacks this installation's recovery binding needs the launcher transition."""
+    def historical_record(self, record: dict[str, JsonValue] | None, /, *, content: bool = True) -> bool:
+        """A valid record whose launcher lacks this installation's recovery binding needs the launcher transition.
+
+        With `content=False` a unit that is only superseded (0.9.73 and earlier) does not count.
+        """
         if record is None:
             return False
         profile = validated_profile(
@@ -206,7 +209,7 @@ class WebService(WebRegistration):
         )
         recovery = recover_config(str(record["launcher"]))
         return profile is not None and (
-            self.outdated_content(record)
+            (content and self.outdated_content(record))
             or (recovery is None and self.recovery is not None)
             or (
                 recovery is not None

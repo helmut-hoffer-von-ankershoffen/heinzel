@@ -7,7 +7,7 @@ import re
 import secrets
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal, Never
+from typing import Literal, Never, Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
@@ -29,6 +29,12 @@ UNIT_REPLACEMENTS = 3
 
 Action = Literal["migrate", "retire"]
 Phase = Literal["prepared", "stopped", "canonical", "loaded", "retired", "cleaned", "complete"]
+
+
+class Historical(Protocol):
+    """Whether a record needs the launcher transition; `content=False` ignores a merely superseded unit."""
+
+    def __call__(self, record: dict[str, JsonValue] | None, /, *, content: bool = True) -> bool: ...
 
 
 class FileSnapshot(BaseModel):
@@ -198,7 +204,7 @@ class LauncherTransition:
         action: Action,
         paths: tuple[Path, ...],
         valid: Callable[[dict[str, JsonValue]], bool],
-        historical: Callable[[dict[str, JsonValue] | None], bool],
+        historical: Historical,
     ) -> None:
         """Require complete canonical tuples and exact fixed paths; no journal-supplied program is accepted.
 
@@ -227,7 +233,7 @@ class LauncherTransition:
         elif (
             action != "migrate"
             or not valid(value.new)
-            or historical(value.new)
+            or (historical(value.new) and not self._superseded_run(value, historical))
             or any(
                 value.old[key] != value.new[key]
                 for key in value.old
@@ -250,6 +256,16 @@ class LauncherTransition:
         ):
             self._refuse()
         self.check_files()
+
+    @staticmethod
+    def _superseded_run(value: TransitionRecord, historical: Historical) -> bool:
+        """A two-file run left by 0.9.73 kept the old unit; finish it, and a second migration rewrites the unit."""
+        return (
+            value.new is not None
+            and len(value.staged) == REPLACEMENTS
+            and value.new["content"] == value.old["content"]
+            and not historical(value.new, content=False)
+        )
 
     @staticmethod
     def _staged_names(value: TransitionRecord) -> tuple[str, ...]:
