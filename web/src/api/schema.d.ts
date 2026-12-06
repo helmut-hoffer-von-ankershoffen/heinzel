@@ -3030,6 +3030,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/doctor/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
+         * @description Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
+         *
+         *     Raises:
+         *         HeinzelError: If the window is not 60, 300 or 3600 seconds.
+         */
+        get: operations["system_doctor_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/expert": {
         parameters: {
             query?: never;
@@ -5450,6 +5473,96 @@ export interface components {
              * @description The turn that proposed this action.
              */
             turn_id: string;
+        };
+        /**
+         * ActivityBucket
+         * @description CPU time of one kind of work in a window.
+         */
+        ActivityBucket: {
+            /**
+             * Cpu Percent
+             * @description Percent of one core over the window; can exceed 100.
+             */
+            cpu_percent: number;
+            /**
+             * Kind
+             * @description What the bucket counts.
+             * @enum {string}
+             */
+            kind: "connector" | "job" | "operation" | "internal" | "library" | "native" | "other";
+            /**
+             * Name
+             * @description The connector, job (`<module>:<job>`), operation, core area, library package, or `native/unattributed`, `diagnostics (this view)` or `other`.
+             */
+            name: string;
+            /**
+             * Plugin
+             * @description The plugin distribution that owns it; none for the core.
+             */
+            plugin?: string | null;
+            /**
+             * Share
+             * @description Fraction of the process's CPU time in the window, 0 to 1.
+             */
+            share: number;
+        };
+        /**
+         * ActivityOverview
+         * @description Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.
+         */
+        ActivityOverview: {
+            /** @description The processes, each with the chosen window only. */
+            report: components["schemas"]["ActivityReport"];
+            /**
+             * Verdict
+             * @description One plain sentence about the busiest process.
+             */
+            verdict: string;
+            /**
+             * Window
+             * @description Which window the buckets and heads show, in seconds.
+             * @enum {integer}
+             */
+            window: 60 | 300 | 3600;
+        };
+        /**
+         * ActivityReport
+         * @description Every long-lived hz process on this computer, and what kept the report from being complete.
+         */
+        ActivityReport: {
+            /**
+             * Problems
+             * @description What could not be read, in plain words (a stale snapshot, a clock that failed).
+             */
+            problems?: string[];
+            /** Processes */
+            processes?: components["schemas"]["ProcessActivity"][];
+        };
+        /**
+         * ActivityWindow
+         * @description One window of a process: its CPU time and how it splits, the busiest first.
+         */
+        ActivityWindow: {
+            /** Buckets */
+            buckets?: components["schemas"]["ActivityBucket"][];
+            /**
+             * Covered Seconds
+             * @description How much of the window the sampler saw; less than `seconds` right after the process started.
+             */
+            covered_seconds: number;
+            /**
+             * Cpu Percent
+             * @description The process's CPU, percent of one core over what was covered.
+             */
+            cpu_percent: number;
+            /** Heads */
+            heads?: components["schemas"]["HeadShare"][];
+            /**
+             * Seconds
+             * @description How far the window reaches back.
+             * @enum {integer}
+             */
+            seconds: 60 | 300 | 3600;
         };
         /**
          * AdapterCandidate
@@ -9866,6 +9979,28 @@ export interface components {
             was_running?: boolean | null;
         };
         /**
+         * HeadShare
+         * @description CPU time of the work one head asked for in a window.
+         */
+        HeadShare: {
+            /**
+             * Cpu Percent
+             * @description Percent of one core over the window; can exceed 100.
+             */
+            cpu_percent: number;
+            /**
+             * Head
+             * @description The head the work came through.
+             * @enum {string}
+             */
+            head: "mcp" | "rest" | "scheduler" | "cli" | "other";
+            /**
+             * Share
+             * @description Fraction of the process's CPU time in the window, 0 to 1.
+             */
+            share: number;
+        };
+        /**
          * HealthReport
          * @description All health checks, and the overall status: DOWN beats DEGRADED beats UP.
          */
@@ -13369,6 +13504,82 @@ export interface components {
             ready: boolean;
         };
         /**
+         * ProcessActivity
+         * @description One long-lived hz process: its facts, its three windows and its sampler.
+         */
+        ProcessActivity: {
+            facts: components["schemas"]["ProcessFacts"];
+            /**
+             * Sampled At
+             * Format: date-time
+             * @description When the process last wrote its snapshot.
+             */
+            sampled_at: string;
+            sampler: components["schemas"]["SamplerState"];
+            /** Windows */
+            windows?: components["schemas"]["ActivityWindow"][];
+        };
+        /**
+         * ProcessFacts
+         * @description What the operating system says about the process; read on request, not by the sampler.
+         */
+        ProcessFacts: {
+            /**
+             * Children
+             * @description Child processes, all levels.
+             */
+            children: number;
+            /**
+             * Name
+             * @description The process name as the operating system shows it.
+             */
+            name: string;
+            /**
+             * Open Files
+             * @description Open file descriptors, where the system says.
+             */
+            open_files?: number | null;
+            /**
+             * Parent Name
+             * @description The parent's process name only.
+             */
+            parent_name?: string | null;
+            /** Parent Pid */
+            parent_pid?: number | null;
+            /**
+             * Peak Rss Mb
+             * @description Peak resident memory, where the system says.
+             */
+            peak_rss_mb?: number | null;
+            /** Pid */
+            pid: number;
+            /**
+             * Role
+             * @description Which hz process this is.
+             * @enum {string}
+             */
+            role: "web" | "daemon" | "mcp" | "job";
+            /**
+             * Rss Mb
+             * @description Resident memory now, in megabytes.
+             */
+            rss_mb: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Threads */
+            threads: number;
+            /**
+             * Top Children
+             * @description Names of the busiest children, never commands.
+             */
+            top_children?: string[];
+            /** Uptime Seconds */
+            uptime_seconds: number;
+        };
+        /**
          * Profile
          * @description Your profile as hz knows it, and what is still missing.
          */
@@ -14444,6 +14655,32 @@ export interface components {
              * @description The operation's name in its module, e.g. `sync`.
              */
             operation: string;
+        };
+        /**
+         * SamplerState
+         * @description How the sampler runs: its rate, its own cost and how exact its shares are.
+         */
+        SamplerState: {
+            /**
+             * Interval Ms
+             * @description Time between samples; 0 when paused or off.
+             */
+            interval_ms: number;
+            /**
+             * Overhead Percent
+             * @description The sampler's own CPU, percent of one core over 60 seconds.
+             */
+            overhead_percent: number;
+            /**
+             * Precision
+             * @enum {string}
+             */
+            precision: "exact" | "estimated";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "slowed" | "paused" | "off";
         };
         /**
          * Scene
@@ -19817,6 +20054,10 @@ export type SchemaAccessUse = components['schemas']['AccessUse'];
 export type SchemaActionEntry = components['schemas']['ActionEntry'];
 export type SchemaActionPreview = components['schemas']['ActionPreview'];
 export type SchemaActionProposal = components['schemas']['ActionProposal'];
+export type SchemaActivityBucket = components['schemas']['ActivityBucket'];
+export type SchemaActivityOverview = components['schemas']['ActivityOverview'];
+export type SchemaActivityReport = components['schemas']['ActivityReport'];
+export type SchemaActivityWindow = components['schemas']['ActivityWindow'];
 export type SchemaAdapterCandidate = components['schemas']['AdapterCandidate'];
 export type SchemaAdapterDoc = components['schemas']['AdapterDoc'];
 export type SchemaAdapterInfo = components['schemas']['AdapterInfo'];
@@ -19939,6 +20180,7 @@ export type SchemaGraphicRow = components['schemas']['GraphicRow'];
 export type SchemaGraphicWidget = components['schemas']['GraphicWidget'];
 export type SchemaHttpValidationError = components['schemas']['HTTPValidationError'];
 export type SchemaHeadRefresh = components['schemas']['HeadRefresh'];
+export type SchemaHeadShare = components['schemas']['HeadShare'];
 export type SchemaHealthReport = components['schemas']['HealthReport'];
 export type SchemaHeinzelAppearance = components['schemas']['HeinzelAppearance'];
 export type SchemaHeinzelList = components['schemas']['HeinzelList'];
@@ -20044,6 +20286,8 @@ export type SchemaPrerequisiteCheck = components['schemas']['PrerequisiteCheck']
 export type SchemaPrerequisiteDefinition = components['schemas']['PrerequisiteDefinition'];
 export type SchemaPrerequisiteDoc = components['schemas']['PrerequisiteDoc'];
 export type SchemaPrerequisiteReport = components['schemas']['PrerequisiteReport'];
+export type SchemaProcessActivity = components['schemas']['ProcessActivity'];
+export type SchemaProcessFacts = components['schemas']['ProcessFacts'];
 export type SchemaProfile = components['schemas']['Profile'];
 export type SchemaProfileProposal = components['schemas']['ProfileProposal'];
 export type SchemaProgressWidget = components['schemas']['ProgressWidget'];
@@ -20079,6 +20323,7 @@ export type SchemaRowAction = components['schemas']['RowAction'];
 export type SchemaRunCommand = components['schemas']['RunCommand'];
 export type SchemaRunMeasure = components['schemas']['RunMeasure'];
 export type SchemaRunOperation = components['schemas']['RunOperation'];
+export type SchemaSamplerState = components['schemas']['SamplerState'];
 export type SchemaScene = components['schemas']['Scene'];
 export type SchemaSceneStep = components['schemas']['SceneStep'];
 export type SchemaScheduleBinding = components['schemas']['ScheduleBinding'];
@@ -24809,6 +25054,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthReport"];
+                };
+            };
+        };
+    };
+    system_doctor_activity: {
+        parameters: {
+            query?: {
+                /** @description How far back to look, in seconds: 60, 300 or 3600. */
+                window?: number;
+                /** @description Show only the hz process with this process id. */
+                pid?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

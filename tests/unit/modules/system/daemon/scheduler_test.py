@@ -16,6 +16,8 @@ from heinzel.modules.system.daemon._scheduler import (
     Scheduler,
     Task,
 )
+from heinzel.services.core import _activity_recorder as activity
+from heinzel.spec._activity import BucketKey
 
 pytestmark = pytest.mark.unit
 
@@ -49,6 +51,7 @@ class FakeChild:
         self.pid = pid
         self.code: int | None = None
         self.memory: float | None = 40.0
+        self.cpu: float | None = 0.0
         self.killed = False
         self.terminated = False
 
@@ -64,6 +67,9 @@ class FakeChild:
 
     def rss_mb(self) -> float | None:
         return self.memory
+
+    def cpu_seconds(self) -> float | None:
+        return self.cpu
 
 
 class Spawner:
@@ -324,6 +330,40 @@ def test_a_child_over_the_memory_limit_is_killed_and_recorded(make, clocks, spaw
     scheduler.step()
     assert spawner.started[0][2].killed
     assert scheduler.states["org:resident"].last_error == "killed: 600 MB above 100"
+
+
+class Credits:
+    """A recorder that keeps what the scheduler credits."""
+
+    def __init__(self) -> None:
+        self.credits: list[tuple[BucketKey, float]] = []
+
+    def credit(self, bucket: BucketKey, cpu_seconds: float) -> None:
+        self.credits.append((bucket, cpu_seconds))
+
+
+def test_a_childs_cpu_is_credited_to_its_job_bucket_as_growth_only(make, clocks, spawner):
+    seen = Credits()
+    previous = activity.install(seen)  # type: ignore[arg-type]
+    try:
+        scheduler = make(Task(id="org:resident", trigger="resident"))
+        scheduler.step()
+        child = spawner.started[0][2]
+        child.cpu = 2.0
+        clocks.advance(1)
+        scheduler.step()
+        child.cpu = 1.5  # a descendant ended: the total dropped, nothing is credited
+        clocks.advance(1)
+        scheduler.step()
+        child.cpu = 3.0
+        clocks.advance(1)
+        scheduler.step()
+        child.cpu = None  # unknown
+        clocks.advance(1)
+        scheduler.step()
+    finally:
+        activity.install(previous)
+    assert seen.credits == [(BucketKey("job", "org:resident"), 2.0), (BucketKey("job", "org:resident"), 1.0)]
 
 
 def test_drain_starts_nothing_new_and_kills_what_outlasts_it(make, clocks, spawner):

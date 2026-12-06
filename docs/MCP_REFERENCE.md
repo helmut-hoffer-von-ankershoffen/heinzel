@@ -3211,6 +3211,41 @@ Module `system.doctor`. Read-only. Result: `HealthReport {status: Status, checks
 }
 ```
 
+## `system_doctor_activity`
+
+Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
+
+Module `system.doctor`. Read-only. Result: `ActivityOverview {verdict: string, window: 60 \| 300 \| 3600, report: ActivityReport}`.
+
+```json
+{
+  "properties": {
+    "window": {
+      "default": 300,
+      "description": "How far back to look, in seconds: 60, 300 or 3600.",
+      "title": "Window",
+      "type": "integer"
+    },
+    "pid": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Show only the hz process with this process id.",
+      "title": "Pid"
+    }
+  },
+  "title": "system_doctor_activityArguments",
+  "type": "object"
+}
+```
+
 ## `system_expert`
 
 Show whether expert mode is on: `on` lists every command, `off` just the everyday ones.
