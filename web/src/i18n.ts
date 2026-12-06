@@ -1,5 +1,6 @@
 // Every string the app shows, in one catalogue (ADR 0039): adding a language is a file, not a refactor.
 // The English messages live per area in ./messages/; this file assembles them and holds `t` and `format`.
+import { activity } from "./messages/activity";
 import { calendar } from "./messages/calendar";
 import { chat } from "./messages/chat";
 import { heinzel } from "./messages/heinzel";
@@ -11,6 +12,7 @@ import { settings } from "./messages/settings";
 import { shell } from "./messages/shell";
 
 const en = {
+  ...activity,
   ...calendar,
   ...chat,
   ...heinzel,
