@@ -67,7 +67,7 @@ def test_a_busy_connector_is_the_top_bucket_with_its_plugin(make_kernel: Callabl
         worker = threading.Thread(target=lambda: kernel.invoke(show, ref="a"))
         worker.start()
         worker.join(scaled(30))
-        time.sleep(0.3)  # the next samples
+        time.sleep(scaled(0.3))  # the next samples
         sampler.write()
         path = snapshot_path(tmp_path, os.getpid())
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
