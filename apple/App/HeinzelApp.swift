@@ -479,6 +479,7 @@ private final class MacCountdown {
         CountdownWiring(
             connection: { await self.connection() },
             signer: { await self.answers() },
+            session: { await self.sessionAct($0) },
             openSetup: { self.open($0) },
             look: { await self.look(speaker: $0) })
     }
@@ -532,11 +533,22 @@ private final class MacCountdown {
     /// Whether this Mac can answer, or the one reason it cannot (design D3, in the order of its table).
     private func answers() async -> CountdownAnswers {
         guard let navigation = MenuBarWorkspaceLink.shared.navigation else { return .needs(.workspaceClosed) }
-        guard PushKeyStore.current != nil else { return .needs(.noBuildKeychain) }
         let scope = WorkspaceNotifications.shared.scope(for: navigation.countdownEndpoint)
-        if let signer = DeviceActionSigner.ready(workspace: scope) { return .ready(signer) }
-        // The paired page registers the key on load; until it has, the model shows "Getting ready" and then Reload.
-        return .needs(.noKey)
+        if PushKeyStore.current != nil, let signer = DeviceActionSigner.ready(workspace: scope) { return .ready(signer) }
+        // No device key (a build without the push keychain, or Push to this device never used): the workspace's
+        // signed-in session answers instead, as the web app does (owner decision of 2026-12-06).
+        return .session
+    }
+
+    /// One act through the selected workspace page's session; nil when the page could not ask hz.
+    private func sessionAct(_ action: AttentionAction) async -> AttentionActOutcome? {
+        guard let navigation = MenuBarWorkspaceLink.shared.navigation, let body = try? AttentionClient.body(action),
+              let text = String(data: body, encoding: .utf8),
+              let (status, data) = await navigation.countdownWebAct(text, timeout: action.act == .approve ? 30 : 8)
+        else { return nil }
+        // The web head refused before the countdown saw the act (sign-in, origin, an hz without the route).
+        guard let data else { return .refused(status) }
+        return AttentionClient.outcome(action.act, status: status, data: data)
     }
 
     private func open(_ setup: CountdownSetup) {
