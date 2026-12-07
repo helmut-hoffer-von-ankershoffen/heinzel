@@ -31,6 +31,7 @@ from heinzel.kernel import (
     UninstallResult,
     WebHeadRefresh,
 )
+from heinzel.kernel._lifecycle_repair import LifecycleRepair
 from heinzel.kernel.install._tool_python import PythonNeed
 from heinzel.modules.system._metadata_identity import CoreMetadataIdentity
 from heinzel.modules.system._models import (
@@ -48,6 +49,7 @@ from heinzel.modules.system._models import (
     UpdatePlan,
     UpdateResult,
 )
+from heinzel.modules.system._repair import lifecycle_repair
 from heinzel.modules.system._service import GitHubReleases, SystemService, github_releases
 from heinzel.modules.system._tools import render as render_tools_text
 from heinzel.modules.system._tools import tools as tool_list
@@ -100,6 +102,7 @@ module = Module("system", "Inspect, configure, diagnose and update Heinzelmännc
 module.service(SystemService)
 module.service(OfflineUninstall, SystemOfflineUninstall)
 module.service(CoreMetadataVerifier, CoreMetadataIdentity)
+module.service(LifecycleRepair, lifecycle_repair)  # what `hz system doctor fix` walks
 
 
 def _update_service(installation: Installation, releases: ReleaseSource, kernel: Kernel) -> UpdateService:

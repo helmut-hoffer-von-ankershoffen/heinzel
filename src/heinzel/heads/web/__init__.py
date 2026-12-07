@@ -88,6 +88,7 @@ from heinzel.heads.web._shutdown import KEEP_ALIVE_SECONDS as KEEP_ALIVE_SECONDS
 from heinzel.heads.web._shutdown import Stopping as Stopping
 from heinzel.heads.web._stream import add_stream as add_stream
 from heinzel.heads.web._supervision import WebPublication as WebPublication
+from heinzel.heads.web._supervision import migrate_own_launcher as migrate_own_launcher
 from heinzel.heads.web._supervision import restart_when_settled as restart_when_settled
 from heinzel.heads.web._updates import add_updates
 from heinzel.heads.web._widget import add_widget as add_widget
