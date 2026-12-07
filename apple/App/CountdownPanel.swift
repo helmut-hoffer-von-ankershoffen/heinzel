@@ -45,17 +45,22 @@ enum CountdownSetup: Equatable, Sendable {
     }
 }
 
-/// Whether this Mac can answer now: with a key, or the one reason it cannot.
+/// Whether this Mac can answer now: with a key, through the workspace's signed-in session, or the one reason it cannot.
 enum CountdownAnswers {
     case ready(DeviceActionSigner)
+    /// No device key: the open workspace's signed-in web session answers (`attention-web-act`, owner decision of
+    /// 2026-12-06), so the window works without a push build or Push to this device.
+    case session
     case needs(CountdownSetup)
 }
 
 struct CountdownWiring {
     /// The selected workspace, or nil while there is none or the feature is off.
     var connection: @MainActor () async -> CountdownConnection?
-    /// The device's action key, or the reason there is none; then no act is sent.
+    /// The device's action key, the web session, or the reason there is neither; then no act is sent.
     var signer: @MainActor () async -> CountdownAnswers
+    /// Sends one act through the workspace page's signed-in session; nil when the page could not ask hz.
+    var session: @MainActor (AttentionAction) async -> AttentionActOutcome? = { _ in nil }
     var open: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     /// Brings the workspace forward at the place that fixes `setup`.
     var openSetup: @MainActor (CountdownSetup) -> Void = { _ in }
@@ -345,6 +350,10 @@ final class CountdownModel {
         case .ready:
             noKeySince = nil
             setup = keyRefused ? .keyRefused : nil
+        case .session:
+            noKeySince = nil
+            keyRefused = false
+            setup = nil
         }
     }
 
@@ -460,8 +469,21 @@ final class CountdownModel {
         let connection = await wiring.connection()
         await updateSetup(connection)
         // The setup line says what is missing; no click is sent into a refusal.
-        guard let connection, setup == nil, case .ready(let signer) = await wiring.signer() else { return nil }
-        switch await connection.client.act(action, signer: signer) {
+        guard let connection, setup == nil else { return nil }
+        let viaSession: Bool
+        let outcome: AttentionActOutcome
+        switch await wiring.signer() {
+        case .ready(let signer):
+            viaSession = false
+            outcome = await connection.client.act(action, signer: signer)
+        case .session:
+            viaSession = true
+            // The page could not ask hz: nothing left this Mac.
+            outcome = await wiring.session(action) ?? .unreachable
+        case .needs:
+            return nil
+        }
+        switch outcome {
         case .done(let response):
             apply(response.object)
             return response
@@ -482,6 +504,8 @@ final class CountdownModel {
             say("That meeting is over. Nothing was changed.")
         case .refused(let status):
             switch status {
+            case 401 where viaSession, 403 where viaSession:
+                say("hz didn't accept this workspace's sign-in. Reload the workspace, then try again.")
             case 401, 403:
                 keyRefused = true
                 setup = .keyRefused

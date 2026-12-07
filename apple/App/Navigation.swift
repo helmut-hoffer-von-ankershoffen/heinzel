@@ -149,6 +149,33 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         return (pair[0], pair[1])
     }
 
+    /// One countdown act through this page's signed-in session (`attention-web-act`, what the web app sends): the
+    /// status and body the signed device route would answer; a nil body when the web head itself refused with that
+    /// status; nil when the page could not ask. The session token stays in the page.
+    func countdownWebAct(_ body: String, timeout: Int) async -> (Int, Data?)? {
+        guard isSelected(), let workspace, workspace.url.map(endpoint.owns) == true,
+              let value = try? await inspectWorkspace(in: workspace, arguments: ["act": body, "timeout": timeout * 1000],
+                                                      body: Self.countdownWebActScript)
+        else { return nil }
+        guard self.workspace === workspace, let pair = value as? [Any], pair.count == 2,
+              let status = (pair[0] as? NSNumber)?.intValue else { return nil }
+        guard let text = pair[1] as? String else { return (status, nil) }
+        guard text.utf8.count <= AttentionClient.maxBody else { return nil }
+        return (status, Data(text.utf8))
+    }
+
+    /// Runs inside `inspectWorkspace`, after its origin and token checks.
+    static let countdownWebActScript = """
+        const response = await fetch('/api/org/attention-web-act', {
+            ...options, method: 'POST', signal: AbortSignal.timeout(timeout),
+            headers: { ...options.headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ body: act })
+        });
+        if (!response.ok) return [response.status, null];
+        const answer = await response.json();
+        return [answer.status, JSON.stringify(answer.body ?? {})];
+        """
+
     var countdownEndpoint: Endpoint { endpoint }
     #endif
 

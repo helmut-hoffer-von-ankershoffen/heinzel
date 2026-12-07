@@ -96,10 +96,15 @@ struct AttentionClient: Sendable {
         return request
     }
 
-    func actRequest(_ action: AttentionAction, signer: DeviceActionSigner, now: Date = .now) throws -> URLRequest {
+    /// The act as the signed route and the web session's `attention-web-act` take it.
+    static func body(_ action: AttentionAction) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        let body = try encoder.encode(action)
+        return try encoder.encode(action)
+    }
+
+    func actRequest(_ action: AttentionAction, signer: DeviceActionSigner, now: Date = .now) throws -> URLRequest {
+        let body = try Self.body(action)
         var request = request(Self.actPath)
         // Approving waits for the mail or calendar service.
         if action.act == .approve { request.timeoutInterval = 30 }
@@ -132,10 +137,15 @@ struct AttentionClient: Sendable {
     func act(_ action: AttentionAction, signer: DeviceActionSigner, now: Date = .now) async -> AttentionActOutcome {
         guard let request = try? actRequest(action, signer: signer, now: now) else { return .unconfirmed }
         guard let (status, data) = await send(request) else { return .unreachable }
+        return Self.outcome(action.act, status: status, data: data)
+    }
+
+    /// What an answer of the signed route means; `attention-web-act` answers with the same status and body.
+    static func outcome(_ act: AttentionAct, status: Int, data: Data) -> AttentionActOutcome {
         switch status {
         case 200: return AttentionResponse.decode(data).map(AttentionActOutcome.done) ?? .unconfirmed
         case 409: return AttentionResponse.decode(data).map(AttentionActOutcome.stale) ?? .unconfirmed
-        case 502 where action.act == .approve:
+        case 502 where act == .approve:
             return AttentionResponse.decode(data).map(AttentionActOutcome.notSent) ?? .unconfirmed
         case 404: return .unknown
         default: return .refused(status)
