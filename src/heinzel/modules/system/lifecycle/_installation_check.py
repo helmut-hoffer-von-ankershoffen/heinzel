@@ -47,3 +47,23 @@ def unverified_part(installation: Installation, executable: Path, uv: Path) -> s
     if verified != uv:
         return f"the installation's uv is {verified}, not {uv}. {REINSTALL}"
     return None
+
+
+class InstallationVerifier:
+    """The web service's `verify` callable: True when every part holds; `explain()` names the first that does not.
+
+    One callable, not a new constructor argument: during an update the running process keeps its imported
+    `WebService` while this module loads from the new installation, so the factory passes only what every version takes.
+    """
+
+    def __init__(self, installation: Installation, executable: Path, uv: Path) -> None:
+        """Verify `installation`, whose `hz` entry point is `executable`, against its verified `uv`."""
+        self.installation, self.executable, self.uv = installation, executable, uv
+
+    def __call__(self) -> bool:
+        """Whether every part of the installation holds."""
+        return self.explain() is None
+
+    def explain(self) -> str | None:
+        """The first part that fails verification, with its fix; None when every part holds."""
+        return unverified_part(self.installation, self.executable, self.uv)

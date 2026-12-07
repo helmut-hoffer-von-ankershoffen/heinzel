@@ -835,6 +835,59 @@ def test_user_service_factory_captures_verified_uv_and_tool_prefix_without_loadi
     assert created.verify()
     assert verified == [service.prefix]
     assert manager.calls == []
+    assert created.explain is not None
+    assert created.explain() is None
+
+
+PUBLISHED_WEB_SERVICE_KEYWORDS = frozenset(
+    {
+        "platform",
+        "runner",
+        "manager",
+        "which",
+        "uid",
+        "verify",
+        "prefix",
+        "uv",
+        "profile",
+        "unsupported",
+        "clock",
+        "sleep",
+        "repair",
+        "recovery",
+    }
+)
+"""The keywords `WebService` took in 0.9.74: an update loads the new factory into a process that keeps the old class."""
+
+
+def test_the_user_factory_passes_only_keywords_an_updating_process_accepts(service, make_kernel, monkeypatch):
+    """An update in place imports `_user_web` from the new installation; its call must fit the running `WebService`."""
+    from heinzel.kernel import Installation
+    from heinzel.modules.system.lifecycle import _user_web
+
+    service, _manager, _ = service
+    monkeypatch.setenv("HZ_STATE_DIR", str(service.directory.parent))
+    kernel = make_kernel(builtins=True)
+    kernel.bind(
+        Installation,
+        SimpleNamespace(
+            prefix=service.prefix,
+            is_tool=True,
+            startup_state_matches=lambda: True,
+            clear_stale_startup_pending=lambda: False,
+            tool_destination=lambda: (service.prefix.parent, service.executable.parent),
+        ),
+    )
+    service.prefix.mkdir(parents=True, exist_ok=True)
+    passed = {}
+
+    def published(*_args, **keywords):
+        passed.update(keywords)
+        return SimpleNamespace()
+
+    _user_web.user_web_service(published, kernel)
+    assert set(passed) <= PUBLISHED_WEB_SERVICE_KEYWORDS
+    assert callable(passed["verify"])
 
 
 def test_owned_service_home_below_root_sticky_tmp_is_supported_without_adopting_foreign_entries(service):

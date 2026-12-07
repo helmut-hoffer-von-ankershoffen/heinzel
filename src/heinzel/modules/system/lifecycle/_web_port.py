@@ -22,16 +22,18 @@ def port_error(port: int) -> OSError | None:
 
     Something listening keeps it busy; connections that only linger after a close do not.
     """
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.settimeout(1.0)
-        if probe.connect_ex((HOST, port)) == 0:
-            return OSError(errno.EADDRINUSE, f"Address already in use: something listens on {HOST}:{port}")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             listener.bind((HOST, port))
         except OSError as error:
             return OSError(error.errno, f"{error.strerror or error}: {HOST}:{port}")
+    # A wildcard listener does not stop a loopback bind on macOS; a connection finds it. Only after the bind, so a
+    # loopback listener that does not accept is never probed into a full backlog (a connect would then wait).
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.5)
+        if probe.connect_ex((HOST, port)) == 0:
+            return OSError(errno.EADDRINUSE, f"Address already in use: something listens on {HOST}:{port}")
     return None
 
 

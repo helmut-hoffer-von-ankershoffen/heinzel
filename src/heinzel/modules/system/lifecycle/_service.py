@@ -153,7 +153,7 @@ class WebService(WebRegistration):
         self._manager_port = manager
         self.which = which
         self.uid = os.getuid() if uid is None else uid
-        self.verify, self.explain = verify, explain
+        self.verify, self.explain = verify, explain or getattr(verify, "explain", None)
         self.launcher = self.directory / "launch.sh"
         self.marker = self.directory / "service.json"
         self.runtime = self.directory / "runtime.json"
