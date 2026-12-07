@@ -7,7 +7,7 @@ import pytest
 
 from heinzel import Status
 from heinzel.modules.system import doctor
-from heinzel.modules.system.doctor import _activity, _compute
+from heinzel.modules.system.doctor import _activity
 from heinzel.spec._activity import ActivityReport
 from heinzel.testing.heads import HEADS, operate
 
@@ -20,15 +20,6 @@ FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "activity_report.js
 def _reader(monkeypatch):
     report = ActivityReport.model_validate(json.loads(FIXTURE.read_text()))
     monkeypatch.setattr(_activity, "read_report", lambda _state: report)
-    monkeypatch.setattr(_compute, "read_table", list)  # an empty table: the live one changes between heads
-
-
-def test_json_carries_the_compute_breakdown_by_kind(kernel):
-    result = operate("cli", kernel, "system.doctor.activity", window=300)
-    assert result.status == 0, result.detail
-    assert isinstance(result.payload, dict)
-    families = [family["name"] for family in result.payload["compute"]["families"]]
-    assert families == ["Python", "Graphics and media", "Web content", "Other"]
 
 
 @pytest.fixture

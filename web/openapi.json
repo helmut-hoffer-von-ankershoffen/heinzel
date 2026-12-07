@@ -894,17 +894,6 @@
       "ActivityOverview": {
         "description": "Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.",
         "properties": {
-          "compute": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ComputeBreakdown"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "CPU time of everything Heinzel runs, by kind: Python, graphics and media, web content, other."
-          },
           "report": {
             "$ref": "#/components/schemas/ActivityReport",
             "description": "The processes, each with the chosen window only."
@@ -4961,85 +4950,6 @@
           "next"
         ],
         "title": "CompiledContract",
-        "type": "object"
-      },
-      "ComputeBreakdown": {
-        "description": "Where the CPU time of everything Heinzel runs went in one window, by kind of process.",
-        "properties": {
-          "estimated": {
-            "default": false,
-            "description": "True when some figures are averages since process start.",
-            "title": "Estimated",
-            "type": "boolean"
-          },
-          "families": {
-            "description": "Each kind, fixed order.",
-            "items": {
-              "$ref": "#/components/schemas/ComputeFamily"
-            },
-            "title": "Families",
-            "type": "array"
-          },
-          "window": {
-            "description": "The window, in seconds.",
-            "title": "Window",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "window"
-        ],
-        "title": "ComputeBreakdown",
-        "type": "object"
-      },
-      "ComputeFamily": {
-        "description": "CPU time of one kind of process in the window.",
-        "properties": {
-          "cpu_percent": {
-            "description": "Percent of one core over the window; can exceed 100.",
-            "minimum": 0.0,
-            "title": "Cpu Percent",
-            "type": "number"
-          },
-          "cpu_seconds": {
-            "description": "CPU time in the window, in seconds.",
-            "minimum": 0.0,
-            "title": "Cpu Seconds",
-            "type": "number"
-          },
-          "name": {
-            "description": "Python, Graphics and media, Web content or Other.",
-            "enum": [
-              "Python",
-              "Graphics and media",
-              "Web content",
-              "Other"
-            ],
-            "title": "Name",
-            "type": "string"
-          },
-          "processes": {
-            "description": "Processes of this kind now.",
-            "minimum": 0.0,
-            "title": "Processes",
-            "type": "integer"
-          },
-          "share": {
-            "description": "Fraction of all these processes' CPU time, 0 to 1.",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Share",
-            "type": "number"
-          }
-        },
-        "required": [
-          "name",
-          "processes",
-          "cpu_seconds",
-          "cpu_percent",
-          "share"
-        ],
-        "title": "ComputeFamily",
         "type": "object"
       },
       "ConfigFileInfo": {
