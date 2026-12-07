@@ -91,6 +91,7 @@ from heinzel.modules.system.daemon._handover_request import HandoverRequests as 
 from heinzel.modules.system.daemon._handover_request import heartbeat_covers as _heartbeat_covers
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
+from heinzel.modules.system.daemon._lifecycle_repair import LifecycleRepair as _LifecycleRepair
 from heinzel.modules.system.daemon._manager_commands import linux_user_manager_identity as _linux_user_manager_identity
 from heinzel.modules.system.daemon._manager_commands import quiescence_command as _quiescence_command
 from heinzel.modules.system.daemon._models import (
@@ -198,7 +199,7 @@ def _budget(seconds: float) -> str:
     return f"{seconds:g} s" if seconds < _SECONDS_SHOWN_BELOW else f"{round(seconds / 60)} min"
 
 
-class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPlan):
+class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPlan, _LifecycleRepair):
     """Installs, inspects and pauses the daemon, and runs ticks."""
 
     def __init__(  # noqa: PLR0913, PLR0917 - the seams tests replace, all defaulted
@@ -582,10 +583,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         with phases.step("load", "Loading the owned service definition"):
             for command in commands:
                 self.owned_manager_state(executable.parent)
-                result = self.owned_manager_command(command)
-                if result.returncode != 0:
-                    msg = "The verified user manager refused the daemon change."
-                    raise HeinzelError(msg)
+                self._load_one(command)
         with phases.step("verify", "Checking the owned loaded identity"):
             observed = self.owned_manager_state(executable.parent)
             if (observed.registered, observed.active, observed.enabled) != (
@@ -1041,7 +1039,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     name="daemon",
                     status=Status.DEGRADED,
                     detail="the service files or manager identity are not verified for this selected profile",
-                    fix="Inspect the user service manager and selected profile before changing the existing files",
+                    fix="Run `hz system doctor fix`; `--dry-run` shows its plan first",
                 )
             ]
         elif not status.loaded:
@@ -1050,8 +1048,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     name="daemon",
                     status=Status.DEGRADED,
                     detail="installed but not loaded, so no ticks run",
-                    fix="Run `hz system daemon uninstall`, then `hz system daemon install` to activate this owned "
-                    "profile; pause state is retained",
+                    fix=self.load_advice(paused=status.paused),
                 )
             ]
         else:
