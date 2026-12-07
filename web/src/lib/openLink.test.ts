@@ -41,6 +41,32 @@ describe("openLink (syexk)", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  it("sends a Zoom join link to the system, not into a built-in browser tab (pp0x)", async () => {
+    const browser = vi.fn(async () => ({ ok: true }));
+    host.heinzelDesktop = { browser };
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const shown = vi.fn();
+    const stop = onMenuAction(["browser-show"], () => shown());
+    try {
+      expect(await openLink("https://us02web.zoom.us/j/123456789?pwd=abc")).toBe("window");
+      expect(await openLink("https://meet.google.com/abc-defg-hij")).toBe("window");
+    } finally {
+      stop();
+    }
+    expect(open).toHaveBeenCalledWith("https://us02web.zoom.us/j/123456789?pwd=abc", "_blank", "noopener,noreferrer");
+    expect(browser).not.toHaveBeenCalled();
+    expect(shown).not.toHaveBeenCalled();
+  });
+
+  it("opens a plain-http bookmark in the system, never as an empty built-in New tab (279a7)", async () => {
+    const browser = vi.fn(async () => ({ ok: true }));
+    host.heinzelDesktop = { browser };
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    expect(await openLink("http://example.test/bookmark")).toBe("window");
+    expect(open).toHaveBeenCalledWith("http://example.test/bookmark", "_blank", "noopener,noreferrer");
+    expect(browser).not.toHaveBeenCalled();
+  });
+
   it("opens a new browser tab when no host adapter is there", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     expect(await openLink("http://example.test/c")).toBe("window");
