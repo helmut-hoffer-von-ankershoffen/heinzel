@@ -36,6 +36,8 @@ export type CardEvent = {
   description?: string | null;
   private?: boolean;
   withheld?: string[];
+  /** What sort of entry; only `default` and `from_gmail` are meetings. Missing means `default`. */
+  kind?: "default" | "focus_time" | "out_of_office" | "working_location" | "task" | "birthday" | "from_gmail";
 };
 export type GuestGroups = {
   accepted: string[];
