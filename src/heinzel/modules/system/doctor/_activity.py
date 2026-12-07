@@ -11,6 +11,7 @@ from rich.table import Table
 from rich.text import Text
 
 from heinzel import Check, GraphicWidget, ListEntry, ListWidget, Status, WidgetView, WidgetViews
+from heinzel.modules.system.doctor._compute import ComputeBreakdown
 from heinzel.services.core._activity import activity_report
 from heinzel.services.core._activity_recorder import label
 from heinzel.spec._activity import (
@@ -50,6 +51,10 @@ class ActivityOverview(BaseModel):
     verdict: str = Field(description="One plain sentence about the busiest process.")
     window: WindowSeconds = Field(description="Which window the buckets and heads show, in seconds.")
     report: ActivityReport = Field(description="The processes, each with the chosen window only.")
+    compute: ComputeBreakdown | None = Field(
+        default=None,
+        description="CPU time of everything Heinzel runs, by kind: Python, graphics and media, web content, other.",
+    )
 
 
 def span(seconds: int) -> str:
@@ -173,8 +178,51 @@ def render(result: ActivityOverview) -> RenderableType:
                 f"{percent(process.sampler.overhead_percent)}, shares {process.sampler.precision}."
             )
         )
+    if result.compute is not None:
+        parts.extend([Text(""), _compute_table(result.compute)])
     parts.extend(Text(problem, style="yellow") for problem in result.report.problems)
     return Group(*parts)
+
+
+def _compute_table(compute: ComputeBreakdown) -> Table:
+    """Python, graphics and media, web content and other: processes, CPU time and share in the window."""
+    title = f"Compute by kind, last {span(compute.window)}" + (" (estimated)" if compute.estimated else "")
+    table = Table(title=title, title_justify="left")
+    for column in ("Kind", "Processes", "CPU time", "CPU", "Share"):
+        table.add_column(column, overflow="fold")
+    for family in compute.families:
+        table.add_row(
+            family.name,
+            str(family.processes),
+            f"{family.cpu_seconds:.1f} s",
+            percent(family.cpu_percent),
+            f"{family.share * 100:.0f}%",
+        )
+    return table
+
+
+def _compute_view(compute: ComputeBreakdown) -> WidgetView | None:
+    """The Today view of the compute breakdown; none when nothing used CPU time."""
+    families = [family for family in compute.families if family.share > 0]
+    if not families:
+        return None
+    total = sum(family.cpu_percent for family in compute.families)
+    value, caption = _cores(total)
+    segments = [
+        ShareSegment(label=_short(family.name), share=family.share, detail=_short(f"{family.processes} processes"))
+        for family in families
+    ]
+    words = ", ".join(f"{family.name} {family.share * 100:.0f}%" for family in families)
+    graphic = GraphicWidget(
+        label=_clip(f"Everything Heinzel runs, over {span(compute.window)}"),
+        value=_short(value),
+        caption=_clip(caption + (", estimated" if compute.estimated else "")),
+        detail=_clip(f"Compute by kind: {words}", MAX_GRAPHIC_DETAIL),
+        icon="activity",
+        shares=ShareBar(summary=_clip(f"Share of CPU time: {words}"), segments=segments),
+        tone="neutral",
+    )
+    return WidgetView(id="compute", label="Compute by kind", widget=graphic)
 
 
 def _facts_line(process: ProcessActivity) -> str:
@@ -300,12 +348,13 @@ def widget_for(result: ActivityOverview) -> WidgetViews | None:
             )
             for bucket in ranked(window)[:TOP]
         )
-    return WidgetViews(
-        views=[
-            WidgetView(id="share", label="Where the CPU time goes", widget=graphic),
-            WidgetView(id="process", label="Process", widget=ListWidget(title="Process activity", items=items)),
-        ]
-    )
+    views = [
+        WidgetView(id="share", label="Where the CPU time goes", widget=graphic),
+        WidgetView(id="process", label="Process", widget=ListWidget(title="Process activity", items=items)),
+    ]
+    if result.compute is not None and (view := _compute_view(result.compute)) is not None:
+        views.append(view)
+    return WidgetViews(views=views)
 
 
 def _process_line(process: ProcessActivity) -> str:

@@ -5624,6 +5624,8 @@ export interface components {
          * @description Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.
          */
         ActivityOverview: {
+            /** @description CPU time of everything Heinzel runs, by kind: Python, graphics and media, web content, other. */
+            compute?: components["schemas"]["ComputeBreakdown"] | null;
             /** @description The processes, each with the chosen window only. */
             report: components["schemas"]["ActivityReport"];
             /**
@@ -7926,6 +7928,60 @@ export interface components {
              * @description Why your daemon doesn't run it, when it doesn't.
              */
             why_not_scheduled: string | null;
+        };
+        /**
+         * ComputeBreakdown
+         * @description Where the CPU time of everything Heinzel runs went in one window, by kind of process.
+         */
+        ComputeBreakdown: {
+            /**
+             * Estimated
+             * @description True when some figures are averages since process start.
+             * @default false
+             */
+            estimated: boolean;
+            /**
+             * Families
+             * @description Each kind, fixed order.
+             */
+            families?: components["schemas"]["ComputeFamily"][];
+            /**
+             * Window
+             * @description The window, in seconds.
+             */
+            window: number;
+        };
+        /**
+         * ComputeFamily
+         * @description CPU time of one kind of process in the window.
+         */
+        ComputeFamily: {
+            /**
+             * Cpu Percent
+             * @description Percent of one core over the window; can exceed 100.
+             */
+            cpu_percent: number;
+            /**
+             * Cpu Seconds
+             * @description CPU time in the window, in seconds.
+             */
+            cpu_seconds: number;
+            /**
+             * Name
+             * @description Python, Graphics and media, Web content or Other.
+             * @enum {string}
+             */
+            name: "Python" | "Graphics and media" | "Web content" | "Other";
+            /**
+             * Processes
+             * @description Processes of this kind now.
+             */
+            processes: number;
+            /**
+             * Share
+             * @description Fraction of all these processes' CPU time, 0 to 1.
+             */
+            share: number;
         };
         /**
          * ConfigFileInfo
@@ -20708,6 +20764,8 @@ export type SchemaClaudeScan = components['schemas']['ClaudeScan'];
 export type SchemaClaudeSummary = components['schemas']['ClaudeSummary'];
 export type SchemaColourDoc = components['schemas']['ColourDoc'];
 export type SchemaCompiledContract = components['schemas']['CompiledContract'];
+export type SchemaComputeBreakdown = components['schemas']['ComputeBreakdown'];
+export type SchemaComputeFamily = components['schemas']['ComputeFamily'];
 export type SchemaConfigFileInfo = components['schemas']['ConfigFileInfo'];
 export type SchemaConfigReport = components['schemas']['ConfigReport'];
 export type SchemaConfigRevealed = components['schemas']['ConfigRevealed'];
