@@ -4861,6 +4861,7 @@ private struct ConnectionHelp: View {
     }
 }
 
+#if os(macOS)
 // The delegate's menu bar hooks live here: the probes compile `LocalService.swift` and the menu bar files on their own.
 extension LocalService {
     /// The Dock menu: the icon's verb and Settings, above the Dock's own items. The Dock icon is there whenever the
@@ -4885,3 +4886,4 @@ extension LocalService {
         return true
     }
 }
+#endif
