@@ -197,6 +197,17 @@ def world(make_kernel, monkeypatch):
     return found
 
 
+def test_the_read_names_the_meeting_running_now_for_its_whole_length(world):
+    world.events = [_meeting("Planning", -30, 52)]
+    world.now = BOUNDARY + timedelta(minutes=14)  # 38 minutes left: no countdown object yet
+    body = world.client.get(READ, headers=world.widget).json()
+    assert body["object"] is None
+    start, end = (int((BOUNDARY + timedelta(minutes=m)).timestamp()) for m in (-30, 52))
+    assert body["running"] == {"title": "Planning", "start": start, "end": end}
+    world.now = BOUNDARY + timedelta(minutes=53)
+    assert world.client.get(READ, headers=world.widget).json()["running"] is None
+
+
 def test_read_needs_the_widget_credential_and_the_action_a_signature(world):
     assert world.read() is None
     assert world.client.get(READ).status_code == 401

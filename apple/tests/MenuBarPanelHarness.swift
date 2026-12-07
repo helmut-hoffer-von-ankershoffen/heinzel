@@ -342,7 +342,13 @@ struct StaticPage: View {
             ("header-plain", AnyView(MenuBarSectionHeader(title: "Calendar", detail: nil, head: nil))),
             ("notice-offline", AnyView(MenuBarNotice(title: "Workspace offline",
                                                     detail: "Open Heinzel to reconnect. Your drafts are kept."))),
+            // The status item: the Heinzel in colour, alone and with the time left in a meeting.
+            ("menu-bar-icon", AnyView(MenuBarCountdownLabel(countdown: nil, status: "idle").padding(4))),
+            ("menu-bar-time-left", AnyView(MenuBarCountdownLabel(countdown: "38 min", status: "idle").padding(4))),
         ]
+        let icon = MenuBarIconImage.colour
+        precondition(!icon.isTemplate && icon.size == NSSize(width: 18, height: 18) && !icon.representations.isEmpty,
+                     "the menu bar icon is a coloured 18 pt image, never a template")
         for (name, view) in blocks {
             let window = window(view, appearance: appearance)
             snapshot(window, "\(name)-\(suffix)")

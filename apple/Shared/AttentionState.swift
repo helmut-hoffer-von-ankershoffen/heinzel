@@ -80,9 +80,28 @@ struct AttentionDraft: Codable, Equatable, Sendable {
 }
 
 /// The body of the read route and of every answered act.
+/// The real meeting running now (`running` of the read), for the time left in it beside the Mac's menu bar icon.
+struct AttentionRunning: Codable, Equatable, Sendable {
+    let title: String
+    let start: Int
+    let end: Int
+
+    /// "1 h 12" or "38 min" (minutes round up), then "9:59" in the last ten minutes; nil once it has ended.
+    func timeLeft(at now: Date) -> String? {
+        let seconds = end - Int(now.timeIntervalSince1970.rounded(.down))
+        guard seconds > 0 else { return nil }
+        if seconds < 600 { return "\(seconds / 60):" + String(format: "%02d", seconds % 60) }
+        let minutes = (seconds + 59) / 60
+        if minutes < 60 { return "\(minutes) min" }
+        return "\(minutes / 60) h " + String(format: "%02d", minutes % 60)
+    }
+}
+
 struct AttentionResponse: Codable, Equatable, Sendable {
     let v: Int
     var object: AttentionObject? = nil
+    /// The meeting running now; nil between meetings and from an hz that doesn't send it.
+    var running: AttentionRunning? = nil
     var draft: AttentionDraft? = nil
     /// Answers to `approve`: true only once the adapter confirmed the message or the decline.
     var sent: Bool? = nil

@@ -265,8 +265,12 @@ final class CountdownModel {
 
     var windowShown: Bool { object != nil && !locked && !away }
 
-    /// The countdown beside the menu bar icon while the window is put away.
-    var menuBarText: String? { away ? presentation?.countdown : nil }
+    /// The meeting running now, as hz's last read named it.
+    private(set) var running: AttentionRunning?
+
+    /// Beside the menu bar icon: the countdown while its window is put away, else the time left in the meeting
+    /// running now, for its whole length.
+    var menuBarText: String? { away ? presentation?.countdown : running?.timeLeft(at: now) }
 
     /// The large menu bar window's countdown row ("Planning starts in 12:34") while the window is put away.
     var menuBarLine: String? { away ? presentation?.line : nil }
@@ -534,9 +538,12 @@ final class CountdownModel {
         guard let connection else { return }
         switch await connection.client.read(token: connection.token, workspaceID: connection.workspaceID) {
         case .received(let response):
+            running = response.running
             apply(response.object)
             await refreshLook()
-        case .off, .rejected: apply(nil)
+        case .off, .rejected:
+            running = nil
+            apply(nil)
         case .unavailable: break
         }
     }

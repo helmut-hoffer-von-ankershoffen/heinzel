@@ -7,7 +7,18 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.services.core._attention import HATS, Done, Object, Speaker, State, plan, speaker_of, stage
+from heinzel.services.core._attention import (
+    HATS,
+    Done,
+    Object,
+    Running,
+    Speaker,
+    State,
+    plan,
+    running,
+    speaker_of,
+    stage,
+)
 from heinzel.spec._calendar import Event
 from heinzel.spec._contacts import Participant
 from heinzel.spec._org import CalendarSpeaker
@@ -260,3 +271,43 @@ def test_the_hat_table_is_the_one_the_web_app_draws() -> None:
     assert block is not None
     drawn = dict(re.findall(r'(\w+): "(#[0-9A-Fa-f]{6})"', block.group(1)))
     assert drawn == HATS
+
+
+def test_running_is_the_real_meeting_now_for_its_whole_length() -> None:
+    meeting = event("long", -20, 52, title="Quarterly planning")
+    expected = Running(title="Quarterly planning", start=int(at(-20).timestamp()), end=int(at(52).timestamp()))
+    assert running([meeting], at(14)) == expected  # 38 minutes left: long before the countdown's ten
+    assert plan([meeting], at(14)) is None
+    assert running([meeting], at(52)) is None
+    assert running([meeting], at(-21)) is None
+
+
+def test_running_counts_only_meetings_and_takes_the_one_ending_first() -> None:
+    whole_day = event("day", -600, 600).model_copy(update={"all_day": True})
+    declined = event("declined", -10, 5).model_copy(update={"response": "declined"})
+    short = event("short", -5, 20)
+    assert running([whole_day, declined, event("long", -20, 52), short], at(0)) == Running(
+        title="short", start=int(at(-5).timestamp()), end=int(at(20).timestamp())
+    )
+    assert running([whole_day, declined], at(0)) is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "counted"),
+    [
+        ("default", True),
+        ("from_gmail", True),
+        ("focus_time", False),
+        ("out_of_office", False),
+        ("working_location", False),
+    ],
+)
+def test_running_skips_kinds_that_are_not_meetings(kind: str, counted: bool) -> None:
+    meeting = event("block", -10, 30)
+    object.__setattr__(meeting, "kind", kind)  # the field arrives with Event.kind; an event without it is ordinary
+    assert (running([meeting], at(0)) is not None) is counted
+
+
+def test_running_needs_an_aware_instant() -> None:
+    with pytest.raises(ValueError, match="timezone"):
+        running([], datetime(2026, 12, 7, 10, 0))  # noqa: DTZ001 - naive on purpose
