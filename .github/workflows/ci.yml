@@ -1171,7 +1171,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: bb4b85c9a7e99859e565d19ef513e1cc3c7e1982 # heinzel-plugins feat/menubar-sections (PR 156): menu bar sections and contract 2 data, with main merged in at #157
+          ref: 9c68b3251fc25c8c105565f9d4976aa702f263e4 # heinzel-plugins feat/menubar-sections (PR 156): menu bar sections, contract 2 data and Google kinds (#157), tasks-safe
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1208,7 +1208,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: bb4b85c9a7e99859e565d19ef513e1cc3c7e1982 # heinzel-plugins feat/menubar-sections (PR 156): menu bar sections and contract 2 data, with main merged in at #157
+          ref: 9c68b3251fc25c8c105565f9d4976aa702f263e4 # heinzel-plugins feat/menubar-sections (PR 156): menu bar sections, contract 2 data and Google kinds (#157), tasks-safe
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
