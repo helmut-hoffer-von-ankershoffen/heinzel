@@ -185,7 +185,7 @@ When `hz system doctor` reports **installation continuity**, or `hz system daemo
 run `hz system doctor fix` in a terminal. It walks four checks in order, because each one can hold the next:
 
 1. **Daemon gates.** A change that did not finish left a gate. An abandoned installation change is recovered the way hz
-   does after a crash, with a receipt. Other gates are never removed automatically; it names the next step.
+   does after a crash, with a receipt. It leaves every other gate in place and names the next step.
 2. **Installation continuity.** A stale unfinished marker is removed when the tool matches its verified record. A tool
    changed outside hz (for example by `uv tool` by hand) needs a reinstall: it shows the commands in their order
    (stop the daemon, `uvx --from heinzel@latest hz-install`, `hz system daemon restart`, and `hz ui install` with
@@ -193,7 +193,8 @@ run `hz system doctor fix` in a terminal. It walks four checks in order, because
 3. **Daemon load.** A label launchd keeps disabled is enabled; a daemon that is not loaded is restarted. When macOS
    blocks it by policy, it opens **System Settings > General > Login Items & Extensions**, says which switch to turn on
    and waits for you.
-4. **Web launcher.** An older launcher is migrated and an unfinished migration is finished.
+4. **Web launcher.** It moves an older web launcher to the standard launchd job and completes a move that
+   stopped halfway.
 
 For each problem it says what is wrong and what the fix does, asks (Enter is yes), runs it and looks again. A check
 whose prerequisite is not fixed is reported as blocked. `--dry-run` shows the plan without changing anything. Without a
