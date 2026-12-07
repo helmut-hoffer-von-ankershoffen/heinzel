@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system.lifecycle",
+    "heinzel.modules.system.lifecycle._installation_check",
     "heinzel.modules.system.lifecycle._profile",
     "heinzel.modules.system.lifecycle._recovery_launcher",
 ]
@@ -11,9 +12,9 @@ from typing import TYPE_CHECKING
 
 from heinzel import Config, HeinzelError, Kernel, Settings
 from heinzel.kernel import HostServiceManager, Installation, boot
-from heinzel.kernel.install._offline_uv import verified_installed_path
 from heinzel.modules.system.lifecycle import _adapter_launchd as launchd
 from heinzel.modules.system.lifecycle import _adapter_systemd as systemd
+from heinzel.modules.system.lifecycle._installation_check import unverified_part
 from heinzel.modules.system.lifecycle._profile import installation_overrides, user_profile
 from heinzel.modules.system.lifecycle._recovery_launcher import interpreter
 
@@ -50,10 +51,6 @@ def user_web_service(cls: "type[WebService]", kernel: Kernel) -> "WebService":
         unsupported=installation_overrides(config),
         repair=installation.clear_stale_startup_pending,
         recovery=interpreter(installation.prefix),
-        verify=lambda: (
-            installation.is_tool
-            and installation.startup_state_matches()
-            and (binary / "hz").samefile(installation.prefix / "bin/hz")
-            and verified_installed_path(installation.prefix) == uv
-        ),
+        verify=lambda: unverified_part(installation, binary / "hz", uv) is None,
+        explain=lambda: unverified_part(installation, binary / "hz", uv),
     )

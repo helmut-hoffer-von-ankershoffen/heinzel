@@ -1,7 +1,9 @@
 """Small pieces of the web service: the reason behind a failure, the manager's own words, a detached start."""
 
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Protocol
 
 from pydantic import JsonValue
 
@@ -9,6 +11,29 @@ from heinzel import HeinzelError
 from heinzel._adapter_system import SYSTEM_RUNNER
 
 REASON_LIMIT = 300
+
+
+class Verified(Protocol):
+    """What `require_verified` reads of the web service."""
+
+    executable: Path
+    verify: Callable[[], bool]
+    explain: Callable[[], str | None] | None
+
+
+def require_verified(service: Verified, message: str) -> None:
+    """Refuse with `message` and the part that failed unless the selected installation verifies.
+
+    Raises:
+        HeinzelError: If the installation or its executable does not verify.
+    """
+    if service.verify() and service.executable.is_file():
+        return
+    reason = service.explain() if service.explain is not None else None
+    if reason is None and not service.executable.is_file():
+        reason = f"{service.executable} is missing"
+    msg = f"{message}: {reason}." if reason else f"{message}."
+    raise HeinzelError(msg)
 
 
 def cause(error: BaseException) -> str:

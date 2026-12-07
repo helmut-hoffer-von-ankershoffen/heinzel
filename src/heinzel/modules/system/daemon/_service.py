@@ -93,6 +93,7 @@ from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._manager_commands import linux_user_manager_identity as _linux_user_manager_identity
 from heinzel.modules.system.daemon._manager_commands import quiescence_command as _quiescence_command
+from heinzel.modules.system.daemon._manager_commands import require_manager_change as _require_manager_change
 from heinzel.modules.system.daemon._models import (
     DaemonSettings,
     DaemonStatus,
@@ -582,10 +583,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         with phases.step("load", "Loading the owned service definition"):
             for command in commands:
                 self.owned_manager_state(executable.parent)
-                result = self.owned_manager_command(command)
-                if result.returncode != 0:
-                    msg = "The verified user manager refused the daemon change."
-                    raise HeinzelError(msg)
+                _require_manager_change(self.owned_manager_command, command)
         with phases.step("verify", "Checking the owned loaded identity"):
             observed = self.owned_manager_state(executable.parent)
             if (observed.registered, observed.active, observed.enabled) != (

@@ -799,7 +799,7 @@ def test_user_service_factory_captures_verified_uv_and_tool_prefix_without_loadi
     service, make_kernel, monkeypatch
 ):
     from heinzel.kernel import Installation
-    from heinzel.modules.system.lifecycle import _service, _user_web
+    from heinzel.modules.system.lifecycle import _installation_check, _service
 
     service, manager, _ = service
     expected = service.prefix / "bin/hz"
@@ -812,7 +812,7 @@ def test_user_service_factory_captures_verified_uv_and_tool_prefix_without_loadi
     monkeypatch.setattr(_service, "_run", lambda _: pytest.fail("No ambient subprocess"))
     verified = []
     monkeypatch.setattr(  # the factory of the person's own web service (`WebService.for_user`) verifies uv
-        _user_web, "verified_installed_path", lambda prefix: verified.append(prefix) or prefix / "bin/uv"
+        _installation_check, "verified_installed_path", lambda prefix: verified.append(prefix) or prefix / "bin/uv"
     )
     kernel = make_kernel(builtins=True)
     kernel.bind(
@@ -1658,7 +1658,8 @@ def test_historical_migration_refuses_before_any_manager_change(service, failure
     selected, manager, port, old = seed_unbound_service(service)
     if failure == "unverified":
         selected.verify = lambda: False
-        message = "Verify the selected standard Heinzel SDK"
+        selected.explain = lambda: "fixture part that failed. Its fix"
+        message = "Verify the selected standard Heinzel SDK .*: fixture part that failed. Its fix."
     elif failure == "wrong port":
         port = port + 1 if port < 65535 else port - 1
         message = "recorded port"
