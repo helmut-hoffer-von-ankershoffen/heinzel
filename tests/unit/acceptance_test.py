@@ -1418,7 +1418,18 @@ def test_release_quota_precedes_only_the_published_update_and_does_not_mask_its_
         assert steps.index(named) == steps.index("the update the user runs") - 1
 
 
-def test_a_missed_core_target_names_the_release_the_updater_found_and_why():
+def test_a_missed_core_target_names_the_release_the_updater_found():
+    def cli(_args, _label, _timeout):
+        return 0, json.dumps({"updated": True, "before": "0.9.66", "after": "0.9.66", "latest": None}), ""
+
+    case = SimpleNamespace(ctx={"update_target": {"mode": "published", "version": "0.9.70"}}, bin=Path("bin"), run=cli)
+    with pytest.raises(
+        harness.StepFailed, match=r"installed 0\.9\.66, expected 0\.9\.70 \(newest release it found: None\)"
+    ):
+        harness.run_update(case, "update", previous="0.9.66")
+
+
+def test_a_missed_core_target_says_why_the_updater_stayed():
     said = "hz 0.9.66 stays installed. The newest stable release could not be checked."
 
     def cli(_args, _label, _timeout):
