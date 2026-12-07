@@ -468,7 +468,8 @@ it("names each day in a sticky header, Today first among the live ones, and drop
   agenda();
   await screen.findByText("Standup");
   expect(headers()).toEqual(["Fri 6 Nov", "Yesterday \u00b7 Sat 7 Nov", "Today \u00b7 Sun 8 Nov"]);
-  for (const heading of screen.getAllByRole("heading", { level: 3 })) expect(heading).toHaveClass("sticky", "top-0");
+  for (const heading of screen.getAllByRole("heading", { level: 3 }))
+    expect(heading.parentElement).toHaveClass("sticky", "top-0", "bg-background");
   expect(screen.getByRole("list", { name: "Agenda" })).toBeInTheDocument();
 });
 
@@ -514,6 +515,30 @@ it("shows a multi-day meeting under each day with arrows, and All day for whole 
   expect(within(section(/Today/)).getByRole("button", { name: /All day\s*Woltersdorf market/ })).toHaveTextContent(
     "All day",
   );
+});
+
+it("pins each day's all-day rows under its sticky header while the timed rows scroll beneath", async () => {
+  agenda([
+    ...agendaEvents,
+    meeting("holiday", "Holiday", "2026-11-07T23:00:00Z", "2026-11-08T23:00:00Z", { all_day: true }),
+  ]);
+  await screen.findByText("Standup");
+  const today = screen.getByRole("heading", { name: /Today/ });
+  const pinned = today.parentElement as HTMLElement;
+  expect(pinned).toHaveClass("sticky", "top-0", "z-10", "bg-background");
+  // The sticky block lives inside the day's section, so it scrolls away with its day.
+  expect(pinned.parentElement).toBe(today.closest("section"));
+  expect(within(pinned).getByRole("button", { name: /All day\s*Woltersdorf market/ })).toBeInTheDocument();
+  expect(within(pinned).getByRole("button", { name: /All day\s*Holiday/ })).toBeInTheDocument();
+  for (const name of [/Standup/, /Review with Anna/, /Dentist/])
+    expect(within(pinned).queryByRole("button", { name })).not.toBeInTheDocument();
+  // The now line still splits only the timed rows.
+  const section = today.closest("section") as HTMLElement;
+  const order = [...section.querySelectorAll("button, hr")].map((node) => node.textContent || node.tagName);
+  expect(order.findIndex((text) => text === "HR")).toBeGreaterThan(order.findIndex((text) => /Standup/.test(text)));
+  // A day without whole-day rows pins only its header.
+  const saturday = screen.getByRole("heading", { name: /Sat 7 Nov/ }).parentElement as HTMLElement;
+  expect(within(saturday).queryAllByRole("button")).toHaveLength(0);
 });
 
 it("marks the running meeting, the now line and the next meeting, and moves them with the clock", async () => {

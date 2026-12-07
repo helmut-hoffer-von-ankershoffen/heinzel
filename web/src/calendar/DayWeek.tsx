@@ -253,7 +253,11 @@ function DayGroup({
   const isToday = day.relation === "today";
   const id = `agenda-day-${day.key}`;
   const relation = day.relation && t(`calendar.${day.relation}`);
-  const split = isToday ? nowIndex(day.events, now) : -1;
+  // Whole-day rows (and the middle days of multi-day events) stay pinned under the day header while the timed rows
+  // of that day scroll beneath them; the section bounds the sticky block, so it leaves with its day.
+  const allDay = day.events.filter((item) => rowTimes(item, tz).allDay);
+  const timed = day.events.filter((item) => !rowTimes(item, tz).allDay);
+  const split = isToday ? nowIndex(timed, now) : -1;
   const next = isToday ? nextEvent(day.events, now) : undefined;
   const rows = (items: DayEvent<Event>[]): ReactNode =>
     items.length > 0 && (
@@ -280,23 +284,26 @@ function DayGroup({
         ref={isToday && scroll ? showToday : undefined}
         className={cn(day.tense === "past" && "text-muted-foreground")}
       >
-        <h3
-          id={id}
-          className={cn(
-            "sticky top-0 z-10 flex items-center gap-1.5 bg-background py-2 text-[13px] font-medium tracking-wide uppercase",
-            isToday ? "text-foreground" : "text-muted-foreground",
-          )}
-        >
-          {isToday && <span className="size-2 rounded-full bg-primary" aria-hidden="true" />}
-          {relation ? t("calendar.dayHeader", { relation, date: day.date }) : day.date}
-        </h3>
+        <div data-day-pinned="" className="sticky top-0 z-10 bg-background">
+          <h3
+            id={id}
+            className={cn(
+              "flex items-center gap-1.5 py-2 text-[13px] font-medium tracking-wide uppercase",
+              isToday ? "text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {isToday && <span className="size-2 rounded-full bg-primary" aria-hidden="true" />}
+            {relation ? t("calendar.dayHeader", { relation, date: day.date }) : day.date}
+          </h3>
+          {allDay.length > 0 && <div className="pb-1">{rows(allDay)}</div>}
+        </div>
         {day.events.length === 0 ? (
           <p className="pb-2 text-sm text-muted-foreground">{t("calendar.noEventsToday")}</p>
         ) : (
           <>
-            {rows(day.events.slice(0, split === -1 ? undefined : split))}
+            {rows(timed.slice(0, split === -1 ? undefined : split))}
             {isToday && <NowLine now={now} tz={tz} />}
-            {split !== -1 && rows(day.events.slice(split))}
+            {split !== -1 && rows(timed.slice(split))}
           </>
         )}
       </section>
