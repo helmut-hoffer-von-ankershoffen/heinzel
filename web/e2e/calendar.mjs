@@ -69,8 +69,9 @@ for (const [name, engine] of [
         end: new Date(now - days * 86400000 + 1800000).toISOString(),
         all_day: false,
       });
-      // One entry of every other kind, tomorrow: none of them is a meeting, so none runs, counts down or offers Join.
-      const day = Date.UTC(2026, 10, 17);
+      // One entry of every other kind, yesterday (a later day would push Today out of the scrolled list): none of them
+      // is a meeting, so none runs, counts down or offers Join.
+      const day = Date.UTC(2026, 10, 15);
       const kind = (id, kind, title, start, end, all_day = false) => ({
         id,
         kind,
@@ -216,8 +217,8 @@ for (const [name, engine] of [
       const band = panel.getByText("Meeting reminders need the background service on this computer.", { exact: true });
       await band.waitFor();
       assert.equal(await band.locator("a, button").count(), 0, "the reminder band holds a control");
-      const tomorrow = panel.locator("section", { has: page.getByRole("heading", { name: /^Tomorrow/ }) });
-      const tomorrowText = await tomorrow.textContent();
+      const yesterday = panel.locator("section", { has: page.getByRole("heading", { name: /^Yesterday/ }) });
+      const yesterdayText = await yesterday.textContent();
       for (const words of [
         "Working location: Office \u00b7 Berlin",
         "Out of office",
@@ -225,8 +226,8 @@ for (const [name, engine] of [
         "Focus time",
         "Due 15:00",
       ])
-        assert.ok(tomorrowText.includes(words), `${name}/${size}: tomorrow lacks ${words}: ${tomorrowText}`);
-      assert.equal(await tomorrow.getByRole("link", { name: /^Join/ }).count(), 1, "only the mail event offers Join");
+        assert.ok(yesterdayText.includes(words), `${name}/${size}: yesterday lacks ${words}: ${yesterdayText}`);
+      assert.equal(await yesterday.getByRole("link", { name: /^Join/ }).count(), 1, "only the mail event offers Join");
       await page.evaluate(axe.source);
       const violations = await panel.evaluate(async (element) =>
         (
