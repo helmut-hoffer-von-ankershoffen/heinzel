@@ -305,6 +305,7 @@ def _meetings(events: list[Event]) -> list[Event]:
         event
         for event in events
         if not event.all_day
+        and event.kind in {"default", "from_gmail"}
         and event.status.casefold() not in {"cancelled", "canceled"}
         and event.response != "declined"
         and event.start < event.end

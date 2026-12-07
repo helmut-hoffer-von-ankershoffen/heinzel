@@ -6566,6 +6566,13 @@ export interface components {
              */
             id: string;
             /**
+             * Kind
+             * @description What sort of entry it is, in vendor-neutral words: `default` (a meeting or plain event), `focus_time`, `out_of_office`, `working_location` (where the user works that day), `task` (a to-do with a due time), `birthday`, or `from_gmail` (created from a mail). Only `default` and `from_gmail` count as meetings.
+             * @default default
+             * @enum {string}
+             */
+            kind: "default" | "focus_time" | "out_of_office" | "working_location" | "task" | "birthday" | "from_gmail";
+            /**
              * Location
              * @description Where it takes place, in the event's words; none if unset.
              */
@@ -9601,6 +9608,13 @@ export interface components {
              * @description Identifier of this occurrence in the adapter's notation.
              */
             id: string;
+            /**
+             * Kind
+             * @description What sort of entry it is, in vendor-neutral words: `default` (a meeting or plain event), `focus_time`, `out_of_office`, `working_location` (where the user works that day), `task` (a to-do with a due time), `birthday`, or `from_gmail` (created from a mail). Only `default` and `from_gmail` count as meetings.
+             * @default default
+             * @enum {string}
+             */
+            kind: "default" | "focus_time" | "out_of_office" | "working_location" | "task" | "birthday" | "from_gmail";
             /**
              * Location
              * @description Where it takes place, in the event's words; none if unset.

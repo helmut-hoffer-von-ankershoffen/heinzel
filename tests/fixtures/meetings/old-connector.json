@@ -38,7 +38,8 @@
         "status": "confirmed",
         "title": "Standup",
         "url": null,
-        "withheld": []
+        "withheld": [],
+        "kind": "default"
       },
       "guests": {
         "accepted": [],

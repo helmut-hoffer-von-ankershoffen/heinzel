@@ -350,6 +350,7 @@ def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime, choice: C
         e
         for e in events
         if not e.all_day
+        and e.kind in {"default", "from_gmail"}
         and e.status.casefold() not in {"cancelled", "canceled"}
         and e.response != "declined"
         and e.start.astimezone(UTC) < e.end.astimezone(UTC)
