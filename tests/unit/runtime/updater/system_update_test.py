@@ -10,7 +10,7 @@ import pytest
 
 from heinzel import HeinzelError, Progress
 from heinzel.kernel import CorePin, EdgeRelease, Installation, ReleaseCache, ReleaseSource, Settings
-from heinzel.modules.system._github import asset_host
+from heinzel.modules.system._github import RateLimitedError, asset_host
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import _edge_release, _published_version
 from heinzel.modules.system.updater import _update_install
@@ -347,6 +347,29 @@ def test_unchanged_index_install_says_when_the_newest_release_could_not_be_check
     assert (result.after, result.latest, result.pinned_to, result.updated) == ("0.2.0", None, pinned_to, False)
     assert result.message == "hz 0.2.0 stays installed. The newest stable release could not be checked."
     assert [(plugin.distribution, plugin.status) for plugin in result.plugins] == [("heinzel-acme", "unchanged")]
+
+
+@pytest.mark.parametrize("reset", [None, 1_796_655_515])
+def test_a_rate_limited_release_check_says_github_is_rate_limiting_and_when_to_try_again(tmp_path, reset):
+    uv = FakeUv("0.2.0")
+    releases = FakeReleases(RateLimitedError(reset, authenticated=False))
+    result = UpdateService(installation(tmp_path, "", uv), releases).update(current="0.2.0")
+    when = time.strftime("%H:%M", time.localtime(reset)) if reset else "later"
+    assert (result.after, result.latest) == ("0.2.0", None)
+    assert result.message.splitlines()[0] == (
+        "hz 0.2.0 stays installed. The newest stable release could not be checked: GitHub is rate limiting release "
+        f"checks from this network until {when}. Run `hz system update` again then."
+    )
+
+
+def test_a_later_release_check_does_not_repeat_an_earlier_rate_limit(tmp_path):
+    uv = FakeUv("0.2.0")
+    releases = FakeReleases(RateLimitedError(None, authenticated=False))
+    service = UpdateService(installation(tmp_path, "", uv), releases)
+    service.update(current="0.2.0")
+    releases.highest = OSError("offline discovery")
+    result = service.update(current="0.2.0")
+    assert result.message.splitlines()[0] == "hz 0.2.0 stays installed. The newest stable release could not be checked."
 
 
 def test_unchanged_index_install_is_up_to_date_when_the_latest_release_is_confirmed(tmp_path):

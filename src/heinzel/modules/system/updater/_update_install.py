@@ -61,6 +61,9 @@ from heinzel.modules.system.updater._update_skip import UpdateSkip
 class UpdateInstall(UpdateSkip):
     """Installs hz and its plugins in one resolver step and verifies the result."""
 
+    _lookup_failure: str | None = None
+    """Why the last release lookup found nothing, when a person can act on it (GitHub's rate limit); else None."""
+
     @contextmanager
     def _changing(self) -> Generator[None]:
         """One small change of the tool folder: complete, or put back from a copy.
@@ -320,6 +323,7 @@ class UpdateInstall(UpdateSkip):
             channel=channel,
             explicit_source=explicit_source,
             index_lookup_failed=pin.kind == "index" and channel is None and not explicit_source and latest is None,
+            lookup_failure=self._lookup_failure,
         )
         after_plugins = self._plugin_versions(strict=True)
         self._verify_plugin_versions(metadata, after_plugins)
