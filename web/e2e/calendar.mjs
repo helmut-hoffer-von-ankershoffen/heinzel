@@ -217,7 +217,8 @@ for (const [name, engine] of [
       const band = panel.getByText("Meeting reminders need the background service on this computer.", { exact: true });
       await band.waitFor();
       assert.equal(await band.locator("a, button").count(), 0, "the reminder band holds a control");
-      const yesterday = panel.locator("section", { has: page.getByRole("heading", { name: /^Yesterday/ }) });
+      // The day is a region named by its header; the Agenda region around all days holds that header too.
+      const yesterday = panel.getByRole("region", { name: /^Yesterday/ });
       const yesterdayText = await yesterday.textContent();
       for (const words of [
         "Working location: Office \u00b7 Berlin",
