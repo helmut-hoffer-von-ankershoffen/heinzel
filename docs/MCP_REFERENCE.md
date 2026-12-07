@@ -3215,7 +3215,7 @@ Module `system.doctor`. Read-only. Result: `HealthReport {status: Status, checks
 
 Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
 
-Module `system.doctor`. Read-only. Result: `ActivityOverview {verdict: string, window: 60 \| 300 \| 3600, report: ActivityReport}`.
+Module `system.doctor`. Read-only. Result: `ActivityOverview {verdict: string, window: 60 \| 300 \| 3600, report: ActivityReport, compute: ComputeBreakdown \| null}`.
 
 ```json
 {
