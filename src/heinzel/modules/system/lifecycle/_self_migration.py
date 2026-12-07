@@ -1,4 +1,14 @@
-"""The owned web server, started by an update under a launcher the old code wrote, has it migrated by itself."""
+"""The owned web server, restarted by an update under a launcher the old code wrote, has that launcher migrated.
+
+An update restarts the web server into the new code, but under the launcher and unit the old code wrote. When the new
+code finds them historical (`hz ui status`: "needs migration"), the server starts `hz ui install` with the recorded
+port, outside its own job, because stopping the job ends every process in it (`outside_job` of the manager's
+commands). That command stops this server, rewrites the launcher and loads it, so an update needs no command of the
+person. Nothing starts for another generation (a foreground server, a job not this one), a pending transition (it
+names its own command) or a pending installation change.
+"""
+
+__lazy_modules__ = ["heinzel.modules.system.lifecycle._service"]
 
 import logging
 

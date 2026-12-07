@@ -12,6 +12,9 @@ from collections.abc import Callable
 
 HOST = "127.0.0.1"
 POLL_SECONDS = 0.1
+RELEASE_SECONDS = 30.0
+"""How long a migration waits for the web server it stopped to let go of the port: launchd's default ExitTimeOut
+(20 seconds, then SIGKILL) and a margin."""
 
 
 def port_error(port: int) -> OSError | None:
@@ -32,13 +35,13 @@ def port_error(port: int) -> OSError | None:
     return None
 
 
-def wait_for_port(port: int, seconds: float, *, clock: Callable[[], float], sleep: Callable[[float], None]) -> None:
-    """Return once the server could bind `port`, waiting up to `seconds` for a stopping process to let it go.
+def wait_for_port(port: int, *, release: bool, clock: Callable[[], float], sleep: Callable[[float], None]) -> None:
+    """Return once the server could bind `port`; with `release` wait up to `RELEASE_SECONDS` for a stopping server.
 
     Raises:
-        OSError: If the port is still taken when the time is over.
+        OSError: If the port is taken (still, after the wait).
     """
-    deadline = clock() + seconds
+    deadline = clock() + (RELEASE_SECONDS if release else 0.0)
     while (error := port_error(port)) is not None:
         remaining = deadline - clock()
         if remaining <= 0:

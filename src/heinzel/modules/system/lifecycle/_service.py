@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.lifecycle._uv_hint",
     "heinzel.modules.system.lifecycle._web_port",
     "heinzel.modules.system.lifecycle._web_removal",
+    "heinzel.modules.system.lifecycle._web_support",
 ]
 
 import json
@@ -73,9 +74,10 @@ from heinzel.modules.system.lifecycle._web_models import (
     parse_web_facts,
     schedule_of,
 )
-from heinzel.modules.system.lifecycle._web_port import port_error, wait_for_port
+from heinzel.modules.system.lifecycle._web_port import wait_for_port
 from heinzel.modules.system.lifecycle._web_registration import MAX_PORT, WEB_SERVICE_LABEL, WebRegistration
 from heinzel.modules.system.lifecycle._web_removal import remove_owned_integration
+from heinzel.modules.system.lifecycle._web_support import cause, manager_reason, spawn_detached, systemd_state
 from heinzel.ports import ServiceManager
 
 LABEL = WEB_SERVICE_LABEL
@@ -86,32 +88,15 @@ STARTUP_PENDING = ".heinzel-startup-pending"
 """The continuity marker an installation change keeps while its outcome is uncertain (ADR 0108)."""
 STOP_SECONDS = 5.0
 STOP_POLL_SECONDS = 0.05
-PORT_RELEASE_SECONDS = 30.0
-"""How long a migration waits for the web server it stopped to let go of its port: launchd's default ExitTimeOut
-(20 seconds, then SIGKILL) and a margin. Connections that only linger after a close never count (`_web_port`)."""
 READY_SECONDS = 12.0
 """How long a restarted supervised web server may take to report ready: the owner's readiness bound (11-04)."""
 READY_POLL_SECONDS = 0.1
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 
-def _spawn(command: Sequence[str]) -> None:
-    # A fixed argument vector of the installation's own executable, in a new session that outlives this process.
-    SYSTEM_RUNNER.spawn(command, detached=True)
-
-
 def _run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
     # The manager executable is resolved and its argument vector is fixed by the operation.
     return SYSTEM_RUNNER.run(command, timeout=10)
-
-
-def _cause(error: BaseException) -> str:
-    """The underlying reason in one line, for an error that wraps it."""
-    if isinstance(error, OSError) and error.strerror:
-        detail = f"{error.strerror}: {error.filename}" if error.filename else error.strerror
-        return detail.splitlines()[0][:300]
-    text = str(error).strip()
-    return text.splitlines()[0][:300] if text else type(error).__name__
 
 
 def _encode_registration(record: dict[str, JsonValue]) -> str:
@@ -145,15 +130,14 @@ class WebService(WebRegistration):
         sleep: Callable[[float], None] = SYSTEM_CLOCK.sleep,
         repair: Callable[[], bool] | None = None,
         recovery: tuple[str, str] | None = None,
-        spawn: Callable[[Sequence[str]], None] = _spawn,
+        spawn: Callable[[Sequence[str]], None] | None = None,
     ) -> None:
         """Keep the stable shim path unresolved, because uv replaces its destination during updates.
 
         `repair` removes a continuity marker an unfinished change left once the tool matches its record again
-        (`Installation.clear_stale_startup_pending`), so a restart isn't refused for it. `spawn` starts a command
-        that outlives this process (`migrate_from_job`).
+        (`Installation.clear_stale_startup_pending`), so a restart isn't refused for it.
         """
-        self._spawn = spawn
+        self._spawn = spawn or spawn_detached
         self.repair = repair
         self.recovery = recovery
         self.directory = state / "ui"
@@ -296,31 +280,7 @@ class WebService(WebRegistration):
 
     def _manager_linux(self, record: dict[str, JsonValue] | None) -> tuple[bool, int | None]:
         result = self.runner(self._commands().inspect())
-        if result.returncode != 0:
-            msg = "The web service manager could not be inspected."
-            raise HeinzelError(msg)
-        values = {
-            key: value for line in result.stdout.splitlines() if "=" in line for key, value in [line.split("=", 1)]
-        }
-        if values.get("LoadState") == "not-found":
-            return False, None
-        if (
-            record is None
-            or values.get("LoadState") != "loaded"
-            or values.get("FragmentPath") != str(self.unit)
-            or values.get("DropInPaths") != ""
-        ):
-            msg = "The loaded web service is unowned or has overrides; it was left unchanged."
-            raise HeinzelError(msg)
-        # ExecStart's machine property includes argv[]; compare its complete fixed vector, not an executable substring.
-        expected = f"/bin/sh {self.launcher}"
-        starts = values.get("ExecStart", "")
-        prefix = f"{{ path=/bin/sh ; argv[]={expected} ; ignore_errors=no ;"
-        if not starts.startswith(prefix) or starts.count("argv[]=") != 1:
-            msg = "The loaded web command differs from its owned integration; it was left unchanged."
-            raise HeinzelError(msg)
-        pid = values.get("MainPID", "")
-        return True, int(pid) if pid.isdigit() and int(pid) > 0 else None
+        return systemd_state(result.returncode, result.stdout, record, str(self.unit), str(self.launcher))
 
     def _control(self, record: dict[str, JsonValue], pid: int, command: str) -> dict[str, JsonValue]:
         content = private_read(self.runtime)
@@ -581,7 +541,7 @@ class WebService(WebRegistration):
                 f"hz ui install --port {transition.record.old['port']}" if action == "migrate" else "hz ui uninstall"
             )
             msg = (
-                f"The web launcher transition is incomplete ({_cause(error)}); its exact recovery fences and user "
+                f"The web launcher transition is incomplete ({cause(error)}); its exact recovery fences and user "
                 f"data were kept. Retry `{command}`."
             )
             raise HeinzelError(msg) from error
@@ -643,27 +603,19 @@ class WebService(WebRegistration):
         loaded, _ = self._manager(new)
         if transition.record.phase != "loaded" or not loaded:
             self._stop_owned(new, fence=transition.require_gates)
-            self._prepare_install(int(str(new["port"])), release=PORT_RELEASE_SECONDS)
+            self._prepare_install(int(str(new["port"])), release=True)
             commands = self._commands().load(str(self.unit))
             for command in commands:
                 transition.require_gates()
                 if (result := self.runner(command)).returncode:
-                    detail = (result.stderr or result.stdout).strip().splitlines()
-                    reason = detail[-1][:300] if detail else f"exit {result.returncode}"
-                    msg = f"The canonical web launcher could not be loaded ({reason})."
+                    msg = f"The canonical web launcher could not be loaded ({manager_reason(result)})."
                     raise HeinzelError(msg)
             if not self._manager(new)[0]:
                 msg = "The manager did not confirm the canonical launcher; its recovery fence remains."
                 raise HeinzelError(msg)
             transition.phase("loaded")
 
-    def _prepare_install(self, port: int, *, release: float = 0.0) -> None:
-        """Check the installation, the desktop session and the port; `release`: seconds a stopped server may hold it.
-
-        Raises:
-            HeinzelError: If the installation, the session or the definition directory can't be trusted.
-            OSError: If the port stays taken.
-        """
+    def _prepare_install(self, port: int, *, release: bool = False) -> None:
         if not self.verify() or not self.executable.is_file():
             msg = "Install and verify the persistent uv tool app before enabling its web service."
             raise HeinzelError(msg)
@@ -673,10 +625,7 @@ class WebService(WebRegistration):
             if session.returncode or session.stdout.strip() != "Aqua" or owner.stdout.strip() != str(self.uid):
                 msg = "Install web availability from your own logged-in desktop session."
                 raise HeinzelError(msg)
-        if release:
-            wait_for_port(port, release, clock=self._clock, sleep=self._sleep)
-        elif (error := port_error(port)) is not None:
-            raise error
+        wait_for_port(port, release=release, clock=self._clock, sleep=self._sleep)
         private_directory(self.directory)
         self.unit.parent.mkdir(parents=True, exist_ok=True)
         # Unit parents are shared configuration, but every physical component must be owned and non-writable by others.
@@ -815,8 +764,7 @@ class WebService(WebRegistration):
             if observed.loaded or observed.ready:
                 return
             # The manager's own words, e.g. a Linux login without a `systemd --user` session, not a readiness timeout.
-            detail = (result.stderr or result.stdout).strip().splitlines()
-            reason = detail[-1][:300] if detail else f"exit {result.returncode}"
+            reason = manager_reason(result)
             msg = f"The service manager could not start the web service ({reason}). Inspect `hz ui status`."
             raise HeinzelError(msg)
 
@@ -982,14 +930,7 @@ class WebService(WebRegistration):
             self._sleep(min(READY_POLL_SECONDS, remaining))
 
     def migrate_from_job(self, generation: str) -> bool:
-        """From the owned web server itself: migrate its own historical launcher, outside its job; True if started.
-
-        An update restarts the web server into the new code under the launcher the old code wrote. When the new code
-        finds that launcher historical (`hz ui status`: "needs migration"), this starts `hz ui install` with the
-        recorded port, outside the job, because stopping the job ends every process in it. That command then stops
-        this server, rewrites the launcher and loads it, so the update needs no command of the person.
-        Nothing starts for another generation (a foreground server, or a job not this one), a pending transition
-        (it names its own command) or a pending installation change.
+        """The owned server of `generation` starts `hz ui install` of its historical launcher (`_self_migration`).
 
         Raises:
             HeinzelError: If the manager is unsupported.
