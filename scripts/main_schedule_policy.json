@@ -334,7 +334,8 @@
       "Run uv run --frozen --no-sync --no-build python scripts/ci_node.py",
       "Select Xcode with the macOS 15 SDK or newer",
       "Run Apple fixtures without skips",
-      "Compile the unsigned Swift Mac Release target"
+      "Compile the unsigned Swift Mac Release target",
+      "Compile the unsigned Swift iOS Release target"
     ],
     "macOS-specific tests": [
       "Install what the tests need, and no more",
@@ -379,5 +380,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "157c29cfcf0c8c0014198aecf6922de692b00f44f40256b57f46589c99fc24cf"
+  "workflow_sha256": "e0dfa9f755b0cbe0917c6917d54eb87bbabad862ec8b272c980a784e853f12b1"
 }

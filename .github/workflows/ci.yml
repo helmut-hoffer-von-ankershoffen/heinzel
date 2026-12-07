@@ -806,7 +806,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: macos-latest
-    timeout-minutes: 10 # apart from macOS-specific tests: together they outran one 10-minute cap
+    timeout-minutes: 15 # apart from macOS-specific tests: together they outran one 10-minute cap; the iOS compile adds minutes
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
     steps:
@@ -832,6 +832,9 @@ jobs:
         run: make test-apple-ci
       - name: Compile the unsigned Swift Mac Release target
         run: make build-apple-ci
+      # TestFlight archives iOS only after the tag; this catches macOS-only code outside #if os(macOS) on the PR.
+      - name: Compile the unsigned Swift iOS Release target
+        run: make build-apple-ios-ci
 
   macos-smoke:
     permissions:

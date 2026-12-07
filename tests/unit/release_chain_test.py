@@ -251,6 +251,7 @@ def test_main_refuses_incomplete_or_nonexecuting_jobs(damage):
         (9, "macOS-specific tests", "Tests that only exercise macOS behaviour (marker macos_specific)"),
         (9, "macOS Apple build", "Run Apple fixtures without skips"),
         (9, "macOS Apple build", "Compile the unsigned Swift Mac Release target"),
+        (9, "macOS Apple build", "Compile the unsigned Swift iOS Release target"),
         (7, "Performance tests", "Run make test-perf"),
         (7, "Plugin template", "Run make template-test AUDIT=1"),
         (
