@@ -792,9 +792,17 @@ jobs:
           DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -version
           DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun --sdk macosx --show-sdk-version
       - run: make notifier # the real-launch tests skip without the built app
+      # The workspace navigation probe needs the Debug Mac app; building it inside the timed session cost 55-205s.
+      - name: Prepare the Debug Mac app outside the timed integration sessions
+        env:
+          UV_NO_SYNC: "1"
+          APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
+        run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
       # Serial on purpose (no -n): the notifier tests share one machine-wide bundle id, and contention must not hit them.
       - name: Tests that only exercise macOS behaviour (marker macos_specific)
         env:
+          # The fixture reuses the prepared Debug app only after verifying it; it never rebuilds it in the session.
+          HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
           UV_NO_SYNC: "1"
           VERBOSE: "1"
         run: make test-macos-specific

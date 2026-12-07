@@ -341,6 +341,7 @@
       "Run uv run --frozen --no-sync --no-build python scripts/ci_node.py",
       "Select Xcode with the macOS 15 SDK or newer",
       "Run make notifier",
+      "Prepare the Debug Mac app outside the timed integration sessions",
       "Tests that only exercise macOS behaviour (marker macos_specific)"
     ],
     "make setup (macos-latest)": [
@@ -379,5 +380,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "157c29cfcf0c8c0014198aecf6922de692b00f44f40256b57f46589c99fc24cf"
+  "workflow_sha256": "eb52d7ba6a892455410ce767a84bbe2932faffc9da61c21127b0d41a785c51f3"
 }
