@@ -528,14 +528,14 @@ jobs:
       - uses: ./.github/actions/setup-uv
         with:
           enable-cache: false
-      - name: Snapshot, verdict and Latest checks against the published release, writing nothing
+      - name: Snapshot, verdict and Latest checks against the newest accepted release, writing nothing
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
-          version="${tag#v}"
-          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p acceptance.json -D "$RUNNER_TEMP/marker"
-          run_id="$(jq -r .acceptance_run "$RUNNER_TEMP/marker/acceptance.json")"
+          picked="$(uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py newest-accepted)"
+          echo "$picked"
+          version="$(sed -n 's/^version=//p' <<< "$picked")"
+          run_id="$(sed -n 's/^acceptance_run=//p' <<< "$picked")"
           attempt="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .run_attempt)"
           gh run download "$run_id" -R "$GITHUB_REPOSITORY" -p 'acceptance-result-*' -D receipts
           snap="$(uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py snapshot --version "$version" --wait 0)"

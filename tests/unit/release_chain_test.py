@@ -1665,3 +1665,70 @@ def test_chain_identity_precedes_pr_open_and_uses_the_real_freeze_jobs_token():
     assert freeze["env"]["GH_TOKEN"] == "${{ github.token }}"
     assert freeze["run"].index("mark-tail") < freeze["run"].index("freeze-sync")
     assert jobs["merge"]["permissions"]["statuses"] == "read"
+
+
+def judged_release(version, accepted, run_id):
+    """A listed final release and its digest-bound marker; accepted None means no marker (its tail is pending)."""
+    if accepted is None:
+        return release(version, marker=False), None
+    snap = {"version": version, "wheel_sha256": WHEEL, "profile_sha256": PROFILE}
+    raw = json.dumps(chain.marker(version, str(run_id), good=accepted, snap=snap)).encode()
+    rel = release(version)
+    rel["assets"][-1]["digest"] = "sha256:" + hashlib.sha256(raw).hexdigest()
+    return rel, raw
+
+
+def judged_reader(monkeypatch, rows, latest):
+    built = {version: judged_release(version, accepted, run_id) for version, accepted, run_id in rows}
+    by_url = {
+        f"https://github.com/{chain.REPOSITORY}/releases/download/v{v}/{chain.MARKER}": raw
+        for v, (_, raw) in built.items()
+    }
+    monkeypatch.setattr(chain, "fetch", lambda url: by_url[url])
+    listed = [rel for rel, _ in built.values()]
+    routes = {"releases": listed, "releases/latest": {"tag_name": f"v{latest}"}}
+    routes |= {f"releases/tags/v{v}": rel for v, (rel, _) in built.items()}
+    return reader(routes)
+
+
+def test_the_dry_tail_picks_the_newest_accepted_release_past_absorbed_and_pending_ones(monkeypatch):
+    read = judged_reader(
+        monkeypatch, [("0.9.73", True, 3), ("0.9.76", None, 0), ("0.9.75", False, 5), ("0.9.74", True, 4)], "0.9.75"
+    )
+    version, run_id, lines = chain.newest_accepted(read)
+    assert (version, run_id) == ("0.9.74", 4)
+    assert lines == [
+        "skip v0.9.76: no acceptance marker, its tail is pending",
+        "skip v0.9.75: NOT ACCEPTED (run 5), absorbed by its successor",
+    ]
+
+
+def test_no_accepted_release_or_a_forged_marker_refuses_the_pick(monkeypatch):
+    with pytest.raises(chain.ChainError, match="no listed Core release is accepted"):
+        chain.newest_accepted(judged_reader(monkeypatch, [("0.9.75", False, 5)], "0.9.75"))
+    read = judged_reader(monkeypatch, [("0.9.74", True, 4)], "0.9.74")
+    monkeypatch.setattr(chain, "fetch", lambda _: b'{"accepted": true}')
+    with pytest.raises(chain.ChainError, match="differs from its provider digest"):
+        chain.newest_accepted(read)
+
+
+def test_the_dry_latest_check_accepts_only_an_unaccepted_newer_latest(monkeypatch, capsys):
+    monkeypatch.setattr(chain, "run", lambda *_a, **_k: pytest.fail("a dry Latest check ran a command"))
+    absorbed = judged_reader(monkeypatch, [("0.9.75", False, 5), ("0.9.74", True, 4)], "0.9.75")
+    chain.promote(absorbed, "0.9.74", SNAP | {"version": "0.9.74"}, dry=True)
+    assert "v0.9.75 is Latest and not accepted" in capsys.readouterr().out
+    accepted = judged_reader(monkeypatch, [("0.9.75", True, 5), ("0.9.74", True, 4)], "0.9.75")
+    with pytest.raises(chain.ChainError, match="is accepted and newer"):
+        chain.promote(accepted, "0.9.74", SNAP | {"version": "0.9.74"}, dry=True)
+    with pytest.raises(chain.ChainError, match="newer"):
+        chain.promote(absorbed, "0.9.74", SNAP | {"version": "0.9.74"})
+
+
+def test_the_dry_tail_job_reads_the_newest_accepted_release_not_latest():
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/release-chain.yml").read_text())["jobs"]
+    script = jobs["dry-tail"]["steps"][-1]["run"]
+    assert "scripts/release_chain.py newest-accepted" in script
+    assert "releases/latest" not in script
+    assert jobs["dry-tail"]["permissions"] == {"contents": "read", "actions": "read"}

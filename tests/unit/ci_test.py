@@ -162,7 +162,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
         "newest() {": "waits for Release tag and Publish, dispatching the tag only if the merge did not",
         'id="$(gh api --method POST': "starts the exact tail on main and uses the run ID returned by its dispatch",
-        'tag="$(gh api': "reads the newest accepted release for the dry run's tail checks",
+        'picked="$(uv run': "reads the newest accepted release for the dry run's tail checks",
     },
     "release-tail.yml": {
         '[[ "$VERSION" =~': "refuses a tail off main, of no X.Y.Z, or of a release that is not published",
