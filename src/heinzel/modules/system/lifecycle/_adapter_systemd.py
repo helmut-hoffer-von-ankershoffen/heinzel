@@ -5,6 +5,7 @@ exactly as the service ran them before (the ServiceManager port's systemd half, 
 """
 
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 MANAGER = "systemctl"
 """The program name the service looks up."""
@@ -47,3 +48,10 @@ class SystemdWebCommands:
     def stop_state(self) -> list[str] | None:
         """`systemctl --user show <unit> --property=ActiveState,MainPID`."""
         return [*self.base(), "show", self.unit, "--property=ActiveState,MainPID"]
+
+    def outside_job(self, command: list[str]) -> list[str]:
+        """`systemd-run --user --scope --quiet <command>`: its own scope, so stopping the unit's cgroup spares it.
+
+        A scope runs the command in place, with this process's environment (the launcher's profile).
+        """
+        return [str(PurePosixPath(self.executable).with_name("systemd-run")), "--user", "--scope", "--quiet", *command]

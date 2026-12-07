@@ -16,6 +16,7 @@ from heinzel.services.core._activity import sampling
 
 if TYPE_CHECKING:
     from heinzel.heads.web._auto_update import AutoUpdater
+    from heinzel.heads.web._supervision import WebPublication
     from heinzel.kernel._head_view import HeadKernel
 else:
     from heinzel.kernel import _kernel
@@ -55,6 +56,21 @@ def free_socket(host: str, port: int) -> socket.socket:
         sock.close()
         raise
     return sock
+
+
+def _publish(
+    publication: "WebPublication",
+    kernel: "HeadKernel",
+    supervised: str | None,
+    *,
+    announce: Callable[[str], None],
+    browser: bool,
+) -> None:
+    """Publish the started server; the owned job's server then has a launcher the old code wrote migrated."""
+    publication.publish(announce, browser=browser)
+    if supervised is not None and publication.control is not None:
+        # An update restarted this server under the launcher the old code wrote: migrate it now.
+        _head().migrate_own_launcher(kernel, supervised)
 
 
 def session_url(port: int, token: str, base: str | None) -> str:
@@ -151,7 +167,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         while not server.started and not server.should_exit:
             web.threading.Event().wait(0.05)
         if server.started:
-            publication.publish(announce, browser=browser)
+            _publish(publication, kernel, supervised, announce=announce, browser=browser)
 
     web.threading.Thread(target=when_started, daemon=True).start()
     updater: AutoUpdater = app.state.auto_update
