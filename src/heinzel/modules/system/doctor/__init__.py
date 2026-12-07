@@ -262,7 +262,7 @@ def continuity_checks(kernel: Kernel) -> list[Check]:
             status=Status.DEGRADED,
             detail=f"the installed tool in {installation.prefix} differs from the state hz last verified, or a change "
             "left its unfinished marker; changes to the daemon and the web service are refused",
-            fix="Repair it step by step: `hz system doctor fix`",
+            fix="Run `hz system doctor fix`",
         )
     ]
 

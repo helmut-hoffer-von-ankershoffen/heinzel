@@ -476,7 +476,7 @@ def test_health_explains_a_registered_daemon_whose_program_is_gone(make, bin_dir
     (service.state_dir / "install.json").unlink()
     [check, *_] = service.health()
     assert (check.name, check.status) == ("daemon", Status.DEGRADED)
-    assert check.fix == "Repair it step by step: `hz system doctor fix` (`--dry-run` shows the plan first)"
+    assert check.fix == "Run `hz system doctor fix`; `--dry-run` shows its plan first"
 
 
 def test_health_flags_a_daemon_that_stopped_ticking(make, jobs):

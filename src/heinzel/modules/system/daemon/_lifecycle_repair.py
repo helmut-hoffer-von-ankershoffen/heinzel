@@ -84,7 +84,7 @@ class LifecycleRepair:
                 "Run `hz system daemon uninstall`, then `hz system daemon install` to activate this owned profile; "
                 "pause state is retained"
             )
-        return "Repair it step by step: `hz system doctor fix`; pause state is retained"
+        return "Run `hz system doctor fix`; pause state is retained"
 
     def _load_one(self, command: list[str]) -> None:
         """Run one registration change; a refusal names the manager's words and the fix (`require_manager_change`)."""

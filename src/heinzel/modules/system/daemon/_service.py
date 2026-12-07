@@ -1039,7 +1039,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     name="daemon",
                     status=Status.DEGRADED,
                     detail="the service files or manager identity are not verified for this selected profile",
-                    fix="Repair it step by step: `hz system doctor fix` (`--dry-run` shows the plan first)",
+                    fix="Run `hz system doctor fix`; `--dry-run` shows its plan first",
                 )
             ]
         elif not status.loaded:
