@@ -4,17 +4,17 @@ The machine: a stale continuity marker, an abandoned mutation gate, a daemon lau
 allows Heinzel in the background, and a historical web launcher. The real continuity check and walk run over fakes.
 """
 
-import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from typer.testing import CliRunner
 
-from heinzel.heads.cli import _setup, build
+from heinzel.kernel import ScriptedPrompter
 from heinzel.kernel._lifecycle_repair import LifecycleRepair, NeedsPersonError, PersonAction, RepairFinding
+from heinzel.modules.system import doctor
 from heinzel.modules.system._repair import CONTINUITY, DAEMON, GATES, WEB, Continuity
 from heinzel.modules.system.doctor import _repair_walk
+from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
 
@@ -101,30 +101,27 @@ def notebook(make_kernel, tmp_path, monkeypatch):
     return SimpleNamespace(machine=machine, kernel=kernel, opened=opened)
 
 
-def hz(kernel, *args, stdin=None):
-    result = CliRunner().invoke(build(kernel), ["system", "doctor", "fix", *args], input=stdin)
-    return result.exit_code, result.output
-
-
-def test_the_notebook_sequence_is_repaired_step_by_step_in_a_terminal(notebook, monkeypatch):
-    monkeypatch.setattr(_setup, "has_terminal", lambda: True)
+def test_the_notebook_sequence_is_repaired_step_by_step_in_a_terminal(notebook):
     # Enter is yes: gates, marker, restart (refused: the person acts, Enter), restart again, web.
-    _code, output = hz(notebook.kernel, stdin="\n" * 8)
-    said = " ".join(output.split())
+    prompter = ScriptedPrompter([""] * 8)
+    report = doctor.fix(notebook.kernel, prompter)
+    said = " ".join(prompter.transcript)
+    assert [step.outcome for step in report.steps] == ["fixed"] * 4
+    assert report.support is None
     assert notebook.machine.done == ["recovered", "restarted", "migrated"]
     assert notebook.opened == ["x-pane"]
     assert not (notebook.machine.prefix / ".heinzel-startup-pending").exists()
     assert "Fix: Recover it? [Y/n]" in said
     assert "Only you can do this: Turn on Heinzel under Allow in the Background." in said
     assert "Press Enter when you are done" in said
-    assert "Paste this to support" not in said
 
 
-def test_without_a_terminal_only_automatic_fixes_run_and_the_person_step_is_reported(notebook, monkeypatch):
-    monkeypatch.setattr(_setup, "has_terminal", lambda: False)
-    code, output = hz(notebook.kernel, "--json")
-    assert code == 1
-    steps = {step["check"]: step for step in json.loads(output)["steps"]}
+def test_without_a_terminal_only_automatic_fixes_run_and_the_person_step_is_reported(notebook):
+    result = operate("cli", notebook.kernel, "system.doctor.fix")
+    assert result.status == 1
+    payload = result.payload
+    assert isinstance(payload, dict)
+    steps = {step["check"]: step for step in payload["steps"]}
     assert {name: step["outcome"] for name, step in steps.items()} == {
         GATES: "fixed",
         CONTINUITY: "fixed",
@@ -132,13 +129,19 @@ def test_without_a_terminal_only_automatic_fixes_run_and_the_person_step_is_repo
         WEB: "fixed",
     }
     assert "Allow in the Background" in steps[DAEMON]["detail"]
-    assert "Operation not permitted, exit 1" in json.loads(output)["support"]
+    assert "Operation not permitted, exit 1" in payload["support"]
     assert notebook.opened == []
 
 
-def test_a_dry_run_changes_nothing(notebook, monkeypatch):
-    monkeypatch.setattr(_setup, "has_terminal", lambda: True)
-    _code, output = hz(notebook.kernel, "--dry-run", "--json")
-    assert [step["outcome"] for step in json.loads(output)["steps"]] == ["planned"] * 4
+def test_a_dry_run_changes_nothing(notebook):
+    result = operate("cli", notebook.kernel, "system.doctor.fix", dry_run=True)
+    assert isinstance(result.payload, dict)
+    assert [step["outcome"] for step in result.payload["steps"]] == ["planned"] * 4
     assert notebook.machine.done == []
     assert (notebook.machine.prefix / ".heinzel-startup-pending").exists()
+
+
+def test_only_the_command_line_offers_it(notebook):
+    for head in ("mcp", "api"):
+        with pytest.raises(OperationNotExposedError):
+            operate(head, notebook.kernel, "system.doctor.fix")

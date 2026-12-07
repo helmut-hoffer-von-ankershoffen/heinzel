@@ -102,7 +102,7 @@ def systemd_state(
 
 
 def launchd_state(stdout: str, record: dict[str, JsonValue] | None, unit: str) -> tuple[bool, int | None]:
-    """Whether `launchctl print` names the exact owned job loaded, and its process.
+    """Whether the manager's `print` answer names the exact owned job loaded, and its process.
 
     Raises:
         HeinzelError: If the loaded job is unowned or differs from its owned integration.

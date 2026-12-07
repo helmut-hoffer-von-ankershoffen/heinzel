@@ -57,7 +57,7 @@ class LifecycleRepair:
     """The ordered checks of the parts the doctor can repair, each with its name and a look at the machine."""
 
     checks: tuple[tuple[str, Callable[[], RepairFinding | None]], ...]
-    needs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    needs: Mapping[str, tuple[str, ...]] = field(default_factory=dict[str, tuple[str, ...]])
     """For a check, the earlier checks that must end healthy or fixed first; else it is `blocked-by` them."""
 
 
