@@ -35,6 +35,6 @@ def _service(observed: WebStatus, installed: str) -> Check:
             name=name,
             status=Status.DEGRADED,
             detail=f"the web service serves {observed.version}, but {installed} is installed",
-            fix="Run `hz system doctor fix`; it restarts the server into the installed version",
+            fix="Run `hz system doctor fix` (or `hz ui restart`) to restart it into the installed version",
         )
     return Check(name=name, status=Status.UP, detail=f"pid {observed.pid} on port {observed.port} serves {installed}")

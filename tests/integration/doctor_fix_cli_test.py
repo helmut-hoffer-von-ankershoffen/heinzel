@@ -145,3 +145,24 @@ def test_only_the_command_line_offers_it(notebook):
     for head in ("mcp", "api"):
         with pytest.raises(OperationNotExposedError):
             operate(head, notebook.kernel, "system.doctor.fix")
+
+
+def test_the_text_report_names_each_outcome_and_the_support_summary(notebook):
+    from rich.console import Console
+
+    from heinzel.kernel import Prompter
+
+    console = Console(width=200, record=True, color_system=None)
+    console.print(doctor._render_fix(doctor.fix(notebook.kernel, Prompter())))
+    said = " ".join(console.export_text().split())
+    assert "Repair" in said
+    assert "needs you" in said
+    assert "Paste this to support" in said
+
+
+def test_the_system_module_lists_the_checks_in_the_order_they_hold_each_other(make_kernel):
+    from heinzel.modules.system._repair import lifecycle_repair
+
+    repair = lifecycle_repair(make_kernel(builtins=True))
+    assert [name for name, _look in repair.checks] == [GATES, CONTINUITY, DAEMON, WEB]
+    assert repair.needs == {CONTINUITY: (GATES,), DAEMON: (GATES, CONTINUITY), WEB: (CONTINUITY,)}

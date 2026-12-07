@@ -330,3 +330,29 @@ def test_without_a_terminal_the_reinstall_is_reported(tmp_path):
     [step] = Walk(Prompter(), dry_run=False, guided=False).run(repair)
     assert step.outcome == "needs-you"
     assert "uvx --from heinzel@latest hz-install" in step.detail
+
+
+# The doctor's continuity row
+
+
+@pytest.mark.parametrize(
+    ("files", "matches", "rows"),
+    [
+        ((), False, 0),  # `uv tool install` or a fresh test install: hz never recorded it
+        ((".heinzel-startup-state",), True, 0),
+        ((".heinzel-startup-state",), False, 1),  # changed outside hz
+        ((".heinzel-startup-pending",), False, 1),  # a change left its marker
+    ],
+)
+def test_the_continuity_row_is_degraded_only_for_a_recorded_tool_that_differs(tmp_path, files, matches, rows):
+    from heinzel import Status
+    from heinzel.modules.system import doctor
+
+    for name in files:
+        (tmp_path / name).write_text("")
+    installation = SimpleNamespace(prefix=tmp_path, is_tool=True, startup_state_matches=lambda: matches)
+    kernel = SimpleNamespace(resolve=lambda _type: installation)
+    checks = doctor.continuity_checks(kernel)
+    assert len(checks) == rows
+    if rows:
+        assert (checks[0].status, checks[0].fix) == (Status.DEGRADED, "Run `hz system doctor fix`")

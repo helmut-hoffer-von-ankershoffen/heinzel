@@ -21,6 +21,10 @@ from heinzel.modules.system.doctor import _repair_walk as fixing
 from heinzel.spec._activity import WINDOWS, ActivityReport
 
 MINIMUM_PYTHON = (3, 15)
+STARTUP_STATE = ".heinzel-startup-state"
+"""The record of the installed tool hz last verified (`Installation.record_startup_state`)."""
+STARTUP_PENDING = ".heinzel-startup-pending"
+"""The marker of an installation change that has not finished."""
 
 module = Module("doctor", "Check that Heinzelmännchen and its modules are healthy.")
 
@@ -249,10 +253,16 @@ def core(kernel: Kernel, settings: Settings) -> list[Check]:
 
 
 def continuity_checks(kernel: Kernel) -> list[Check]:
-    """`installation continuity`, only when the tool differs from its last verified state: hz then refuses changes."""
+    """`installation continuity`, only when the tool differs from a state hz recorded, or a change left its marker.
+
+    A tool hz never recorded (installed by `uv tool install`, or a fresh test install) is not a finding here: nothing
+    it verified changed. The standard installer records the state.
+    """
     try:
         installation = kernel.resolve(Installation)
-        if not installation.is_tool or installation.startup_state_matches():
+        prefix = installation.prefix
+        recorded = any(os.path.lexists(prefix / name) for name in (STARTUP_STATE, STARTUP_PENDING))
+        if not installation.is_tool or not recorded or installation.startup_state_matches():
             return []
     except (HeinzelError, OSError):
         return []
