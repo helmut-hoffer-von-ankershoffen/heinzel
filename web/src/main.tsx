@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@/App";
 import { dropStaleDevice, dropStaleSession, pairDevice } from "@/api/device";
-import { adoptToken, deviceToken, sessionToken } from "@/api/token";
+import { adoptToken, deviceToken, followTokenLinks, sessionToken } from "@/api/token";
 import { MenuBarSurface, menuBarMode, menuBarSurface } from "@/layout/MenuBarCalendar";
 import { applyTheme } from "@/layout/theme";
 import { captureInstallPrompt } from "@/pwa/install";
@@ -20,6 +20,8 @@ if (surface) {
   // The Mac panel names its own mode (it follows macOS) and wants an opaque page; the Electron panel keeps its material.
   const mode = surface === "calendar" ? menuBarMode() : null;
   applyTheme(mode ?? undefined);
+  // The Mac window keeps its page and loads it again with a fresh token: only the fragment changes, so reload here.
+  followTokenLinks();
   adoptToken();
   // The app's splash never belongs to the panel.
   document.getElementById("splash")?.remove();
@@ -47,12 +49,7 @@ async function startApp() {
   window.addEventListener("load", () => void registerServiceWorker());
   // A new `#token=…` (e.g. after `hz ui` restarted) replaces the stored one and starts the app afresh. Registered before
   // anything awaits, so a link arriving meanwhile is not missed.
-  window.addEventListener("hashchange", () => {
-    if (new URLSearchParams(window.location.hash.replace(/^#/, "")).has("token")) {
-      adoptToken();
-      window.location.reload();
-    }
-  });
+  followTokenLinks();
   let session = adoptToken();
   // With the link `hz ui` opened, pair this browser once, so the app reopens from the Dock without one (ADR 0046); the
   // splash says "Signing you in…" meanwhile.
