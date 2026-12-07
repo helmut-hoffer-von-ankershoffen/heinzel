@@ -7,15 +7,17 @@ from socket import gethostname
 from typing import Annotated
 
 from pydantic import BaseModel, Field
-from rich.console import RenderableType
+from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
 from heinzel import Check, HealthLet, HeinzelError, Kernel, Module, Settings, Status, WidgetViews, __version__
-from heinzel.kernel import ReleaseCache
+from heinzel.kernel import Installation, Prompter, ReleaseCache
+from heinzel.kernel._lifecycle_repair import LifecycleRepair
 from heinzel.kernel.install._tool_python import PythonNeed, managed_root
 from heinzel.kernel.install._uv_locate import find_uv
 from heinzel.modules.system.doctor import _activity
+from heinzel.modules.system.doctor import _repair_walk as fixing
 from heinzel.spec._activity import WINDOWS, ActivityReport
 
 MINIMUM_PYTHON = (3, 15)
@@ -74,6 +76,84 @@ def doctor(kernel: Kernel) -> HealthReport:
             checks[record.qualname] = [Check(name="checks", status=Status.DOWN, detail=f"{type(exc).__name__}: {exc}")]
     statuses = [check.status for group in checks.values() for check in group]
     return HealthReport(status=max(statuses, key=ORDER.index, default=Status.UP), checks=checks)
+
+
+class FixReport(BaseModel):
+    """What `hz system doctor fix` found and did, check by check, and the doctor's report afterwards."""
+
+    dry_run: bool = Field(description="Whether it only said what it would do.")
+    guided: bool = Field(description="Whether a person answered at a terminal, step by step.")
+    steps: list[fixing.FixStep] = Field(description="Each repairable check, in order, with what was done.")
+    support: str | None = Field(
+        default=None, description="When something is not fixed: a short summary to paste to support."
+    )
+    health: HealthReport = Field(description="The doctor's report after the repair.")
+
+
+def _render_fix(report: FixReport) -> RenderableType:
+    marks = {
+        "healthy": "[green]✔ healthy[/green]",
+        "fixed": "[green]✔ fixed[/green]",
+        "planned": "[cyan]→ planned[/cyan]",
+        "declined": "[yellow]▲ declined[/yellow]",
+        "needs-you": "[yellow]▲ needs you[/yellow]",
+        "failed": "[red]✖ failed[/red]",
+        "blocked-by": "[yellow]▲ blocked[/yellow]",
+    }
+    table = Table(title="Repair (dry run: nothing changed)" if report.dry_run else "Repair")
+    for column in ("Check", "Outcome", "Found", "Fix", "Detail"):
+        table.add_column(column, overflow="fold")
+    for step in report.steps:
+        table.add_row(Text(step.check), marks[step.outcome], Text(step.found), Text(step.action), Text(step.detail))
+    parts: list[RenderableType] = [table]
+    if report.support:
+        parts.append(Text(f"Not everything is fixed. Paste this to support:\n{report.support}"))
+    parts.append(_render(report.health))
+    return Group(*parts)
+
+
+def _fix_exit_code(report: FixReport) -> int:
+    return 1 if any(step.outcome in fixing.UNFINISHED for step in report.steps) else _exit_code(report.health)
+
+
+@module.operation(
+    name="fix",
+    read_only=False,
+    heads={"cli"},
+    render=_render_fix,
+    exit_code=_fix_exit_code,
+    audience="everyday",
+    agents="approve",
+)
+def fix(
+    kernel: Kernel,
+    prompter: Prompter,
+    *,
+    dry_run: Annotated[bool, Field(description="Only say what is wrong and what each fix would do.")] = False,
+    yes: Annotated[
+        bool,
+        Field(description="Don't ask: apply only the automatic fixes, which remove doubt and never change software."),
+    ] = False,
+) -> FixReport:
+    """Repair the installation, the daemon and the web service; in a terminal it guides you step by step.
+
+    It walks the checks in order: the daemon's lifecycle gates (left by a change that did not finish), the
+    installation's continuity record, the daemon's load (a label launchd keeps disabled, a daemon not loaded), and
+    the web launcher (an older one to migrate, a migration to finish). For each problem it says what is wrong and what
+    the fix does, asks (Enter is yes), runs it and looks again. Where only you can act, such as allowing Heinzel in the
+    background in System Settings or reinstalling a tool changed outside hz, it says what to do, opens the page and
+    waits. It never touches your data, and it is safe to run again. Without a terminal or with `--yes` it applies
+    only the automatic fixes and reports the rest. Only the command line offers it, since it may wait for you.
+    """
+    guided = prompter.interactive and not yes and not dry_run
+    steps = (
+        fixing.Walk(prompter, dry_run=dry_run, guided=guided).run(kernel.resolve(LifecycleRepair))
+        if kernel.provides(LifecycleRepair)
+        else []
+    )
+    return FixReport(
+        dry_run=dry_run, guided=guided, steps=steps, support=fixing.support_summary(steps), health=doctor(kernel)
+    )
 
 
 @module.operation(render=_activity.render, heads={"cli", "mcp", "api", "web"}, audience="expert")
@@ -152,6 +232,7 @@ def core(kernel: Kernel, settings: Settings) -> list[Check]:
         for section, model in kernel.settings_of()
         for key in kernel.config.project_keys(section, type(model).ignored_in_project)
     )
+    checks.extend(continuity_checks(kernel))
     checks.append(release_check(settings))
     checks.append(activity_check(settings))
     for name, directory in (("data_dir", settings.data_dir), ("cache_dir", settings.cache_dir)):
@@ -165,6 +246,25 @@ def core(kernel: Kernel, settings: Settings) -> list[Check]:
             )
         )
     return checks
+
+
+def continuity_checks(kernel: Kernel) -> list[Check]:
+    """`installation continuity`, only when the tool differs from its last verified state: hz then refuses changes."""
+    try:
+        installation = kernel.resolve(Installation)
+        if not installation.is_tool or installation.startup_state_matches():
+            return []
+    except (HeinzelError, OSError):
+        return []
+    return [
+        Check(
+            name="installation continuity",
+            status=Status.DEGRADED,
+            detail=f"the installed tool in {installation.prefix} differs from the state hz last verified, or a change "
+            "left its unfinished marker; changes to the daemon and the web service are refused",
+            fix="Repair it step by step: `hz system doctor fix`",
+        )
+    ]
 
 
 def activity_check(settings: Settings) -> Check:
@@ -230,4 +330,4 @@ def release_check(settings: Settings) -> Check:
     return Check(name="release", status=Status.UP, detail=detail, fix="" if cache.latest else "hz system release")
 
 
-__all__ = ["HealthReport", "module"]
+__all__ = ["HealthReport", "Installation", "module"]

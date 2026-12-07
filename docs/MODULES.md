@@ -398,6 +398,7 @@ Check that Heinzelmännchen and its modules are healthy.
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
 | Run every module's health checks; exits with 1 if anything is down. | `hz system doctor` | `system_doctor` | `GET /system/doctor` | `GET /api/system/doctor` |  |  |
+| Repair the installation, the daemon and the web service; in a terminal it guides you step by step. | `hz system doctor fix` | — | — | — | yes |  |
 | Show where the long-lived hz processes spend their CPU time, by connector, job, area and head. | `hz system doctor activity` | `system_doctor_activity` | `GET /system/doctor/activity` | `GET /api/system/doctor/activity` |  | expert |
 
 Health checks: reported by `hz system doctor`.

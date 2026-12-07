@@ -16,6 +16,7 @@ from pathlib import Path
 
 from heinzel import HeinzelError
 from heinzel.kernel import ProcessOutcome
+from heinzel.kernel._lifecycle_repair import NeedsPersonError, PersonAction
 from heinzel.modules.system.daemon._units import LABEL
 
 MAX_SERVICE_MANAGER_OUTPUT = 1_000_000
@@ -180,6 +181,7 @@ def launchctl_records(output: str) -> dict[str, str] | None:
 
 LAUNCHCTL = "/bin/launchctl"
 LOGIN_ITEMS = "System Settings > General > Login Items & Extensions"
+LOGIN_ITEMS_PANE = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
 
 
 def manager_words(result: subprocess.CompletedProcess[str]) -> str:
@@ -193,15 +195,37 @@ def launchd_disabled(output: str) -> bool:
     return re.search(rf'(?m)^\s*"{re.escape(LABEL)}" => (disabled|true)\s*$', output) is not None
 
 
+BOOTOUT_SECONDS = 10.0
+"""How long a bootout may take to finish: launchd returns before the job has gone."""
+BOOTOUT_POLL_SECONDS = 0.2
+
+
+def booted_out(
+    run: Callable[[list[str]], subprocess.CompletedProcess[str]],
+    service: str,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Wait until launchd no longer lists `service` (`launchctl print` fails); False if it still does in time."""
+    deadline = clock() + BOOTOUT_SECONDS
+    while run([LAUNCHCTL, "print", service]).returncode == 0:
+        if clock() >= deadline:
+            return False
+        sleep(BOOTOUT_POLL_SECONDS)
+    return True
+
+
 def require_manager_change(run: Callable[[list[str]], subprocess.CompletedProcess[str]], command: list[str]) -> None:
     """Run one change of the daemon's registration; a refusal names the manager's own words and the fix.
 
-    A launchd `bootstrap` of a label that is still loaded (its bootout had not finished) is booted out and asked once
-    more. A label launchd keeps disabled names `launchctl enable`; another refusal names the Login Items switch, where
-    macOS blocks a background item by policy.
+    A launchd `bootstrap` of a label that is still loaded (its bootout had not finished) is booted out, awaited until
+    launchd no longer lists it, and asked once more. A label launchd keeps disabled names `launchctl enable`; another
+    refusal names the Login Items switch, where macOS blocks a background item by policy.
 
     Raises:
         HeinzelError: If the manager refuses the change.
+        NeedsPersonError: If launchd refuses a load in a way only the person can fix (Login Items).
     """
     result = run(command)
     if result.returncode == 0:
@@ -214,6 +238,9 @@ def require_manager_change(run: Callable[[list[str]], subprocess.CompletedProces
     service = f"{domain}/{LABEL}"
     if run([LAUNCHCTL, "print", service]).returncode == 0:
         stopped = run([LAUNCHCTL, "bootout", service])
+        if stopped.returncode == 0 and not booted_out(run, service):
+            msg = f"launchd still lists the daemon {BOOTOUT_SECONDS:g} seconds after its bootout ({words})."
+            raise HeinzelError(msg)
         retry = run(command) if stopped.returncode == 0 else stopped
         if retry.returncode == 0:
             return
@@ -225,4 +252,9 @@ def require_manager_change(run: Callable[[list[str]], subprocess.CompletedProces
             f"launchd refused to load the daemon ({words}). If {LOGIN_ITEMS} does not allow Heinzel in the "
             "background, allow it there (macOS blocks a background item by policy), then retry."
         )
+        where = (
+            f'Open {LOGIN_ITEMS}, find Heinzel (or hz) under "Allow in the Background" and turn it on. If the '
+            "switch is greyed out, your organization manages it: ask your IT administrator to allow it."
+        )
+        raise NeedsPersonError(msg, PersonAction(where, LOGIN_ITEMS_PANE))
     raise HeinzelError(msg)

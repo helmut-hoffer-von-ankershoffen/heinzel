@@ -179,6 +179,27 @@ The first `add` previews. Check the source and compatibility, then confirm. Some
 | A private plugin cannot be found | Run `gh auth login` using an account allowed to read its repository. |
 | You want exact command options | Use `hz --help` and the [CLI reference](../CLI_REFERENCE.md). |
 
+### The daemon or the web service refuses after an update
+
+When `hz system doctor` reports **installation continuity**, or `hz system daemon restart` or `hz ui install` refuses,
+run `hz system doctor fix` in a terminal. It walks four checks in order, because each one can hold the next:
+
+1. **Daemon gates.** A change that did not finish left a gate. An abandoned installation change is recovered the way hz
+   does after a crash, with a receipt. Other gates are never removed automatically; it names the next step.
+2. **Installation continuity.** A stale unfinished marker is removed when the tool matches its verified record. A tool
+   changed outside hz (for example by `uv tool` by hand) needs a reinstall: it shows the commands in their order
+   (stop the daemon, `uvx --from heinzel@latest hz-install`, `hz system daemon restart`, `hz ui install --port N`),
+   waits for you and looks again. Your plugins, settings and data are kept.
+3. **Daemon load.** A label launchd keeps disabled is enabled; a daemon that is not loaded is restarted. When macOS
+   blocks it by policy, it opens **System Settings > General > Login Items & Extensions**, says which switch to turn on
+   and waits for you.
+4. **Web launcher.** An older launcher is migrated and an unfinished migration is finished.
+
+For each problem it says what is wrong and what the fix does, asks (Enter is yes), runs it and looks again. A check
+whose prerequisite is not fixed is reported as blocked. `--dry-run` shows the plan without changing anything. Without a
+terminal, or with `--yes`, it applies only the automatic fixes and reports the rest. When something stays broken, it
+prints a short summary (versions, the failing check and the service manager's words and exit code) to paste to support.
+
 ### Install or remove the desktop app
 
 `hz app install` installs the managed desktop app into your user Applications folder (`~/Applications`, not the system

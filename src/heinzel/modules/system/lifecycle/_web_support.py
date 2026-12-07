@@ -1,16 +1,25 @@
 """Small pieces of the web service: the reason behind a failure, the manager's own words, a detached start."""
 
+import os
+import plistlib
+import re
 import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from pydantic import JsonValue
 
-from heinzel import HeinzelError
+from heinzel import HeinzelError, __version__
 from heinzel._adapter_system import SYSTEM_RUNNER
+from heinzel.kernel import HeadRefresh
+from heinzel.kernel._lifecycle_repair import RepairFinding
+from heinzel.modules.system.lifecycle._web_models import WebStatus
 
 REASON_LIMIT = 300
+UNANSWERED = "The owned job has not reported a matching ready web server."
+"""`WebStatus.problem` of a loaded job whose server does not answer on its control channel."""
+WEB_CHECK = "web launcher"
 
 
 class Verified(Protocol):
@@ -90,3 +99,99 @@ def systemd_state(
         raise HeinzelError(msg)
     pid = values.get("MainPID", "")
     return True, int(pid) if pid.isdigit() and int(pid) > 0 else None
+
+
+def launchd_state(stdout: str, record: dict[str, JsonValue] | None, unit: str) -> tuple[bool, int | None]:
+    """Whether `launchctl print` names the exact owned job loaded, and its process.
+
+    Raises:
+        HeinzelError: If the loaded job is unowned or differs from its owned integration.
+    """
+    if record is None:
+        msg = "An unowned web service is loaded; it was left unchanged."
+        raise HeinzelError(msg)
+    paths = re.findall(r"(?m)^\s*path = (.+)$", stdout)
+    expected = plistlib.loads(str(record["content"]).encode())["ProgramArguments"]
+    programs = re.findall(r"(?m)^\s*program = (.+)$", stdout)
+    match = re.search(r"(?ms)^\s*arguments = \{\n(.*?)^\s*\}", stdout)
+    arguments = [line.strip() for line in match[1].splitlines()] if match else []
+    if paths != [unit] or programs != ["/bin/sh"] or arguments != expected:
+        msg = "The loaded web job differs from its owned integration; it was left unchanged."
+        raise HeinzelError(msg)
+    pids = re.findall(r"(?m)^\s*pid = ([1-9]\d*)$", stdout, flags=re.ASCII)
+    return True, int(pids[0]) if len(pids) == 1 else None
+
+
+class Repairable(Protocol):
+    """What `web_finding` uses of the web service."""
+
+    def historical_record(self, record: dict[str, JsonValue] | None, /, *, content: bool = True) -> bool: ...
+    def install(self, port: int) -> object: ...
+    def uninstall(self) -> object: ...
+    def status(self) -> WebStatus: ...
+    def refresh(self, target: str) -> HeadRefresh: ...
+
+
+class Journal(Protocol):
+    """What `web_finding` reads of a pending launcher transition."""
+
+    path: Path
+
+    def load(self) -> Any: ...  # noqa: ANN401 - the transition's own record type, read for its kind and old port
+
+
+def web_finding(record: dict[str, JsonValue] | None, service: Repairable, transition: Journal) -> RepairFinding | None:
+    """An unfinished launcher transition (finished by its own command) or a historical launcher (migrated)."""
+    if os.path.lexists(transition.path):
+        pending = transition.load()
+        port = int(str(pending.old["port"]))
+        migrate = pending.kind == "web-launcher-migrate"
+        return RepairFinding(
+            check=WEB_CHECK,
+            problem="A change of the web launcher stopped half way; its recovery fences hold every installation "
+            "change until it finishes.",
+            action=f"Finish it: hz ui install --port {port}" if migrate else "Finish it: hz ui uninstall",
+            apply=(lambda: _done(service.install(port), "finished the launcher migration"))
+            if migrate
+            else (lambda: _done(service.uninstall(), "finished the launcher retirement")),
+            automatic=True,
+        )
+    if record is not None and service.historical_record(record):
+        port = int(str(record["port"]))
+        return RepairFinding(
+            check=WEB_CHECK,
+            problem="The web launcher was written by an earlier hz; the web service needs it migrated.",
+            action=f"Migrate it: hz ui install --port {port}",
+            apply=lambda: _done(service.install(port), f"migrated the web launcher on port {port}"),
+            automatic=True,
+        )
+    return None if record is None else _stale_finding(service)
+
+
+def _stale_finding(service: Repairable) -> RepairFinding | None:
+    """A web server that serves an older version than the installed one, or is loaded but does not answer."""
+    status = service.status()
+    if status.ready and status.version != __version__:
+        problem = f"The web server still runs hz {status.version}, but hz {__version__} is installed."
+    elif status.loaded and not status.ready and status.pid is not None and status.problem in {None, UNANSWERED}:
+        problem = f"The web server (pid {status.pid}) is loaded but does not answer."
+    else:
+        return None
+
+    def restart() -> str:
+        refreshed = service.refresh(__version__)
+        if refreshed.status != "verified":
+            raise HeinzelError(refreshed.detail or f"The web server did not restart into hz {__version__}.")
+        return f"restarted the web server into hz {__version__}"
+
+    return RepairFinding(
+        check=WEB_CHECK,
+        problem=problem,
+        action="Restart it through its service manager and wait for the new server to answer",
+        apply=restart,
+        automatic=True,
+    )
+
+
+def _done(_result: object, said: str) -> str:
+    return said

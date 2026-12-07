@@ -15,7 +15,6 @@ __lazy_modules__ = [
 
 import json
 import os
-import plistlib
 import re
 import secrets
 import shutil
@@ -48,6 +47,7 @@ from heinzel.kernel import (
     private_socket_directory,
     private_write,
 )
+from heinzel.kernel._lifecycle_repair import RepairFinding
 from heinzel.kernel._private_control import LIMIT as PRIVATE_CONTROL_LIMIT
 from heinzel.kernel.install._tool_uninstall import owned_file, remove_owned_file
 from heinzel.kernel.install._uv_locate import find_uv
@@ -264,19 +264,7 @@ class WebService(WebRegistration):
                 msg = "The web service label exists but its loaded identity is unknown."
                 raise HeinzelError(msg)
             return False, None
-        if record is None:
-            msg = "An unowned web service is loaded; it was left unchanged."
-            raise HeinzelError(msg)
-        paths = re.findall(r"(?m)^\s*path = (.+)$", result.stdout)
-        expected = plistlib.loads(str(record["content"]).encode())["ProgramArguments"]
-        programs = re.findall(r"(?m)^\s*program = (.+)$", result.stdout)
-        match = re.search(r"(?ms)^\s*arguments = \{\n(.*?)^\s*\}", result.stdout)
-        arguments = [line.strip() for line in match[1].splitlines()] if match else []
-        if paths != [str(self.unit)] or programs != ["/bin/sh"] or arguments != expected:
-            msg = "The loaded web job differs from its owned integration; it was left unchanged."
-            raise HeinzelError(msg)
-        pids = re.findall(r"(?m)^\s*pid = ([1-9]\d*)$", result.stdout, flags=re.ASCII)
-        return True, int(pids[0]) if len(pids) == 1 else None
+        return support.launchd_state(result.stdout, record, str(self.unit))
 
     def _manager_linux(self, record: dict[str, JsonValue] | None) -> tuple[bool, int | None]:
         result = self.runner(self._commands().inspect())
@@ -346,7 +334,7 @@ class WebService(WebRegistration):
                 return result
             result.ready, result.instance, result.version = True, str(live["instance"]), str(live["version"])
         except (OSError, ValueError, HeinzelError):
-            result.problem = "The owned job has not reported a matching ready web server."
+            result.problem = support.UNANSWERED
         return result
 
     def web_facts(self) -> tuple[int, frozenset[str]] | None:
@@ -946,6 +934,12 @@ class WebService(WebRegistration):
         command = [str(self.executable), "ui", "install", "--port", str(record["port"])]
         self._spawn(self._commands().outside_job(command))
         return True
+
+    def repair_finding(self) -> RepairFinding | None:
+        """`hz system doctor fix`: an unfinished launcher transition or a historical launcher, with its fix."""
+        return support.web_finding(
+            self._record(), self, LauncherTransition(self.directory, self.prefix, self.executable)
+        )
 
     @contextmanager
     def removal_guard(self, *, locks: MaintenanceLocks | None = None) -> Generator[WebRemoval]:

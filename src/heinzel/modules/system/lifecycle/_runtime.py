@@ -26,7 +26,9 @@ def _service(observed: WebStatus, installed: str) -> Check:
             name=name,
             status=Status.DEGRADED,
             detail=observed.problem or "the owned web service is installed but not ready",
-            fix="Inspect it: `hz ui status`; `hz ui attach` starts it",
+            fix="Repair it: `hz system doctor fix`"
+            if observed.problem and ("migration" in observed.problem or "transition" in observed.problem)
+            else "Inspect it: `hz ui status`; `hz ui attach` starts it",
         )
     if observed.version != installed:
         return Check(
