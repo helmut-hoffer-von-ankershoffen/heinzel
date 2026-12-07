@@ -485,6 +485,7 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
         required["macOS Apple build"] = (
             "Run Apple fixtures without skips",
             "Compile the unsigned Swift Mac Release target",
+            "Compile the unsigned Swift iOS Release target",
         )
     else:
         required[f"Electron ({runner})"] = (
