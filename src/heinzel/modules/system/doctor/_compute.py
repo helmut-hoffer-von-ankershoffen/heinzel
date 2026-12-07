@@ -14,7 +14,6 @@ from collections import deque
 from collections.abc import Iterable
 from typing import Literal
 
-import psutil
 from pydantic import BaseModel, ConfigDict, Field
 
 Family = Literal["Python", "Graphics and media", "Web content", "Other"]
@@ -153,17 +152,18 @@ def breakdown(history: History, table: Iterable[Row], roots: set[int], window: i
 
 
 def _responsible() -> object | None:
-    if sys.platform != "darwin":
-        return None
-    with contextlib.suppress(OSError, AttributeError):
-        function = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
-        function.restype, function.argtypes = ctypes.c_int, [ctypes.c_int]
-        return function
+    if sys.platform == "darwin":
+        with contextlib.suppress(OSError, AttributeError):
+            function = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
+            function.restype, function.argtypes = ctypes.c_int, [ctypes.c_int]
+            return function
     return None
 
 
 def read_table() -> list[Row]:
     """The process table now; a process that is gone or may not be read is left out."""
+    import psutil  # noqa: PLC0415 - boot and the web head never import psutil (startup_imports_test)
+
     responsible = _responsible()
     rows: list[Row] = []
     for process in psutil.process_iter(["pid", "ppid", "name", "exe", "cpu_times", "create_time"]):
@@ -196,6 +196,8 @@ _history = History()
 
 def current(roots: set[int], window: int) -> ComputeBreakdown | None:
     """The breakdown for the window from the live table; none when the table can't be read."""
+    import psutil  # noqa: PLC0415 - boot and the web head never import psutil (startup_imports_test)
+
     try:
         table = read_table()
     except psutil.Error:
