@@ -8,12 +8,20 @@ from pathlib import Path
 from heinzel.modules.system.lifecycle.api import (
     SUPERVISED_LOG,
     SupervisedWeb,
+    migrate_own_launcher,
     redirect_supervised_log,
     restart_when_settled,
 )
 from heinzel.modules.system.lifecycle.api import WebPublication as _WebPublication
 
-__all__ = ["SUPERVISED_LOG", "SupervisedWeb", "WebPublication", "redirect_supervised_stderr", "restart_when_settled"]
+__all__ = [
+    "SUPERVISED_LOG",
+    "SupervisedWeb",
+    "WebPublication",
+    "migrate_own_launcher",
+    "redirect_supervised_stderr",
+    "restart_when_settled",
+]
 
 
 def redirect_supervised_stderr(log_dir: Path) -> Path | None:

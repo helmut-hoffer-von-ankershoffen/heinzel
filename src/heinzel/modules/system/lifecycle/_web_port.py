@@ -1,0 +1,46 @@
+"""Whether the web job's fixed loopback port is free for it, judged the way the web server binds it.
+
+The server (`heinzel.heads.web._serve.free_socket`) binds a port nothing listens on with SO_REUSEADDR, so the
+connections its predecessor closed (TIME_WAIT: 30 seconds on macOS, 60 on Linux) never keep a restart from the port.
+A plain bind fails on those connections: that is how a launcher migration right after stopping a web server that
+browser tabs had talked to failed until the minute was over.
+"""
+
+import errno
+import socket
+from collections.abc import Callable
+
+HOST = "127.0.0.1"
+POLL_SECONDS = 0.1
+
+
+def port_error(port: int) -> OSError | None:
+    """Why the server could not bind `port` now; None when it could.
+
+    Something listening keeps it busy; connections that only linger after a close do not.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(1.0)
+        if probe.connect_ex((HOST, port)) == 0:
+            return OSError(errno.EADDRINUSE, f"Address already in use: something listens on {HOST}:{port}")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            listener.bind((HOST, port))
+        except OSError as error:
+            return OSError(error.errno, f"{error.strerror or error}: {HOST}:{port}")
+    return None
+
+
+def wait_for_port(port: int, seconds: float, *, clock: Callable[[], float], sleep: Callable[[float], None]) -> None:
+    """Return once the server could bind `port`, waiting up to `seconds` for a stopping process to let it go.
+
+    Raises:
+        OSError: If the port is still taken when the time is over.
+    """
+    deadline = clock() + seconds
+    while (error := port_error(port)) is not None:
+        remaining = deadline - clock()
+        if remaining <= 0:
+            raise error
+        sleep(min(POLL_SECONDS, remaining))
