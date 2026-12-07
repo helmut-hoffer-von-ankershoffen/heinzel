@@ -6,6 +6,8 @@ app's. CPU time over a window is the difference to the oldest process table seen
 each process's average since it started, and the breakdown says it is estimated.
 """
 
+__lazy_modules__ = ["ctypes", "psutil"]
+
 import contextlib
 import ctypes
 import sys
