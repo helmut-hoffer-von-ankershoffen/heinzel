@@ -330,7 +330,7 @@ function DayGroup({
               className="ml-auto inline-flex max-w-[50%] items-center gap-1 truncate rounded-full border px-2 py-0.5 text-[11px] font-normal tracking-normal normal-case"
             >
               <MapPin className="size-3 shrink-0" aria-hidden="true" />
-              <span className="sr-only">{t("calendar.kind.working_location")}:</span>
+              <span className="sr-only">{`${t("calendar.kind.working_location")}: `}</span>
               <span className="truncate">{item.event.title}</span>
             </span>
           ))}
@@ -399,7 +399,7 @@ function EventRow({
         running && "border-primary",
         kind === "focus_time" &&
           "border-muted-foreground/40 bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--color-muted)_6px_8px)] text-muted-foreground",
-        kind === "out_of_office" && "border-destructive bg-destructive/10",
+        kind === "out_of_office" && "border-warn bg-warn/10",
         chosen && "bg-accent/60",
         dim && "text-muted-foreground",
       )}

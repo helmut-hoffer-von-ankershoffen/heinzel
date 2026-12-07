@@ -730,3 +730,41 @@ it("opens the join link outside the app and draws no link for a meeting without 
   const bare = await screen.findByRole("region", { name: /^Selected/ });
   expect(within(bare).queryByRole("button", { name: /^Join/ })).not.toBeInTheDocument();
 });
+
+it("shows focus time, out of office, tasks and birthdays apart from meetings, and the working place in the header", async () => {
+  const join = { conference_url: "https://acme.zoom.us/j/9" };
+  const { container } = agenda([
+    meeting("focus", "Deep work", "2026-11-08T07:00:00Z", "2026-11-08T09:00:00Z", { kind: "focus_time", ...join }),
+    meeting("ooo", "Vacation", "2026-11-07T23:00:00Z", "2026-11-08T23:00:00Z", {
+      all_day: true,
+      kind: "out_of_office",
+    }),
+    meeting("where", "Office · Berlin", "2026-11-07T23:00:00Z", "2026-11-08T23:00:00Z", {
+      all_day: true,
+      kind: "working_location",
+    }),
+    meeting("cake", "Ada Lovelace", "2026-11-07T23:00:00Z", "2026-11-08T23:00:00Z", {
+      all_day: true,
+      kind: "birthday",
+    }),
+    meeting("todo", "Send the report", "2026-11-08T15:00:00Z", "2026-11-08T15:30:00Z", { kind: "task" }),
+    meeting("plan", "Planning", "2026-11-08T09:00:00Z", "2026-11-08T10:00:00Z", { kind: "from_gmail", ...join }),
+  ]);
+  await screen.findByText("Planning");
+  const today = screen.getByRole("heading", { name: /^Today/ });
+  expect(today).toHaveTextContent("Working location: Office · Berlin");
+  const rows = screen.getAllByRole("listitem").filter((row) => row.querySelector(":scope > button[aria-pressed]"));
+  const row = (title: string) => rows.find((item) => item.textContent?.includes(title)) as HTMLElement;
+  expect(rows.some((item) => item.textContent?.includes("Office · Berlin"))).toBe(false);
+  expect(row("Deep work")).toHaveTextContent("Focus time");
+  expect(row("Vacation")).toHaveTextContent("Out of office");
+  expect(row("Ada Lovelace")).toHaveTextContent("Birthday");
+  expect(row("Send the report")).toHaveTextContent(/Due \d/);
+  // Focus time runs right now, yet only a meeting runs, counts down or offers Join.
+  expect(row("Deep work")).not.toHaveTextContent(/Now|left/);
+  expect(within(row("Deep work")).queryByRole("link")).toBeNull();
+  expect(within(row("Planning")).getByRole("link", { name: /^Join/ })).toBeInTheDocument();
+  for (const title of ["Deep work", "Vacation", "Ada Lovelace", "Send the report"])
+    expect(row(title).querySelector("svg[aria-hidden='true']")).not.toBeNull();
+  await expectAccessible(container);
+});

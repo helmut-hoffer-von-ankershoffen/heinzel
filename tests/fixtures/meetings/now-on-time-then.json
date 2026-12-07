@@ -485,6 +485,51 @@
           "title": "Design review",
           "url": "https://calendar.example.com/e/r1",
           "withheld": []
+        },
+        {
+          "id": "k-focus",
+          "title": "Deep work",
+          "start": "2026-12-07T14:55:00Z",
+          "end": "2026-12-07T15:25:00Z",
+          "all_day": false,
+          "kind": "focus_time",
+          "conference_url": "https://meet.example/kind"
+        },
+        {
+          "id": "k-ooo",
+          "title": "Out of office",
+          "start": "2026-12-07T15:00:00Z",
+          "end": "2026-12-07T16:00:00Z",
+          "all_day": false,
+          "kind": "out_of_office",
+          "conference_url": "https://meet.example/kind"
+        },
+        {
+          "id": "k-where",
+          "title": "Office · Berlin",
+          "start": "2026-12-07T00:00:00Z",
+          "end": "2026-12-08T00:00:00Z",
+          "all_day": true,
+          "kind": "working_location",
+          "conference_url": "https://meet.example/kind"
+        },
+        {
+          "id": "k-task",
+          "title": "Send the report",
+          "start": "2026-12-07T14:58:00Z",
+          "end": "2026-12-07T15:00:00Z",
+          "all_day": false,
+          "kind": "task",
+          "conference_url": "https://meet.example/kind"
+        },
+        {
+          "id": "k-cake",
+          "title": "Ada Lovelace",
+          "start": "2026-12-07T00:00:00Z",
+          "end": "2026-12-08T00:00:00Z",
+          "all_day": true,
+          "kind": "birthday",
+          "conference_url": "https://meet.example/kind"
         }
       ],
       "excluded": [],
