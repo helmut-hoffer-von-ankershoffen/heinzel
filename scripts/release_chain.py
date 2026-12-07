@@ -1869,14 +1869,41 @@ def marker_of(release: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(found, dict) or found.get("version") != str(tag)[1:] or found.get("project") != "heinzel":
         msg = f"the acceptance marker on {tag} names another release"
         raise ChainError(msg)
+    wheel = asset_digest(release, f"heinzel-{str(tag)[1:]}-py3-none-any.whl")
+    profile = found.get("profile_sha256")
+    if (
+        found.get("schema") != 1
+        or type(found.get("accepted")) is not bool
+        or not wheel
+        or found.get("wheel_sha256") != wheel
+        or not isinstance(profile, str)
+        or not DIGEST.fullmatch(profile)
+    ):
+        msg = f"the acceptance marker on {tag} has another schema or is not bound to the release's wheel and a profile"
+        raise ChainError(msg)
     return found
+
+
+def trusted_tail_run(read: Callable[[str], Any], version: str, run_id: int) -> bool:
+    """Whether `run_id` is the completed first attempt of the hosted tail of `version`, dispatched on main here."""
+    origin = read(f"actions/runs/{run_id}")
+    return isinstance(origin, dict) and (
+        origin.get("id") == run_id
+        and origin.get("path") == f".github/workflows/{TAIL}"
+        and origin.get("event") == "workflow_dispatch"
+        and origin.get("head_branch") == "main"
+        and origin.get("status") == "completed"
+        and origin.get("display_title") == f"Release tail v{version}"
+        and origin.get("run_attempt") == 1
+        and all((origin.get(key) or {}).get("full_name") == REPOSITORY for key in ("repository", "head_repository"))
+    )
 
 
 def newest_accepted(read: Callable[[str], Any]) -> tuple[str, int, list[str]]:
     """The newest final release its marker accepts, its acceptance run, and why each newer one was skipped.
 
     Raises:
-        ChainError: No listed release is accepted, or an accepted marker names no run.
+        ChainError: No listed release is accepted, or an accepted marker names no trusted first-attempt tail run.
     """
     lines: list[str] = []
     for release in final_releases(read):
@@ -1894,6 +1921,9 @@ def newest_accepted(read: Callable[[str], Any]) -> tuple[str, int, list[str]]:
         if type(run_id) is not int or run_id < 1:
             msg = f"the accepted marker on v{version} has no acceptance run"
             raise ChainError(msg)
+        if not trusted_tail_run(read, version, run_id):
+            msg = f"the accepted marker on v{version} has no trusted first-attempt tail run"
+            raise ChainError(msg)
         return version, run_id, lines
     msg = "no listed Core release is accepted"
     raise ChainError(msg)
@@ -1903,9 +1933,19 @@ def unaccepted_above(read: Callable[[str], Any], version: str, latest: str) -> N
     """Every final release above `version` up to Latest is not accepted: absorbed, or its tail is pending.
 
     Raises:
-        ChainError: One of them is accepted, so `version` is not the newest accepted release.
+        ChainError: One of them is accepted, so `version` is not the newest accepted release, or the one listed page
+            does not hold both ends of the range, so a release between them could be missing from it.
     """
-    for release in final_releases(read):
+    finals = final_releases(read)
+    listed = {release["tag_name"][1:] for release in finals}
+    for end in (latest, version):
+        if end not in listed:
+            msg = (
+                f"v{end} is not among the newest {PAGE} listed releases: the dry Latest check cannot see every "
+                f"release from v{version} up to Latest v{latest}"
+            )
+            raise ChainError(msg)
+    for release in finals:
         newer = release["tag_name"][1:]
         if vkey(version) < vkey(newer) <= vkey(latest) and (marker_of(release) or {}).get("accepted") is True:
             msg = f"v{newer} is accepted and newer than v{version}"
@@ -1967,17 +2007,7 @@ def resume_marker(read: Callable[[str], Any], version: str, snap: dict[str, str]
     if type(run_id) is not int or run_id < 1:
         msg = "the existing acceptance marker has no originating run"
         raise ChainError(msg)
-    origin = read(f"actions/runs/{run_id}")
-    if not isinstance(origin, dict) or not (
-        origin.get("id") == run_id
-        and origin.get("path") == f".github/workflows/{TAIL}"
-        and origin.get("event") == "workflow_dispatch"
-        and origin.get("head_branch") == "main"
-        and origin.get("status") == "completed"
-        and origin.get("display_title") == f"Release tail v{version}"
-        and origin.get("run_attempt") == 1
-        and all((origin.get(key) or {}).get("full_name") == REPOSITORY for key in ("repository", "head_repository"))
-    ):
+    if not trusted_tail_run(read, version, run_id):
         msg = "the existing acceptance marker has no trusted first-attempt tail run"
         raise ChainError(msg)
     return run_id
