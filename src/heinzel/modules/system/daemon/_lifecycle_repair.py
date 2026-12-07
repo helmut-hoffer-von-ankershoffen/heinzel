@@ -1,0 +1,216 @@
+"""What `hz system doctor fix` finds and repairs about the daemon: its lifecycle gates, then its load.
+
+A mixin of DaemonService: its state lives on the service.
+
+A lifecycle gate (`handover-pending.json`, `mutation-pending.json`, `standard-install-pending.json`, the host
+maintenance gate) says a change is in progress or its outcome is uncertain; every later change refuses while one is
+there. Only an abandoned mutation marker has a proven recovery (`_recover_abandoned_mutation`: its owner provably
+ended and the tool is a verified generation); the repair runs it. The other gates are never removed automatically:
+the repair names each with its next step. The load step (a label launchd keeps disabled, a daemon not loaded) comes
+after the installation's continuity, because a restart refuses while the tool differs from its record.
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._manager_commands",
+    "heinzel.modules.system.daemon._units",
+]
+
+import os
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from heinzel import HeinzelError
+from heinzel.kernel import host_maintenance_gate
+from heinzel.kernel._lifecycle_repair import RepairFinding
+from heinzel.modules.system.daemon._manager_commands import (
+    LAUNCHCTL,
+    launchd_disabled,
+    manager_words,
+    require_manager_change,
+)
+from heinzel.modules.system.daemon._units import LABEL
+
+if TYPE_CHECKING:
+    import subprocess
+    from collections.abc import Callable
+
+    from heinzel.kernel import Installation
+    from heinzel.modules.system.daemon._models import Restarted
+    from heinzel.modules.system.daemon._ownership import ManagerState
+
+GATES_CHECK = "daemon gates"
+LOAD_CHECK = "daemon"
+LOCK_WAIT_SECONDS = 180.0
+"""How long the repair waits for a tick or another change to let go of the lifecycle lock: a tick after sleep."""
+LOCK_POLL_SECONDS = 2.0
+WEB_TRANSITION = "ui/launcher-transition.json"
+"""The web launcher transition's journal: while it exists, the gates it holds are its own, finished by the web step."""
+SUPPORT = "send the support summary below (`hz system doctor fix` prints it) to support"
+NEXT_STEP = {
+    "handover-pending.json": "A daemon update handover stopped midway. hz keeps the marker because nothing proves "
+    f"its outcome; inspect it with `hz system daemon status` and {SUPPORT}.",
+    "standard-install-pending.json": "A standard install stopped midway. Run the standard installer again: "
+    "`uvx --from heinzel@latest hz-install`.",
+    "host": "An installation change is in progress or was interrupted. Let a running `hz system update` finish; "
+    f"if none runs, run `hz system update` again, and if it still refuses, {SUPPORT}.",
+}
+
+
+class LifecycleRepair:
+    """The daemon's findings for `hz system doctor fix`, and their fixes."""
+
+    if TYPE_CHECKING:
+        _platform: str
+        _uid: Callable[[], int]
+        _quiescence_installation: Installation | None
+        state_dir: Path
+
+        def _shim(self, *, dry_run: bool) -> Path: ...
+        def _unit_paths(self) -> list[Path]: ...
+        def _recover_abandoned_mutation(self) -> Path | None: ...
+        def owned_manager_command(self, command: list[str]) -> subprocess.CompletedProcess[str]: ...
+        def owned_manager_state(self, binary: Path) -> ManagerState: ...
+        def restart(self) -> Restarted: ...
+        def lifecycle_busy(self) -> bool: ...
+        @property
+        def paused(self) -> bool: ...
+
+    @staticmethod
+    def load_advice(*, paused: bool) -> str:
+        """The doctor's fix for an installed daemon that is not loaded: the repair, or for a paused one its reload."""
+        if paused:
+            return (
+                "Run `hz system daemon uninstall`, then `hz system daemon install` to activate this owned profile; "
+                "pause state is retained"
+            )
+        return "Run `hz system doctor fix`; pause state is retained"
+
+    def _load_one(self, command: list[str]) -> None:
+        """Run one registration change; a refusal names the manager's words and the fix (`require_manager_change`)."""
+        require_manager_change(self.owned_manager_command, command)
+
+    def gate_finding(self) -> RepairFinding | None:
+        """A lock or lifecycle gate that holds every daemon change now, with its fix or next step; None when none.
+
+        Raises:
+            HeinzelError: If the daemon's files can't be inspected.
+        """
+        if self.lifecycle_busy():
+            return RepairFinding(
+                check=GATES_CHECK,
+                problem="A daemon tick or another change holds the daemon's lifecycle lock right now (after the Mac "
+                "wakes from sleep, a tick can take a few minutes).",
+                action=f"Wait for it to let go (up to {LOCK_WAIT_SECONDS / 60:g} minutes), then look again",
+                apply=self._wait_for_lifecycle,
+                automatic=True,
+            )
+        gates = self._open_gates()
+        mutation = self.state_dir / "mutation-pending.json"
+        if mutation in gates:
+            return RepairFinding(
+                check=GATES_CHECK,
+                problem="mutation-pending.json remained from an installation change that did not finish, so every "
+                "daemon change refuses.",
+                action="Recover it the way hz does after a crash: archive it with a receipt once its owner provably "
+                "ended and the tool is a verified generation",
+                apply=self._recover_mutation,
+                automatic=True,
+            )
+        if not gates:
+            return None
+        gate = gates[0]
+        key = gate.name if gate.name in NEXT_STEP else "host"
+        return RepairFinding(
+            check=GATES_CHECK,
+            problem=f"{gate.name} remained from a change that did not finish, so every daemon change refuses.",
+            action=f"Nothing hz may do automatically. {NEXT_STEP[key]}",
+        )
+
+    def load_finding(self) -> RepairFinding | None:
+        """A daemon that is installed but launchd keeps disabled or that is not loaded, with its fix; None otherwise.
+
+        Raises:
+            HeinzelError: If the daemon's manager can't be inspected.
+        """
+        installed = (self.state_dir / "install.json").exists() and all(path.exists() for path in self._unit_paths())
+        if not installed or self.paused:
+            return None
+        if self._platform == "darwin" and self._label_disabled():
+            return RepairFinding(
+                check=LOAD_CHECK,
+                problem="launchd keeps the daemon disabled, so it can't load and no jobs run.",
+                action=f"Enable it again: launchctl enable gui/{self._uid()}/{LABEL}",
+                apply=self._enable_label,
+                automatic=True,
+            )
+        if self._loaded():
+            return None
+        return RepairFinding(
+            check=LOAD_CHECK,
+            problem="The daemon is installed but not loaded, so no jobs run.",
+            action="Restart it: hz system daemon restart",
+            apply=self._restart_for_repair,
+            automatic=True,
+        )
+
+    def _wait_for_lifecycle(self) -> str:
+        deadline = time.monotonic() + LOCK_WAIT_SECONDS
+        while self.lifecycle_busy():
+            if time.monotonic() >= deadline:
+                msg = (
+                    f"The daemon's lifecycle lock is still held after {LOCK_WAIT_SECONDS / 60:g} minutes; it is never "
+                    "removed while held. Run `hz system doctor fix` again later."
+                )
+                raise HeinzelError(msg)
+            time.sleep(LOCK_POLL_SECONDS)
+        return "the lifecycle lock was let go"
+
+    def _recover_mutation(self) -> str:
+        if self._recover_abandoned_mutation() is None:
+            msg = (
+                "mutation-pending.json was kept: its owner may still run, or the installed tool is not a verified "
+                "generation. Let a running `hz system update` finish, or run it again."
+            )
+            raise HeinzelError(msg)
+        return "archived mutation-pending.json with its receipt"
+
+    def _open_gates(self) -> list[Path]:
+        """The lifecycle gates that exist now, without those of a pending web launcher transition."""
+        host = (
+            []
+            if self._quiescence_installation is None
+            else [host_maintenance_gate(self._quiescence_installation.prefix)]
+        )
+        web = [self.state_dir / "standard-install-pending.json", *host]
+        held = os.path.lexists(self.state_dir.parent / WEB_TRANSITION)
+        names = ("mutation-pending.json", "handover-pending.json", "standard-install-pending.json")
+        gates = [self.state_dir / name for name in names] + host
+        return [gate for gate in gates if os.path.lexists(gate) and not (held and gate in web)]
+
+    def _label_disabled(self) -> bool:
+        result = self.owned_manager_command([LAUNCHCTL, "print-disabled", f"gui/{self._uid()}"])
+        return result.returncode == 0 and launchd_disabled(result.stdout)
+
+    def _enable_label(self) -> str:
+        service = f"gui/{self._uid()}/{LABEL}"
+        result = self.owned_manager_command([LAUNCHCTL, "enable", service])
+        if result.returncode:
+            msg = f"launchd did not enable the daemon ({manager_words(result)})."
+            raise HeinzelError(msg)
+        return f"enabled {service}"
+
+    def _loaded(self) -> bool:
+        """Whether the service manager runs the recorded daemon; an inspection failure counts as not loaded."""
+        try:
+            state = self.owned_manager_state(self._shim(dry_run=False).parent)
+        except (HeinzelError, OSError):
+            return False
+        return state.registered and state.active
+
+    def _restart_for_repair(self) -> str:
+        restarted = self.restart()
+        if not restarted.restarted:
+            msg = "The daemon could not be restarted: it is not installed completely."
+            raise HeinzelError(msg)
+        return f"restarted the daemon on hz {restarted.version}"
