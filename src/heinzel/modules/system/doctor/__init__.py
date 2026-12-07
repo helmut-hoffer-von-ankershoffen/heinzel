@@ -15,7 +15,7 @@ from heinzel import Check, HealthLet, HeinzelError, Kernel, Module, Settings, St
 from heinzel.kernel import ReleaseCache
 from heinzel.kernel.install._tool_python import PythonNeed, managed_root
 from heinzel.kernel.install._uv_locate import find_uv
-from heinzel.modules.system.doctor import _activity
+from heinzel.modules.system.doctor import _activity, _compute
 from heinzel.spec._activity import WINDOWS, ActivityReport
 
 MINIMUM_PYTHON = (3, 15)
@@ -90,7 +90,10 @@ def activity(
     if window not in WINDOWS:
         msg = f"The window is one of {', '.join(map(str, WINDOWS))} seconds, not {window}"
         raise HeinzelError(msg)
-    return _activity.overview(_activity.read_report(settings.state_dir), next(w for w in WINDOWS if w == window), pid)
+    report = _activity.read_report(settings.state_dir)
+    result = _activity.overview(report, next(w for w in WINDOWS if w == window), pid)
+    roots = {process.facts.pid for process in report.processes}
+    return result.model_copy(update={"compute": _compute.current(roots, window)})
 
 
 @module.widget(source="activity", name="process-activity", refresh="1m", order=610)
