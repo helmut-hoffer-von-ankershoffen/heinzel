@@ -330,4 +330,4 @@ def release_check(settings: Settings) -> Check:
     return Check(name="release", status=Status.UP, detail=detail, fix="" if cache.latest else "hz system release")
 
 
-__all__ = ["HealthReport", "Installation", "module"]
+__all__ = ["HealthReport", "module"]
