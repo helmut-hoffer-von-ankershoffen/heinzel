@@ -188,8 +188,8 @@ run `hz system doctor fix` in a terminal. It walks four checks in order, because
    does after a crash, with a receipt. Other gates are never removed automatically; it names the next step.
 2. **Installation continuity.** A stale unfinished marker is removed when the tool matches its verified record. A tool
    changed outside hz (for example by `uv tool` by hand) needs a reinstall: it shows the commands in their order
-   (stop the daemon, `uvx --from heinzel@latest hz-install`, `hz system daemon restart`, `hz ui install --port N`),
-   waits for you and looks again. Your plugins, settings and data are kept.
+   (stop the daemon, `uvx --from heinzel@latest hz-install`, `hz system daemon restart`, and `hz ui install` with
+   its port), waits for you and looks again. Your plugins, settings and data are kept.
 3. **Daemon load.** A label launchd keeps disabled is enabled; a daemon that is not loaded is restarted. When macOS
    blocks it by policy, it opens **System Settings > General > Login Items & Extensions**, says which switch to turn on
    and waits for you.
