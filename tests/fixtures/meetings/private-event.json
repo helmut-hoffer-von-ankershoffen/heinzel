@@ -29,7 +29,8 @@
         "url": "https://calendar.example.com/e/p1",
         "withheld": [
           "description"
-        ]
+        ],
+        "kind": "default"
       },
       "guests": {
         "accepted": [],

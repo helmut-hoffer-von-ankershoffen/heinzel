@@ -1,7 +1,20 @@
 // The day and the week under the cards (design v3, 3.5 and 7.2): a Today | Week switch, week paging in the app, the
 // day groups with the "now" line, and a link to the calendar's own web page. The rows moved here from CalendarPanel.
 import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, ExternalLink, Video } from "lucide-react";
+import {
+  CakeSlice,
+  CalendarDays,
+  CalendarRange,
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  ExternalLink,
+  type LucideIcon,
+  MapPin,
+  Moon,
+  Plane,
+  Video,
+} from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { keys } from "@/api/keys";
 import { token } from "@/api/token";
@@ -54,7 +67,11 @@ export function useWeek(offset: number, enabled = true) {
       const url = new URL("/api/org/calendar", window.location.origin);
       url.searchParams.set("offset", String(offset));
       const response = await fetch(
-        new Request(url, { signal, cache: "no-store", headers: { Authorization: `Bearer ${token() ?? ""}` } }),
+        new Request(url, {
+          signal,
+          cache: "no-store",
+          headers: { Authorization: `Bearer ${token() ?? ""}` },
+        }),
       );
       if (!response.ok) throw new Error(t("calendar.unavailable"));
       return (await response.json()) as Week;
@@ -105,7 +122,9 @@ export function CalendarLink({
   const web = week?.web;
   let link: { label: string; url: string | null } | null = null;
   if (web) {
-    const today = new Date().toLocaleDateString("en-CA", { timeZone: week?.timezone ?? undefined });
+    const today = new Date().toLocaleDateString("en-CA", {
+      timeZone: week?.timezone ?? undefined,
+    });
     link = {
       label: web.label,
       url: httpsOnly(view === "today" && offset === 0 ? (web.days[today] ?? web.week) : web.week),
@@ -147,7 +166,13 @@ export function DayWeek({
 }) {
   const data = week.data && !week.data.problem ? week.data : undefined;
   const days = data
-    ? groupWeek({ events: data.events, since: data.since, until: data.until, now, tz: data.timezone })
+    ? groupWeek({
+        events: data.events,
+        since: data.since,
+        until: data.until,
+        now,
+        tz: data.timezone,
+      })
     : [];
   const today = days.find((day) => day.relation === "today");
   const shown = view === "today" && offset === 0 && today ? [today] : days;
@@ -161,8 +186,16 @@ export function DayWeek({
             onSelect={setView}
             selectOnArrow
             segments={[
-              { value: "today", label: t("calendar.today"), icon: CalendarDays },
-              { value: "week", label: t("calendar.view.week"), icon: CalendarRange },
+              {
+                value: "today",
+                label: t("calendar.today"),
+                icon: CalendarDays,
+              },
+              {
+                value: "week",
+                label: t("calendar.view.week"),
+                icon: CalendarRange,
+              },
             ]}
           />
         </div>
@@ -253,12 +286,14 @@ function DayGroup({
   const isToday = day.relation === "today";
   const id = `agenda-day-${day.key}`;
   const relation = day.relation && t(`calendar.${day.relation}`);
+  const listed = day.events.filter((item) => item.event.kind !== "working_location");
+  const places = day.events.filter((item) => item.event.kind === "working_location");
   // Whole-day rows (and the middle days of multi-day events) stay pinned under the day header while the timed rows
   // of that day scroll beneath them; the section bounds the sticky block, so it leaves with its day.
-  const allDay = day.events.filter((item) => rowTimes(item, tz).allDay);
-  const timed = day.events.filter((item) => !rowTimes(item, tz).allDay);
+  const allDay = listed.filter((item) => rowTimes(item, tz).allDay);
+  const timed = listed.filter((item) => !rowTimes(item, tz).allDay);
   const split = isToday ? nowIndex(timed, now) : -1;
-  const next = isToday ? nextEvent(day.events, now) : undefined;
+  const next = isToday ? nextEvent(listed, now) : undefined;
   const rows = (items: DayEvent<Event>[]): ReactNode =>
     items.length > 0 && (
       <ul className="space-y-1">
@@ -294,10 +329,20 @@ function DayGroup({
           >
             {isToday && <span className="size-2 rounded-full bg-primary" aria-hidden="true" />}
             {relation ? t("calendar.dayHeader", { relation, date: day.date }) : day.date}
+            {places.map((item) => (
+              <span
+                key={eventKey(item.event)}
+                className="ml-auto inline-flex max-w-[50%] items-center gap-1 truncate rounded-full border px-2 py-0.5 text-[11px] font-normal tracking-normal normal-case"
+              >
+                <MapPin className="size-3 shrink-0" aria-hidden="true" />
+                <span className="sr-only">{`${t("calendar.kind.working_location")}: `}</span>
+                <span className="truncate">{item.event.title}</span>
+              </span>
+            ))}
           </h3>
           {allDay.length > 0 && <div className="pb-1">{rows(allDay)}</div>}
         </div>
-        {day.events.length === 0 ? (
+        {listed.length === 0 ? (
           <p className="pb-2 text-sm text-muted-foreground">{t("calendar.noEventsToday")}</p>
         ) : (
           <>
@@ -340,10 +385,14 @@ function EventRow({
   onOpen: (event: Event) => void;
 }) {
   const { event } = item;
-  const join = conferenceLink(event.conference_url);
+  const kind: Kind = event.kind ?? "default";
+  const meeting = isMeeting(event);
+  const KindIcon = KIND_ICON[kind];
+  const kindLabel = meeting ? null : t(`calendar.kind.${kind}` as "calendar.kind.task");
+  const join = meeting ? conferenceLink(event.conference_url) : null;
   const times = rowTimes(item, tz);
   const state = rowState(event, now);
-  const running = state.state === "running";
+  const running = meeting && state.state === "running";
   const title = event.title || t("calendar.noTitle");
   const left = t("calendar.left", { span: spanText(state.minutesLeft) });
   const startsIn = t("calendar.startsIn", { span: spanText(state.startsIn) });
@@ -355,6 +404,9 @@ function EventRow({
       className={cn(
         "flex items-start gap-1 border-l-2 border-transparent",
         running && "border-primary",
+        kind === "focus_time" &&
+          "border-muted-foreground/40 bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--color-muted)_6px_8px)] text-muted-foreground",
+        kind === "out_of_office" && "border-warn bg-warn/10",
         chosen && "bg-accent/60",
         dim && "text-muted-foreground",
       )}
@@ -376,6 +428,16 @@ function EventRow({
           )}
         </span>
         <span className="min-w-0 flex-1">
+          {kindLabel && (
+            <span className="flex items-center gap-1 text-[11px] font-medium tracking-wide uppercase">
+              {KindIcon && <KindIcon className="size-3.5 shrink-0" aria-hidden="true" />}
+              {kind === "task" && !times.allDay
+                ? t("calendar.taskDue", {
+                    time: times.top ?? "",
+                  })
+                : kindLabel}
+            </span>
+          )}
           <span className="block font-medium break-words">{title}</span>
           {where && <span className="block text-sm break-words text-muted-foreground">{where}</span>}
           {running && (
@@ -390,12 +452,14 @@ function EventRow({
                 <span
                   data-progress=""
                   className="block h-0.5 bg-primary"
-                  style={{ width: `${Math.round(state.fraction * 100)}%` }}
+                  style={{
+                    width: `${Math.round(state.fraction * 100)}%`,
+                  }}
                 />
               </span>
             </>
           )}
-          {next && <span className="block text-sm text-muted-foreground">{startsIn}</span>}
+          {next && meeting && <span className="block text-sm text-muted-foreground">{startsIn}</span>}
         </span>
       </button>
       {join && (
@@ -408,6 +472,18 @@ function EventRow({
 }
 
 /** "Join Zoom meeting" for a known tool, else "Join meeting". */
+type Kind = NonNullable<Event["kind"]>;
+
+const KIND_ICON: Partial<Record<Kind, LucideIcon>> = {
+  focus_time: Moon,
+  out_of_office: Plane,
+  task: CircleCheck,
+  birthday: CakeSlice,
+};
+
+/** Only these kinds are meetings: the others never run, count down or offer Join. */
+export const isMeeting = (event: Event) => (event.kind ?? "default") === "default" || event.kind === "from_gmail";
+
 function joinLabel(url: string | null | undefined): string {
   const provider = conferenceProvider(url);
   return provider ? t("calendar.joinProvider", { provider }) : t("calendar.join");

@@ -190,3 +190,19 @@ def test_the_owner_answer_comes_from_the_event_when_the_guest_entry_has_none() -
     )
     groups = guest_groups(meeting, OWNER)
     assert (groups.tentative, groups.accepted, groups.you) == (["You"], ["Mira"], 0)
+
+
+@pytest.mark.parametrize("kind", ["focus_time", "out_of_office", "working_location", "task", "birthday"])
+def test_only_meetings_become_now_or_next_and_get_a_countdown_or_join(kind: str) -> None:
+    other = event("x", NOW - timedelta(minutes=2), NOW + timedelta(hours=1), kind=kind)
+    later = event("x2", NOW + timedelta(minutes=3), NOW + timedelta(hours=1), kind=kind)
+    cards = cards_for(other, later, now=NOW)
+    assert (cards.first, cards.then, cards.countdown) == (None, None, None)
+    assert plan([other, later], NOW, provider="p") is None
+
+
+@pytest.mark.parametrize("kind", ["default", "from_gmail"])
+def test_default_and_mail_events_still_count_as_meetings(kind: str) -> None:
+    cards = cards_for(event("a", NOW - timedelta(minutes=2), NOW + timedelta(hours=1), kind=kind), now=NOW)
+    assert cards.first is not None
+    assert cards.first.kind == "now"

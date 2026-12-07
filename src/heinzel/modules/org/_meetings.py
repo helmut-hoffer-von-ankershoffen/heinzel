@@ -153,12 +153,17 @@ def guest_groups(event: Event, owner_email: str | None) -> GuestGroups:
     return GuestGroups(**groups, you=0 if you else None)
 
 
+_MEETING_KINDS = frozenset({"default", "from_gmail"})
+"""Only these kinds are meetings; focus time, out of office, working location, tasks and birthdays are not."""
+
+
 def _plain(events: Iterable[Event]) -> list[Event]:
     """Meetings that count: not all-day, cancelled or declined, with a real span."""
     return [
         e
         for e in events
         if not e.all_day
+        and e.kind in _MEETING_KINDS
         and e.status.casefold() not in _DECLINED
         and e.response != "declined"
         and e.start.astimezone(UTC) < e.end.astimezone(UTC)
@@ -271,13 +276,14 @@ def read_meetings(
     pool = _pool(agenda, week)
     cutoff = datetime.combine(now.date() + timedelta(days=LOOKAHEAD_DAYS), time(), tzinfo=now.tzinfo).astimezone(UTC)
     first: MeetingCard | None
-    if agenda.current is not None:
-        card = _card("now", agenda.current, owner_email, attention)
-        first = card.model_copy(update={"late": _is_late(agenda.current, now, card.can)})
+    current, coming = (e if e is not None and e.kind in _MEETING_KINDS else None for e in (agenda.current, agenda.next))
+    if current is not None:
+        card = _card("now", current, owner_email, attention)
+        first = card.model_copy(update={"late": _is_late(current, now, card.can)})
     elif (gone := _ended(pool, now, attention)) is not None:
         first = _card("ended", gone, owner_email, attention)
-    elif agenda.next is not None:
-        first = _card("next", agenda.next, owner_email, attention)
+    elif coming is not None:
+        first = _card("next", coming, owner_email, attention)
     else:
         first = None
     then: MeetingCard | None = None
