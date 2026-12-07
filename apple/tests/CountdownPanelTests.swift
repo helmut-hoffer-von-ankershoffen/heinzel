@@ -22,6 +22,8 @@ final class Host: @unchecked Sendable {
     var needs: CountdownSetup?
     /// The workspace is closed: no connection.
     var closed = false
+    /// The meeting running now, as hz's read names it.
+    var running: AttentionRunning?
     /// hz is unreachable: every request fails in transport.
     var reachable = true
     /// Every signed act is answered with this status and nothing else.
@@ -56,7 +58,7 @@ final class Host: @unchecked Sendable {
         let status = approving ? approval.status : actStatus
         let asks = ["late", "decline", "extend"].contains(act) || (approving && status != 200)
         let data = try JSONEncoder().encode(AttentionResponse(
-            v: 1, object: object, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
+            v: 1, object: object, running: running, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
             error: status == 502 ? "Not done: invented refusal." : nil))
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
@@ -128,6 +130,7 @@ struct CountdownPanelTests {
         art()
         sounds()
         try await acts()
+        await timeLeft()
         await firstClick()
         let window = CountdownWindow()
         precondition(!window.canBecomeKey && !window.canBecomeMain && window.styleMask.contains(.nonactivatingPanel))
@@ -513,6 +516,45 @@ struct CountdownPanelTests {
         let told = model(Fixture.object(.meetNone), at: 1)
         await told.ended()
         precondition(!told.windowShown && host.acts.map { $0["act"] as? String } == ["ended"])
+    }
+
+    /// Beside the menu bar icon: the time left in the meeting running now, for its whole length.
+    @MainActor
+    static func timeLeft() async {
+        let end = Fixture.target
+        let meeting = AttentionRunning(title: "Quarterly planning", start: end - 90 * 60, end: end)
+        func at(_ seconds: Int) -> Date { Date(timeIntervalSince1970: TimeInterval(end - seconds)) }
+        precondition(meeting.timeLeft(at: at(72 * 60)) == "1 h 12")
+        precondition(meeting.timeLeft(at: at(38 * 60)) == "38 min")
+        precondition(meeting.timeLeft(at: at(38 * 60 - 30)) == "38 min", "minutes round up")
+        precondition(meeting.timeLeft(at: at(10 * 60)) == "10 min")
+        precondition(meeting.timeLeft(at: at(10 * 60 - 1)) == "9:59", "the last ten minutes count as today")
+        precondition(meeting.timeLeft(at: at(59)) == "0:59")
+        precondition(meeting.timeLeft(at: at(0)) == nil && meeting.timeLeft(at: at(-5)) == nil, "nothing after the end")
+
+        // The model shows it from hz's read with no countdown object at all, and drops it after the end.
+        let model = model(nil, at: -38)
+        host.running = meeting
+        await model.refresh()
+        precondition(model.object == nil && model.menuBarText == "38 min", "\(model.menuBarText ?? "nil")")
+        time.at(-1); model.tick()
+        precondition(model.menuBarText == "1:00")
+        time.at(0.5); model.tick()
+        precondition(model.menuBarText == nil)
+        // Between meetings hz names none: nothing beside the icon.
+        host.running = nil
+        time.at(-38); model.tick()
+        await model.refresh()
+        precondition(model.menuBarText == nil)
+        // A countdown window put away still shows its own countdown.
+        let away = Self.model(Fixture.object(.meetNone), at: -4)
+        host.running = meeting
+        await away.refresh()
+        precondition(away.windowShown && away.menuBarText == "4:00", "the running meeting, while the window is shown")
+        away.hideUntilNextStep()
+        precondition(away.menuBarText == away.presentation?.countdown)
+        host.running = nil
+        print("PASS time left beside the icon")
     }
 
     @MainActor
