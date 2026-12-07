@@ -166,6 +166,7 @@ export const keys = {
   web: {
     autoUpdate: ["web", "auto-update"],
     autoUpdateLog: ["web", "auto-update", "log"],
+    pluginRefresh: (name: string) => ["web", "plugin-refresh", name] as const,
   },
   "workspace-version": ["workspace-version"],
 } as const;

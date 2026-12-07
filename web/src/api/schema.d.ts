@@ -3749,6 +3749,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/plugin/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update a plugin from its local checkout or folder; automatic updates never do.
+         * @description Update a plugin from its local checkout or folder; automatic updates never do.
+         *
+         *     A git checkout is fetched and fast-forwarded only when its tree is clean and its branch tracks a remote branch;
+         *     otherwise this refuses and says why and what to do. Then the plugin is installed again from the checkout. A folder
+         *     is installed again as it is. Restart hz afterwards to load the new code.
+         *
+         *     Raises:
+         *         HeinzelError: If the plugin is not installed from such a source, or the update is blocked.
+         */
+        post: operations["system_plugin_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/plugin/remove": {
         parameters: {
             query?: never;
@@ -13450,6 +13477,60 @@ export interface components {
             target?: string | null;
         };
         /**
+         * PluginRefresh
+         * @description What updating one plugin from its checkout or folder would do, or did (ADR 0116, amended).
+         */
+        PluginRefresh: {
+            /**
+             * Available
+             * @description The commit installed now or ready to install, shortened.
+             */
+            available?: string | null;
+            /**
+             * Distribution
+             * @description The installed distribution.
+             */
+            distribution: string;
+            /**
+             * Fix
+             * @description What to do about that, when blocked.
+             */
+            fix?: string | null;
+            /**
+             * Installed
+             * @description The commit installed before, shortened.
+             */
+            installed?: string | null;
+            /**
+             * Message
+             * @description One plain sentence about the state.
+             */
+            message: string;
+            /**
+             * Reason
+             * @description Why it can't be updated, when blocked.
+             */
+            reason?: string | null;
+            /**
+             * Restart Required
+             * @description Whether running servers load it after a restart.
+             * @default false
+             */
+            restart_required: boolean;
+            /**
+             * Source
+             * @description Where it is installed from: a git checkout on this machine, a folder, or something else.
+             * @enum {string}
+             */
+            source: "git" | "folder" | "other";
+            /**
+             * State
+             * @description ready: an update would run (preview); blocked: it can't, see reason and fix; current: the checkout has nothing newer; updated: installed again from the checkout.
+             * @enum {string}
+             */
+            state: "ready" | "blocked" | "current" | "updated";
+        };
+        /**
          * PluginRepair
          * @description What a repair of the installed plugins' requirements found and did, one entry per missing plugin.
          */
@@ -20789,6 +20870,7 @@ export type SchemaPluginPage = components['schemas']['PluginPage'];
 export type SchemaPluginPending = components['schemas']['PluginPending'];
 export type SchemaPluginPendingChange = components['schemas']['PluginPendingChange'];
 export type SchemaPluginPlan = components['schemas']['PluginPlan'];
+export type SchemaPluginRefresh = components['schemas']['PluginRefresh'];
 export type SchemaPluginRepair = components['schemas']['PluginRepair'];
 export type SchemaPluginRestore = components['schemas']['PluginRestore'];
 export type SchemaPluginScreenshot = components['schemas']['PluginScreenshot'];
@@ -26537,6 +26619,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginPending"];
+                };
+            };
+        };
+    };
+    system_plugin_refresh: {
+        parameters: {
+            query: {
+                /** @description Distribution name, as `hz system plugin list` shows it. */
+                distribution: string;
+                /** @description Only say whether the update would work; change nothing. */
+                preview?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginRefresh"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -459,6 +459,7 @@ Find, add, remove, enable, disable, list and scaffold plugins.
 | Install every plugin an installed plugin requires that is missing or too old, from the same catalog. | `hz system plugin repair` | `system_plugin_repair` | — | `POST /api/system/plugin/repair` | yes | expert |
 | Add back the recorded plugins the environment lacks, as after a rebuilt tool environment. | `hz system plugin restore` | `system_plugin_restore` | — | `POST /api/system/plugin/restore` | yes | expert |
 | Remove an exact index version pin while keeping the installed plugin. | `hz system plugin unpin` | — | — | `POST /api/system/plugin/unpin` | yes | expert |
+| Update a plugin from its local checkout or folder; automatic updates never do. | `hz system plugin refresh` | `system_plugin_refresh` | — | `POST /api/system/plugin/refresh` | yes | expert |
 | List plugins changed on this machine since this server started: what a restart would load. | `hz system plugin pending` | `system_plugin_pending` | — | `GET /api/system/plugin/pending` |  | expert |
 | Read the status and result of a plugin add without repeating it. | `hz system plugin operation` | `system_plugin_operation` | — | `GET /api/system/plugin/operation` |  | expert |
 | Add the plugin in a directory on this machine, to try a plugin you are writing. | `hz system plugin develop` | — | — | — | yes | expert |

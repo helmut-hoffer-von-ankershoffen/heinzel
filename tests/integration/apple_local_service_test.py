@@ -123,7 +123,10 @@ def local_service_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
             "DEBUG",
             "-target",
             f"{platform.machine()}-apple-macosx15.0",
-            *(str(APP / f"{name}.swift") for name in ("Endpoint", "BrowserNetwork", "LocalService")),
+            *(
+                str(APP / f"{name}.swift")
+                for name in ("Endpoint", "BrowserNetwork", "WorkspaceStarter", "LocalService")
+            ),
             str(ROOT / "tests" / "fixtures" / "apple-local-service.swift"),
             "-o",
             str(probe),

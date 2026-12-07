@@ -2842,6 +2842,10 @@ struct ConnectionView: View {
     }
 
     private var startupText: String {
+        #if os(macOS)
+        // Starting or restarting the local workspace says what it is doing and when it tries again.
+        if let progress = service.startState.progressText, !service.startState.isFailure { return progress }
+        #endif
         if startupIsSlow { return "Still trying to open the workspace…" }
         if showingColdStart { return startupStage }
         return "Opening workspace…"
@@ -3958,7 +3962,7 @@ struct ConnectionView: View {
             return await stageWorkspace(selection)
         } catch {
             guard connectionAttempt == attempt, !Task.isCancelled else { return nil }
-            self.error = (error as? ConnectionError)?.errorDescription ?? ConnectionError.startup.errorDescription
+            self.error = (error as? LocalizedError)?.errorDescription ?? ConnectionError.startup.errorDescription
             return false
         }
     }
@@ -4857,6 +4861,7 @@ private struct ConnectionHelp: View {
     }
 }
 
+#if os(macOS)
 // The delegate's menu bar hooks live here: the probes compile `LocalService.swift` and the menu bar files on their own.
 extension LocalService {
     /// The Dock menu: the icon's verb and Settings, above the Dock's own items. The Dock icon is there whenever the
@@ -4881,3 +4886,4 @@ extension LocalService {
         return true
     }
 }
+#endif
