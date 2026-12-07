@@ -3400,6 +3400,7 @@ $ hz system doctor [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `activity`: (expert) Show where the long-lived hz...
+* `fix`: Repair the installation, the daemon and...
 
 #### `hz system doctor activity`
 
@@ -3415,6 +3416,24 @@ $ hz system doctor activity [OPTIONS]
 
 * `--window <int>`: How far back to look, in seconds: 60, 300 or 3600.  [default: 300]
 * `--pid <int>`: Show only the hz process with this process id.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system doctor fix`
+
+Repair the installation, the daemon and the web service; in a terminal it guides you step by step.
+
+**Usage**:
+
+```console
+$ hz system doctor fix [OPTIONS]
+```
+
+**Options**:
+
+* `--dry-run / --no-dry-run`: Only say what is wrong and what each fix would do.  [default: no-dry-run]
+* `--yes / --no-yes`: Don&#x27;t ask: apply only the automatic fixes, which remove doubt and never change software.  [default: no-yes]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

@@ -5,10 +5,12 @@ Heads import this file, never a private one (the "Heads only know what the kerne
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.lifecycle._self_migration",
     "heinzel.modules.system.lifecycle._supervision",
     "heinzel.modules.system.lifecycle._verify",
 ]
 
+from heinzel.modules.system.lifecycle._self_migration import migrate_own_launcher
 from heinzel.modules.system.lifecycle._supervision import (
     SUPERVISED_LOG,
     SupervisedWeb,
@@ -35,6 +37,7 @@ __all__ = [
     "SupervisedWeb",
     "WebPublication",
     "loaded_settings",
+    "migrate_own_launcher",
     "mismatches",
     "redirect_supervised_log",
     "requires_owner_session",
