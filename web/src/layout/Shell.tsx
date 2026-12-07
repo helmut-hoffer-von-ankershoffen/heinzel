@@ -14,6 +14,7 @@ import { t } from "@/i18n";
 import { clearChatLink, isDurableSession, OPEN_CHAT, OPEN_NEW_CHAT, requestComposerFocus } from "@/lib/chatIntent";
 import { useOperationRun } from "@/lib/operationRun";
 import { OverlayTarget } from "@/lib/overlayTarget";
+import { followPanel } from "@/lib/panelFollow";
 import { anchorPress } from "@/lib/pressAnchor";
 import { clampSidebar, readSidebarWidth, sidebarMax, writeSidebarWidth } from "@/lib/sidebarWidth";
 import { OPEN_TERMINAL } from "@/lib/terminal";
@@ -170,10 +171,22 @@ function Layout() {
   const pageContent = useRef<HTMLDivElement>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const pageScroll = useRef<(() => void) | null>(null);
+  // Stops keeping the panel just scrolled to in view while the page above it loads (lib/panelFollow).
+  const panelFollow = useRef<(() => void) | null>(null);
+  const stopFollow = useCallback(() => {
+    panelFollow.current?.();
+    panelFollow.current = null;
+  }, []);
   const [scrollTarget, setScrollTarget] = useState<{ id: string } | null>(null);
   const [pageHold, setPageHold] = useState<number | null>(null);
   const requestScroll = useCallback((id: string) => setScrollTarget({ id }), []);
-  useEffect(() => () => pageScroll.current?.(), []);
+  useEffect(
+    () => () => {
+      pageScroll.current?.();
+      stopFollow();
+    },
+    [stopFollow],
+  );
   // Keep a focused composer visible when a phone's on-screen keyboard resizes the visual viewport.
   useEffect(() => {
     let frame: number | null = null;
@@ -405,6 +418,7 @@ function Layout() {
     if (changed) ownNavigation.current = null;
     if (beside || (changed && !own)) {
       pageScroll.current?.();
+      stopFollow();
       setScrollTarget(null);
       setPageHold(null);
     }
@@ -420,7 +434,7 @@ function Layout() {
       pageScroll.current?.();
       requestScroll(requestedId ?? "page");
     }
-  }, [beside, viewOpen, location, requestScroll, requestedId]);
+  }, [beside, viewOpen, location, requestScroll, requestedId, stopFollow]);
   // A link to one conversation (?chat=) on a narrow screen opens its Chat tab instead of leaving the person on the page.
   // Declared after the navigation effect above, which drops any scroll request when the address changes.
   const chatParam = params.get("chat");
@@ -442,6 +456,7 @@ function Layout() {
   useLayoutEffect(() => {
     if (!scrollTarget) return;
     if (beside || full) {
+      stopFollow();
       setScrollTarget(null);
       setPageHold(null);
       return;
@@ -474,19 +489,22 @@ function Layout() {
         box.addEventListener("scrollend", onScrollEnd);
         timer = window.setTimeout(finish, 1200);
       } else if (pageHold !== null) setPageHold(null);
-      box.scrollTo?.({
-        top: scrollTarget.id === "page" ? 0 : (panel?.offsetTop ?? 0),
-        behavior: reduced ? "auto" : "smooth",
-      });
+      const behavior = reduced ? "auto" : "smooth";
+      stopFollow();
+      box.scrollTo?.({ top: scrollTarget.id === "page" ? 0 : (panel?.offsetTop ?? 0), behavior });
+      // The page above can still be loading (Doctor's process activity): keep the chosen panel's top in view.
+      if (scrollTarget.id !== "page" && panel && pageContent.current)
+        panelFollow.current = followPanel(box, pageContent.current, panel, behavior);
       setScrollTarget(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [beside, full, pageHold, scrollTarget, selectedPanel]);
+  }, [beside, full, pageHold, scrollTarget, selectedPanel, stopFollow]);
 
   const hasChatLink = params.has("chat") || params.has("chat-context");
   const selectPanel = useCallback(
     (id: string, newChat = false) => {
       pageScroll.current?.();
+      stopFollow();
       setScrollTarget(null);
       // Preserve the old panel height while Page scrolls up so selecting its tab cannot clamp the scroll instantly.
       const hold =
@@ -518,7 +536,18 @@ function Layout() {
       }
       if (!beside) requestScroll(id);
     },
-    [beside, full, hasChatLink, location.pathname, requestScroll, requestedId, selectedPanel, setParams, panelViews],
+    [
+      beside,
+      full,
+      hasChatLink,
+      location.pathname,
+      requestScroll,
+      requestedId,
+      selectedPanel,
+      setParams,
+      panelViews,
+      stopFollow,
+    ],
   );
   const closeView = (id: string) => {
     pageScroll.current?.();
