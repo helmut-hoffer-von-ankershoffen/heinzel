@@ -68,6 +68,7 @@ from heinzel.modules.org._contract_check import (
     render_contract,
 )
 from heinzel.modules.org._meetings import MeetingCards, read_meetings
+from heinzel.modules.org._meetings_cache import Loaders, MeetingsCache
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
@@ -116,6 +117,7 @@ module.service(ProfileService, ProfileService.from_config)
 module.service(CalendarMaintenance)
 module.service(CalendarChoice)
 module.service(SyncService)
+module.service(MeetingsCache)
 
 CalendarOffset = Annotated[int, Field(ge=-52, le=52, description="Weeks before or after this week.")]
 CALENDAR_QUERY_LIMIT = 32_768
@@ -395,20 +397,36 @@ def _editable(week: CalendarWeek, view: CapabilityView) -> CalendarWeek:
 # and Today): the finished decision, so no client works out "late" or "back to back" itself. The countdown is asked
 # only while its feature is on; without it no card is late and none offers an action.
 @module.operation(private=True, heads={"web"}, requires=["calendar:read"], optional=True)
-def meetings(
-    calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice, kernel: Kernel
+def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
+    calendar: Calendar,
+    view: CapabilityView,
+    settings: OrgSettings,
+    choice: CalendarChoice,
+    kernel: Kernel,
+    cache: MeetingsCache,
 ) -> MeetingCards:
     """Show the meeting cards: what runs now or comes next, what follows, and what may be done."""
     now = local_now(settings.timezone)
-    found = read_agenda(calendar, view, now, choice)
-    week = None if found.problem is not None else read_week(calendar, view, now, 0, None, choice)
+    counting = countdown_enabled()
+    adapter = view.serves(CALENDAR)[0]
+    key = (settings.timezone, adapter, tuple(choice.excluded(adapter)) if adapter else (), counting)
+    loaders = Loaders(
+        agenda=lambda: read_agenda(calendar, view, local_now(settings.timezone), choice),
+        week=lambda: read_week(calendar, view, local_now(settings.timezone), 0, None, choice),
+        events=(lambda: read_events(calendar, view, choice)) if counting else None,
+        speaker=lambda: _speaker(kernel),
+    )
+    reads = cache.reads(key, loaders)
     item = None
-    if countdown_enabled():
+    if counting and reads.events is not None:
+        events = reads.events
         try:
-            item = kernel.call(attention).object
+            item = serve_read(lambda: events, _writes(view), reads.speaker).object
         except HeinzelError:
             item = None
-    return read_meetings(found, week if week is not None and week.problem is None else None, item, now, settings.email)
+    found = reads.agenda
+    week = reads.week if found.problem is None and reads.week is not None and reads.week.problem is None else None
+    return read_meetings(found, week, item, now, settings.email)
 
 
 @module.operation(

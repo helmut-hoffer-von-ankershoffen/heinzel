@@ -29,8 +29,10 @@ class Diary:
     """A test-only calendar: a meeting with another guest that ends in three minutes."""
 
     now = datetime.now(UTC).replace(microsecond=0)  # fixed: a meeting that moves each read is a new countdown object
+    reads = 0
 
     def events(self, window: Window) -> list[Event]:
+        Diary.reads += 1
         now = Diary.now
         return [
             Event(
@@ -55,6 +57,7 @@ def diary() -> Module:
 @pytest.fixture
 def client(make_kernel, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
     monkeypatch.setattr(Diary, "now", datetime.now(UTC).replace(microsecond=0))
+    monkeypatch.setattr(Diary, "reads", 0)
     monkeypatch.setenv("HZ_FEATURES", FEATURE)
     monkeypatch.setenv("HZ_STATE_DIR", str(tmp_path))
     kernel = make_kernel(
@@ -80,6 +83,17 @@ def test_a_web_session_mutes_the_countdown_and_the_meeting_answer_names_the_obje
     assert answer.json()["status"] == 200
     assert answer.json()["body"]["object"]["muted"] is True
     assert client.get("/api/org/meetings", headers=AUTH).json()["countdown"]["muted"] is True
+
+
+def test_the_meetings_answer_comes_from_kept_reads_and_still_shows_an_act_at_once(client):
+    countdown = client.get("/api/org/meetings", headers=AUTH).json()["countdown"]
+    read = Diary.reads
+    assert read == 3  # the agenda, the week and the countdown's events, read side by side
+
+    assert say(client, {"id": countdown["id"], "rev": countdown["rev"], "act": "mute", "on": True}).status_code == 200
+    acted = Diary.reads
+    assert client.get("/api/org/meetings", headers=AUTH).json()["countdown"]["muted"] is True
+    assert Diary.reads == acted  # served from the kept reads: no calendar call while the menu bar waits
 
 
 def test_a_stale_revision_is_refused_like_on_the_signed_path(client):
