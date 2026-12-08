@@ -3175,7 +3175,7 @@ $ hz system daemon [OPTIONS] COMMAND [ARGS]...
 
 #### `hz system daemon allow-background`
 
-(expert) Open System Settings where you allow Heinzel in the background, when macOS or your organization blocks it.
+(expert) Open System Settings where you allow Heinzel in the background.
 
 **Usage**:
 

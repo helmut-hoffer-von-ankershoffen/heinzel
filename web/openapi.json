@@ -34070,7 +34070,7 @@
     },
     "/system/daemon/allow-background": {
       "post": {
-        "description": "Open System Settings where you allow Heinzel in the background, when macOS or your organization blocks it.",
+        "description": "Open System Settings where you allow Heinzel in the background.",
         "operationId": "system_daemon_allow_background",
         "responses": {
           "200": {
@@ -34084,7 +34084,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Open System Settings where you allow Heinzel in the background, when macOS or your organization blocks it.",
+        "summary": "Open System Settings where you allow Heinzel in the background.",
         "tags": [
           "system"
         ]

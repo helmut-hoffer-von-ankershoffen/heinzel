@@ -1,5 +1,9 @@
 """The daemon module: run modules' jobs in the background, supervised by launchd or systemd (ADR 0020)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._heal_note",
+]
+
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -165,7 +169,7 @@ def status(service: DaemonService) -> DaemonStatus:
 # Opens a window on the machine hz runs on, for the person who clicked: the CLI and the web app, not agents.
 @module.operation(name="allow-background", read_only=False, heads={"cli", "web"})
 def allow_background() -> BackgroundSettings:
-    """Open System Settings where you allow Heinzel in the background, when macOS or your organization blocks it."""
+    """Open System Settings where you allow Heinzel in the background."""
     return open_background_settings()
 
 

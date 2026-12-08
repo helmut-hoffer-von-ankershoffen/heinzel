@@ -2916,8 +2916,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Open System Settings where you allow Heinzel in the background, when macOS or your organization blocks it.
-         * @description Open System Settings where you allow Heinzel in the background, when macOS or your organization blocks it.
+         * Open System Settings where you allow Heinzel in the background.
+         * @description Open System Settings where you allow Heinzel in the background.
          */
         post: operations["system_daemon_allow_background"];
         delete?: never;

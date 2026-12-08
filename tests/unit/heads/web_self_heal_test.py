@@ -11,6 +11,7 @@ from heinzel import HeinzelError
 from heinzel.heads.web import _self_heal
 from heinzel.heads.web._self_heal import SelfHealWatcher, heal_command, installed_hz
 from heinzel.kernel import Installation
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -64,13 +65,13 @@ def test_it_waits_for_the_server_then_runs_on_its_interval_until_stopped():
 
     watcher = SelfHealWatcher(lambda: ["hz", "heal"], started.is_set, interval=0.01, run=run)
     watcher.start()
-    assert not done.wait(0.2)
+    assert not done.wait(scaled(0.2))
     assert ran == []  # nothing before the server answers
     started.set()
-    assert done.wait(5)
+    assert done.wait(scaled(5))
     watcher.stop()
     assert watcher._thread is not None
-    watcher._thread.join(5)
+    watcher._thread.join(scaled(5))
     assert not watcher._thread.is_alive()
 
 
@@ -80,7 +81,7 @@ def test_stopping_before_the_server_started_runs_nothing():
     watcher.start()
     watcher.stop()
     assert watcher._thread is not None
-    watcher._thread.join(5)
+    watcher._thread.join(scaled(5))
     assert ran == []
 
 
