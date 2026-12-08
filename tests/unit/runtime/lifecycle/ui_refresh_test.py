@@ -48,6 +48,32 @@ def test_update_prepares_web_service_before_replacing_installed_modules(tmp_path
     assert targets == ["0.9.46"]
 
 
+def test_update_resolves_the_web_service_to_finish_an_interrupted_removal(tmp_path, monkeypatch):
+    """A removal stopped after the record went: only the journal is left, and the update finishes it first."""
+    from heinzel.kernel import HeadRefresh
+    from heinzel.modules import ui
+
+    monkeypatch.setattr(
+        ui.Config, "load", lambda _home: SimpleNamespace(settings=lambda *_: SimpleNamespace(state_dir=tmp_path))
+    )
+    journal = tmp_path / "ui/launcher-transition.json"
+    journal.parent.mkdir()
+    journal.touch()
+    recovered: list[str] = []
+
+    class Kernel:
+        def resolve(self, _service):
+            return SimpleNamespace(
+                refresh=lambda _target: HeadRefresh(head="web", status="not-installed"),
+                recover_transition=lambda: recovered.append("finished"),
+            )
+
+    web = _web_head_refresh(Kernel())
+    assert web.recover is not None
+    web.recover()
+    assert recovered == ["finished"]
+
+
 @pytest.mark.parametrize("new_export", ["ByArguments", "DocumentHit"])
 def test_web_refresh_survives_real_mixed_generation_import(tmp_path, monkeypatch, new_export):
     """A new file cannot import its export from the updater's still-loaded old kernel."""
@@ -459,8 +485,15 @@ def test_status_reports_a_pending_launcher_transition(tmp_path, monkeypatch):
     web, _ = _managed(tmp_path, "darwin")
     transition = tmp_path / "transition.json"
     transition.touch()
-    monkeypatch.setattr(_service, "LauncherTransition", lambda *_: SimpleNamespace(path=transition))
-    assert "transition requires" in (web.status().problem or "")
+    pending = SimpleNamespace(kind="web-launcher-migrate", old={"port": 8737})
+    monkeypatch.setattr(
+        _service, "LauncherTransition", lambda *_: SimpleNamespace(path=transition, load=lambda: pending)
+    )
+    problem = web.status().problem or ""
+    assert "Run `hz ui install --port 8737` to finish it" in problem
+    assert "hz ui attach" not in problem
+    pending.kind = "web-launcher-retire"
+    assert "Run `hz ui uninstall` to finish it" in (web.status().problem or "")
 
 
 class _Locks:
@@ -487,7 +520,10 @@ def _in_transition(tmp_path, monkeypatch, *, pending, instance=None, loaded=True
     monkeypatch.setattr(
         _service,
         "LauncherTransition",
-        lambda *_: SimpleNamespace(path=path, load=lambda: SimpleNamespace(retiring_instance=instance)),
+        lambda *_: SimpleNamespace(
+            path=path,
+            load=lambda: SimpleNamespace(retiring_instance=instance, kind="web-launcher-migrate", old={"port": 8737}),
+        ),
     )
     web._transition = lambda action, **kw: migrated.append(kw["retiring_instance"])  # type: ignore[method-assign]
     web._control = lambda *_: {"instance": "d" * 32}  # type: ignore[method-assign]
@@ -496,7 +532,7 @@ def _in_transition(tmp_path, monkeypatch, *, pending, instance=None, loaded=True
 
 def test_restart_during_a_pending_transition_without_an_instance_names_the_command(tmp_path, monkeypatch):
     web, migrated = _in_transition(tmp_path, monkeypatch, pending=True)
-    with pytest.raises(HeinzelError, match="Complete the pending launcher operation"):
+    with pytest.raises(HeinzelError, match=r"Run `hz ui install --port 8737` to finish it"):
         web.restart()
     assert migrated == []
 
