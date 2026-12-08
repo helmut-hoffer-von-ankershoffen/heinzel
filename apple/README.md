@@ -57,6 +57,12 @@ defaults write team.heinzel.apple showMenuBarStatusItem -bool true
 
 If the running app does not pick that up at once, open Heinzel again.
 
+**The window's calendar and widgets column** is never left blank. If the page says it is ready but draws nothing, does not answer, or its web process ends, Heinzel loads it again once. After that the column shows the reason, with **Try again** and **Open Heinzel**. Every step is in the system log: the phases, the address without its token, load errors and HTTP status, process ends, and the column's size next to the page's content height. To send them:
+
+```sh
+log show --last 2h --style compact --predicate 'subsystem == "team.heinzel.apple" AND category == "menubar-page"'
+```
+
 On Mac, the app starts and signs in to its local workspace automatically. When the local workspace is not running, is older than the app, or the installer still holds it, the app starts or restarts it itself (`hz ui attach`, then `hz ui restart` for a stale or unresponsive one), shows each attempt and the wait before the next on the start screen, and after 8 attempts names the exact cause. It never needs `hz app install --restart`. To open a remote workspace, choose **Heinzelmännchen → Workspaces…** or open the profile menu and select **Workspaces…** below Settings, then select the workspace. The activity widgets show the local workspace while the app is running. Shared widget data requires an app and extension signed by the same Apple Developer team. For a signed local package, run `HEINZEL_MAC_SIGNING_TEAM=TEAM_ID apple/scripts/package-macos VERSION`. The teamless package supports the workspace and help launchers.
 
 For an iCloud-enabled Mac development package, also set `HEINZEL_ICLOUD_SIGN_IN=YES`, `HEINZEL_MAC_PROFILE` to the installed app profile specifier, and `HEINZEL_MAC_WIDGET_PROFILE` to the separate installed widget profile specifier. The build uses an Apple Development signing identity and requires profiles for the target Mac and corresponding bundle identifiers. Before promoting the package, the script checks both extracted products against

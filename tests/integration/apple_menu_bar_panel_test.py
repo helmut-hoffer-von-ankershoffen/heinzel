@@ -25,6 +25,7 @@ SOURCES = [
     "App/MenuBarQuickEntryModel",
     "App/MenuBarFeatures",
     "App/MenuBarPanelFrame",
+    "App/MenuBarPageHealth",
     "App/MenuBarPanel",
     "App/MenuBarContextMenu",
     "App/MenuBarSettings",
@@ -60,6 +61,7 @@ SNAPSHOTS = [
     "notice-offline",
     "menu-bar-icon",
     "menu-bar-time-left",
+    "page-unavailable",
 ]
 LIGHT_ONLY = ["window-sending", "window-sent", "window-failed"]
 PASSES = [

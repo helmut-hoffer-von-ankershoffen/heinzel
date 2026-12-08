@@ -153,6 +153,24 @@ struct MenuBarNotice: View {
     }
 }
 
+/// The page column when it cannot show the page: the reason, Try again and Open Heinzel, never a blank area.
+struct MenuBarPageUnavailable: View {
+    let reason: String?
+    let retry: () -> Void
+    let open: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            MenuBarNotice(title: "Calendar and widgets unavailable",
+                          detail: reason ?? MenuBarPageHealth.blankReason)
+            HStack(spacing: 8) {
+                Button("Try again", action: retry).buttonStyle(MenuBarButtonStyle(expands: false))
+                Button("Open Heinzel", action: open).buttonStyle(MenuBarButtonStyle(expands: false))
+            }
+        }
+    }
+}
+
 // MARK: - Buttons and labels
 
 /// The window's one filled button: Send, Join, Approve. The accent on the surface already reads at 4.5:1, so the
@@ -860,8 +878,10 @@ enum MenuBarPageScript {
 final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     static let shared = MenuBarSectionsPage()
 
-    enum Phase { case idle, loading, ready, unavailable }
+    enum Phase: String { case idle, loading, ready, unavailable }
     private(set) var phase = Phase.idle
+    /// Why the column shows no page; nil while it loads or draws.
+    private(set) var reason: String?
     private(set) var height: CGFloat = 120
     private(set) var needs: [MenuBarNeed] = []
     private(set) var results: [String: (ok: Bool, message: String?)] = [:]
@@ -874,7 +894,10 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
     @ObservationIgnored var attention: (String) -> Void = { _ in }
     @ObservationIgnored var sections: ([MenuBarPluginSection]) -> Void = { _ in }
 
-    @ObservationIgnored let container = NSView()
+    @ObservationIgnored let container: NSView = TopPinnedView()
+    @ObservationIgnored private var health = MenuBarPageHealth()
+    @ObservationIgnored private var probing: Task<Void, Never>?
+    @ObservationIgnored private var deadline: Task<Void, Never>?
     @ObservationIgnored private var web: WKWebView?
     @ObservationIgnored private var surface: URL?
     @ObservationIgnored private var key = ""
@@ -885,17 +908,32 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
     func load(scope: String, mode: String, meetings: String, plugins: String,
               address: @escaping () async -> URL?) {
         let wanted = [scope, mode, meetings, plugins].joined(separator: "|")
-        if wanted == key, phase != .unavailable, Date().timeIntervalSince(loadedAt) < 3600 { return }
+        if wanted == key, phase != .unavailable, Date().timeIntervalSince(loadedAt) < 3600 {
+            verify()
+            return
+        }
         key = wanted
+        health.reset()
         loading?.cancel()
-        phase = .loading
+        move(.loading, "load")
         loading = Task { @MainActor in
             guard let url = await address(), !Task.isCancelled else {
-                if !Task.isCancelled { phase = .unavailable; key = "" }
+                if !Task.isCancelled {
+                    key = ""
+                    move(.unavailable, "no address", reason: "Heinzel's workspace is not open or not signed in.")
+                }
                 return
             }
             show(url)
         }
+    }
+
+    /// The person's "Try again": the same page, loaded afresh.
+    func retry() {
+        health.reset()
+        guard let surface else { key = ""; move(.unavailable, "retry without an address", reason: reason); return }
+        move(.loading, "retry")
+        show(surface)
     }
 
     private func show(_ url: URL) {
@@ -903,7 +941,46 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
         loadedAt = Date()
         let view = web ?? makeWeb()
         web = view
+        MenuBarPageLog.note("load \(MenuBarPageLog.address(url))")
         view.load(URLRequest(url: url))
+    }
+
+    private func move(_ next: Phase, _ why: String, reason: String? = nil) {
+        MenuBarPageLog.note("phase \(phase.rawValue) -> \(next.rawValue): \(why)\(reason.map { " (\($0))" } ?? "")")
+        phase = next
+        self.reason = next == .unavailable ? (reason ?? MenuBarPageHealth.blankReason) : nil
+    }
+
+    /// On every open and after "ready": the column starts at its top, and a page that draws nothing is loaded again
+    /// once, then named, never left blank. The sizes go to the log.
+    func verify() {
+        guard phase == .ready, let web else { return }
+        probing?.cancel()
+        probing = Task { @MainActor in
+            // The page's first answers arrive within a moment of "ready".
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled, self.web === web else { return }
+            _ = try? await web.evaluateJavaScript("window.scrollTo(0, 0)")
+            let probe = MenuBarPageProbe.parse(try? await web.evaluateJavaScript(MenuBarPageProbe.script))
+            let column = container.bounds.size
+            MenuBarPageLog.note("probe column \(Int(column.width))x\(Int(column.height)) reported \(Int(height)) "
+                + (probe.map { "content \(Int($0.contentHeight)) sections \($0.sections) scroll \(Int($0.scrollY))" }
+                    ?? "no answer"))
+            apply(health.judge(probe), "probe")
+        }
+    }
+
+    private func apply(_ verdict: MenuBarPageVerdict, _ why: String) {
+        switch verdict {
+        case .fine: break
+        case .reload:
+            guard let surface else { key = ""; move(.unavailable, why); return }
+            move(.loading, "\(why): reload once")
+            show(surface)
+        case .unavailable(let text):
+            key = ""
+            move(.unavailable, why, reason: text)
+        }
     }
 
     private func makeWeb() -> WKWebView {
@@ -955,10 +1032,41 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
         return nil
     }
 
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { phase = .unavailable; key = "" }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+        failed(error, "navigation failed")
+    }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
-        phase = .unavailable
+        failed(error, "load failed")
+    }
+
+    private func failed(_ error: any Error, _ why: String) {
+        let text = (error as NSError).localizedDescription
+        MenuBarPageLog.note("\(why) \(MenuBarPageLog.address(web?.url)): \((error as NSError).domain) \((error as NSError).code) \(text)")
         key = ""
+        move(.unavailable, why, reason: "Heinzel could not be reached: \(text)")
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        if response.isForMainFrame, let http = response.response as? HTTPURLResponse {
+            MenuBarPageLog.note("response \(http.statusCode) \(MenuBarPageLog.address(http.url))")
+        }
+        return .allow
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        MenuBarPageLog.note("finished \(MenuBarPageLog.address(webView.url)), ready \(phase == .ready)")
+        // A page that loads but never says "ready" (an old or broken app) is named after a while, not left loading.
+        deadline?.cancel()
+        deadline = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled, phase == .loading else { return }
+            apply(health.judge(nil), "no ready")
+        }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        MenuBarPageLog.note("web content process ended \(MenuBarPageLog.address(webView.url))")
+        apply(health.terminated(), "process ended")
     }
 
     /// Only a click may open a link, and only a web link: a meeting's Join goes to the default browser.
@@ -976,8 +1084,12 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
             : message.body
         guard let parsed = MenuBarPageMessage.parse(body) else { return }
         switch parsed {
-        case .ready: phase = .ready
-        case .height(let value): height = min(max(value, 60), 2000)
+        case .ready:
+            move(.ready, "page ready")
+            verify()
+        case .height(let value):
+            height = min(max(value, 60), 2000)
+            MenuBarPageLog.note("height \(Int(value)) column \(Int(container.bounds.width))x\(Int(container.bounds.height))")
         case .openCalendar: openCalendar()
         case .sections(let items): sections(items)
         case .needs(let items): needs = items
@@ -990,6 +1102,11 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
         case .attention(let act): attention(act)
         }
     }
+}
+
+/// The page's holder, flipped so the web view is pinned to the column's top whatever its height.
+final class TopPinnedView: NSView {
+    override var isFlipped: Bool { true }
 }
 
 /// The page, as a view. The kept web view moves in when the window opens.

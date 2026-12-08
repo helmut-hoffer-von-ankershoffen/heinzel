@@ -345,6 +345,9 @@ struct StaticPage: View {
             // The status item: the Heinzel in colour, alone and with the time left in a meeting.
             ("menu-bar-icon", AnyView(MenuBarCountdownLabel(countdown: nil, status: "idle").padding(4))),
             ("menu-bar-time-left", AnyView(MenuBarCountdownLabel(countdown: "38 min", status: "idle").padding(4))),
+            // The page column that could not draw: the reason and two ways on, never a blank area.
+            ("page-unavailable", AnyView(MenuBarPageUnavailable(reason: MenuBarPageHealth.blankReason, retry: {}, open: {})
+                .frame(width: 410).padding(12))),
         ]
         let icon = MenuBarIconImage.colour
         precondition(!icon.isTemplate && icon.size == NSSize(width: 18, height: 18) && !icon.representations.isEmpty,

@@ -1059,14 +1059,17 @@ private struct MacStatusMenuView: View {
     private func pageColumn(layout: MenuBarLayout, scope: String?, enabled: Bool, palette: MenuBarPalette) -> some View {
         if enabled, let scope {
             ZStack(alignment: .topLeading) {
-                MenuBarSectionsView(page: page)
+                MenuBarSectionsView(page: page).opacity(page.phase == .unavailable ? 0 : 1)
                 switch page.phase {
                 case .ready: EmptyView()
                 case .unavailable:
-                    MenuBarNotice(title: "Meetings are not available", detail: "Open Heinzel to connect your calendar.")
+                    MenuBarPageUnavailable(reason: page.reason, retry: { page.retry() }, open: { open(.workspace) })
                 default: MenuBarSectionPlaceholders(titles: ["Meetings", "Calendar"])
                 }
             }
+            // The column is pinned to the top-left of its space, the same on every open.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
             .task(id: "\(scope)|\(mode)|\(MenuBarSections.query(store.choices, place: .meetings))|\(MenuBarSections.query(store.choices, place: .plugins))|\(layout)") {
                 let meetings = MenuBarSections.query(store.choices, place: .meetings)
                 let plugins = MenuBarSections.query(store.choices, place: .plugins)
