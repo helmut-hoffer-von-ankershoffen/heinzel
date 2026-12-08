@@ -1949,3 +1949,149 @@ def test_the_server_hook_never_raises_and_reports_a_started_migration(monkeypatc
 
     monkeypatch.setattr(_self_migration.WebService, "for_user", classmethod(broken))
     assert not _self_migration.migrate_own_launcher(object(), "a" * 32)
+
+
+def _interrupt_at(monkeypatch, boundary):
+    """Stop a launcher change at `boundary` as a sleep or shutdown would, after that step was made durable."""
+    from heinzel.modules.system.lifecycle._launcher_transition import LauncherTransition
+
+    original_phase, original_publish, original_replace = (
+        LauncherTransition.phase,
+        LauncherTransition.publish,
+        Path.replace,
+    )
+
+    def fail():
+        msg = f"fixture interruption at {boundary}"
+        raise OSError(msg)
+
+    def phase(transition, value):
+        original_phase(transition, value)
+        if value == boundary:
+            fail()
+
+    def publish(transition):
+        original_publish(transition)
+        if boundary == "prepared":
+            fail()
+
+    def replace(path, target):
+        result = original_replace(path, target)
+        if boundary == "launcher-replaced" and path.name.endswith("-launcher.new"):
+            fail()
+        return result
+
+    monkeypatch.setattr(LauncherTransition, "phase", phase)
+    monkeypatch.setattr(LauncherTransition, "publish", publish)
+    monkeypatch.setattr(Path, "replace", replace)
+
+
+def _attach_ready(selected, port, monkeypatch):
+    controls = []
+    monkeypatch.setattr(selected, "_sleep", lambda _seconds: controls.append(start_control(selected, port)))
+    try:
+        return selected.attach(port)
+    finally:
+        for control in controls:
+            control.close()
+
+
+@pytest.mark.parametrize(
+    "boundary", ["prepared", "stopped", "launcher-replaced", "canonical", "loaded", "cleaned", "complete"]
+)
+def test_the_next_start_finishes_a_migration_interrupted_in_any_phase(service, monkeypatch, boundary):
+    """The owner's case: a sleep left launcher-transition.json; the app's attach finishes it, no command needed."""
+    selected, _manager, port, _old = seed_unbound_service(service)
+    with monkeypatch.context() as interruption:
+        _interrupt_at(interruption, boundary)
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.install(port)
+    journal = selected.directory / "launcher-transition.json"
+    assert journal.exists()
+    problem = selected.status().problem
+    assert problem is not None
+    assert f"`hz ui install --port {port}`" in problem
+    assert "hz ui attach" not in problem
+    linger(port)
+    assert _attach_ready(selected, port, monkeypatch) == f"http://127.0.0.1:{port}/#token={TOKEN}"
+    assert not journal.exists()
+    assert not selected.historical_record(json.loads(selected.marker.read_text()))
+    assert not host_maintenance_gate(selected.prefix).exists()
+    assert not selected.compatibility_gate().exists()
+
+
+@pytest.mark.parametrize("boundary", ["prepared", "stopped", "retired"])
+def test_the_next_start_finishes_an_interrupted_removal_and_installs_again(service, monkeypatch, boundary):
+    """A removal the person asked for is finished as asked (data kept); the starting app then installs anew."""
+    selected, manager, port, old = seed_unbound_service(service)
+    retained = selected.directory / "retained-data"
+    retained.write_text("pairing/consent retained")
+    with monkeypatch.context() as interruption:
+        _interrupt_at(interruption, boundary)
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.uninstall()
+    assert "Run `hz ui uninstall` to finish it" in (selected.status().problem or "")
+    linger(port)
+    assert _attach_ready(selected, port, monkeypatch) == f"http://127.0.0.1:{port}/#token={TOKEN}"
+    assert not (selected.directory / "launcher-transition.json").exists()
+    assert json.loads(selected.marker.read_text())["generation"] != old["generation"]
+    assert retained.read_text() == "pairing/consent retained"
+    assert not host_maintenance_gate(selected.prefix).exists()
+    assert manager.loaded
+
+
+@pytest.mark.parametrize("change", ["edited-journal", "foreign-fence", "edited-launcher"])
+def test_an_interrupted_migration_that_does_not_validate_is_refused_on_start_as_before(service, monkeypatch, change):
+    selected, manager, port, _old = seed_unbound_service(service)
+    with monkeypatch.context() as interruption:
+        _interrupt_at(interruption, "stopped")
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.install(port)
+    journal = selected.directory / "launcher-transition.json"
+    if change == "edited-journal":
+        journal.write_text(journal.read_text() + " ")
+    elif change == "foreign-fence":
+        private_write(selected.compatibility_gate(), "foreign operation")
+    else:
+        private_write(selected.launcher, selected.launcher.read_text() + "# changed\n")
+    saved = journal.read_bytes()
+    before = manager_effects(manager)
+    with pytest.raises(HeinzelError) as refused:
+        selected.attach(port)
+    assert "hz ui attach" not in str(refused.value)
+    assert manager_effects(manager) == before
+    assert journal.read_bytes() == saved
+    assert host_maintenance_gate(selected.prefix).exists()
+    if change == "edited-journal":
+        assert str(journal) in str(refused.value)
+        assert str(journal) in (selected.status().problem or "")
+
+
+def test_a_restarted_server_finishes_the_interrupted_migration_to_its_own_generation(service, monkeypatch):
+    selected, _manager, port, old = seed_unbound_service(service)
+    with monkeypatch.context() as interruption:
+        _interrupt_at(interruption, "canonical")
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.install(port)
+    pending = json.loads((selected.directory / "launcher-transition.json").read_text())
+    spawned = []
+
+    def spawn(command):
+        spawned.append(list(command))
+        selected.install(int(command[command.index("--port") + 1]))
+
+    selected._spawn = spawn
+    assert not selected.migrate_from_job(old["generation"])  # the old server's generation is not the new launcher's
+    assert spawned == []
+    linger(port)
+    assert selected.migrate_from_job(pending["new"]["generation"])
+    assert spawned[0][-3:] == ["install", "--port", str(port)]
+    assert not (selected.directory / "launcher-transition.json").exists()
+
+
+def test_recovery_is_nothing_without_a_pending_transition(service):
+    selected, manager, port = service
+    selected.install(port)
+    manager.calls.clear()
+    assert selected.recover_transition() is None
+    assert manager_effects(manager) == []
