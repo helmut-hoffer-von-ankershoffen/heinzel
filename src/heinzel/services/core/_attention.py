@@ -42,6 +42,18 @@ class Current(_Record):
     title: str = Field(description="The running meeting's title.")
 
 
+class Running(_Record):
+    """The meeting running now, for the time left in it beside the Mac's menu bar icon."""
+
+    title: str = Field(description="Its title.")
+    start: int = Field(description="When it began, in epoch seconds.")
+    end: int = Field(description="When it ends, in epoch seconds.")
+
+
+COUNTED_KINDS = frozenset({"default", "from_gmail"})
+"""Event kinds that are meetings; focus time, out of office, working location, tasks and birthdays are not."""
+
+
 class Next(_Record):
     title: str = Field(description="The next meeting's title.")
     place: str | None = Field(default=None, description="Where it is, if the calendar says.")
@@ -122,6 +134,9 @@ class AttentionRead(BaseModel):
 
     v: Literal[1] = Field(default=1, description="The body's version.")
     object: Object | None = Field(default=None, description="The countdown now; null if there is none.")
+    running: Running | None = Field(
+        default=None, description="The meeting running now, the one that ends first; null between meetings."
+    )
 
 
 class CountdownAlert(_Record):
@@ -194,6 +209,29 @@ def plan(
     if item and item.done and item.done.kind != "missed" and instant.timestamp() >= item.done.at + ANSWERED.seconds:
         return None
     return item
+
+
+def running(events: list[Event], now: datetime) -> Running | None:
+    """The real meeting running at an aware instant that ends first, or None.
+
+    All-day, declined and cancelled events don't count, nor does an event whose kind is not a meeting. An event
+    without a kind is an ordinary one.
+
+    Raises:
+        ValueError: If now is not timezone-aware.
+    """
+    if now.tzinfo is None or now.utcoffset() is None:
+        msg = "now must have a timezone"
+        raise ValueError(msg)
+    found = [
+        event
+        for event in _meetings(events)
+        if event.start <= now < event.end and str(getattr(event, "kind", None) or "default") in COUNTED_KINDS
+    ]
+    if not found:
+        return None
+    event = min(found, key=lambda event: (event.end, event.start, event.id))
+    return Running(title=_title(event), start=int(event.start.timestamp()), end=int(event.end.timestamp()))
 
 
 def upcoming(events: list[Event], now: datetime, key: str, *, provider: str = "") -> Event | None:
@@ -305,6 +343,7 @@ def _meetings(events: list[Event]) -> list[Event]:
         event
         for event in events
         if not event.all_day
+        and event.kind in {"default", "from_gmail"}
         and event.status.casefold() not in {"cancelled", "canceled"}
         and event.response != "declined"
         and event.start < event.end

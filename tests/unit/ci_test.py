@@ -162,7 +162,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
         "newest() {": "waits for Release tag and Publish, dispatching the tag only if the merge did not",
         'id="$(gh api --method POST': "starts the exact tail on main and uses the run ID returned by its dispatch",
-        'tag="$(gh api': "reads the newest accepted release for the dry run's tail checks",
+        'picked="$(uv run': "reads the newest accepted release for the dry run's tail checks",
     },
     "release-tail.yml": {
         '[[ "$VERSION" =~': "refuses a tail off main, of no X.Y.Z, or of a release that is not published",
@@ -2326,6 +2326,19 @@ def test_macos_specific_tests_are_a_required_serial_job_on_macos():
     assert any(step.get("run") == "make test-macos-specific" for step in job["steps"])
 
 
+def test_macos_specific_tests_build_the_debug_mac_app_before_the_timed_session():
+    """The navigation probe's Debug app build (55-205s) inside the 420s session pushed the job over its cap."""
+    job = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"][
+        "macos-specific"
+    ]
+    runs = [step.get("run", "") for step in job["steps"]]
+    prepare = next(i for i, run in enumerate(runs) if run.startswith("make apple-integration-prepare"))
+    tests = runs.index("make test-macos-specific")
+    assert prepare < tests
+    folder = job["steps"][prepare]["env"]["APPLE_DEBUG_BUILD"]
+    assert job["steps"][tests]["env"]["HZ_TEST_APPLE_DEBUG_BUILD"] == folder
+
+
 @pytest.mark.parametrize(
     ("name", "target"), [("macos-specific", "test-macos-specific"), ("macos-smoke", "test-macos-smoke")]
 )
@@ -3277,10 +3290,14 @@ def test_release_prs_keep_diagnostics_and_apple_ci_is_required():
     steps = jobs["macos-apple"]["steps"]
     assert any(step.get("run") == "make test-apple-ci" for step in steps)
     assert any(step.get("run") == "make build-apple-ci" for step in steps)
+    assert any(
+        step.get("run") == "make build-apple-ios-ci" for step in steps
+    )  # TestFlight compiles iOS only after the tag
     assert {"macos-specific", "macos-apple"} <= set(jobs["ci-ok"]["needs"])
     assert jobs["macos-apple"]["if"] == jobs["macos-specific"]["if"]  # split for the time cap, never narrowed
     recipe = (REPO / "Makefile").read_text()
     assert "CODE_SIGNING_ALLOWED=NO" in recipe
+    assert "-destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO" in recipe
     assert "scripts/check_apple_ci.py reports/apple-ci.xml" in recipe
 
 

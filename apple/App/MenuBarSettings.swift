@@ -174,10 +174,10 @@ struct MenuBarSettingsView: View {
                         .opacity(highlight && ring ? 1 : 0).allowsHitTesting(false)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Toggle("Show the time to my next meeting beside the icon",
+                    Toggle("Show the time left in my meeting beside the icon",
                            isOn: Binding(get: { MenuBarFeatureSpecs.countdown.isOn(defaults) },
                                          set: { defaults.set($0, forKey: MenuBarFeatureSpecs.countdown.preferenceKey ?? ""); refresh += 1 }))
-                    caption("For example 12:34 while the countdown window is put away. Click the icon to bring that window back.")
+                    caption("For example 38 min, then 9:59 near the end, and the countdown while its window is put away.")
                 }
             }
             Section("Window sections") {
@@ -314,7 +314,7 @@ final class MenuBarSettingsWindow {
         let host = NSHostingController(rootView: view)
         let window = window ?? NSWindow(contentViewController: host)
         window.contentViewController = host
-        window.title = "Settings"
+        window.title = "Heinzel Settings"
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
         window.setContentSize(host.view.fittingSize)

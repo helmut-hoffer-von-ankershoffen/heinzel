@@ -69,6 +69,34 @@ for (const [name, engine] of [
         end: new Date(now - days * 86400000 + 1800000).toISOString(),
         all_day: false,
       });
+      // A whole-day entry of Today: it stays pinned under Today's header while the timed rows scroll beneath it.
+      const holiday = {
+        id: "h",
+        title: "Company holiday",
+        start: new Date(Date.UTC(2026, 10, 16)).toISOString(),
+        end: new Date(Date.UTC(2026, 10, 17)).toISOString(),
+        all_day: true,
+      };
+      // One entry of every other kind, yesterday (a later day would push Today out of the scrolled list): none of them
+      // is a meeting, so none runs, counts down or offers Join.
+      const day = Date.UTC(2026, 10, 15);
+      const kind = (id, kind, title, start, end, all_day = false) => ({
+        id,
+        kind,
+        title,
+        start: new Date(day + start * 3600000).toISOString(),
+        end: new Date(day + end * 3600000).toISOString(),
+        all_day,
+        conference_url: "https://meet.example/kind",
+      });
+      const kinds = [
+        kind("where", "working_location", "Office \u00b7 Berlin", 0, 24, true),
+        kind("ooo", "out_of_office", "Conference trip", 0, 24, true),
+        kind("cake", "birthday", "Ada Lovelace", 0, 24, true),
+        kind("focus", "focus_time", "Deep work", 8, 10),
+        kind("todo", "task", "Send the report", 15, 15.5),
+        kind("mail", "from_gmail", "Flight to Berlin", 17, 19),
+      ];
       const cards = structuredClone(FIXTURE);
       cards.now = new Date(now).toISOString();
       for (const [card, meeting] of [
@@ -89,7 +117,7 @@ for (const [name, engine] of [
               since: new Date(now - 3 * 86400000).toISOString(),
               until: new Date(now + 4 * 86400000).toISOString(),
               timezone: "UTC",
-              events: [past("two", 2), past("one", 1), current, next],
+              events: [past("two", 2), past("one", 1), holiday, current, next, ...kinds],
               problem: null,
               fix: null,
             },
@@ -180,9 +208,10 @@ for (const [name, engine] of [
         });
       for (let attempt = 0; attempt < 50 && !(await inView(todayHeader)); attempt++) await page.waitForTimeout(100);
       assert.ok(await inView(todayHeader), `${name}/${size}: the Today header is not in view after opening`);
+      // Each day's header and its all-day rows are one sticky block, bounded by the day's section.
       for (const heading of await headings.all()) {
         assert.equal(
-          await heading.evaluate((element) => getComputedStyle(element).position),
+          await heading.evaluate((element) => getComputedStyle(element.parentElement).position),
           "sticky",
           `${name}/${size}: ${await heading.evaluate((element) => element.outerHTML.slice(0, 300))}`,
         );
@@ -191,12 +220,30 @@ for (const [name, engine] of [
         element.scrollTop = element.scrollHeight;
       });
       assert.ok(await inView(todayHeader), `${name}/${size}: the Today header left the view while scrolling`);
+      const holidayRow = panel.getByRole("button", { name: /All day\s*Company holiday/ });
+      assert.ok(await inView(holidayRow), `${name}/${size}: Today's all-day row left the view while scrolling`);
+      assert.ok(
+        await holidayRow.evaluate((element) => element.closest("[data-day-pinned]")?.querySelector("h3")?.textContent),
+        `${name}/${size}: Today's all-day row is not pinned with its header`,
+      );
       await scroller.evaluate((element) => {
         element.scrollTop = 0;
       });
       const band = panel.getByText("Meeting reminders need the background service on this computer.", { exact: true });
       await band.waitFor();
       assert.equal(await band.locator("a, button").count(), 0, "the reminder band holds a control");
+      // The day is a region named by its header; the Agenda region around all days holds that header too.
+      const yesterday = panel.getByRole("region", { name: /^Yesterday/ });
+      const yesterdayText = await yesterday.textContent();
+      for (const words of [
+        "Working location: Office \u00b7 Berlin",
+        "Out of office",
+        "Birthday",
+        "Focus time",
+        "Due 15:00",
+      ])
+        assert.ok(yesterdayText.includes(words), `${name}/${size}: yesterday lacks ${words}: ${yesterdayText}`);
+      assert.equal(await yesterday.getByRole("link", { name: /^Join/ }).count(), 1, "only the mail event offers Join");
       await page.evaluate(axe.source);
       const violations = await panel.evaluate(async (element) =>
         (

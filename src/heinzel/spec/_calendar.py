@@ -66,6 +66,10 @@ def _as_guest(guest: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
     return guest.model_dump() if isinstance(guest, Participant) and not isinstance(guest, Invitee) else guest
 
 
+EventKind = Literal["default", "focus_time", "out_of_office", "working_location", "task", "birthday", "from_gmail"]
+"""Vendor-neutral sort of a calendar entry; only `default` and `from_gmail` count as meetings."""
+
+
 @published_provider
 class Event(BaseModel):
     """One occurrence of an entry in a calendar; a recurring entry is expanded into its occurrences."""
@@ -117,6 +121,13 @@ class Event(BaseModel):
     )
     private: bool = Field(
         default=False, description="Whether the vendor marks the event private or confidential (contract 2)."
+    )
+    kind: EventKind = Field(
+        default="default",
+        description="What sort of entry it is, in vendor-neutral words: `default` (a meeting or plain event), "
+        "`focus_time`, `out_of_office`, `working_location` (where the user works that day), `task` (a to-do with a "
+        "due time), `birthday`, or `from_gmail` (created from a mail). Only `default` and `from_gmail` count as "
+        "meetings.",
     )
     withheld: list[Withheld] = Field(
         default_factory=list[Withheld],

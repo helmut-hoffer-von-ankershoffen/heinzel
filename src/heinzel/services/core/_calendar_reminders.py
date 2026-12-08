@@ -59,6 +59,7 @@ def plan(events: list[Event], now: datetime, *, provider: str = "") -> list[Remi
         event
         for event in events
         if not event.all_day
+        and event.kind in {"default", "from_gmail"}
         and event.status.casefold() not in {"cancelled", "canceled"}
         and event.response != "declined"
         and event.start.astimezone(UTC) < event.end.astimezone(UTC)

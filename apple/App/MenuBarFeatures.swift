@@ -46,7 +46,7 @@ enum MenuBarFeatureSpecs {
         id: "calendar", title: "Calendar", detail: "Your day and week.",
         place: .meetings, order: 50, preferenceKey: MenuBarFeatureSpec.key("calendar"), defaultOn: true)
     static let countdown = MenuBarFeatureSpec(
-        id: "countdown", title: "Time beside the icon", detail: "The time to your next meeting while the countdown window is put away.",
+        id: "countdown", title: "Time beside the icon", detail: "The time left in your meeting, and the countdown while its window is put away.",
         place: .top, order: 60, preferenceKey: MenuBarFeatureSpec.key("countdown"), defaultOn: true)
     static let open = MenuBarFeatureSpec(
         id: "open", title: "Open Heinzel", detail: "The way into the app.",

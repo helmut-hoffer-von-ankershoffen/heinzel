@@ -73,7 +73,8 @@
         "status": "confirmed",
         "title": "Quarterly planning",
         "url": "https://calendar.example.com/e/q1",
-        "withheld": []
+        "withheld": [],
+        "kind": "default"
       },
       "guests": {
         "accepted": [
@@ -162,7 +163,8 @@
         "status": "confirmed",
         "title": "Design review",
         "url": "https://calendar.example.com/e/r3",
-        "withheld": []
+        "withheld": [],
+        "kind": "default"
       },
       "guests": {
         "accepted": [

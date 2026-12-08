@@ -58,6 +58,8 @@ SNAPSHOTS = [
     "header-named",
     "header-plain",
     "notice-offline",
+    "menu-bar-icon",
+    "menu-bar-time-left",
 ]
 LIGHT_ONLY = ["window-sending", "window-sent", "window-failed"]
 PASSES = [

@@ -20,8 +20,14 @@ final class Host: @unchecked Sendable {
     var approval: (status: Int, sent: Bool?) = (200, true)
     /// Why this Mac cannot answer; nil: it holds a key.
     var needs: CountdownSetup?
+    /// No key: the workspace page's signed-in session answers, unsigned, through `attention-web-act`.
+    var viaSession = false
+    /// The page could not ask hz (no page, no token).
+    var pageGone = false
     /// The workspace is closed: no connection.
     var closed = false
+    /// The meeting running now, as hz's read names it.
+    var running: AttentionRunning?
     /// hz is unreachable: every request fails in transport.
     var reachable = true
     /// Every signed act is answered with this status and nothing else.
@@ -32,7 +38,19 @@ final class Host: @unchecked Sendable {
     /// The personal Heinzel hz would name, and how often the model asked.
     var look: CountdownLook?
     var lookCalls = 0
-    func reset() { (needs, closed, reachable, failWith, opened, look, lookCalls) = (nil, false, true, nil, [], nil, 0) }
+    func reset() {
+        (needs, closed, reachable, failWith, opened, look, lookCalls) = (nil, false, true, nil, [], nil, 0)
+        (viaSession, pageGone) = (false, false)
+    }
+
+    /// The page's `attention-web-act`: the same body unsigned, answered with the signed route's status and body.
+    func session(_ action: AttentionAction) throws -> AttentionActOutcome? {
+        if pageGone { return nil }
+        var request = URLRequest(url: URL(string: "https://hz.example.com/api/org/attention-web-act")!)
+        request.httpBody = try AttentionClient.body(action)
+        let (data, response) = try answer(request)
+        return AttentionClient.outcome(action.act, status: (response as! HTTPURLResponse).statusCode, data: data)
+    }
 
     var approved: [String] { acts.filter { $0["act"] as? String == "approve" }.compactMap { $0["draft"] as? String } }
 
@@ -40,7 +58,8 @@ final class Host: @unchecked Sendable {
         if !reachable { throw URLError(.notConnectedToInternet) }
         if let body = request.httpBody {
             let act = try JSONSerialization.jsonObject(with: body) as! [String: Any]
-            precondition(request.value(forHTTPHeaderField: "Heinzel-Signature") != nil, "unsigned act")
+            let signed = request.value(forHTTPHeaderField: "Heinzel-Signature") != nil
+            precondition(signed != viaSession, viaSession ? "a session act carries no device signature" : "unsigned act")
             acts.append(act)
             if let failWith {
                 return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: failWith, httpVersion: nil, headerFields: nil)!)
@@ -56,7 +75,7 @@ final class Host: @unchecked Sendable {
         let status = approving ? approval.status : actStatus
         let asks = ["late", "decline", "extend"].contains(act) || (approving && status != 200)
         let data = try JSONEncoder().encode(AttentionResponse(
-            v: 1, object: object, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
+            v: 1, object: object, running: running, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
             error: status == 502 ? "Not done: invented refusal." : nil))
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
@@ -103,7 +122,11 @@ struct CountdownPanelTests {
         let client = AttentionClient(origin: URL(string: "https://hz.example.com")!) { try host.answer($0) }!
         let wiring = CountdownWiring(
             connection: { host.closed ? nil : CountdownConnection(client: client, token: "fixture", workspaceID: "fixture") },
-            signer: { host.needs.map(CountdownAnswers.needs) ?? .ready(DeviceActionSigner(device: "fixture", signing: .init())) },
+            signer: {
+                if let needs = host.needs { return .needs(needs) }
+                return host.viaSession ? .session : .ready(DeviceActionSigner(device: "fixture", signing: .init()))
+            },
+            session: { try? host.session($0) },
             open: { _ in },
             openSetup: { host.opened.append($0) },
             look: { _ in
@@ -128,6 +151,7 @@ struct CountdownPanelTests {
         art()
         sounds()
         try await acts()
+        await timeLeft()
         await firstClick()
         let window = CountdownWindow()
         precondition(!window.canBecomeKey && !window.canBecomeMain && window.styleMask.contains(.nonactivatingPanel))
@@ -410,6 +434,7 @@ struct CountdownPanelTests {
 
         await sound()
         await setups()
+        await sessions()
         await messages()
 
         // A preview comes first; only Send approves it.
@@ -513,6 +538,102 @@ struct CountdownPanelTests {
         let told = model(Fixture.object(.meetNone), at: 1)
         await told.ended()
         precondition(!told.windowShown && host.acts.map { $0["act"] as? String } == ["ended"])
+    }
+
+    /// No device key, but a signed-in workspace (heinzel-management-ms7ev): sound and every answer work through the
+    /// page's session; nothing says this Mac can't answer.
+    @MainActor
+    static func sessions() async {
+        let sound = model(Fixture.object(.meetFollow), at: -2)
+        host.viaSession = true
+        await sound.refresh()
+        precondition(sound.setup == nil && sound.showsSound, "the sound icon works without a key")
+        await sound.toggleMute()
+        precondition(host.acts.map { $0["act"] as? String } == ["mute"] && host.acts[0]["on"] as? Bool == true)
+        precondition(sound.muted && sound.object?.muted == true && sound.problem == nil)
+
+        host.draft = AttentionDraft(id: "d-1", to: "organiser", text: "Invented message.", effect: .message)
+        let late = model(Fixture.object(.free), at: -2)
+        host.viaSession = true
+        await late.preview(.late)
+        precondition(late.draft?.id == "d-1" && late.problem == nil)
+        await late.send()
+        precondition(host.approved == ["d-1"] && late.choice == nil && late.problem == nil)
+
+        let over = model(Fixture.object(.meetNone), at: 1)
+        host.viaSession = true
+        await over.ended()
+        precondition(!over.windowShown && host.acts.map { $0["act"] as? String } == ["ended"] && over.problem == nil)
+
+        let solo = model(Fixture.object(.meetNone), at: -2)
+        host.viaSession = true
+        await solo.preview(.extend)
+        await solo.send()
+        precondition(host.acts.map { $0["act"] as? String } == ["extend"] && solo.choice == nil && solo.problem == nil)
+
+        // Extend after Ended (heinzel-management-cqpuj): hz no longer offers it; the window says why, not "Not done".
+        let ended = model(Fixture.object(.meetNone), at: 5)
+        host.viaSession = true
+        host.actStatus = 404
+        await ended.preview(.extend)
+        await ended.send()
+        precondition(ended.choice == nil && ended.problem == "That meeting is over. Nothing was changed.")
+        host.actStatus = 200
+
+        // The page could not ask hz: nothing was sent, and the window says so.
+        let gone = model(Fixture.object(.meetNone), at: -2)
+        (host.viaSession, host.pageGone) = (true, true)
+        await gone.preview(.extend)
+        await gone.send()
+        precondition(gone.problem == "Can't reach hz right now. Nothing was sent." && gone.setup == nil)
+
+        // The web head refused the sign-in: no key is blamed, the line says what to do.
+        let refused = model(Fixture.object(.meetNone), at: -2)
+        host.viaSession = true
+        host.failWith = 401
+        await refused.preview(.extend)
+        await refused.send()
+        precondition(refused.setup == nil
+            && refused.problem == "hz didn't accept this workspace's sign-in. Reload the workspace, then try again.")
+    }
+
+    /// Beside the menu bar icon: the time left in the meeting running now, for its whole length.
+    @MainActor
+    static func timeLeft() async {
+        let end = Fixture.target
+        let meeting = AttentionRunning(title: "Quarterly planning", start: end - 90 * 60, end: end)
+        func at(_ seconds: Int) -> Date { Date(timeIntervalSince1970: TimeInterval(end - seconds)) }
+        precondition(meeting.timeLeft(at: at(72 * 60)) == "1 h 12")
+        precondition(meeting.timeLeft(at: at(38 * 60)) == "38 min")
+        precondition(meeting.timeLeft(at: at(38 * 60 - 30)) == "38 min", "minutes round up")
+        precondition(meeting.timeLeft(at: at(10 * 60)) == "10 min")
+        precondition(meeting.timeLeft(at: at(10 * 60 - 1)) == "9:59", "the last ten minutes count as today")
+        precondition(meeting.timeLeft(at: at(59)) == "0:59")
+        precondition(meeting.timeLeft(at: at(0)) == nil && meeting.timeLeft(at: at(-5)) == nil, "nothing after the end")
+
+        // The model shows it from hz's read with no countdown object at all, and drops it after the end.
+        let model = model(nil, at: -38)
+        host.running = meeting
+        await model.refresh()
+        precondition(model.object == nil && model.menuBarText == "38 min", "\(model.menuBarText ?? "nil")")
+        time.at(-1); model.tick()
+        precondition(model.menuBarText == "1:00")
+        time.at(0.5); model.tick()
+        precondition(model.menuBarText == nil)
+        // Between meetings hz names none: nothing beside the icon.
+        host.running = nil
+        time.at(-38); model.tick()
+        await model.refresh()
+        precondition(model.menuBarText == nil)
+        // A countdown window put away still shows its own countdown.
+        let away = Self.model(Fixture.object(.meetNone), at: -4)
+        host.running = meeting
+        await away.refresh()
+        precondition(away.windowShown && away.menuBarText == "4:00", "the running meeting, while the window is shown")
+        away.hideUntilNextStep()
+        precondition(away.menuBarText == away.presentation?.countdown)
+        host.running = nil
+        print("PASS time left beside the icon")
     }
 
     @MainActor

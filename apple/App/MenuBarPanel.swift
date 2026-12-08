@@ -294,7 +294,22 @@ struct MenuBarCountdownRow: View {
 
 // MARK: - The menu bar item
 
-/// The menu bar item: the icon with the time beside it while the countdown window is put away.
+/// The menu bar's Heinzel in his own colours (red hat, as in the app icon), never tinted as a template: 18 points,
+/// drawn from vector at any scale, with a dark rim that keeps him legible on light, dark and tinted menu bars.
+@MainActor
+enum MenuBarIconImage {
+    /// The asset's file, for a probe that runs without the app bundle.
+    static let file = "apple/App/Assets.xcassets/MenuBarIconColour.imageset/MenuBarHeinzelColour.svg"
+
+    static let colour: NSImage = {
+        let image = (NSImage(named: "MenuBarIconColour") ?? NSImage(contentsOfFile: file) ?? NSImage()).copy() as! NSImage
+        image.isTemplate = false
+        image.size = NSSize(width: 18, height: 18)
+        return image
+    }()
+}
+
+/// The menu bar item: the icon with the time left in the running meeting, or the countdown, beside it.
 struct MenuBarCountdownLabel: View {
     /// `CountdownModel.menuBarText`; nil shows the icon alone.
     let countdown: String?
@@ -304,7 +319,8 @@ struct MenuBarCountdownLabel: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image("MenuBarIcon").renderingMode(.template)
+            Image(nsImage: MenuBarIconImage.colour).renderingMode(.original)
+            // The time keeps the menu bar's own text colour.
             if let countdown { Text(countdown).monospacedDigit() }
         }
         .accessibilityElement(children: .ignore)
