@@ -179,7 +179,7 @@ body {
      the scroll container (and while it scrolls under the pointer). Scrolling itself, keyboard and touch are untouched;
      nothing is hidden with overflow. `:where` keeps the specificity at zero, and the base layer puts these rules under
      Tailwind's utilities, so a component can still set its own: unlayered, they beat every utility, and a card's view
-     strip showed a bar over its last legend row despite `[scrollbar-width:none]`. */
+     strip showed a bar over its last legend row although its own class hides it. */
   :where(*) {
     scrollbar-width: thin;
     scrollbar-color: transparent transparent;
