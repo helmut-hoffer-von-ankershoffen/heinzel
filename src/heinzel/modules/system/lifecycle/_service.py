@@ -906,7 +906,8 @@ class WebService(WebRegistration):
         afterwards, so it is reported, never restarted.
         Never raises: ownership, readiness and restart problems are outcomes.
         """
-        return refresh_after_update(self, target, ready_seconds=READY_SECONDS, poll=READY_POLL_SECONDS)
+        wait = (READY_SECONDS, READY_POLL_SECONDS)
+        return refresh_after_update(self, target, wait=wait, clock=self._clock, sleep=self._sleep)
 
     def migrate_from_job(self, generation: str) -> bool:
         """The owned server of `generation` starts `hz ui install` of its historical launcher (`_self_migration`).
