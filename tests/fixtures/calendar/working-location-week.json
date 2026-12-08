@@ -1,0 +1,84 @@
+{
+  "about": "One week as GET /api/org/calendar answers it: a working location of each type (home, office, custom), the office one listed by two calendars, plus colored and uncolored events. Shared by the Python contract tests, Vitest and the calendar e2e journey.",
+  "week": {
+    "timezone": "UTC",
+    "since": "2026-11-16T00:00:00Z",
+    "until": "2026-11-23T00:00:00Z",
+    "adapter": "fixture",
+    "problem": null,
+    "fix": null,
+    "working_location_editable": true,
+    "events": [
+      {
+        "id": "wl-mon",
+        "title": "Home",
+        "start": "2026-11-16T00:00:00Z",
+        "end": "2026-11-17T00:00:00Z",
+        "all_day": true,
+        "kind": "working_location",
+        "working_location": { "type": "home", "label": null }
+      },
+      {
+        "id": "wl-tue",
+        "calendar_id": "primary",
+        "title": "Berlin-Germany (Office)",
+        "start": "2026-11-17T00:00:00Z",
+        "end": "2026-11-18T00:00:00Z",
+        "all_day": true,
+        "kind": "working_location",
+        "working_location": { "type": "office", "label": "Berlin-Germany (Office)" }
+      },
+      {
+        "id": "wl-tue",
+        "calendar_id": "team",
+        "title": "Berlin-Germany (Office)",
+        "start": "2026-11-17T00:00:00Z",
+        "end": "2026-11-18T00:00:00Z",
+        "all_day": true,
+        "kind": "working_location",
+        "working_location": { "type": "office", "label": "Berlin-Germany (Office)" }
+      },
+      {
+        "id": "wl-wed",
+        "title": "Library",
+        "start": "2026-11-18T00:00:00Z",
+        "end": "2026-11-19T00:00:00Z",
+        "all_day": true,
+        "kind": "working_location",
+        "working_location": { "type": "custom", "label": "City library" }
+      },
+      {
+        "id": "sage",
+        "title": "Planning",
+        "start": "2026-11-16T09:00:00Z",
+        "end": "2026-11-16T10:00:00Z",
+        "all_day": false,
+        "color": "#33b679",
+        "color_label": "Sage"
+      },
+      {
+        "id": "custom-color",
+        "title": "Customer call",
+        "start": "2026-11-16T14:00:00Z",
+        "end": "2026-11-16T14:30:00Z",
+        "all_day": false,
+        "color": "#7a1fa2",
+        "color_label": "Customers"
+      },
+      {
+        "id": "review",
+        "title": "Review",
+        "start": "2026-11-19T10:00:00Z",
+        "end": "2026-11-19T11:00:00Z",
+        "all_day": false
+      },
+      {
+        "id": "plain",
+        "title": "Lunch",
+        "start": "2026-11-16T12:00:00Z",
+        "end": "2026-11-16T12:45:00Z",
+        "all_day": false
+      }
+    ]
+  }
+}
