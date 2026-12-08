@@ -2906,6 +2906,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/daemon/allow-background": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open System Settings where you allow Heinzel in the background, when macOS or your organization blocks it.
+         * @description Open System Settings where you allow Heinzel in the background, when macOS or your organization blocks it.
+         */
+        post: operations["system_daemon_allow_background"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/daemon/install": {
         parameters: {
             query?: never;
@@ -6258,6 +6278,22 @@ export interface components {
             revision: number;
         };
         /**
+         * BackgroundSettings
+         * @description What `allow-background` opened.
+         */
+        BackgroundSettings: {
+            /**
+             * Message
+             * @description Where to allow Heinzel in the background.
+             */
+            message: string;
+            /**
+             * Opened
+             * @description Whether System Settings was opened at the page.
+             */
+            opened: boolean;
+        };
+        /**
          * BindingResult
          * @description One capability a playbook recommends a connector for, and what setup did about it.
          */
@@ -8842,6 +8878,11 @@ export interface components {
              */
             alarming?: string[];
             /**
+             * Blocked Page
+             * @description While macOS or the organization blocks Heinzel in the background: the settings page where the person allows it.
+             */
+            blocked_page?: string | null;
+            /**
              * Executable
              * @description The shim the unit runs, as installed.
              */
@@ -8922,6 +8963,11 @@ export interface components {
              * @description The platform's service manager: darwin (launchd) or linux (systemd).
              */
             platform: string;
+            /**
+             * Repaired At
+             * @description When the background repair (`hz system doctor heal`) last repaired it by itself.
+             */
+            repaired_at?: string | null;
             /** @description The resident supervisor, while its heartbeat is fresh. */
             supervisor?: components["schemas"]["Supervisor"] | null;
             /**
@@ -20733,6 +20779,7 @@ export type SchemaAvailablePlugin = components['schemas']['AvailablePlugin'];
 export type SchemaAvatar = components['schemas']['Avatar'];
 export type SchemaAvatarSlot = components['schemas']['AvatarSlot'];
 export type SchemaBackendBinding = components['schemas']['BackendBinding'];
+export type SchemaBackgroundSettings = components['schemas']['BackgroundSettings'];
 export type SchemaBindingResult = components['schemas']['BindingResult'];
 export type SchemaBookmark = components['schemas']['Bookmark'];
 export type SchemaBookmarkList = components['schemas']['BookmarkList'];
@@ -25598,6 +25645,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CredentialInfo"][];
+                };
+            };
+        };
+    };
+    system_daemon_allow_background: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackgroundSettings"];
                 };
             };
         };

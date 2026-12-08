@@ -1963,6 +1963,27 @@
         "title": "BackendBinding",
         "type": "object"
       },
+      "BackgroundSettings": {
+        "description": "What `allow-background` opened.",
+        "properties": {
+          "message": {
+            "description": "Where to allow Heinzel in the background.",
+            "title": "Message",
+            "type": "string"
+          },
+          "opened": {
+            "description": "Whether System Settings was opened at the page.",
+            "title": "Opened",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "opened",
+          "message"
+        ],
+        "title": "BackgroundSettings",
+        "type": "object"
+      },
       "BindingResult": {
         "description": "One capability a playbook recommends a connector for, and what setup did about it.",
         "properties": {
@@ -6425,6 +6446,18 @@
             "title": "Alarming",
             "type": "array"
           },
+          "blocked_page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While macOS or the organization blocks Heinzel in the background: the settings page where the person allows it.",
+            "title": "Blocked Page"
+          },
           "executable": {
             "anyOf": [
               {
@@ -6566,6 +6599,19 @@
             "description": "The platform's service manager: darwin (launchd) or linux (systemd).",
             "title": "Platform",
             "type": "string"
+          },
+          "repaired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the background repair (`hz system doctor heal`) last repaired it by itself.",
+            "title": "Repaired At"
           },
           "supervisor": {
             "anyOf": [
@@ -34017,6 +34063,28 @@
           }
         },
         "summary": "List the credentials modules declare and whether each is stored, never their values.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/daemon/allow-background": {
+      "post": {
+        "description": "Open System Settings where you allow Heinzel in the background, when macOS or your organization blocks it.",
+        "operationId": "system_daemon_allow_background",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Open System Settings where you allow Heinzel in the background, when macOS or your organization blocks it.",
         "tags": [
           "system"
         ]

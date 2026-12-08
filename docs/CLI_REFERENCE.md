@@ -3159,6 +3159,7 @@ $ hz system daemon [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
+* `allow-background`: (expert) Open System Settings where you...
 * `install`: (expert) Install and load the background...
 * `jobs`: (expert) List every job with its schedule,...
 * `logs`: (expert) Show the latest lines of the...
@@ -3171,6 +3172,22 @@ $ hz system daemon [OPTIONS] COMMAND [ARGS]...
 * `status`: (expert) Check-ins need a resumed daemon...
 * `tick`: (expert) Run the jobs that are due and...
 * `uninstall`: (expert) Unload and remove the daemon&#x27;s...
+
+#### `hz system daemon allow-background`
+
+(expert) Open System Settings where you allow Heinzel in the background, when macOS or your organization blocks it.
+
+**Usage**:
+
+```console
+$ hz system daemon allow-background [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
 
 #### `hz system daemon install`
 
@@ -3401,6 +3418,7 @@ $ hz system doctor [OPTIONS] COMMAND [ARGS]...
 
 * `activity`: (expert) Show where the long-lived hz...
 * `fix`: Repair the installation, the daemon and...
+* `heal`: (expert) Check the background services and...
 
 #### `hz system doctor activity`
 
@@ -3434,6 +3452,22 @@ $ hz system doctor fix [OPTIONS]
 
 * `--dry-run / --no-dry-run`: Only say what is wrong and what each fix would do.  [default: no-dry-run]
 * `--yes / --no-yes`: Don&#x27;t ask: apply only the automatic fixes, which remove doubt and never change software.  [default: no-yes]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system doctor heal`
+
+(expert) Check the background services and repair what hz may repair by itself, rate limited.
+
+**Usage**:
+
+```console
+$ hz system doctor heal [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

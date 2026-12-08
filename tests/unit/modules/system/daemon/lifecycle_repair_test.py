@@ -31,6 +31,10 @@ class Daemon(LifecycleRepair):
         self.disabled, self.is_loaded, self.recovers = disabled, loaded, recovers
         self.busy, self.paused_now = False, False
         self.ran: list[str] = []
+        self.states: dict[str, dict[str, str | int]] = {}
+
+    def _read_state(self, name: str) -> dict[str, str | int]:
+        return self.states.get(name, {})
 
     @property
     def paused(self) -> bool:
