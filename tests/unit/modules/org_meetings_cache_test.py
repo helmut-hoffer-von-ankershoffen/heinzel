@@ -9,6 +9,7 @@ from heinzel import HeinzelError
 from heinzel.modules.org._agenda import Agenda
 from heinzel.modules.org._meetings_cache import FRESH, STALE_LIMIT, Loaders, MeetingsCache, read_all
 from heinzel.services.core._attention import CalendarEvents
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -34,14 +35,14 @@ def loaders(label: str, gate: threading.Event | None = None, calls: list[str] | 
         if calls is not None:
             calls.append(label)
         if gate is not None:
-            assert gate.wait(5)
+            assert gate.wait(scaled(5))
         return Agenda(now=NOW, calendar=label)
 
     return Loaders(agenda=agenda, week=lambda: None, events=None, speaker=lambda: None)
 
 
 def test_the_reads_of_one_round_run_at_the_same_time() -> None:
-    together = threading.Barrier(4, timeout=5)  # breaks, and the round fails, unless all four wait at once
+    together = threading.Barrier(4, timeout=scaled(5))  # breaks, and the round fails, unless all four wait at once
 
     def meet[T](value: T) -> T:
         together.wait()
@@ -90,7 +91,7 @@ def test_a_stale_read_is_served_at_once_while_one_background_read_replaces_it() 
     gate.set()
     refresh = cache.refreshing()
     assert refresh is not None
-    refresh.join(5)
+    refresh.join(scaled(5))
 
     assert calls == ["second"]  # one background read, however many asked meanwhile
     assert cache.reads("k", loaders("fourth", calls=calls)).agenda.calendar == "second"
@@ -113,7 +114,7 @@ def test_a_failed_background_read_keeps_the_last_answer() -> None:
     )
     refresh = cache.refreshing()
     assert refresh is not None
-    refresh.join(5)
+    refresh.join(scaled(5))
     assert cache.reads("k", loaders("second")).agenda.calendar == "first"
 
 
