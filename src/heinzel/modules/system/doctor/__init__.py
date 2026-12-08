@@ -18,6 +18,7 @@ from heinzel.kernel.install._tool_python import PythonNeed, managed_root
 from heinzel.kernel.install._uv_locate import find_uv
 from heinzel.modules.system.doctor import _activity, _compute
 from heinzel.modules.system.doctor import _repair_walk as fixing
+from heinzel.modules.system.doctor._self_heal import Healer, HealReport
 from heinzel.spec._activity import WINDOWS, ActivityReport
 
 MINIMUM_PYTHON = (3, 15)
@@ -158,6 +159,22 @@ def fix(
     return FixReport(
         dry_run=dry_run, guided=guided, steps=steps, support=fixing.support_summary(steps), health=doctor(kernel)
     )
+
+
+# What the web server and the Mac app run at start and every 5 minutes; the CLI only, a process of the person's own.
+@module.operation(name="heal", read_only=False, heads={"cli"}, audience="expert", agents="approve")
+def heal(kernel: Kernel, prompter: Prompter) -> HealReport:
+    """Check the background services and repair what hz may repair by itself, rate limited.
+
+    It looks at the daemon (registered, loaded, running the installed hz), the web service (ready, running the
+    installed hz) and the lifecycle journals a finished change never leaves. When something is wrong it runs the
+    automatic repairs of `hz system doctor fix --yes` and looks again; after a repair that did not work it waits
+    longer each time. The web server and the Mac app run it at start and every 5 minutes, so nobody has to.
+    """
+    if not kernel.provides(LifecycleRepair):
+        return HealReport(outcome="healthy")
+    walk = fixing.Walk(prompter, dry_run=False, guided=False)
+    return Healer(kernel.resolve(LifecycleRepair), kernel.settings.state_dir / "daemon", walk.run).run()
 
 
 @module.operation(render=_activity.render, heads={"cli", "mcp", "api", "web"}, audience="expert")

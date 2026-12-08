@@ -17,10 +17,11 @@ __lazy_modules__ = [
 
 import os
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from heinzel import HeinzelError
+from heinzel import HeinzelError, __version__
 from heinzel.kernel import host_maintenance_gate
 from heinzel.kernel._lifecycle_repair import RepairFinding
 from heinzel.modules.system.daemon._manager_commands import (
@@ -69,6 +70,7 @@ class LifecycleRepair:
         def _shim(self, *, dry_run: bool) -> Path: ...
         def _unit_paths(self) -> list[Path]: ...
         def _recover_abandoned_mutation(self) -> Path | None: ...
+        def _read_state(self, name: str) -> dict[str, str | int]: ...
         def owned_manager_command(self, command: list[str]) -> subprocess.CompletedProcess[str]: ...
         def owned_manager_state(self, binary: Path) -> ManagerState: ...
         def restart(self) -> Restarted: ...
@@ -141,7 +143,16 @@ class LifecycleRepair:
                 automatic=True,
             )
         if self._loaded():
-            return None
+            other = self.other_version()
+            if other is None:
+                return None
+            return RepairFinding(
+                check=LOAD_CHECK,
+                problem=f"The daemon runs hz {other}, but hz {__version__} is installed.",
+                action="Restart it: hz system daemon restart",
+                apply=self._restart_for_repair,
+                automatic=True,
+            )
         return RepairFinding(
             check=LOAD_CHECK,
             problem="The daemon is installed but not loaded, so no jobs run.",
@@ -149,6 +160,35 @@ class LifecycleRepair:
             apply=self._restart_for_repair,
             automatic=True,
         )
+
+    def watch_problem(self) -> str | None:
+        """What the background watcher sees wrong with an installed daemon: absent, unloaded or on other code."""
+        installed = (self.state_dir / "install.json").exists() and all(path.exists() for path in self._unit_paths())
+        if not installed:
+            return None
+        if not self._loaded():
+            return "The background service is installed but its service manager does not run it."
+        other = self.other_version()
+        return None if other is None else f"The background service runs hz {other}, not hz {__version__}."
+
+    def other_version(self) -> str | None:
+        """The other hz the loaded daemon was installed with or still ran after its last load; None when none.
+
+        A tick from before the last load proves nothing about what the load runs: only a later one counts, so a
+        restart is not repeated while its first tick is still to come.
+        """
+        recorded, heartbeat = self._read_state("install.json"), self._read_state("heartbeat.json")
+        installed, ran = recorded.get("version"), heartbeat.get("version")
+        if isinstance(installed, str) and installed != __version__:
+            return installed
+        if not isinstance(ran, str) or ran == __version__:
+            return None
+        last, loaded = _moment(heartbeat.get("last_tick")), _moment(recorded.get("installed_at"))
+        try:
+            after = last is not None and (loaded is None or last > loaded)
+        except TypeError:  # one with a zone, one without: nothing proves the order
+            return None
+        return ran if after else None
 
     def _wait_for_lifecycle(self) -> str:
         deadline = time.monotonic() + LOCK_WAIT_SECONDS
@@ -210,3 +250,10 @@ class LifecycleRepair:
             msg = "The daemon could not be restarted: it is not installed completely."
             raise HeinzelError(msg)
         return f"restarted the daemon on hz {restarted.version}"
+
+
+def _moment(value: object) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value) if isinstance(value, str) and value else None
+    except ValueError:
+        return None

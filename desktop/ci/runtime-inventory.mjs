@@ -16,7 +16,7 @@ export const RUNTIME_FILES = Object.freeze([
   "mcp-owner.js", "media-player.js", "menu-bar.js", "menubar-iconTemplate.png", "menubar-iconTemplate@2x.png",
   "menubar-preload.cjs", "mini-browser-network.js", "mini-browser-policy.js",
   "mini-browser.js", "native-permissions.js", "owned-cli.js", "preload.cjs", "public-media.js", "reattach.js",
-  "settings-store.js", "sibling-stack.js",
+  "self-heal.js", "settings-store.js", "sibling-stack.js",
   "shutdown.js", "signal-quit.js", "ui-navigation.js", "window-options.js",
   "workspace-attachment.js", "workspace-audio.js", "workspace-facts.js", "workspace-monitor.js", "workspace-brand.svg",
   "workspace-controller.js", "workspace-directory.js", "workspace-picker-preload.cjs", "workspace-picker.css",

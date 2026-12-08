@@ -41,6 +41,9 @@ class FixStep(BaseModel):
     found: str = Field(default="", description="What was wrong, in plain words.")
     action: str = Field(default="", description="What the fix does (or would do).")
     detail: str = Field(default="", description="What was done, or why not.")
+    settings_page: str | None = Field(
+        default=None, description="For a step only the person can take: the settings page where they act, if any."
+    )
 
 
 class Walk:
@@ -110,8 +113,9 @@ class Walk:
         if self.dry_run:
             return self._step(finding, "planned", "nothing was changed (--dry-run)")
         if finding.person is not None:
+            person = finding.person
             return (
-                None if self._person(finding.person) else self._step(finding, "needs-you", finding.person.instructions)
+                None if self._person(person) else self._step(finding, "needs-you", person.instructions, person.open_url)
             )
         if finding.apply is None:
             return self._step(finding, "needs-you", "")
@@ -129,7 +133,7 @@ class Walk:
             done.append(finding.apply())
         except NeedsPersonError as exc:
             if not self._person(exc.person, str(exc)):
-                return self._step(finding, "needs-you", f"{exc} {exc.person.instructions}")
+                return self._step(finding, "needs-you", f"{exc} {exc.person.instructions}", exc.person.open_url)
             return None
         except (HeinzelError, OSError) as exc:
             return self._step(finding, "failed", str(exc))
@@ -151,9 +155,14 @@ class Walk:
         return True
 
     @staticmethod
-    def _step(finding: RepairFinding, outcome: Outcome, detail: str) -> FixStep:
+    def _step(finding: RepairFinding, outcome: Outcome, detail: str, page: str | None = None) -> FixStep:
         return FixStep(
-            check=finding.check, outcome=outcome, found=finding.problem, action=finding.action, detail=detail
+            check=finding.check,
+            outcome=outcome,
+            found=finding.problem,
+            action=finding.action,
+            detail=detail,
+            settings_page=page,
         )
 
 
