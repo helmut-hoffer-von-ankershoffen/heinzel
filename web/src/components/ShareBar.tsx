@@ -1,7 +1,8 @@
 // A share bar a module describes as data (GraphicWidget.shares): one full-width stacked bar of how a whole divides,
-// and a legend with a swatch, the label, a short second figure and the percent. Parts take the five series colours
-// in order; a part that folds the rest ("3 others") and any sixth part are neutral. The bar is an image whose
-// `summary` is its name, and every part has its words in the legend, so colour never carries meaning alone.
+// and a legend with a swatch, the whole label (wrapped, never cut while it fits two lines), a short second figure and
+// the percent. Parts take the five series colours in order; a part that folds the rest ("3 others") and any sixth part
+// are neutral. The bar is an image whose `summary` is its name, and every part has its words in the legend, so colour
+// never carries meaning alone.
 import type { components } from "@/api/schema";
 import { cn } from "@/lib/utils";
 
@@ -36,13 +37,27 @@ export function ShareBar({ shares }: Readonly<{ shares: ShareData }>) {
           />
         ))}
       </div>
-      <ul className="grid gap-1.5 text-sm">
+      <ul className="@container/legend grid gap-1.5 text-sm">
         {shares.segments.map((segment, index) => (
-          <li key={segment.label} className="flex min-w-0 items-center gap-2">
-            <i aria-hidden="true" className={cn("size-3 flex-none rounded-sm", fillOf(segment, index))} />
-            <span className="min-w-0 flex-1 truncate">{segment.label}</span>
-            {segment.detail && <span className="truncate text-xs text-muted-foreground">{segment.detail}</span>}
-            <span className="font-semibold tabular-nums">{percentOf(segment.share)}</span>
+          <li key={segment.label} data-share-legend="" className="flex min-w-0 items-start gap-2 leading-5">
+            <i aria-hidden="true" className={cn("mt-1 size-3 flex-none rounded-sm", fillOf(segment, index))} />
+            {/* The whole name takes the room the row has and wraps onto a second line; only a name that needs more
+                than two lines ends in an ellipsis, and the tooltip always has it whole. Where the legend is narrow (a
+                phone), the second figure goes under the name instead of taking its room. */}
+            <span className="flex min-w-0 flex-1 flex-col @sm/legend:flex-row @sm/legend:gap-2">
+              <span title={segment.label} className="line-clamp-2 min-w-0 [overflow-wrap:anywhere] @sm/legend:flex-1">
+                {segment.label}
+              </span>
+              {segment.detail && (
+                <span
+                  title={segment.detail}
+                  className="truncate text-xs leading-5 text-muted-foreground @sm/legend:max-w-[40%] @sm/legend:flex-none"
+                >
+                  {segment.detail}
+                </span>
+              )}
+            </span>
+            <span className="flex-none font-semibold tabular-nums">{percentOf(segment.share)}</span>
           </li>
         ))}
       </ul>

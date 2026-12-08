@@ -200,6 +200,22 @@ def test_the_share_bar_folds_the_rest_into_others():
     assert graphic.shares.segments[-1].share == pytest.approx(0.6)
 
 
+def test_the_share_bar_sends_whole_names_for_the_legend_to_wrap():
+    process = _web()
+    window = process.windows[1]
+    names = ["hz modules.system.daemon", "org:calendar-reminders", "system.state:publish-snapshot"]
+    buckets = [
+        window.buckets[0].model_copy(update={"name": name, "share": 0.3, "cpu_percent": 5.0, "plugin": None})
+        for name in names
+    ]
+    process = process.model_copy(update={"windows": [window.model_copy(update={"buckets": buckets})]})
+    graphic, _ = _views(_activity.widget_for(_activity.overview(ActivityReport(processes=[process]), 300, None)))
+    assert graphic.shares is not None
+    assert [segment.label for segment in graphic.shares.segments] == names
+    assert "…" not in graphic.shares.summary
+    assert all(name in graphic.shares.summary for name in names)
+
+
 def test_a_graphic_with_over_one_core_says_cores_and_warns():
     process = _web()
     hot = process.windows[1].model_copy(update={"cpu_percent": 142.0})

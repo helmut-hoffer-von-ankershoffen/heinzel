@@ -1,7 +1,8 @@
 // The process activity card (ADR 0184): a graphic with a stacked share bar and its legend, and a second view with the
 // process facts, in real Chromium and WebKit, on a desktop and a phone, light and dark. The bar is one named image,
 // every part has its words and percent in the legend, parts take different series colours, nothing leaves the card or
-// the screen, and axe finds nothing. Reuses the graphic-rows page (the real Today widgets with production styles).
+// the screen, long names are shown whole (wrapped, not clipped), the view strip shows no scrollbar, and axe finds
+// nothing. Reuses the graphic-rows page (the real Today widgets with production styles).
 // Arguments: a JSON file of `[{name, views}]` made by the Python side from the real widget, and optionally a directory
 // for one screenshot per case.
 import assert from "node:assert/strict";
@@ -99,6 +100,27 @@ try {
                 wide: barBox.width > box.width * 0.6,
                 insideScreen: box.left >= 0 && box.right <= document.documentElement.clientWidth,
                 overflow: document.documentElement.scrollWidth > window.innerWidth,
+                // Every legend name is whole and not clipped: wrapped onto at most two lines, never cut to one.
+                names: legend.map((li) => {
+                  const name = li.querySelector("[title]");
+                  return {
+                    text: name.textContent,
+                    title: name.getAttribute("title"),
+                    clipped: name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 1,
+                  };
+                }),
+                legendOverflow: (() => {
+                  const list = element.querySelector("[data-share-bar] ul");
+                  return list.scrollWidth > list.clientWidth + 1;
+                })(),
+                // The view strip scrolls sideways between views but never shows a bar over the legend's last row.
+                stripBar: (() => {
+                  const strip = element.querySelector("[data-view-strip]");
+                  return {
+                    width: getComputedStyle(strip).scrollbarWidth,
+                    gutter: strip.offsetHeight - strip.clientHeight,
+                  };
+                })(),
                 legendInside: legend.every((li) => {
                   const b = li.getBoundingClientRect();
                   return b.left >= box.left - 0.5 && b.right <= box.right + 0.5 && li.scrollWidth <= li.clientWidth + 1;
@@ -117,6 +139,18 @@ try {
             assert.ok(facts.insideCard && facts.wide, `${where} ${scenario.name}: the bar spans the card`);
             assert.ok(facts.insideScreen && !facts.overflow, `${where} ${scenario.name}: no horizontal overflow`);
             assert.ok(facts.legendInside, `${where} ${scenario.name}: the legend fits the card`);
+            assert.ok(!facts.legendOverflow, `${where} ${scenario.name}: the legend has no horizontal overflow`);
+            assert.deepEqual(
+              facts.stripBar,
+              { width: "none", gutter: 0 },
+              `${where} ${scenario.name}: the view strip shows no scrollbar`,
+            );
+            for (const [i, segment] of bars.segments.entries()) {
+              const name = facts.names[i];
+              assert.equal(name.text, segment.label, `${where}: the legend shows ${segment.label} whole`);
+              assert.equal(name.title, segment.label, `${where}: ${segment.label} is whole in its tooltip`);
+              assert.ok(!name.clipped, `${where}: ${segment.label} is not clipped`);
+            }
             assert.ok(
               facts.big.includes(scenario.views[0].widget.value),
               `${where} ${scenario.name}: the big figure is shown`,

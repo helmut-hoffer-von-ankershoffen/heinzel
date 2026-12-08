@@ -121,8 +121,10 @@ default is `columns`. An older Heinzel refuses the unknown field, so a plugin th
 
 A `GraphicWidget` may also carry `shares=ShareBar(summary=..., segments=[...])`: one full-width stacked bar of how a
 whole divides, with a legend, e.g. where a process spends its CPU time. Up to six `ShareSegment(label, share, detail)`
-(`label` and `detail` up to 16 characters, `share` 0 to 1, the shares adding up to at most 1, each label once), the
-largest first; the `summary` is the bar's text alternative. The app colours the parts in order from five series colours
+(`label` and `detail` up to 80 characters, `share` 0 to 1, the shares adding up to at most 1, each label once), the
+largest first; the `summary` (up to 160 characters) is the bar's text alternative. Send whole names: the legend wraps a
+long one onto a second line and keeps it whole in the tooltip. A Heinzel before 0.9.78 refuses a label over 16
+characters. The app colours the parts in order from five series colours
 and draws a part named `N others` and any sixth part in neutral grey, so keep the part that folds the rest last. An
 older Heinzel refuses the unknown field, so pass it only when `"shares" in GraphicWidget.model_fields`.
 

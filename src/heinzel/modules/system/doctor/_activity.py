@@ -298,15 +298,16 @@ def _shares(window: ActivityWindow) -> ShareBar | None:
     segments: list[ShareSegment] = []
     seen: set[str] = set()
     for bucket in named:
-        label = _short(bucket.name.removeprefix("library "))
+        # Whole names: the app wraps a long one in its legend row, so `hz modules.system.daemon` is never cut here.
+        label = _clip(bucket.name.removeprefix("library "))
         if label in seen:
-            label = _short(f"{bucket.kind} {bucket.name}")
+            label = _clip(f"{bucket.kind} {bucket.name}")
         seen.add(label)
-        segments.append(ShareSegment(label=label, share=bucket.share, detail=_short(bucket.plugin or bucket.kind)))
+        segments.append(ShareSegment(label=label, share=bucket.share, detail=_clip(bucket.plugin or bucket.kind)))
     if rest:
         segments.append(ShareSegment(label=f"{len(rest)} others", share=min(1.0, sum(b.share for b in rest))))
     words = ", ".join(f"{segment.label} {segment.share * 100:.0f}%" for segment in segments)
-    return ShareBar(summary=_clip(f"Share of CPU time: {words}"), segments=segments)
+    return ShareBar(summary=_clip(f"Share of CPU time: {words}", MAX_GRAPHIC_DETAIL), segments=segments)
 
 
 def _cores(value: float) -> tuple[str, str]:

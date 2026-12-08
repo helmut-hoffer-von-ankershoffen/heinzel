@@ -16279,13 +16279,13 @@ export interface components {
             segments: components["schemas"]["ShareSegment"][];
             /**
              * Summary
-             * @description The bar in words for people who can't see it, e.g. `mail 61%, 3 others 39%`.
+             * @description The bar in words for people who can't see it, up to 160 characters, e.g. `mail 61%, 3 others 39%`.
              */
             summary: string;
         };
         /**
          * ShareSegment
-         * @description One part of a share bar: a label, its fraction of the whole, and a short second figure.
+         * @description One part of a share bar: its whole name (the app wraps it where its row runs out of room), its share.
          */
         ShareSegment: {
             /**
@@ -16295,7 +16295,7 @@ export interface components {
             detail?: string | null;
             /**
              * Label
-             * @description What the part is, up to 16 characters, e.g. `calendar:sync`.
+             * @description What the part is, its whole name, e.g. `org:calendar-reminders`.
              */
             label: string;
             /**
