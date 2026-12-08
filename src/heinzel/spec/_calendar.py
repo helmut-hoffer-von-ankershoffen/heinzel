@@ -1,10 +1,11 @@
 """Calendar provider contracts (ADR 0028)."""
 
-from datetime import date
-from typing import TYPE_CHECKING, Any, Literal, Protocol, Self, cast
+from collections.abc import Sequence
+from datetime import date, datetime
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, Self, cast
 from urllib.parse import urlsplit
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from heinzel.spec._contacts import Participant
 from heinzel.spec._provider_bindings import ProviderValidation, provider_bindings
@@ -13,16 +14,24 @@ from heinzel.spec._window import Window
 
 __all__ = [
     "CALENDAR_CONTRACT",
+    "MAX_NOTES",
+    "MAX_PLACE",
+    "MAX_ROOMS",
     "Calendar",
     "CalendarWeb",
     "Event",
     "EventCancellation",
     "EventChange",
     "EventDraft",
+    "EventKind",
     "FreeBusy",
+    "HttpsUrl",
     "Invitee",
     "TimeSpan",
+    "Withheld",
     "WorkingLocation",
+    "WorkingLocationType",
+    "is_https_url",
 ]
 
 CALENDAR_CONTRACT = 2
@@ -33,7 +42,9 @@ optional and keep the number: `Event.kind`, `Event.working_location`, `Event.col
 optional `Calendar.set_working_location` (an adapter without it doesn't support it, ADR 0160)."""
 
 MAX_ROOMS = 8
+"""Most rooms one `Event` lists."""
 MAX_NOTES = 2000
+"""Longest `Event.description` kept, in characters."""
 MAX_PLACE = 100
 """Longest working-location or color label kept; longer ones are cut."""
 _HEX = "0123456789abcdef"
@@ -42,7 +53,12 @@ Withheld = Literal["description", "attendees", "location", "rooms", "conference"
 """A field of an event a connector left out on purpose."""
 
 
-def _is_https(link: str) -> bool:
+def is_https_url(link: str) -> bool:
+    """Whether `link` is an https address a window may open.
+
+    It has a host, no user or password, a valid port, and no space, quote, backslash or unprintable character.
+    `Event.url` and `Event.conference_url` keep only such links.
+    """
     try:
         parts = urlsplit(link)
         parts.port  # noqa: B018 - raises for a bad port
@@ -55,6 +71,18 @@ def _is_https(link: str) -> bool:
         and parts.password is None
         and not any(c.isspace() or c in "\"'\\" or not c.isprintable() for c in link)
     )
+
+
+def _https_only(link: str) -> str:
+    if not is_https_url(link):
+        msg = f"{link[:40]!r} isn't an https link"
+        raise ValueError(msg)
+    return link
+
+
+HttpsUrl = Annotated[str, AfterValidator(_https_only)]
+"""A string field that must be an https link (`is_https_url`), for a connector's own models; a validation error
+otherwise. `Event` itself drops such a link to none instead."""
 
 
 @published_provider
@@ -84,6 +112,10 @@ def _short(text: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
     return line or None
 
 
+WorkingLocationType = Literal["home", "office", "custom"]
+"""Where the user works: at home, in an office of their organization, or at a place they name."""
+
+
 @published_provider
 class WorkingLocation(BaseModel):
     """Where the user works for a span of time: at home, in an office, or somewhere else they name.
@@ -94,7 +126,7 @@ class WorkingLocation(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    type: Literal["home", "office", "custom"] = Field(
+    type: WorkingLocationType = Field(
         description="`home`, `office` (a building the organization knows) or `custom` (a place the user names)."
     )
     label: str | None = Field(
@@ -111,9 +143,10 @@ class WorkingLocation(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _home_has_no_label(cls, data: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
-        if isinstance(data, dict) and cast("dict[str, Any]", data).get("type") == "home":
-            return cast("dict[str, Any]", data) | {"label": None}
-        return data
+        if not isinstance(data, dict):
+            return data
+        raw = cast("dict[str, Any]", data)
+        return raw | {"label": None} if raw.get("type") == "home" else raw
 
     @model_validator(mode="after")
     def _custom_names_a_place(self) -> Self:
@@ -145,15 +178,11 @@ class Event(BaseModel):
     end: AwareDatetime = Field(description="When it ends, exclusive; the next midnight for an all-day event.")
     all_day: bool = Field(default=False, description="Whether it is an all-day event.")
     organizer: Participant | None = Field(default=None, description="Who organizes it; none if the vendor doesn't say.")
-    if TYPE_CHECKING:
-        # Connectors written against contract 1 build `Participant`s; at run time each becomes a guest (`_as_guest`).
-        attendees: list[Participant] = Field(default_factory=list[Participant])
-    else:
-        attendees: list[Invitee] = Field(
-            default_factory=list[Invitee],
-            description="Who is invited, the user included, rooms not; a plain `Participant` is a guest whose answer "
-            "is not known.",
-        )
+    attendees: list[Invitee] = Field(
+        default_factory=list[Invitee],
+        description="Who is invited, the user included, rooms not; a plain `Participant` is a guest whose answer "
+        "is not known.",
+    )
     status: str = Field(default="confirmed", description="State in the vendor's words, e.g. `confirmed`, `cancelled`.")
     conference_id: str | None = Field(
         default=None,
@@ -214,6 +243,36 @@ class Event(BaseModel):
         "without one.",
     )
 
+    if TYPE_CHECKING:
+        # What a connector passes: `attendees` takes any sequence of `Participant`s (contract 1) or `Invitee`s, which
+        # the before-validator makes guests, while the field reads as `list[Invitee]`. Type checkers only.
+        def __init__(  # noqa: PLR0913 - one keyword per field, as pydantic's own initializer
+            self,
+            *,
+            id: str,  # noqa: A002 - the field's name
+            title: str,
+            start: datetime,
+            end: datetime,
+            all_day: bool = False,
+            organizer: Participant | None = None,
+            attendees: Sequence[Participant | Invitee] = (),
+            status: str = "confirmed",
+            conference_id: str | None = None,
+            conference_url: str | None = None,
+            url: str | None = None,
+            location: str | None = None,
+            response: Literal["accepted", "declined", "tentative", "pending"] | None = None,
+            organized_by_user: bool = False,
+            rooms: Sequence[str] = (),
+            description: str | None = None,
+            private: bool = False,
+            kind: EventKind = "default",
+            withheld: Sequence[Withheld] = (),
+            working_location: WorkingLocation | None = None,
+            color: str | None = None,
+            color_label: str | None = None,
+        ) -> None: ...
+
     @field_validator("color", mode="before")
     @classmethod
     def _color_is_hex(cls, color: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
@@ -242,8 +301,8 @@ class Event(BaseModel):
     @field_validator("attendees", mode="before")
     @classmethod
     def _plain_participants_are_guests(cls, attendees: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
-        """A connector of contract 1 hands over `Participant`s: they are guests with no known answer."""
-        if not isinstance(attendees, list):
+        """A connector of contract 1 hands over `Participant`s, in any sequence: guests with no known answer."""
+        if isinstance(attendees, str | bytes) or not isinstance(attendees, Sequence):
             return attendees
         return [_as_guest(guest) for guest in attendees]  # pyright: ignore[reportUnknownVariableType]
 
@@ -251,7 +310,7 @@ class Event(BaseModel):
     @classmethod
     def _links_are_https(cls, link: str | None) -> str | None:
         """Only an https address is a link; anything else is dropped, as the windows never open it."""
-        return link if link is not None and _is_https(link) else None
+        return link if link is not None and is_https_url(link) else None
 
 
 @published_provider

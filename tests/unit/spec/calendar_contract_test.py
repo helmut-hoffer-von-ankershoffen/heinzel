@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel, Field, ValidationError
 
 import heinzel
-from heinzel import CALENDAR_CONTRACT, CalendarWeb, Event, Invitee, Participant, WorkingLocation
+from heinzel import CALENDAR_CONTRACT, CalendarWeb, Event, HttpsUrl, Invitee, Participant, WorkingLocation, is_https_url
 
 pytestmark = pytest.mark.unit
 
@@ -164,3 +164,39 @@ def test_an_older_payload_has_no_location_and_no_color() -> None:
     event = Event.model_validate(V2)
     assert (event.working_location, event.color, event.color_label) == (None, None, None)
     assert "working_location" not in Version1Event.model_fields
+
+
+@pytest.mark.parametrize(
+    ("link", "ok"),
+    [
+        ("https://meet.example.com/abc", True),
+        ("https://meet.example.com:8443/x", True),
+        ("http://meet.example.com/abc", False),
+        ("https://user:pw@meet.example.com/", False),
+        ("https://meet.example.com:99999/", False),
+        ("https:///nohost", False),
+        ("https://meet.example.com/a b", False),
+    ],
+)
+def test_the_public_https_check_and_type_agree_with_the_event(link: str, ok: bool) -> None:
+    class Card(BaseModel):
+        link: HttpsUrl
+
+    assert is_https_url(link) is ok
+    assert (Event.model_validate(V1 | {"url": link}).url == link) is ok
+    if ok:
+        assert Card(link=link).link == link
+    else:
+        with pytest.raises(ValidationError):
+            Card(link=link)
+
+
+def test_the_contract_names_are_public() -> None:
+    for name in ("EventKind", "Withheld", "MAX_ROOMS", "MAX_NOTES", "MAX_PLACE", "WorkingLocation", "HttpsUrl"):
+        assert name in heinzel.__all__
+    assert (heinzel.MAX_ROOMS, heinzel.MAX_NOTES) == (8, 2000)
+
+
+def test_any_sequence_of_participants_becomes_guests() -> None:
+    event = Event.model_validate(V1 | {"attendees": (Participant(name="Tom"), Invitee(name="Mira", optional=True))})
+    assert event.attendees == [Invitee(name="Tom"), Invitee(name="Mira", optional=True)]
