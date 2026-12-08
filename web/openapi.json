@@ -19342,7 +19342,7 @@
       },
       "ShareSegment": {
         "additionalProperties": false,
-        "description": "One part of a share bar: a label, its fraction of the whole, and a short second line.\n\nSend the whole name: the app shortens a label only when its row really runs out of room, in the middle for a\ndotted name (`hz …daemon`), and keeps the whole name in the tooltip and for screen readers.",
+        "description": "One part of a share bar: its whole name (the app shortens it only where its row runs out of room), its share.",
         "properties": {
           "detail": {
             "anyOf": [
@@ -19355,7 +19355,7 @@
                 "type": "null"
               }
             ],
-            "description": "What kind of part it is, or a second figure, e.g. `scheduled job`.",
+            "description": "What kind of part it is, e.g. `scheduled job`.",
             "title": "Detail"
           },
           "label": {

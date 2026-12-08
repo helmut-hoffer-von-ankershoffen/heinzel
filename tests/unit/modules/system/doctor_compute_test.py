@@ -91,7 +91,7 @@ def test_every_family_names_its_members_with_their_parent_and_other_holds_only_t
     assert member.share == pytest.approx(member.cpu_seconds / sum(f.cpu_seconds for f in breakdown.families), abs=1e-3)
 
 
-def test_the_compute_legend_names_each_familys_busiest_members():
+def test_the_compute_legend_names_the_busiest_members_of_each_family():
     gws = Row(pid=702, ppid=_hz_pid(), name="gws", path="/opt/bin/gws", cpu_seconds=4.0, started=NOW - 5000)
     node = Row(pid=703, ppid=_hz_pid(), name="node", path="/opt/bin/node", cpu_seconds=3.5, started=NOW - 5000)
     uv = Row(pid=704, ppid=_hz_pid(), name="uv", path="/opt/bin/uv", cpu_seconds=1.0, started=NOW - 5000)

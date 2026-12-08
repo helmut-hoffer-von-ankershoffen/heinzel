@@ -525,17 +525,11 @@ class GraphicRow(_Data):
 
 @_published_data
 class ShareSegment(_Data):
-    """One part of a share bar: a label, its fraction of the whole, and a short second line.
-
-    Send the whole name: the app shortens a label only when its row really runs out of room, in the middle for a
-    dotted name (`hz …daemon`), and keeps the whole name in the tooltip and for screen readers.
-    """
+    """One part of a share bar: its whole name (the app shortens it only where its row runs out of room), its share."""
 
     label: Text = Field(description="What the part is, its whole name, e.g. `Calendar reminders`.")
     share: Share = Field(description="Its fraction of the whole, 0 to 1.")
-    detail: Text | None = Field(
-        default=None, description="What kind of part it is, or a second figure, e.g. `scheduled job`."
-    )
+    detail: Text | None = Field(default=None, description="What kind of part it is, e.g. `scheduled job`.")
 
 
 @_published_data

@@ -16278,15 +16278,12 @@ export interface components {
         };
         /**
          * ShareSegment
-         * @description One part of a share bar: a label, its fraction of the whole, and a short second line.
-         *
-         *     Send the whole name: the app shortens a label only when its row really runs out of room, in the middle for a
-         *     dotted name (`hz …daemon`), and keeps the whole name in the tooltip and for screen readers.
+         * @description One part of a share bar: its whole name (the app shortens it only where its row runs out of room), its share.
          */
         ShareSegment: {
             /**
              * Detail
-             * @description What kind of part it is, or a second figure, e.g. `scheduled job`.
+             * @description What kind of part it is, e.g. `scheduled job`.
              */
             detail?: string | null;
             /**
