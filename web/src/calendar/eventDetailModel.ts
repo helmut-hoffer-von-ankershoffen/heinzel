@@ -97,3 +97,18 @@ export function linkPieces(notes: string): Piece[] {
   if (at < notes.length) pieces.push({ text: notes.slice(at) });
   return pieces;
 }
+
+/** Every ASCII punctuation mark Markdown could read as syntax, escaped so the notes stay the characters they are. */
+const SYNTAX = /[\\`*_{}[\]()#+\-.!<>|~:&"'=$%^,;?@/]/g;
+
+/** The notes as Markdown for the app's prose: plain text, line breaks kept, only the https links of `linkPieces`. */
+export function notesMarkdown(notes: string): string {
+  return notes
+    .split(/\r?\n/)
+    .map((line) =>
+      linkPieces(line.trim())
+        .map((piece) => ("href" in piece ? `<${piece.href}>` : piece.text.replace(SYNTAX, "\\$&")))
+        .join(""),
+    )
+    .join("\\\n");
+}

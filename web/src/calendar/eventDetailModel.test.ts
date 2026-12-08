@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guestCount, guestGroups, linkPieces, timeSpan, withheldFields } from "./eventDetailModel";
+import { guestCount, guestGroups, linkPieces, notesMarkdown, timeSpan, withheldFields } from "./eventDetailModel";
 import type { CardEvent } from "./meetings";
 
 const base: CardEvent = {
@@ -105,5 +105,13 @@ describe("linkPieces", () => {
   it("never links a script or a credential-bearing address", () => {
     const notes = "javascript:alert(1) https://user:pw@example.com/x";
     expect(linkPieces(notes)).toEqual([{ text: notes }]);
+  });
+});
+
+describe("notesMarkdown", () => {
+  it("escapes every mark Markdown would read, keeps line breaks and turns only https links into links", () => {
+    expect(notesMarkdown("1. *Numbers* <b>x</b>\nSee https://docs.example.com/q4.")).toBe(
+      "1\\. \\*Numbers\\* \\<b\\>x\\<\\/b\\>\\\nSee <https://docs.example.com/q4>\\.",
+    );
   });
 });

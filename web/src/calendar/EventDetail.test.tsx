@@ -90,7 +90,10 @@ describe("EventDetail", () => {
     expect(notes.querySelector("script")).toBeNull();
     const link = within(notes).getByRole("link", { name: "https://docs.example.com/q4" });
     expect(link).toHaveAttribute("href", "https://docs.example.com/q4");
-    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link.getAttribute("rel")).toContain("noopener");
+    // Plain text stays plain: the numbered lines are no Markdown list, the angle brackets no tags.
+    expect(notes.querySelector("ol, ul, strong, em")).toBeNull();
+    expect(notes).toHaveTextContent("1. Numbers");
   });
 
   it("says which fields the calendar did not share instead of leaving them blank", () => {

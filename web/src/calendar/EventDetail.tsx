@@ -5,6 +5,7 @@
 import { ExternalLink, Lock, Video, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { PaneAction } from "@/components/PaneActions";
+import { Prose } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { conferenceLink } from "@/lib/conferenceLink";
@@ -14,7 +15,7 @@ import {
   type GuestGroup,
   guestCount,
   guestGroups,
-  linkPieces,
+  notesMarkdown,
   timeSpan,
   withheldFields,
   zoneName,
@@ -233,36 +234,15 @@ export function Guests({ groups }: { groups: GuestGroup[] }) {
   );
 }
 
-/** The agenda as plain text: line breaks kept, https links clickable, any markup shown as the characters it is. */
+/** The agenda as plain text in the app's prose: line breaks kept, https links clickable, any markup shown as the
+ *  characters it is (the notes are escaped, and the prose renders no HTML). */
 export function Notes({ notes }: { notes: string }) {
   return (
     <section aria-label={t("calendar.detail.notes")} className="space-y-1">
       <h3 className="text-[13px] font-medium tracking-wide text-muted-foreground uppercase">
         {t("calendar.detail.notes")}
       </h3>
-      <p className="whitespace-pre-line break-words">
-        {linkPieces(notes).map((piece, index) =>
-          "href" in piece ? (
-            <a
-              // biome-ignore lint/suspicious/noArrayIndexKey: the pieces are fixed for these notes
-              key={index}
-              href={piece.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary underline underline-offset-2"
-              onClick={(click) => {
-                click.preventDefault();
-                openUrl(piece.href);
-              }}
-            >
-              {piece.text}
-            </a>
-          ) : (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the pieces are fixed for these notes
-            <span key={index}>{piece.text}</span>
-          ),
-        )}
-      </p>
+      <Prose className="text-sm">{notesMarkdown(notes)}</Prose>
     </section>
   );
 }
