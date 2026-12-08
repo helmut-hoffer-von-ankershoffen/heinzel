@@ -194,8 +194,11 @@ while [ $# -gt 0 ]; do
         --no-launch) launch=no ;;
         --background) foreground=no ;;
         menu)
-            [ -n "$(dev_app_pids)" ] || die "$APP_NAME is not running"
-            osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately("team.heinzel.apple.dev.menu-bar-window", $(), $(), true)' > /dev/null
+            pids="$(dev_app_pids)"
+            [ -n "$pids" ] || die "$APP_NAME is not running"
+            grep -q HeinzelDevMenuBarWindowSignal "$APP/Contents/MacOS/"*.dylib "$APP/Contents/MacOS/Heinzel" 2>/dev/null \
+                || die "this build has no scripted menu bar window (its checkout predates it: merge main)"
+            for pid in $pids; do kill -USR1 "$pid"; done
             exit 0 ;;
         -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
         *) die "unknown argument $1 (see --help)" ;;

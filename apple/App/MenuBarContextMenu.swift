@@ -140,25 +140,22 @@ enum StatusItemSecondaryClick {
 }
 
 #if DEBUG
-/// "Heinzel Dev" only (`apple/scripts/mac-dev menu`): opens or closes the menu bar window on request, so a script
-/// can show it, close it and reopen it without a click. The released app never listens.
+/// "Heinzel Dev" only (`apple/scripts/mac-dev menu`): opens or closes the menu bar window when the script sends
+/// SIGUSR1, so a script can show it, close it and reopen it without a click. The released app never listens.
 @MainActor
 enum DevMenuBarWindow {
-    static let request = Notification.Name("team.heinzel.apple.dev.menu-bar-window")
-    private static var listener: Listener?
-
-    private final class Listener: NSObject {
-        @MainActor @objc func requested(_ notification: Notification) { DevMenuBarWindow.toggle() }
-    }
+    /// The script looks for this text in the build before it sends the signal, which would end an older build.
+    static let marker = "HeinzelDevMenuBarWindowSignal"
+    private static var source: (any DispatchSourceSignal)?
 
     static func install() {
-        guard Bundle.main.bundleIdentifier == "team.heinzel.apple.dev", listener == nil else { return }
-        let target = Listener()
-        listener = target
-        // Delivered at once: by default an app in the background receives these only when it becomes active.
-        DistributedNotificationCenter.default().addObserver(
-            target, selector: #selector(Listener.requested(_:)), name: request, object: nil,
-            suspensionBehavior: .deliverImmediately)
+        guard Bundle.main.bundleIdentifier == "team.heinzel.apple.dev", source == nil else { return }
+        signal(SIGUSR1, SIG_IGN)
+        let requests = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+        requests.setEventHandler { MainActor.assumeIsolated { toggle() } }
+        requests.resume()
+        source = requests
+        NSLog("Heinzel Dev: \(marker) listens")
     }
 
     static func toggle() {
