@@ -8,6 +8,8 @@ import pytest
 from tests._e2e_lanes import lane_commands
 
 pytestmark = pytest.mark.integration
+# The e2e session budget: 750 s on macOS hosts (tests/unit/ci_macos_budget_test.py), 600 s elsewhere.
+SESSION_BUDGET = "--session-timeout=" + ("750" if sys.platform == "darwin" else "600")
 
 
 def selected(nodes: Counter[str], commands: list[list[str]]) -> Counter[str]:
@@ -24,7 +26,7 @@ def selected(nodes: Counter[str], commands: list[list[str]]) -> Counter[str]:
             "-n",
             "2" if sys.platform == "darwin" else "3",
             "-q",
-            "--session-timeout=600",
+            SESSION_BUDGET,
             "--maxfail=25",
         ]
         arguments = command[10:]
@@ -157,7 +159,7 @@ def test_partition_rejects_unmodeled_or_duplicate_collection(arguments):
         "-n",
         "2" if sys.platform == "darwin" else "3",
         "-q",
-        "--session-timeout=600",
+        SESSION_BUDGET,
         "--maxfail=25",
     ]
     with pytest.raises(AssertionError):
@@ -174,7 +176,7 @@ def test_partition_matches_pytest_deselection_prefix_semantics():
         "-n",
         "2" if sys.platform == "darwin" else "3",
         "-q",
-        "--session-timeout=600",
+        SESSION_BUDGET,
         "--maxfail=25",
     ]
     nodes = Counter(
