@@ -162,10 +162,11 @@ def test_a_daemon_not_loaded_is_restarted(tmp_path):
     assert daemon.load_finding() is None
 
 
-def test_a_paused_or_absent_daemon_is_left_alone(tmp_path):
+def test_a_paused_daemon_is_loaded_and_an_absent_one_left_alone(tmp_path):
     daemon = Daemon(tmp_path, loaded=False)
     daemon.paused_now = True
-    assert daemon.load_finding() is None
-    daemon.paused_now = False
+    finding = daemon.load_finding()
+    assert finding is not None
+    assert finding.automatic
     (daemon.state_dir / "install.json").unlink()
     assert daemon.load_finding() is None

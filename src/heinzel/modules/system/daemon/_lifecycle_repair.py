@@ -78,12 +78,8 @@ class LifecycleRepair:
 
     @staticmethod
     def load_advice(*, paused: bool) -> str:
-        """The doctor's fix for an installed daemon that is not loaded: the repair, or for a paused one its reload."""
-        if paused:
-            return (
-                "Run `hz system daemon uninstall`, then `hz system daemon install` to activate this owned profile; "
-                "pause state is retained"
-            )
+        """The doctor's fix for an installed daemon that is not loaded; a paused one is loaded and stays paused."""
+        del paused  # the repair loads either: pausing never unloads the daemon
         return "Run `hz system doctor fix`; pause state is retained"
 
     def _load_one(self, command: list[str]) -> None:
@@ -134,7 +130,7 @@ class LifecycleRepair:
             HeinzelError: If the daemon's manager can't be inspected.
         """
         installed = (self.state_dir / "install.json").exists() and all(path.exists() for path in self._unit_paths())
-        if not installed or self.paused:
+        if not installed:
             return None
         if self._platform == "darwin" and self._label_disabled():
             return RepairFinding(
