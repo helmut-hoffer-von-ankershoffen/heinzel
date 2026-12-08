@@ -227,6 +227,10 @@ describe("never an empty column (owner report of 2026-12-08)", () => {
   });
 });
 
+function Throws({ error }: { error: Error }): never {
+  throw error;
+}
+
 // Owner report of 2026-12-08 (0.9.77, "The calendar and widgets did not draw"): one exception while rendering, after
 // the page said ready, unmounted the whole page, and the host could only say that nothing drew.
 describe("a part that fails while drawing", () => {
@@ -239,13 +243,10 @@ describe("a part that fails while drawing", () => {
   });
 
   it("says which part failed and why, in that part's place", async () => {
-    const Broken = () => {
-      throw new TypeError("null is not an object");
-    };
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     render(
       <MenuBarBoundary name="Calendar">
-        <Broken />
+        <Throws error={new TypeError("null is not an object")} />
       </MenuBarBoundary>,
     );
     expect(screen.getByRole("region", { name: "Calendar" })).toBeInTheDocument();
@@ -256,13 +257,10 @@ describe("a part that fails while drawing", () => {
   });
 
   it("tells the host when the whole page fails, so its card names the error", () => {
-    const Broken = () => {
-      throw new Error("boom");
-    };
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { container } = render(
       <MenuBarBoundary name="Heinzel" report main>
-        <Broken />
+        <Throws error={new Error("boom")} />
       </MenuBarBoundary>,
     );
     expect(container.querySelector("main section[data-failed]")).not.toBeNull();
