@@ -4,8 +4,9 @@ An update restarts the web server into the new code, but under the launcher and 
 code finds them historical (`hz ui status`: "needs migration"), the server starts `hz ui install` with the recorded
 port, outside its own job, because stopping the job ends every process in it (`outside_job` of the manager's
 commands). That command stops this server, rewrites the launcher and loads it, so an update needs no command of the
-person. Nothing starts for another generation (a foreground server, a job not this one), a pending transition (it
-names its own command) or a pending installation change.
+person. A migration to this server's own generation that a sleep or shutdown interrupted is finished the same way.
+Nothing starts for another generation (a foreground server, a job not this one), any other pending transition (`hz ui
+status` names its command) or a pending installation change.
 """
 
 __lazy_modules__ = ["heinzel.modules.system.lifecycle._service"]
