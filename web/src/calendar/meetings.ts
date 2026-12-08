@@ -38,6 +38,11 @@ export type CardEvent = {
   withheld?: string[];
   /** What sort of entry; only `default` and `from_gmail` are meetings. Missing means `default`. */
   kind?: "default" | "focus_time" | "out_of_office" | "working_location" | "task" | "birthday" | "from_gmail";
+  /** Where the user works in this entry's span; only on kind `working_location`, absent from older connectors. */
+  working_location?: { type: "home" | "office" | "custom"; label?: string | null } | null;
+  /** The entry's color as `#rrggbb`, and its name; absent keeps the plain look. */
+  color?: string | null;
+  color_label?: string | null;
 };
 export type GuestGroups = {
   accepted: string[];
