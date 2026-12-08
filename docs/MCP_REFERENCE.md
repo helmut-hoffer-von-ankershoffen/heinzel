@@ -4312,7 +4312,7 @@ Module `system.ui`. Read-only. Result: `list[ActionEntry] {id: string, module: s
 
 List the widgets modules add to the web app's Today screen, with what each shows now.
 
-Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: string, plugin: string \| null, order: integer, refresh: integer, slots: dict[string, boolean], problem: string \| null, widget: CardWidget \| ListWidget \| MetricWidget \| ProgressWidget \| GraphicWidget \| ChartWidget \| null, views: list[WidgetView] \| null, selected: string \| null, menu_bar: 'small' \| 'medium' \| 'wide' \| null, title: string}`.
+Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: string, plugin: string \| null, order: integer, refresh: integer, slots: dict[string, boolean], problem: string \| null, widget: CardWidget \| ListWidget \| MetricWidget \| ProgressWidget \| GraphicWidget \| ChartWidget \| null, views: list[WidgetView] \| null, selected: string \| null, menu_bar: 'small' \| 'medium' \| 'wide' \| null, title: string, detail: Navigate \| null}`.
 
 ```json
 {

@@ -274,6 +274,7 @@ class UiService:
                     selected=selected.get(contribution.id) if views else None,
                     menu_bar=let.menu_bar,
                     title=_widget_title(first, let.name),
+                    detail=let.detail,
                 )
             )
         return entries

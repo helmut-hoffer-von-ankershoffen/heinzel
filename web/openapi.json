@@ -903,7 +903,7 @@
                 "type": "null"
               }
             ],
-            "description": "CPU time of everything Heinzel runs, by kind: Python, graphics and media, web content, other."
+            "description": "CPU time of everything Heinzel runs, by kind: Python, Mac app, graphics and media, web content, tools and other, each kind naming its processes."
           },
           "report": {
             "$ref": "#/components/schemas/ActivityReport",
@@ -5084,12 +5084,22 @@
             "title": "Cpu Seconds",
             "type": "number"
           },
+          "members": {
+            "description": "Its busiest processes, up to twelve, the busiest first.",
+            "items": {
+              "$ref": "#/components/schemas/ComputeMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
           "name": {
-            "description": "Python, Graphics and media, Web content or Other.",
+            "description": "Python, Mac app, Graphics and media, Web content, Tools or Other.",
             "enum": [
               "Python",
+              "Mac app",
               "Graphics and media",
               "Web content",
+              "Tools",
               "Other"
             ],
             "title": "Name",
@@ -5117,6 +5127,68 @@
           "share"
         ],
         "title": "ComputeFamily",
+        "type": "object"
+      },
+      "ComputeMember": {
+        "description": "One process of a family: what it is in words, who started it, and its CPU time in the window.",
+        "properties": {
+          "cpu_percent": {
+            "description": "Percent of one core over the window.",
+            "minimum": 0.0,
+            "title": "Cpu Percent",
+            "type": "number"
+          },
+          "cpu_seconds": {
+            "description": "CPU time in the window, in seconds.",
+            "minimum": 0.0,
+            "title": "Cpu Seconds",
+            "type": "number"
+          },
+          "name": {
+            "description": "What it is, e.g. `Heinzel app`, `WebKit networking` or `hz daemon`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who started it or is responsible for it, in words.",
+            "title": "Parent"
+          },
+          "pid": {
+            "description": "The process id.",
+            "exclusiveMinimum": 0.0,
+            "title": "Pid",
+            "type": "integer"
+          },
+          "process": {
+            "description": "The process name as the system shows it, e.g. `com.apple.WebKit.Networking`.",
+            "title": "Process",
+            "type": "string"
+          },
+          "share": {
+            "description": "Fraction of all Heinzel's CPU time in the window, 0 to 1.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "process",
+          "pid",
+          "cpu_seconds",
+          "cpu_percent",
+          "share"
+        ],
+        "title": "ComputeMember",
         "type": "object"
       },
       "ConfigFileInfo": {
@@ -19376,8 +19448,8 @@
             "type": "array"
           },
           "summary": {
-            "description": "The bar in words for people who can't see it, e.g. `mail 61%, 3 others 39%`.",
-            "maxLength": 80,
+            "description": "The bar in words for people who can't see it, up to 160 characters, e.g. `mail 61%, 3 others 39%`.",
+            "maxLength": 160,
             "minLength": 1,
             "title": "Summary",
             "type": "string"
@@ -19392,12 +19464,12 @@
       },
       "ShareSegment": {
         "additionalProperties": false,
-        "description": "One part of a share bar: a label, its fraction of the whole, and a short second figure.",
+        "description": "One part of a share bar: its whole name (the app shortens it only where its row runs out of room), its share.",
         "properties": {
           "detail": {
             "anyOf": [
               {
-                "maxLength": 16,
+                "maxLength": 80,
                 "minLength": 1,
                 "type": "string"
               },
@@ -19405,12 +19477,12 @@
                 "type": "null"
               }
             ],
-            "description": "A short second figure, e.g. `46% of one core`.",
+            "description": "What kind of part it is, e.g. `scheduled job`.",
             "title": "Detail"
           },
           "label": {
-            "description": "What the part is, up to 16 characters, e.g. `calendar:sync`.",
-            "maxLength": 16,
+            "description": "What the part is, its whole name, e.g. `Calendar reminders`.",
+            "maxLength": 80,
             "minLength": 1,
             "title": "Label",
             "type": "string"
@@ -24926,6 +24998,17 @@
       "WidgetEntry": {
         "description": "A widget, or the problem that keeps it from showing.",
         "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Navigate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page the card's Open button goes to; none: no Open button. A view's own `detail` wins."
+          },
           "id": {
             "description": "`<module>:<name>`, what `--item` takes, e.g. `clock:primary-zone`.",
             "title": "Id",
@@ -25094,6 +25177,17 @@
         "additionalProperties": false,
         "description": "One view of a widget card: a widget with a name for its dot.",
         "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Navigate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page this view opens from the card's Open button, when it differs from the widget's `detail`, e.g. `Navigate(path=\"/doctor/activity\")`."
+          },
           "id": {
             "description": "Stable name of the view, e.g. `cores`; the person's choice is remembered by it.",
             "maxLength": 32,

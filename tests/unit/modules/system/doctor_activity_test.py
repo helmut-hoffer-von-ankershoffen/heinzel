@@ -8,7 +8,8 @@ import pytest
 from heinzel import GraphicWidget, ListWidget, Settings, Status, WidgetViews
 from heinzel.modules.system import doctor
 from heinzel.modules.system.doctor import _activity
-from heinzel.spec._activity import ActivityReport, ProcessActivity
+from heinzel.spec._activity import ActivityBucket, ActivityReport, ProcessActivity
+from heinzel.spec._contributions import MAX_GRAPHIC_DETAIL, ShareSegment
 
 pytestmark = pytest.mark.unit
 
@@ -223,3 +224,60 @@ def test_the_widget_of_a_paused_sampler_has_no_bar_and_no_buckets():
 
 def test_no_widget_without_a_process():
     assert _activity.widget_for(_activity.overview(ActivityReport(), 300, None)) is None
+
+
+def _bucket(kind: str, name: str, plugin: str | None = None) -> ActivityBucket:
+    return ActivityBucket.model_validate({"kind": kind, "name": name, "plugin": plugin, "cpu_percent": 1, "share": 0.1})
+
+
+@pytest.mark.parametrize(
+    ("kind", "name", "plugin", "words"),
+    [
+        ("internal", "hz modules.system.daemon", None, ("hz modules.system.daemon", "Heinzel core")),
+        ("internal", "heinzel_google.calendar", "heinzel-google", ("heinzel_google.calendar", "heinzel-google")),
+        ("job", "org:calendar-reminders", None, ("Calendar reminders", "scheduled job")),
+        ("job", "weather:watch", "heinzel-weather", ("Weather watch", "scheduled job")),
+        ("job", "calendar:sync", "heinzel-google", ("Calendar sync", "scheduled job")),
+        ("operation", "system.state:publish", None, ("system.state:publish", "on request")),
+        ("connector", "github", "heinzel-github", ("github", "heinzel-github")),
+        ("connector", "imap", None, ("imap", "connector")),
+        ("library", "library httpx", None, ("httpx", "library")),
+        ("native", "native/unattributed", None, ("Native code", "not attributed")),
+        ("other", "other", None, ("other", None)),
+    ],
+)
+def test_the_legend_names_every_bucket_in_full_and_says_what_kind_it_is(kind, name, plugin, words):
+    assert _activity.legend_words(_bucket(kind, name, plugin)) == words
+
+
+def test_the_server_sends_whole_names_and_leaves_shortening_to_the_app():
+    process = _web()
+    window = process.windows[1]
+    names = [
+        ("internal", "hz modules.system.daemon"),
+        ("job", "org:calendar-reminders"),
+        ("operation", "system.state:publish"),
+    ]
+    buckets = [
+        window.buckets[0].model_copy(update={"kind": kind, "name": name, "plugin": None, "share": 0.3})
+        for kind, name in names
+    ]
+    process = process.model_copy(update={"windows": [window.model_copy(update={"buckets": buckets})]})
+    graphic, _ = _views(_activity.widget_for(_activity.overview(ActivityReport(processes=[process]), 300, None)))
+    assert graphic.shares is not None
+    segments = [(segment.label, segment.detail) for segment in graphic.shares.segments]
+    assert segments == [
+        ("hz modules.system.daemon", "Heinzel core"),
+        ("Calendar reminders", "scheduled job"),
+        ("system.state:publish", "on request"),
+    ]
+    assert "…" not in graphic.shares.summary
+    assert graphic.shares.summary.startswith("Share of CPU time: hz modules.system.daemon 30%, Calendar reminders 30%")
+
+
+def test_a_summary_too_long_for_its_field_names_what_fits_and_counts_the_rest():
+    parts = [ShareSegment(label=f"{n}" * 70, share=0.1) for n in range(5)]
+    summary = _activity._summary(parts)
+    assert len(summary) <= MAX_GRAPHIC_DETAIL
+    assert summary.endswith("and 4 more")
+    assert summary.startswith("Share of CPU time: " + "0" * 70 + " 10%")

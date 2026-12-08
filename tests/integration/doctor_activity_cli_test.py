@@ -28,7 +28,7 @@ def test_json_carries_the_compute_breakdown_by_kind(kernel):
     assert result.status == 0, result.detail
     assert isinstance(result.payload, dict)
     families = [family["name"] for family in result.payload["compute"]["families"]]
-    assert families == ["Python", "Graphics and media", "Web content", "Other"]
+    assert families == ["Python", "Mac app", "Graphics and media", "Web content", "Tools", "Other"]
 
 
 @pytest.fixture

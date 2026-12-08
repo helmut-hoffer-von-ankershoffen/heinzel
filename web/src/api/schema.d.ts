@@ -5667,7 +5667,7 @@ export interface components {
          * @description Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.
          */
         ActivityOverview: {
-            /** @description CPU time of everything Heinzel runs, by kind: Python, graphics and media, web content, other. */
+            /** @description CPU time of everything Heinzel runs, by kind: Python, Mac app, graphics and media, web content, tools and other, each kind naming its processes. */
             compute?: components["schemas"]["ComputeBreakdown"] | null;
             /** @description The processes, each with the chosen window only. */
             report: components["schemas"]["ActivityReport"];
@@ -8051,11 +8051,16 @@ export interface components {
              */
             cpu_seconds: number;
             /**
+             * Members
+             * @description Its busiest processes, up to twelve, the busiest first.
+             */
+            members?: components["schemas"]["ComputeMember"][];
+            /**
              * Name
-             * @description Python, Graphics and media, Web content or Other.
+             * @description Python, Mac app, Graphics and media, Web content, Tools or Other.
              * @enum {string}
              */
-            name: "Python" | "Graphics and media" | "Web content" | "Other";
+            name: "Python" | "Mac app" | "Graphics and media" | "Web content" | "Tools" | "Other";
             /**
              * Processes
              * @description Processes of this kind now.
@@ -8064,6 +8069,47 @@ export interface components {
             /**
              * Share
              * @description Fraction of all these processes' CPU time, 0 to 1.
+             */
+            share: number;
+        };
+        /**
+         * ComputeMember
+         * @description One process of a family: what it is in words, who started it, and its CPU time in the window.
+         */
+        ComputeMember: {
+            /**
+             * Cpu Percent
+             * @description Percent of one core over the window.
+             */
+            cpu_percent: number;
+            /**
+             * Cpu Seconds
+             * @description CPU time in the window, in seconds.
+             */
+            cpu_seconds: number;
+            /**
+             * Name
+             * @description What it is, e.g. `Heinzel app`, `WebKit networking` or `hz daemon`.
+             */
+            name: string;
+            /**
+             * Parent
+             * @description Who started it or is responsible for it, in words.
+             */
+            parent?: string | null;
+            /**
+             * Pid
+             * @description The process id.
+             */
+            pid: number;
+            /**
+             * Process
+             * @description The process name as the system shows it, e.g. `com.apple.WebKit.Networking`.
+             */
+            process: string;
+            /**
+             * Share
+             * @description Fraction of all Heinzel's CPU time in the window, 0 to 1.
              */
             share: number;
         };
@@ -16325,23 +16371,23 @@ export interface components {
             segments: components["schemas"]["ShareSegment"][];
             /**
              * Summary
-             * @description The bar in words for people who can't see it, e.g. `mail 61%, 3 others 39%`.
+             * @description The bar in words for people who can't see it, up to 160 characters, e.g. `mail 61%, 3 others 39%`.
              */
             summary: string;
         };
         /**
          * ShareSegment
-         * @description One part of a share bar: a label, its fraction of the whole, and a short second figure.
+         * @description One part of a share bar: its whole name (the app shortens it only where its row runs out of room), its share.
          */
         ShareSegment: {
             /**
              * Detail
-             * @description A short second figure, e.g. `46% of one core`.
+             * @description What kind of part it is, e.g. `scheduled job`.
              */
             detail?: string | null;
             /**
              * Label
-             * @description What the part is, up to 16 characters, e.g. `calendar:sync`.
+             * @description What the part is, its whole name, e.g. `Calendar reminders`.
              */
             label: string;
             /**
@@ -19506,6 +19552,8 @@ export interface components {
          * @description A widget, or the problem that keeps it from showing.
          */
         WidgetEntry: {
+            /** @description The page the card's Open button goes to; none: no Open button. A view's own `detail` wins. */
+            detail?: components["schemas"]["Navigate"] | null;
             /**
              * Id
              * @description `<module>:<name>`, what `--item` takes, e.g. `clock:primary-zone`.
@@ -19575,6 +19623,8 @@ export interface components {
          * @description One view of a widget card: a widget with a name for its dot.
          */
         WidgetView: {
+            /** @description The page this view opens from the card's Open button, when it differs from the widget's `detail`, e.g. `Navigate(path="/doctor/activity")`. */
+            detail?: components["schemas"]["Navigate"] | null;
             /**
              * Id
              * @description Stable name of the view, e.g. `cores`; the person's choice is remembered by it.
@@ -20920,6 +20970,7 @@ export type SchemaColourDoc = components['schemas']['ColourDoc'];
 export type SchemaCompiledContract = components['schemas']['CompiledContract'];
 export type SchemaComputeBreakdown = components['schemas']['ComputeBreakdown'];
 export type SchemaComputeFamily = components['schemas']['ComputeFamily'];
+export type SchemaComputeMember = components['schemas']['ComputeMember'];
 export type SchemaConfigFileInfo = components['schemas']['ConfigFileInfo'];
 export type SchemaConfigReport = components['schemas']['ConfigReport'];
 export type SchemaConfigRevealed = components['schemas']['ConfigRevealed'];

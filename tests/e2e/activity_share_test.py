@@ -21,7 +21,7 @@ FIXTURE = REPO / "tests" / "fixtures" / "activity_report.json"
 BUCKETS = [
     ("job", "calendar:sync", "google", 46.0),
     ("connector", "imap", "mail", 9.6),
-    ("internal", "hz scheduler", None, 5.9),
+    ("internal", "hz modules.system.doctor.activity.sampler.reader", None, 5.9),
     ("library", "library pydantic", None, 4.4),
     ("native", "native/unattributed", None, 3.0),
     ("operation", "notes.search", "notes", 2.2),
