@@ -13,6 +13,7 @@ import sys
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import cast
 
 from heinzel import HeinzelError
 from heinzel._adapter_system import SYSTEM_RUNNER
@@ -26,14 +27,16 @@ STATE = "self-heal.json"
 def with_note(status: DaemonStatus, folder: Path) -> DaemonStatus:
     """`status` with the last automatic repair and, while macOS or the organization blocks it, the settings page."""
     try:
-        data = json.loads(private_read(folder / STATE))
+        loaded: object = json.loads(private_read(folder / STATE))
     except (OSError, ValueError, HeinzelError):
         return status
-    if not isinstance(data, dict) or not status.installed:
+    if not isinstance(loaded, dict) or not status.installed:
         return status
+    data = cast("dict[str, object]", loaded)
     repaired = _moment(data.get("repaired_at"))
-    page = data.get("settings_page") if data.get("blocked") is True else None
-    blocked = page if page == LOGIN_ITEMS_PANE else None
+    blocked = (
+        LOGIN_ITEMS_PANE if data.get("blocked") is True and data.get("settings_page") == LOGIN_ITEMS_PANE else None
+    )
     return status.model_copy(update={"repaired_at": repaired, "blocked_page": blocked})
 
 
@@ -54,7 +57,11 @@ def open_background_settings(
     """
     if (platform or sys.platform) != "darwin":
         return BackgroundSettings(opened=False, message="Allow hz to run in the background in your desktop's settings.")
-    (opener or (lambda command: SYSTEM_RUNNER.run(command, timeout=10)))(["/usr/bin/open", LOGIN_ITEMS_PANE])
+    command = ["/usr/bin/open", LOGIN_ITEMS_PANE]
+    if opener is None:
+        SYSTEM_RUNNER.run(command, timeout=10)
+    else:
+        opener(command)
     return BackgroundSettings(
         opened=True,
         message=f'{LOGIN_ITEMS} is open: turn Heinzel (or hz) on under "Allow in the Background". Heinzel retries '
