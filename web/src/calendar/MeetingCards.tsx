@@ -39,12 +39,12 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
 
 export const useMeetingContext = () => useContext(MeetingContext);
 
-export function MeetingCards(props: { variant: Variant }) {
+export function MeetingCards(props: Readonly<{ variant: Variant }>) {
   const shared = useContext(MeetingContext);
   return shared ? <Cards_ {...props} state={shared} /> : <OwnCards {...props} />;
 }
 
-function OwnCards(props: { variant: Variant }) {
+function OwnCards(props: Readonly<{ variant: Variant }>) {
   return <Cards_ {...props} state={useMeetingState()} />;
 }
 

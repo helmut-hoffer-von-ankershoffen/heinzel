@@ -59,7 +59,7 @@ const week = {
   web: { label: "Google Calendar", week: "https://calendar.google.com/calendar/r/week", days: {} },
 };
 // biome-ignore lint/suspicious/noThenProperty: `then` is the answer's own field
-const meetings = { v: 1, now: NOW, timezone: "Europe/Berlin", first: null, then: null, web_label: "Google Calendar" };
+const meetings = { v: 1, now: NOW, timezone: "Europe/Berlin", first: null, then: null, web_label: "Google Calendar" }; // NOSONAR: `then` is the answer's own field
 const VIEWPORTS = [
   ["phone", { width: 390, height: 844 }, true],
   ["desktop", { width: 1440, height: 900 }, false],

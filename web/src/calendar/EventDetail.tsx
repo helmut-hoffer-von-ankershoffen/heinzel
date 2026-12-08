@@ -48,7 +48,7 @@ export function EventDetail({
   webLabel,
   onClose,
   inline = false,
-}: {
+}: Readonly<{
   event: CardEvent;
   /** The calendar's time zone; the browser's when the read names none. */
   zone: string | null;
@@ -57,7 +57,7 @@ export function EventDetail({
   onClose: () => void;
   /** In the flow of the page (the Mac menu bar window, whose height follows its content), not over the column. */
   inline?: boolean;
-}) {
+}>) {
   const titleId = useId();
   const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -189,7 +189,7 @@ function kindLabel(kind: NonNullable<CardEvent["kind"]>): string {
     : t(`calendar.kind.${kind}` as "calendar.kind.task");
 }
 
-function Mark({ children }: { children: ReactNode }) {
+function Mark({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <span className="inline-flex items-center gap-1 rounded-sm border border-border px-1.5 text-[11px] font-medium text-muted-foreground">
       {children}
@@ -197,7 +197,7 @@ function Mark({ children }: { children: ReactNode }) {
   );
 }
 
-function Row({ term, children }: { term: string; children: ReactNode }) {
+function Row({ term, children }: Readonly<{ term: string; children: ReactNode }>) {
   return (
     <div className="flex gap-2">
       <dt className="w-24 shrink-0 text-muted-foreground">{term}</dt>
@@ -207,7 +207,7 @@ function Row({ term, children }: { term: string; children: ReactNode }) {
 }
 
 /** Every guest, by answer, each group with its count; optional guests and the organizer are marked. */
-export function Guests({ groups }: { groups: GuestGroup[] }) {
+export function Guests({ groups }: Readonly<{ groups: GuestGroup[] }>) {
   return (
     <section aria-label={t("calendar.detail.guests", { count: guestCount(groups) })} className="space-y-2">
       <h3 className="text-[13px] font-medium tracking-wide text-muted-foreground uppercase">
@@ -236,7 +236,7 @@ export function Guests({ groups }: { groups: GuestGroup[] }) {
 
 /** The agenda as plain text in the app's prose: line breaks kept, https links clickable, any markup shown as the
  *  characters it is (the notes are escaped, and the prose renders no HTML). */
-export function Notes({ notes }: { notes: string }) {
+export function Notes({ notes }: Readonly<{ notes: string }>) {
   return (
     <section aria-label={t("calendar.detail.notes")} className="space-y-1">
       <h3 className="text-[13px] font-medium tracking-wide text-muted-foreground uppercase">

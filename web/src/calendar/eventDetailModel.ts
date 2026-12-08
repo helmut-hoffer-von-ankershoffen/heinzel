@@ -77,7 +77,14 @@ export function zoneName(zone: string | null): string {
 export type Piece = { text: string } | { text: string; href: string };
 
 const LINK = /https?:\/\/[^\s<>"']+/gi;
-const TRAILING = /[).,;:!?\]}]+$/;
+const TRAILING = new Set(").,;:!?]}");
+
+/** How many closing punctuation marks end the link, which belong to the sentence around it. */
+function trailing(raw: string): number {
+  let end = raw.length;
+  while (end > 0 && TRAILING.has(raw.charAt(end - 1))) end -= 1;
+  return raw.length - end;
+}
 
 /** The notes as plain text pieces and https links; anything else (http, javascript:, markup) stays text. */
 export function linkPieces(notes: string): Piece[] {
@@ -85,8 +92,7 @@ export function linkPieces(notes: string): Piece[] {
   let at = 0;
   for (const match of notes.matchAll(LINK)) {
     const raw = match[0];
-    const tail = raw.match(TRAILING)?.[0] ?? "";
-    const candidate = raw.slice(0, raw.length - tail.length);
+    const candidate = raw.slice(0, raw.length - trailing(raw));
     const href = conferenceLink(candidate);
     if (!href?.startsWith("https:")) continue;
     const start = match.index ?? 0;
@@ -107,7 +113,7 @@ export function notesMarkdown(notes: string): string {
     .split(/\r?\n/)
     .map((line) =>
       linkPieces(line.trim())
-        .map((piece) => ("href" in piece ? `<${piece.href}>` : piece.text.replace(SYNTAX, "\\$&")))
+        .map((piece) => ("href" in piece ? `<${piece.href}>` : piece.text.replace(SYNTAX, String.raw`\$&`)))
         .join(""),
     )
     .join("\\\n");
