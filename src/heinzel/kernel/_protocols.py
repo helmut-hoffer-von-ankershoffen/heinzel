@@ -57,6 +57,7 @@ EventCancellation = _calendar.EventCancellation
 Calendar = _calendar.Calendar
 Invitee = _calendar.Invitee
 CalendarWeb = _calendar.CalendarWeb
+WorkingLocation = _calendar.WorkingLocation
 CALENDAR_CONTRACT = _calendar.CALENDAR_CONTRACT
 MailMessage = _mail.MailMessage
 MailContent = _mail.MailContent

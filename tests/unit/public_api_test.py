@@ -279,6 +279,7 @@ HEINZEL = [
     "WidgetView",
     "WidgetViews",
     "Window",
+    "WorkingLocation",
     "__version__",
     "capability_read_schema",
     "captured_source_active",

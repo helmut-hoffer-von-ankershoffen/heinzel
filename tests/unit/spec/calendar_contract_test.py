@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel, Field, ValidationError
 
 import heinzel
-from heinzel import CALENDAR_CONTRACT, CalendarWeb, Event, Invitee, Participant
+from heinzel import CALENDAR_CONTRACT, CalendarWeb, Event, Invitee, Participant, WorkingLocation
 
 pytestmark = pytest.mark.unit
 
@@ -114,3 +114,53 @@ def test_the_calendar_web_address_is_a_label_a_week_and_days() -> None:
         }
     )
     assert [str(day) for day in web.days] == ["2026-12-07"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ({"type": "home"}, WorkingLocation(type="home")),
+        ({"type": "home", "label": "My flat"}, WorkingLocation(type="home", label=None)),
+        (
+            {"type": "office", "label": "Berlin-Germany (Office)"},
+            WorkingLocation(type="office", label="Berlin-Germany (Office)"),
+        ),
+        ({"type": "office"}, WorkingLocation(type="office", label=None)),
+        ({"type": "custom", "label": " Cafe\n\tcorner "}, WorkingLocation(type="custom", label="Cafe corner")),
+    ],
+)
+def test_a_working_location_is_home_office_or_a_named_place(raw: dict[str, str], expected: WorkingLocation) -> None:
+    event = Event.model_validate(V1 | {"kind": "working_location", "working_location": raw})
+    assert event.working_location == expected
+    assert Event.model_validate_json(event.model_dump_json()) == event
+
+
+@pytest.mark.parametrize("raw", [{"type": "custom"}, {"type": "custom", "label": "   "}, {"type": "garden"}])
+def test_a_custom_place_needs_a_name_and_the_type_is_closed(raw: dict[str, str]) -> None:
+    with pytest.raises(ValidationError):
+        WorkingLocation.model_validate(raw)
+
+
+def test_a_long_label_is_cut_to_one_short_line() -> None:
+    assert WorkingLocation(type="custom", label="x" * 500).label == "x" * 100
+
+
+@pytest.mark.parametrize(
+    ("color", "expected"),
+    [
+        ("#33B679", "#33b679"),
+        ("#abc", "#aabbcc"),
+        (" #039be5 ", "#039be5"),
+        ("red", None),
+        ("#12345g", None),
+        (7, None),
+    ],
+)
+def test_a_color_is_lower_case_hex_or_none(color: object, expected: str | None) -> None:
+    assert Event.model_validate(V1 | {"color": color, "color_label": "Sage"}).color == expected
+
+
+def test_an_older_payload_has_no_location_and_no_color() -> None:
+    event = Event.model_validate(V2)
+    assert (event.working_location, event.color, event.color_label) == (None, None, None)
+    assert "working_location" not in Version1Event.model_fields

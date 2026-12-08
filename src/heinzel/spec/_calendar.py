@@ -22,15 +22,21 @@ __all__ = [
     "FreeBusy",
     "Invitee",
     "TimeSpan",
+    "WorkingLocation",
 ]
 
 CALENDAR_CONTRACT = 2
 """The version of the calendar connector contract (ADR 0028). Version 2 only adds optional fields to `Event` (`rooms`,
 `description`, `private`, `withheld`, a per-guest `response`) and the optional `Calendar.web`; a version 1 connector
-works unchanged and the windows leave out a row whose field is absent. Version 1 has no such name."""
+works unchanged and the windows leave out a row whose field is absent. Version 1 has no such name. Later additions stay
+optional and keep the number: `Event.kind`, `Event.working_location`, `Event.color` and `Event.color_label`, and the
+optional `Calendar.set_working_location` (an adapter without it doesn't support it, ADR 0160)."""
 
 MAX_ROOMS = 8
 MAX_NOTES = 2000
+MAX_PLACE = 100
+"""Longest working-location or color label kept; longer ones are cut."""
+_HEX = "0123456789abcdef"
 
 Withheld = Literal["description", "attendees", "location", "rooms", "conference"]
 """A field of an event a connector left out on purpose."""
@@ -68,6 +74,65 @@ def _as_guest(guest: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
 
 EventKind = Literal["default", "focus_time", "out_of_office", "working_location", "task", "birthday", "from_gmail"]
 """Vendor-neutral sort of a calendar entry; only `default` and `from_gmail` count as meetings."""
+
+
+def _short(text: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
+    """A label as one trimmed line of at most `MAX_PLACE` characters; none when nothing is left."""
+    if not isinstance(text, str):
+        return text
+    line = " ".join("".join(c if c.isprintable() else " " for c in text).split())[:MAX_PLACE].strip()
+    return line or None
+
+
+@published_provider
+class WorkingLocation(BaseModel):
+    """Where the user works for a span of time: at home, in an office, or somewhere else they name.
+
+    On an `Event` of kind `working_location` its span is the event's `start` and `end`; at most one applies at a time.
+    `Calendar.set_working_location` takes one for a whole day.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    type: Literal["home", "office", "custom"] = Field(
+        description="`home`, `office` (a building the organization knows) or `custom` (a place the user names)."
+    )
+    label: str | None = Field(
+        default=None,
+        description="The office's or the place's name as the user sees it, one line of at most 100 characters; none "
+        "for home, and optional for an office.",
+    )
+
+    @field_validator("label", mode="before")
+    @classmethod
+    def _label_is_one_line(cls, label: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
+        return _short(label)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _home_has_no_label(cls, data: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
+        if isinstance(data, dict) and cast("dict[str, Any]", data).get("type") == "home":
+            return cast("dict[str, Any]", data) | {"label": None}
+        return data
+
+    @model_validator(mode="after")
+    def _custom_names_a_place(self) -> Self:
+        if self.type == "custom" and not self.label:
+            msg = "A custom working location needs a label"
+            raise ValueError(msg)
+        return self
+
+
+def _hex_color(color: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
+    """`#rrggbb` in lower case, from `#RRGGBB` or `#rgb`; anything else is no color (none)."""
+    if not isinstance(color, str):
+        return None
+    text = color.strip().casefold()
+    if len(text) == 4 and text.startswith("#"):  # noqa: PLR2004 - `#rgb`
+        text = "#" + "".join(c * 2 for c in text[1:])
+    if len(text) != 7 or not text.startswith("#") or any(c not in _HEX for c in text[1:]):  # noqa: PLR2004 - `#rrggbb`
+        return None
+    return text
 
 
 @published_provider
@@ -133,6 +198,31 @@ class Event(BaseModel):
         default_factory=list[Withheld],
         description="Fields the connector left out on purpose, so a window can say so (contract 2).",
     )
+    working_location: WorkingLocation | None = Field(
+        default=None,
+        description="Where the user works during this entry's span (home, office or a named place); only on kind "
+        "`working_location`, and none when the vendor doesn't say.",
+    )
+    color: str | None = Field(
+        default=None,
+        description="The color the user gave this entry, as sRGB hex `#rrggbb` in lower case; the connector resolves "
+        "the vendor's color ids. None keeps the calendar's own look; anything that isn't such a color counts as none.",
+    )
+    color_label: str | None = Field(
+        default=None,
+        description="The name of that color or of the label it stands for, one line of at most 100 characters; none "
+        "without one.",
+    )
+
+    @field_validator("color", mode="before")
+    @classmethod
+    def _color_is_hex(cls, color: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
+        return _hex_color(color)
+
+    @field_validator("color_label", mode="before")
+    @classmethod
+    def _color_label_is_one_line(cls, label: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
+        return _short(label)
 
     @model_validator(mode="before")
     @classmethod
@@ -347,4 +437,12 @@ class Calendar(Protocol):
 
     def respond(self, event: str, response: str) -> Event:
         """Answer the invitation to `event` (an `Event.id`) with `response`, one of `RESPONSES`. Mode: write."""
+        ...
+
+    def set_working_location(self, day: date, location: WorkingLocation) -> Event:
+        """Make `location` the user's working location for the whole of `day`, replacing the one set for it.
+
+        Returns the entry of kind `working_location` as it now is. Optional (ADR 0160): an adapter that doesn't define
+        it, or lists it in `unsupported`, can't edit working locations, and the windows offer no edit. Mode: write.
+        """
         ...

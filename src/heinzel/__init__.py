@@ -274,7 +274,7 @@ from heinzel.kernel import (
     redact_emails,
 )
 from heinzel.kernel._org import CalendarHeinzel, CalendarSpeaker
-from heinzel.kernel._protocols import CALENDAR_CONTRACT, CalendarWeb, Invitee
+from heinzel.kernel._protocols import CALENDAR_CONTRACT, CalendarWeb, Invitee, WorkingLocation
 from heinzel.kernel.look._contributions import ChartStrip, ShareBar, ShareSegment, Sparkline, WidgetView, WidgetViews
 
 __all__ = [
@@ -541,6 +541,7 @@ __all__ = [
     "WidgetView",
     "WidgetViews",
     "Window",
+    "WorkingLocation",
     "__version__",
     "capability_read_schema",
     "captured_source_active",
