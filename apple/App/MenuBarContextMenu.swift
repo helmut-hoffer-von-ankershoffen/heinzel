@@ -157,9 +157,13 @@ enum DevMenuBarWindow {
     static func toggle() {
         for window in NSApp.windows where NSStringFromClass(type(of: window)) == StatusItemSecondaryClick.statusWindowClass {
             guard let button = button(in: window.contentView) else { continue }
+            // The window belongs to the active app: opened from the background it would close at once.
+            NSApp.activate(ignoringOtherApps: true)
             button.performClick(nil)
+            NSLog("Heinzel Dev: toggled the menu bar window on request")
             return
         }
+        NSLog("Heinzel Dev: no menu bar button to toggle (the icon is hidden, or macOS hosts it elsewhere)")
     }
 
     private static func button(in view: NSView?) -> NSButton? {

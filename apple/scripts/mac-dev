@@ -254,7 +254,10 @@ plist "Add :LSEnvironment:HZ_SPIKE_CLI string $APP/Contents/Resources/dev-cli"
 write_stand_in "$APP/Contents/Resources/dev-cli"
 say "$worktree @ $revision, backend $backend, web $web" > "$APP/Contents/Resources/dev-source"
 # The released app keeps the global shortcut; a person can still switch the dev app's on in its Settings.
-defaults read "$BUNDLE_ID" quickChatShortcutDisabled > /dev/null 2>&1 || defaults write "$BUNDLE_ID" quickChatShortcutDisabled -bool true
+if ! defaults read "$BUNDLE_ID" devShortcutDefaulted > /dev/null 2>&1; then
+    defaults write "$BUNDLE_ID" quickChatShortcutDisabled -bool true
+    defaults write "$BUNDLE_ID" devShortcutDefaulted -bool true
+fi
 sign
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" \
