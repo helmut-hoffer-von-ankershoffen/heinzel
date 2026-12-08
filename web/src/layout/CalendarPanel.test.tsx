@@ -528,6 +528,10 @@ it("pins each day's all-day rows under its sticky header while the timed rows sc
   expect(pinned).toHaveClass("sticky", "top-0", "z-10", "bg-background");
   // The sticky block lives inside the day's section, so it scrolls away with its day.
   expect(pinned.parentElement).toBe(today.closest("section"));
+  // top-0 is the scroller's padding edge: any top padding there would leave a strip where scrolled rows show above it.
+  const scroller = pinned.closest("[data-calendar-scroll]") as HTMLElement;
+  expect(scroller.className).not.toMatch(/(^|\s)(p|py|pt)-/);
+  expect(pinned).toHaveClass("shadow-[0_1px_0_0_var(--color-background)]");
   expect(within(pinned).getByRole("button", { name: /All day\s*Woltersdorf market/ })).toBeInTheDocument();
   expect(within(pinned).getByRole("button", { name: /All day\s*Holiday/ })).toBeInTheDocument();
   for (const name of [/Standup/, /Review with Anna/, /Dentist/])

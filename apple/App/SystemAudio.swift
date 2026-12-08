@@ -18,6 +18,28 @@ final class AudioStopFence {
     }
 }
 
+/// The person's earlier yes to system audio, kept across app starts (owner bug 5325r): a page that chose system
+/// audio before listens again on start without a click or the app's sheet. macOS keeps its own permission and
+/// asks only when it requires that; when it refuses, the capture fails and the page shows the reason once.
+struct SystemAudioConsent {
+    static let key = "systemAudioAllowed"
+    /// What a start needs before the capture: the app's sheet, nothing, or a click first (a start after launch never
+    /// shows a sheet on its own).
+    enum Step: Equatable { case confirm, capture, awaitClick }
+
+    let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    var allowed: Bool { defaults.bool(forKey: Self.key) }
+
+    func record() { defaults.set(true, forKey: Self.key) }
+
+    func step(resume: Bool) -> Step {
+        allowed ? .capture : resume ? .awaitClick : .confirm
+    }
+}
+
 #if os(macOS)
 
 import AppKit
