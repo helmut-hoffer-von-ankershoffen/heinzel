@@ -38,11 +38,6 @@ export type CardEvent = {
   withheld?: string[];
   /** What sort of entry; only `default` and `from_gmail` are meetings. Missing means `default`. */
   kind?: "default" | "focus_time" | "out_of_office" | "working_location" | "task" | "birthday" | "from_gmail";
-  /** Where the user works in this entry's span; only on kind `working_location`, absent from older connectors. */
-  working_location?: { type: "home" | "office" | "custom"; label?: string | null } | null;
-  /** The entry's color as `#rrggbb`, and its name; absent keeps the plain look. */
-  color?: string | null;
-  color_label?: string | null;
 };
 export type GuestGroups = {
   accepted: string[];
@@ -75,32 +70,16 @@ export type MeetingCards = {
   fix?: string | null;
 };
 
-/** How long the meetings may take before the cards say so instead of "Loading" (owner report of 2026-12-08). */
-export const MEETINGS_TIMEOUT = 20_000;
-
-/** `GET /api/org/meetings`, given up after `MEETINGS_TIMEOUT` with a reason. */
+/** `GET /api/org/meetings`. */
 async function readMeetings(signal: AbortSignal): Promise<MeetingCards> {
-  const late = new AbortController();
-  const timer = window.setTimeout(() => late.abort(), MEETINGS_TIMEOUT);
-  const stop = () => late.abort();
-  signal.addEventListener("abort", stop);
-  let response: Response;
-  try {
-    response = await fetch(
-      new Request(new URL("/api/org/meetings", window.location.origin), {
-        signal: late.signal,
-        cache: "no-store",
-        headers: { Authorization: `Bearer ${token() ?? ""}` },
-      }),
-    );
-  } catch (error) {
-    if (late.signal.aborted && !signal.aborted) throw new Error(t("calendar.meetingsLate"));
-    throw error;
-  } finally {
-    window.clearTimeout(timer);
-    signal.removeEventListener("abort", stop);
-  }
-  if (!response.ok) throw new Error(t("calendar.meetingsFailed", { status: response.status }));
+  const response = await fetch(
+    new Request(new URL("/api/org/meetings", window.location.origin), {
+      signal,
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token() ?? ""}` },
+    }),
+  );
+  if (!response.ok) throw new Error(t("calendar.unavailable"));
   return normalise((await response.json()) as SchemaMeetingCards);
 }
 

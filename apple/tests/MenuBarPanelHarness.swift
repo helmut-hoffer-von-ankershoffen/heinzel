@@ -340,65 +340,20 @@ struct StaticPage: View {
             ("countdown-row-glyph", AnyView(MenuBarCountdownRow(line: "Planning ends in 12:40", head: nil, show: {}))),
             ("header-named", AnyView(MenuBarSectionHeader(title: "Calendar", detail: "with Helmi", head: head))),
             ("header-plain", AnyView(MenuBarSectionHeader(title: "Calendar", detail: nil, head: nil))),
-            // The window's head without a known look shows the coloured Heinzel; "Needs attention" names who and why.
-            ("header-attention", AnyView(MenuBarHeader(name: "Heinzel", head: nil, workspace: "Mini (This Mac)",
-                                                       status: "Needs attention", statusIsWarning: true,
-                                                       attention: "Helmi is stuck", fix: {}, open: {}, settings: {}))),
             ("notice-offline", AnyView(MenuBarNotice(title: "Workspace offline",
                                                     detail: "Open Heinzel to reconnect. Your drafts are kept."))),
             // The status item: the Heinzel in colour, alone and with the time left in a meeting.
             ("menu-bar-icon", AnyView(MenuBarCountdownLabel(countdown: nil, status: "idle").padding(4))),
             ("menu-bar-time-left", AnyView(MenuBarCountdownLabel(countdown: "38 min", status: "idle").padding(4))),
-            // The page column that could not draw: the reason and two ways on, never a blank area.
-            ("page-unavailable", AnyView(MenuBarPageUnavailable(reason: MenuBarPageHealth.blankReason, retry: {}, open: {})
-                .frame(width: 410).padding(12))),
         ]
-        precondition(!MenuBarHead.fallback.isTemplate, "the head without a look is the coloured Heinzel, never a template")
         let icon = MenuBarIconImage.colour
         precondition(!icon.isTemplate && icon.size == NSSize(width: 18, height: 18) && !icon.representations.isEmpty,
                      "the menu bar icon is a coloured 18 pt image, never a template")
         for (name, view) in blocks {
-            let window = window(view, appearance: appearance, width: name == "header-attention" ? 860 : 380)
+            let window = window(view, appearance: appearance)
             snapshot(window, "\(name)-\(suffix)")
             window.close()
         }
-    }
-
-    /// A click at a point measured from the window's top left.
-    static func click(_ window: NSWindow, x: CGFloat, y: CGFloat) {
-        let point = NSPoint(x: x, y: window.frame.height - y)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
-                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-                                                 clickCount: 1, pressure: 1) else { continue }
-            window.sendEvent(event)
-        }
-        settle(0.05)
-    }
-
-    /// "Open Heinzel" is the capsule only, not the whole header (owner report of 2026-12-08: 852 x 46 pt).
-    static func headerHitArea() {
-        var opened = 0
-        var fixed = 0
-        let header = MenuBarHeader(name: "Heinzel", head: nil, workspace: "Mini (This Mac)", status: "Needs attention",
-                                   statusIsWarning: true, attention: "Helmi is stuck", fix: { fixed += 1 },
-                                   open: { opened += 1 }, settings: {})
-        let window = window(header, appearance: .aqua, width: 860)
-        // Events reach SwiftUI's buttons only in an ordered window; it stays far off screen.
-        window.orderBack(nil)
-        settle()
-        // The head, the name and the empty middle of the header open nothing.
-        for (x, y) in [(38.0, 54.0), (90.0, 40.0), (600.0, 40.0), (600.0, 64.0)] as [(CGFloat, CGFloat)] {
-            click(window, x: x, y: y)
-        }
-        precondition(opened == 0, "a click outside the Open Heinzel capsule opened the app (\(opened))")
-        // The capsule itself opens it: somewhere along the name row, right of the name.
-        for x in stride(from: 120.0, through: 360.0, by: 8.0) where opened == 0 {
-            for y in stride(from: 30.0, through: 50.0, by: 4.0) where opened == 0 { click(window, x: x, y: y) }
-        }
-        precondition(opened == 1, "the Open Heinzel capsule did not open the app (\(opened))")
-        window.close()
-        print("PASS header-hit-area")
     }
 
     /// The page's messages are parsed strictly: a path, a link and an act must be what the app accepts.
@@ -432,8 +387,6 @@ struct StaticPage: View {
     static func run() {
         assertContrast()
         messages()
-        MenuBarPageReopen.run()
-        headerHitArea()
         let suite = UserDefaults(suiteName: "MenuBarPanelHarness.\(UUID())")!
 
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {

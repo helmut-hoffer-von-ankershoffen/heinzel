@@ -21,9 +21,6 @@ FEATURES: dict[str, str] = {
     "nothing starts one yet.",
     "attention_countdown": "A meeting countdown the Mac and iPhone apps read and answer; it replaces the 5-minute "
     "calendar notices; a project's hz.toml can't switch it.",
-    "working_location_edit": "Doctor also checks that your calendar connector may write, which setting a day's "
-    "working location needs. Off, the edit is still offered whenever the connector can write; a read-only calendar is "
-    "then no finding.",
     "share_to_heinzel": "Send to Heinzel: the share extension writes a shared link or text into a Heinzel's inbox, "
     "signed by the device's action key (ADR 0183); a project's hz.toml can't switch it.",
 }

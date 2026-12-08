@@ -70,8 +70,7 @@ function Cards_({
   // A meeting picked from the week can be shown without the answer; nothing else about it needs the server.
   const cards = state.cards ?? (selected ? bare() : undefined);
   if (query.isPending && !selected) return <p className="text-sm text-muted-foreground">{t("calendar.loading")}</p>;
-  // Never "Loading" for good: a failed or late answer says why, and the next refresh tries again.
-  if (!cards) return <p className="text-sm">{query.error?.message || t("calendar.unavailable")}</p>;
+  if (!cards) return <p className="text-sm">{t("calendar.unavailable")}</p>;
   if (cards.problem)
     return (
       <section

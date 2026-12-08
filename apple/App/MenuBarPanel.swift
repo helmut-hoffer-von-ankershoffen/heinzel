@@ -96,16 +96,13 @@ struct MenuBarHead: View {
             if let image {
                 Image(nsImage: image).resizable().scaledToFit()
             } else {
-                // Until the Heinzel's own look is known: the coloured Heinzel of the status item, never a grey template.
-                Image(nsImage: Self.fallback).renderingMode(.original).resizable().scaledToFit()
+                Image("MenuBarIcon").renderingMode(.template).resizable().scaledToFit()
+                    .foregroundStyle(MenuBarPalette(scheme).sub)
             }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
-
-    /// The image while no look is known.
-    static var fallback: NSImage { MenuBarIconImage.colour }
 }
 
 /// A section's title row: the head, the title, and at the right the Heinzel it is with.
@@ -153,24 +150,6 @@ struct MenuBarNotice: View {
         .background(palette.card, in: RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(palette.rule, lineWidth: 1) }
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The page column when it cannot show the page: the reason, Try again and Open Heinzel, never a blank area.
-struct MenuBarPageUnavailable: View {
-    let reason: String?
-    let retry: () -> Void
-    let open: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            MenuBarNotice(title: "Calendar and widgets unavailable",
-                          detail: reason ?? MenuBarPageHealth.blankReason)
-            HStack(spacing: 8) {
-                Button("Try again", action: retry).buttonStyle(MenuBarButtonStyle(expands: false))
-                Button("Open Heinzel", action: open).buttonStyle(MenuBarButtonStyle(expands: false))
-            }
-        }
     }
 }
 
@@ -246,10 +225,6 @@ struct MenuBarHeader: View {
     let workspace: String
     let status: String
     var statusIsWarning = false
-    /// What needs attention, by name; nil when nothing does.
-    var attention: String? = nil
-    /// Opens what fixes it.
-    var fix: (() -> Void)? = nil
     let open: () -> Void
     let settings: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -257,46 +232,30 @@ struct MenuBarHeader: View {
     var body: some View {
         let palette = MenuBarPalette(scheme)
         HStack(alignment: .center, spacing: 12) {
-            HStack(spacing: 12) {
-                MenuBarHead(image: head, size: 44)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 10) {
-                        Text(name).font(.system(size: 20, weight: .semibold)).foregroundStyle(palette.ink)
-                        // Only this capsule opens the app (and ⌘O): its hit area and its accessibility frame are its own.
-                        Button(action: open) {
+            Button(action: open) {
+                HStack(spacing: 12) {
+                    MenuBarHead(image: head, size: 44)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 10) {
+                            Text(name).font(.system(size: 20, weight: .semibold)).foregroundStyle(palette.ink)
                             Text("Open Heinzel ⌘O").font(.system(size: 13, weight: .medium)).foregroundStyle(palette.ink)
                                 .padding(.horizontal, 10).frame(height: 26)
                                 .fixedSize()
                                 .background(palette.card, in: Capsule())
                                 .overlay { Capsule().strokeBorder(palette.rule, lineWidth: 1) }
-                                .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Open Heinzel")
-                        .accessibilityIdentifier("menuBarOpen")
+                        (Text("keeps your calendar · \(workspace) · ").foregroundStyle(palette.sub)
+                         + Text(status).foregroundStyle(statusIsWarning ? palette.warn : palette.sub))
+                            .font(.system(size: 13))
                     }
-                    HStack(spacing: 0) {
-                        Text("keeps your calendar · \(workspace) · ").foregroundStyle(palette.sub)
-                        if let attention, let fix {
-                            // What needs attention, by name; a click opens the Heinzel (or the app) that fixes it.
-                            Button(action: fix) {
-                                Text("\(status): \(attention) ›").foregroundStyle(palette.warn).underline()
-                            }
-                            .buttonStyle(.plain)
-                            .help("\(attention). Click to open it.")
-                            .accessibilityLabel("\(status): \(attention)")
-                            .accessibilityHint("Opens what needs attention")
-                            .accessibilityIdentifier("menuBarAttention")
-                        } else {
-                            Text(status).foregroundStyle(statusIsWarning ? palette.warn : palette.sub)
-                        }
-                    }
-                    .font(.system(size: 13))
-                    .lineLimit(1)
+                    Spacer(minLength: 0)
                 }
-                .accessibilityElement(children: .contain)
-                Spacer(minLength: 0)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open Heinzel")
+            .accessibilityValue("keeps your calendar, \(workspace), \(status)")
+            .accessibilityIdentifier("menuBarOpen")
             Button(action: settings) {
                 Label("Settings", systemImage: "gearshape").labelStyle(.titleAndIcon)
             }
@@ -346,20 +305,8 @@ enum MenuBarIconImage {
         let image = (NSImage(named: "MenuBarIconColour") ?? NSImage(contentsOfFile: file) ?? NSImage()).copy() as! NSImage
         image.isTemplate = false
         image.size = NSSize(width: 18, height: 18)
-        return isDevVariant ? tinted(image) : image
+        return image
     }()
-
-    /// "Heinzel Dev" (`make mac-dev`) runs beside the released app; a blue icon tells the two apart in the menu bar.
-    static let isDevVariant = Bundle.main.bundleIdentifier == "team.heinzel.apple.dev"
-
-    static func tinted(_ image: NSImage) -> NSImage {
-        NSImage(size: image.size, flipped: false) { rect in
-            image.draw(in: rect)
-            NSColor.systemBlue.withAlphaComponent(0.75).set()
-            rect.fill(using: .sourceAtop)
-            return true
-        }
-    }
 }
 
 /// The menu bar item: the icon with the time left in the running meeting, or the countdown, beside it.
@@ -913,10 +860,8 @@ enum MenuBarPageScript {
 final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     static let shared = MenuBarSectionsPage()
 
-    enum Phase: String { case idle, loading, ready, unavailable }
+    enum Phase { case idle, loading, ready, unavailable }
     private(set) var phase = Phase.idle
-    /// Why the column shows no page; nil while it loads or draws.
-    private(set) var reason: String?
     private(set) var height: CGFloat = 120
     private(set) var needs: [MenuBarNeed] = []
     private(set) var results: [String: (ok: Bool, message: String?)] = [:]
@@ -929,27 +874,7 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
     @ObservationIgnored var attention: (String) -> Void = { _ in }
     @ObservationIgnored var sections: ([MenuBarPluginSection]) -> Void = { _ in }
 
-    /// The holder the column shows now; each window open makes a new one and the kept web view moves into it.
-    @ObservationIgnored private weak var holder: TopPinnedView?
-    /// The content height the last probe measured; 0 until a probe saw the page draw.
-    @ObservationIgnored private(set) var drawnHeight = 0.0
-    /// The window the page's web view is in now; nil before the first load or between windows.
-    var hostWindow: NSWindow? { web?.window }
-
-    /// Measures the page now (the probe's script), for the reopen test and the log.
-    func probeNow() async -> MenuBarPageProbe? {
-        guard let web else { return nil }
-        return MenuBarPageProbe.parse(try? await web.evaluateJavaScript(MenuBarPageProbe.script))
-    }
-
-    /// An image of what the web view draws now; nil when it cannot draw.
-    func snapshotNow() async -> NSImage? {
-        guard let web else { return nil }
-        return try? await web.takeSnapshot(configuration: nil)
-    }
-    @ObservationIgnored private var health = MenuBarPageHealth()
-    @ObservationIgnored private var probing: Task<Void, Never>?
-    @ObservationIgnored private var deadline: Task<Void, Never>?
+    @ObservationIgnored let container = NSView()
     @ObservationIgnored private var web: WKWebView?
     @ObservationIgnored private var surface: URL?
     @ObservationIgnored private var key = ""
@@ -960,85 +885,25 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
     func load(scope: String, mode: String, meetings: String, plugins: String,
               address: @escaping () async -> URL?) {
         let wanted = [scope, mode, meetings, plugins].joined(separator: "|")
-        if MenuBarPageHealth.keepsPage(sameKey: wanted == key, ready: phase == .ready,
-                                       hosted: web?.window != nil, drawnHeight: drawnHeight,
-                                       age: Date().timeIntervalSince(loadedAt)) {
-            verify()
-            return
-        }
-        MenuBarPageLog.note("load not kept: same \(wanted == key) phase \(phase.rawValue) window \(web?.window != nil) "
-            + "drawn \(Int(drawnHeight))")
+        if wanted == key, phase != .unavailable, Date().timeIntervalSince(loadedAt) < 3600 { return }
         key = wanted
-        health.reset()
         loading?.cancel()
-        move(.loading, "load")
+        phase = .loading
         loading = Task { @MainActor in
             guard let url = await address(), !Task.isCancelled else {
-                if !Task.isCancelled {
-                    key = ""
-                    move(.unavailable, "no address", reason: "Heinzel's workspace is not open or not signed in.")
-                }
+                if !Task.isCancelled { phase = .unavailable; key = "" }
                 return
             }
             show(url)
         }
     }
 
-    /// The person's "Try again": the same page, loaded afresh.
-    func retry() {
-        health.reset()
-        guard let surface else { key = ""; move(.unavailable, "retry without an address", reason: reason); return }
-        move(.loading, "retry")
-        show(surface)
-    }
-
     private func show(_ url: URL) {
         surface = url
         loadedAt = Date()
-        drawnHeight = 0
         let view = web ?? makeWeb()
         web = view
-        MenuBarPageLog.note("load \(MenuBarPageLog.address(url))")
         view.load(URLRequest(url: url))
-    }
-
-    private func move(_ next: Phase, _ why: String, reason: String? = nil) {
-        MenuBarPageLog.note("phase \(phase.rawValue) -> \(next.rawValue): \(why)\(reason.map { " (\($0))" } ?? "")")
-        phase = next
-        self.reason = next == .unavailable ? (reason ?? MenuBarPageHealth.blankReason) : nil
-    }
-
-    /// On every open and after "ready": the column starts at its top, and a page that draws nothing is loaded again
-    /// once, then named, never left blank. The sizes go to the log.
-    func verify() {
-        guard phase == .ready, let web else { return }
-        probing?.cancel()
-        probing = Task { @MainActor in
-            // The page's first answers arrive within a moment of "ready".
-            try? await Task.sleep(for: .milliseconds(1500))
-            guard !Task.isCancelled, self.web === web else { return }
-            _ = try? await web.evaluateJavaScript("window.scrollTo(0, 0)")
-            let probe = MenuBarPageProbe.parse(try? await web.evaluateJavaScript(MenuBarPageProbe.script))
-            let column = holder?.bounds.size ?? .zero
-            MenuBarPageLog.note("probe column \(Int(column.width))x\(Int(column.height)) reported \(Int(height)) "
-                + (probe.map { "content \(Int($0.contentHeight)) sections \($0.sections) scroll \(Int($0.scrollY))" }
-                    ?? "no answer"))
-            drawnHeight = probe?.drawsSomething == true ? probe?.contentHeight ?? 0 : 0
-            apply(health.judge(probe), "probe")
-        }
-    }
-
-    private func apply(_ verdict: MenuBarPageVerdict, _ why: String) {
-        switch verdict {
-        case .fine: break
-        case .reload:
-            guard let surface else { key = ""; move(.unavailable, why); return }
-            move(.loading, "\(why): reload once")
-            show(surface)
-        case .unavailable(let text):
-            key = ""
-            move(.unavailable, why, reason: text)
-        }
     }
 
     private func makeWeb() -> WKWebView {
@@ -1052,41 +917,14 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
         view.allowsBackForwardNavigationGestures = false
         view.allowsMagnification = false
         view.translatesAutoresizingMaskIntoConstraints = false
-        if let holder { place(view, in: holder) }
-        return view
-    }
-
-    /// A window opened the column with a new holder: the kept web view moves in, and once the holder is in a window
-    /// with a size, the page is laid out, redrawn and probed (a re-hosted web view can otherwise draw nothing).
-    func attach(to next: TopPinnedView) {
-        holder = next
-        next.onShown = { [weak self, weak next] in
-            guard let self, let next, self.holder === next else { return }
-            self.shown(in: next)
-        }
-        if let web, web.superview !== next { place(web, in: next) }
-        if next.window != nil, next.bounds.width > 0, next.bounds.height > 0 { shown(in: next) }
-    }
-
-    private func place(_ view: WKWebView, in next: NSView) {
-        view.removeFromSuperview()
-        next.addSubview(view)
+        container.addSubview(view)
         NSLayoutConstraint.activate([
-            view.leadingAnchor.constraint(equalTo: next.leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: next.trailingAnchor),
-            view.topAnchor.constraint(equalTo: next.topAnchor),
-            view.bottomAnchor.constraint(equalTo: next.bottomAnchor),
+            view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            view.topAnchor.constraint(equalTo: container.topAnchor),
+            view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
-    }
-
-    private func shown(in next: TopPinnedView) {
-        guard let web else { return }
-        MenuBarPageLog.note("hosted in window \(next.window?.windowNumber ?? 0) size \(Int(next.bounds.width))x"
-            + "\(Int(next.bounds.height)) phase \(phase.rawValue)")
-        next.layoutSubtreeIfNeeded()
-        web.needsLayout = true
-        web.setNeedsDisplay(web.bounds)
-        verify()
+        return view
     }
 
     /// Tells the page something (`heinzel:panel`).
@@ -1117,41 +955,10 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
         return nil
     }
 
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
-        failed(error, "navigation failed")
-    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { phase = .unavailable; key = "" }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
-        failed(error, "load failed")
-    }
-
-    private func failed(_ error: any Error, _ why: String) {
-        let text = (error as NSError).localizedDescription
-        MenuBarPageLog.note("\(why) \(MenuBarPageLog.address(web?.url)): \((error as NSError).domain) \((error as NSError).code) \(text)")
+        phase = .unavailable
         key = ""
-        move(.unavailable, why, reason: "Heinzel could not be reached: \(text)")
-    }
-
-    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-        if response.isForMainFrame, let http = response.response as? HTTPURLResponse {
-            MenuBarPageLog.note("response \(http.statusCode) \(MenuBarPageLog.address(http.url))")
-        }
-        return .allow
-    }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        MenuBarPageLog.note("finished \(MenuBarPageLog.address(webView.url)), ready \(phase == .ready)")
-        // A page that loads but never says "ready" (an old or broken app) is named after a while, not left loading.
-        deadline?.cancel()
-        deadline = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(10))
-            guard !Task.isCancelled, phase == .loading else { return }
-            apply(health.judge(nil), "no ready")
-        }
-    }
-
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        MenuBarPageLog.note("web content process ended \(MenuBarPageLog.address(webView.url))")
-        apply(health.terminated(), "process ended")
     }
 
     /// Only a click may open a link, and only a web link: a meeting's Join goes to the default browser.
@@ -1169,12 +976,8 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
             : message.body
         guard let parsed = MenuBarPageMessage.parse(body) else { return }
         switch parsed {
-        case .ready:
-            move(.ready, "page ready")
-            verify()
-        case .height(let value):
-            height = min(max(value, 60), 2000)
-            MenuBarPageLog.note("height \(Int(value)) column \(Int(holder?.bounds.width ?? 0))x\(Int(holder?.bounds.height ?? 0))")
+        case .ready: phase = .ready
+        case .height(let value): height = min(max(value, 60), 2000)
         case .openCalendar: openCalendar()
         case .sections(let items): sections(items)
         case .needs(let items): needs = items
@@ -1189,38 +992,11 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
     }
 }
 
-/// The page's holder, flipped so the web view is pinned to the column's top whatever its height.
-final class TopPinnedView: NSView {
-    override var isFlipped: Bool { true }
-    /// Called once the holder is in a window and has a size, again after every move to another window.
-    var onShown: (() -> Void)?
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        report()
-    }
-
-    override func setFrameSize(_ size: NSSize) {
-        let was = frame.size
-        super.setFrameSize(size)
-        if was.width == 0 || was.height == 0 { report() }
-    }
-
-    private func report() {
-        guard window != nil, bounds.width > 0, bounds.height > 0 else { return }
-        onShown?()
-    }
-}
-
 /// The page, as a view. The kept web view moves in when the window opens.
 struct MenuBarSectionsView: NSViewRepresentable {
     let page: MenuBarSectionsPage
-    func makeNSView(context: Context) -> TopPinnedView {
-        let holder = TopPinnedView()
-        page.attach(to: holder)
-        return holder
-    }
-    func updateNSView(_ view: TopPinnedView, context: Context) {}
+    func makeNSView(context: Context) -> NSView { page.container }
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 /// Grey stand-ins for the sections while the page loads for the first time.

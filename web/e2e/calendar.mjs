@@ -8,17 +8,6 @@ import { chromium, webkit } from "playwright-core";
 const FIXTURE = JSON.parse(
   await readFile(new URL("../../tests/fixtures/meetings/now-on-time-then.json", import.meta.url), "utf8"),
 ).expected;
-// Working locations of every type (the office one listed by two calendars) and colored events, as the server's tests
-// pin them. This journey's Today is the fixture's Monday; its later days move three days back, before Today, since a
-// later day would push Today out of the scrolled list: the office to Saturday, the named place to yesterday.
-const back = (moment) => new Date(Date.parse(moment) - 3 * 86400000).toISOString();
-const PLACES = JSON.parse(
-  await readFile(new URL("../../tests/fixtures/calendar/working-location-week.json", import.meta.url), "utf8"),
-)
-  .week.events.filter((event) => event.kind === "working_location" || event.color)
-  .map((event) =>
-    event.start.startsWith("2026-11-16") ? event : { ...event, start: back(event.start), end: back(event.end) },
-  );
 
 const [url, shots] = process.argv.slice(2);
 await mkdir(shots, { recursive: true });
@@ -40,15 +29,6 @@ for (const [name, engine] of [
         if (request.url().includes("/api/org/calendar")) requests.push(request.url());
       });
       let installs = 0;
-      const placed = [];
-      await page.route("**/api/stream/org/calendar-working-location*", async (route) => {
-        assert.equal(route.request().method(), "POST");
-        placed.push(route.request().postDataJSON());
-        return route.fulfill({
-          contentType: "text/event-stream",
-          body: 'event: result\ndata: {"data":{}}\n\n',
-        });
-      });
       await page.route("**/api/org/calendar-reminders-status", (route) =>
         route.fulfill({ json: { enabled: true, service: "not installed" } }),
       );
@@ -117,14 +97,6 @@ for (const [name, engine] of [
         kind("todo", "task", "Send the report", 15, 15.5),
         kind("mail", "from_gmail", "Flight to Berlin", 17, 19),
       ];
-      // Later meetings of Today, enough to scroll the list on both sizes so Today's header has to stick.
-      const later = Array.from({ length: 12 }, (_, index) => ({
-        id: `later${index}`,
-        title: `Later meeting ${index + 1}`,
-        start: new Date(now + (index + 1) * 3600000).toISOString(),
-        end: new Date(now + (index + 1) * 3600000 + 1800000).toISOString(),
-        all_day: false,
-      }));
       const cards = structuredClone(FIXTURE);
       cards.now = new Date(now).toISOString();
       for (const [card, meeting] of [
@@ -145,10 +117,9 @@ for (const [name, engine] of [
               since: new Date(now - 3 * 86400000).toISOString(),
               until: new Date(now + 4 * 86400000).toISOString(),
               timezone: "UTC",
-              events: [past("two", 2), past("one", 1), holiday, current, next, ...later, ...kinds, ...PLACES],
+              events: [past("two", 2), past("one", 1), holiday, current, next, ...kinds],
               problem: null,
               fix: null,
-              working_location_editable: true,
             },
           });
         },
@@ -245,24 +216,10 @@ for (const [name, engine] of [
           `${name}/${size}: ${await heading.evaluate((element) => element.outerHTML.slice(0, 300))}`,
         );
       }
-      // Scroll Today's last row to the bottom edge (the glance cards below the agenda would take Today out of view).
-      await todayHeader.evaluate((element) => {
-        const box = element.closest("[data-calendar-scroll]");
-        box.scrollTop += element.closest("section").getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+      await scroller.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
       });
       assert.ok(await inView(todayHeader), `${name}/${size}: the Today header left the view while scrolling`);
-      // The stuck block starts at the scroller's top edge and covers it: no strip above it where scrolled rows show.
-      const cover = await todayHeader.evaluate((element) => {
-        const pinned = element.closest("[data-day-pinned]");
-        const box = element.closest("[data-calendar-scroll]").getBoundingClientRect();
-        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + 1);
-        return { pinned: pinned.getBoundingClientRect().top, scroller: box.top, covered: pinned.contains(hit) };
-      });
-      assert.ok(
-        Math.abs(cover.pinned - cover.scroller) < 0.5,
-        `${name}/${size}: Today's header sticks off the top ${JSON.stringify(cover)}`,
-      );
-      assert.ok(cover.covered, `${name}/${size}: a scrolled row shows above Today's stuck header`);
       const holidayRow = panel.getByRole("button", { name: /All day\s*Company holiday/ });
       assert.ok(await inView(holidayRow), `${name}/${size}: Today's all-day row left the view while scrolling`);
       assert.ok(
@@ -287,26 +244,6 @@ for (const [name, engine] of [
       ])
         assert.ok(yesterdayText.includes(words), `${name}/${size}: yesterday lacks ${words}: ${yesterdayText}`);
       assert.equal(await yesterday.getByRole("link", { name: /^Join/ }).count(), 1, "only the mail event offers Join");
-      // A working location is one marker in its day's header, however many calendars list it, and never a row.
-      const saturday = panel.getByRole("region", { name: /14 Nov/ });
-      assert.deepEqual(await saturday.locator("[data-place]").allTextContents(), [
-        "Working location: Berlin-Germany (Office)",
-      ]);
-      assert.equal(await saturday.getByText("All day", { exact: true }).count(), 0, "a working location became a row");
-      assert.deepEqual(await todayHeader.locator('[data-place="home"]').allTextContents(), ["Working location: Home"]);
-      // Yesterday has two places: one from a connector without the structured field (its title), and a named one.
-      assert.deepEqual(await yesterday.locator('[data-place="custom"]').allTextContents(), [
-        "Working location: Office \u00b7 Berlin",
-        "Working location: City library",
-      ]);
-      // A colored event carries a ringed dot in its color; the title keeps the theme's text color.
-      const sage = panel.getByRole("img", { name: "Color: Sage" });
-      assert.equal(await sage.count(), 1);
-      assert.equal(
-        await sage.evaluate((dot) => getComputedStyle(dot).backgroundColor),
-        "rgb(51, 182, 121)",
-        "the dot shows the event's color",
-      );
       await page.evaluate(axe.source);
       const violations = await panel.evaluate(async (element) =>
         (
@@ -317,23 +254,6 @@ for (const [name, engine] of [
       );
       assert.deepEqual(violations, []);
       await page.screenshot({ path: join(shots, `${name}-${size}.png`) });
-      // The connector declares the edit: the marker opens a form that sets one day's place through it.
-      await saturday.getByRole("button", { name: /^Change your working location for .*14 Nov/ }).click();
-      const editor = panel.getByRole("form", { name: /^Working location for .*14 Nov/ });
-      await editor.waitFor();
-      await editor.getByRole("radio", { name: "Home" }).click();
-      const editorViolations = await editor.evaluate(async (element) =>
-        (
-          await window.axe.run(element, {
-            runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-          })
-        ).violations.map((v) => v.id),
-      );
-      assert.deepEqual(editorViolations, []);
-      await page.screenshot({ path: join(shots, `${name}-${size}-working-location.png`) });
-      await editor.getByRole("button", { name: "Save" }).click();
-      await editor.waitFor({ state: "detached" });
-      assert.deepEqual(placed, [{ day: "2026-11-14", type: "home", label: null }]);
       // The detail view is gone: the card itself carries the join link and the people.
       await panel.getByRole("link", { name: /^Join/ }).first().waitFor({ timeout: 10000 });
       await page.screenshot({ path: join(shots, `${name}-${size}-detail.png`) });

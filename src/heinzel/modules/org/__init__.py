@@ -12,8 +12,8 @@ __lazy_modules__ = [
 ]
 
 from collections.abc import Mapping
-from datetime import date, datetime, time, timedelta
-from typing import Annotated, Any, Literal
+from datetime import datetime, time, timedelta
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, ValidationError
 from rich.console import RenderableType
@@ -37,7 +37,6 @@ from heinzel import (
     Prompter,
     Status,
     Window,
-    WorkingLocation,
 )
 from heinzel.kernel import CapabilityView, DaemonAttestation, Requirement
 from heinzel.modules.org._agenda import (
@@ -47,7 +46,6 @@ from heinzel.modules.org._agenda import (
     CalendarSelection,
     CalendarWeek,
     local_now,
-    location_editable,
     read_agenda,
     read_week,
     status_item,
@@ -381,14 +379,7 @@ def calendar(  # noqa: PLR0913, PLR0917 - the injected lets and the two request 
     except ValidationError:
         msg = "The calendar selection is invalid."
         raise HeinzelError(msg) from None
-    return _editable(read_week(calendar, view, local_now(settings.timezone), offset, chosen, choice), view)
-
-
-def _editable(week: CalendarWeek, view: CapabilityView) -> CalendarWeek:
-    """`week`, saying whether its working locations can be set here (the adapter's optional `set_working_location`)."""
-    if week.problem is not None:
-        return week
-    return week.model_copy(update={"working_location_editable": location_editable(view, week.adapter)})
+    return read_week(calendar, view, local_now(settings.timezone), offset, chosen, choice)
 
 
 # The one answer every surface draws its meeting cards from (the menu bar window, the app's calendar sidebar, the footer
@@ -462,42 +453,7 @@ def calendar_selection(
     selection: CalendarWeekSelection,
 ) -> CalendarWeek:
     """Read a calendar week; exclusions in the request win, else the selection kept on the server applies."""
-    return _editable(read_week(calendar, view, local_now(settings.timezone), selection.offset, selection, choice), view)
-
-
-# The person picks the place in the calendar sidebar and saves it; that choice is the confirmation. Your colleagues
-# see your working location, so only the web head, behind its session token, offers it, and never an agent.
-@module.operation(
-    name="calendar-working-location",
-    read_only=False,
-    private=True,
-    heads={"web"},
-    agents="never",
-    requires=["calendar:write"],
-    # Most calendars are read-only: a calendar that can't write is no Doctor finding; the sidebar offers no edit then.
-    health_feature="working_location_edit",
-)
-def calendar_working_location(
-    calendar: Calendar,
-    day: Annotated[date, Field(description="The day, in your time zone.")],
-    type: Annotated[  # noqa: A002 - the field's name in the contract
-        Literal["home", "office", "custom"], Field(description="Home, an office, or a place you name.")
-    ],
-    label: Annotated[
-        str | None, Field(max_length=200, description="The office's or the place's name; none for home.")
-    ] = None,
-) -> Event:
-    """Set where you work on one day: at home, in an office or at a place you name.
-
-    Raises:
-        HeinzelError: If a custom place has no name.
-    """
-    try:
-        location = WorkingLocation(type=type, label=label)
-    except ValidationError:
-        msg = "Name the place you work from."
-        raise HeinzelError(msg) from None
-    return calendar.set_working_location(day, location)
+    return read_week(calendar, view, local_now(settings.timezone), selection.offset, selection, choice)
 
 
 class CalendarChosen(BaseModel):

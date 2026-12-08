@@ -196,14 +196,6 @@ def _held_growth(protocol: object, grown: Mapping[str, frozenset[str]]) -> Mappi
     return MappingProxyType(held)
 
 
-def _calendar_location(protocol: object) -> dict[str, Mode]:
-    """`set_working_location` as a write, when the `Calendar` the process holds has it.
-
-    An older one held after a wheel swap doesn't. Optional (ADR 0160): an adapter without it keeps loading.
-    """
-    return {"set_working_location": "write"} if callable(getattr(protocol, "set_working_location", None)) else {}
-
-
 def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
     """Every capability the core defines, by name, over the protocols in `held`."""
     return MappingProxyType(
@@ -244,8 +236,7 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                     purpose="where your meetings and free time come from",
                     protocol=held["Calendar"],
                     summary="The user's calendar: events in a window, with attendees and conferencing, free and busy "
-                    "times; create, move, cancel and answer events, and set the working location, through publish "
-                    "operations.",
+                    "times; create, move, cancel and answer events through publish operations.",
                     methods=MappingProxyType(
                         {
                             "events": "read",
@@ -254,7 +245,6 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                             "update_event": "write",
                             "cancel_event": "write",
                             "respond": "write",
-                            **_calendar_location(held["Calendar"]),
                         }
                     ),
                     optional_reads=MappingProxyType(
@@ -264,7 +254,6 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                         }
                     ),
                     checks=MappingProxyType({("free_busy", "people"): held["free_busy_people"]}),
-                    optional=frozenset(_calendar_location(held["Calendar"])),
                 ),
                 Capability(
                     name="chat",

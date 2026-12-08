@@ -219,41 +219,34 @@ function Panel({ onClose }: { onClose: () => void }) {
       )}
       {state && <CountdownStrip state={state} />}
       {today && data && !picked && <TodayStatus day={today} now={now} tz={data.timezone} />}
-      {/* No padding on the scroller itself: a sticky day header sticks to its top edge, so top padding would leave a
-          strip above the header where the rows scrolling up show through. The bottom fades over its own padding. */}
-      <div
-        data-calendar-scroll=""
-        className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 [mask-image:linear-gradient(to_bottom,black_calc(100%-0.75rem),transparent)]"
-      >
-        <div className="space-y-3 pt-3">
-          {week.isPending ? (
-            <p>{t("calendar.loading")}</p>
-          ) : week.isError && !week.data ? (
-            <p>{t("calendar.unavailable")}</p>
-          ) : week.data?.problem ? (
-            <SignInProblem problem={week.data.problem} />
-          ) : (
-            <>
-              <MeetingCards variant="sidebar" selected={picked} onSelectBack={() => setSelected(null)} />
-              <DayWeek
-                week={week}
-                offset={offset}
-                setOffset={(next) => {
-                  setSelected(null);
-                  setOffset(next);
-                }}
-                now={now}
-                view={view}
-                setView={setView}
-                paging
-                disabled={offline}
-                selected={selected}
-                onSelect={(event) => setSelected(eventKey(event))}
-              />
-              <GlanceGroup onOpen={() => void navigate("/")} phone={phone} />
-            </>
-          )}
-        </div>
+      <div data-calendar-scroll="" className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pt-3 pb-3">
+        {week.isPending ? (
+          <p>{t("calendar.loading")}</p>
+        ) : week.isError && !week.data ? (
+          <p>{t("calendar.unavailable")}</p>
+        ) : week.data?.problem ? (
+          <SignInProblem problem={week.data.problem} />
+        ) : (
+          <>
+            <MeetingCards variant="sidebar" selected={picked} onSelectBack={() => setSelected(null)} />
+            <DayWeek
+              week={week}
+              offset={offset}
+              setOffset={(next) => {
+                setSelected(null);
+                setOffset(next);
+              }}
+              now={now}
+              view={view}
+              setView={setView}
+              paging
+              disabled={offline}
+              selected={selected}
+              onSelect={(event) => setSelected(eventKey(event))}
+            />
+            <GlanceGroup onOpen={() => void navigate("/")} phone={phone} />
+          </>
+        )}
       </div>
       {state && <PhoneActionBar state={state} />}
       <PaneActions className="mx-3 mb-2">

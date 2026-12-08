@@ -410,8 +410,6 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
             }
             return path
         }
-        // "Heinzel Dev" (`make mac-dev`) only reads the backend its stand-in CLI names; it never runs the installed hz.
-        if Bundle.main.bundleIdentifier == "team.heinzel.apple.dev" { throw ConnectionError.missingCLI }
         #endif
         let candidates = [home.appending(path: ".local/bin/hz").path, "/opt/homebrew/bin/hz", "/usr/local/bin/hz"]
         guard let executable = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {
