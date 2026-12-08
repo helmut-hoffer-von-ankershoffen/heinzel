@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { captureAudio, captureMicrophone, systemAudioAvailable } from "./capture";
+import { AwaitingClick, captureAudio, captureMicrophone, systemAudioAvailable } from "./capture";
 
 function track(kind: "audio" | "video") {
   return { kind, label: `${kind} source`, readyState: "live", stop: vi.fn() };
@@ -316,6 +316,31 @@ describe("desktop system audio", () => {
     await expect(captureAudio(new AbortController().signal, true)).rejects.toMatchObject({ name: "NotAllowedError" });
     expect(nativeAudio.mock.calls).toEqual([["start"], ["stop"]]);
     expect(output.stop).toHaveBeenCalledOnce();
+  });
+
+  it("restores system audio at start with the app's resume, and waits for a click when the app asks for one", async () => {
+    const output = track("audio");
+    vi.stubGlobal("AudioContext", function nativeContext() {
+      return {
+        ...context,
+        createAnalyser: () => ({ ...analyser, connect: vi.fn() }),
+        createMediaStreamDestination: () => ({ stream: { getTracks: () => [output] } }),
+      };
+    });
+    const asks = vi.fn((action: string) => Promise.resolve(action === "resume" ? "click" : true));
+    vi.stubGlobal("heinzelDesktop", { nativeAudio: asks });
+    await expect(captureAudio(new AbortController().signal, true, true)).rejects.toBeInstanceOf(AwaitingClick);
+    expect(asks.mock.calls).toEqual([["resume"], ["stop"]]);
+
+    const allowed = vi.fn((action: string) => Promise.resolve(action === "resume" ? 48_000 : ""));
+    vi.stubGlobal("heinzelDesktop", { nativeAudio: allowed });
+    const captured = await captureAudio(new AbortController().signal, true, true);
+    expect(allowed.mock.calls[0]).toEqual(["resume"]);
+    expect(captured.label).toBe("System audio");
+    captured.stop();
+    // A browser cannot restore system audio without a click at all.
+    vi.stubGlobal("heinzelDesktop", {});
+    await expect(captureAudio(new AbortController().signal, true, true)).rejects.toBeInstanceOf(AwaitingClick);
   });
 
   it("arms the chosen source before the one display request", async () => {

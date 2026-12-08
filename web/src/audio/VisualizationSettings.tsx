@@ -32,7 +32,7 @@ const LISTENS = [
   },
   {
     what: "System audio",
-    when: "In supported Heinzel apps, choose Use system audio in the Audio pane and allow it each time.",
+    when: "In supported Heinzel apps, choose Use system audio in the Audio pane and allow it. The Mac app remembers it and listens again when it starts; Off stops it.",
   },
 ] as const;
 

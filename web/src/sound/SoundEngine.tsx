@@ -15,6 +15,7 @@ import { AlbumVisual } from "./AlbumVisual";
 import { ALBUM_TITLE, nativeAlbum, restoreAlbumFromHost, useAlbum } from "./album";
 import { albumShareTarget } from "./album-links";
 import { setDocked } from "./dock";
+import { rememberLastPick, restoreLastPick } from "./lastPick";
 import { type Inputs, rampSeconds, type Signals, targetGain, type Why, why } from "./machine";
 import { type EarconView, type LayerView, Mixer } from "./mixer";
 import { NativePlayer } from "./NativePlayer";
@@ -122,6 +123,19 @@ export function SoundEngine() {
     const picked = takeResume();
     if (picked && picked === current?.name) resume(picked);
   }, [listed, current?.name]);
+  // The Mac app plays again what played when it last closed, then keeps what plays for the next start (5325r). The
+  // first run after the list arrived restores; it records nothing, since this render predates the restore.
+  const restoredLast = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the store's state is read fresh; these fields say when
+  useEffect(() => {
+    if (!listed) return;
+    if (!restoredLast.current) {
+      restoredLast.current = true;
+      restoreLastPick(current?.name ?? null);
+      return;
+    }
+    rememberLastPick(soundState(), current?.name ?? null);
+  }, [listed, current?.name, sound.albumSelected, sound.started, sound.playing, sound.soundscape]);
   // Another soundscape in effect (picked elsewhere, or the theme changed): what played stops. A pick that plays is
   // the one thing Play was pressed for, so it stays.
   const name = current?.name ?? null;
