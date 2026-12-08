@@ -1247,19 +1247,36 @@ try {
     await scrollPage.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
     const workspaceScroll = scrollPage.locator(".workspace-scroll");
     const atPanel = async (id) => {
-      await scrollPage.waitForFunction(
-        (id) => {
-          const box = document.querySelector(".workspace-scroll");
-          const panel = document.querySelector('[data-placement="below"]');
-          return (
-            panel?.getAttribute("data-active") === id &&
-            box &&
-            Math.abs(box.scrollTop - Math.min(panel.offsetTop, box.scrollHeight - box.clientHeight)) < 2
-          );
-        },
-        id,
-        { timeout: 5000 },
-      );
+      await scrollPage
+        .waitForFunction(
+          (id) => {
+            const box = document.querySelector(".workspace-scroll");
+            const panel = document.querySelector('[data-placement="below"]');
+            return (
+              panel?.getAttribute("data-active") === id &&
+              box &&
+              Math.abs(box.scrollTop - Math.min(panel.offsetTop, box.scrollHeight - box.clientHeight)) < 2
+            );
+          },
+          id,
+          { timeout: 5000 },
+        )
+        .catch(async (error) => {
+          // Say which half failed: the selected panel, or where the workspace stopped against where the panel is now.
+          const state = await scrollPage.evaluate(() => {
+            const box = document.querySelector(".workspace-scroll");
+            const panel = document.querySelector('[data-placement="below"]');
+            return {
+              active: panel?.getAttribute("data-active") ?? null,
+              scrollTop: box?.scrollTop,
+              panelTop: panel?.offsetTop,
+              scrollHeight: box?.scrollHeight,
+              clientHeight: box?.clientHeight,
+              scrolls: window.workspaceScrollCalls,
+            };
+          });
+          throw new Error(`${error.message}\nWorkspace state: ${JSON.stringify(state)}`);
+        });
     };
     const atPage = async () => {
       await scrollPage.waitForFunction(
@@ -1505,9 +1522,22 @@ try {
     await atPage();
     assert.equal((await lastScroll()).behavior, "smooth", "short landscape Page scrolls smoothly");
     await scrollPage.setViewportSize({ width: 390, height: 844 });
+    // Doctor's process activity loads on its own and can arrive after the header action scrolled to the panel; it grows
+    // the page above the panel by a screen or more. Hold it until that scroll started, so the panel must follow.
+    let releaseActivity;
+    const activityHeld = new Promise((resolve) => (releaseActivity = resolve));
+    await scrollPage.route("**/api/system/doctor/activity**", async (route) => {
+      await activityHeld;
+      await route.continue();
+    });
     await scrollPage.goto(`${new URL("/doctor?view=probe", url).href}${new URL(url).hash}`);
     await scrollPage.locator("main table").waitFor();
+    const scrollsBefore = await scrollPage.evaluate(() => window.workspaceScrollCalls.length);
     await scrollPage.getByRole("button", { name: "Specimen", exact: true }).tap();
+    await scrollPage.waitForFunction((count) => window.workspaceScrollCalls.length > count, scrollsBefore);
+    releaseActivity();
+    // Its window switch shows only once the report arrived.
+    await scrollPage.locator("[data-process-activity] fieldset").waitFor({ state: "attached" });
     await atPanel("specimen:inspector");
     assert.equal(new URL(scrollPage.url()).pathname, "/doctor", "panel keeps the current page");
     assert.equal(new URL(scrollPage.url()).searchParams.get("view"), "probe");
