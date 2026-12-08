@@ -22,17 +22,14 @@ class MeetingSettings(ModuleSettings):
     extend_notify_slack: bool = Field(
         default=False,
         title="Tell your next meeting on Slack when you extend",
-        description="When an extension makes you late for your next meeting, Heinzel messages its organizer on Slack "
-        '(or, if you organize it, its first guest who accepted): "I\'m stuck in X, will be N min late for Y." '
-        "Needs the Slack connector with the users:read.email scope: reinstall the Slack app from `hz slack manifest` "
-        "if it was installed before.",
+        description="If extending makes you late, Slack-message your next meeting's organizer (yours: its first "
+        "accepted guest); needs the Slack app reinstalled from `hz slack manifest` for the users:read.email scope.",
     )
     extend_updates_calendar: bool = Field(
         default=False,
-        title="Move meetings you organize when you extend",
-        description="When you extend a meeting you organize, Heinzel moves its end in your calendar; when the "
-        "extension runs into your next meeting and you organize that too, its start moves to the new end. Only that "
-        "one occurrence changes, never one you don't organize, and the calendar sends its guests the usual update.",
+        title="Move your own meetings when you extend",
+        description="Move the end of a meeting you organize, and the start of your next one if you organize it, to "
+        "the new end; only that occurrence, and its guests get the calendar's usual update.",
     )
 
 

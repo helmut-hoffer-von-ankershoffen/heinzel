@@ -7,6 +7,7 @@ amends: 0043, 0120
 amends-0043: notices may also go to the owner's own chat messages, if the owner switches that on
 amends-0120: a global owner switch may send hz's own notices and questions to the owner's own direct messages
 related: 0028, 0045, 0049, 0068, 0094, 0159
+amended-by: 0185
 ---
 
 # 0160: Chat is an extra place for notices and questions
