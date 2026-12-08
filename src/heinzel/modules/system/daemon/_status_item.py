@@ -1,7 +1,8 @@
 """The daemon in the web app's status bar: starting, running, paused, failing, stale or not installed (ADR 0056).
 
 A view over `hz system daemon status`, in plain words: a daemon that was just installed says it is starting and when its
-first check comes, and only a real version mismatch asks for a restart. Installing and uninstalling change what runs at
+first check comes, and only a real version mismatch or a service its manager does not run offers the restart (which
+also loads it). Installing and uninstalling change what runs at
 every login, so they are operations the app runs after the person confirms the exact call, with the steps shown as
 they happen (the CLI and the web app are the heads that install, ADR 0020); pausing, resuming and restarting are
 operations the same way.
@@ -84,16 +85,14 @@ def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem
     if status.version_mismatch:
         detail.append(
             DetailLine(
-                text=(
-                    f"The background service still runs hz {status.version or status.installed_version or 'unknown'}; "
-                    f"restart it to use {__version__}."
-                ),
+                text=f"Runs hz {status.version or status.installed_version or 'unknown'}; "
+                f"hz {__version__} is installed",
                 tone="bad",
             )
         )
     elif status.version:
         detail.append(DetailLine(text=f"Running hz {status.version}"))
-    restart = [RESTART] if status.version_mismatch else []
+    restart = [RESTART] if status.version_mismatch or not status.loaded else []
     stale = bool(last and interval and now - last > STALE_INTERVALS * interval)
     if status.paused:
         return StatusItem(

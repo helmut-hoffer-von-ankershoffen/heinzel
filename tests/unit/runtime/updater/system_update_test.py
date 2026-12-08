@@ -2328,3 +2328,77 @@ def test_a_failed_update_step_logs_its_failure_with_the_reason(tmp_path, caplog)
     [failed] = [r for r in caplog.records if getattr(r, "outcome", None) == "failed"]
     assert (failed.step, failed.levelname) == ("check", "WARNING")
     assert "offline" in failed.detail
+
+
+def _unloaded_daemon(version="0.2.0"):
+    """The company notebook's daemon: installed, not loaded, its last heartbeat from older code."""
+    return SimpleNamespace(
+        installed=True, loaded=False, version=version, installed_version=version, version_mismatch=True
+    )
+
+
+def test_an_update_loads_an_installed_daemon_its_manager_does_not_run_and_verifies_the_version(tmp_path):
+    events: list[str] = []
+    status = _unloaded_daemon()
+
+    def restart():
+        events.append("daemon restart")
+        status.loaded, status.version = True, "0.4.0"
+        return 0, "Restarted"
+
+    clock = FakeClock()
+    service = UpdateService(
+        _heads_target(tmp_path, events),
+        FakeReleases("0.4.0"),
+        lifecycle=FakeMutationLifecycle(events, checkpoint_matched=True, active=False),
+        daemon=SimpleNamespace(status=lambda: status),
+        daemon_restart=restart,
+        clock=clock,
+        sleep=clock.sleep,
+        home=tmp_path,
+    )
+    result = service.update(current="0.2.0")
+    [head] = [head for head in result.heads if head.head == "daemon"]
+    assert (head.status, head.version, head.before, head.restarted) == ("verified", "0.4.0", "0.2.0", True)
+    assert events.count("daemon restart") == 1
+    assert events.index("exit") < events.index("daemon restart")  # loaded after the installation completed
+
+
+def test_an_update_names_why_an_unloaded_daemon_could_not_be_loaded(tmp_path):
+    events: list[str] = []
+    clock = FakeClock()
+    service = UpdateService(
+        _heads_target(tmp_path, events),
+        FakeReleases("0.4.0"),
+        lifecycle=FakeMutationLifecycle(events, checkpoint_matched=True, active=False),
+        daemon=SimpleNamespace(status=_unloaded_daemon),
+        daemon_restart=lambda: (1, "Can't restart:\nlaunchd accepted the daemon's bootstrap but does not list it"),
+        clock=clock,
+        sleep=clock.sleep,
+        home=tmp_path,
+    )
+    result = service.update(current="0.2.0")
+    [head] = [head for head in result.heads if head.head == "daemon"]
+    assert head.status == "failed"
+    assert "does not list it" in head.detail
+    assert not head.restarted
+
+
+def test_an_update_leaves_a_loaded_daemon_to_its_handover(tmp_path):
+    events: list[str] = []
+    status = SimpleNamespace(
+        installed=True, loaded=True, version="0.2.0", installed_version="0.2.0", version_mismatch=False
+    )
+    clock = FakeClock()
+    service = UpdateService(
+        _heads_target(tmp_path, events),
+        FakeReleases("0.4.0"),
+        lifecycle=HandingOverLifecycle(events, version="0.4.0"),
+        daemon=SimpleNamespace(status=lambda: status),
+        daemon_restart=lambda: pytest.fail("a loaded daemon is handed over, never reloaded"),
+        clock=clock,
+        sleep=clock.sleep,
+        home=tmp_path,
+    )
+    [head] = [head for head in service.update(current="0.2.0").heads if head.head == "daemon"]
+    assert head.status == "verified"
