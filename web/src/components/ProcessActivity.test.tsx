@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { doctor, shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -119,5 +119,45 @@ describe("Doctor process activity", () => {
   it("shows an error when the report cannot be read", async () => {
     open({ status: 500, body: { detail: "boom" } });
     expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+});
+
+describe("Doctor process activity page", () => {
+  const compute = {
+    window: 300,
+    estimated: false,
+    families: [
+      { name: "Python", processes: 3, cpu_seconds: 51.2, cpu_percent: 17.1, share: 0.8 },
+      { name: "Web content", processes: 2, cpu_seconds: 12.8, cpu_percent: 4.3, share: 0.2 },
+    ],
+  };
+  const long = bucket("internal", "hz modules.system.doctor.activity.sampler.reader", null, 1, 0.05);
+  const job = bucket("job", "org:calendar-reminders", null, 3, 0.1);
+
+  it("lists every kind of work by its whole name, its kind in words, and compute by kind", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    mockApi({
+      ...shell,
+      "/api/system/doctor/activity": {
+        ...overview([process({}, { buckets: [...(process().windows[0]?.buckets ?? []), long, job] })]),
+        compute,
+      },
+    });
+    const { container } = renderAt("/doctor/activity?show=compute");
+    const table = (await screen.findAllByRole("table"))[0] as HTMLElement;
+    expect(within(table).getByText("hz modules.system.doctor.activity.sampler.reader")).toBeInTheDocument();
+    expect(within(table).getByText("Calendar reminders")).toBeInTheDocument();
+    expect(within(table).getByText("org:calendar-reminders")).toBeInTheDocument();
+    expect(within(table).getByText("scheduled job")).toBeInTheDocument();
+    expect(within(table).getAllByRole("row")).toHaveLength(6);
+    const kinds = screen.getByRole("heading", { name: "Compute by kind" }).closest("section") as HTMLElement;
+    expect(kinds).toHaveAttribute("id", "compute");
+    expect(within(kinds).getByText("Web content")).toBeInTheDocument();
+    expect(within(kinds).getByText("51.2 s")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All checks" })).toBeInTheDocument();
+    // Opened from the card's compute view, the page starts at compute by kind.
+    expect(scrolled.mock.contexts[0]).toBe(kinds);
+    await expectAccessible(container);
   });
 });

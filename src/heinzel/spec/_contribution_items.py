@@ -27,6 +27,7 @@ from heinzel.spec._contributions import (
     JsonArgument,
     Link,
     MetricWidget,
+    Navigate,
     PaneLine,
     ProgressWidget,
     RunOperation,
@@ -272,6 +273,11 @@ class WidgetView(_Data):
     )
     label: Text = Field(description="What the view is called, e.g. `Cores, last hour`.")
     widget: Widget = Field(description="What it shows.")
+    detail: Navigate | None = Field(
+        default=None,
+        description="The page this view opens from the card's Open button, when it differs from the widget's "
+        '`detail`, e.g. `Navigate(path="/doctor/activity")`.',
+    )
 
 
 @_published_data

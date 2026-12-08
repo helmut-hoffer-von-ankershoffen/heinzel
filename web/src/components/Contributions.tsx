@@ -7,6 +7,7 @@ import {
   Activity,
   AlarmClock,
   ArrowRight,
+  ArrowUpRight,
   Bell,
   BriefcaseBusiness,
   Calendar,
@@ -1107,6 +1108,11 @@ const DEFAULT_SIZE: Record<Widget["kind"], keyof typeof SIZES> = {
 };
 export const sizeOf = (widget: Widget): keyof typeof SIZES => widget.size ?? DEFAULT_SIZE[widget.kind];
 
+/** The page a card opens: the view showing names its own, else the card's (`WidgetLet.detail`); none, no button. */
+export function detailOf(entry: SchemaWidgetEntry, index: number): Effect | null {
+  return entry.views?.[index]?.detail ?? entry.detail ?? null;
+}
+
 function WidgetCard({
   entry,
   updatedAt,
@@ -1130,11 +1136,17 @@ function WidgetCard({
   const tone = "tone" in shown ? shown.tone : "neutral";
   const title = "title" in widget ? widget.title : widget.label;
   const cardActions = shown.kind === "card" ? (shown.actions ?? []) : [];
+  // The page with the whole story: the showing view's own, else the card's; none, no Open button (detailOf).
+  const detail = detailOf(current, choice.index);
   return (
     <li
       className={cn(
         // Only the head line leaves room for the buttons in the corner; the rest of the card uses its full width.
-        "group/card relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm [&_[data-widget-head]]:pr-10",
+        "group/card relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm",
+        // The corner holds Hide, and Open before it when the card has a page; touch buttons are 44 px wide.
+        detail
+          ? "[&_[data-widget-head]]:pr-18 pointer-coarse:[&_[data-widget-head]]:pr-24"
+          : "[&_[data-widget-head]]:pr-10 pointer-coarse:[&_[data-widget-head]]:pr-12",
         TONE_BORDER[tone],
         SIZES[sizeOf(widget)],
       )}
@@ -1142,6 +1154,12 @@ function WidgetCard({
       data-size={sizeOf(widget)}
     >
       <PaneChrome>
+        {detail && (
+          // Every card that has a page opens it from here, the same corner on every card, left of Hide.
+          <PaneAction ghost icon={ArrowUpRight} data-widget-open="" onClick={() => run(detail)}>
+            {t("today.openDetail", { title })}
+          </PaneAction>
+        )}
         <PaneAction ghost icon={X} onClick={() => onHide(current.id, title)}>
           {t("today.hide", { title })}
         </PaneAction>

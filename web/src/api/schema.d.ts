@@ -19410,6 +19410,8 @@ export interface components {
          * @description A widget, or the problem that keeps it from showing.
          */
         WidgetEntry: {
+            /** @description The page the card's Open button goes to; none: no Open button. A view's own `detail` wins. */
+            detail?: components["schemas"]["Navigate"] | null;
             /**
              * Id
              * @description `<module>:<name>`, what `--item` takes, e.g. `clock:primary-zone`.
@@ -19479,6 +19481,8 @@ export interface components {
          * @description One view of a widget card: a widget with a name for its dot.
          */
         WidgetView: {
+            /** @description The page this view opens from the card's Open button, when it differs from the widget's `detail`, e.g. `Navigate(path="/doctor/activity")`. */
+            detail?: components["schemas"]["Navigate"] | null;
             /**
              * Id
              * @description Stable name of the view, e.g. `cores`; the person's choice is remembered by it.

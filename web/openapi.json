@@ -24804,6 +24804,17 @@
       "WidgetEntry": {
         "description": "A widget, or the problem that keeps it from showing.",
         "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Navigate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page the card's Open button goes to; none: no Open button. A view's own `detail` wins."
+          },
           "id": {
             "description": "`<module>:<name>`, what `--item` takes, e.g. `clock:primary-zone`.",
             "title": "Id",
@@ -24972,6 +24983,17 @@
         "additionalProperties": false,
         "description": "One view of a widget card: a widget with a name for its dot.",
         "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Navigate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page this view opens from the card's Open button, when it differs from the widget's `detail`, e.g. `Navigate(path=\"/doctor/activity\")`."
+          },
           "id": {
             "description": "Stable name of the view, e.g. `cores`; the person's choice is remembered by it.",
             "maxLength": 32,

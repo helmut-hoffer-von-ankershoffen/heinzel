@@ -140,6 +140,15 @@ and say in words what a tone shows in colour. A plugin that also runs on an olde
 if it is there (`getattr(heinzel, "WidgetViews", None)`) and otherwise returns the plain widget, without `spark`,
 `strips` or `None` values.
 
+A widget whose subject has a page of its own names it with `detail`, an in-app path:
+`@module.widget(source="sample", detail="/?panel=example:inspector")` (a panel) or `detail="/plugins/weather/forecast"`
+(a page). The card then shows an Open button (an arrow) in its top-right corner, left of Hide, the same place on every
+card; it is a real button, reached by Tab and named "Open <card title>". A card of several views may send one view
+elsewhere: `WidgetView(id="compute", ..., detail=Navigate(path="/doctor/activity?show=compute"))`; the view showing
+wins over the card's `detail`. A widget without a page leaves `detail` out and shows no Open button. A Heinzel before
+0.9.77 refuses the argument, so a plugin that also runs there passes it only when
+`"detail" in inspect.signature(Module.widget).parameters`; the Example plugin shows how.
+
 To rename or merge a Today widget without losing what the person chose, declare the old names on the new one:
 `@module.widget(source="forecast", replaces=("forecast-today",))`. A choice stored under `weather:forecast-today`
 then applies to `weather:weather-today`, the old id still works in `hz system ui show|hide` and `--item`, and the next

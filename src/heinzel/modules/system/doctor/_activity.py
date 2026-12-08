@@ -10,7 +10,7 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import Check, GraphicWidget, ListEntry, ListWidget, Status, WidgetView, WidgetViews
+from heinzel import Check, GraphicWidget, ListEntry, ListWidget, Navigate, Status, WidgetView, WidgetViews
 from heinzel.modules.system.doctor._compute import ComputeBreakdown
 from heinzel.services.core._activity import activity_report
 from heinzel.services.core._activity_recorder import label
@@ -38,6 +38,10 @@ ONE_CORE = 100.0
 """Percent of one core above which a figure is also said in cores."""
 TABLE_BUCKETS = 8
 NO_DATA = "Process activity is not available: no long-lived hz process has reported yet."
+DETAIL = "/doctor/activity"
+"""The Doctor's full page of process activity, which the Today card opens."""
+COMPUTE_DETAIL = "/doctor/activity?show=compute"
+"""The same page, scrolled to compute by kind: what the card's compute view opens."""
 
 
 def read_report(state_dir: Path) -> ActivityReport:
@@ -223,7 +227,7 @@ def _compute_view(compute: ComputeBreakdown) -> WidgetView | None:
         shares=ShareBar(summary=_summary(segments), segments=segments),
         tone="neutral",
     )
-    return WidgetView(id="compute", label="Compute by kind", widget=graphic)
+    return WidgetView(id="compute", label="Compute by kind", widget=graphic, detail=Navigate(path=COMPUTE_DETAIL))
 
 
 def _facts_line(process: ProcessActivity) -> str:

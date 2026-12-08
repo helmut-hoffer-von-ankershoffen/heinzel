@@ -180,7 +180,7 @@ def activity(
     return result.model_copy(update={"compute": _compute.current(roots, window)})
 
 
-@module.widget(source="activity", name="process-activity", refresh="1m", order=610)
+@module.widget(source="activity", name="process-activity", refresh="1m", order=610, detail=_activity.DETAIL)
 def process_activity(result: _activity.ActivityOverview) -> WidgetViews | None:
     """Today: the verdict with where the CPU time goes as one bar, and the process facts as a second view."""
     return _activity.widget_for(result)

@@ -1,8 +1,20 @@
 // The Doctor page's "Process activity" section (ADR 0184): the verdict first, a window switch, one stacked share bar
 // of where the CPU time goes, who asked, and the process facts. One card per reporting hz process.
-import { useState } from "react";
-import { ACTIVITY_WINDOWS, type ActivityWindowSeconds, useActivity } from "@/api/activity";
-import { headName, megabytes, type Process, percent, sharesOf, uptime, windowOf } from "@/components/activityView";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
+import { ACTIVITY_WINDOWS, type ActivityOverview, type ActivityWindowSeconds, useActivity } from "@/api/activity";
+import {
+  type ActivityWindow,
+  headName,
+  legendWords,
+  megabytes,
+  type Process,
+  percent,
+  ranked,
+  sharesOf,
+  uptime,
+  windowOf,
+} from "@/components/activityView";
 import { CodeText, Loaded } from "@/components/common";
 import { ShareBar } from "@/components/ShareBar";
 import { t } from "@/i18n";
@@ -109,7 +121,124 @@ function Heads({ window }: Readonly<{ window: NonNullable<ReturnType<typeof wind
   );
 }
 
-function ProcessCard({ process, seconds }: Readonly<{ process: Process; seconds: ActivityWindowSeconds }>) {
+const CELL = "p-2 @max-xl:p-0";
+
+/** Every kind of work of one process in the window, by its whole name, busiest first (the detail page only). */
+function AllWork({ window }: Readonly<{ window: ActivityWindow }>) {
+  const buckets = ranked(window);
+  if (buckets.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2">
+      <h4 className="text-xs font-medium text-muted-foreground">{t("processActivity.allWork")}</h4>
+      <div className="overflow-x-auto rounded-lg border border-border">
+        <table data-all-work="" className="w-full text-left text-sm @max-xl:block">
+          <thead className="bg-muted text-xs text-muted-foreground @max-xl:sr-only">
+            <tr>
+              <th scope="col" className="p-2">
+                {t("processActivity.column.work")}
+              </th>
+              <th scope="col" className="p-2">
+                {t("processActivity.column.kind")}
+              </th>
+              <th scope="col" className="p-2">
+                {t("processActivity.column.plugin")}
+              </th>
+              <th scope="col" className="p-2 text-right">
+                {t("processActivity.column.cpu")}
+              </th>
+              <th scope="col" className="p-2 text-right">
+                {t("processActivity.column.share")}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border @max-xl:block">
+            {buckets.map((bucket) => {
+              const [name, kind] = legendWords(bucket);
+              return (
+                <tr
+                  key={`${bucket.kind} ${bucket.name}`}
+                  className="align-top @max-xl:flex @max-xl:flex-wrap @max-xl:gap-x-3 @max-xl:p-2"
+                >
+                  <td className={cn(CELL, "wrap-anywhere @max-xl:w-full @max-xl:font-medium")}>
+                    {name}
+                    {name !== bucket.name && (
+                      <span className="block font-mono text-xs text-muted-foreground">{bucket.name}</span>
+                    )}
+                  </td>
+                  <td className={cn(CELL, "text-muted-foreground")}>{kind ?? bucket.kind}</td>
+                  <td className={cn(CELL, "text-muted-foreground")}>{bucket.plugin ?? t("processActivity.core")}</td>
+                  <td className={cn(CELL, "text-right tabular-nums")}>{percent(bucket.cpu_percent)}</td>
+                  <td className={cn(CELL, "text-right font-semibold tabular-nums")}>
+                    {`${Math.round(bucket.share * 100)}%`}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+type Compute = NonNullable<ActivityOverview["compute"]>;
+
+/** CPU time of everything Heinzel runs, by kind of process (the detail page only). */
+function ComputeTable({ compute }: Readonly<{ compute: Compute }>) {
+  const families = compute.families ?? [];
+  const busy = families.some((family) => family.cpu_seconds > 0);
+  return (
+    <section id="compute" aria-labelledby="compute-title" className="flex scroll-mt-4 flex-col gap-2">
+      <h2 id="compute-title" className="text-ui font-medium">
+        {t(compute.estimated ? "processActivity.computeEstimated" : "processActivity.compute")}
+      </h2>
+      {busy ? (
+        <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <table data-compute="" className="w-full text-left text-sm">
+            <thead className="bg-muted text-xs text-muted-foreground">
+              <tr>
+                <th scope="col" className="p-2">
+                  {t("processActivity.column.kind")}
+                </th>
+                <th scope="col" className="p-2 text-right">
+                  {t("processActivity.column.processes")}
+                </th>
+                <th scope="col" className="p-2 text-right">
+                  {t("processActivity.column.cpuTime")}
+                </th>
+                <th scope="col" className="p-2 text-right">
+                  {t("processActivity.column.cpu")}
+                </th>
+                <th scope="col" className="p-2 text-right">
+                  {t("processActivity.column.share")}
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {families.map((family) => (
+                <tr key={family.name}>
+                  <td className="p-2">{family.name}</td>
+                  <td className="p-2 text-right tabular-nums">{family.processes}</td>
+                  <td className="p-2 text-right tabular-nums">{`${family.cpu_seconds.toFixed(1)} s`}</td>
+                  <td className="p-2 text-right tabular-nums">{percent(family.cpu_percent)}</td>
+                  <td className="p-2 text-right font-semibold tabular-nums">{`${Math.round(family.share * 100)}%`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">{t("processActivity.computeNone")}</p>
+      )}
+    </section>
+  );
+}
+
+function ProcessCard({
+  process,
+  seconds,
+  detailed = false,
+}: Readonly<{ process: Process; seconds: ActivityWindowSeconds; detailed?: boolean }>) {
   const { sampler, facts } = process;
   const window = windowOf(process, seconds);
   const sampled = sampler.state !== "off" && sampler.state !== "paused";
@@ -147,14 +276,24 @@ function ProcessCard({ process, seconds }: Readonly<{ process: Process; seconds:
           <Heads window={window} />
         </div>
       )}
+      {detailed && sampled && window && <AllWork window={window} />}
       <Facts process={process} />
     </div>
   );
 }
 
-export function ProcessActivity() {
+/** The Doctor's process activity: a section of the Doctor page, or (`detailed`) the whole of its own page, with every
+ *  kind of work by its whole name and compute by kind, which the Today card opens (`/doctor/activity`). */
+export function ProcessActivity({ detailed = false }: Readonly<{ detailed?: boolean }>) {
   const [seconds, setSeconds] = useState<ActivityWindowSeconds>(300);
   const activity = useActivity(seconds);
+  const [params] = useSearchParams();
+  const show = detailed ? params.get("show") : null;
+  const loaded = Boolean(activity.data);
+  // The compute view of the Today card opens this page at compute by kind.
+  useEffect(() => {
+    if (show === "compute" && loaded) document.getElementById("compute")?.scrollIntoView({ block: "start" });
+  }, [show, loaded]);
   return (
     <section
       aria-labelledby="process-activity"
@@ -171,44 +310,47 @@ export function ProcessActivity() {
           );
           const [first, ...others] = processes;
           return (
-            <div className="flex min-w-0 flex-col gap-4 rounded-lg border border-border bg-card p-3">
-              <div className="flex flex-col gap-2 @xl:flex-row @xl:items-center @xl:justify-between">
-                <p className="text-lg leading-snug text-pretty" aria-live="polite">
-                  <CodeText text={overview.verdict} />
-                </p>
-                <WindowSwitch value={seconds} onChange={setSeconds} />
+            <>
+              <div className="flex min-w-0 flex-col gap-4 rounded-lg border border-border bg-card p-3">
+                <div className="flex flex-col gap-2 @xl:flex-row @xl:items-center @xl:justify-between">
+                  <p className="text-lg leading-snug text-pretty" aria-live="polite">
+                    <CodeText text={overview.verdict} />
+                  </p>
+                  <WindowSwitch value={seconds} onChange={setSeconds} />
+                </div>
+                {first ? (
+                  <ProcessCard process={first} seconds={seconds} detailed={detailed} />
+                ) : (
+                  <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+                    {t("processActivity.empty")}
+                  </p>
+                )}
+                {others.map((process) => (
+                  <details key={process.facts.pid} className="rounded-lg border border-border px-3">
+                    <summary className="flex min-h-11 cursor-pointer items-center gap-2">
+                      {process.facts.name} {process.facts.role}
+                      <span className="text-xs text-muted-foreground">
+                        {t("processActivity.pid", { pid: process.facts.pid })}
+                      </span>
+                      <span className="ml-auto text-sm tabular-nums">
+                        {percent(windowOf(process, seconds)?.cpu_percent ?? 0)}
+                      </span>
+                    </summary>
+                    <div className="pb-3">
+                      <ProcessCard process={process} seconds={seconds} detailed={detailed} />
+                    </div>
+                  </details>
+                ))}
+                {(overview.report.problems ?? []).length > 0 && (
+                  <ul className="text-xs text-muted-foreground">
+                    {(overview.report.problems ?? []).map((problem) => (
+                      <li key={problem}>{problem}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
-              {first ? (
-                <ProcessCard process={first} seconds={seconds} />
-              ) : (
-                <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
-                  {t("processActivity.empty")}
-                </p>
-              )}
-              {others.map((process) => (
-                <details key={process.facts.pid} className="rounded-lg border border-border px-3">
-                  <summary className="flex min-h-11 cursor-pointer items-center gap-2">
-                    {process.facts.name} {process.facts.role}
-                    <span className="text-xs text-muted-foreground">
-                      {t("processActivity.pid", { pid: process.facts.pid })}
-                    </span>
-                    <span className="ml-auto text-sm tabular-nums">
-                      {percent(windowOf(process, seconds)?.cpu_percent ?? 0)}
-                    </span>
-                  </summary>
-                  <div className="pb-3">
-                    <ProcessCard process={process} seconds={seconds} />
-                  </div>
-                </details>
-              ))}
-              {(overview.report.problems ?? []).length > 0 && (
-                <ul className="text-xs text-muted-foreground">
-                  {(overview.report.problems ?? []).map((problem) => (
-                    <li key={problem}>{problem}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
+              {detailed && overview.compute && <ComputeTable compute={overview.compute} />}
+            </>
           );
         }}
       </Loaded>

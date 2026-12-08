@@ -30,7 +30,10 @@ export const bucketName = (bucket: Bucket) => (KINDS.has(bucket.kind) ? `${bucke
 export function readable(name: string): string {
   const at = name.lastIndexOf(":");
   const module = at < 0 ? "" : name.slice(0, at);
-  const words = name.slice(at + 1).split(/[-_\s]+/).filter(Boolean);
+  const words = name
+    .slice(at + 1)
+    .split(/[-_\s]+/)
+    .filter(Boolean);
   if (words.length === 1 && module) words.unshift(module.split(".").pop() ?? module);
   const text = words.join(" ");
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : name;
