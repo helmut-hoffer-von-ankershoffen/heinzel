@@ -41,6 +41,8 @@ def test_a_strict_pyright_accepts_a_connector_building_events(tmp_path: Path) ->
     config = {"typeCheckingMode": "strict", "pythonVersion": "3.15", "pythonPath": sys.executable}
     (tmp_path / "pyrightconfig.json").write_text(json.dumps(config), encoding="utf-8")
     pyright = Path(sys.executable).with_name("pyright")
+    if not pyright.exists():
+        pytest.skip("pyright is a dev tool; the test environment of hosted unit shards doesn't install it")
     found = subprocess.run(
         [str(pyright), "--outputjson", "-p", str(tmp_path / "pyrightconfig.json"), str(tmp_path / "connector.py")],
         capture_output=True,
