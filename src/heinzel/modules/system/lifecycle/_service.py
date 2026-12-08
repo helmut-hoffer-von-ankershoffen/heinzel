@@ -301,24 +301,29 @@ class WebService(WebRegistration):
     def status(self) -> WebStatus:
         """Inspect exact unit ownership and the running server through its private control channel."""
         record = self._record()
+        transition = LauncherTransition(self.directory, self.prefix, self.executable)
         try:
             loaded, pid = self._manager(record)
         except (OSError, HeinzelError, subprocess.SubprocessError):
+            # Half way through a launcher change the manager's definition and the record differ by design.
+            pending = os.path.lexists(transition.path)
             return WebStatus(
                 installed=record is not None,
                 loaded=False,
                 ready=False,
-                problem="Service ownership is unknown; no process was changed.",
+                problem=support.transition_problem(transition)
+                if pending
+                else "Service ownership is unknown; no process was changed.",
             )
         result = WebStatus(installed=record is not None, loaded=loaded, ready=False, pid=pid)
         if record is not None:
             result.port = int(str(record["port"]))
-            if os.path.lexists(LauncherTransition(self.directory, self.prefix, self.executable).path):
-                result.problem = "The web launcher transition requires its original install or uninstall command."
-                return result
-            if self.historical_record(record):
-                result.problem = "The owned web launcher needs migration. Run `hz ui install` with its recorded port."
-                return result
+        if os.path.lexists(transition.path):
+            result.problem = support.transition_problem(transition)
+            return result
+        if record is not None and self.historical_record(record):
+            result.problem = f"The owned web launcher needs migration. Run `hz ui install --port {result.port}`."
+            return result
         if record is None or pid is None:
             if installation_mutation_pending(self.prefix, self.directory.parent):
                 result.problem = (
@@ -692,8 +697,35 @@ class WebService(WebRegistration):
                 raise HeinzelError(msg)
         return url
 
+    def recover_transition(self) -> WebChange | None:
+        """Finish a launcher migration or removal a sleep, shutdown or crash interrupted; None when none is pending.
+
+        It is the transition's own command (`hz ui install --port` with the recorded port, or `hz ui uninstall`),
+        under the same locks and the same journal validation: a record that does not validate is refused as that
+        command refuses it, and nothing is guessed. A removal is finished too: it only removes the definitions the
+        person asked to remove, keeps their data, and a later attach installs the service again.
+
+        Raises:
+            HeinzelError: If the journal does not validate or the transition cannot finish; the message names the
+                command that finishes it.
+        """
+        if not os.path.lexists(LauncherTransition(self.directory, self.prefix, self.executable).path):
+            return None
+        with MaintenanceLocks((host_maintenance_lock(self.prefix), self.directory / "lifecycle.lock")) as locks:
+            transition = LauncherTransition(self.directory, self.prefix, self.executable, locks)
+            if not os.path.lexists(transition.path):
+                return None  # another process finished it while this one waited for the locks
+            try:
+                pending = transition.load()
+            except (ValueError, HeinzelError) as error:
+                raise HeinzelError(support.transition_problem(transition)) from error
+            if pending.kind == "web-launcher-migrate":
+                return self._transition("migrate", locks=locks, port=int(str(pending.old["port"])))
+            return self._transition("retire", locks=locks)
+
     def _prepare_attachment(self, port: int) -> None:
-        """Install a missing service or migrate the matching launcher to support recovery."""
+        """Finish an interrupted launcher transition, install a missing service or migrate an outdated launcher."""
+        self.recover_transition()
         try:
             self.marker.lstat()
         except FileNotFoundError:
@@ -767,7 +799,8 @@ class WebService(WebRegistration):
                     prior = transition.load()
                     instance = prior.retiring_instance
                     if instance is None:
-                        msg = "Complete the pending launcher operation with its original install or uninstall command."
+                        command = support.transition_command(prior.kind, prior.old)
+                        msg = f"A web launcher change stopped half way. Run `{command}` to finish it."
                         raise HeinzelError(msg)
                 else:
                     record = self._record()
@@ -923,17 +956,39 @@ class WebService(WebRegistration):
             OSError: If the command could not be started.
         """
         record = self._record()
-        if (
+        transition = LauncherTransition(self.directory, self.prefix, self.executable)
+        if os.path.lexists(transition.path):
+            port = self._own_pending_migration(transition, generation)
+        elif (
             record is None
             or record["generation"] != generation
-            or os.path.lexists(LauncherTransition(self.directory, self.prefix, self.executable).path)
             or not self.historical_record(record)
             or installation_mutation_pending(self.prefix, self.directory.parent)
         ):
+            port = None
+        else:
+            port = int(str(record["port"]))
+        if port is None:
             return False
-        command = [str(self.executable), "ui", "install", "--port", str(record["port"])]
+        command = [str(self.executable), "ui", "install", "--port", str(port)]
         self._spawn(self._commands().outside_job(command))
         return True
+
+    @staticmethod
+    def _own_pending_migration(transition: LauncherTransition, generation: str) -> int | None:
+        """The recorded port of an interrupted migration to this server's own generation; None for anything else.
+
+        The server runs the new launcher, so the migration got past its replacement: `hz ui install` finishes it
+        after validating the journal again. A removal, a migration to another generation or an unreadable record
+        is left to `hz ui status`, which names its command.
+        """
+        try:
+            pending = transition.load()
+        except (OSError, ValueError, HeinzelError):
+            return None
+        if pending.kind != "web-launcher-migrate" or pending.new is None or pending.new["generation"] != generation:
+            return None
+        return int(str(pending.old["port"]))
 
     def repair_finding(self) -> RepairFinding | None:
         """`hz system doctor fix`: an unfinished launcher transition or a historical launcher, with its fix."""

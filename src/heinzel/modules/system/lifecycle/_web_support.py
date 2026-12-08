@@ -140,6 +140,27 @@ class Journal(Protocol):
     def load(self) -> Any: ...  # noqa: ANN401 - the transition's own record type, read for its kind and old port
 
 
+def transition_command(kind: str, old: dict[str, JsonValue]) -> str:
+    """The one command that finishes a pending launcher transition: its own install (recorded port) or uninstall."""
+    return f"hz ui install --port {old['port']}" if kind == "web-launcher-migrate" else "hz ui uninstall"
+
+
+def transition_problem(transition: Journal) -> str:
+    """`WebStatus.problem` of a pending launcher transition: what stopped, and the exact command that finishes it."""
+    try:
+        pending = transition.load()
+    except (OSError, ValueError, HeinzelError) as error:
+        return (
+            f"The web launcher transition record {transition.path} does not match this installation "
+            f"({cause(error)}); it and its recovery fences were kept, and no command finishes it by itself."
+        )
+    what = "migration" if pending.kind == "web-launcher-migrate" else "removal"
+    return (
+        f"A web launcher {what} stopped half way. Run `{transition_command(pending.kind, pending.old)}` to finish "
+        "it; the desktop app and `hz system update` also finish it by themselves."
+    )
+
+
 def web_finding(record: dict[str, JsonValue] | None, service: Repairable, transition: Journal) -> RepairFinding | None:
     """An unfinished launcher transition (finished by its own command) or a historical launcher (migrated)."""
     if os.path.lexists(transition.path):
@@ -150,7 +171,7 @@ def web_finding(record: dict[str, JsonValue] | None, service: Repairable, transi
             check=WEB_CHECK,
             problem="A change of the web launcher stopped half way; its recovery fences hold every installation "
             "change until it finishes.",
-            action=f"Finish it: hz ui install --port {port}" if migrate else "Finish it: hz ui uninstall",
+            action=f"Finish it: {transition_command(pending.kind, pending.old)}",
             apply=(lambda: _done(service.install(port), "finished the launcher migration"))
             if migrate
             else (lambda: _done(service.uninstall(), "finished the launcher retirement")),
