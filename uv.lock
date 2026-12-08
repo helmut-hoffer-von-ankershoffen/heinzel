@@ -717,7 +717,7 @@ wheels = [
 
 [[package]]
 name = "heinzel"
-version = "0.9.75"
+version = "0.9.76"
 source = { editable = "." }
 dependencies = [
     { name = "croniter" },
