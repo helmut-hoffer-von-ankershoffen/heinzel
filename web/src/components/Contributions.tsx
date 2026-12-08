@@ -993,7 +993,7 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
     case "card":
       return (
         <>
-          <h3 className="flex items-center gap-2 font-semibold">
+          <h3 data-widget-head="" className="flex items-center gap-2 font-semibold">
             <IconOf icon={widget.icon} />
             {widget.title}
           </h3>
@@ -1005,7 +1005,9 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
     case "list":
       return (
         <>
-          <h3 className="font-semibold">{widget.title}</h3>
+          <h3 data-widget-head="" className="font-semibold">
+            {widget.title}
+          </h3>
           <ul className="flex flex-col gap-1 text-xs">
             {widget.items.map((item) => {
               const effect = item.effect;
@@ -1040,7 +1042,9 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
     case "metric":
       return (
         <>
-          <h3 className="text-xs text-muted-foreground">{widget.label}</h3>
+          <h3 data-widget-head="" className="text-xs text-muted-foreground">
+            {widget.label}
+          </h3>
           <p className={cn("text-2xl font-semibold tabular-nums", TONE_TEXT[widget.tone])}>{widget.value}</p>
           {widget.delta && <p className="text-xs text-muted-foreground">{widget.delta}</p>}
         </>
@@ -1048,7 +1052,9 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
     case "progress":
       return (
         <>
-          <h3 className="text-xs text-muted-foreground">{widget.label}</h3>
+          <h3 data-widget-head="" className="text-xs text-muted-foreground">
+            {widget.label}
+          </h3>
           <Progress label={widget.label} value={widget.done} max={widget.total} />
           <p className="text-xs tabular-nums">{t("contrib.progress", { done: widget.done, total: widget.total })}</p>
         </>
@@ -1059,7 +1065,7 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
       // Data only: a big value beside an icon or a Heinzelmännchen dressed by the closed list of accessories.
       return (
         <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-4">
+          <div data-widget-head="" className="flex items-center gap-4">
             {widget.avatar ? (
               <HeinzelAvatar
                 view="full"
@@ -1127,7 +1133,8 @@ function WidgetCard({
   return (
     <li
       className={cn(
-        "group/card relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm",
+        // Only the head line leaves room for the buttons in the corner; the rest of the card uses its full width.
+        "group/card relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm [&_[data-widget-head]]:pr-10",
         TONE_BORDER[tone],
         SIZES[sizeOf(widget)],
       )}
@@ -1144,7 +1151,7 @@ function WidgetCard({
           {(view) => <WidgetBody widget={view} run={run} />}
         </ViewSwitcher>
       ) : (
-        <div className="min-w-0 pr-10">
+        <div className="min-w-0">
           <WidgetBody widget={shown} run={run} />
         </div>
       )}

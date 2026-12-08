@@ -19254,8 +19254,8 @@
             "type": "array"
           },
           "summary": {
-            "description": "The bar in words for people who can't see it, e.g. `mail 61%, 3 others 39%`.",
-            "maxLength": 80,
+            "description": "The bar in words for people who can't see it, up to 160 characters, e.g. `mail 61%, 3 others 39%`.",
+            "maxLength": 160,
             "minLength": 1,
             "title": "Summary",
             "type": "string"
@@ -19270,12 +19270,12 @@
       },
       "ShareSegment": {
         "additionalProperties": false,
-        "description": "One part of a share bar: a label, its fraction of the whole, and a short second figure.",
+        "description": "One part of a share bar: a label, its fraction of the whole, and a short second line.\n\nSend the whole name: the app shortens a label only when its row really runs out of room, in the middle for a\ndotted name (`hz …daemon`), and keeps the whole name in the tooltip and for screen readers.",
         "properties": {
           "detail": {
             "anyOf": [
               {
-                "maxLength": 16,
+                "maxLength": 80,
                 "minLength": 1,
                 "type": "string"
               },
@@ -19283,12 +19283,12 @@
                 "type": "null"
               }
             ],
-            "description": "A short second figure, e.g. `46% of one core`.",
+            "description": "What kind of part it is, or a second figure, e.g. `scheduled job`.",
             "title": "Detail"
           },
           "label": {
-            "description": "What the part is, up to 16 characters, e.g. `calendar:sync`.",
-            "maxLength": 16,
+            "description": "What the part is, its whole name, e.g. `Calendar reminders`.",
+            "maxLength": 80,
             "minLength": 1,
             "title": "Label",
             "type": "string"

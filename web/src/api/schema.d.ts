@@ -16226,23 +16226,26 @@ export interface components {
             segments: components["schemas"]["ShareSegment"][];
             /**
              * Summary
-             * @description The bar in words for people who can't see it, e.g. `mail 61%, 3 others 39%`.
+             * @description The bar in words for people who can't see it, up to 160 characters, e.g. `mail 61%, 3 others 39%`.
              */
             summary: string;
         };
         /**
          * ShareSegment
-         * @description One part of a share bar: a label, its fraction of the whole, and a short second figure.
+         * @description One part of a share bar: a label, its fraction of the whole, and a short second line.
+         *
+         *     Send the whole name: the app shortens a label only when its row really runs out of room, in the middle for a
+         *     dotted name (`hz …daemon`), and keeps the whole name in the tooltip and for screen readers.
          */
         ShareSegment: {
             /**
              * Detail
-             * @description A short second figure, e.g. `46% of one core`.
+             * @description What kind of part it is, or a second figure, e.g. `scheduled job`.
              */
             detail?: string | null;
             /**
              * Label
-             * @description What the part is, up to 16 characters, e.g. `calendar:sync`.
+             * @description What the part is, its whole name, e.g. `Calendar reminders`.
              */
             label: string;
             /**

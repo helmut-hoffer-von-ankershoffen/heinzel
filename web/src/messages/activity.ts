@@ -33,4 +33,12 @@ export const activity = {
   "processActivity.head.scheduler": "Scheduler",
   "processActivity.head.cli": "Command line",
   "processActivity.head.other": "Other",
+  "processActivity.kind.connector": "connector",
+  "processActivity.kind.job": "scheduled job",
+  "processActivity.kind.operation": "on request",
+  "processActivity.kind.internal": "Heinzel core",
+  "processActivity.kind.library": "library",
+  "processActivity.kind.native": "not attributed",
+  "processActivity.kind.nativeName": "Native code",
+  "processActivity.kind.rest": "smaller parts",
 } as const;

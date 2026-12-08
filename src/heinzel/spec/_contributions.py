@@ -525,18 +525,26 @@ class GraphicRow(_Data):
 
 @_published_data
 class ShareSegment(_Data):
-    """One part of a share bar: a label, its fraction of the whole, and a short second figure."""
+    """One part of a share bar: a label, its fraction of the whole, and a short second line.
 
-    label: Value = Field(description="What the part is, up to 16 characters, e.g. `calendar:sync`.")
+    Send the whole name: the app shortens a label only when its row really runs out of room, in the middle for a
+    dotted name (`hz …daemon`), and keeps the whole name in the tooltip and for screen readers.
+    """
+
+    label: Text = Field(description="What the part is, its whole name, e.g. `Calendar reminders`.")
     share: Share = Field(description="Its fraction of the whole, 0 to 1.")
-    detail: Value | None = Field(default=None, description="A short second figure, e.g. `46% of one core`.")
+    detail: Text | None = Field(
+        default=None, description="What kind of part it is, or a second figure, e.g. `scheduled job`."
+    )
 
 
 @_published_data
 class ShareBar(_Data):
     """One full-width stacked bar of how a whole divides, with a legend; `summary` says it in words."""
 
-    summary: Text = Field(description="The bar in words for people who can't see it, e.g. `mail 61%, 3 others 39%`.")
+    summary: GraphicDetail = Field(
+        description="The bar in words for people who can't see it, up to 160 characters, e.g. `mail 61%, 3 others 39%`."
+    )
     segments: list[ShareSegment] = Field(min_length=1, max_length=MAX_SHARE_SEGMENTS, description="Up to six parts.")
 
     @model_validator(mode="after")

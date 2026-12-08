@@ -104,6 +104,31 @@ try {
                   return b.left >= box.left - 0.5 && b.right <= box.right + 0.5 && li.scrollWidth <= li.clientWidth + 1;
                 }),
                 big: element.textContent,
+                // Each legend row: what its name shows, the whole name it keeps for screen readers and the
+                // tooltip, and whether any two of its parts (swatch, name, kind, percent) overlap.
+                rows: legend.map((li) => {
+                  const name = li.querySelector("[data-fitted-name]");
+                  const parts = [li.querySelector("i"), name, ...li.querySelectorAll(":scope > span:last-child")];
+                  const kind = name.nextElementSibling;
+                  if (kind) parts.push(kind);
+                  const boxes = parts.map((part) => part.getBoundingClientRect());
+                  const overlap = boxes.some((a, i) =>
+                    boxes.some(
+                      (b, j) =>
+                        j > i &&
+                        a.left < b.right - 0.5 &&
+                        b.left < a.right - 0.5 &&
+                        a.top < b.bottom - 0.5 &&
+                        b.top < a.bottom - 0.5,
+                    ),
+                  );
+                  return {
+                    shown: name.querySelector("span").textContent,
+                    whole: name.getAttribute("title"),
+                    spoken: name.textContent.includes(name.getAttribute("title")),
+                    overlap,
+                  };
+                }),
               };
             });
             assert.equal(facts.name, bars.summary, `${where} ${scenario.name}: the bar is named by its summary`);
@@ -111,7 +136,17 @@ try {
             assert.ok(facts.distinct, `${where} ${scenario.name}: parts differ in colour`);
             assert.deepEqual(facts.swatches, facts.colours, `${where} ${scenario.name}: swatches match the parts`);
             for (const [i, segment] of bars.segments.entries()) {
-              assert.ok(facts.legend[i].includes(segment.label), `${where}: legend names ${segment.label}`);
+              const row = facts.rows[i];
+              assert.equal(row.whole, segment.label, `${where}: the tooltip has the whole name ${segment.label}`);
+              assert.ok(row.spoken, `${where}: screen readers hear the whole name ${segment.label}`);
+              assert.ok(!row.overlap, `${where}: nothing in the row of ${segment.label} overlaps`);
+              if (row.shown !== segment.label) {
+                // Shortened only in the middle of a dotted name, keeping its last segment.
+                assert.ok(row.shown.includes("…"), `${where}: ${row.shown} is marked as shortened`);
+                assert.ok(segment.label.endsWith(row.shown.split("…")[1]), `${where}: ${row.shown} keeps the end`);
+              }
+              if (viewName === "desktop" && segment.label.length <= 40)
+                assert.equal(row.shown, segment.label, `${where}: ${segment.label} has room and is shown whole`);
               assert.match(facts.legend[i], /\d+%|<1%/, `${where}: legend has a percent`);
             }
             assert.ok(facts.insideCard && facts.wide, `${where} ${scenario.name}: the bar spans the card`);
