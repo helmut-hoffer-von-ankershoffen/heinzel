@@ -214,7 +214,12 @@ class LauncherTransition:
         value = self.record
         expected_kind = "web-launcher-migrate" if action == "migrate" else "web-launcher-retire"
         if value.kind != expected_kind:
-            msg = "Complete the existing web launcher operation using its original install or uninstall command."
+            command = (
+                f"hz ui install --port {value.old['port']}"
+                if value.kind == "web-launcher-migrate"
+                else "hz ui uninstall"
+            )
+            msg = f"A different web launcher change stopped half way. Run `{command}` to finish it first."
             raise HeinzelError(msg)
         expected_gates = {
             str(host_maintenance_gate(self.prefix)),

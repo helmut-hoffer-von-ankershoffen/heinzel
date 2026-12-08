@@ -2328,3 +2328,46 @@ def test_a_failed_update_step_logs_its_failure_with_the_reason(tmp_path, caplog)
     [failed] = [r for r in caplog.records if getattr(r, "outcome", None) == "failed"]
     assert (failed.step, failed.levelname) == ("check", "WARNING")
     assert "offline" in failed.detail
+
+
+def test_an_update_first_finishes_an_interrupted_web_launcher_change(tmp_path):
+    from heinzel.kernel import WebHeadRefresh
+
+    events: list[str] = []
+    web = _web(events, "verified")
+    clock = FakeClock()
+    service = UpdateService(
+        _heads_target(tmp_path, events),
+        FakeReleases("0.4.0"),
+        lifecycle=HandingOverLifecycle(events, version="0.4.0"),
+        web=WebHeadRefresh(refresh=web.refresh, recover=lambda: events.append("web launcher recovered")),
+        clock=clock,
+        sleep=clock.sleep,
+        home=tmp_path,
+    )
+    assert service.update(current="0.2.0").updated
+    assert events[0] == "web launcher recovered"  # before the installation changes anything
+
+
+def test_an_update_refuses_with_the_launcher_command_when_the_change_cannot_finish(tmp_path):
+    from heinzel.kernel import WebHeadRefresh
+
+    events: list[str] = []
+
+    def recover():
+        msg = "The web launcher transition is incomplete (fixture); Retry `hz ui install --port 8737`."
+        raise HeinzelError(msg)
+
+    clock = FakeClock()
+    service = UpdateService(
+        _heads_target(tmp_path, events),
+        FakeReleases("0.4.0"),
+        lifecycle=HandingOverLifecycle(events, version="0.4.0"),
+        web=WebHeadRefresh(refresh=_web(events, "verified").refresh, recover=recover),
+        clock=clock,
+        sleep=clock.sleep,
+        home=tmp_path,
+    )
+    with pytest.raises(HeinzelError, match=r"hz ui install --port 8737"):
+        service.update(current="0.2.0")
+    assert events == []  # nothing was installed or restarted
