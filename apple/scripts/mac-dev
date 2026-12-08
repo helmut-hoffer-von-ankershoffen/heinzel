@@ -69,8 +69,8 @@ start_dev_hz() { # the checkout's own hz in its own HOME; reused while it runs f
     if alive "$pid" && [ "$(recorded "$STATE/dev-hz.worktree")" = "$worktree" ]; then return; fi
     stop_recorded dev-hz
     [ -x "$hz" ] || die "$hz is missing: run \`uv sync\` in $worktree"
-    [ "$web" = vite ] || [ -f "$worktree/src/heinzel/heads/web/static/index.html" ] \
-        || die "the web app is not built in $worktree: run \`make web-build\` there, or use --web vite"
+    [ -f "$worktree/src/heinzel/heads/web/static/index.html" ] \
+        || die "the web app is not built in $worktree: run \`make web-build\` there (hz ui serve needs it)"
     [ -z "$(listener "$DEV_PORT")" ] || die "port $DEV_PORT is in use; set HEINZEL_DEV_PORT"
     mkdir -p "$home"
     : > "$STATE/dev-hz.url"
@@ -95,9 +95,9 @@ start_vite() { # PORT of the backend Vite proxies /api to
     [ -z "$(listener "$VITE_PORT")" ] || die "port $VITE_PORT is in use; set HEINZEL_DEV_VITE_PORT"
     grep -q HZ_VITE_ORIGIN "$worktree/web/vite.config.ts" \
         || say "mac-dev: $worktree/web/vite.config.ts predates HZ_VITE_ORIGIN: pages load, writes are refused (merge main)"
-    (cd "$worktree" && HZ_API_PORT="$1" HZ_VITE_ORIGIN="http://127.0.0.1:$VITE_PORT" nohup uv run --quiet --script \
-        scripts/web_build.py exec vite --host 127.0.0.1 --port "$VITE_PORT" --strictPort \
-        > "$STATE/vite.log" 2>&1 < /dev/null &)
+    (cd "$worktree" && exec env HZ_API_PORT="$1" HZ_VITE_ORIGIN="http://127.0.0.1:$VITE_PORT" nohup uv run --quiet \
+        --script scripts/web_build.py exec vite --host 127.0.0.1 --port "$VITE_PORT" --strictPort) \
+        > "$STATE/vite.log" 2>&1 < /dev/null &
     until pid="$(listener "$VITE_PORT")" && [ -n "$pid" ]; do
         [ "$waited" -lt 900 ] || die "Vite did not listen on $VITE_PORT within 90 s: see $STATE/vite.log"
         sleep 0.1; waited=$((waited + 1))
