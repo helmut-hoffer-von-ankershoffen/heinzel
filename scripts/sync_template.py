@@ -76,6 +76,7 @@ def _without_desktop_recipes(text: str) -> str:
         "desktop-electron-package",
         "test-apple-ci",
         "build-apple-ci",
+        "mac-dev",
         "build-apple-ios-ci",
         "apple-integration-prepare",  # the core's Mac app, built before the timed sessions
         "test-macos-specific",  # the core's notifier, launchd and Finder tests
@@ -208,7 +209,7 @@ def makefile() -> str:
     # Likewise the macOS-specific tests: the notifier, launchd service and Finder code are the core's.
     text = re.sub(r"(?m)^(\.PHONY:.*?) notifier\b", r"\1", text)
     text = re.sub(
-        r"\n(?:notifier|test-apple-ci|build-apple-ci|build-apple-ios-ci|apple-integration-prepare|test-macos-specific|test-macos-smoke)"
+        r"\n(?:notifier|test-apple-ci|build-apple-ci|mac-dev|build-apple-ios-ci|apple-integration-prepare|test-macos-specific|test-macos-smoke)"
         r":.*?\n(?:\t.*\n)+",
         "\n",
         text,

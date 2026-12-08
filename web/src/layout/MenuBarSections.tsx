@@ -177,6 +177,8 @@ function Page({ layout }: { layout: SectionsLayout }) {
   const showCalendar = panel.meetings.includes("calendar");
   const plugins = panel.plugins;
   const hasPlugins = plugins === null ? widgets.entries.length > 0 : plugins.length > 0;
+  const shownWidgets =
+    plugins === null ? widgets.entries.length : widgets.entries.filter((entry) => plugins.includes(entry.id)).length;
   return (
     <div
       className={
@@ -228,10 +230,29 @@ function Page({ layout }: { layout: SectionsLayout }) {
       </div>
       {hasPlugins && (
         <div className="min-w-0">
-          <GlanceSections ids={plugins ?? undefined} onOpen={() => postToHost({ type: "open", path: "/" })} />
+          {shownWidgets > 0 ? (
+            <GlanceSections ids={plugins ?? undefined} onOpen={() => postToHost({ type: "open", path: "/" })} />
+          ) : (
+            <WidgetsReason widgets={widgets} ids={plugins ?? []} />
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+/** The widget column when none of its widgets can be shown: why, never an empty column (owner report of 2026-12-08). */
+export function WidgetsReason({ widgets, ids }: { widgets: ReturnType<typeof useMenuBarWidgets>; ids: string[] }) {
+  const text =
+    widgets.status === "pending"
+      ? t("calendar.widgetsLoading")
+      : widgets.status === "error"
+        ? t("calendar.widgetsFailed", { reason: widgets.error ?? t("calendar.unavailable") })
+        : t("calendar.widgetsMissing", { ids: ids.join(", ") });
+  return (
+    <section aria-label={t("calendar.glance.title")} className="rounded-xl border border-border bg-card p-3 text-sm">
+      <p role="status">{text}</p>
+    </section>
   );
 }
 

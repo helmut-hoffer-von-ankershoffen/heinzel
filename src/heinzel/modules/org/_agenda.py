@@ -29,11 +29,20 @@ from heinzel import (
     StatusItem,
     Window,
 )
-from heinzel.kernel import CalendarSources, Requirement, clean_text, link_problem
+from heinzel.kernel import (
+    CAPABILITIES,
+    CalendarSources,
+    CapabilityView,
+    Requirement,
+    clean_text,
+    declared_unsupported,
+    link_problem,
+)
 from heinzel.modules.org._discovery import local_timezone
 
 CALENDAR = Requirement.parse("calendar:read")
 CALENDAR_WRITE = Requirement.parse("calendar:write")
+SET_LOCATION = "set_working_location"
 LOOKAHEAD_DAYS = 2
 MAX_CALENDARS = 100
 """The window ends at midnight this many days after today: the rest of today and all of tomorrow."""
@@ -196,6 +205,25 @@ class CalendarWeek(BaseModel):
         default=None,
         description="Where the calendar's own web app shows this week and each of its days; none when the adapter "
         "has no web app or doesn't say.",
+    )
+    working_location_editable: bool = Field(
+        default=False,
+        description="Whether the working location of a day can be set here: the bound adapter defines "
+        "`set_working_location` and may write the calendar. Says nothing about the granted sign-in scope.",
+    )
+
+
+def location_editable(view: CapabilityView, adapter: str | None) -> bool:
+    """Whether `adapter`, bound to `calendar` with write, supports `set_working_location`; builds no adapter."""
+    if adapter is None or view.serves(CALENDAR_WRITE) != (adapter, None):
+        return False
+    spec = CAPABILITIES[CALENDAR.capability]
+    return SET_LOCATION in spec.methods and any(
+        found.let.capability == CALENDAR.capability
+        and found.let.adapter == adapter
+        and "write" in found.let.modes
+        and SET_LOCATION not in declared_unsupported(found.let.factory, spec)
+        for found in view.adapters
     )
 
 

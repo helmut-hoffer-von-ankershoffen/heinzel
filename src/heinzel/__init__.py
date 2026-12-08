@@ -274,12 +274,28 @@ from heinzel.kernel import (
     redact_emails,
 )
 from heinzel.kernel._org import CalendarHeinzel, CalendarSpeaker
-from heinzel.kernel._protocols import CALENDAR_CONTRACT, CalendarWeb, Invitee
+from heinzel.kernel._protocols import (
+    CALENDAR_CONTRACT,
+    MAX_NOTES,
+    MAX_PLACE,
+    MAX_ROOMS,
+    CalendarWeb,
+    EventKind,
+    HttpsUrl,
+    Invitee,
+    Withheld,
+    WorkingLocation,
+    WorkingLocationType,
+    is_https_url,
+)
 from heinzel.kernel.look._contributions import ChartStrip, ShareBar, ShareSegment, Sparkline, WidgetView, WidgetViews
 
 __all__ = [
     "AI_MODELS_INTERFACE",
     "CALENDAR_CONTRACT",
+    "MAX_NOTES",
+    "MAX_PLACE",
+    "MAX_ROOMS",
     "RESPONSES",
     "SELF_CONTEXT_LENGTH",
     "SELF_OPTIONS",
@@ -372,6 +388,7 @@ __all__ = [
     "EventCancellation",
     "EventChange",
     "EventDraft",
+    "EventKind",
     "FreeBusy",
     "Gathered",
     "Grant",
@@ -381,6 +398,7 @@ __all__ = [
     "HealthLet",
     "HeinzelError",
     "Homebrew",
+    "HttpsUrl",
     "HzTools",
     "Icon",
     "InfoLet",
@@ -541,12 +559,16 @@ __all__ = [
     "WidgetView",
     "WidgetViews",
     "Window",
+    "Withheld",
+    "WorkingLocation",
+    "WorkingLocationType",
     "__version__",
     "capability_read_schema",
     "captured_source_active",
     "clean_text",
     "draft_reporting_lines",
     "free_busy_people",
+    "is_https_url",
     "plain_addresses",
     "redact_emails",
 ]

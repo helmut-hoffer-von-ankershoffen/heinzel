@@ -544,7 +544,7 @@ enum ConnectionError: LocalizedError {
         case .accessDenied: WorkspaceProblem.denied.detail
         case .unverifiedWorkspace: "The workspace could not confirm its status. Try connecting again."
         case .missingCLI: "Install Heinzel with uvx heinzel@latest, or connect to an existing server."
-        case .startup: "The local Heinzel service could not start. Run hz ui attach in Terminal to see why."
+        case .startup: "The local Heinzel service could not start. Run hz ui status in Terminal: it names the cause and the command that fixes it."
         case .stopped: "The local Heinzel service stopped. Start it again to return to the workspace."
         }
     }
