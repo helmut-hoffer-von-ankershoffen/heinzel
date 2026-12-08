@@ -70,6 +70,7 @@ PASSES = [
     "PASS palette-contrast",
     "PASS page messages",
     "PASS page reopen",
+    "PASS page failures named",
     "PASS header-hit-area",
     "PASS opaque-card-light",
     "PASS opaque-card-dark",

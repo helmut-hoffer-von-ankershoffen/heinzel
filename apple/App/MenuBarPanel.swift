@@ -165,7 +165,7 @@ struct MenuBarPageUnavailable: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             MenuBarNotice(title: "Calendar and widgets unavailable",
-                          detail: reason ?? MenuBarPageHealth.blankReason)
+                          detail: reason ?? MenuBarPageFailure.empty.message)
             HStack(spacing: 8) {
                 Button("Try again", action: retry).buttonStyle(MenuBarButtonStyle(expands: false))
                 Button("Open Heinzel", action: open).buttonStyle(MenuBarButtonStyle(expands: false))
@@ -854,6 +854,8 @@ enum MenuBarPageMessage: Equatable {
     case open(path: String)
     case openURL(URL)
     case attention(act: String)
+    /// The page stopped with a script error (its root error boundary); the error's words.
+    case failed(String)
 
     static let acts: Set<String> = ["late", "extend", "ended", "gonext", "show"]
 
@@ -885,6 +887,9 @@ enum MenuBarPageMessage: Equatable {
         case "attention":
             guard let act = body["act"] as? String, acts.contains(act) else { return nil }
             return .attention(act: act)
+        case "failed":
+            let text = (body["message"] as? String).map { String($0.prefix(300)) } ?? ""
+            return .failed(text.isEmpty ? "unknown error" : text)
         default: return nil
         }
     }
@@ -955,6 +960,11 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
     @ObservationIgnored private var key = ""
     @ObservationIgnored private var loadedAt = Date.distantPast
     @ObservationIgnored private var loading: Task<Void, Never>?
+    /// Seconds a finished load may take to say "ready", and a load to finish; shorter in tests.
+    @ObservationIgnored var readySeconds = 10.0
+    @ObservationIgnored var loadSeconds = MenuBarPageHealth.loadSeconds
+    /// The page's address, asked afresh on every load and "Try again": a restarted Heinzel has a new session token.
+    @ObservationIgnored private var address: (() async -> URL?)?
 
     /// Loads the page for a scope and mode, or keeps the kept one when nothing changed and it is recent.
     func load(scope: String, mode: String, meetings: String, plugins: String,
@@ -969,27 +979,39 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
         MenuBarPageLog.note("load not kept: same \(wanted == key) phase \(phase.rawValue) window \(web?.window != nil) "
             + "drawn \(Int(drawnHeight))")
         key = wanted
+        self.address = address
         health.reset()
+        resolve("load")
+    }
+
+    /// The person's "Try again": the page loaded afresh, at an address asked anew (owner report of 2026-12-08: Try
+    /// again reloaded the old address, whose session token a restarted Heinzel no longer accepts).
+    func retry() {
+        health.reset()
+        guard address != nil else {
+            guard let surface else { key = ""; move(.unavailable, "retry without an address", failure: .noAddress); return }
+            move(.loading, "retry")
+            show(surface)
+            return
+        }
+        resolve("retry")
+    }
+
+    /// Asks for the page's address, then loads it; no address is named, never left loading.
+    private func resolve(_ why: String) {
         loading?.cancel()
-        move(.loading, "load")
+        move(.loading, why)
+        let address = address
         loading = Task { @MainActor in
-            guard let url = await address(), !Task.isCancelled else {
+            guard let url = await address?(), !Task.isCancelled else {
                 if !Task.isCancelled {
                     key = ""
-                    move(.unavailable, "no address", reason: "Heinzel's workspace is not open or not signed in.")
+                    move(.unavailable, "no address", failure: .noAddress)
                 }
                 return
             }
             show(url)
         }
-    }
-
-    /// The person's "Try again": the same page, loaded afresh.
-    func retry() {
-        health.reset()
-        guard let surface else { key = ""; move(.unavailable, "retry without an address", reason: reason); return }
-        move(.loading, "retry")
-        show(surface)
     }
 
     private func show(_ url: URL) {
@@ -1000,12 +1022,24 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
         web = view
         MenuBarPageLog.note("load \(MenuBarPageLog.address(url))")
         view.load(URLRequest(url: url))
+        // A load that never finishes (a hung web process, a page request nobody answers) is named, not left loading.
+        expect(seconds: loadSeconds, .timedOut, "load took too long")
     }
 
-    private func move(_ next: Phase, _ why: String, reason: String? = nil) {
-        MenuBarPageLog.note("phase \(phase.rawValue) -> \(next.rawValue): \(why)\(reason.map { " (\($0))" } ?? "")")
+    /// Names `failure` (after one reload) when the page has not said ready within `seconds`.
+    private func expect(seconds: Double, _ failure: MenuBarPageFailure, _ why: String) {
+        deadline?.cancel()
+        deadline = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, phase == .loading else { return }
+            apply(health.failed(failure), why)
+        }
+    }
+
+    private func move(_ next: Phase, _ why: String, failure: MenuBarPageFailure? = nil) {
+        MenuBarPageLog.note("phase \(phase.rawValue) -> \(next.rawValue): \(why)\(failure.map { " (\($0.message))" } ?? "")")
         phase = next
-        self.reason = next == .unavailable ? (reason ?? MenuBarPageHealth.blankReason) : nil
+        reason = next == .unavailable ? (failure ?? .empty).message : nil
     }
 
     /// On every open and after "ready": the column starts at its top, and a page that draws nothing is loaded again
@@ -1021,8 +1055,8 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
             let probe = MenuBarPageProbe.parse(try? await web.evaluateJavaScript(MenuBarPageProbe.script))
             let column = holder?.bounds.size ?? .zero
             MenuBarPageLog.note("probe column \(Int(column.width))x\(Int(column.height)) reported \(Int(height)) "
-                + (probe.map { "content \(Int($0.contentHeight)) sections \($0.sections) scroll \(Int($0.scrollY))" }
-                    ?? "no answer"))
+                + (probe.map { "content \(Int($0.contentHeight)) sections \($0.sections) scroll \(Int($0.scrollY)) "
+                    + "main \($0.main) text \($0.text) failed \($0.failure ?? "none")" } ?? "no answer"))
             drawnHeight = probe?.drawsSomething == true ? probe?.contentHeight ?? 0 : 0
             apply(health.judge(probe), "probe")
         }
@@ -1032,12 +1066,12 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
         switch verdict {
         case .fine: break
         case .reload:
-            guard let surface else { key = ""; move(.unavailable, why); return }
-            move(.loading, "\(why): reload once")
-            show(surface)
-        case .unavailable(let text):
+            guard surface != nil || address != nil else { key = ""; move(.unavailable, why, failure: .noAddress); return }
+            resolve("\(why): reload once")
+        case .unavailable(let failure):
             key = ""
-            move(.unavailable, why, reason: text)
+            deadline?.cancel()
+            move(.unavailable, why, failure: failure)
         }
     }
 
@@ -1125,10 +1159,11 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
     }
 
     private func failed(_ error: any Error, _ why: String) {
-        let text = (error as NSError).localizedDescription
-        MenuBarPageLog.note("\(why) \(MenuBarPageLog.address(web?.url)): \((error as NSError).domain) \((error as NSError).code) \(text)")
-        key = ""
-        move(.unavailable, why, reason: "Heinzel could not be reached: \(text)")
+        let error = error as NSError
+        MenuBarPageLog.note("\(why) \(MenuBarPageLog.address(web?.url)): \(error.domain) \(error.code) \(error.localizedDescription)")
+        // A load replaced by a newer one (Try again, a reopen) ends as cancelled: not a failure of the page.
+        guard !MenuBarPageHealth.superseded(domain: error.domain, code: error.code) else { return }
+        apply(health.failed(.unreachable(error.localizedDescription)), why)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
@@ -1141,12 +1176,7 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         MenuBarPageLog.note("finished \(MenuBarPageLog.address(webView.url)), ready \(phase == .ready)")
         // A page that loads but never says "ready" (an old or broken app) is named after a while, not left loading.
-        deadline?.cancel()
-        deadline = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(10))
-            guard !Task.isCancelled, phase == .loading else { return }
-            apply(health.judge(nil), "no ready")
-        }
+        if phase == .loading { expect(seconds: readySeconds, .noReady, "no ready") }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -1170,8 +1200,12 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
         guard let parsed = MenuBarPageMessage.parse(body) else { return }
         switch parsed {
         case .ready:
+            deadline?.cancel()
             move(.ready, "page ready")
             verify()
+        case .failed(let text):
+            MenuBarPageLog.note("page error: \(text)")
+            apply(health.failed(.crashed(text)), "page error")
         case .height(let value):
             height = min(max(value, 60), 2000)
             MenuBarPageLog.note("height \(Int(value)) column \(Int(holder?.bounds.width ?? 0))x\(Int(holder?.bounds.height ?? 0))")
