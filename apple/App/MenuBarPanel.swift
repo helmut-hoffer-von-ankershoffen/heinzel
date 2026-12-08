@@ -894,7 +894,24 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
     @ObservationIgnored var attention: (String) -> Void = { _ in }
     @ObservationIgnored var sections: ([MenuBarPluginSection]) -> Void = { _ in }
 
-    @ObservationIgnored let container: NSView = TopPinnedView()
+    /// The holder the column shows now; each window open makes a new one and the kept web view moves into it.
+    @ObservationIgnored private weak var holder: TopPinnedView?
+    /// The content height the last probe measured; 0 until a probe saw the page draw.
+    @ObservationIgnored private(set) var drawnHeight = 0.0
+    /// The window the page's web view is in now; nil before the first load or between windows.
+    var hostWindow: NSWindow? { web?.window }
+
+    /// Measures the page now (the probe's script), for the reopen test and the log.
+    func probeNow() async -> MenuBarPageProbe? {
+        guard let web else { return nil }
+        return MenuBarPageProbe.parse(try? await web.evaluateJavaScript(MenuBarPageProbe.script))
+    }
+
+    /// An image of what the web view draws now; nil when it cannot draw.
+    func snapshotNow() async -> NSImage? {
+        guard let web else { return nil }
+        return try? await web.takeSnapshot(configuration: nil)
+    }
     @ObservationIgnored private var health = MenuBarPageHealth()
     @ObservationIgnored private var probing: Task<Void, Never>?
     @ObservationIgnored private var deadline: Task<Void, Never>?
@@ -908,10 +925,14 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
     func load(scope: String, mode: String, meetings: String, plugins: String,
               address: @escaping () async -> URL?) {
         let wanted = [scope, mode, meetings, plugins].joined(separator: "|")
-        if wanted == key, phase != .unavailable, Date().timeIntervalSince(loadedAt) < 3600 {
+        if MenuBarPageHealth.keepsPage(sameKey: wanted == key, ready: phase == .ready,
+                                       hosted: web?.window != nil, drawnHeight: drawnHeight,
+                                       age: Date().timeIntervalSince(loadedAt)) {
             verify()
             return
         }
+        MenuBarPageLog.note("load not kept: same \(wanted == key) phase \(phase.rawValue) window \(web?.window != nil) "
+            + "drawn \(Int(drawnHeight))")
         key = wanted
         health.reset()
         loading?.cancel()
@@ -939,6 +960,7 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
     private func show(_ url: URL) {
         surface = url
         loadedAt = Date()
+        drawnHeight = 0
         let view = web ?? makeWeb()
         web = view
         MenuBarPageLog.note("load \(MenuBarPageLog.address(url))")
@@ -962,10 +984,11 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
             guard !Task.isCancelled, self.web === web else { return }
             _ = try? await web.evaluateJavaScript("window.scrollTo(0, 0)")
             let probe = MenuBarPageProbe.parse(try? await web.evaluateJavaScript(MenuBarPageProbe.script))
-            let column = container.bounds.size
+            let column = holder?.bounds.size ?? .zero
             MenuBarPageLog.note("probe column \(Int(column.width))x\(Int(column.height)) reported \(Int(height)) "
                 + (probe.map { "content \(Int($0.contentHeight)) sections \($0.sections) scroll \(Int($0.scrollY))" }
                     ?? "no answer"))
+            drawnHeight = probe?.drawsSomething == true ? probe?.contentHeight ?? 0 : 0
             apply(health.judge(probe), "probe")
         }
     }
@@ -994,14 +1017,41 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
         view.allowsBackForwardNavigationGestures = false
         view.allowsMagnification = false
         view.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(view)
-        NSLayoutConstraint.activate([
-            view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            view.topAnchor.constraint(equalTo: container.topAnchor),
-            view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-        ])
+        if let holder { place(view, in: holder) }
         return view
+    }
+
+    /// A window opened the column with a new holder: the kept web view moves in, and once the holder is in a window
+    /// with a size, the page is laid out, redrawn and probed (a re-hosted web view can otherwise draw nothing).
+    func attach(to next: TopPinnedView) {
+        holder = next
+        next.onShown = { [weak self, weak next] in
+            guard let self, let next, self.holder === next else { return }
+            self.shown(in: next)
+        }
+        if let web, web.superview !== next { place(web, in: next) }
+        if next.window != nil, next.bounds.width > 0, next.bounds.height > 0 { shown(in: next) }
+    }
+
+    private func place(_ view: WKWebView, in next: NSView) {
+        view.removeFromSuperview()
+        next.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: next.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: next.trailingAnchor),
+            view.topAnchor.constraint(equalTo: next.topAnchor),
+            view.bottomAnchor.constraint(equalTo: next.bottomAnchor),
+        ])
+    }
+
+    private func shown(in next: TopPinnedView) {
+        guard let web else { return }
+        MenuBarPageLog.note("hosted in window \(next.window?.windowNumber ?? 0) size \(Int(next.bounds.width))x"
+            + "\(Int(next.bounds.height)) phase \(phase.rawValue)")
+        next.layoutSubtreeIfNeeded()
+        web.needsLayout = true
+        web.setNeedsDisplay(web.bounds)
+        verify()
     }
 
     /// Tells the page something (`heinzel:panel`).
@@ -1089,7 +1139,7 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
             verify()
         case .height(let value):
             height = min(max(value, 60), 2000)
-            MenuBarPageLog.note("height \(Int(value)) column \(Int(container.bounds.width))x\(Int(container.bounds.height))")
+            MenuBarPageLog.note("height \(Int(value)) column \(Int(holder?.bounds.width ?? 0))x\(Int(holder?.bounds.height ?? 0))")
         case .openCalendar: openCalendar()
         case .sections(let items): sections(items)
         case .needs(let items): needs = items
@@ -1107,13 +1157,35 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
 /// The page's holder, flipped so the web view is pinned to the column's top whatever its height.
 final class TopPinnedView: NSView {
     override var isFlipped: Bool { true }
+    /// Called once the holder is in a window and has a size, again after every move to another window.
+    var onShown: (() -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        report()
+    }
+
+    override func setFrameSize(_ size: NSSize) {
+        let was = frame.size
+        super.setFrameSize(size)
+        if was.width == 0 || was.height == 0 { report() }
+    }
+
+    private func report() {
+        guard window != nil, bounds.width > 0, bounds.height > 0 else { return }
+        onShown?()
+    }
 }
 
 /// The page, as a view. The kept web view moves in when the window opens.
 struct MenuBarSectionsView: NSViewRepresentable {
     let page: MenuBarSectionsPage
-    func makeNSView(context: Context) -> NSView { page.container }
-    func updateNSView(_ view: NSView, context: Context) {}
+    func makeNSView(context: Context) -> TopPinnedView {
+        let holder = TopPinnedView()
+        page.attach(to: holder)
+        return holder
+    }
+    func updateNSView(_ view: TopPinnedView, context: Context) {}
 }
 
 /// Grey stand-ins for the sections while the page loads for the first time.

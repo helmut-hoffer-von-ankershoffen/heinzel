@@ -68,6 +68,13 @@ struct MenuBarPageHealth: Equatable, Sendable {
     /// The web content process ended (memory pressure, a crash): its view is blank from now on.
     mutating func terminated() -> MenuBarPageVerdict { retry(Self.stoppedReason) }
 
+    /// Whether a window open keeps the loaded page instead of loading it again: only the same page, ready, still in a
+    /// window, that a probe saw draw, and younger than an hour. A web view without a window or with nothing drawn is
+    /// loaded again (owner report of 2026-12-08: a reopened window kept a page that drew nothing).
+    static func keepsPage(sameKey: Bool, ready: Bool, hosted: Bool, drawnHeight: Double, age: TimeInterval) -> Bool {
+        sameKey && ready && hosted && drawnHeight > 0 && age < 3600
+    }
+
     /// A new page (another workspace, mode or section choice) or the person's "Try again" starts afresh.
     mutating func reset() { reloads = 0 }
 

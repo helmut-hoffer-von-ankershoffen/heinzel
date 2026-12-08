@@ -30,6 +30,7 @@ SOURCES = [
     "App/MenuBarContextMenu",
     "App/MenuBarSettings",
     "App/MenuPreferences",
+    "tests/MenuBarPageReopen",
     "tests/MenuBarPanelHarness",
 ]
 SNAPSHOTS = [
@@ -67,6 +68,7 @@ LIGHT_ONLY = ["window-sending", "window-sent", "window-failed"]
 PASSES = [
     "PASS palette-contrast",
     "PASS page messages",
+    "PASS page reopen",
     "PASS opaque-card-light",
     "PASS opaque-card-dark",
     "PASS return-sends",

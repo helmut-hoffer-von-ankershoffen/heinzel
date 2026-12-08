@@ -390,6 +390,7 @@ struct StaticPage: View {
     static func run() {
         assertContrast()
         messages()
+        MenuBarPageReopen.run()
         let suite = UserDefaults(suiteName: "MenuBarPanelHarness.\(UUID())")!
 
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
