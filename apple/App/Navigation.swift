@@ -879,17 +879,28 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             #endif
             switch action {
             case "available": return (SystemAudio.available, nil)
-            case "start":
+            case "start", "resume":
+                // "resume": the page restores system audio chosen before, at start, without a click (5325r).
+                let resume = action == "resume"
+                #if os(iOS)
+                // The iOS picker needs the person's tap every time.
+                if resume { return ("click", nil) }
+                #endif
                 guard SystemAudio.available, nativeAudio == nil,
-                      let window = workspace.window, window.isKeyWindow else { return (false, nil) }
+                      let window = workspace.window, resume || window.isKeyWindow else { return (false, nil) }
                 #if os(iOS)
                 guard window.windowScene?.activationState == .foregroundActive else { return (false, nil) }
+                #endif
+                #if os(macOS)
+                let consent = SystemAudioConsent()
+                let step = consent.step(resume: resume)
+                if step == .awaitClick { return ("click", nil) }
                 #endif
                 let capture = SystemAudio()
                 nativeAudio = capture
                 #if os(macOS)
-                guard await capture.confirm(in: window),
-                      isSelected(), revision == documentRevision, nativeAudio === capture else {
+                let confirmed = step == .capture ? true : await capture.confirm(in: window)
+                guard confirmed, isSelected(), revision == documentRevision, nativeAudio === capture else {
                     if nativeAudio === capture { nativeAudio = nil }
                     return (false, nil)
                 }
@@ -900,6 +911,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     if nativeAudio === capture { nativeAudio = nil }
                     return (false, nil)
                 }
+                #if os(macOS)
+                consent.record()
+                #endif
                 return (capture.sampleRate, nil)
             case "read":
                 return ((nativeAudio as? SystemAudio)?.read() as Any? ?? NSNull(), nil)

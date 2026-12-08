@@ -766,11 +766,73 @@ describe("AudioVisualizer", () => {
     try {
       render(<AudioVisualizer />);
       open();
-      fireEvent.click(await waitFor(() => pane().getByRole("radio", { name: "System audio" })));
+      // A remembered system choice is restored on start without a click (5325r); any other needs the click.
+      if (saved !== "system") fireEvent.click(await waitFor(() => pane().getByRole("radio", { name: "System audio" })));
       await waitFor(() => expect(pane().getByText(/System audio does not work on this computer/)).toBeInTheDocument());
       expect(localStorage.getItem("hz.audio.source")).toBe(expected);
-      expect(captureAudio).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal), true);
+      expect(captureAudio).toHaveBeenCalledExactlyOnceWith(
+        expect.any(AbortSignal),
+        ...(saved === "system" ? [true, true] : [true]),
+      );
       expect(captureMicrophone).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("restores system audio chosen before when the app starts, without a click (5325r)", async () => {
+    localStorage.setItem("hz.audio.source", "system");
+    vi.stubGlobal("heinzelDesktop", { workspaceAudio: false, systemAudio: vi.fn() });
+    vi.mocked(systemAudioAvailable).mockResolvedValue(true);
+    vi.mocked(captureAudio).mockResolvedValueOnce({ ...captured, label: "System audio" });
+    try {
+      render(<AudioVisualizer />);
+      await waitFor(() => expect(captureAudio).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal), true, true));
+      open();
+      await waitFor(() => expect(source("System audio")).toHaveAttribute("aria-checked", "true"));
+      expect(screen.getByRole("status")).toHaveTextContent("system audio");
+      expect(captureMicrophone).not.toHaveBeenCalled();
+      expect(localStorage.getItem("hz.audio.source")).toBe("system");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shows why a restored system audio was refused, once, and keeps the choice for the next click", async () => {
+    localStorage.setItem("hz.audio.source", "system");
+    vi.stubGlobal("heinzelDesktop", { workspaceAudio: false, systemAudio: vi.fn() });
+    vi.mocked(systemAudioAvailable).mockResolvedValue(true);
+    vi.mocked(captureAudio).mockRejectedValueOnce(new DOMException("Denied", "NotAllowedError"));
+    try {
+      render(<AudioVisualizer />);
+      open();
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("System audio was not allowed."));
+      // Never a loop of prompts: one try per start.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(captureAudio).toHaveBeenCalledOnce();
+      expect(localStorage.getItem("hz.audio.source")).toBe("system");
+      expect(pane().getByRole("radio", { name: "System audio" })).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps a remembered system audio choice quietly when the app needs a click first", async () => {
+    localStorage.setItem("hz.audio.source", "system");
+    vi.stubGlobal("heinzelDesktop", { workspaceAudio: false, systemAudio: vi.fn() });
+    vi.mocked(systemAudioAvailable).mockResolvedValue(true);
+    vi.mocked(captureAudio).mockRejectedValueOnce(new Error("System audio starts after you choose it."));
+    try {
+      render(<AudioVisualizer />);
+      open();
+      await waitFor(() => expect(captureAudio).toHaveBeenCalledOnce());
+      await waitFor(() => expect(screen.getByRole("status")).not.toHaveTextContent(/Waiting/));
+      expect(screen.getByRole("status")).not.toHaveTextContent(/not allowed|starts after/);
+      expect(localStorage.getItem("hz.audio.source")).toBe("system");
+      expect(sessionStorage.getItem("hz.audio.nosystem")).toBeNull();
+      expect(pane().getByRole("radio", { name: "System audio" })).toBeVisible();
     } finally {
       vi.unstubAllGlobals();
     }
