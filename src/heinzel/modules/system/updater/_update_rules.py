@@ -10,6 +10,7 @@ __lazy_modules__ = [
 import hashlib
 import json
 import re
+import time
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -222,12 +223,14 @@ def install_message(  # noqa: PLR0913 - report the resolved version and how the 
     channel: str | None,
     explicit_source: bool,
     index_lookup_failed: bool,
+    lookup_failure: str | None = None,
 ) -> str:
     if after == current:
         if target is not None:
             return f"Reinstalled hz {current} from {target}"
         if index_lookup_failed:
-            return f"hz {current} stays installed. The newest stable release could not be checked."
+            why = f": {lookup_failure}" if lookup_failure else "."
+            return f"hz {current} stays installed. The newest stable release could not be checked{why}"
         if latest is not None and Version(latest) > parse_version(current):
             return (
                 f"hz {current} stays installed. The newest stable release is {latest}. uv kept the existing selection."
@@ -236,6 +239,15 @@ def install_message(  # noqa: PLR0913 - report the resolved version and how the 
     if explicit_source:
         return f"Installed hz {after} from {target}; this process is running hz {current}."
     return f"Updated hz {current} → {after}"
+
+
+def rate_limited_lookup(reset: int | None) -> str:
+    """What a person reads when GitHub refused the release lookup for its anonymous request limit, until `reset`.
+
+    The release check never sends a token (ADR 0031), so the only way out is to wait.
+    """
+    when = time.strftime("%H:%M", time.localtime(reset)) if reset else "later"
+    return f"GitHub is rate limiting release checks from this network until {when}. Run `hz system update` again then."
 
 
 def index_preferred_release(pin: CorePin, current: str, latest: str | None, constraints: tuple[str, ...]) -> str | None:
