@@ -1806,30 +1806,22 @@ def test_admission_guard_blocks_another_process_lifecycle_writer(make, bin_dir):
 
 
 def test_external_mutation_lock_prevents_tick_jobs(make, jobs, calls, bin_dir):
+    """Another writer holds the lifecycle lock: a tick runs nothing.
+
+    The writer is a second open file description of the lock in this process, which `flock` treats as another
+    holder; no child interpreter has to start, so a loaded machine can't make it miss the unit timeout.
+    """
+    import fcntl
 
     service = make(jobs, runner=Runner(bin_dir))
     lock_path = service.state_dir / "lifecycle.lock"
     lock_path.parent.mkdir(parents=True)
-    script = (
-        "import fcntl,sys; f=open(sys.argv[1], 'a'); "
-        "fcntl.flock(f,fcntl.LOCK_EX); print('ready',flush=True); sys.stdin.read(1)"
-    )
-    child = subprocess.Popen(
-        [sys.executable, "-c", script, str(lock_path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
-    )
-    try:
-        assert child.stdout is not None
-        assert child.stdout.readline().strip() == "ready"
+    with lock_path.open("a") as writer:
+        fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
         report = service.tick()
-        assert report.locked
-        assert not report.runs
-        assert not calls
-    finally:
-        if child.stdin is not None:
-            child.stdin.close()
-        child.wait(timeout=scaled(5))
-        if child.stdout is not None:
-            child.stdout.close()
+    assert report.locked
+    assert not report.runs
+    assert not calls
 
 
 def test_tick_blocks_mutation_and_pause_remains_available(make, jobs, bin_dir, monkeypatch, tmp_path):
