@@ -172,7 +172,7 @@ async function fixture({ menuBar = false, startupFails = false, failSecondProbe 
       createNetwork: async () => ({ configure: async () => {}, close() {}, authenticate: (_info, callback) => callback() }) }),
     createMediaPlayer: (options) => createMediaPlayer({ ...options, createView: guestView }),
     createBrowserAgent: () => ({}), createCookieImport: () => ({}), withCookieImport: (agents) => agents, createBrowserBridge: () => ({ start: () => events.push("bridge-start"), stop: () => events.push("bridge-stop") }),
-    newBridgeToken: () => "bridge-secret", BRIDGE_TOKEN_ENV: "BRIDGE", createMcpOwner: () => ({ start: async () => false, quit: async () => ({ state: "owned-server-closed" }) }), createOwnedCli: cli,
+    newBridgeToken: () => "bridge-secret", BRIDGE_TOKEN_ENV: "BRIDGE", createMcpOwner: () => ({ start: async () => false, quit: async () => ({ state: "owned-server-closed" }) }), createSelfHeal: () => ({ start() {}, stop() {} }), installedCli: () => "/fixture/hz", createOwnedCli: cli,
     installSignalQuit: () => ({}), createAboutHandler: () => () => {}, createAboutLinkHandler: () => () => {},
     createPublicMediaHandler: () => () => {}, appMenuTemplate, menuLogLine: () => "menu", stopWithReport,
     developmentCli: () => "hz",
