@@ -844,8 +844,7 @@ class Kernel:
         """The bound chat adapter's self channel, for hz's own notices and questions (ADR 0160).
 
         Trusted core code only, like `ai_models`: modules never get the adapter. None when no chat adapter is bound,
-        it can't write, or it serves none of `notify_self`, `ask_self` and `message_person` (ADR 0185). A class-based
-        adapter is built on first use.
+        it can't write, or serves none of `notify_self`, `ask_self`, `message_person` (ADR 0185). Built on first use.
         Kept until the binding changes: a factory-built adapter is built once to see what it serves, not on every call.
 
         Raises:
@@ -865,16 +864,12 @@ class Kernel:
         if name is None or len(providers) != 1 or "write" not in providers[0].let.modes:
             return None
         chat = name
-
-        def build() -> object:
-            return self._capabilities.instance("chat", chat)[1]
-
+        build: Callable[[], object] = lambda: self._capabilities.instance("chat", chat)[1]  # noqa: E731 - one use
         factory = providers[0].let.factory
         unsupported = declared_unsupported(factory if isinstance(factory, type) else build(), CAPABILITIES["chat"])
-        notifies, asks = "notify_self" not in unsupported, "ask_self" not in unsupported
         people = "message_person" in CAPABILITIES["chat"].methods and "message_person" not in unsupported
-        found = SelfChat(adapter=name, notifies=notifies, asks=asks, build=build, people=people)
-        return found if notifies or asks or people else None
+        found = SelfChat(name, "notify_self" not in unsupported, "ask_self" not in unsupported, build, people)
+        return found if found.notifies or found.asks or people else None
 
     def offers_ai_models(self, name: str | None) -> bool:
         """Whether `name` is an installed `ai-models` adapter, so its AI access option runs on hz's own engine."""

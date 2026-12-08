@@ -413,7 +413,7 @@ def attention_send(mail: Mail, to: str, subject: str, text: str) -> str:
     health_feature="attention_countdown",
 )
 def attention_move(calendar: Calendar, event: str, start: datetime | None = None, end: datetime | None = None) -> Event:
-    """Move one occurrence of a meeting you organize to a new start or end; its guests get the calendar's update."""
+    """Move one occurrence of a meeting you organize; its guests get the calendar's usual update."""
     return calendar.update_event(event, EventChange(start=start, end=end))
 
 
