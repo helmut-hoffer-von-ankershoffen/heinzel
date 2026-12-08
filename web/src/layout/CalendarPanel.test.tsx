@@ -320,7 +320,7 @@ it("Refresh aborts the older calendar read, so a stale response never overwrites
   expect(screen.queryByText("Old title")).not.toBeInTheDocument();
 });
 
-it("shows a selected meeting as the first card, with provider, Join, organizer and guests, and goes back to now", async () => {
+it("opens a clicked meeting's details with provider, Join, organizer and guests, and closes back to its row", async () => {
   vi.spyOn(browser, "isLocalServer").mockReturnValue(true);
   mockApi({
     "/api/org/calendar": weekOf([
@@ -335,6 +335,7 @@ it("shows a selected meeting as the first card, with provider, Join, organizer a
           { name: "Ada Lovelace", email: "ada@example.com", response: "accepted" },
         ],
         response: "tentative",
+        description: "Agenda: numbers",
       },
       { ...baseEvent, id: "two", title: "Plain" },
     ]),
@@ -350,17 +351,21 @@ it("shows a selected meeting as the first card, with provider, Join, organizer a
   );
   expect(await screen.findByRole("button", { name: /Plain/ })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Join Zoom meeting" })).toHaveAttribute("href", "https://acme.zoom.us/j/123");
-  await user.click(screen.getByRole("button", { name: /Weekly sync/ }));
-  const card = await screen.findByRole("region", { name: /^Selected/ });
-  expect(within(card).getByRole("heading", { name: "Weekly sync" })).toBeInTheDocument();
-  expect(within(card).getByRole("button", { name: "Join Zoom" })).toBeInTheDocument();
-  expect(within(card).getByText("Organizer").nextSibling).toHaveTextContent("Ada Lovelace");
-  expect(within(card).getByText("Accepted (1)").nextSibling).toHaveTextContent("Ada Lovelace");
-  expect(within(card).getByText("No answer yet (1)").nextSibling).toHaveTextContent("bob@example.com");
-  expect(within(card).getByText("Your answer: Tentative")).toBeInTheDocument();
+  const row = screen.getByRole("button", { name: /Weekly sync/ });
+  await user.click(row);
+  const sheet = await screen.findByRole("dialog", { name: "Weekly sync" });
+  expect(within(sheet).getByRole("button", { name: "Join Zoom" })).toBeInTheDocument();
+  expect(sheet).toHaveTextContent("OrganizerAda Lovelace");
+  expect(within(sheet).getByRole("heading", { name: "Accepted (1)" })).toBeInTheDocument();
+  expect(within(sheet).getByRole("heading", { name: "No answer yet (1)" })).toBeInTheDocument();
+  expect(sheet).toHaveTextContent("bob@example.com");
+  expect(sheet).toHaveTextContent("Your answerTentative");
+  expect(within(sheet).getByRole("region", { name: "Agenda" })).toHaveTextContent("Agenda: numbers");
+  expect(row).toHaveAttribute("aria-pressed", "true");
   await expectAccessible(container);
-  await user.click(within(card).getByRole("button", { name: "Back to now" }));
-  expect(screen.queryByRole("region", { name: /^Selected/ })).not.toBeInTheDocument();
+  await user.click(within(sheet).getByRole("button", { name: "Close details" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await waitFor(() => expect(row).toHaveFocus());
 });
 
 it("leads the bottom row with Turn on background service, in words, while this computer has no reminders", async () => {
@@ -756,7 +761,7 @@ it("opens the join link outside the app and draws no link for a meeting without 
   const plain = (await screen.findByRole("button", { name: /Plain/ })).closest("li") as HTMLElement;
   expect(within(plain).queryByRole("link")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Plain/ }));
-  const bare = await screen.findByRole("region", { name: /^Selected/ });
+  const bare = await screen.findByRole("dialog", { name: "Plain" });
   expect(within(bare).queryByRole("button", { name: /^Join/ })).not.toBeInTheDocument();
 });
 

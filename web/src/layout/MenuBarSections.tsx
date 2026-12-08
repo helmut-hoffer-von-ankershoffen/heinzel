@@ -6,7 +6,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
 import { keys } from "@/api/keys";
-import { CalendarLink, DayWeek, useView, useWeek } from "@/calendar/DayWeek";
+import { CalendarLink, DayWeek, eventKey, useView, useWeek } from "@/calendar/DayWeek";
+import { EventDetail, useEventDetail } from "@/calendar/EventDetail";
 import { GlanceSections } from "@/calendar/GlanceSections";
 import { MeetingCards, MeetingProvider, useMeetingContext } from "@/calendar/MeetingCards";
 import { httpsOnly } from "@/calendar/meetings";
@@ -118,7 +119,7 @@ function Page({ layout }: { layout: SectionsLayout }) {
     plugins: layout.plugins,
   });
   const [offset, setOffset] = useState(0);
-  const [selected, setSelected] = useState<string | null>(null);
+  const detail = useEventDetail<NonNullable<ReturnType<typeof useWeek>["data"]>["events"][number]>();
   const [view, setView] = useView();
   const week = useWeek(offset, panel.shown);
   const widgets = useMenuBarWidgets();
@@ -172,9 +173,6 @@ function Page({ layout }: { layout: SectionsLayout }) {
     // biome-ignore lint/suspicious/noThenProperty: the host message names the answer's own field
     if (cards) postToHost({ type: "meetings", first: cards.first, then: cards.then }); // NOSONAR: the answer's own field
   }, [cards]);
-  const chosen = week.data?.events.find(
-    (event) => JSON.stringify([event.calendar_id ?? null, event.id, event.start]) === selected,
-  );
   const showMeetings = panel.meetings.includes("meetings");
   const showCalendar = panel.meetings.includes("calendar");
   const plugins = panel.plugins;
@@ -188,8 +186,16 @@ function Page({ layout }: { layout: SectionsLayout }) {
       }
     >
       <div className="min-w-0 space-y-4">
-        {showMeetings && (
-          <MeetingCards variant="window" selected={chosen ?? null} onSelectBack={() => setSelected(null)} />
+        {detail.event ? (
+          <EventDetail
+            inline
+            event={detail.event}
+            zone={week.data?.timezone ?? null}
+            webLabel={week.data?.web?.label ?? state?.cards?.web_label}
+            onClose={detail.close}
+          />
+        ) : (
+          showMeetings && <MeetingCards variant="window" />
         )}
         {showCalendar && (
           <section aria-label={t("calendar.title")} className="space-y-1">
@@ -210,8 +216,8 @@ function Page({ layout }: { layout: SectionsLayout }) {
               view={view}
               setView={setView}
               paging={false}
-              selected={selected}
-              onSelect={(event) => setSelected(JSON.stringify([event.calendar_id ?? null, event.id, event.start]))}
+              selected={detail.event ? eventKey(detail.event) : null}
+              onSelect={detail.open}
             />
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
               <span>{selectionText(week.data)}</span>
