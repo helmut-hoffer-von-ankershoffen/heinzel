@@ -5624,7 +5624,7 @@ export interface components {
          * @description Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.
          */
         ActivityOverview: {
-            /** @description CPU time of everything Heinzel runs, by kind: Python, graphics and media, web content, other. */
+            /** @description CPU time of everything Heinzel runs, by kind: Python, Mac app, graphics and media, web content, tools and other, each kind naming its processes. */
             compute?: components["schemas"]["ComputeBreakdown"] | null;
             /** @description The processes, each with the chosen window only. */
             report: components["schemas"]["ActivityReport"];
@@ -7974,11 +7974,16 @@ export interface components {
              */
             cpu_seconds: number;
             /**
+             * Members
+             * @description Its busiest processes, up to twelve, the busiest first.
+             */
+            members?: components["schemas"]["ComputeMember"][];
+            /**
              * Name
-             * @description Python, Graphics and media, Web content or Other.
+             * @description Python, Mac app, Graphics and media, Web content, Tools or Other.
              * @enum {string}
              */
-            name: "Python" | "Graphics and media" | "Web content" | "Other";
+            name: "Python" | "Mac app" | "Graphics and media" | "Web content" | "Tools" | "Other";
             /**
              * Processes
              * @description Processes of this kind now.
@@ -7987,6 +7992,47 @@ export interface components {
             /**
              * Share
              * @description Fraction of all these processes' CPU time, 0 to 1.
+             */
+            share: number;
+        };
+        /**
+         * ComputeMember
+         * @description One process of a family: what it is in words, who started it, and its CPU time in the window.
+         */
+        ComputeMember: {
+            /**
+             * Cpu Percent
+             * @description Percent of one core over the window.
+             */
+            cpu_percent: number;
+            /**
+             * Cpu Seconds
+             * @description CPU time in the window, in seconds.
+             */
+            cpu_seconds: number;
+            /**
+             * Name
+             * @description What it is, e.g. `Heinzel app`, `WebKit networking` or `hz daemon`.
+             */
+            name: string;
+            /**
+             * Parent
+             * @description Who started it or is responsible for it, in words.
+             */
+            parent?: string | null;
+            /**
+             * Pid
+             * @description The process id.
+             */
+            pid: number;
+            /**
+             * Process
+             * @description The process name as the system shows it, e.g. `com.apple.WebKit.Networking`.
+             */
+            process: string;
+            /**
+             * Share
+             * @description Fraction of all Heinzel's CPU time in the window, 0 to 1.
              */
             share: number;
         };
@@ -20787,6 +20833,7 @@ export type SchemaColourDoc = components['schemas']['ColourDoc'];
 export type SchemaCompiledContract = components['schemas']['CompiledContract'];
 export type SchemaComputeBreakdown = components['schemas']['ComputeBreakdown'];
 export type SchemaComputeFamily = components['schemas']['ComputeFamily'];
+export type SchemaComputeMember = components['schemas']['ComputeMember'];
 export type SchemaConfigFileInfo = components['schemas']['ConfigFileInfo'];
 export type SchemaConfigReport = components['schemas']['ConfigReport'];
 export type SchemaConfigRevealed = components['schemas']['ConfigRevealed'];

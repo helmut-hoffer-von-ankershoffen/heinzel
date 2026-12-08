@@ -62,16 +62,50 @@ def _family(breakdown: _compute.ComputeBreakdown, name: str) -> _compute.Compute
 
 def test_each_process_lands_in_its_family():
     rows = _compute.heinzel_rows(_table(_hz_pid()), {_hz_pid()})
-    families = {row.pid: _compute.family_of(row) for row in rows}
+    by_pid = {row.pid: row for row in rows}
+    families = {row.pid: _compute.family_of(row, by_pid.get(row.ppid)) for row in rows}
     assert families == {
         _hz_pid(): "Python",
         700: "Python",
-        701: "Other",
-        800: "Other",
+        701: "Tools",  # git, started by hz
+        800: "Mac app",
         801: "Graphics and media",
         802: "Web content",
-        803: "Other",
+        803: "Web content",  # WebKit networking loads the app's pages
     }
+
+
+def test_every_family_names_its_members_with_their_parent_and_other_holds_only_the_rest():
+    notifier = Row(pid=810, ppid=800, name="Heinzel Notifier", path="/x/Notifier", cpu_seconds=2.0, started=NOW - 5000)
+    gws = Row(pid=702, ppid=_hz_pid(), name="gws", path="/opt/bin/gws", cpu_seconds=4.0, started=NOW - 5000)
+    table = [*_table(_hz_pid()), notifier, gws]
+    breakdown = _compute.breakdown(_compute.History(), table, {_hz_pid(): "hz daemon"}, 300, NOW)
+    named = {family.name: [(m.name, m.parent) for m in family.members] for family in breakdown.families}
+    assert named["Mac app"] == [("Heinzel app", None)]
+    assert named["Tools"] == [("Google Workspace CLI (gws)", "hz daemon"), ("Git (git)", "hz daemon")]
+    assert ("WebKit networking", "Heinzel app") in named["Web content"]
+    assert named["Python"][0] == ("hz daemon", None)
+    assert named["Other"] == [("Heinzel Notifier", "Heinzel app")]
+    member = _family(breakdown, "Tools").members[0]
+    assert (member.process, member.pid) == ("gws", 702)
+    assert member.share == pytest.approx(member.cpu_seconds / sum(f.cpu_seconds for f in breakdown.families), abs=1e-3)
+
+
+def test_the_compute_legend_names_each_familys_busiest_members():
+    gws = Row(pid=702, ppid=_hz_pid(), name="gws", path="/opt/bin/gws", cpu_seconds=4.0, started=NOW - 5000)
+    node = Row(pid=703, ppid=_hz_pid(), name="node", path="/opt/bin/node", cpu_seconds=3.5, started=NOW - 5000)
+    uv = Row(pid=704, ppid=_hz_pid(), name="uv", path="/opt/bin/uv", cpu_seconds=1.0, started=NOW - 5000)
+    table = [*_table(_hz_pid()), gws, node, uv]
+    compute = _compute.breakdown(_compute.History(), table, {_hz_pid(): "hz web"}, 300, NOW)
+    result = _activity.overview(_report(), 300, None).model_copy(update={"compute": compute})
+    views = _activity.widget_for(result)
+    assert isinstance(views, WidgetViews)
+    view = next(view for view in views.views if view.id == "compute")
+    assert isinstance(view.widget, GraphicWidget)
+    assert view.widget.shares is not None
+    details = {segment.label: segment.detail for segment in view.widget.shares.segments}
+    assert details["Tools"] == "Google Workspace CLI (gws), Node (node), Git (git) and 1 more"
+    assert details["Mac app"] == "Heinzel app"
 
 
 def test_webkit_of_safari_and_foreign_python_are_not_heinzels():
@@ -95,7 +129,14 @@ def test_the_window_counts_cpu_time_since_the_baseline():
     assert gpu.cpu_percent == pytest.approx(5.0)
     assert gpu.share + web.share == pytest.approx(1.0)
     assert not breakdown.estimated
-    assert [family.name for family in breakdown.families] == ["Python", "Graphics and media", "Web content", "Other"]
+    assert [family.name for family in breakdown.families] == [
+        "Python",
+        "Mac app",
+        "Graphics and media",
+        "Web content",
+        "Tools",
+        "Other",
+    ]
 
 
 def test_without_a_baseline_the_average_since_start_is_estimated():

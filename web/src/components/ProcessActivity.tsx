@@ -217,15 +217,39 @@ function ComputeTable({ compute }: Readonly<{ compute: Compute }>) {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {families.map((family) => (
-                <tr key={family.name}>
-                  <td className="p-2">{family.name}</td>
+              {families.flatMap((family) => [
+                <tr key={family.name} data-compute-family={family.name}>
+                  <th scope="row" className="p-2 text-left font-medium">
+                    {family.name}
+                  </th>
                   <td className="p-2 text-right whitespace-nowrap tabular-nums">{family.processes}</td>
                   <td className="p-2 text-right whitespace-nowrap tabular-nums @max-md:hidden">{`${family.cpu_seconds.toFixed(1)} s`}</td>
                   <td className="p-2 text-right whitespace-nowrap tabular-nums">{percent(family.cpu_percent)}</td>
                   <td className="p-2 text-right font-semibold whitespace-nowrap tabular-nums">{`${Math.round(family.share * 100)}%`}</td>
-                </tr>
-              ))}
+                </tr>,
+                // Every member by name, who started it, and its own share: "Other" is never a black box.
+                ...(family.members ?? []).map((member) => (
+                  <tr key={`${family.name} ${member.pid}`} data-compute-member="" className="text-muted-foreground">
+                    <td className="py-1.5 pr-2 pl-5 wrap-anywhere">
+                      <span className="text-foreground">{member.name}</span>
+                      {member.process !== member.name && (
+                        <span className="ml-1.5 font-mono text-xs">{member.process}</span>
+                      )}
+                      {member.parent && (
+                        <span className="block text-xs">
+                          {t("processActivity.member.parent", { parent: member.parent })}
+                        </span>
+                      )}
+                    </td>
+                    <td className="p-2 text-right text-xs whitespace-nowrap tabular-nums">
+                      {t("processActivity.pid", { pid: member.pid })}
+                    </td>
+                    <td className="p-2 text-right whitespace-nowrap tabular-nums @max-md:hidden">{`${member.cpu_seconds.toFixed(1)} s`}</td>
+                    <td className="p-2 text-right whitespace-nowrap tabular-nums">{percent(member.cpu_percent)}</td>
+                    <td className="p-2 text-right whitespace-nowrap tabular-nums">{`${Math.round(member.share * 100)}%`}</td>
+                  </tr>
+                )),
+              ])}
             </tbody>
           </table>
         </div>

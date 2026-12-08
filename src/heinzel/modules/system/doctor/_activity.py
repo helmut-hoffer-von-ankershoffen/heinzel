@@ -11,7 +11,7 @@ from rich.table import Table
 from rich.text import Text
 
 from heinzel import Check, GraphicWidget, ListEntry, ListWidget, Navigate, Status, WidgetView, WidgetViews
-from heinzel.modules.system.doctor._compute import ComputeBreakdown
+from heinzel.modules.system.doctor._compute import ComputeBreakdown, ComputeFamily
 from heinzel.services.core._activity import activity_report
 from heinzel.services.core._activity_recorder import label
 from heinzel.spec._activity import (
@@ -58,7 +58,8 @@ class ActivityOverview(BaseModel):
     report: ActivityReport = Field(description="The processes, each with the chosen window only.")
     compute: ComputeBreakdown | None = Field(
         default=None,
-        description="CPU time of everything Heinzel runs, by kind: Python, graphics and media, web content, other.",
+        description="CPU time of everything Heinzel runs, by kind: Python, Mac app, graphics and media, web content, "
+        "tools and other, each kind naming its processes.",
     )
 
 
@@ -190,7 +191,7 @@ def render(result: ActivityOverview) -> RenderableType:
 
 
 def _compute_table(compute: ComputeBreakdown) -> Table:
-    """Python, graphics and media, web content and other: processes, CPU time and share in the window."""
+    """Each kind of process and every member it names: processes, CPU time and share in the window."""
     title = f"Compute by kind, last {span(compute.window)}" + (" (estimated)" if compute.estimated else "")
     table = Table(title=title, title_justify="left")
     for column in ("Kind", "Processes", "CPU time", "CPU", "Share"):
@@ -203,6 +204,15 @@ def _compute_table(compute: ComputeBreakdown) -> Table:
             percent(family.cpu_percent),
             f"{family.share * 100:.0f}%",
         )
+        for member in family.members:
+            by = f", from {member.parent}" if member.parent else ""
+            table.add_row(
+                Text(f"  {member.name}{by}", style="dim"),
+                "",
+                f"{member.cpu_seconds:.1f} s",
+                percent(member.cpu_percent),
+                f"{member.share * 100:.0f}%",
+            )
     return table
 
 
@@ -213,10 +223,7 @@ def _compute_view(compute: ComputeBreakdown) -> WidgetView | None:
         return None
     total = sum(family.cpu_percent for family in compute.families)
     value, caption = _cores(total)
-    segments = [
-        ShareSegment(label=family.name, share=family.share, detail=f"{family.processes} processes")
-        for family in families
-    ]
+    segments = [ShareSegment(label=family.name, share=family.share, detail=_members(family)) for family in families]
     words = ", ".join(f"{family.name} {family.share * 100:.0f}%" for family in families)
     graphic = GraphicWidget(
         label=_clip(f"Everything Heinzel runs, over {span(compute.window)}"),
@@ -228,6 +235,16 @@ def _compute_view(compute: ComputeBreakdown) -> WidgetView | None:
         tone="neutral",
     )
     return WidgetView(id="compute", label="Compute by kind", widget=graphic, detail=Navigate(path=COMPUTE_DETAIL))
+
+
+def _members(family: ComputeFamily) -> str:
+    """What a family holds, its busiest three by name: `Heinzel app`, `gws, node and 2 more`; else its count."""
+    names = list(dict.fromkeys(member.name for member in family.members))
+    if not names:
+        return f"{family.processes} processes" if family.processes != 1 else "1 process"
+    top = ", ".join(names[:3])
+    more = family.processes - min(3, len(names))
+    return _clip(top + (f" and {more} more" if more > 0 else ""))
 
 
 def _facts_line(process: ProcessActivity) -> str:

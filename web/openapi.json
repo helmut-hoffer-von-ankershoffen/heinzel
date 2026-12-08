@@ -903,7 +903,7 @@
                 "type": "null"
               }
             ],
-            "description": "CPU time of everything Heinzel runs, by kind: Python, graphics and media, web content, other."
+            "description": "CPU time of everything Heinzel runs, by kind: Python, Mac app, graphics and media, web content, tools and other, each kind naming its processes."
           },
           "report": {
             "$ref": "#/components/schemas/ActivityReport",
@@ -5022,12 +5022,22 @@
             "title": "Cpu Seconds",
             "type": "number"
           },
+          "members": {
+            "description": "Its busiest processes, up to twelve, the busiest first.",
+            "items": {
+              "$ref": "#/components/schemas/ComputeMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
           "name": {
-            "description": "Python, Graphics and media, Web content or Other.",
+            "description": "Python, Mac app, Graphics and media, Web content, Tools or Other.",
             "enum": [
               "Python",
+              "Mac app",
               "Graphics and media",
               "Web content",
+              "Tools",
               "Other"
             ],
             "title": "Name",
@@ -5055,6 +5065,68 @@
           "share"
         ],
         "title": "ComputeFamily",
+        "type": "object"
+      },
+      "ComputeMember": {
+        "description": "One process of a family: what it is in words, who started it, and its CPU time in the window.",
+        "properties": {
+          "cpu_percent": {
+            "description": "Percent of one core over the window.",
+            "minimum": 0.0,
+            "title": "Cpu Percent",
+            "type": "number"
+          },
+          "cpu_seconds": {
+            "description": "CPU time in the window, in seconds.",
+            "minimum": 0.0,
+            "title": "Cpu Seconds",
+            "type": "number"
+          },
+          "name": {
+            "description": "What it is, e.g. `Heinzel app`, `WebKit networking` or `hz daemon`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who started it or is responsible for it, in words.",
+            "title": "Parent"
+          },
+          "pid": {
+            "description": "The process id.",
+            "exclusiveMinimum": 0.0,
+            "title": "Pid",
+            "type": "integer"
+          },
+          "process": {
+            "description": "The process name as the system shows it, e.g. `com.apple.WebKit.Networking`.",
+            "title": "Process",
+            "type": "string"
+          },
+          "share": {
+            "description": "Fraction of all Heinzel's CPU time in the window, 0 to 1.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "process",
+          "pid",
+          "cpu_seconds",
+          "cpu_percent",
+          "share"
+        ],
+        "title": "ComputeMember",
         "type": "object"
       },
       "ConfigFileInfo": {

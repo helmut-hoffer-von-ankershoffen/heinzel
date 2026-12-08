@@ -129,6 +129,42 @@ describe("Doctor process activity page", () => {
     families: [
       { name: "Python", processes: 3, cpu_seconds: 51.2, cpu_percent: 17.1, share: 0.8 },
       { name: "Web content", processes: 2, cpu_seconds: 12.8, cpu_percent: 4.3, share: 0.2 },
+      {
+        name: "Other",
+        processes: 1,
+        cpu_seconds: 2,
+        cpu_percent: 0.7,
+        share: 0.03,
+        members: [
+          {
+            name: "Heinzel Notifier",
+            process: "Heinzel Notifier",
+            pid: 810,
+            parent: "Heinzel app",
+            cpu_seconds: 2,
+            cpu_percent: 0.7,
+            share: 0.03,
+          },
+        ],
+      },
+      {
+        name: "Tools",
+        processes: 1,
+        cpu_seconds: 4,
+        cpu_percent: 1.3,
+        share: 0.06,
+        members: [
+          {
+            name: "Google Workspace CLI (gws)",
+            process: "gws",
+            pid: 702,
+            parent: "hz daemon",
+            cpu_seconds: 4,
+            cpu_percent: 1.3,
+            share: 0.06,
+          },
+        ],
+      },
     ],
   };
   const long = bucket("internal", "hz modules.system.doctor.activity.sampler.reader", null, 1, 0.05);
@@ -159,6 +195,13 @@ describe("Doctor process activity page", () => {
     expect(kinds).toHaveAttribute("id", "compute");
     expect(within(kinds).getByText("Web content")).toBeInTheDocument();
     expect(within(kinds).getByText("51.2 s")).toBeInTheDocument();
+    // Each family names its members and who started them; Other is no black box.
+    const gws = within(kinds).getByText("Google Workspace CLI (gws)").closest("tr") as HTMLElement;
+    expect(within(gws).getByText("gws")).toBeInTheDocument();
+    expect(within(gws).getByText("from hz daemon")).toBeInTheDocument();
+    expect(within(gws).getByText("pid 702")).toBeInTheDocument();
+    const notifier = within(kinds).getByText("Heinzel Notifier").closest("tr") as HTMLElement;
+    expect(within(notifier).getByText("from Heinzel app")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "All checks" })).toBeInTheDocument();
     // Opened from the card's compute view, the page starts at compute by kind.
     expect(scrolled.mock.contexts[0]).toBe(kinds);

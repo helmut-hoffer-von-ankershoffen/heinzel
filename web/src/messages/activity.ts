@@ -47,6 +47,7 @@ export const activity = {
   "processActivity.column.cpuTime": "CPU time",
   "processActivity.core": "core",
   "processActivity.compute": "Compute by kind",
+  "processActivity.member.parent": "from {parent}",
   "processActivity.computeEstimated": "Compute by kind (estimated)",
   "processActivity.computeNone": "No CPU time of the processes Heinzel runs in this window.",
   "processActivity.kind.job": "scheduled job",

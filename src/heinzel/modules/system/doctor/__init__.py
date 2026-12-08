@@ -176,7 +176,7 @@ def activity(
         raise HeinzelError(msg)
     report = _activity.read_report(settings.state_dir)
     result = _activity.overview(report, next(w for w in WINDOWS if w == window), pid)
-    roots = {process.facts.pid for process in report.processes}
+    roots = {process.facts.pid: f"hz {process.facts.role}" for process in report.processes}
     return result.model_copy(update={"compute": _compute.current(roots, window)})
 
 
