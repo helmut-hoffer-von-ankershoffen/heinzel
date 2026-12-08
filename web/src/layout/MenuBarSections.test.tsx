@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURES } from "@/calendar/fixtures";
 import { mockApi } from "@/test/render";
+import { MenuBarBoundary } from "./MenuBarBoundary";
 import { MenuBarSections, menuBarLayout } from "./MenuBarSections";
 
 const posted: Record<string, unknown>[] = [];
@@ -223,5 +224,48 @@ describe("never an empty column (owner report of 2026-12-08)", () => {
       await vi.advanceTimersByTimeAsync(21_000);
     });
     expect(screen.getByText("Meetings unavailable: Heinzel did not answer in time. Trying again.")).toBeInTheDocument();
+  });
+});
+
+// Owner report of 2026-12-08 (0.9.77, "The calendar and widgets did not draw"): one exception while rendering, after
+// the page said ready, unmounted the whole page, and the host could only say that nothing drew.
+describe("a part that fails while drawing", () => {
+  it("keeps the other parts and names the failed one when the week comes without events", async () => {
+    answers({ "/api/org/calendar": { ...week, events: null } });
+    mount();
+    expect(await screen.findByRole("region", { name: /^Now/ })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "World clock" })).toBeInTheDocument();
+    expect(posted.filter((message) => message.type === "failed")).toEqual([]);
+  });
+
+  it("says which part failed and why, in that part's place", async () => {
+    const Broken = () => {
+      throw new TypeError("null is not an object");
+    };
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    render(
+      <MenuBarBoundary name="Calendar">
+        <Broken />
+      </MenuBarBoundary>,
+    );
+    expect(screen.getByRole("region", { name: "Calendar" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Calendar could not be shown: TypeError: null is not an object",
+    );
+    expect(posted.filter((message) => message.type === "failed")).toEqual([]);
+  });
+
+  it("tells the host when the whole page fails, so its card names the error", () => {
+    const Broken = () => {
+      throw new Error("boom");
+    };
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { container } = render(
+      <MenuBarBoundary name="Heinzel" report main>
+        <Broken />
+      </MenuBarBoundary>,
+    );
+    expect(container.querySelector("main section[data-failed]")).not.toBeNull();
+    expect(posted.filter((message) => message.type === "failed")).toEqual([{ type: "failed", message: "Error: boom" }]);
   });
 });

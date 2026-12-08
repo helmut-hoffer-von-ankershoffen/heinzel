@@ -347,4 +347,6 @@ export const calendar = {
   "calendar.needs.changed": "The terms changed. Open the chat to review.",
   "calendar.window.openInApp": "Open calendar in app",
   "calendar.window.label": "Meetings and calendar",
+  "calendar.window.meetings": "Meetings",
+  "calendar.window.partFailed": "{part} could not be shown: {reason}",
 } as const;
