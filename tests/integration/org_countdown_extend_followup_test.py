@@ -27,6 +27,7 @@ from heinzel import (
 )
 from heinzel.modules import org
 from heinzel.modules.org._attention_service import FEATURE
+from heinzel.testing import scaled
 from heinzel.testing.transports import WebHarness
 
 pytestmark = pytest.mark.integration
@@ -160,7 +161,7 @@ def extend(client: TestClient, started: list[threading.Thread]) -> dict[str, obj
     act = {"id": countdown["id"], "rev": countdown["rev"], "act": "extend", "minutes": 10}
     answer = client.post(ACT, headers=AUTH, json={"body": json.dumps(act)}).json()
     for thread in started:
-        thread.join(timeout=10)
+        thread.join(timeout=scaled(10))
     return answer
 
 
