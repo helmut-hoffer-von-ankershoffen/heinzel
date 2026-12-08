@@ -55,7 +55,7 @@ export { spectrumLevel } from "./aurora";
 /**
  * What the person last chose to listen to; "off" is remembered too, so nothing resumes until they pick a source.
  * "system" is offered only when the native host reports it can capture system audio; it is an extra opt-in,
- * never the default.
+ * never the default. Once chosen, the app restores it on its next start without a click (5325r).
  */
 type Source = "off" | "mic" | "tab" | "system";
 type Listening = Exclude<Source, "off">;
@@ -201,7 +201,7 @@ export function AudioVisualizer({
   const [sharing, setSharing] = useState(canShareAudio);
   /**
    * Whether the native host supports system audio: null while it is asked. Workspace audio stays the default
-   * source; where system capture exists, it is an explicit choice, consented each time.
+   * source; where system capture exists, it is an explicit choice; the Mac app keeps that yes across starts.
    */
   const [system, setSystem] = useState<boolean | null>(() => (hasDesktopAudio() ? null : false));
   const systemOffered = system === true;
@@ -254,7 +254,7 @@ export function AudioVisualizer({
    * new one is granted, so a cancelled or refused prompt leaves the old source playing.
    */
   const start = useCallback(
-    async (kind: Listening) => {
+    async (kind: Listening, resume = false) => {
       const revision = ++generation.current;
       request.current?.abort();
       const controller = new AbortController();
@@ -264,7 +264,9 @@ export function AudioVisualizer({
       try {
         const captured = await (kind === "mic"
           ? captureMicrophone(controller.signal)
-          : captureAudio(controller.signal, kind === "system"));
+          : resume
+            ? captureAudio(controller.signal, true, true)
+            : captureAudio(controller.signal, kind === "system"));
         if (generation.current !== revision || controller.signal.aborted) {
           captured.stop();
           return;
@@ -281,6 +283,10 @@ export function AudioVisualizer({
       } catch (error) {
         if (generation.current !== revision) return;
         setRequesting(null);
+        // A restore the app cannot do without a click (no earlier yes: AwaitingClick; an older app without "resume")
+        // keeps the choice and says nothing: the pane and the prompt still offer it. A refusal, by the person or the
+        // OS, shows its reason below, once.
+        if (resume && !(error instanceof DOMException)) return;
         if (kind === "tab" && unsupported(error)) {
           // The person may choose another source explicitly.
           markUnshared();
@@ -367,6 +373,14 @@ export function AudioVisualizer({
       for (const track of tracks) track.removeEventListener("ended", ended);
     };
   }, [session, stop]);
+  // System audio chosen before listens again when the app starts, without a click and once per page: a refusal
+  // shows its reason and is not asked again until the person chooses it (5325r).
+  useEffect(() => {
+    if (!enabled || !settings.master || !systemOffered || session || requesting) return;
+    if (remembered !== "system" || resumed.current) return;
+    resumed.current = true;
+    void start("system", true);
+  }, [enabled, settings.master, systemOffered, session, requesting, remembered, start]);
   // A microphone the person already allowed and chose before listens again without another question.
   const framed = own.mode === "frame";
   // Resume at most once per page and only before a new source is chosen.

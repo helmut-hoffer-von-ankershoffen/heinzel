@@ -1371,15 +1371,46 @@ export type MenuBarWidget = SchemaWidgetEntry & {
 };
 
 /** Every widget that declares `menu_bar`, in the order the workspace gives; `updatedAt` is the list's read time. */
-export function useMenuBarWidgets(): { entries: MenuBarWidget[]; updatedAt: number } {
+/** How long the widget list may take before the menu bar says so instead of waiting (owner report of 2026-12-08). */
+export const WIDGETS_TIMEOUT = 20_000;
+
+/** The widget list, or an error once it took longer than `WIDGETS_TIMEOUT`. */
+function widgetsInTime(): Promise<ContributionEntries> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(t("calendar.widgetsLate"))), WIDGETS_TIMEOUT);
+    fetchers.widgets().then(
+      (entries) => {
+        window.clearTimeout(timer);
+        resolve(entries);
+      },
+      (error: unknown) => {
+        window.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+export function useMenuBarWidgets(): {
+  entries: MenuBarWidget[];
+  updatedAt: number;
+  /** pending until the first answer; error with `error` when the list could not be read (or was late). */
+  status: "pending" | "error" | "success";
+  error: string | null;
+} {
   const list = useQuery<ContributionEntries>({
     queryKey: keys.ui.widgets,
-    queryFn: () => fetchers.widgets(),
+    queryFn: widgetsInTime,
     refetchInterval: LIST,
     retry: false,
   });
   const all = (list.data ?? []) as MenuBarWidget[];
-  return { entries: all.filter((entry) => Boolean(entry.menu_bar)), updatedAt: list.dataUpdatedAt };
+  return {
+    entries: all.filter((entry) => Boolean(entry.menu_bar)),
+    updatedAt: list.dataUpdatedAt,
+    status: list.data ? "success" : list.status,
+    error: list.error ? list.error.message || String(list.error) : null,
+  };
 }
 
 /** One menu bar widget's body, asked again at its own refresh, with its view switcher and buttons as on Today. */

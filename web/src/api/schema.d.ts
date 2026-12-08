@@ -2068,6 +2068,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/org/calendar-working-location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set where you work on one day: at home, in an office or at a place you name.
+         * @description Set where you work on one day: at home, in an office or at a place you name.
+         *
+         *     Raises:
+         *         HeinzelError: If a custom place has no name.
+         */
+        post: operations["org_calendar_working_location"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/org/meetings": {
         parameters: {
             query?: never;
@@ -6519,6 +6542,12 @@ export interface components {
             warnings?: string[];
             /** @description Where the calendar's own web app shows this week and each of its days; none when the adapter has no web app or doesn't say. */
             web?: components["schemas"]["CalendarWeb"] | null;
+            /**
+             * Working Location Editable
+             * @description Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar. Says nothing about the granted sign-in scope.
+             * @default false
+             */
+            working_location_editable: boolean;
         };
         /**
          * CalendarWeekEvent
@@ -6541,6 +6570,16 @@ export interface components {
              * @description Source calendar id, when reading several calendars.
              */
             calendar_id?: string | null;
+            /**
+             * Color
+             * @description The color the user gave this entry, as sRGB hex `#rrggbb` in lower case; the connector resolves the vendor's color ids. None keeps the calendar's own look; anything that isn't such a color counts as none.
+             */
+            color?: string | null;
+            /**
+             * Color Label
+             * @description The name of that color or of the label it stands for, one line of at most 100 characters; none without one.
+             */
+            color_label?: string | null;
             /**
              * Conference Id
              * @description Identifier of the conference it is held in, in the meeting tool's notation (a Zoom meeting number taken from the conferencing data, location or description; a Meet code), so that the `Meeting` with the same `conference_id` and an overlapping time is this event's meeting; none without conferencing.
@@ -6630,6 +6669,8 @@ export interface components {
              * @description Fields the connector left out on purpose, so a window can say so (contract 2).
              */
             withheld?: ("description" | "attendees" | "location" | "rooms" | "conference")[];
+            /** @description Where the user works during this entry's span (home, office or a named place); only on kind `working_location`, and none when the vendor doesn't say. */
+            working_location?: components["schemas"]["WorkingLocation"] | null;
         };
         /**
          * CalendarWeekSelection
@@ -9685,6 +9726,16 @@ export interface components {
              */
             attendees?: components["schemas"]["Invitee"][];
             /**
+             * Color
+             * @description The color the user gave this entry, as sRGB hex `#rrggbb` in lower case; the connector resolves the vendor's color ids. None keeps the calendar's own look; anything that isn't such a color counts as none.
+             */
+            color?: string | null;
+            /**
+             * Color Label
+             * @description The name of that color or of the label it stands for, one line of at most 100 characters; none without one.
+             */
+            color_label?: string | null;
+            /**
              * Conference Id
              * @description Identifier of the conference it is held in, in the meeting tool's notation (a Zoom meeting number taken from the conferencing data, location or description; a Meet code), so that the `Meeting` with the same `conference_id` and an overlapping time is this event's meeting; none without conferencing.
              */
@@ -9773,6 +9824,8 @@ export interface components {
              * @description Fields the connector left out on purpose, so a window can say so (contract 2).
              */
             withheld?: ("description" | "attendees" | "location" | "rooms" | "conference")[];
+            /** @description Where the user works during this entry's span (home, office or a named place); only on kind `working_location`, and none when the vendor doesn't say. */
+            working_location?: components["schemas"]["WorkingLocation"] | null;
         };
         /**
          * ExpertMode
@@ -19543,6 +19596,26 @@ export interface components {
             widget: components["schemas"]["CardWidget"] | components["schemas"]["ListWidget"] | components["schemas"]["MetricWidget"] | components["schemas"]["ProgressWidget"] | components["schemas"]["GraphicWidget"] | components["schemas"]["ChartWidget"];
         };
         /**
+         * WorkingLocation
+         * @description Where the user works for a span of time: at home, in an office, or somewhere else they name.
+         *
+         *     On an `Event` of kind `working_location` its span is the event's `start` and `end`; at most one applies at a time.
+         *     `Calendar.set_working_location` takes one for a whole day.
+         */
+        WorkingLocation: {
+            /**
+             * Label
+             * @description The office's or the place's name as the user sees it, one line of at most 100 characters; none for home, and optional for an office.
+             */
+            label?: string | null;
+            /**
+             * Type
+             * @description `home`, `office` (a building the organization knows) or `custom` (a place the user names).
+             * @enum {string}
+             */
+            type: "home" | "office" | "custom";
+        };
+        /**
          * WorkspaceDaemonVersion
          * @description The daemon's last verified tick, distinct from a currently running process.
          */
@@ -20587,6 +20660,26 @@ export interface components {
         org_calendar_selection_Input: {
             selection: components["schemas"]["CalendarWeekSelection"];
         };
+        /** org_calendar_working_location_Input */
+        org_calendar_working_location_Input: {
+            /**
+             * Day
+             * Format: date
+             * @description The day, in your time zone.
+             */
+            day: string;
+            /**
+             * Label
+             * @description The office's or the place's name; none for home.
+             */
+            label?: string | null;
+            /**
+             * Type
+             * @description Home, an office, or a place you name.
+             * @enum {string}
+             */
+            type: "home" | "office" | "custom";
+        };
         /** system_claude_acknowledge_Input */
         system_claude_acknowledge_Input: {
             /**
@@ -21159,6 +21252,7 @@ export type SchemaWeek = components['schemas']['Week'];
 export type SchemaWidgetAction = components['schemas']['WidgetAction'];
 export type SchemaWidgetEntry = components['schemas']['WidgetEntry'];
 export type SchemaWidgetView = components['schemas']['WidgetView'];
+export type SchemaWorkingLocation = components['schemas']['WorkingLocation'];
 export type SchemaWorkspaceDaemonVersion = components['schemas']['WorkspaceDaemonVersion'];
 export type SchemaWorkspaceInstalledVersion = components['schemas']['WorkspaceInstalledVersion'];
 export type SchemaWorkspaceMachine = components['schemas']['WorkspaceMachine'];
@@ -21210,6 +21304,7 @@ export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_sh
 export type SchemaOrgAttentionWebActInput = components['schemas']['org_attention_web_act_Input'];
 export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
 export type SchemaOrgCalendarSelectionInput = components['schemas']['org_calendar_selection_Input'];
+export type SchemaOrgCalendarWorkingLocationInput = components['schemas']['org_calendar_working_location_Input'];
 export type SchemaSystemClaudeAcknowledgeInput = components['schemas']['system_claude_acknowledge_Input'];
 export type SchemaSystemClaudeDisableInput = components['schemas']['system_claude_disable_Input'];
 export type SchemaSystemClaudeEnableInput = components['schemas']['system_claude_enable_Input'];
@@ -24465,6 +24560,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarWeek"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_calendar_working_location: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["org_calendar_working_location_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
                 };
             };
             /** @description Validation Error */

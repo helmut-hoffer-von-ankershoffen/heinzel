@@ -4,7 +4,7 @@ import importlib.util
 import pickle
 import runpy
 import sys
-from typing import get_type_hints
+from typing import get_origin, get_type_hints
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -26,8 +26,8 @@ def test_public_identity_schema_pickle_and_runtime_annotations(leaf):
         contract = getattr(leaf, name)
         assert getattr(facade, name) is contract
         assert getattr(heinzel, name) is contract
-        if not isinstance(contract, type):  # a limit such as `SELF_OPTIONS`: one value at every path, no identity
-            assert isinstance(contract, int), name
+        if not isinstance(contract, type):  # a limit such as `SELF_OPTIONS`, a type alias or a function
+            assert isinstance(contract, int) or callable(contract) or get_origin(contract) is not None, name
             continue
         assert contract.__module__ == facade.__name__
         assert contract.__qualname__ == name
@@ -55,7 +55,12 @@ def test_fresh_leaf_reuses_historical_resident_before_building_dependents(leaf, 
     monkeypatch.setitem(sys.modules, facade.__name__, resident)
     fresh = runpy.run_path(leaf.__file__)
     for name in leaf.__all__:
-        assert fresh[name] is getattr(resident, name)
+        if isinstance(fresh[name], int):  # a limit: equal at every path, no identity
+            assert fresh[name] == getattr(resident, name)
+        elif not isinstance(fresh[name], type):  # an alias or a function is rebuilt at each path, no identity
+            assert callable(fresh[name]) or get_origin(fresh[name]) is not None
+        else:
+            assert fresh[name] is getattr(resident, name)
     registered = runpy.run_path(capabilities.__file__)["CAPABILITIES"]
     for capability, name in PROVIDERS.items():
         assert registered[capability].protocol is getattr(resident, name)

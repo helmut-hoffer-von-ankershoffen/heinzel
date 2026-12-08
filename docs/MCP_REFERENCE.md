@@ -1567,7 +1567,7 @@ Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null,
 
 Show a week from your selected calendars (all by default; `selection` overrides for this read).
 
-Module `org`. Read-only. Result: `CalendarWeek {timezone: string \| null, since: string, until: string, events: list[CalendarWeekEvent], calendars: list[CalendarSource] \| null, adapter: string \| null, excluded: list[string], warnings: list[string], problem: string \| null, fix: string \| null, web: CalendarWeb \| null}`.
+Module `org`. Read-only. Result: `CalendarWeek {timezone: string \| null, since: string, until: string, events: list[CalendarWeekEvent], calendars: list[CalendarSource] \| null, adapter: string \| null, excluded: list[string], warnings: list[string], problem: string \| null, fix: string \| null, web: CalendarWeb \| null, working_location_editable: boolean}`.
 
 ```json
 {
