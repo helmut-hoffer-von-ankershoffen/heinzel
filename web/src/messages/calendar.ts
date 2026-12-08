@@ -250,8 +250,6 @@ export const calendar = {
   "calendar.card.then": "Then \u00b7 {time} \u00b7 {when}",
   "calendar.card.thenRight": "Then \u00b7 right after this",
   "calendar.card.thenOverlap": "Then \u00b7 starts in {span}, while this one runs",
-  "calendar.card.selected": "Selected \u00b7 {when}",
-  "calendar.card.backToNow": "Back to now",
   "calendar.card.nothing": "Nothing until the end of tomorrow.",
   "calendar.card.endsIn": "ends in {span}",
   "calendar.card.nextStartsAtEnd": "The next one starts when this ends.",

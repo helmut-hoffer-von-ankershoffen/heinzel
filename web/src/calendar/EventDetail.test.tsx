@@ -37,6 +37,30 @@ const show = (shown: CardEvent, onClose = () => undefined) =>
     </div>,
   );
 
+/** A row that opens the sheet, as the panel's rows do. */
+function Harness() {
+  const detail = useEventDetail<CardEvent>();
+  const [closed, setClosed] = useState(0);
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => detail.open(event)}>
+        Row
+      </button>
+      <span>closed {closed}</span>
+      {detail.event && (
+        <EventDetail
+          event={detail.event}
+          zone="UTC"
+          onClose={() => {
+            detail.close();
+            setClosed((count) => count + 1);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 describe("EventDetail", () => {
   it("shows every field the event carries, the guests grouped with counts", async () => {
     const { container } = show(event);
@@ -94,28 +118,6 @@ describe("EventDetail", () => {
       step(0);
       return 0;
     });
-    function Harness() {
-      const detail = useEventDetail<CardEvent>();
-      const [closed, setClosed] = useState(0);
-      return (
-        <div className="relative">
-          <button type="button" onClick={() => detail.open(event)}>
-            Row
-          </button>
-          <span>closed {closed}</span>
-          {detail.event && (
-            <EventDetail
-              event={detail.event}
-              zone="UTC"
-              onClose={() => {
-                detail.close();
-                setClosed((count) => count + 1);
-              }}
-            />
-          )}
-        </div>
-      );
-    }
     render(<Harness />);
     const row = screen.getByRole("button", { name: "Row" });
     row.focus();

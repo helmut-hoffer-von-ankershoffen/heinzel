@@ -9,7 +9,16 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { conferenceLink } from "@/lib/conferenceLink";
 import { cn } from "@/lib/utils";
-import { type Field, type GuestGroup, guestCount, guestGroups, linkPieces, timeSpan, withheldFields, zoneName } from "./eventDetailModel";
+import {
+  type Field,
+  type GuestGroup,
+  guestCount,
+  guestGroups,
+  linkPieces,
+  timeSpan,
+  withheldFields,
+  zoneName,
+} from "./eventDetailModel";
 import { type CardEvent, httpsOnly, joinText, openUrl } from "./meetings";
 
 /** The open event and the element to give the focus back to when it closes. */
@@ -37,6 +46,7 @@ export function EventDetail({
   zone,
   webLabel,
   onClose,
+  inline = false,
 }: {
   event: CardEvent;
   /** The calendar's time zone; the browser's when the read names none. */
@@ -44,6 +54,8 @@ export function EventDetail({
   /** The calendar's name for "Open in <label>". */
   webLabel?: string | null;
   onClose: () => void;
+  /** In the flow of the page (the Mac menu bar window, whose height follows its content), not over the column. */
+  inline?: boolean;
 }) {
   const titleId = useId();
   const sheet = useRef<HTMLDivElement>(null);
@@ -52,12 +64,14 @@ export function EventDetail({
   }, []);
   // Focus stays in the sheet: Tab from the last control goes to the first and back.
   const onKeyDown = (key: KeyboardEvent<HTMLDivElement>) => {
-    if (key.key === "Escape") {
+    if (key.key.toLowerCase() === "escape") {
+      // Handled here: neither the panel nor the menu bar window closes with it.
+      key.preventDefault();
       key.stopPropagation();
       onClose();
       return;
     }
-    if (key.key !== "Tab" || !sheet.current) return;
+    if (inline || key.key.toLowerCase() !== "tab" || !sheet.current) return;
     const items = [...sheet.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
     const first = items[0];
     const last = items.at(-1);
@@ -87,11 +101,14 @@ export function EventDetail({
     <div
       ref={sheet}
       role="dialog"
-      aria-modal="true"
+      aria-modal={inline ? undefined : true}
       aria-labelledby={titleId}
       data-event-detail=""
       onKeyDown={onKeyDown}
-      className="absolute inset-0 z-30 flex flex-col bg-background text-foreground"
+      className={cn(
+        "flex flex-col bg-background text-foreground",
+        inline ? "rounded-xl border border-border" : "absolute inset-0 z-30",
+      )}
     >
       <header className="flex items-start gap-2 border-b border-border p-3">
         <div className="min-w-0 flex-1">
@@ -116,7 +133,7 @@ export function EventDetail({
           </PaneAction>
         </span>
       </header>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 text-sm">
+      <div className={cn("space-y-4 p-3 text-sm", !inline && "min-h-0 flex-1 overflow-y-auto")}>
         <dl className="space-y-1.5">
           <Row term={t("calendar.detail.when")}>
             <span className="block">{event.all_day ? t("calendar.detail.allDay", { span }) : span}</span>
@@ -125,9 +142,7 @@ export function EventDetail({
           {location && <Row term={t("calendar.detail.location")}>{location}</Row>}
           {rooms.length > 0 && <Row term={t("calendar.detail.rooms")}>{rooms.join(", ")}</Row>}
           {organizer && <Row term={t("calendar.detail.organizer")}>{organizer}</Row>}
-          {event.response && (
-            <Row term={t("calendar.detail.yourAnswer")}>{t(`calendar.reply.${event.response}`)}</Row>
-          )}
+          {event.response && <Row term={t("calendar.detail.yourAnswer")}>{t(`calendar.reply.${event.response}`)}</Row>}
           {kind && <Row term={t("calendar.detail.kind")}>{kind}</Row>}
           {withheld.map((field) => (
             <Row key={field} term={t(`calendar.detail.field.${field}`)}>
@@ -138,7 +153,12 @@ export function EventDetail({
           ))}
         </dl>
         {join && (
-          <Button type="button" variant="solid" className="w-full pointer-coarse:min-h-11" onClick={() => openUrl(join)}>
+          <Button
+            type="button"
+            variant="solid"
+            className="w-full pointer-coarse:min-h-11"
+            onClick={() => openUrl(join)}
+          >
             <Video aria-hidden="true" />
             {joinText(join)}
           </Button>
@@ -163,7 +183,9 @@ export function EventDetail({
 }
 
 function kindLabel(kind: NonNullable<CardEvent["kind"]>): string {
-  return kind === "from_gmail" ? t("calendar.detail.kind.from_gmail") : t(`calendar.kind.${kind}` as "calendar.kind.task");
+  return kind === "from_gmail"
+    ? t("calendar.detail.kind.from_gmail")
+    : t(`calendar.kind.${kind}` as "calendar.kind.task");
 }
 
 function Mark({ children }: { children: ReactNode }) {
@@ -198,7 +220,9 @@ export function Guests({ groups }: { groups: GuestGroup[] }) {
               <li key={`${guest.label}|${guest.email ?? ""}`} className="break-words">
                 {guest.label}
                 {guest.email && <span className="text-muted-foreground"> {guest.email}</span>}
-                {guest.organizer && <span className="text-muted-foreground"> · {t("calendar.detail.isOrganizer")}</span>}
+                {guest.organizer && (
+                  <span className="text-muted-foreground"> · {t("calendar.detail.isOrganizer")}</span>
+                )}
                 {guest.optional && <span className="text-muted-foreground"> · {t("calendar.detail.optional")}</span>}
               </li>
             ))}
@@ -216,7 +240,7 @@ export function Notes({ notes }: { notes: string }) {
       <h3 className="text-[13px] font-medium tracking-wide text-muted-foreground uppercase">
         {t("calendar.detail.notes")}
       </h3>
-      <p className={cn("whitespace-pre-line break-words")}>
+      <p className="whitespace-pre-line break-words">
         {linkPieces(notes).map((piece, index) =>
           "href" in piece ? (
             <a
