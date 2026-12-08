@@ -121,3 +121,12 @@ def test_the_shared_fixture_holds_every_location_type_and_both_color_cases() -> 
     assert places == {"home", "office", "custom"}
     assert {e.color for e in week.events if e.kind == "default"} == {"#33b679", "#7a1fa2", None}
     assert week.working_location_editable is True
+
+
+def test_a_read_only_calendar_is_no_doctor_finding_for_the_edit(make_kernel) -> None:
+    module = Module("fixture", "fixture")
+    module.provides("calendar", modes={"read"}, name="fixture", hosts=["fixture.invalid"])(Plain)
+    config = Config(files=(), data={"capabilities": {"calendar": "fixture"}})
+    kernel = make_kernel(builtins=True, config=config, fixture=module)
+    rows = [use for use in kernel.resolve(CapabilityView).matrix() if "calendar-working-location" in use.requester]
+    assert all(use.optional or use.problem is None for use in rows)

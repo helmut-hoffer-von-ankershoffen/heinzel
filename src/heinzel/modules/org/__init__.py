@@ -474,6 +474,8 @@ def calendar_selection(
     heads={"web"},
     agents="never",
     requires=["calendar:write"],
+    # Most calendars are read-only: a calendar that can't write is no Doctor finding; the sidebar offers no edit then.
+    health_feature="working_location_edit",
 )
 def calendar_working_location(
     calendar: Calendar,
