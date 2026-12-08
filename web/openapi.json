@@ -2428,6 +2428,12 @@
               }
             ],
             "description": "Where the calendar's own web app shows this week and each of its days; none when the adapter has no web app or doesn't say."
+          },
+          "working_location_editable": {
+            "default": false,
+            "description": "Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar. Says nothing about the granted sign-in scope.",
+            "title": "Working Location Editable",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2465,6 +2471,30 @@
             ],
             "description": "Source calendar id, when reading several calendars.",
             "title": "Calendar Id"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The color the user gave this entry, as sRGB hex `#rrggbb` in lower case; the connector resolves the vendor's color ids. None keeps the calendar's own look; anything that isn't such a color counts as none.",
+            "title": "Color"
+          },
+          "color_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of that color or of the label it stands for, one line of at most 100 characters; none without one.",
+            "title": "Color Label"
           },
           "conference_id": {
             "anyOf": [
@@ -2634,6 +2664,17 @@
             },
             "title": "Withheld",
             "type": "array"
+          },
+          "working_location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkingLocation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the user works during this entry's span (home, office or a named place); only on kind `working_location`, and none when the vendor doesn't say."
           }
         },
         "required": [
@@ -7896,6 +7937,30 @@
             "title": "Attendees",
             "type": "array"
           },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The color the user gave this entry, as sRGB hex `#rrggbb` in lower case; the connector resolves the vendor's color ids. None keeps the calendar's own look; anything that isn't such a color counts as none.",
+            "title": "Color"
+          },
+          "color_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of that color or of the label it stands for, one line of at most 100 characters; none without one.",
+            "title": "Color Label"
+          },
           "conference_id": {
             "anyOf": [
               {
@@ -8064,6 +8129,17 @@
             },
             "title": "Withheld",
             "type": "array"
+          },
+          "working_location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkingLocation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the user works during this entry's span (home, office or a named place); only on kind `working_location`, and none when the vendor doesn't say."
           }
         },
         "required": [
@@ -25076,6 +25152,38 @@
         "title": "WidgetView",
         "type": "object"
       },
+      "WorkingLocation": {
+        "description": "Where the user works for a span of time: at home, in an office, or somewhere else they name.\n\nOn an `Event` of kind `working_location` its span is the event's `start` and `end`; at most one applies at a time.\n`Calendar.set_working_location` takes one for a whole day.",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The office's or the place's name as the user sees it, one line of at most 100 characters; none for home, and optional for an office.",
+            "title": "Label"
+          },
+          "type": {
+            "description": "`home`, `office` (a building the organization knows) or `custom` (a place the user names).",
+            "enum": [
+              "home",
+              "office",
+              "custom"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "WorkingLocation",
+        "type": "object"
+      },
       "WorkspaceDaemonVersion": {
         "description": "The daemon's last verified tick, distinct from a currently running process.",
         "properties": {
@@ -27067,6 +27175,46 @@
           "selection"
         ],
         "title": "org_calendar_selection_Input",
+        "type": "object"
+      },
+      "org_calendar_working_location_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "description": "The day, in your time zone.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The office's or the place's name; none for home.",
+            "title": "Label"
+          },
+          "type": {
+            "description": "Home, an office, or a place you name.",
+            "enum": [
+              "home",
+              "office",
+              "custom"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "type"
+        ],
+        "title": "org_calendar_working_location_Input",
         "type": "object"
       },
       "system_claude_acknowledge_Input": {
@@ -32217,6 +32365,48 @@
           }
         },
         "summary": "Read a calendar week; exclusions in the request win, else the selection kept on the server applies.",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/org/calendar-working-location": {
+      "post": {
+        "description": "Set where you work on one day: at home, in an office or at a place you name.\n\nRaises:\n    HeinzelError: If a custom place has no name.",
+        "operationId": "org_calendar_working_location",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/org_calendar_working_location_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set where you work on one day: at home, in an office or at a place you name.",
         "tags": [
           "org"
         ]

@@ -178,6 +178,16 @@ struct MenuBarFeaturesTests {
         expect(MenuBarMenuModel.statusPill(status: "attention", waiting: 0) == "Needs attention", "pill attention zero")
         expect(MenuBarMenuModel.statusPill(status: "stale", waiting: 0) == "Out of date", "pill stale")
         expect(MenuBarMenuModel.statusPill(status: "offline", waiting: 0) == "Offline", "pill offline")
+        // "Needs attention" names who and why, and whose chat opens.
+        typealias A = MenuBarMenuModel.Attention
+        expect(MenuBarMenuModel.attention(heinzels: [("h1", "Helmi", "stuck"), ("h2", "Ada", "idle")], waiting: 0)
+            == A(text: "Helmi is stuck", heinzel: "h1"), "attention stuck")
+        expect(MenuBarMenuModel.attention(heinzels: [("a", "A", "stuck"), ("b", "B", "waiting_for_you"),
+                                                     ("c", "C", "overloaded")], waiting: 0)
+            == A(text: "A is stuck, B is waiting for you, +1 more", heinzel: "a"), "attention several")
+        expect(MenuBarMenuModel.attention(heinzels: [("h1", "Helmi", "idle")], waiting: 2)
+            == A(text: "2 waiting for you", heinzel: nil), "attention waiting")
+        expect(MenuBarMenuModel.attention(heinzels: [("h1", "Helmi", "working")], waiting: 0) == nil, "no attention")
         print("PASS menus")
     }
 

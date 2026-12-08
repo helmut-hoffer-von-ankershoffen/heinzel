@@ -328,6 +328,25 @@ enum MenuBarMenuModel {
         default: "Offline"
         }
     }
+
+    /// What "Needs attention" is about, and whose chat fixes it: each Heinzel that is stuck, waits for the person or is
+    /// overloaded, by name; otherwise the count waiting. Nil when nothing needs attention.
+    struct Attention: Equatable {
+        let text: String
+        /// The Heinzel to open; nil opens the app.
+        let heinzel: String?
+    }
+
+    static func attention(heinzels: [(id: String, name: String, activity: String?)], waiting: Int) -> Attention? {
+        let words: [String: String] = ["stuck": "is stuck", "waiting_for_you": "is waiting for you", "overloaded": "is overloaded"]
+        let named = heinzels.compactMap { item in words[item.activity ?? ""].map { (id: item.id, text: "\(item.name) \($0)") } }
+        if let first = named.first {
+            let shown = named.prefix(2).map(\.text).joined(separator: ", ")
+            let more = named.count > 2 ? ", +\(named.count - 2) more" : ""
+            return Attention(text: shown + more, heinzel: first.id)
+        }
+        return waiting > 0 ? Attention(text: "\(waiting) waiting for you", heinzel: nil) : nil
+    }
 }
 
 /// When to remind a person once that the icon is hidden, and where they can bring it back.

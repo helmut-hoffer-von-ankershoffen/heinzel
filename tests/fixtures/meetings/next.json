@@ -65,7 +65,10 @@
         "title": "Quarterly planning",
         "url": "https://calendar.example.com/e/q1",
         "withheld": [],
-        "kind": "default"
+        "kind": "default",
+        "working_location": null,
+        "color": null,
+        "color_label": null
       },
       "guests": {
         "accepted": [
@@ -155,7 +158,10 @@
         "title": "Design review",
         "url": "https://calendar.example.com/e/r2",
         "withheld": [],
-        "kind": "default"
+        "kind": "default",
+        "working_location": null,
+        "color": null,
+        "color_label": null
       },
       "guests": {
         "accepted": [

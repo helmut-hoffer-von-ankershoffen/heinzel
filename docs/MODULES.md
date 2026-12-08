@@ -216,6 +216,7 @@ Your profile, and the team, org and company you work with.
 | Answer the meeting countdown from a signed-in web session, under a paired device's rules. | — | — | — | `POST /api/org/attention-web-act` | yes | expert |
 | Show the meeting cards: what runs now or comes next, what follows, and what may be done. | — | — | — | `GET /api/org/meetings` |  | expert |
 | Read a calendar week; exclusions in the request win, else the selection kept on the server applies. | — | — | — | `POST /api/org/calendar-selection` |  | expert |
+| Set where you work on one day: at home, in an office or at a place you name. | — | — | — | `POST /api/org/calendar-working-location` | yes | expert |
 | Choose which calendars every surface reads; calendars not listed, also later ones, are read. | — | — | — | `POST /api/org/calendar-choose` | yes | expert |
 
 Settings: [`[org]`](CONFIGURATION.md#org).
