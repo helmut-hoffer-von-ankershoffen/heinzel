@@ -244,6 +244,21 @@ def upcoming(events: list[Event], now: datetime, key: str, *, provider: str = ""
     return None if found is None else found.upcoming
 
 
+def ending(events: list[Event], now: datetime, key: str, *, provider: str = "") -> Event | None:
+    """The running meeting whose end is the boundary `key`, the one `extend` lengthens; none for a start.
+
+    Raises:
+        ValueError: If now is not timezone-aware.
+    """
+    found = _boundary(events, now, key, provider)
+    return None if found is None else found.current
+
+
+def meetings(events: list[Event]) -> list[Event]:
+    """The events that count as meetings, by start: no all-day, declined or cancelled ones, no focus time or tasks."""
+    return _meetings(events)
+
+
 def anchor(events: list[Event], now: datetime, key: str, *, provider: str = "") -> tuple[str, int] | None:
     """A name for the boundary `key` that a new start time doesn't change, and its meeting's start in epoch seconds.
 

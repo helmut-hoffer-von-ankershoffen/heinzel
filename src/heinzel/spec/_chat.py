@@ -106,10 +106,10 @@ class Chat(Protocol):
     """Channels people talk in, such as Slack (capability `chat`).
 
     A `channel` argument is a channel id or a `#name`, which the adapter resolves; results carry the id. On Teams a
-    `#name` is a channel of the configured team. Direct messages to others and group chats are out of scope; the self
-    channel (`notify_self`, `ask_self`, ADR 0160) talks only to the user. Each method is optional: an adapter lists
-    the ones it can't serve in its `unsupported` class attribute (ADR 0159), so a self-only adapter declares
-    `unsupported = ("messages", "post")`.
+    `#name` is a channel of the configured team. Group chats are out of scope; the self channel (`notify_self`,
+    `ask_self`, ADR 0160) talks only to the user, and `message_person` (ADR 0185) sends one core-composed line to one
+    person found by email. Each method is optional: an adapter lists the ones it can't serve in its `unsupported` class
+    attribute (ADR 0159), so a self-only adapter declares `unsupported = ("messages", "post")`.
     """
 
     def messages(self, channel: str, window: Window) -> list[Message]:
@@ -158,5 +158,16 @@ class Chat(Protocol):
         adapter checks `cancel` at least every few seconds and stops waiting, such as by ending its subprocess.
         The core calls this in a worker thread, never on its event loop. `thread`, `context` and mentions as in
         `notify_self`; an adapter lists this method in `unsupported` if it can't ask.
+        """
+        ...
+
+    def message_person(self, email: str, text: str) -> PostedMessage | None:
+        """Send `text` (plain text) as a direct message to the workspace member whose address is `email`. Mode: write.
+
+        Core only (ADR 0185): Heinzelmännchen composes `text` itself, such as a meeting countdown's running-late line;
+        no agent or head passes its own words. Returns None, sending nothing, when no member of the workspace has that
+        address. Mentions are neutralised as in `post`. Raises `HeinzelError` when the adapter may not look people up
+        or write to them, with what the user can do about it. An adapter that can't lists this method in its
+        `unsupported` class attribute (ADR 0159); one without the method at all is the same.
         """
         ...
