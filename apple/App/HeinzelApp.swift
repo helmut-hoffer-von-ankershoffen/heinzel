@@ -1023,6 +1023,10 @@ private struct MacStatusMenuView: View {
         let sectionsOn = MenuBarSections.pluginCount(store.choices)
         let layout = MenuBarPanelFrame.layout(screenWidth: screen?.visibleFrame.width ?? 1440, pluginSections: sectionsOn)
         let status = MenuBarMenuModel.statusPill(status: menu.status.rawValue, waiting: menu.snapshot?.waiting ?? 0)
+        let attention = menu.status == .attention
+            ? MenuBarMenuModel.attention(heinzels: (menu.snapshot?.roster ?? []).map { ($0.id, $0.name, $0.activity) },
+                                         waiting: menu.snapshot?.waiting ?? 0)
+            : nil
         let pageOn = MenuBarSections.isOn("meetings", in: store.choices) || MenuBarSections.isOn("calendar", in: store.choices)
             || sectionsOn > 0
         let live = snapshot != nil && menu.available
@@ -1031,6 +1035,12 @@ private struct MacStatusMenuView: View {
             header: MenuBarHeader(
                 name: menu.countdown.look?.name ?? "Heinzel", head: menu.countdown.head, workspace: menu.currentWorkspaceName,
                 status: status, statusIsWarning: ["attention", "offline", "stale"].contains(menu.status.rawValue),
+                attention: attention?.text,
+                fix: attention.map { found in
+                    { if let id = found.heinzel, let scope = snapshot?.workspaceScope {
+                        open(.chat(workspace: scope, id: id))
+                      } else { open(.workspace) } }
+                },
                 open: { open(.workspace) },
                 settings: { close(); MenuBarSettingsWindow.shared.show() }),
             countdown: menu.countdown.menuBarLine.map { line in

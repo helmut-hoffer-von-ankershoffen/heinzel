@@ -96,13 +96,16 @@ struct MenuBarHead: View {
             if let image {
                 Image(nsImage: image).resizable().scaledToFit()
             } else {
-                Image("MenuBarIcon").renderingMode(.template).resizable().scaledToFit()
-                    .foregroundStyle(MenuBarPalette(scheme).sub)
+                // Until the Heinzel's own look is known: the coloured Heinzel of the status item, never a grey template.
+                Image(nsImage: Self.fallback).renderingMode(.original).resizable().scaledToFit()
             }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
+
+    /// The image while no look is known.
+    static var fallback: NSImage { MenuBarIconImage.colour }
 }
 
 /// A section's title row: the head, the title, and at the right the Heinzel it is with.
@@ -243,6 +246,10 @@ struct MenuBarHeader: View {
     let workspace: String
     let status: String
     var statusIsWarning = false
+    /// What needs attention, by name; nil when nothing does.
+    var attention: String? = nil
+    /// Opens what fixes it.
+    var fix: (() -> Void)? = nil
     let open: () -> Void
     let settings: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -250,30 +257,46 @@ struct MenuBarHeader: View {
     var body: some View {
         let palette = MenuBarPalette(scheme)
         HStack(alignment: .center, spacing: 12) {
-            Button(action: open) {
-                HStack(spacing: 12) {
-                    MenuBarHead(image: head, size: 44)
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 10) {
-                            Text(name).font(.system(size: 20, weight: .semibold)).foregroundStyle(palette.ink)
+            HStack(spacing: 12) {
+                MenuBarHead(image: head, size: 44)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 10) {
+                        Text(name).font(.system(size: 20, weight: .semibold)).foregroundStyle(palette.ink)
+                        // Only this capsule opens the app (and ⌘O): its hit area and its accessibility frame are its own.
+                        Button(action: open) {
                             Text("Open Heinzel ⌘O").font(.system(size: 13, weight: .medium)).foregroundStyle(palette.ink)
                                 .padding(.horizontal, 10).frame(height: 26)
                                 .fixedSize()
                                 .background(palette.card, in: Capsule())
                                 .overlay { Capsule().strokeBorder(palette.rule, lineWidth: 1) }
+                                .contentShape(Capsule())
                         }
-                        (Text("keeps your calendar · \(workspace) · ").foregroundStyle(palette.sub)
-                         + Text(status).foregroundStyle(statusIsWarning ? palette.warn : palette.sub))
-                            .font(.system(size: 13))
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Open Heinzel")
+                        .accessibilityIdentifier("menuBarOpen")
                     }
-                    Spacer(minLength: 0)
+                    HStack(spacing: 0) {
+                        Text("keeps your calendar · \(workspace) · ").foregroundStyle(palette.sub)
+                        if let attention, let fix {
+                            // What needs attention, by name; a click opens the Heinzel (or the app) that fixes it.
+                            Button(action: fix) {
+                                Text("\(status): \(attention) ›").foregroundStyle(palette.warn).underline()
+                            }
+                            .buttonStyle(.plain)
+                            .help("\(attention). Click to open it.")
+                            .accessibilityLabel("\(status): \(attention)")
+                            .accessibilityHint("Opens what needs attention")
+                            .accessibilityIdentifier("menuBarAttention")
+                        } else {
+                            Text(status).foregroundStyle(statusIsWarning ? palette.warn : palette.sub)
+                        }
+                    }
+                    .font(.system(size: 13))
+                    .lineLimit(1)
                 }
-                .contentShape(Rectangle())
+                .accessibilityElement(children: .contain)
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open Heinzel")
-            .accessibilityValue("keeps your calendar, \(workspace), \(status)")
-            .accessibilityIdentifier("menuBarOpen")
             Button(action: settings) {
                 Label("Settings", systemImage: "gearshape").labelStyle(.titleAndIcon)
             }
