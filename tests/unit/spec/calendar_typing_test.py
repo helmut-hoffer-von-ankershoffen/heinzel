@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.unit
 
 SNIPPET = """
@@ -43,7 +45,7 @@ def test_a_strict_pyright_accepts_a_connector_building_events(tmp_path: Path) ->
         [str(pyright), "--outputjson", "-p", str(tmp_path / "pyrightconfig.json"), str(tmp_path / "connector.py")],
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=scaled(120),
         check=False,
     )
     report = json.loads(found.stdout)

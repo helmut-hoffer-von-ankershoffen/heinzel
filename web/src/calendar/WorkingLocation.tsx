@@ -1,10 +1,11 @@
 // Where the user works on a day, as a marker in the day header (never an event row), and its editor when the calendar
 // connector can set it (`working_location_editable`); and the color accent of a colored event.
 import { useQueryClient } from "@tanstack/react-query";
-import { Building2, House, type LucideIcon, MapPin } from "lucide-react";
+import { Building2, Check, House, type LucideIcon, MapPin, X } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { keys } from "@/api/keys";
 import { stream } from "@/api/stream";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { t } from "@/i18n";
@@ -73,8 +74,10 @@ export function PlaceMarkers({
   });
   if (!editable) return <span className="ml-auto flex min-w-0 max-w-[60%] gap-1">{pills}</span>;
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="sm"
       aria-expanded={open}
       aria-controls={editor}
       aria-label={
@@ -82,7 +85,7 @@ export function PlaceMarkers({
           ? t("calendar.place.add", { date })
           : t("calendar.place.edit", { date, place: places.map(({ place }) => placeText(place)).join(", ") })
       }
-      className="ml-auto flex min-w-0 max-w-[60%] gap-1 rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11 pointer-coarse:items-center"
+      className="ml-auto h-auto min-w-0 max-w-[60%] gap-1 rounded-full p-0 font-normal tracking-normal normal-case pointer-coarse:min-h-11"
       onClick={onToggle}
     >
       {places.length > 0 ? (
@@ -93,7 +96,7 @@ export function PlaceMarkers({
           {t("calendar.place.set")}
         </span>
       )}
-    </button>
+    </Button>
   );
 }
 
@@ -179,14 +182,14 @@ export function PlaceEditor({
           {error}
         </p>
       )}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" className="pointer-coarse:min-h-11" onClick={onDone}>
+      <PaneActions align="end" words="all">
+        <PaneAction icon={X} onClick={onDone}>
           {t("calendar.place.cancel")}
-        </Button>
-        <Button type="submit" size="sm" disabled={saving} className="pointer-coarse:min-h-11">
+        </PaneAction>
+        <PaneAction icon={Check} primary type="submit" disabled={saving}>
           {t("calendar.place.save")}
-        </Button>
-      </div>
+        </PaneAction>
+      </PaneActions>
     </form>
   );
 }
