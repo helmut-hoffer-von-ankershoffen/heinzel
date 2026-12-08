@@ -145,13 +145,20 @@ enum StatusItemSecondaryClick {
 @MainActor
 enum DevMenuBarWindow {
     static let request = Notification.Name("team.heinzel.apple.dev.menu-bar-window")
-    private static var observer: (any NSObjectProtocol)?
+    private static var listener: Listener?
+
+    private final class Listener: NSObject {
+        @MainActor @objc func requested(_ notification: Notification) { DevMenuBarWindow.toggle() }
+    }
 
     static func install() {
-        guard Bundle.main.bundleIdentifier == "team.heinzel.apple.dev", observer == nil else { return }
-        observer = DistributedNotificationCenter.default().addObserver(forName: request, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { toggle() }
-        }
+        guard Bundle.main.bundleIdentifier == "team.heinzel.apple.dev", listener == nil else { return }
+        let target = Listener()
+        listener = target
+        // Delivered at once: by default an app in the background receives these only when it becomes active.
+        DistributedNotificationCenter.default().addObserver(
+            target, selector: #selector(Listener.requested(_:)), name: request, object: nil,
+            suspensionBehavior: .deliverImmediately)
     }
 
     static func toggle() {
