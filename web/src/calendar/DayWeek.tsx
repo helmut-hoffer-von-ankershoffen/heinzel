@@ -319,7 +319,8 @@ function DayGroup({
         ref={isToday && scroll ? showToday : undefined}
         className={cn(day.tense === "past" && "text-muted-foreground")}
       >
-        <div data-day-pinned="" className="sticky top-0 z-10 bg-background">
+        {/* The 1px shadow in the background colour seals a fractional bottom edge, so no row peeks out below it. */}
+        <div data-day-pinned="" className="sticky top-0 z-10 bg-background shadow-[0_1px_0_0_var(--color-background)]">
           <h3
             id={id}
             className={cn(

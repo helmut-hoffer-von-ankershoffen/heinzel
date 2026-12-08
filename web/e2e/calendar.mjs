@@ -97,6 +97,14 @@ for (const [name, engine] of [
         kind("todo", "task", "Send the report", 15, 15.5),
         kind("mail", "from_gmail", "Flight to Berlin", 17, 19),
       ];
+      // Later meetings of Today, enough to scroll the list on both sizes so Today's header has to stick.
+      const later = Array.from({ length: 12 }, (_, index) => ({
+        id: `later${index}`,
+        title: `Later meeting ${index + 1}`,
+        start: new Date(now + (index + 1) * 3600000).toISOString(),
+        end: new Date(now + (index + 1) * 3600000 + 1800000).toISOString(),
+        all_day: false,
+      }));
       const cards = structuredClone(FIXTURE);
       cards.now = new Date(now).toISOString();
       for (const [card, meeting] of [
@@ -117,7 +125,7 @@ for (const [name, engine] of [
               since: new Date(now - 3 * 86400000).toISOString(),
               until: new Date(now + 4 * 86400000).toISOString(),
               timezone: "UTC",
-              events: [past("two", 2), past("one", 1), holiday, current, next, ...kinds],
+              events: [past("two", 2), past("one", 1), holiday, current, next, ...later, ...kinds],
               problem: null,
               fix: null,
             },
@@ -216,10 +224,24 @@ for (const [name, engine] of [
           `${name}/${size}: ${await heading.evaluate((element) => element.outerHTML.slice(0, 300))}`,
         );
       }
-      await scroller.evaluate((element) => {
-        element.scrollTop = element.scrollHeight;
+      // Scroll Today's last row to the bottom edge (the glance cards below the agenda would take Today out of view).
+      await todayHeader.evaluate((element) => {
+        const box = element.closest("[data-calendar-scroll]");
+        box.scrollTop += element.closest("section").getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
       });
       assert.ok(await inView(todayHeader), `${name}/${size}: the Today header left the view while scrolling`);
+      // The stuck block starts at the scroller's top edge and covers it: no strip above it where scrolled rows show.
+      const cover = await todayHeader.evaluate((element) => {
+        const pinned = element.closest("[data-day-pinned]");
+        const box = element.closest("[data-calendar-scroll]").getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + 1);
+        return { pinned: pinned.getBoundingClientRect().top, scroller: box.top, covered: pinned.contains(hit) };
+      });
+      assert.ok(
+        Math.abs(cover.pinned - cover.scroller) < 0.5,
+        `${name}/${size}: Today's header sticks off the top ${JSON.stringify(cover)}`,
+      );
+      assert.ok(cover.covered, `${name}/${size}: a scrolled row shows above Today's stuck header`);
       const holidayRow = panel.getByRole("button", { name: /All day\s*Company holiday/ });
       assert.ok(await inView(holidayRow), `${name}/${size}: Today's all-day row left the view while scrolling`);
       assert.ok(
