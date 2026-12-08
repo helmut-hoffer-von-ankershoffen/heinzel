@@ -2339,6 +2339,17 @@ def test_macos_specific_tests_build_the_debug_mac_app_before_the_timed_session()
     assert job["steps"][tests]["env"]["HZ_TEST_APPLE_DEBUG_BUILD"] == folder
 
 
+def test_macos_specific_job_cap_leaves_room_for_setup_before_the_timed_session():
+    """A 10-minute cap cancelled the job with no test failing: setup took 276s on a slow runner (run 48022076842,
+    attempt 1) and the session may use 420s. The cap must hold the session and five minutes of setup."""
+    job = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"][
+        "macos-specific"
+    ]
+    recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-macos-specific:", 1)[1].split("\n\n", 1)[0]
+    session = int(re.search(r"--session-timeout=(\d+)", recipe)[1])
+    assert job["timeout-minutes"] * 60 >= session + 300
+
+
 @pytest.mark.parametrize(
     ("name", "target"), [("macos-specific", "test-macos-specific"), ("macos-smoke", "test-macos-smoke")]
 )
