@@ -138,4 +138,35 @@ enum StatusItemSecondaryClick {
         return nil
     }
 }
+
+#if DEBUG
+/// "Heinzel Dev" only (`apple/scripts/mac-dev menu`): opens or closes the menu bar window on request, so a script
+/// can show it, close it and reopen it without a click. The released app never listens.
+@MainActor
+enum DevMenuBarWindow {
+    static let request = Notification.Name("team.heinzel.apple.dev.menu-bar-window")
+    private static var observer: (any NSObjectProtocol)?
+
+    static func install() {
+        guard Bundle.main.bundleIdentifier == "team.heinzel.apple.dev", observer == nil else { return }
+        observer = DistributedNotificationCenter.default().addObserver(forName: request, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { toggle() }
+        }
+    }
+
+    static func toggle() {
+        for window in NSApp.windows where NSStringFromClass(type(of: window)) == StatusItemSecondaryClick.statusWindowClass {
+            guard let button = button(in: window.contentView) else { continue }
+            button.performClick(nil)
+            return
+        }
+    }
+
+    private static func button(in view: NSView?) -> NSButton? {
+        guard let view else { return nil }
+        if let button = view as? NSButton { return button }
+        return view.subviews.lazy.compactMap { button(in: $0) }.first
+    }
+}
+#endif
 #endif

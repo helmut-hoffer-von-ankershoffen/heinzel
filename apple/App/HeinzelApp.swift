@@ -4887,6 +4887,9 @@ extension LocalService {
 
     /// Started from Finder or Spotlight with the icon hidden: Settings opens once with the icon's row marked.
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        DevMenuBarWindow.install()
+        #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             MenuBarVisibility.remindIfDue(loginLaunch: MacLoginLaunch.isLoginItem)
         }
